@@ -1,0 +1,168 @@
+"""Conflicts: every rule hit with its evidence, pending holds/requests and a meeting agenda."""
+from __future__ import annotations
+
+import html
+from datetime import datetime
+
+import pandas as pd
+import streamlit as st
+
+from .. import config as C
+from .. import rules, ui
+
+
+def _evidence(event_ids, ctx: ui.Context, key: str) -> None:
+    for eid in event_ids:
+        ev = ctx.event(eid)
+        if ev is None:
+            continue
+        c1, c2 = st.columns([5, 1])
+        c1.markdown(ui.event_line(ev, ctx) + f"<div class='rb-muted' style='font-size:.82rem'>"
+                    f"{html.escape(ui.source_label(ev))}</div>", unsafe_allow_html=True)
+        if ev["web_link"]:
+            c2.link_button("Source", ev["web_link"], key=ui.wkey("src", key, eid),
+                           help=f"Open “{ev['title']}” in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}")
+
+
+def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
+    cls = "rb-alert" if v["severity"] == "conflict" else "rb-check"
+    tag = "⚠ Conflict" if v["severity"] == "conflict" else "◇ Check"
+    if v["request_only"]:
+        tag = "? Needs a request"
+    with st.container(border=True):
+        st.markdown(f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong> "
+                    f"<span class='rb-muted'>· {v['date']:%a %b} {v['date'].day}</span><br>"
+                    f"{html.escape(v['message'])}</div>", unsafe_allow_html=True)
+        if v["recommendation"]:
+            st.markdown(f"**Suggested:** {ui._md(v['recommendation'])}")
+        if v["event_ids"]:
+            _evidence(v["event_ids"], ctx, key=v["key"])
+        if dismissed:
+            st.button("Restore", key=ui.wkey("restore", v["key"]), on_click=ui.restore, args=(v["key"],))
+        else:
+            st.button("Dismiss for this session", key=ui.wkey("dismiss", v["key"]), on_click=ui.dismiss, args=(v["key"],),
+                      help="Hide a false positive until you close the browser tab. Nothing is changed in the source.")
+
+
+def _pending(ctx: ui.Context, first, last, estimates: bool = False) -> pd.DataFrame:
+    """Holds, requests and drafts (and, if asked, Salesforce group estimates) in the range."""
+    ev = ui.in_range(ctx.events, first, last)
+    wanted = [s for s in C.PENDING_STATUSES if estimates or s != "estimate"]
+    return ev[ev["status"].isin(wanted)].sort_values("start")
+
+
+def agenda_markdown(ctx: ui.Context, hits: pd.DataFrame, pending: pd.DataFrame, attention: pd.DataFrame,
+                    first, last, include_checks: bool) -> str:
+    lines = [f"# Scheduling meeting agenda: {first:%b} {first.day} – {last:%b} {last.day}, {last:%Y}", "",
+             f"Generated {datetime.now():%b %d, %Y %I:%M %p} from {C.APP_NAME} "
+             f"(data as of {ui.fmt_stamp(ctx.snap.refreshed_at)}; view: {ctx.view.label}).", ""]
+    conflicts = hits[hits["severity"] == "conflict"]
+    lines += [f"## 1. Conflicts to resolve ({len(conflicts)})", ""]
+    for v in conflicts.to_dict("records"):
+        lines.append(f"- **{v['date']:%a %b} {v['date'].day} · {v['rule']}:** {v['message']}"
+                     + (f" *Suggested:* {v['recommendation']}" if v["recommendation"] else ""))
+    if conflicts.empty:
+        lines.append("- None.")
+    lines += ["", f"## 2. Holds, requests and drafts awaiting a decision ({len(pending)})", ""]
+    for e in pending.to_dict("records"):
+        lines.append(f"- {ui.when_text(pd.Series(e))} · **{C.STATUSES[e['status']]['label']}** · {e['title']} "
+                     f"({e['department']})")
+    if pending.empty:
+        lines.append("- None.")
+    lines += ["", f"## 3. Needs attention ({len(attention)})", ""]
+    for a in attention.to_dict("records"):
+        lines.append(f"- {a['date']:%a %b} {a['date'].day} · {a['title']}: {a['reason']}")
+    if attention.empty:
+        lines.append("- None.")
+    if include_checks:
+        checks = hits[hits["severity"] == "check"]
+        lines += ["", f"## 4. Checks (worth a look, {len(checks)})", ""]
+        lines += [f"- {v['date']:%a %b} {v['date'].day} · {v['rule']}: {v['message']}" for v in checks.to_dict("records")]
+    lines += ["", "---", f"{C.ORG_NAME} · {C.FOOTER_LINE}"]
+    return "\n".join(lines)
+
+
+def render(ctx: ui.Context) -> None:
+    st.title("Conflicts")
+    c = st.columns([2, 2, 2, 1])
+    with c[0]:
+        first, last = ui.date_range_input("Dates", ctx, default_days=28, key="conf_dates")
+    show = c[1].segmented_control("Show", ["Conflicts", "Checks"], selection_mode="multi", default=["Conflicts"],
+                                  key="conf_show", help="Checks are softer: unconfirmed times, tight turnarounds, "
+                                  "custom group times.") or ["Conflicts"]
+    all_v = ctx.scoped_violations
+    rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
+    picked = c[2].multiselect("Rules", rule_names, key="conf_rules")
+    show_dismissed = c[3].toggle("Dismissed", key="conf_dismissed", help="Show hits you dismissed this session")
+
+    v = all_v.copy()
+    if not v.empty:
+        v = v[(v["date"] >= first) & (v["date"] <= last)]
+        wanted = {"Conflicts": "conflict", "Checks": "check"}
+        v = v[v["severity"].isin([wanted[s] for s in show])]
+        if picked:
+            v = v[v["rule"].isin(picked)]
+    gone = ui.dismissed()
+    live = v[~v["key"].isin(gone)] if not v.empty else v
+    hidden = v[v["key"].isin(gone)] if not v.empty else v
+    with_estimates = st.session_state.get("conf_estimates", False)
+    pending = _pending(ctx, first, last, with_estimates)
+    attention = ctx.attention[(ctx.attention["date"] >= first) & (ctx.attention["date"] <= last)]
+    attention = attention[attention["event_id"].isin(ctx.events["event_id"])]
+
+    m = st.columns(4)
+    m[0].metric("Conflicts", int((live["severity"] == "conflict").sum()) if not live.empty else 0)
+    m[1].metric("Checks", int((live["severity"] == "check").sum()) if not live.empty else 0)
+    m[2].metric("Pending holds & requests", len(pending))
+    m[3].metric("Dismissed this session", len(hidden))
+
+    tabs = st.tabs(["Rule hits", "Pending holds & requests", "Needs attention", "Meeting agenda"])
+    with tabs[0]:
+        if live.empty:
+            st.success("✔ Nothing to resolve in this range and view.")
+        by_rule = live.groupby("rule").size().sort_values(ascending=False) if not live.empty else pd.Series(dtype=int)
+        if not by_rule.empty:
+            st.caption(" · ".join(f"{r}: {n}" for r, n in by_rule.items()))
+        for v_ in live.head(200).to_dict("records"):
+            _hit(v_, ctx, dismissed=False)
+        if len(live) > 200:
+            st.caption(f"Showing 200 of {len(live)}. Narrow the dates or rules.")
+        if show_dismissed and not hidden.empty:
+            st.markdown("#### Dismissed this session")
+            for v_ in hidden.to_dict("records"):
+                _hit(v_, ctx, dismissed=True)
+    with tabs[1]:
+        st.toggle("Include Salesforce group estimates", key="conf_estimates",
+                  help="Future group opportunities from Salesforce (estimated from group size × days), not bookings.")
+        if pending.empty:
+            st.info("No holds, requests or drafts in this range.")
+        else:
+            st.caption("Booking priority: 1 sessions · 2 camps, community, overnight and adventure groups · "
+                       "3 day groups · 4 individual lessons.")
+            table = pd.DataFrame({
+                "Status": pending["status"].map(ui.status_text),
+                "When": pending.apply(ui.when_text, axis=1),
+                "Title": pending["title"], "Department": pending["department"],
+                "Priority": pending.apply(lambda e: rules.booking_priority(e) or "", axis=1).astype(str),
+                "Source": pending.apply(ui.source_label, axis=1), "Link": pending["web_link"],
+            })
+            st.dataframe(table, hide_index=True, column_config={
+                "Link": st.column_config.LinkColumn("Link", display_text="Open")})
+            ui.downloads(pending, ctx, "pending", key="pending")
+    with tabs[2]:
+        if attention.empty:
+            st.info("Nothing flagged as not staffed or overbooked in this range.")
+        else:
+            for a in attention.to_dict("records"):
+                ev = ctx.event(a["event_id"])
+                with st.expander(f"⚠ {a['date']:%a %b} {a['date'].day} · {a['title']} — {a['reason']}"):
+                    if ev is not None:
+                        ui.event_detail(ev, ctx, key="attn")
+    with tabs[3]:
+        include_checks = st.checkbox("Include checks in the agenda", key="agenda_checks")
+        md = agenda_markdown(ctx, live, pending, attention, first, last, include_checks)
+        st.download_button("Download agenda (.md)", md.encode("utf-8"),
+                           file_name=f"scheduling-agenda-{first:%Y%m%d}.md", mime="text/markdown",
+                           key="agenda_dl", on_click="ignore")
+        with st.container(border=True):
+            st.markdown(md.replace("$", "\\$"))

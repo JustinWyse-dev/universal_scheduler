@@ -1,0 +1,1028 @@
+"""NAC scheduling rules as small, pure functions.
+
+Every check takes DataFrames in the unified model (roundup/schema.py) and
+returns Violation records with the evidence (event ids) attached. Nothing
+here touches Streamlit, files or the network, so the same rules drive the
+pages and the tests. Rule values (blocks, buffers, limits) live in config.py.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import asdict, dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Callable, Iterable
+
+import pandas as pd
+
+from . import config as C
+
+# ---------------------------------------------------------------------------
+# Results
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule_id: str
+    rule: str
+    date: date
+    event_ids: tuple[str, ...]
+    subject: str
+    message: str
+    recommendation: str = ""
+    # True when the booking isn't wrong but needs a request/approval first.
+    request_only: bool = False
+    # "conflict" = a rule is broken; "check" = worth a look (times not confirmed,
+    # tight turnaround, custom group times). Checks are hidden unless asked for.
+    severity: str = "conflict"
+
+    @property
+    def key(self) -> str:
+        return f"{self.rule_id}|{self.date}|{'+'.join(sorted(self.event_ids))}|{self.subject}"
+
+
+RULE_NAMES = {
+    "double_booked_program": "Program double-booked",
+    "bike_sharing": "Cycling and mountain biking share bikes",
+    "program_vs_session": "Program in the same block as its session",
+    "block_capacity": "Too many programs in one time block",
+    "time_blocks": "Outside the program's time blocks",
+    "weekdays_only": "Not offered on this day",
+    "oc_groups_by_request": "Outdoor Climbing for groups is by request",
+    "staff_double_booked": "Staff member double-booked",
+    "weekly_hours": "Over weekly hour limit",
+    "days_off": "Fewer than 2 days off",
+    "specialist_hours": "Program specialist outside 30–40 hours",
+    "vehicle_double_booked": "Vehicle double-booked",
+    "room_double_booked": "Room double-booked",
+    "horse_double_booked": "Horse double-booked",
+}
+RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing")
+STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours")
+VIOLATION_COLUMNS = ["key", "rule_id", "rule", "date", "event_ids", "subject", "message",
+                     "recommendation", "request_only", "severity"]
+SEVERITY_LABELS = {"conflict": "Conflict", "check": "Check"}
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+
+def fmt_time(t) -> str:
+    """9:05 AM style without platform-specific strftime flags."""
+    hour = t.hour % 12 or 12
+    return f"{hour}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def fmt_range(start, end) -> str:
+    return f"{fmt_time(start)}–{fmt_time(end)}"
+
+
+def _day(ts) -> str:
+    return f"{ts:%a %b} {ts.day}"
+
+
+def describe(ev) -> str:
+    if ev.get("all_day", False):
+        last = ev["end"] - pd.Timedelta(days=1)  # all-day ends are exclusive
+        when = _day(ev["start"]) if last.date() <= ev["start"].date() else f"{_day(ev['start'])} – {_day(last)}"
+    else:
+        when = f"{_day(ev['start'])}, {fmt_range(ev['start'], ev['end'])}"
+    return f"“{ev['title']}” ({when})"
+
+
+def codes_of(ev) -> list[str]:
+    return [c for c in str(ev["program_code"]).split("/") if c in C.PROGRAMS]
+
+
+def active(events: pd.DataFrame) -> pd.DataFrame:
+    """Everything that still holds time: all statuses except cancelled."""
+    return events[events["status"] != "cancelled"]
+
+
+def timed(events: pd.DataFrame) -> pd.DataFrame:
+    return events[~events["all_day"].astype(bool)]
+
+
+def program_rows(events: pd.DataFrame) -> pd.DataFrame:
+    """Active, timed program events, one row per program code (an 'AR/IC' group gives two rows)."""
+    df = timed(active(events))
+    df = df[df["event_type"].isin(C.PROGRAM_EVENT_TYPES)].copy()
+    if df.empty:
+        return df.assign(code=pd.Series(dtype=str))
+    df["code"] = df.apply(codes_of, axis=1)
+    df = df.explode("code")
+    return df[df["code"].notna()]
+
+
+def overlaps(a_start, a_end, b_start, b_end) -> bool:
+    """Half-open overlap: touching end-to-start is not an overlap."""
+    return a_start < b_end and b_start < a_end
+
+
+def padded_window(ev) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """Event time plus its staff buffer before and after."""
+    return (ev["start"] - pd.Timedelta(minutes=int(ev["buffer_before_min"])),
+            ev["end"] + pd.Timedelta(minutes=int(ev["buffer_after_min"])))
+
+
+def staff_overlap(a, b) -> bool:
+    """A person's buffer time can't overlap another of their events.
+
+    Buffers may touch each other: back-to-back programs in consecutive blocks
+    (15 minutes apart) with 15-minute buffers are fine.
+    """
+    a_pad, b_pad = padded_window(a), padded_window(b)
+    return overlaps(*a_pad, b["start"], b["end"]) or overlaps(a["start"], a["end"], *b_pad)
+
+
+def raw_overlap(a, b) -> bool:
+    return overlaps(a["start"], a["end"], b["start"], b["end"])
+
+
+def same_booking(a, b) -> bool:
+    """The same booking seen in two systems (e.g. a Portal offering and its calendar entry)."""
+    if "candidate" in (a["source"], b["source"]):
+        return False
+    return (a["source"] != b["source"] and bool(set(codes_of(a)) & set(codes_of(b)))
+            and abs((a["start"] - b["start"]).total_seconds()) <= 30 * 60)
+
+
+_STOPWORDS = {"the", "and", "for", "with", "from", "meeting", "group", "groups", "session", "time",
+              "day", "due", "switched", "changed", "snow", "weather", "all", "half", "new", "weekly", "wkly",
+              # too generic to tell two groups apart
+              "school", "schools", "district", "elementary", "middle", "high", "academy", "center", "program",
+              "salt", "lake", "slc", "city", "county", "sample", "demo", "winter", "summer", "fall", "spring"}
+
+
+_RESOURCE_TOKEN = re.compile(r"^(?:b|v|tr|c)?\d+$")  # B05, 202: names of the resource itself
+
+
+def _words(text) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower())
+            if len(w) > 2 and w not in _STOPWORDS and w.upper() not in C.PROGRAMS and not _RESOURCE_TOKEN.match(w)}
+
+
+def same_activity(a, b) -> bool:
+    """Two calendar entries for one activity: the same group, or near-identical subjects.
+
+    Staff rotating with one school group through several programs, or a prep
+    block entered twice, aren't double-bookings. Lodge stays and the candidate in
+    Find availability are never merged this way (their titles are generic).
+    """
+    if {a["event_type"], b["event_type"]} & {"lodge stay"} or "candidate" in (a["source"], b["source"]):
+        return False
+    ga, gb = _norm(a.get("group_name")), _norm(b.get("group_name"))
+    if ga and ga == gb:
+        return True
+    wa, wb = _words(a["title"]), _words(b["title"])
+    if not (wa and wb):
+        return False
+    shared = len(wa & wb)
+    inside = (a["start"] <= b["start"] and b["end"] <= a["end"]) or (b["start"] <= a["start"] and a["end"] <= b["end"])
+    # "Set up for Movie" inside "Holiday Movie Night" is part of the same thing.
+    return shared / min(len(wa), len(wb)) >= 0.6 or (inside and shared >= 1)
+
+
+def _norm(text) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def same_trip(a, b) -> bool:
+    """A vehicle booking and the program it carries people to (both list the vehicle)."""
+    if (a["event_type"] == "vehicle") == (b["event_type"] == "vehicle"):
+        return False
+    trip, other = (a, b) if a["event_type"] == "vehicle" else (b, a)
+    if not (trip["start"] <= other["start"] and other["end"] <= trip["end"]):
+        return False
+    words = set(re.findall(r"[A-Za-z0-9]+", trip["title"].lower()))
+    mentioned = {c.lower() for c in codes_of(other)} | {
+        w for w in re.findall(r"[A-Za-z0-9]+", str(other.get("group_name", "")).lower()) if len(w) > 3}
+    return bool(words & mentioned)
+
+
+def _pairs(rows: list[dict], overlap_fn: Callable, padded: bool = False):
+    """Yield (a, b) pairs that overlap according to overlap_fn (sweep on start time)."""
+    def window(r):
+        return padded_window(r) if padded else (r["start"], r["end"])
+
+    ordered = sorted(rows, key=lambda r: window(r)[0])
+    for i, a in enumerate(ordered):
+        a_end = window(a)[1]
+        for b in ordered[i + 1:]:
+            if window(b)[0] >= a_end:
+                break
+            if a["event_id"] != b["event_id"] and overlap_fn(a, b):
+                yield a, b
+
+
+def week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def season_for(d: date) -> str:
+    md = (d.month, d.day)
+    for name, start, end in C.SEASONS:
+        if start <= end:
+            if start <= md <= end:
+                return name
+        elif md >= start or md <= end:
+            return name
+    return "Summer"
+
+
+def in_ski_season(d: date) -> bool:
+    return C.SKI_SEASON[0] <= d <= C.SKI_SEASON[1]
+
+
+def max_programs_per_block(d: date) -> int:
+    return C.MAX_PROGRAMS_PER_BLOCK[season_for(d)]
+
+
+def blocks_overlapping(start, end, blocks: list[dict]) -> list[dict]:
+    day = start.date()
+    return [b for b in blocks
+            if overlaps(start, end, datetime.combine(day, b["start"]), datetime.combine(day, b["end"]))]
+
+
+def block_label_for(ev) -> str:
+    """The time-block label an event sits in, or its plain time range."""
+    if ev["all_day"]:
+        return "All day"
+    codes = codes_of(ev)
+    blocks = C.BLOCK_SETS[C.PROGRAMS[codes[0]]["blocks"]] if codes else C.REC_BLOCKS
+    for b in blocks:
+        if ev["start"].time() == b["start"] and ev["end"].time() == b["end"]:
+            return b["label"]
+    return fmt_range(ev["start"], ev["end"])
+
+
+# ---------------------------------------------------------------------------
+# Booking priority
+# ---------------------------------------------------------------------------
+_STATUS_RANK = {"confirmed": 0, "hold": 1, "request": 2, "draft": 3, "estimate": 4, "cancelled": 5}
+
+
+def booking_priority(ev) -> int | None:
+    """1 sessions, 2 camps/community/overnight/adventure groups, 3 day groups, 4 individual lessons."""
+    p = C.PRIORITY_BY_TYPE.get(ev["event_type"])
+    if ev["event_type"] == "day group" and ev["department"] in C.PRIORITY_2_DAY_GROUP_DEPARTMENTS:
+        p = 2
+    return p
+
+
+def _keep_order(ev) -> tuple:
+    p = booking_priority(ev)
+    updated = ev.get("updated_at") if hasattr(ev, "get") else None
+    updated = updated if isinstance(updated, pd.Timestamp) and not pd.isna(updated) else pd.Timestamp.max
+    return (p if p is not None else 9, _STATUS_RANK.get(ev["status"], 9), updated)
+
+
+def recommend_resolution(a, b) -> str:
+    """Which of two clashing bookings keeps the slot, and why."""
+    keep, move = (a, b) if _keep_order(a) <= _keep_order(b) else (b, a)
+    pk, pm = booking_priority(keep), booking_priority(move)
+    if pk is not None and pm is not None and pk != pm:
+        why = f"{C.PRIORITY_LABELS[pk].lower()} come before {C.PRIORITY_LABELS[pm].lower()}"
+    elif pk is not None and pm is None:
+        why = "participant programs come before meetings, shifts and internal bookings"
+    elif keep["status"] != move["status"]:
+        why = (f"it is {C.STATUSES[keep['status']]['label'].lower()}; "
+               f"the other is {C.STATUSES[move['status']]['label'].lower()}")
+    else:
+        why = "same priority: decide in the scheduling meeting"
+    return f"Keep “{keep['title']}” ({why}); move or decline “{move['title']}”."
+
+
+# ---------------------------------------------------------------------------
+# Program rules
+# ---------------------------------------------------------------------------
+
+
+def check_no_double_booked_programs(events: pd.DataFrame) -> list[Violation]:
+    """Never double-book CC, PS, WS, OC, AR, SH or PB."""
+    df = program_rows(events)
+    codes = [c for c, p in C.PROGRAMS.items() if p["no_double_book"]]
+    out = []
+    for code, grp in df[df["code"].isin(codes)].groupby("code"):
+        for a, b in _pairs(grp.to_dict("records"), lambda x, y: raw_overlap(x, y) and not same_booking(x, y)):
+            out.append(Violation(
+                "double_booked_program", RULE_NAMES["double_booked_program"], a["start"].date(),
+                (a["event_id"], b["event_id"]), code,
+                f"{C.PROGRAMS[code]['name']} ({code}) can't run twice at once: {describe(a)} and {describe(b)}.",
+                recommend_resolution(a, b),
+            ))
+    return out
+
+
+def check_bike_sharing(events: pd.DataFrame) -> list[Violation]:
+    """CY and MTB share bikes: not at the same time unless manager-approved."""
+    df = program_rows(events)
+    df = df[df["code"].isin(C.BIKE_SHARING_CODES)]
+    out = []
+    for a, b in _pairs(df.to_dict("records"), raw_overlap):
+        if a["code"] == b["code"] or a["manager_approved"] or b["manager_approved"]:
+            continue
+        out.append(Violation(
+            "bike_sharing", RULE_NAMES["bike_sharing"], a["start"].date(), (a["event_id"], b["event_id"]),
+            "Adaptive bike fleet",
+            f"Cycling and Mountain Biking overlap without manager approval: {describe(a)} and {describe(b)}.",
+            recommend_resolution(a, b) + " Or mark one as manager-approved.",
+        ))
+    return out
+
+
+def check_program_vs_session(events: pd.DataFrame) -> list[Violation]:
+    """Don't book a program in the same block as a session of that same program."""
+    df = program_rows(events)
+    out = []
+    for code, grp in df.groupby("code"):
+        if not (grp["event_type"] == "session").any():
+            continue
+        for a, b in _pairs(grp.to_dict("records"), lambda x, y: raw_overlap(x, y) and not same_booking(x, y)):
+            if (a["event_type"] == "session") == (b["event_type"] == "session"):
+                continue
+            session, other = (a, b) if a["event_type"] == "session" else (b, a)
+            out.append(Violation(
+                "program_vs_session", RULE_NAMES["program_vs_session"], a["start"].date(),
+                (session["event_id"], other["event_id"]), code,
+                f"{describe(other)} is in the same block as the {C.PROGRAMS[code]['name']} session {describe(session)}.",
+                f"Sessions come first: move “{other['title']}” to another block.",
+            ))
+    return out
+
+
+def check_block_capacity(events: pd.DataFrame) -> list[Violation]:
+    """Max programs per time block: 6 in Summer/Fall, 2 in Winter/Spring."""
+    df = program_rows(events)
+    df = df[df["code"].isin(C.BLOCK_CAP_CODES)].drop_duplicates("event_id")
+    buckets: dict[tuple[date, str], list[dict]] = {}
+    for ev in df.to_dict("records"):
+        for b in blocks_overlapping(ev["start"], ev["end"], C.REC_BLOCKS):
+            if b["kind"] != "lunch":
+                buckets.setdefault((ev["start"].date(), b["label"]), []).append(ev)
+    out = []
+    for (d, label), evs in sorted(buckets.items()):
+        unique: list[dict] = []
+        for ev in evs:  # the same booking from two sources counts once
+            if not any(same_booking(ev, u) for u in unique):
+                unique.append(ev)
+        cap = max_programs_per_block(d)
+        if len(unique) <= cap:
+            continue
+        ranked = sorted(unique, key=_keep_order)
+        out.append(Violation(
+            "block_capacity", RULE_NAMES["block_capacity"], d, tuple(e["event_id"] for e in ranked), label,
+            f"{len(unique)} programs in the {label} block on {d:%a %b} {d.day}; the {season_for(d)} limit is {cap}.",
+            "Move the lowest-priority booking(s): " + ", ".join(f"“{e['title']}”" for e in ranked[cap:]) + ".",
+        ))
+    return out
+
+
+def overnight_groups_by_day(events: pd.DataFrame) -> dict[date, set[str]]:
+    """Names of overnight groups and camps on site each day (from their stay, camp days or GF shifts)."""
+    df = active(events)
+    multi_day_camp = (df["event_type"] == "camp") & df["all_day"]
+    df = df[(df["event_type"].isin(["overnight group", "GF shift"]) | multi_day_camp) & (df["group_name"] != "")]
+    out: dict[date, set[str]] = {}
+    for ev in df.to_dict("records"):
+        d, last = ev["start"].date(), (ev["end"] - pd.Timedelta(seconds=1)).date()
+        while d <= last:
+            out.setdefault(d, set()).add(_norm(ev["group_name"]))
+            d += timedelta(days=1)
+    return out
+
+
+def is_overnight_program(ev, groups_by_day: dict[date, set[str]]) -> bool:
+    """An overnight group's own booking, or a program for a group staying that night."""
+    if ev["event_type"] in ("overnight group", "camp"):
+        return True
+    names = groups_by_day.get(ev["start"].date(), set())
+    mine = _norm(ev["group_name"]) or _norm(ev["title"])
+    return any(n and mine and (n in mine or (len(mine) >= 6 and mine in n)) for n in names)
+
+
+def check_time_blocks(events: pd.DataFrame) -> list[Violation]:
+    """Programs use their block set; no lunch programming; evening blocks are for overnight groups."""
+    out = []
+    overnight = overnight_groups_by_day(events)
+    df = program_rows(events).drop_duplicates("event_id")
+    for ev in df.to_dict("records"):
+        prog = C.PROGRAMS[ev["code"]]
+        blocks = C.BLOCK_SETS[prog["blocks"]]
+        d = ev["start"].date()
+
+        # Calendar times that weren't matched to a block (or a "Lesson Time" note) may
+        # include staff setup or a group's own lunch, so they raise a check, not a conflict.
+        known = (ev["buffer_before_min"] > 0 or ev["buffer_after_min"] > 0
+                 or (any(ev["start"].time() == b["start"] for b in blocks)
+                     and any(ev["end"].time() == b["end"] for b in blocks)))
+        sev = "conflict" if known else "check"
+        caveat = "" if known else " The calendar time may include setup or the group's own lunch."
+
+        def add(msg: str, rec: str, request_only: bool = False, severity: str = sev):
+            out.append(Violation("time_blocks", RULE_NAMES["time_blocks"], d, (ev["event_id"],),
+                                 ev["code"], msg, rec, request_only, severity))
+
+        if ev["location"] in C.OFFSITE_LOCATIONS:
+            continue  # time blocks are for programs on NAC campuses
+        if prog["blocks"] == "rec":
+            spanned = blocks_overlapping(ev["start"], ev["end"], blocks)
+            kinds = {b["kind"] for b in spanned}
+            if "lunch" in kinds:
+                add(f"{describe(ev)} overlaps the 12:00–12:30 lunch block (no programming).{caveat}",
+                    "Move it to 12:45 or to a morning block.")
+            elif kinds & {"overnight_only", "overnight_by_request"} and not is_overnight_program(ev, overnight):
+                add(f"{describe(ev)} is in an evening block, which is for overnight groups only.{caveat}",
+                    "Move it to a daytime block.")
+            elif "overnight_by_request" in kinds and ev["status"] == "confirmed" and not ev["manager_approved"]:
+                add(f"{describe(ev)} uses the 8:15–9:30 block, which overnight groups get by request only.",
+                    "Log it as a request and get manager approval.", request_only=True)
+            elif not (spanned and ev["start"].time() == spanned[0]["start"] and ev["end"].time() == spanned[-1]["end"]):
+                add(f"{describe(ev)} doesn't line up with the Recreation time blocks.",
+                    "Check the times; use the standard block start and end.", severity="check")
+        else:
+            if not any(ev["start"].time() == b["start"] and ev["end"].time() == b["end"] for b in blocks):
+                allowed = " or ".join(b["label"] for b in blocks)
+                add(f"{describe(ev)} isn't at the usual {prog['name']} times: {allowed}.",
+                    "Check the times, or confirm the custom time is intended.", severity="check")
+            if prog.get("ski_season_only") and not in_ski_season(d):
+                add(f"{describe(ev)} is outside ski season ({C.SKI_SEASON[0]:%b %d, %Y} – {C.SKI_SEASON[1]:%b %d, %Y}).",
+                    "Cancel it or move it into the season.", severity="conflict")
+    return out
+
+
+def check_weekdays_only(events: pd.DataFrame) -> list[Violation]:
+    """PS and WS run Monday–Friday only (EAL Tuesday–Thursday)."""
+    names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    out = []
+    for ev in program_rows(events).to_dict("records"):
+        prog = C.PROGRAMS[ev["code"]]
+        wd = ev["start"].weekday()
+        if wd not in prog["days"]:
+            allowed = f"{names[min(prog['days'])]}–{names[max(prog['days'])]}"
+            hard = ev["code"] in C.WEEKDAYS_ONLY_CODES
+            out.append(Violation(
+                "weekdays_only", RULE_NAMES["weekdays_only"], ev["start"].date(), (ev["event_id"],), ev["code"],
+                f"{describe(ev)} is on a {names[wd]}; {prog['name']} runs {allowed}"
+                + (" only." if hard else " in the standard schedule."),
+                f"Move it to a {allowed} date." if hard else "Confirm the special arrangement.",
+                severity="conflict" if hard else "check"))
+    return out
+
+
+def check_oc_groups_by_request(events: pd.DataFrame) -> list[Violation]:
+    """Outdoor Climbing for groups is by request only."""
+    out = []
+    for ev in program_rows(events).to_dict("records"):
+        if not C.PROGRAMS[ev["code"]].get("groups_by_request") or ev["event_type"] not in C.GROUP_EVENT_TYPES:
+            continue
+        if ev["status"] == "confirmed" and not ev["manager_approved"]:
+            out.append(Violation(
+                "oc_groups_by_request", RULE_NAMES["oc_groups_by_request"], ev["start"].date(), (ev["event_id"],),
+                ev["code"], f"{describe(ev)} is a confirmed group Outdoor Climbing booking with no recorded approval.",
+                "Treat it as a request: get manager approval, then mark it approved.", request_only=True))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Staff rules
+# ---------------------------------------------------------------------------
+
+
+def _staff_names(staff: pd.DataFrame | None) -> dict[str, str]:
+    if staff is None or staff.empty:
+        return {}
+    return dict(zip(staff["staff_id"], staff["name"]))
+
+
+def explode_staff(events: pd.DataFrame) -> pd.DataFrame:
+    df = active(events)
+    df = df[df["staff"].apply(len) > 0].explode("staff").rename(columns={"staff": "staff_id"})
+    return df
+
+
+def _work(events: pd.DataFrame) -> pd.DataFrame:
+    """Timed, active events that count as someone working."""
+    df = explode_staff(events)
+    return df[~df["all_day"].astype(bool) & (df["event_type"] != "time off")]
+
+
+def check_staff_double_booking(events: pd.DataFrame, staff: pd.DataFrame | None = None) -> list[Violation]:
+    """Never double-book a person (buffers count), or schedule them during their time off.
+
+    A shift is the window someone is working, so programs inside their own
+    shift are fine; two shifts, or two programs, at once are not.
+    """
+    names = _staff_names(staff)
+    out = []
+    work = _work(events)
+    for sid, grp in work.groupby("staff_id"):
+        for a, b in _pairs(grp.to_dict("records"), staff_overlap, padded=True):
+            if (a["event_type"] in C.SHIFT_EVENT_TYPES) != (b["event_type"] in C.SHIFT_EVENT_TYPES):
+                continue
+            if same_booking(a, b) or same_activity(a, b):
+                continue
+            who = names.get(sid, sid)
+            if raw_overlap(a, b):
+                out.append(Violation(
+                    "staff_double_booked", RULE_NAMES["staff_double_booked"], a["start"].date(),
+                    (a["event_id"], b["event_id"]), who, f"{who} is on {describe(a)} and {describe(b)} at the same time.",
+                    recommend_resolution(a, b) + " Or assign another staff member."))
+            else:
+                out.append(Violation(
+                    "staff_double_booked", RULE_NAMES["staff_double_booked"], a["start"].date(),
+                    (a["event_id"], b["event_id"]), who,
+                    f"Tight turnaround for {who}: {describe(a)} and {describe(b)} overlap only in setup/takedown time.",
+                    "Confirm the hand-off works, or give one to another staff member.", severity="check"))
+    off = explode_staff(events)
+    off = off[off["event_type"] == "time off"]
+    for t in off.to_dict("records"):
+        mine = work[(work["staff_id"] == t["staff_id"]) & (work["start"] < t["end"]) & (work["end"] > t["start"])]
+        for ev in mine.to_dict("records"):
+            who = names.get(t["staff_id"], t["staff_id"])
+            meeting = ev["event_type"] in ("meeting", "training")
+            out.append(Violation(
+                "staff_double_booked", RULE_NAMES["staff_double_booked"], ev["start"].date(),
+                (t["event_id"], ev["event_id"]), who,
+                f"{who} is scheduled for {describe(ev)} during time off {describe(t)}.",
+                "They'll likely miss it; no action unless they're needed."
+                if meeting else "Assign someone else or confirm the time off changed.",
+                severity="check" if meeting else "conflict"))
+    return out
+
+
+def _merged_hours(intervals) -> float:
+    total, cur_s, cur_e = 0.0, None, None
+    for s, e in sorted(intervals):
+        if cur_e is None or s > cur_e:
+            if cur_e is not None:
+                total += (cur_e - cur_s).total_seconds()
+            cur_s, cur_e = s, e
+        else:
+            cur_e = max(cur_e, e)
+    if cur_e is not None:
+        total += (cur_e - cur_s).total_seconds()
+    return total / 3600
+
+
+def staff_daily_hours(events: pd.DataFrame) -> pd.DataFrame:
+    """Hours per person per day from shared calendars: merged event time plus buffers."""
+    df = _work(events)
+    if df.empty:
+        return pd.DataFrame(columns=["staff_id", "date", "hours"])
+    windows = df.apply(padded_window, axis=1, result_type="expand")
+    df = df.assign(pad_start=windows[0], pad_end=windows[1], date=df["start"].dt.date)
+    rows = [{"staff_id": sid, "date": d, "hours": _merged_hours(zip(g["pad_start"], g["pad_end"]))}
+            for (sid, d), g in df.groupby(["staff_id", "date"])]
+    return pd.DataFrame(rows)
+
+
+def staffed_weeks(events: pd.DataFrame) -> list[date]:
+    df = _work(events)
+    return sorted({week_start(d) for d in df["start"].dt.date})
+
+
+def complete_weeks(first: date, last: date) -> list[date]:
+    """Monday-start weeks that lie entirely inside [first, last]."""
+    wk = week_start(first)
+    if wk < first:
+        wk += timedelta(days=7)
+    out = []
+    while wk + timedelta(days=6) <= last:
+        out.append(wk)
+        wk += timedelta(days=7)
+    return out
+
+
+def snapshot_weeks(events: pd.DataFrame, window: tuple | None = None) -> list[date]:
+    """Weeks the weekly staff rules can judge: whole weeks inside the snapshot window.
+
+    A week cut off by the window would show too few hours, so it isn't judged.
+    """
+    if window and all(window):
+        first, last = (pd.Timestamp(w).date() for w in window)
+    else:
+        work = _work(events)
+        if work.empty:
+            return []
+        first, last = work["start"].min().date(), work["end"].max().date()
+    return complete_weeks(first, last)
+
+
+def hour_limit(person) -> float | None:
+    """Weekly cap for hourly staff: their own max, never above 41."""
+    if not person["hourly"]:
+        return None
+    own = person["max_weekly_hours"]
+    return float(min(C.HOURLY_MAX_WEEKLY_HOURS, own)) if pd.notna(own) else float(C.HOURLY_MAX_WEEKLY_HOURS)
+
+
+def staff_week_summary(events: pd.DataFrame, staff: pd.DataFrame, weeks: Iterable[date] | None = None) -> pd.DataFrame:
+    """One row per person per week: hours, days worked/off, limit, open hours and flags."""
+    weeks = sorted(set(weeks)) if weeks is not None else staffed_weeks(events)
+    daily = staff_daily_hours(events)
+    if not daily.empty:
+        daily["week_start"] = daily["date"].apply(week_start)
+    lo, hi = C.SPECIALIST_HOURS_RANGE
+    rows = []
+    for wk in weeks:
+        wk_daily = daily[daily["week_start"] == wk] if not daily.empty else daily
+        hours = wk_daily.groupby("staff_id")["hours"].sum().to_dict() if not wk_daily.empty else {}
+        days = wk_daily.groupby("staff_id")["date"].nunique().to_dict() if not wk_daily.empty else {}
+        for person in staff.to_dict("records"):
+            sid = person["staff_id"]
+            h, worked, limit = round(hours.get(sid, 0.0), 2), int(days.get(sid, 0)), hour_limit(person)
+            flags = []
+            if limit is not None and h > limit:
+                flags.append(f"Over {limit:g} h")
+            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and worked > 7 - C.MIN_DAYS_OFF_PER_WEEK:
+                flags.append(f"Only {7 - worked} day(s) off")
+            if person["role"] == "program specialist":
+                if h < lo:
+                    flags.append(f"Specialist under {lo} h")
+                elif h > hi and not (limit is not None and h > limit):  # else "Over" already says it
+                    flags.append(f"Specialist over {hi} h")
+            rows.append({
+                "week_start": wk, "staff_id": sid, "name": person["name"], "role": person["role"],
+                "department": person["department"], "hourly": person["hourly"], "limit": limit,
+                "hours": h, "days_worked": worked, "days_off": 7 - worked,
+                "open_hours": round(limit - h, 2) if limit is not None else None, "flags": flags,
+            })
+    return pd.DataFrame(rows)
+
+
+def _summary_violations(summary, rule_id, predicate, message, rec) -> list[Violation]:
+    return [Violation(rule_id, RULE_NAMES[rule_id], r["week_start"], (), r["name"], message(r), rec(r))
+            for r in summary.to_dict("records") if predicate(r)]
+
+
+def _wk(r) -> str:
+    return f"the week of {r['week_start']:%b} {r['week_start'].day}"
+
+
+def check_weekly_hours(events, staff, summary=None) -> list[Violation]:
+    """Hourly staff max 41 hours a week (or their own lower max)."""
+    s = summary if summary is not None else staff_week_summary(events, staff)
+    if s.empty:
+        return []
+    return _summary_violations(
+        s, "weekly_hours", lambda r: r["limit"] is not None and pd.notna(r["limit"]) and r["hours"] > r["limit"],
+        lambda r: f"{r['name']} ({r['role']}) is scheduled {r['hours']:g} h in {_wk(r)}; limit {r['limit']:g} h.",
+        lambda r: f"Move about {r['hours'] - r['limit']:.1f} h to someone with open hours.")
+
+
+def check_days_off(events, staff, summary=None) -> list[Violation]:
+    """Staff need at least 2 days off a week."""
+    s = summary if summary is not None else staff_week_summary(events, staff)
+    if s.empty:
+        return []
+    return _summary_violations(
+        s, "days_off",
+        lambda r: r["role"] not in C.NO_DAYS_OFF_RULE_ROLES and r["days_off"] < C.MIN_DAYS_OFF_PER_WEEK,
+        lambda r: f"{r['name']} ({r['role']}) works {r['days_worked']} days in {_wk(r)}; only {r['days_off']} day(s) off.",
+        lambda r: "Give at least one of those shifts to someone else.")
+
+
+def check_specialist_hours(events, staff, summary=None) -> list[Violation]:
+    """Program specialists should get 30–40 hours a week."""
+    lo, hi = C.SPECIALIST_HOURS_RANGE
+    s = summary if summary is not None else staff_week_summary(events, staff)
+    if s.empty:
+        return []
+    def off_target(r) -> bool:
+        over_limit = r["limit"] is not None and pd.notna(r["limit"]) and r["hours"] > r["limit"]
+        return r["role"] == "program specialist" and (r["hours"] < lo or (r["hours"] > hi and not over_limit))
+
+    return _summary_violations(
+        s, "specialist_hours", off_target,
+        lambda r: f"{r['name']} (program specialist) has {r['hours']:g} h in {_wk(r)}; target {lo}–{hi} h.",
+        lambda r: "Add programs or shifts." if r["hours"] < lo else "Move some hours to another specialist.")
+
+
+# ---------------------------------------------------------------------------
+# Resource rules
+# ---------------------------------------------------------------------------
+EXCLUSIVE_RESOURCE_TYPES = ("vehicle", "room", "lodge room", "horse")
+
+
+def resource_lookup(resources: pd.DataFrame, types: Iterable[str] | None = None) -> dict[str, str]:
+    df = resources if types is None else resources[resources["resource_type"].isin(list(types))]
+    lookup = dict(zip(df["resource_id"], df["resource_id"]))
+    lookup.update(dict(zip(df["name"], df["resource_id"])))
+    return lookup
+
+
+def event_resource_ids(ev, lookup: dict[str, str]) -> list[str]:
+    found = []
+    for token in [*ev["rooms"], *ev["vehicles"], *ev["equipment"]]:
+        rid = lookup.get(token)
+        if rid and rid not in found:
+            found.append(rid)
+    return found
+
+
+def _resource_double_booking(events, resources, types, rule_id) -> list[Violation]:
+    lookup = resource_lookup(resources, types)
+    names = dict(zip(resources["resource_id"], resources["name"]))
+    by_res: dict[str, list[dict]] = {}
+    for ev in active(events).to_dict("records"):
+        for rid in event_resource_ids(ev, lookup):
+            by_res.setdefault(rid, []).append(ev)
+    out = []
+    for rid, evs in by_res.items():
+        # A program carried by a vehicle booking is judged through that booking only.
+        trips = [e for e in evs if e["event_type"] == "vehicle"]
+        evs = [e for e in evs if not any(same_trip(t, e) for t in trips)]
+        for a, b in _pairs(evs, lambda x, y: raw_overlap(x, y) and not same_trip(x, y)
+                           and not same_booking(x, y) and not same_activity(x, y)):
+            label = names.get(rid, rid)
+            out.append(Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]),
+                                 label, f"{label} is booked for {describe(a)} and {describe(b)}.",
+                                 recommend_resolution(a, b)))
+    return out
+
+
+def check_vehicle_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
+    """No double-booked vehicles."""
+    return _resource_double_booking(events, resources, ("vehicle",), "vehicle_double_booked")
+
+
+def check_room_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
+    """No double-booked rooms (meeting rooms, MPRs, lodge rooms). Shared areas like The Hub don't count."""
+    return _resource_double_booking(events, resources, ("room", "lodge room"), "room_double_booked")
+
+
+def check_horse_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
+    """A horse can't be in two places at once."""
+    return _resource_double_booking(events, resources, ("horse",), "horse_double_booked")
+
+
+# ---------------------------------------------------------------------------
+# All checks
+# ---------------------------------------------------------------------------
+
+
+def violations_frame(found: list[Violation]) -> pd.DataFrame:
+    rows = [{"key": v.key, **asdict(v)} for v in found]
+    df = pd.DataFrame(rows, columns=VIOLATION_COLUMNS)
+    return df.drop_duplicates("key").sort_values(["date", "rule"]).reset_index(drop=True) if not df.empty else df
+
+
+def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
+                   window: tuple | None = None) -> pd.DataFrame:
+    """Every rule over the snapshot. `window` = (first day, last day) of the snapshot."""
+    summary = staff_week_summary(events, staff, snapshot_weeks(events, window))
+    found: list[Violation] = []
+    for check in (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,
+                  check_block_capacity, check_time_blocks, check_weekdays_only, check_oc_groups_by_request):
+        found += check(events)
+    found += check_staff_double_booking(events, staff)
+    found += check_weekly_hours(events, staff, summary)
+    found += check_days_off(events, staff, summary)
+    found += check_specialist_hours(events, staff, summary)
+    found += check_vehicle_double_booking(events, resources)
+    found += check_room_double_booking(events, resources)
+    found += check_horse_double_booking(events, resources)
+    return violations_frame(found)
+
+
+def needs_attention(events: pd.DataFrame) -> pd.DataFrame:
+    """Not rule breaks, but things the scheduling meeting should see."""
+    act = active(events)
+    rows = []
+    for ev in act.to_dict("records"):
+        reason = ""
+        if "NOT STAFFED" in ev["notes"]:
+            reason = "Marked “Not Staffed” on the calendar"
+        elif pd.notna(ev["spots_remaining"]) and ev["spots_remaining"] < 0:
+            reason = f"Overbooked by {int(-ev['spots_remaining'])} in the Portal"
+        elif ev["source"] == "portal" and pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) \
+                and ev["staff_assigned"] < ev["staff_expected"]:
+            reason = f"{int(ev['staff_assigned'])} of {int(ev['staff_expected'])} expected staff assigned"
+        if reason:
+            rows.append({"event_id": ev["event_id"], "date": ev["start"].date(), "title": ev["title"], "reason": reason})
+    return pd.DataFrame(rows, columns=["event_id", "date", "title", "reason"])
+
+
+# ---------------------------------------------------------------------------
+# Who needs to know
+# ---------------------------------------------------------------------------
+_ROLE_TEAMS = {
+    "instructor": "{dept} instructors",
+    "group facilitator": "Group facilitators",
+    "program specialist": "{dept} program specialists",
+    "intern": "Interns",
+    "volunteer": "Volunteer coordinator",
+    "manager": "{dept} managers",
+}
+
+
+def who_needs_to_know(ev, staff: pd.DataFrame | None = None) -> list[str]:
+    """Departments and teams a change to this event touches."""
+    teams = [f"{ev['department']} (owner)"]
+    if staff is not None and len(ev["staff"]):
+        for p in staff[staff["staff_id"].isin(ev["staff"])].to_dict("records"):
+            teams.append(_ROLE_TEAMS.get(p["role"], "{dept} staff").format(dept=p["department"]))
+    codes = codes_of(ev)
+    if set(codes) & set(C.BLOCK_CAP_CODES):
+        teams.append("Recreation managers")
+    if "SKI" in codes or ev["department"] in ("Ski & Snowboard", "Competition") \
+            or ev["location"] == "McGrath Mountain Center":
+        teams.append("Ski & Snowboard team")
+    if ev["event_type"] in C.GROUP_EVENT_TYPES or ev["group_name"]:
+        teams.append("Group reservations")
+    if ev["event_type"] in ("overnight group", "lodge stay") or any(r.startswith("Lodge") for r in ev["rooms"]):
+        teams.append("Lodge")
+    if ev["event_type"] in ("overnight group", "GF shift"):
+        teams.append("Group facilitators")
+    if ev["vehicles"]:
+        teams.append("Vehicle schedule (and the printed copy)")
+    if ev["equipment"]:
+        teams.append("Equipment")
+    return list(dict.fromkeys(teams))
+
+
+# ---------------------------------------------------------------------------
+# Find availability
+# ---------------------------------------------------------------------------
+CANDIDATE_ID = "__candidate__"
+
+
+def candidate_blocks(code: str, booking_type: str) -> list[dict]:
+    """Blocks a booking of this type could use (evening blocks only for overnight groups)."""
+    out = []
+    for b in C.BLOCK_SETS[C.PROGRAMS[code]["blocks"]]:
+        if b["kind"] == "lunch":
+            continue
+        if b["kind"] in ("overnight_only", "overnight_by_request") and booking_type != "overnight group":
+            continue
+        out.append(b)
+    return out
+
+
+def staff_needed(group_size: int, support_level: str) -> int:
+    return max(1, math.ceil(group_size / C.SUPPORT_RATIO[support_level]))
+
+
+def staff_pool(staff: pd.DataFrame, code: str, booking_type: str) -> pd.DataFrame:
+    roles, depts = C.STAFF_POOLS[code]
+    mask = staff["role"].isin(roles) & staff["department"].isin(depts)
+    if booking_type == "overnight group":
+        x_roles, x_depts = C.OVERNIGHT_EXTRA_POOL
+        mask |= staff["role"].isin(x_roles) & staff["department"].isin(x_depts)
+    return staff[mask]
+
+
+def free_staff(candidate: dict, people_by_id: dict[str, list[dict]], pool: pd.DataFrame,
+               week_hours: dict[str, float], week_days: dict[str, set]) -> list[str]:
+    """Qualified people who could take this booking without breaking a staff rule.
+
+    `people_by_id` maps staff_id -> that day's events for the person.
+    """
+    pad_s, pad_e = padded_window(candidate)
+    need_h = (pad_e - pad_s).total_seconds() / 3600
+    d = candidate["start"].date()
+    free = []
+    for person in (pool.to_dict("records") if isinstance(pool, pd.DataFrame) else pool):
+        sid = person["staff_id"]
+        evs = people_by_id.get(sid, [])
+        if any(e["event_type"] == "time off" for e in evs):
+            continue
+        timed_evs = [e for e in evs if not e["all_day"]]
+        if any(e["event_type"] not in C.SHIFT_EVENT_TYPES and staff_overlap(candidate, e) for e in timed_evs):
+            continue
+        on_shift = any(e["event_type"] in C.SHIFT_EVENT_TYPES and e["start"] <= pad_s and e["end"] >= pad_e
+                       for e in timed_evs)
+        if not on_shift:
+            limit = hour_limit(person)
+            if limit is not None and week_hours.get(sid, 0.0) + need_h > limit:
+                continue
+            days = week_days.get(sid, set())
+            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and d not in days \
+                    and len(days) >= 7 - C.MIN_DAYS_OFF_PER_WEEK:
+                continue
+        free.append(sid)
+    return free
+
+
+_CANDIDATE_CHECKS = (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,
+                     check_block_capacity, check_time_blocks, check_weekdays_only, check_oc_groups_by_request)
+
+
+def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
+                      start_date: date, end_date: date, program_code: str, group_size: int,
+                      support_level: str, booking_type: str = "day group") -> pd.DataFrame:
+    """Every candidate block in the range, marked Open, Request only or Blocked, with reasons.
+
+    All candidate blocks are checked in one pass: blocks never overlap each other,
+    so adding them together gives the same answers as adding them one at a time.
+    Where the program is sold as Portal offerings, a block with enough spots left
+    is open to join; one without enough spots is blocked.
+    """
+    prog = C.PROGRAMS[program_code]
+    first, last = pd.Timestamp(start_date), pd.Timestamp(end_date) + pd.Timedelta(days=1)
+    act = active(events)
+    act = act[(act["start"] < last) & (act["end"] > first)]
+    daily = staff_daily_hours(events)
+    if not daily.empty:
+        daily["week_start"] = daily["date"].apply(week_start)
+    needed = staff_needed(group_size, support_level)
+    pool = staff_pool(staff, program_code, booking_type)
+    dept = "Groups & Military" if booking_type == "overnight group" else C.PROGRAM_DEPARTMENTS.get(program_code, C.UNASSIGNED)
+
+    cands: list[dict] = []
+    d = start_date
+    while d <= end_date:
+        for b in candidate_blocks(program_code, booking_type):
+            cands.append({
+                "event_id": f"{CANDIDATE_ID}{d:%Y%m%d}{b['start']:%H%M}", "source": "candidate",
+                "title": f"New {prog['name']} {booking_type}", "department": dept, "event_type": booking_type,
+                "program": prog["name"], "program_code": program_code,
+                "start": pd.Timestamp(datetime.combine(d, b["start"])), "end": pd.Timestamp(datetime.combine(d, b["end"])),
+                "all_day": False, "buffer_before_min": prog["before"], "buffer_after_min": prog["after"],
+                "location": prog["location"], "rooms": [prog["room"]] if prog["room"] else [], "vehicles": [],
+                "equipment": [prog["equipment"]] if prog["equipment"] else [], "staff": [],
+                "group_name": "New booking", "status": "confirmed", "manager_approved": False,
+                "parse_confidence": "high", "spots_remaining": float("nan"), "staff_expected": float("nan"),
+                "staff_assigned": float("nan"), "notes": "", "calendar": "", "updated_at": pd.Timestamp.max,
+                "_block": b["label"],
+            })
+        d += timedelta(days=1)
+    if not cands:
+        return pd.DataFrame(columns=["date", "day", "block", "start", "end", "status", "staff_free",
+                                     "staff_needed", "portal_spots", "reasons"])
+    cand_df = pd.DataFrame(cands)
+    trial = pd.concat([act, cand_df.drop(columns=["_block"])], ignore_index=True)
+    trial["all_day"] = trial["all_day"].astype(bool)
+    trial["manager_approved"] = trial["manager_approved"].astype(bool)
+
+    # Rule hits per candidate, with the other events involved.
+    hits: dict[str, list[tuple[Violation, set[str]]]] = {c["event_id"]: [] for c in cands}
+    found = [v for check in _CANDIDATE_CHECKS for v in check(trial)]
+    found += [v for check in (check_room_double_booking, check_horse_double_booking) for v in check(trial, resources)]
+    for v in found:
+        for eid in v.event_ids:
+            if eid in hits:
+                hits[eid].append((v, set(v.event_ids) - {eid}))
+
+    keep = ["staff_id", "event_type", "start", "end", "all_day", "buffer_before_min", "buffer_after_min"]
+    people = explode_staff(act)[keep]
+    people_by_day: dict[date, dict[str, list[dict]]] = {}
+    pool_rows = pool.to_dict("records")
+    portal = act[(act["source"] == "portal") & act["program_code"].str.split("/").apply(lambda cs: program_code in cs)]
+    rows = []
+    for cand in cands:
+        cid, start, end, d = cand["event_id"], cand["start"], cand["end"], cand["start"].date()
+        reasons, request_reasons, notes = [], [], []
+        season = season_for(d)
+        if season not in prog["seasons"]:
+            reasons.append(f"{prog['name']} isn't offered in {season} (config).")
+        elif prog.get("ski_season_only") and not in_ski_season(d):
+            reasons.append("Outside ski season.")
+        offers = portal[(portal["start"] < end) & (portal["end"] > start)]
+        known = offers["spots_remaining"].dropna()
+        spots = int(known.clip(lower=0).sum()) if not known.empty else None
+        joinable = spots is not None and spots >= group_size
+        offer_ids = set(offers["event_id"])
+        for v, others in hits[cid]:
+            if joinable and others and others <= offer_ids:
+                continue  # the clash is the offering itself, which has room to join
+            text = v.message.replace(f"“{cand['title']}”", "This booking")
+            if v.rule_id in RESOURCE_RULES:
+                text = f"{v.subject} is already booked then."
+            if v.severity == "check":
+                notes.append(text)
+            else:
+                (request_reasons if v.request_only else reasons).append(text)
+        if prog.get("groups_by_request") and booking_type in C.GROUP_EVENT_TYPES:
+            request_reasons = ["Outdoor Climbing for groups is by request only."]
+        if spots is not None:
+            if joinable:
+                notes.insert(0, f"Joins the Portal offering here ({spots} spot(s) left).")
+            else:
+                reasons.append(f"Only {spots} spot(s) left in Portal offerings for this block.")
+        # Staffing.
+        if pool.empty:
+            free = []
+            notes.append("No qualified staff on the shared calendars to check.")
+        else:
+            wk = daily[daily["week_start"] == week_start(d)] if not daily.empty else daily
+            week_hours = wk.groupby("staff_id")["hours"].sum().to_dict() if not wk.empty else {}
+            week_days = wk.groupby("staff_id")["date"].apply(set).to_dict() if not wk.empty else {}
+            if d not in people_by_day:
+                day_people = people[(people["start"] < pd.Timestamp(d) + pd.Timedelta(days=1))
+                                    & (people["end"] > pd.Timestamp(d))]
+                people_by_day[d] = {sid: g.to_dict("records") for sid, g in day_people.groupby("staff_id")}
+            free = free_staff(cand, people_by_day[d], pool_rows, week_hours, week_days)
+            if len(free) < needed:
+                reasons.append(f"Only {len(free)} qualified staff free; this booking needs {needed} "
+                               f"(support level {support_level}, {group_size} participants).")
+        status = "Blocked" if reasons else ("Request only" if request_reasons else "Open")
+        rows.append({
+            "date": d, "day": f"{d:%a}", "block": cand["_block"], "start": start, "end": end, "status": status,
+            "staff_free": len(free), "staff_needed": needed, "portal_spots": spots,
+            "reasons": " ".join(dict.fromkeys(reasons or request_reasons or notes)),
+        })
+    return pd.DataFrame(rows)

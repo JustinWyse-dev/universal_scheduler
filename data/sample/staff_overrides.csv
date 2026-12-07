@@ -1,0 +1,27 @@
+staff_id,email,name,role,department,hourly,max_weekly_hours
+,indy.talus@example.org,Indy Talus,instructor,Recreation,true,41
+,rowan.drift@example.org,Rowan Drift,instructor,Recreation,true,41
+,harper.cirque@example.org,Harper Cirque,instructor,Recreation,true,41
+,hollis.granite@example.org,Hollis Granite,instructor,Recreation,true,41
+,teagan.willow@example.org,Teagan Willow,instructor,Recreation,true,41
+,morgan.shale@example.org,Morgan Shale,instructor,Recreation,true,41
+,wren.glade@example.org,Wren Glade,instructor,Adventure,true,41
+,darby.lupine@example.org,Darby Lupine,instructor,Adventure,true,41
+,sawyer.tamarack@example.org,Sawyer Tamarack,instructor,Adventure,true,41
+,oakley.butte@example.org,Oakley Butte,program specialist,Recreation,true,40
+,tatum.summit@example.org,Tatum Summit,program specialist,Recreation,true,40
+,bryce.aspen@example.org,Bryce Aspen,instructor,Equestrian,true,41
+,quinn.kestrel@example.org,Quinn Kestrel,instructor,Equestrian,true,41
+,ellis.heron@example.org,Ellis Heron,group facilitator,Groups & Military,true,41
+,parker.arroyo@example.org,Parker Arroyo,group facilitator,Groups & Military,true,41
+,lane.canyon@example.org,Lane Canyon,group facilitator,Groups & Military,true,41
+,avery.cedar@example.org,Avery Cedar,manager,Recreation,false,
+,casey.bristlecone@example.org,Casey Bristlecone,manager,Recreation,false,
+,dakota.alder@example.org,Dakota Alder,manager,Recreation,false,
+,emery.pinyon@example.org,Emery Pinyon,intern,Recreation,true,29
+,arden.birch@example.org,Arden Birch,intern,Recreation,true,29
+,blake.mesa@example.org,Blake Mesa,intern,Recreation,true,29
+,shiloh.ridgeway@example.org,Shiloh Ridgeway,instructor,Camps/Community/Education,true,41
+,remy.marten@example.org,Remy Marten,instructor,Camps/Community/Education,true,41
+,marlo.quarry@example.org,Marlo Quarry,instructor,Ski & Snowboard,true,41
+,finley.basin@example.org,Finley Basin,instructor,Ski & Snowboard,true,41

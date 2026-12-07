@@ -1,0 +1,19 @@
+# NAC brand theme. Fonts: Futura / Gandhi Sans are licensed, so the app loads the
+# closest free fallbacks (Jost, Lato) in roundup/ui.py and falls back to system fonts.
+[theme]
+base = "light"
+primaryColor = "#003C69"              # NAC Navy
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#E6ECF0"  # navy at 10%
+textColor = "#111111"
+font = "sans serif"
+
+[server]
+headless = true
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

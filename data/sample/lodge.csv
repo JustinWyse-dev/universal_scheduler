@@ -1,0 +1,9 @@
+name,b_25_start_date_c,b_25_end_date_c,reservation_type,reservation_status,resource_name,number_of_rooms,number_of_guests_c,type_c,last_modified_date
+R-S00001,2026-12-09T00:00:00Z,2026-12-12T00:00:00Z,Lodge Room,Confirmed,"Room 101 - 2 Twin (Lodge, National Ability Center)",1,2,Program,2026-12-04T12:00:00Z
+R-S00002,2026-12-09T00:00:00Z,2026-12-12T00:00:00Z,Lodge Room,Confirmed,"Room 102 - 2 Twin (Roll-in) (Lodge, National Ability Center)",1,2,Program,2026-12-04T12:00:00Z
+R-S00003,2026-12-09T00:00:00Z,2026-12-12T00:00:00Z,Lodge Room,Confirmed,"Room 103 - Queen (Lodge, National Ability Center)",1,1,Program,2026-12-04T12:00:00Z
+R-S00004,2026-12-23T00:00:00Z,2026-12-26T00:00:00Z,Lodge Room,Hold,"Room 104 - 2 Twin (Roll-in) (Lodge, National Ability Center)",1,2,Program,2026-12-04T12:00:00Z
+R-S00005,2026-12-02T00:00:00Z,2027-01-16T00:00:00Z,Lodge Room,Confirmed,"Room 201 - 2 Twin (Lodge, National Ability Center)",1,1,Resident,2026-12-04T12:00:00Z
+R-S00006,2026-12-13T00:00:00Z,2026-12-16T00:00:00Z,Lodge Room,Hold,"Room 202 - Queen (Lodge, National Ability Center)",1,2,Non-Program,2026-12-04T12:00:00Z
+R-S00007,2026-12-15T00:00:00Z,2026-12-17T00:00:00Z,Lodge Room,Confirmed,"Room 202 - Queen (Lodge, National Ability Center)",1,1,Non-Program,2026-12-04T12:00:00Z
+R-S00008,2026-12-27T00:00:00Z,2026-12-30T00:00:00Z,Lodge Room,Confirmed,"Room 105 - 2 Twin (Lodge, National Ability Center)",1,2,Program,2026-12-04T12:00:00Z

@@ -1,0 +1,216 @@
+"""The only place pages get data from.
+
+load_events(), load_staff() and load_resources() pick real or sample mode
+(config.DATA_MODE / env DATA_MODE) and read the matching snapshot through
+roundup/sources/. Pages never read files or call connectors themselves.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from pathlib import Path
+
+import pandas as pd
+
+from . import config as C
+from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
+from .sources import manual, metabase, outlook
+from .sources.outlook import SNAPSHOT_FILE
+
+_ROLE_FROM_TYPE = {
+    "GF shift": "group facilitator",
+    "MOD": "manager",
+    "staff shift": "staff",
+    "session": "instructor", "individual lesson": "instructor", "day group": "instructor",
+    "overnight group": "instructor", "camp": "instructor", "offering": "instructor",
+}
+_ROLE_ORDER = ("program specialist", "group facilitator", "intern", "instructor", "manager", "volunteer", "staff")
+
+
+@dataclass
+class Snapshot:
+    mode: str                     # "real" or "sample"
+    folder: Path
+    events: pd.DataFrame
+    staff: pd.DataFrame
+    resources: pd.DataFrame
+    refreshed_at: str = ""
+    window: tuple[str, str] = ("", "")
+    messages: list[str] = field(default_factory=list)
+    # Rows dropped because a start or end time was missing (shown on Data health).
+    missing_times: pd.DataFrame = field(default_factory=pd.DataFrame)
+
+
+def resolve_mode(requested: str | None = None) -> str:
+    mode = (requested or C.DATA_MODE or "auto").lower()
+    has_real = (C.RAW_DIR / SNAPSHOT_FILE).exists()
+    if mode == "real":
+        return "real" if has_real else "sample"
+    if mode == "sample":
+        return "sample"
+    return "real" if has_real else "sample"
+
+
+def _read_refresh_info(folder: Path) -> tuple[str, tuple[str, str]]:
+    path = folder / "refreshed_at.txt"
+    if not path.exists():
+        return "", ("", "")
+    info = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines() if "=" in line)
+    return info.get("refreshed_at", ""), (info.get("window_start", ""), info.get("window_end", ""))
+
+
+def build_staff(raw: pd.DataFrame, overrides: pd.DataFrame | None = None) -> pd.DataFrame:
+    """People seen as attendees on shared calendars, with inferred department and role."""
+    people: dict[str, dict] = {}
+    if not raw.empty and "staff" in raw.columns:
+        for ev in raw.to_dict("records"):
+            ids = ev.get("staff") if isinstance(ev.get("staff"), list) else []
+            names = ev.get("staff_names") if isinstance(ev.get("staff_names"), list) else [""] * len(ids)
+            emails = ev.get("staff_emails") if isinstance(ev.get("staff_emails"), list) else [""] * len(ids)
+            for sid, name, email in zip(ids, names, emails):
+                p = people.setdefault(sid, {"names": Counter(), "emails": set(), "depts": Counter(), "roles": set()})
+                if name:
+                    p["names"][name] += 1
+                if email:
+                    p["emails"].add(email.lower())
+                if ev.get("department") and ev["department"] != C.UNASSIGNED and ev.get("event_type") not in ("MOD", "meeting"):
+                    p["depts"][ev["department"]] += 1
+                role = _ROLE_FROM_TYPE.get(ev.get("event_type"))
+                if ev.get("calendar") == C.OUTLOOK_CALENDARS.get("internschedule") and ev.get("event_type") == "staff shift":
+                    role = "intern"
+                if role:
+                    p["roles"].add(role)
+    rows = []
+    for sid, p in people.items():
+        roles = sorted(p["roles"], key=lambda r: _ROLE_ORDER.index(r) if r in _ROLE_ORDER else 99)
+        role = roles[0] if roles else "staff"
+        rows.append({
+            "staff_id": sid,
+            "name": p["names"].most_common(1)[0][0] if p["names"] else sid,
+            "email": "; ".join(sorted(p["emails"])),
+            "department": p["depts"].most_common(1)[0][0] if p["depts"] else C.UNASSIGNED,
+            "role": role, "roles_seen": roles,
+            "hourly": role not in C.SALARIED_ROLES, "max_weekly_hours": C.HOURLY_MAX_WEEKLY_HOURS,
+        })
+    staff = pd.DataFrame(rows, columns=["staff_id", "name", "email", "department", "role", "roles_seen",
+                                        "hourly", "max_weekly_hours"])
+    if overrides is not None and not overrides.empty:
+        staff = apply_overrides(staff, overrides)
+    return normalize_staff(staff)
+
+
+def apply_overrides(staff: pd.DataFrame, overrides: pd.DataFrame) -> pd.DataFrame:
+    """staff_overrides.csv: match by staff_id, email or name; set role/department/hourly/max hours."""
+    staff = staff.copy()
+    for o in overrides.fillna("").astype(str).to_dict("records"):
+        mask = pd.Series(False, index=staff.index)
+        if o.get("staff_id"):
+            mask |= staff["staff_id"] == o["staff_id"]
+        if o.get("email"):
+            mask |= staff["email"].str.lower().str.contains(o["email"].lower(), regex=False)
+        if o.get("name"):
+            mask |= staff["name"].str.lower() == o["name"].lower()
+        if not mask.any():
+            continue
+        for col in ("role", "department"):
+            if o.get(col):
+                staff.loc[mask, col] = o[col]
+        if o.get("hourly"):
+            staff.loc[mask, "hourly"] = o["hourly"].lower() in ("true", "1", "yes", "y")
+        if o.get("max_weekly_hours"):
+            staff.loc[mask, "max_weekly_hours"] = float(o["max_weekly_hours"])
+    return staff
+
+
+def build_resources(events: pd.DataFrame) -> pd.DataFrame:
+    """Rooms, vehicles and lodge rooms seen in events, plus config placeholders (bikes, horses)."""
+    rows = []
+    # Only rooms with their own booking mailbox are exclusive; a space named in a
+    # location ("Observation Room", "The Hub") is an area several groups can share.
+    bookable = set(C.ROOM_MAILBOXES.values()) - set(C.SHARED_AREAS)
+    for room in sorted({r for rs in events["rooms"] for r in rs}):
+        loc = next((l for l, rs in C.LOCATIONS.items() if room in rs), "")
+        if room.lower().startswith("lodge room"):
+            rows.append({"resource_id": room, "name": room, "resource_type": "lodge room", "location": "The Ranch"})
+        elif room in bookable:
+            rows.append({"resource_id": room, "name": room, "resource_type": "room", "location": loc})
+        else:
+            rows.append({"resource_id": room, "name": room, "resource_type": "area", "location": loc})
+    for v in sorted({v for vs in events["vehicles"] for v in vs}):
+        prefix = re.match(r"[A-Z]+", v).group(0) if re.match(r"[A-Z]+", v) else ""
+        kind = C.VEHICLE_KINDS.get(prefix, "Vehicle")
+        rows.append({"resource_id": v, "name": f"{kind} {v[len(prefix):]}", "resource_type": "vehicle", "location": ""})
+    for p in C.PLACEHOLDER_RESOURCES:
+        rows.append({**p, "source": "placeholder"})
+    df = pd.DataFrame(rows)
+    df["source"] = df.get("source", pd.Series(dtype=str)).fillna("events")
+    return normalize_resources(df)
+
+
+def load_snapshot(mode: str | None = None) -> Snapshot:
+    mode = resolve_mode(mode)
+    folder = C.RAW_DIR if mode == "real" else C.SAMPLE_DIR
+    frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), metabase.load(folder)]
+    messages: list[str] = []
+    if mode == "real":
+        manual_df, messages = manual.load(C.MANUAL_DIR)
+        frames.append(manual_df)
+    frames = [f.dropna(axis=1, how="all") for f in frames if not f.empty]
+    raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    overrides_path = folder / "staff_overrides.csv"
+    overrides = pd.read_csv(overrides_path, dtype=str) if overrides_path.exists() else None
+    staff = build_staff(raw, overrides)
+    events = normalize_events(raw) if not raw.empty else empty_events()
+    no_time = events["start"].isna() | events["end"].isna()
+    missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
+    events = events[~no_time].sort_values("start").reset_index(drop=True)
+    refreshed, window = _read_refresh_info(folder)
+    return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing)
+
+
+def snapshot_stamp(mode: str | None = None) -> float:
+    """Changes whenever /refresh-data writes new files, so cached loads refresh."""
+    folder = C.RAW_DIR if resolve_mode(mode) == "real" else C.SAMPLE_DIR
+    files = [p for p in folder.glob("*.csv")] + [folder / "refreshed_at.txt"]
+    manual_files = list(C.MANUAL_DIR.glob("*")) if C.MANUAL_DIR.exists() else []
+    return max((p.stat().st_mtime for p in files + manual_files if p.exists()), default=0.0)
+
+
+def mountain_now() -> datetime:
+    """Wall-clock time in Utah (naive), whatever the machine's time zone."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(C.TIMEZONE)).replace(tzinfo=None)
+    except Exception:  # no tz database: fall back to the machine's clock
+        return datetime.now()
+
+
+def mountain_today() -> date:
+    return mountain_now().date()
+
+
+def load_events(mode: str | None = None) -> pd.DataFrame:
+    return load_snapshot(mode).events
+
+
+def load_staff(mode: str | None = None) -> pd.DataFrame:
+    return load_snapshot(mode).staff
+
+
+def load_resources(mode: str | None = None) -> pd.DataFrame:
+    return load_snapshot(mode).resources
+
+
+def app_today(events: pd.DataFrame, mode: str = "sample") -> date:
+    """Today (Mountain time) if the data covers it, otherwise a date the data does cover."""
+    today = mountain_today()
+    if events.empty:
+        return today
+    first, last = events["start"].min().date(), events["end"].max().date()
+    if first <= today <= last:
+        return today
+    if mode == "sample" and first <= C.SAMPLE_ANCHOR_DATE <= last:
+        return C.SAMPLE_ANCHOR_DATE
+    return first if today < first else last

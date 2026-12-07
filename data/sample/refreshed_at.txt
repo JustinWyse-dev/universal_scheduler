@@ -1,0 +1,3 @@
+refreshed_at=2026-12-07T07:00-07:00
+window_start=2026-11-30
+window_end=2027-01-04

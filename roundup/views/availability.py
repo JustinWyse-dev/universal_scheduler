@@ -1,0 +1,91 @@
+"""Find availability: open blocks for a program, with the reasons a block is closed."""
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .. import config as C
+from .. import data, rules, ui
+
+_STATUS_ICON = {"Open": "✔ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
+
+
+@st.cache_data(show_spinner="Checking every time block…", max_entries=32)
+def _find(mode: str, stamp: float, first, last, code: str, size: int, support: str, btype: str) -> pd.DataFrame:
+    snap, _, _ = ui._load(mode, stamp)
+    return rules.find_availability(snap.events, snap.staff, snap.resources, first, last, code, size, support, btype)
+_SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
+                 "III": "Level III · one-to-one support"}
+
+
+def render(ctx: ui.Context) -> None:
+    st.title("Find availability")
+    st.caption("Checks every time block against the rules, staffing on the shared calendars and Portal capacity. "
+               "Read-only: it suggests blocks, it doesn't book anything.")
+    with st.form("avail_form", border=True):
+        top = st.columns([1, 1])
+        start, end = ctx.default_day, min(ctx.default_day + timedelta(days=13), ctx.last_day)
+        if end < start:
+            end = start
+        dates = top[0].date_input("Dates", value=(start, end), key="avail_dates", format="MM/DD/YYYY")
+        codes = list(C.PROGRAMS)
+        code = top[1].selectbox("Program", codes, format_func=lambda k: f"{C.PROGRAMS[k]['name']} ({k})",
+                                index=codes.index("IC") if "IC" in codes else 0, key="avail_prog")
+        c = st.columns([1, 2, 2])
+        size = c[0].number_input("Group size", min_value=1, max_value=200, value=8, step=1, key="avail_size")
+        support = c[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_HELP[s],
+                                 key="avail_support")
+        btype = c[2].selectbox("Booking type", C.BOOKING_TYPES, key="avail_type")
+        st.form_submit_button("Find open blocks", type="primary")
+    if isinstance(dates, (list, tuple)) and len(dates) == 2:
+        first, last = dates
+    else:
+        first = last = dates[0] if isinstance(dates, (list, tuple)) and dates else start
+    if (last - first).days > 62:
+        st.warning("Showing the first 63 days of that range.")
+        last = first + timedelta(days=62)
+
+    result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, code, int(size), support, btype)
+    if ctx.snap.mode == "real" and not result.empty:
+        # Blocks that have already started today can't be booked.
+        now = pd.Timestamp(data.mountain_now())
+        started = result["start"] < now
+        if started.any():
+            st.caption(f"{int(started.sum())} block(s) earlier today are left out because they've already started.")
+        result = result[~started].reset_index(drop=True)
+    if result.empty:
+        st.info("No time blocks to check for that program and booking type.")
+        return
+    counts = result["status"].value_counts()
+    m = st.columns(4)
+    m[0].metric("Open", int(counts.get("Open", 0)))
+    m[1].metric("Request only", int(counts.get("Request only", 0)))
+    m[2].metric("Blocked", int(counts.get("Blocked", 0)))
+    m[3].metric("Staff needed", int(result["staff_needed"].iloc[0]),
+                help=f"{size} participants at support level {support}: one staff member per "
+                     f"{C.SUPPORT_RATIO[support]} (ratio TO CONFIRM in config.py)")
+    show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi",
+                                default=["Open", "Request only"], key="avail_show")
+    view = result[result["status"].isin(show or ["Open", "Request only", "Blocked"])].copy()
+    view["Status"] = view["status"].map(_STATUS_ICON)
+    view["Date"] = view["date"].apply(lambda d: f"{d:%a %b} {d.day}")
+    view["portal_spots"] = view["portal_spots"].apply(lambda v: "—" if pd.isna(v) else f"{int(v)}")
+    st.dataframe(
+        view[["Status", "Date", "block", "staff_free", "staff_needed", "portal_spots", "reasons"]],
+        hide_index=True, height=min(640, 38 + 35 * max(1, len(view))),
+        column_config={
+            "block": st.column_config.TextColumn("Block"),
+            "staff_free": st.column_config.NumberColumn("Qualified staff free"),
+            "staff_needed": st.column_config.NumberColumn("Staff needed"),
+            "portal_spots": st.column_config.TextColumn("Portal spots left",
+                                                        help="Only for programs sold in the Portal; — means none listed"),
+            "reasons": st.column_config.TextColumn("Why", width="large"),
+        })
+    st.caption("“Qualified staff” = people whose role and department fit the program (config.STAFF_POOLS) and who "
+               "aren't already booked, on time off, over their weekly hours or out of days. Roles come from the "
+               "calendars and data/raw/staff_overrides.csv.")
+    st.download_button("Download CSV", result.to_csv(index=False).encode("utf-8"),
+                       file_name=f"roundup-availability-{code}-{first:%Y%m%d}.csv", mime="text/csv",
+                       key="avail_csv", on_click="ignore")

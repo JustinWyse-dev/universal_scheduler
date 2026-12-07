@@ -1,0 +1,141 @@
+"""Build the data/raw snapshot from /refresh-data staging files.
+
+    .\\.venv\\Scripts\\python.exe -m roundup.refresh --start 2026-11-30 --end 2027-01-04
+
+Reads data/raw/staging/outlook/<calendar>/*.jsonl and
+data/raw/staging/metabase/<name>*.json, cleans everything a second time,
+writes the snapshot CSVs plus refreshed_at.txt, then deletes staging (unless
+--keep-staging). It never calls a connector.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from . import config as C
+from .sources import metabase, outlook
+from .sources.common import (EMAIL_RE, clean_location, clean_notes, clean_person_name, clean_subject,
+                             is_org_address)
+
+METABASE_FILES = {
+    "portal_offerings": (metabase.PORTAL_FILE, metabase.PORTAL_COLUMNS, ["id"]),
+    "lodge": (metabase.LODGE_FILE, metabase.LODGE_COLUMNS, ["name", "resource_name", "b_25_start_date_c"]),
+    "group_estimates": (metabase.GROUP_FILE, metabase.GROUP_COLUMNS, ["id"]),
+}
+
+
+def ensure_ignored(raw_dir: Path) -> None:
+    """Refuse to write real data unless git ignores data/raw/."""
+    probe = (raw_dir / "x").relative_to(C.ROOT).as_posix()
+    try:
+        res = subprocess.run(["git", "check-ignore", probe], cwd=C.ROOT, capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return
+        if res.returncode == 1:
+            sys.exit(f"Stopped: git does not ignore {probe}. Add data/raw/ to .gitignore first.")
+    except FileNotFoundError:
+        pass  # git not on PATH: fall back to reading .gitignore
+    text = (C.ROOT / ".gitignore").read_text(encoding="utf-8") if (C.ROOT / ".gitignore").exists() else ""
+    if "data/raw/" not in text:
+        sys.exit("Stopped: .gitignore doesn't list data/raw/.")
+
+
+def _clean_attendees(items) -> list[list[str]]:
+    """NAC attendees only: partner and guest names/addresses are never written."""
+    out = []
+    for item in items or []:
+        if not (isinstance(item, (list, tuple)) and len(item) >= 2):
+            continue
+        address = str(item[1]).strip()
+        if EMAIL_RE.fullmatch(address) and is_org_address(address):
+            out.append([clean_person_name(str(item[0])), address])
+    return out
+
+
+def build_outlook(staging: Path) -> pd.DataFrame:
+    rows: dict[tuple[str, str], dict] = {}
+    bad = 0
+    for path in sorted((staging / "outlook").glob("*/*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                bad += 1
+                continue
+            cal = str(e.get("cal") or path.parent.name).split("_")[0]
+            key = (cal, str(e.get("id", "")))
+            rows[key] = {
+                "calendar": cal,
+                "event_id": key[1],
+                "subject": clean_subject(str(e.get("subject", ""))),
+                "start": str(e.get("start", ""))[:19],
+                "end": str(e.get("end", ""))[:19],
+                "all_day": bool(e.get("all_day")),
+                "location": clean_location(str(e.get("location", "") or "")),
+                "attendees": json.dumps(_clean_attendees(e.get("attendees"))),
+                "categories": json.dumps([str(c) for c in e.get("categories") or []]),
+                "show_as": str(e.get("show_as", "")),
+                "cancelled": bool(e.get("cancelled")),
+                "notes": clean_notes(str(e.get("notes", "") or "")),
+            }
+    if bad:
+        print(f"  skipped {bad} unreadable Outlook line(s)")
+    df = pd.DataFrame(list(rows.values()), columns=outlook.SNAPSHOT_COLUMNS)
+    return df.sort_values(["start", "calendar"]).reset_index(drop=True)
+
+
+def build_metabase(staging: Path, name: str) -> pd.DataFrame:
+    _, columns, key = METABASE_FILES[name]
+    frames = []
+    for path in sorted((staging / "metabase").glob(f"{name}*.json")):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        df = pd.DataFrame(payload.get("rows", []), columns=payload.get("columns", []))
+        frames.append(df[[c for c in columns if c in df.columns]])  # whitelist only
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    df = pd.concat(frames, ignore_index=True)
+    key = [k for k in key if k in df.columns]
+    return df.drop_duplicates(subset=key, keep="last") if key else df
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--start", required=True, help="first day of the window (YYYY-MM-DD)")
+    ap.add_argument("--end", required=True, help="last day of the window (YYYY-MM-DD)")
+    ap.add_argument("--raw-dir", default=str(C.RAW_DIR))
+    ap.add_argument("--keep-staging", action="store_true", help="don't delete data/raw/staging afterwards")
+    args = ap.parse_args(argv)
+
+    raw = Path(args.raw_dir)
+    staging = raw / "staging"
+    ensure_ignored(raw)
+    if not staging.exists():
+        sys.exit(f"No staging folder at {staging}. Run /refresh-data first.")
+
+    out = build_outlook(staging)
+    out.to_csv(raw / outlook.SNAPSHOT_FILE, index=False, encoding="utf-8")
+    print(f"  {outlook.SNAPSHOT_FILE}: {len(out)} events")
+    for name, (filename, _, _) in METABASE_FILES.items():
+        df = build_metabase(staging, name)
+        df.to_csv(raw / filename, index=False, encoding="utf-8")
+        print(f"  {filename}: {len(df)} rows")
+    stamp = datetime.now().astimezone().isoformat(timespec="minutes")
+    (raw / "refreshed_at.txt").write_text(
+        f"refreshed_at={stamp}\nwindow_start={args.start}\nwindow_end={args.end}\n", encoding="utf-8")
+    print(f"  refreshed_at.txt: {stamp}")
+    if not args.keep_staging:
+        shutil.rmtree(staging)
+        print("  staging deleted")
+
+
+if __name__ == "__main__":
+    main()

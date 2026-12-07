@@ -1,0 +1,476 @@
+"""Seeded fake data shaped exactly like the real snapshot.
+
+    .\\.venv\\Scripts\\python.exe -m roundup.sample_data
+
+Writes data/sample/: outlook_events.csv, portal_offerings.csv, lodge.csv,
+group_estimates.csv, staff_overrides.csv and refreshed_at.txt, with the same
+columns and conventions /refresh-data produces (calendar times include staff
+buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
+room mailboxes as attendees). Every name is invented; addresses use
+example.org. A handful of rule violations are planted on purpose so the
+Conflicts page has something to show.
+"""
+from __future__ import annotations
+
+import json
+import random
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+import pandas as pd
+
+from . import config as C
+from .sources import metabase, outlook
+
+DOMAIN = "example.org"
+B = {b["label"].split(" ")[0]: b for b in C.REC_BLOCKS}  # "9:00–10:15" -> block
+B1, B2, B4, B5, B6, B7, EVE = (B["9:00–10:15"], B["10:30–11:45"], B["12:45–2:00"], B["2:15–3:30"],
+                               B["3:45–5:00"], B["5:15–6:30"], B["6:45–8:00"])
+LUNCH = B["12:00–12:30"]
+ROOM_MAILBOX = {v: k for k, v in C.ROOM_MAILBOXES.items()}
+CATEGORY = {"AR": "Archery", "CY": "Cycling", "MTB": "Mountain Biking", "IC": "Indoor Climbing",
+            "PB": "Pickleball", "TB": "Challenge Course/TB", "NS": "Nordic Skiing", "SS": "Snowshoeing",
+            "FTB": "Fat Tire Biking", "SH": "Sled Hockey", "OC": "Outdoor Climbing", "PS": "Paddle Sports",
+            "CC": "Challenge Course/TB", "EAL": "Equestrian"}
+
+FIRST = ["Avery", "Blake", "Casey", "Dakota", "Emery", "Finley", "Harper", "Indy", "Jordan", "Kai",
+         "Logan", "Marlo", "Noel", "Oakley", "Parker", "Quinn", "Reese", "Sawyer", "Tatum", "Wren",
+         "Rowan", "Sage", "Remy", "Ellis", "Arden", "Bryce", "Corin", "Darby", "Hollis", "Lane",
+         "Morgan", "Peyton", "Shiloh", "Teagan"]
+LAST = ["Aspen", "Birch", "Cedar", "Juniper", "Willow", "Talus", "Mesa", "Quarry", "Ridgeway",
+        "Summit", "Larkspur", "Kestrel", "Bristlecone", "Canyon", "Granite", "Alder", "Basin",
+        "Cottonwood", "Drift", "Flint", "Glade", "Heron", "Lupine", "Marten", "Pinyon", "Sorrel",
+        "Tamarack", "Yarrow", "Shale", "Moraine", "Arroyo", "Butte", "Cirque", "Dunes"]
+GROUPS = ["Sample Elementary School", "Sample High School", "Sample Rehab Partners", "Demo Youth League",
+          "Sample Recovery Center", "Demo Transition Program", "Sample Scout Troop", "Demo Adult Day Program",
+          "Sample Charter Academy", "Demo Therapy Group", "Sample Community Club", "Demo School District"]
+OVERNIGHT = ["Sample Veterans Retreat", "Demo Adaptive Ski Week", "Sample Military Family Camp"]
+
+
+@dataclass
+class Person:
+    first: str
+    last: str
+    dept: str
+    role: str
+
+    @property
+    def name(self) -> str:
+        return f"{self.first} {self.last}"
+
+    @property
+    def email(self) -> str:
+        return f"{self.first.lower()}.{self.last.lower()}@{DOMAIN}"
+
+
+def _clock(t: time) -> str:
+    h = t.hour % 12 or 12
+    return f"{h}:{t.minute:02d}{'am' if t.hour < 12 else 'pm'}"
+
+
+class Generator:
+    def __init__(self, anchor: date, seed: int):
+        self.rng = random.Random(seed)
+        self.anchor = anchor
+        self.start = anchor - timedelta(days=C.REFRESH_DAYS_BACK)
+        self.end = anchor + timedelta(days=C.REFRESH_DAYS_AHEAD)
+        self.rows: list[dict] = []
+        self.busy: dict[str, list[tuple]] = defaultdict(list)
+        self.block_use: dict[tuple, list[str]] = defaultdict(list)
+        self.n = 0
+        self._make_people()
+
+    # ----- people -------------------------------------------------------
+    def _make_people(self):
+        names = [(f, l) for f, l in zip(self.rng.sample(FIRST, len(FIRST)), self.rng.sample(LAST, len(LAST)))]
+        it = iter(names)
+
+        def make(n, dept, role):
+            return [Person(*next(it), dept, role) for _ in range(n)]
+
+        self.rec = make(6, "Recreation", "instructor") + make(3, "Adventure", "instructor")
+        self.specialists = make(2, "Recreation", "program specialist")
+        self.equestrian = make(2, "Equestrian", "instructor")
+        self.gfs = make(3, "Groups & Military", "group facilitator")
+        self.managers = make(3, "Recreation", "manager")
+        self.interns = make(3, "Recreation", "intern")
+        self.camps_staff = make(2, "Camps/Community/Education", "instructor")
+        self.ski = make(2, "Ski & Snowboard", "instructor")
+        self.everyone = (self.rec + self.specialists + self.equestrian + self.gfs + self.managers
+                         + self.interns + self.camps_staff + self.ski)
+        # Each instructor works four fixed weekdays (Mon=0 … Sat=5).
+        self.workdays = {p.email: {(i + k) % 6 for k in range(4)} for i, p in enumerate(self.rec)}
+
+    # ----- rows ---------------------------------------------------------
+    def add(self, cal, subject, start, end, *, all_day=False, people=(), rooms=(), vehicles=(),
+            categories=(), notes="", location="", show_as="busy", cancelled=False):
+        self.n += 1
+        attendees = [[p.name, p.email] for p in people]
+        for r in rooms:
+            if r in ROOM_MAILBOX:
+                attendees.append([r, f"{ROOM_MAILBOX[r]}@{DOMAIN}"])
+        for v in vehicles:
+            kind = C.VEHICLE_KINDS.get(v.rstrip("0123456789"), "Vehicle")
+            attendees.append([f"{kind} {v[-2:]}", f"{v}@{DOMAIN}"])
+        loc = location or "; ".join(r for r in rooms)
+        self.rows.append({
+            "calendar": cal, "event_id": f"SAMPLE{self.n:05d}", "subject": subject,
+            "start": start.strftime("%Y-%m-%dT%H:%M:%S"), "end": end.strftime("%Y-%m-%dT%H:%M:%S"),
+            "all_day": all_day, "location": loc, "attendees": json.dumps(attendees),
+            "categories": json.dumps(list(categories)), "show_as": "free" if all_day else show_as,
+            "cancelled": cancelled, "notes": notes,
+        })
+        if not all_day:
+            for p in people:
+                self.busy[p.email].append((start, end))
+
+    def free(self, person: Person, start, end) -> bool:
+        return all(not (start < e and s < end) for s, e in self.busy[person.email])
+
+    def pick(self, pool, day, start, end, n=1, exclude=()):
+        options = [p for p in pool if p not in exclude and self.free(p, start, end)
+                   and (p.email not in self.workdays or day.weekday() in self.workdays[p.email])]
+        self.rng.shuffle(options)
+        return options[:n]
+
+    def program(self, cal, code, day, block, rest, *, kind="group", prefix="", people=None, n_staff=1,
+                pool=None, categories=(), check=True, lesson_time=True, vehicles=()):
+        prog = C.PROGRAMS[code]
+        ps, pe = datetime.combine(day, block["start"]), datetime.combine(day, block["end"])
+        cs, ce = ps - timedelta(minutes=prog["before"]), pe + timedelta(minutes=prog["after"])
+        key = (day, block["label"])
+        if check and (len(self.block_use[key]) >= C.MAX_PROGRAMS_PER_BLOCK["Winter"]
+                      or (prog["no_double_book"] and code in self.block_use[key])):
+            return None
+        if people is None:
+            people = self.pick(pool or (self.rec + self.specialists), day, cs, ce, n_staff)
+            if not people:
+                return None
+        self.block_use[key].append(code)
+        rooms = [prog["room"]] if prog["room"] else []
+        notes = []
+        if lesson_time:
+            notes.append(f"Lesson Time: {_clock(block['start'])} – {_clock(block['end'])}")
+        notes.append("Staff: " + ", ".join(p.first for p in people))
+        cats = [CATEGORY.get(code, prog["name"]), *categories]
+        subject = f"{prefix}{code} - {rest}" if rest else f"{prefix}{code}"
+        self.add(cal, subject, cs, ce, people=people, rooms=rooms, categories=cats,
+                 notes=" | ".join(notes), vehicles=vehicles)
+        return people
+
+    # ----- schedule -----------------------------------------------------
+    def build(self):
+        rng = self.rng
+        d = self.start
+        session = {0: ("IC", B6), 1: ("AR", B6), 2: ("PB", B6), 3: ("IC", B6), 4: ("SS", B6)}
+        day_codes = ["SS", "NS", "IC", "AR", "TB", "FTB", "PB", "CY"]
+        # Season markers and recurring all-day items.
+        self.add("adventureschedule", "Winter Session 1 (6 Weeks)", datetime.combine(self.start, time()),
+                 datetime.combine(self.end, time()), all_day=True, categories=["Sessions"])
+        for wk in range(6):
+            monday = self.start - timedelta(days=self.start.weekday()) + timedelta(weeks=wk)
+            mod = self.managers[wk % len(self.managers)]
+            self.add("adventureschedule", f"MOD: {mod.first}", datetime.combine(monday, time()),
+                     datetime.combine(monday + timedelta(days=5), time()), all_day=True, people=[mod],
+                     categories=["MOD"])
+        while d <= self.end:
+            wd = d.weekday()
+            if d in (date(2026, 12, 25), date(2027, 1, 1)):
+                d += timedelta(days=1)
+                continue
+            if wd < 6:
+                # Sessions first (priority 1).
+                if wd in session:
+                    code, blk = session[wd]
+                    self.program("adventureschedule", code, d, blk, "Winter Session 1", n_staff=2,
+                                 categories=["Sessions"])
+                if wd == 5:
+                    self.program("adventureschedule", "SH", d, B1, "Winter Session 1", n_staff=2,
+                                 categories=["Sessions"], vehicles=["B05"])
+                    self.add("vehicleschedule", "B05- SH Winter Session 1 transport",
+                             datetime.combine(d, time(8, 0)), datetime.combine(d, time(10, 45)), vehicles=["B05"])
+                # Day groups (priority 3) and individual lessons (priority 4).
+                for blk in (B1, B2, B4):
+                    if rng.random() < 0.7:
+                        code = rng.choice(day_codes)
+                        cats = ["Not Staffed"] if rng.random() < 0.05 else []
+                        status = "HOLD - " if rng.random() < 0.08 else ""
+                        self.program("adventureschedule", code, d, blk, rng.choice(GROUPS), prefix=status,
+                                     n_staff=2, categories=cats, lesson_time=rng.random() < 0.5)
+                for blk in (B2, B5, B7):
+                    if rng.random() < 0.6:
+                        code = rng.choice(["IC", "PB", "AR"])
+                        p = Person(rng.choice(FIRST), rng.choice(LAST), "", "")
+                        self.program("adventureschedule", code, d, blk, p.name, n_staff=1)
+                # Prep and meetings.
+                if wd == 0:
+                    self.add("adventureschedule", "Weekly Scheduling Meeting", datetime.combine(d, time(13, 0)),
+                             datetime.combine(d, time(14, 0)), people=self.managers + self.specialists[:1],
+                             rooms=["Board Room"], categories=["Non-Programming"])
+                # Equestrian (EAL Tue–Thu).
+                if wd in (1, 2, 3):
+                    eal = C.EAL_BLOCKS[0]
+                    self.add("adventureschedule", f"EAL - {rng.choice(GROUPS)}",
+                             datetime.combine(d, eal["start"]) - timedelta(minutes=15),
+                             datetime.combine(d, eal["end"]) + timedelta(minutes=15),
+                             people=self.equestrian, rooms=["Equestrian Center"], categories=["Equestrian"],
+                             notes=f"Lesson Time: {_clock(eal['start'])} – {_clock(eal['end'])}")
+                # Specialists: admin / rec support blocks on the Custom Schedule.
+                for i, sp in enumerate(self.specialists):
+                    if wd < 5 and not (i == 1 and d >= self.anchor + timedelta(days=7) and wd >= 2
+                                       and d < self.anchor + timedelta(days=14)):
+                        self.add("customschedule", "REC SUPPORT" if wd % 2 else "Admin",
+                                 datetime.combine(d, time(8, 0)), datetime.combine(d, time(8, 30)) + timedelta(hours=6),
+                                 people=[sp], categories=[sp.first])
+                # Interns.
+                for i, it in enumerate(self.interns[:2]):
+                    if (wd + i) % 6 < 4:
+                        self.add("internschedule", "Intern Support Shift", datetime.combine(d, time(12, 30)),
+                                 datetime.combine(d, time(16, 30)), people=[it])
+                # Camps / community.
+                if wd in (0, 2):
+                    self.add("camps", "PC ALL - Winter Club", datetime.combine(d, time(15, 30)),
+                             datetime.combine(d, time(17, 0)), people=self.camps_staff, rooms=["MPR3"])
+            d += timedelta(days=1)
+        self._overnight_groups()
+        self._time_off_and_misc()
+        self._plant_violations()
+
+    def _overnight_groups(self):
+        starts = [self.anchor + timedelta(days=2), self.anchor + timedelta(days=16)]
+        for name, first_day in zip(OVERNIGHT, starts):
+            last_day = first_day + timedelta(days=2)
+            self.add("customschedule", name, datetime.combine(first_day, time()),
+                     datetime.combine(last_day + timedelta(days=1), time()), all_day=True,
+                     categories=["Groups"])
+            day = first_day
+            while day <= last_day:
+                am, pm = self.gfs[0], self.gfs[1 + (day.toordinal() % 2)]
+                self.add("customschedule", f"GF - {name}", datetime.combine(day, time(7, 30)),
+                         datetime.combine(day, time(15, 30)), people=[am], categories=[am.first])
+                self.add("customschedule", f"GF - {name}", datetime.combine(day, time(13, 0)),
+                         datetime.combine(day, time(21, 0)), people=[pm], categories=[pm.first])
+                self.program("customschedule", "TB" if day == first_day else "PB", day, EVE, name,
+                             people=[pm], check=True, lesson_time=True)
+                day += timedelta(days=1)
+            self.add("vehicleschedule", f"B05- Groups transport {name}", datetime.combine(first_day, time(9, 0)),
+                     datetime.combine(first_day, time(12, 0)), vehicles=["B05"])
+
+    def _time_off_and_misc(self):
+        a = self.anchor
+        self.add("customschedule", f"{self.gfs[0].first} PTO", datetime.combine(a + timedelta(days=5), time()),
+                 datetime.combine(a + timedelta(days=7), time()), all_day=True, people=[self.gfs[0]],
+                 categories=[self.gfs[0].first])
+        self.add("camps", f"{self.camps_staff[0].first} OOO", datetime.combine(a + timedelta(days=3), time()),
+                 datetime.combine(a + timedelta(days=4), time()), all_day=True, people=[self.camps_staff[0]])
+        self.add("camps", "schedule guidelines", datetime.combine(a, time()),
+                 datetime.combine(a + timedelta(days=1), time()), all_day=True)
+        self.add("camps", f"{self.camps_staff[1].first} on Campus", datetime.combine(a + timedelta(days=1), time()),
+                 datetime.combine(a + timedelta(days=2), time()), all_day=True)
+        self.add("adventureschedule", "New Hire Ski Training", datetime.combine(a - timedelta(days=1), time()),
+                 datetime.combine(a + timedelta(days=1), time()), all_day=True, categories=["Training"])
+        self.add("vehicleschedule", "V03- Comp team to race series", datetime.combine(a + timedelta(days=3), time()),
+                 datetime.combine(a + timedelta(days=6), time()), all_day=True, vehicles=["V03", "TR03"])
+        self.add("vehicleschedule", "REQUEST V12- Sample School field trip", datetime.combine(a + timedelta(days=9), time(8)),
+                 datetime.combine(a + timedelta(days=9), time(15)), vehicles=["V12"])
+        # Approved bike sharing (should NOT be flagged).
+        d = a + timedelta(days=10)
+        while d.weekday() >= 5:
+            d += timedelta(days=1)
+        self.program("adventureschedule", "CY", d, B5, "Sample Community Club", n_staff=1,
+                     categories=["Manager Approved"], check=False)
+        self.program("adventureschedule", "MTB", d, B5, "Demo Youth League", n_staff=1,
+                     categories=["Manager Approved"], check=False)
+        # Summer 2027 requests and drafts.
+        self.add("camps", "REQUEST PS - Sample Summer Camp", datetime(2027, 6, 12, 9, 45),
+                 datetime(2027, 6, 12, 12, 15), categories=["Paddle Sports"],
+                 notes="Lesson Time: 10:30am – 11:45am")
+        self.add("adventureschedule", "OC - Sample Scout Troop", datetime(2027, 6, 15, 8, 0),
+                 datetime(2027, 6, 15, 12, 45), categories=["Outdoor Climbing"],
+                 notes="Lesson Time: 9:00am – 11:45am")
+        self.add("adventureschedule", "HOLD - CC - Demo School District", datetime(2027, 6, 16, 8, 0),
+                 datetime(2027, 6, 16, 13, 0), categories=["Challenge Course/TB"],
+                 notes="Lesson Time: 9:00am – 12:00pm")
+
+    def _weekday(self, offset: int, want: int) -> date:
+        d = self.anchor + timedelta(days=offset)
+        while d.weekday() != want:
+            d += timedelta(days=1)
+        return d
+
+    def _plant_violations(self):
+        rec = self.rec
+        tue, wed, thu, fri, sat = (self._weekday(0, 1), self._weekday(0, 2), self._weekday(0, 3),
+                                   self._weekday(0, 4), self._weekday(0, 5))
+        # 1. AR double-booked (one is a hold).
+        self.program("adventureschedule", "AR", wed, B4, "Sample Charter Academy", people=[rec[0]], check=False)
+        self.program("adventureschedule", "AR", wed, B4, "Demo Therapy Group", prefix="HOLD - ",
+                     people=[rec[1]], check=False)
+        # 2. CY and MTB at the same time, no approval.
+        self.program("adventureschedule", "CY", thu, B1, "Sample Rehab Partners", people=[rec[2]], check=False)
+        self.program("adventureschedule", "MTB", thu, B1, "Demo Youth League", people=[rec[3]], check=False)
+        # 3. Group in the same block as its session (IC session runs Thu 3:45).
+        self.program("adventureschedule", "IC", thu, B6, "Sample Scout Troop", people=[rec[4]], check=False)
+        # 4. Three programs in one winter block.
+        for code, grp, p in (("NS", "Sample High School", rec[5]), ("TB", "Demo Transition Program", rec[6]),
+                             ("SS", "Sample Community Club", rec[7])):
+            self.program("adventureschedule", code, fri, B2, grp, people=[p], check=False)
+        # 5. Lesson in the lunch block.
+        self.program("adventureschedule", "PB", tue, LUNCH, "Quinn Mesa", people=[rec[8]], check=False)
+        # 6. One instructor on two programs at once.
+        self.program("adventureschedule", "IC", sat, B4, "Sample Elementary School", people=[rec[0]], check=False)
+        self.program("adventureschedule", "FTB", sat, B4, "Demo Adult Day Program", people=[rec[0]], check=False)
+        # 7. Over 41 hours: a specialist-level rec support week.
+        mon = self._weekday(0, 0)
+        for i in range(5):
+            day = mon + timedelta(days=i)
+            self.add("customschedule", "REC SUPPORT", datetime.combine(day, time(7, 30)),
+                     datetime.combine(day, time(16, 15)), people=[self.gfs[2]], categories=[self.gfs[2].first])
+        # 8. Fewer than 2 days off: an intern on six days.
+        for i in range(6):
+            day = mon + timedelta(days=i)
+            self.add("internschedule", "Intern Front Desk", datetime.combine(day, time(8, 0)),
+                     datetime.combine(day, time(11, 0)), people=[self.interns[2]])
+        # 9. Specialist under 30 h: specialists[1] works only Mon–Tue next week (see build()).
+        # 10. Vehicle double-booked.
+        self.add("vehicleschedule", "B05- Sample School pickup", datetime.combine(sat, time(9, 30)),
+                 datetime.combine(sat, time(11, 0)), vehicles=["B05"])
+        # 11. Room double-booked (Board Room).
+        nxt_mon = self._weekday(7, 0)
+        self.add("adventureschedule", "HOLD - Partner meeting", datetime.combine(nxt_mon, time(13, 30)),
+                 datetime.combine(nxt_mon, time(14, 30)), people=[self.managers[1]], rooms=["Board Room"],
+                 categories=["Non-Programming"])
+        # 12. Day group in the overnight-only evening block.
+        self.program("adventureschedule", "PB", self._weekday(9, 2), EVE, "Sample Community Club",
+                     people=[rec[1]], check=False)
+        # 13. An event nobody can parse (shows on Data health).
+        self.add("camps", "RD - MC Full Day", datetime.combine(fri, time()),
+                 datetime.combine(fri + timedelta(days=1), time()), all_day=True)
+        # 14. Checks, not conflicts: a school group with custom times across lunch (no
+        # Lesson Time note), straight after the same instructor's 10:30 program, so
+        # their setup/takedown buffers overlap (tight turnaround).
+        day = self._weekday(14, 1)
+        self.program("adventureschedule", "IC", day, B2, "Sample Recovery Center", people=[rec[-1]], check=False)
+        self.add("adventureschedule", "AR - Demo School District", datetime.combine(day, time(11, 45)),
+                 datetime.combine(day, time(13, 30)), people=[rec[-1]], categories=["Archery"])
+
+    # ----- other sources --------------------------------------------------
+    def portal(self) -> pd.DataFrame:
+        rows, n = [], 0
+        d = self.start
+        while d <= self.end:
+            if C.SKI_SEASON[0] <= d <= C.SKI_SEASON[1] and d != date(2026, 12, 25):
+                for clock, ampm in (("09:00:00.000Z", "AM"), ("12:30:00.000Z", "PM")):
+                    for cls, ltype in (("Ski & Snowboard Single Lesson", "Non-Equipment"),
+                                       ("Monoski/Biski/Ski Bike/Slider - Single Lesson", "Equipment")):
+                        n += 1
+                        cap = self.rng.choice([2, 3, 4, 5, 6])
+                        booked = min(cap, self.rng.randint(0, cap + (1 if d.weekday() >= 5 else 0)))
+                        if n == 7:
+                            booked = cap + 1  # planted overbooking
+                        rows.append({
+                            "id": f"a1Wsample{n:05d}", "name": f"Appt-9{n:05d}",
+                            "start_date_c": f"{d}T00:00:00Z", "start_time_c": clock, "am_pm": ampm,
+                            "duration_mins_c": 150, "program_c": "Ski & Snowboard",
+                            "location_name": "Park City Mountain Village", "lesson_type": ltype,
+                            "class_name": cls, "custom_type_c": "Indv/Session", "total_spots_available_c": cap,
+                            "spots_remaining": cap - booked, "capacity_booked": round(booked / cap, 3),
+                            "waitlisted_c": 1 if booked >= cap and self.rng.random() < 0.5 else 0,
+                            "expected_staff_c": "", "staff_c": "", "schedule_status_c": "",
+                            "is_request": "false", "is_waitlist": "true" if booked >= cap else "false",
+                            "cancelled_c": 0,
+                        })
+                if d.weekday() in (1, 3, 5):
+                    n += 1
+                    rows.append({
+                        "id": f"a1Wsample{n:05d}", "name": f"Appt-9{n:05d}", "start_date_c": f"{d}T00:00:00Z",
+                        "start_time_c": "09:00:00.000Z", "am_pm": "AM", "duration_mins_c": 420,
+                        "program_c": "Competition", "location_name": "Park City Mountain Village",
+                        "lesson_type": "Non-Equipment", "class_name": "Sample Alpine Team Training",
+                        "custom_type_c": "Indv/Session", "total_spots_available_c": 12,
+                        "spots_remaining": self.rng.randint(2, 8), "capacity_booked": "", "waitlisted_c": 0,
+                        "expected_staff_c": 2, "staff_c": "", "schedule_status_c": "", "is_request": "false",
+                        "is_waitlist": "false", "cancelled_c": 0,
+                    })
+            d += timedelta(days=1)
+        return pd.DataFrame(rows, columns=metabase.PORTAL_COLUMNS)
+
+    def lodge(self) -> pd.DataFrame:
+        rows = []
+        for i, (room, s, e, status, kind, guests) in enumerate([
+            ("Room 101 - 2 Twin", 2, 5, "Confirmed", "Program", 2),
+            ("Room 102 - 2 Twin (Roll-in)", 2, 5, "Confirmed", "Program", 2),
+            ("Room 103 - Queen", 2, 5, "Confirmed", "Program", 1),
+            ("Room 104 - 2 Twin (Roll-in)", 16, 19, "Hold", "Program", 2),
+            ("Room 201 - 2 Twin", -5, 40, "Confirmed", "Resident", 1),
+            ("Room 202 - Queen", 6, 9, "Hold", "Non-Program", 2),
+            ("Room 202 - Queen", 8, 10, "Confirmed", "Non-Program", 1),   # planted overlap
+            ("Room 105 - 2 Twin", 20, 23, "Confirmed", "Program", 2),
+        ]):
+            rows.append({
+                "name": f"R-S{i + 1:05d}", "b_25_start_date_c": f"{self.anchor + timedelta(days=s)}T00:00:00Z",
+                "b_25_end_date_c": f"{self.anchor + timedelta(days=e)}T00:00:00Z", "reservation_type": "Lodge Room",
+                "reservation_status": status, "resource_name": f"{room} (Lodge, National Ability Center)",
+                "number_of_rooms": 1, "number_of_guests_c": guests, "type_c": kind,
+                "last_modified_date": f"{self.anchor - timedelta(days=3)}T12:00:00Z",
+            })
+        return pd.DataFrame(rows, columns=metabase.LODGE_COLUMNS)
+
+    def group_estimates(self) -> pd.DataFrame:
+        rows = []
+        products = [("Climbing - Indoor: 05-10", "Climbing - Indoor", "REC"), ("Archery: 11-15", "Archery", "REC"),
+                    ("Snowshoe - Round Valley: 11-15", "Snowshoeing", "REC"), ("Team Building: 05-20", "Team Building", "REC"),
+                    ("Equine Assisted Partnership - Group (90 Min)", "Equine Assisted Learning", "EQ"),
+                    ("Adaptive Ski Group Lesson", "Ski & Snowboard", "SKISNB")]
+        for i in range(24):
+            day = self.anchor + timedelta(days=self.rng.randint(0, C.REFRESH_DAYS_AHEAD))
+            product, program, bucket = self.rng.choice(products)
+            stage = self.rng.choice(["Confirmed", "Deposit Due", "Deposit Due", "Proposal", "Cancelled Pre-Signing"])
+            people = self.rng.choice([6, 8, 10, 12, 13])
+            rows.append({
+                "id": f"00ksample{i:05d}", "service_date": f"{day}T00:00:00Z", "group_name": self.rng.choice(GROUPS),
+                "opp_stage": stage, "opp_type": self.rng.choice(["Group", "Military", "VA-Grant"]),
+                "product_name": product, "product_program_c": program, "program_bucket": bucket,
+                "exp_people": people, "experiences": people, "opp_days": 1,
+                "last_modified_date": f"{self.anchor - timedelta(days=self.rng.randint(1, 30))}T12:00:00Z",
+            })
+        return pd.DataFrame(rows, columns=metabase.GROUP_COLUMNS)
+
+    def staff_overrides(self) -> pd.DataFrame:
+        rows = []
+        for p in self.everyone:
+            max_h = 41 if p.role not in ("manager",) else ""
+            if p.role == "program specialist":
+                max_h = 40
+            if p.role == "intern":
+                max_h = 29
+            rows.append({"staff_id": "", "email": p.email, "name": p.name, "role": p.role,
+                         "department": p.dept, "hourly": str(p.role != "manager").lower(),
+                         "max_weekly_hours": max_h})
+        return pd.DataFrame(rows)
+
+
+def generate(anchor: date | None = None, seed: int | None = None, folder=None) -> dict[str, int]:
+    gen = Generator(anchor or C.SAMPLE_ANCHOR_DATE, C.SAMPLE_SEED if seed is None else seed)
+    gen.build()
+    folder = folder or C.SAMPLE_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    outlook_df = pd.DataFrame(gen.rows, columns=outlook.SNAPSHOT_COLUMNS).sort_values("start")
+    files = {
+        outlook.SNAPSHOT_FILE: outlook_df,
+        metabase.PORTAL_FILE: gen.portal(),
+        metabase.LODGE_FILE: gen.lodge(),
+        metabase.GROUP_FILE: gen.group_estimates(),
+        "staff_overrides.csv": gen.staff_overrides(),
+    }
+    for name, df in files.items():
+        df.to_csv(folder / name, index=False, encoding="utf-8")
+    (folder / "refreshed_at.txt").write_text(
+        f"refreshed_at={gen.anchor}T07:00-07:00\nwindow_start={gen.start}\nwindow_end={gen.end}\n", encoding="utf-8")
+    return {name: len(df) for name, df in files.items()}
+
+
+if __name__ == "__main__":
+    for name, count in generate().items():
+        print(f"  {name}: {count} rows")

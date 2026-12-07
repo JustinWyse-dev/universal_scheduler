@@ -1,0 +1,115 @@
+"""Data health: what was loaded, what couldn't be read, and what still needs a decision."""
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+from .. import config as C
+from .. import ui
+
+
+def render(ctx: ui.Context) -> None:
+    st.title("Data health")
+    snap = ctx.snap
+    ev = snap.events
+    m = st.columns(4)
+    m[0].metric("Mode", "Real snapshot" if snap.mode == "real" else "Sample data")
+    m[1].metric("Events", len(ev))
+    m[2].metric("Staff seen", len(snap.staff))
+    m[3].metric("Resources", len(snap.resources))
+    window = f"{snap.window[0]} to {snap.window[1]}" if snap.window[0] else "unknown"
+    st.markdown(f"**Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · **Window:** {window} · "
+                f"**Folder:** `{snap.folder.relative_to(C.ROOT).as_posix()}`")
+    if snap.mode == "real":
+        st.caption("Real data stays in data/raw/ on this machine (git-ignored). Run /refresh-data in Claude Code to "
+                   "pull a new snapshot; the app reloads it automatically.")
+
+    st.markdown("### Counts by source")
+    by_source = ev.groupby("source").agg(Events=("event_id", "size"), First=("start", "min"), Last=("end", "max"))
+    by_source.index = [C.SOURCES.get(s, s) for s in by_source.index]
+    st.dataframe(by_source, column_config={"First": st.column_config.DatetimeColumn(format="MMM D, YYYY"),
+                                           "Last": st.column_config.DatetimeColumn(format="MMM D, YYYY")})
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("#### By event type")
+        st.dataframe(ev.groupby("event_type").size().rename("Events").sort_values(ascending=False))
+    with c2:
+        st.markdown("#### By status")
+        st.dataframe(ev["status"].map(ui.status_text).value_counts().rename("Events"))
+
+    st.markdown("### How well each event was read")
+    conf = ev["parse_confidence"].value_counts()
+    c = st.columns(3)
+    c[0].metric("High confidence", int(conf.get("high", 0)))
+    c[1].metric("Medium (check)", int(conf.get("medium", 0)), help="Read, but the time window, program or type "
+                "was inferred. The calendar shows these with an orange edge.")
+    c[2].metric("Unparsed", int(conf.get("unparsed", 0)), help="Didn't match any subject convention; shown as "
+                "meetings, never guessed")
+
+    unparsed = ev[ev["parse_confidence"] == "unparsed"]
+    with st.expander(f"Unparsed events ({len(unparsed)})", expanded=len(unparsed) > 0):
+        if unparsed.empty:
+            st.caption("None.")
+        else:
+            st.caption("These didn't follow a known subject pattern (HOLD -, REQUEST, GF -, B05-, MOD:, program "
+                       "codes…). Rename them at the source or add a pattern in roundup/sources/outlook.py.")
+            st.dataframe(pd.DataFrame({"Title": unparsed["title"], "Calendar": unparsed["calendar"],
+                                       "When": unparsed.apply(ui.when_text, axis=1),
+                                       "Link": unparsed["web_link"]}), hide_index=True,
+                         column_config={"Link": st.column_config.LinkColumn(display_text="Open")})
+
+    unassigned = ev[ev["department"] == C.UNASSIGNED]
+    with st.expander(f"Unassigned department ({len(unassigned)})", expanded=len(unassigned) > 0):
+        if unassigned.empty:
+            st.caption("None.")
+        else:
+            st.caption("No calendar, program code, category or subject keyword mapped these to a department. Add a "
+                       "mapping in roundup/config.py (CALENDAR_DEPARTMENTS, CATEGORY_DEPARTMENTS, "
+                       "SUBJECT_DEPARTMENT_KEYWORDS, PORTAL_PROGRAM_DEPARTMENTS, BUCKET_DEPARTMENTS).")
+            st.dataframe(pd.DataFrame({"Title": unassigned["title"], "Source": unassigned["source"].map(C.SOURCES),
+                                       "Type": unassigned["event_type"], "Tags": unassigned["tags"].apply("; ".join)}),
+                         hide_index=True)
+
+    with st.expander(f"Missing start or end times ({len(snap.missing_times)})"):
+        if snap.missing_times.empty:
+            st.caption("None.")
+        else:
+            st.caption("Skipped: these have no usable start or end time.")
+            st.dataframe(snap.missing_times, hide_index=True)
+
+    known = {r for rs in C.LOCATIONS.values() for r in rs} | set(C.ROOM_MAILBOXES.values())
+    areas = snap.resources[(snap.resources["resource_type"] == "area") & ~snap.resources["name"].isin(known)]
+    with st.expander(f"Rooms or places not in config ({len(areas)})"):
+        if areas.empty:
+            st.caption("None.")
+        else:
+            st.caption("Seen in event locations but not listed in LOCATIONS or ROOM_MAILBOXES. They're treated as "
+                       "shared areas (never double-booked).")
+            st.dataframe(areas[["name"]].rename(columns={"name": "Name"}), hide_index=True)
+
+    no_loc = ev[(ev["location"] == "") & ev["event_type"].isin(C.PROGRAM_EVENT_TYPES)]
+    with st.expander(f"Programs without a location ({len(no_loc)})"):
+        st.dataframe(pd.DataFrame({"Title": no_loc["title"], "Calendar": no_loc["calendar"]}), hide_index=True)
+
+    st.markdown("### Staff")
+    staff = snap.staff
+    st.caption("People come from calendar attendees. Roles and departments are inferred unless set in "
+               "staff_overrides.csv (same folder as the snapshot).")
+    st.dataframe(staff.groupby(["department", "role"]).size().rename("People").reset_index()
+                 .rename(columns={"department": "Department", "role": "Role"}), hide_index=True)
+
+    if snap.messages:
+        st.markdown("### Manual drops")
+        for msg in snap.messages:
+            st.markdown(f"- {ui._md(msg)}")
+
+    st.markdown("### Still to confirm")
+    st.markdown(
+        "- **Season boundaries** (max programs per block): Winter Nov 25 – Apr 15, Spring to May 31, Summer to "
+        "Aug 31, Fall to Nov 24 (`SEASONS` in config.py).\n"
+        "- **Support ratios** used by Find availability: I = 6, II = 3, III = 1 participants per staff member.\n"
+        "- **Park City Mountain Village** is mapped to McGrath Mountain Center.\n"
+        "- **Ski & Snowboard calendar** (`nac.skiboard@`) isn't shared with the account that runs /refresh-data yet, "
+        "so ski lessons come only from Portal offerings.\n"
+        "- **HandsOn Connect** (volunteer shifts) isn't in Metabase; drop an export in data/raw/manual/ to include it.\n"
+        "- **Logo:** add the full-color logo as assets/nac_logo.png (the site only has a white version).")

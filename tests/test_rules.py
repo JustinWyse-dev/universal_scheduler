@@ -1,0 +1,354 @@
+"""One or more tests per NAC rule in roundup/rules.py (invented data only)."""
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+
+from roundup import config as C
+from roundup import rules
+from tests.conftest import MON, SAT, WED, ev, events, person, resources_df, staff_df
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def test_overlap_is_half_open():
+    t = pd.Timestamp
+    assert rules.overlaps(t("2026-12-09 9:00"), t("2026-12-09 10:00"), t("2026-12-09 9:30"), t("2026-12-09 11:00"))
+    assert not rules.overlaps(t("2026-12-09 9:00"), t("2026-12-09 10:00"), t("2026-12-09 10:00"), t("2026-12-09 11:00"))
+
+
+def test_seasons_and_block_limits():
+    assert rules.season_for(date(2026, 12, 9)) == "Winter"
+    assert rules.season_for(date(2027, 7, 1)) == "Summer"
+    assert rules.max_programs_per_block(date(2026, 12, 9)) == 2
+    assert rules.max_programs_per_block(date(2027, 7, 1)) == 6
+
+
+def test_complete_weeks_skip_partial_edges():
+    weeks = rules.complete_weeks(date(2026, 12, 2), date(2026, 12, 27))
+    assert weeks == [date(2026, 12, 7), date(2026, 12, 14), date(2026, 12, 21)]
+
+
+def test_booking_priority_order():
+    session = ev("IC - Winter Session 1", event_type="session")
+    lesson = ev("IC - A.B.", event_type="individual lesson")
+    assert "Keep “IC - Winter Session 1”" in rules.recommend_resolution(
+        events(lesson).iloc[0], events(session).iloc[0])
+
+
+# ---------------------------------------------------------------------------
+# Program rules
+# ---------------------------------------------------------------------------
+
+
+def test_no_double_booked_programs_flags_same_code():
+    df = events(ev("AR - Group One"), ev("AR - Group Two", status="hold"))
+    hits = rules.check_no_double_booked_programs(df)
+    assert len(hits) == 1 and hits[0].subject == "AR"
+    assert "Keep “AR - Group One”" in hits[0].recommendation  # confirmed beats hold
+
+
+def test_no_double_booked_programs_ignores_other_codes_and_cancelled():
+    df = events(ev("AR - Group One"), ev("IC - Group Two"), ev("AR - Group Three", status="cancelled"))
+    assert rules.check_no_double_booked_programs(df) == []
+
+
+def test_no_double_booked_programs_multi_code_subject():
+    df = events(ev("AR/IC - Group One", code="AR/IC"), ev("AR - Group Two"))
+    assert len(rules.check_no_double_booked_programs(df)) == 1
+
+
+def test_no_double_booked_programs_same_booking_in_two_systems():
+    df = events(ev("AR - Group One"), ev("Archery - Group One", code="AR", source="portal", event_type="offering"))
+    assert rules.check_no_double_booked_programs(df) == []
+
+
+def test_bike_sharing_needs_approval():
+    cy, mtb = ev("CY - Group One"), ev("MTB - Group Two")
+    assert len(rules.check_bike_sharing(events(cy, mtb))) == 1
+    assert rules.check_bike_sharing(events(cy, {**mtb, "manager_approved": True})) == []
+
+
+def test_program_vs_session():
+    df = events(ev("IC - Winter Session 1", event_type="session"), ev("IC - Scout Troop"))
+    hits = rules.check_program_vs_session(df)
+    assert len(hits) == 1 and "Sessions come first" in hits[0].recommendation
+    assert rules.check_program_vs_session(events(ev("IC - Winter Session 1", event_type="session"),
+                                                  ev("AR - Scout Troop"))) == []
+
+
+def test_block_capacity_winter_limit_two():
+    three = [ev("AR - One"), ev("IC - Two"), ev("TB - Three")]
+    hits = rules.check_block_capacity(events(*three))
+    assert len(hits) == 1 and len(hits[0].event_ids) == 3
+    assert rules.check_block_capacity(events(*three[:2])) == []
+
+
+def test_block_capacity_summer_limit_six():
+    day = "2027-07-07"
+    rows = [ev(f"{c} - G{i}", start=f"{day} 12:45", end=f"{day} 14:00") for i, c in
+            enumerate(["AR", "IC", "TB", "CY", "PB", "SH"])]
+    assert rules.check_block_capacity(events(*rows)) == []
+    rows.append(ev("FTB - G7", start=f"{day} 12:45", end=f"{day} 14:00"))
+    assert len(rules.check_block_capacity(events(*rows))) == 1
+
+
+def test_time_blocks_lunch_is_conflict_when_time_known():
+    hits = rules.check_time_blocks(events(ev("PB - A.B.", start=f"{WED} 12:00", end=f"{WED} 12:30",
+                                              event_type="individual lesson")))
+    assert len(hits) == 1 and hits[0].severity == "conflict"
+
+
+def test_time_blocks_lunch_is_check_when_time_unconfirmed():
+    hits = rules.check_time_blocks(events(ev("AR - School", start=f"{WED} 11:45", end=f"{WED} 13:30")))
+    assert len(hits) == 1 and hits[0].severity == "check"
+
+
+def test_time_blocks_evening_for_overnight_groups_only():
+    day_group = ev("PB - Club", start=f"{WED} 18:45", end=f"{WED} 20:00")
+    assert len(rules.check_time_blocks(events(day_group))) == 1
+    stay = ev("Veterans Retreat", start=f"{WED} 00:00", end="2026-12-11 00:00", all_day=True,
+              event_type="overnight group", code="", group_name="Veterans Retreat")
+    evening = ev("PB - Veterans Retreat", start=f"{WED} 18:45", end=f"{WED} 20:00")
+    assert rules.check_time_blocks(events(stay, evening)) == []
+
+
+def test_time_blocks_by_request_block():
+    hits = rules.check_time_blocks(events(ev("IC - Retreat", start=f"{WED} 20:15", end=f"{WED} 21:30",
+                                              event_type="overnight group")))
+    assert len(hits) == 1 and hits[0].request_only
+
+
+def test_time_blocks_skip_offsite():
+    assert rules.check_time_blocks(events(ev("IC - Gym", start=f"{WED} 18:45", end=f"{WED} 20:00",
+                                              location="Offsite"))) == []
+
+
+def test_ski_lessons_only_in_ski_season():
+    off = ev("SKI - Lesson", start="2027-05-01 09:00", end="2027-05-01 11:30", location="McGrath Mountain Center")
+    hits = rules.check_time_blocks(events(off))
+    assert any("ski season" in h.message for h in hits)
+
+
+def test_weekdays_only_ps_ws():
+    sat = ev("PS - Camp", start="2027-06-12 10:30", end="2027-06-12 11:45", location="Offsite")
+    hits = rules.check_weekdays_only(events(sat))
+    assert len(hits) == 1 and hits[0].severity == "conflict"
+    mon = {**sat, "start": "2027-06-14 10:30", "end": "2027-06-14 11:45"}
+    assert rules.check_weekdays_only(events(mon)) == []
+
+
+def test_oc_groups_by_request():
+    oc = ev("OC - Scout Troop", start="2027-06-15 09:00", end="2027-06-15 11:45", location="Offsite")
+    hits = rules.check_oc_groups_by_request(events(oc))
+    assert len(hits) == 1 and hits[0].request_only
+    assert rules.check_oc_groups_by_request(events({**oc, "status": "request"})) == []
+    assert rules.check_oc_groups_by_request(events({**oc, "manager_approved": True})) == []
+
+
+# ---------------------------------------------------------------------------
+# Staff rules
+# ---------------------------------------------------------------------------
+
+
+def test_staff_double_booked():
+    a = ev("AR - One", staff=["sam"])
+    b = ev("FTB - Two", staff=["sam"])
+    hits = rules.check_staff_double_booking(events(a, b), staff_df(person("sam")))
+    assert len(hits) == 1 and hits[0].severity == "conflict" and hits[0].subject == "Sam"
+
+
+def test_staff_buffers_overlap_is_tight_turnaround_check():
+    a = ev("IC - One", start=f"{WED} 10:30", end=f"{WED} 11:45", buffer_after_min=15, staff=["sam"])
+    b = ev("AR - Two", start=f"{WED} 11:45", end=f"{WED} 13:00", staff=["sam"])
+    hits = rules.check_staff_double_booking(events(a, b), staff_df(person("sam")))
+    assert len(hits) == 1 and hits[0].severity == "check"
+
+
+def test_staff_back_to_back_blocks_are_fine():
+    a = ev("IC - One", start=f"{WED} 10:30", end=f"{WED} 11:45", buffer_before_min=15, buffer_after_min=15, staff=["sam"])
+    b = ev("AR - Two", start=f"{WED} 12:45", end=f"{WED} 14:00", buffer_before_min=15, buffer_after_min=15, staff=["sam"])
+    assert rules.check_staff_double_booking(events(a, b), staff_df(person("sam"))) == []
+
+
+def test_programs_inside_own_shift_are_fine():
+    shift = ev("REC SUPPORT", start=f"{WED} 08:00", end=f"{WED} 16:00", event_type="staff shift", code="", staff=["sam"])
+    prog = ev("AR - One", staff=["sam"])
+    assert rules.check_staff_double_booking(events(shift, prog), staff_df(person("sam"))) == []
+
+
+def test_same_group_rotation_is_not_double_booking():
+    a = ev("IC/AR - West High (Horizonte)", code="IC/AR", start=f"{WED} 10:30", end=f"{WED} 11:45", staff=["sam"])
+    b = ev("TB - West High (Horizonte)", start=f"{WED} 11:30", end=f"{WED} 13:00", staff=["sam"])
+    assert rules.check_staff_double_booking(events(a, b), staff_df(person("sam"))) == []
+
+
+def test_work_during_time_off():
+    off = ev("Sam PTO", start=f"{WED} 00:00", end="2026-12-10 00:00", all_day=True, event_type="time off",
+             code="", staff=["sam"])
+    prog = ev("AR - One", staff=["sam"])
+    meeting = ev("Team meeting", start=f"{WED} 09:00", end=f"{WED} 10:00", event_type="meeting", code="", staff=["sam"])
+    hits = rules.check_staff_double_booking(events(off, prog, meeting), staff_df(person("sam")))
+    assert sorted(h.severity for h in hits) == ["check", "conflict"]
+
+
+def _week_of_shifts(staff_id, days, hours_per_day, start_day=MON):
+    first = pd.Timestamp(start_day)
+    rows = []
+    for i in range(days):
+        d = (first + pd.Timedelta(days=i)).strftime("%Y-%m-%d")
+        end = pd.Timestamp(f"{d} 08:00") + pd.Timedelta(hours=hours_per_day)
+        rows.append(ev("Shift", start=f"{d} 08:00", end=str(end), event_type="staff shift", code="", staff=[staff_id]))
+    return rows
+
+
+def test_weekly_hours_over_41():
+    df = events(*_week_of_shifts("gf", 5, 9))  # 45 h
+    hits = rules.check_weekly_hours(df, staff_df(person("gf", role="group facilitator")))
+    assert len(hits) == 1 and "45" in hits[0].message
+
+
+def test_weekly_hours_salaried_not_flagged():
+    df = events(*_week_of_shifts("mgr", 5, 10))
+    assert rules.check_weekly_hours(df, staff_df(person("mgr", role="manager", hourly=False))) == []
+
+
+def test_days_off():
+    df = events(*_week_of_shifts("intern", 6, 3))
+    assert len(rules.check_days_off(df, staff_df(person("intern", role="intern")))) == 1
+    df5 = events(*_week_of_shifts("intern", 5, 3))
+    assert rules.check_days_off(df5, staff_df(person("intern", role="intern"))) == []
+
+
+def test_days_off_skips_volunteers():
+    df = events(*_week_of_shifts("vol", 6, 2))
+    assert rules.check_days_off(df, staff_df(person("vol", role="volunteer", hourly=False))) == []
+
+
+def test_specialist_hours_range():
+    spec = staff_df(person("spec", role="program specialist", max_hours=40))
+    assert len(rules.check_specialist_hours(events(*_week_of_shifts("spec", 4, 6)), spec)) == 1  # 24 h
+    assert rules.check_specialist_hours(events(*_week_of_shifts("spec", 5, 7)), spec) == []  # 35 h
+
+
+def test_staff_week_summary_open_hours():
+    df = events(*_week_of_shifts("gf", 4, 8))
+    s = rules.staff_week_summary(df, staff_df(person("gf", role="group facilitator")))
+    row = s.iloc[0]
+    assert row["hours"] == 32 and row["open_hours"] == 9 and row["days_off"] == 3
+
+
+def test_partial_weeks_not_judged():
+    df = events(*_week_of_shifts("spec", 2, 6))  # Mon–Tue only
+    spec = staff_df(person("spec", role="program specialist", max_hours=40))
+    res = resources_df()
+    window = ("2026-12-07", "2026-12-10")  # the snapshot ends mid-week
+    v = rules.run_all_checks(df, spec, res, window)
+    assert (v["rule_id"] == "specialist_hours").sum() == 0
+
+
+# ---------------------------------------------------------------------------
+# Resource rules
+# ---------------------------------------------------------------------------
+
+
+def test_vehicle_double_booked():
+    a = ev("B05- Pickup", start=f"{SAT} 09:00", end=f"{SAT} 11:00", event_type="vehicle", code="", vehicles=["B05"])
+    b = ev("B05- Field trip", start=f"{SAT} 10:00", end=f"{SAT} 12:00", event_type="vehicle", code="", vehicles=["B05"])
+    res = resources_df(("B05", "Bus 05", "vehicle"))
+    assert len(rules.check_vehicle_double_booking(events(a, b), res)) == 1
+
+
+def test_vehicle_trip_and_its_program_are_one_use():
+    trip = ev("B05- SH Session transport", start=f"{SAT} 08:00", end=f"{SAT} 10:45", event_type="vehicle",
+              code="", vehicles=["B05"])
+    prog = ev("SH - Winter Session 1", start=f"{SAT} 09:00", end=f"{SAT} 10:15", event_type="session",
+              vehicles=["B05"], location="Offsite")
+    res = resources_df(("B05", "Bus 05", "vehicle"))
+    assert rules.check_vehicle_double_booking(events(trip, prog), res) == []
+
+
+def test_room_double_booked_but_areas_shared():
+    a = ev("Meeting A", start=f"{MON} 13:00", end=f"{MON} 14:00", event_type="meeting", code="", rooms=["Board Room", "The Hub"])
+    b = ev("Partner call", start=f"{MON} 13:30", end=f"{MON} 14:30", event_type="meeting", code="",
+           rooms=["Board Room", "The Hub"], status="hold")
+    res = resources_df(("Board Room", "Board Room", "room"), ("The Hub", "The Hub", "area"))
+    hits = rules.check_room_double_booking(events(a, b), res)
+    assert len(hits) == 1 and hits[0].subject == "Board Room"
+
+
+def test_lodge_rooms_all_day_overlap():
+    a = ev("Lodge Room 202", start=f"{SAT} 00:00", end="2026-12-15 00:00", all_day=True, event_type="lodge stay",
+           code="", rooms=["Lodge Room 202"])
+    b = ev("Lodge Room 202", start="2026-12-14 00:00", end="2026-12-16 00:00", all_day=True, event_type="lodge stay",
+           code="", rooms=["Lodge Room 202"], source="lodge")
+    res = resources_df(("Lodge Room 202", "Lodge Room 202", "lodge room"))
+    assert len(rules.check_room_double_booking(events(a, b), res)) == 1
+
+
+def test_horse_double_booked():
+    a = ev("EAL - One", equipment=["HORSE-01"], start=f"{WED} 13:00", end=f"{WED} 14:15")
+    b = ev("EAL - Two", equipment=["HORSE-01"], start=f"{WED} 13:30", end=f"{WED} 14:30")
+    res = resources_df(("HORSE-01", "Horse 1", "horse"))
+    assert len(rules.check_horse_double_booking(events(a, b), res)) == 1
+
+
+# ---------------------------------------------------------------------------
+# Who needs to know, availability and the sample snapshot
+# ---------------------------------------------------------------------------
+
+
+def test_who_needs_to_know():
+    e = events(ev("AR - Veterans Retreat", event_type="overnight group", vehicles=["B05"], staff=["sam"])).iloc[0]
+    teams = rules.who_needs_to_know(e, staff_df(person("sam")))
+    assert "Recreation (owner)" in teams and "Group reservations" in teams and "Lodge" in teams
+    assert any(t.startswith("Vehicle schedule") for t in teams)
+
+
+def test_find_availability_marks_blocked_and_open():
+    taken = ev("AR - One", staff=["sam"])
+    staff = staff_df(person("sam"), person("alex"))
+    res = resources_df(("MPR2", "MPR2", "room"))
+    out = rules.find_availability(events(taken), staff, res, date(2026, 12, 9), date(2026, 12, 9), "AR", 6, "I")
+    by_block = out.set_index("block")
+    assert by_block.loc["12:45–2:00", "status"] == "Blocked"
+    assert by_block.loc["9:00–10:15", "status"] == "Open"
+    assert "6:45–8:00" not in by_block.index  # evening blocks only for overnight groups
+
+
+def test_find_availability_staffing_shortfall():
+    staff = staff_df(person("sam"))
+    out = rules.find_availability(events(ev("IC - Other", start=f"{WED} 09:00", end=f"{WED} 10:15")), staff,
+                                  resources_df(), date(2026, 12, 9), date(2026, 12, 9), "TB", 12, "III")
+    assert (out["status"] == "Blocked").all()
+    assert out["reasons"].str.contains("needs 12").all()
+
+
+def test_find_availability_out_of_season():
+    out = rules.find_availability(events(), staff_df(person("sam")), resources_df(),
+                                  date(2026, 12, 9), date(2026, 12, 9), "CC", 6, "I")
+    assert out["reasons"].str.contains("isn't offered in Winter").all()
+
+
+def test_sample_snapshot_has_planted_violations(sample_snapshot):
+    s = sample_snapshot
+    v = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
+    found = set(v["rule_id"])
+    for rule_id in ("double_booked_program", "bike_sharing", "program_vs_session", "block_capacity",
+                    "time_blocks", "weekdays_only", "oc_groups_by_request", "staff_double_booked",
+                    "weekly_hours", "days_off", "specialist_hours", "vehicle_double_booked", "room_double_booked"):
+        assert rule_id in found, rule_id
+    assert {"conflict", "check"} <= set(v["severity"])
+
+
+def test_sample_approved_bike_sharing_not_flagged(sample_snapshot):
+    v = rules.check_bike_sharing(sample_snapshot.events)
+    assert len(v) == 1  # only the planted, unapproved pair
+
+
+def test_every_rule_has_a_name():
+    assert set(rules.RULE_NAMES) >= {"double_booked_program", "staff_double_booked", "room_double_booked"}
+    assert all(code in C.PROGRAMS for code in C.BLOCK_CAP_CODES)

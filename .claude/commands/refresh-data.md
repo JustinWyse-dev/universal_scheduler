@@ -1,0 +1,120 @@
+---
+description: Pull a read-only snapshot of NAC schedules (Outlook calendars + Metabase) into data/raw/
+argument-hint: "[days-back] [days-ahead]  (default 7 28)"
+---
+
+# /refresh-data
+
+Pull a fresh, **read-only** snapshot of NAC schedules into `data/raw/`. The
+Streamlit app only reads the files this writes; it never calls a connector.
+
+## Ground rules (stop if any can't be met)
+
+- **Read-only.** Never create, edit, accept, decline or delete anything in Outlook, Metabase or Salesforce.
+- **Real data stays on this machine.** Write only under `data/raw/`. Before writing anything, run
+  `git check-ignore data/raw/x`; it must print `data/raw/x`. If it doesn't, stop and fix `.gitignore`.
+- **Data minimization.** Never pull or store disability, health, height/weight, contact (phone, email in
+  text, address), scholarship or payment fields. Strip Teams/Zoom join links, meeting IDs and passcodes.
+  Don't open full event bodies (`read_resource`); the search results' `summary` preview is enough.
+- Never use `aa.experiences`, `aa.month_totals` or `aa.month_totals_v2`.
+
+## 1. Window
+
+Default: 7 days back through 28 days ahead of today (`REFRESH_DAYS_BACK` / `REFRESH_DAYS_AHEAD` in
+`roundup/config.py`). `$ARGUMENTS` may override: first number = days back, second = days ahead.
+Call the first day START and the last day END (inclusive), as `YYYY-MM-DD`.
+
+## 2. Clear staging
+
+Delete `data/raw/staging/` if it exists. Everything below writes into it.
+
+## 3. Outlook calendars (Microsoft 365 connector)
+
+Calendars (mailboxes at `@nationalabilitycenter.org`) are listed in `OUTLOOK_CALENDARS` in
+`roundup/config.py`: `adventureschedule`, `customschedule`, `vehicleschedule`, `camps`,
+`internschedule`. The Ski & Snowboard calendar is `nac.skiboard@nationalabilitycenter.org`; it is
+commented out there because this account gets "item not found" (no shared access yet). Once access is
+granted, uncomment it and it will be pulled like the others.
+
+Pull each calendar in its own subagent (they can run in parallel). For each:
+
+1. Load the tool with ToolSearch `select:mcp__61521990-5c4e-4354-b025-c190fcde9dc3__outlook_calendar_search`.
+2. Call it with `query: "*"`, `calendarOwnerEmail: <mailbox>@nationalabilitycenter.org`,
+   `afterDateTime: "<START>T00:00:00"`, `beforeDateTime: "<END+1 day>T00:00:00"`, `limit: 25`, `offset: 0`.
+   Keep calling with `offset = nextOffset` until a page has no `nextOffset`.
+3. After each page, Write `data/raw/staging/outlook/<calendar>/page_<offset, 4 digits>.jsonl`: one JSON
+   object per event, one per line, with exactly these keys:
+
+| key | value |
+|---|---|
+| `cal` | calendar short name, e.g. `adventureschedule` |
+| `id` | event `id` exactly |
+| `subject` | `subject`, with phone numbers, email addresses and URLs removed. If it reveals a medical, health or personal reason (doctor, surgery, sick, therapy…), replace that part with `Time off`. |
+| `start`, `end` | `start.dateTime` / `end.dateTime` exactly as returned (wall-clock) |
+| `tz` | `start.timeZone` |
+| `all_day` | `isAllDay` |
+| `location` | `location` or `""` |
+| `attendees` | `namedAttendees` as `[[name, address], …]` (or `[]`), **only** addresses at `@nationalabilitycenter.org` or `@discovernac.org`. Drop partners, schools and other guests entirely. |
+| `categories` | `categories` list |
+| `show_as` | `showAs` |
+| `cancelled` | `isCancelled` |
+| `notes` | From `summary`, keep **only** these lines if present, joined with ` \| `: `Lesson Time…`, `Staff…`, `Interns/Volunteer…`, `Scheduled By <name>`, `Date Scheduled <date>`. Drop everything else (participant names, MOD phone numbers, medical or personal details, links, meeting IDs, passcodes). When unsure, drop it. |
+
+4. Report back only: events written, pages, the date range covered, distinct attendee addresses that
+   look like rooms, vehicles or other resources (with display names), any address that looks like the
+   Ski & Snowboard calendar, and up to 5 subjects that look hard to parse. No participant names.
+
+## 4. Metabase (Salesforce data)
+
+Load `execute_query` with ToolSearch `select:mcp__35ddccd1-643e-4d7b-9db0-cbac1883c4ab__execute_query`.
+Database 34 (BigQuery), schema `aa`. Run each query below with START/END substituted, `row_limit: 2000`,
+following `next_cursor` until `truncated` is false. Write each result to
+`data/raw/staging/metabase/<name>.json` as `{"columns": [<col names in order>], "rows": [<rows exactly as returned>]}`.
+
+**portal_offerings** (`aa.portal_offering`, table 2839; offerings with capacity only):
+```json
+{"lib/type":"mbql/query","database":34,"stages":[{"lib/type":"mbql.stage/mbql","source-table":2839,
+ "fields":[["field",{},52339],["field",{},52340],["field",{},52360],["field",{},52361],["field",{},52362],
+  ["field",{},52352],["field",{},52356],["field",{},52354],["field",{},52363],["field",{},52345],
+  ["field",{},52351],["field",{},52364],["field",{},52365],["field",{},52366],["field",{},52367],
+  ["field",{},52373],["field",{},52374],["field",{},52358],["field",{},52368],["field",{},52369],["field",{},52375]],
+ "filters":[["between",{},["field",{},52360],"START","END"],[">",{},["field",{},52364],0]],
+ "order-by":[["asc",{},["field",{},52360]],["asc",{},["field",{},52361]]]}]}
+```
+
+**lodge** (`aa.lodge_reservations`, table 2740, Booker25; stays overlapping the window):
+```json
+{"lib/type":"mbql/query","database":34,"stages":[{"lib/type":"mbql.stage/mbql","source-table":2740,
+ "fields":[["field",{},51712],["field",{},51715],["field",{},51716],["field",{},51717],["field",{},51718],
+  ["field",{},51721],["field",{},51724],["field",{},51728],["field",{},51727],["field",{},51714]],
+ "filters":[[">=",{},["field",{},51716],"START"],["<=",{},["field",{},51715],"END"]],
+ "order-by":[["asc",{},["field",{},51715]]]}]}
+```
+
+**group_estimates** (`aa.group_exp`, table 200, future rows only; estimates, no revenue or scholarship):
+```json
+{"lib/type":"mbql/query","database":34,"stages":[{"lib/type":"mbql.stage/mbql","source-table":200,
+ "fields":[["field",{},24800],["field",{},24804],["field",{},50029],["field",{},24814],["field",{},24815],
+  ["field",{},24817],["field",{},24818],["field",{},24823],["field",{},49996],["field",{},47820],
+  ["field",{},24819],["field",{},52405]],
+ "filters":[["=",{},["field",{},24821],1],["between",{},["field",{},24804],"START","END"]],
+ "order-by":[["asc",{},["field",{},24804]]]}]}
+```
+
+HandsOn Connect (volunteer shifts) is **not** in Metabase. If volunteer shifts are needed, export them
+from HandsOn Connect and drop the file in `data/raw/manual/` (see `MANUAL_SOURCES` in config.py).
+
+## 5. Build the snapshot
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.refresh --start START --end END
+```
+
+This cleans the staging files a second time (phones, emails, links, meeting IDs, non-whitelisted
+columns), writes `data/raw/outlook_events.csv`, `portal_offerings.csv`, `lodge.csv`,
+`group_estimates.csv` and `refreshed_at.txt`, then deletes `data/raw/staging/`.
+
+## 6. Report
+
+Tell the user the row counts per file, the window, anything unparsed or unmapped (the Data health page
+shows the details), and any new room/vehicle/ski-calendar addresses to add to `roundup/config.py`.
