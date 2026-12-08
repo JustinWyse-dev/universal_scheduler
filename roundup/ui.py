@@ -196,7 +196,7 @@ def context() -> Context:
     snap, violations, attention = _load(mode, data.snapshot_stamp(mode))
     with view_box:
         view = _sidebar_view(snap.staff)
-    return Context(snap, violations, attention, view, data.app_today(snap.events, snap.mode))
+    return Context(snap, violations, attention, view, data.app_today(snap.events, snap.mode, snap.window))
 
 
 # ---------------------------------------------------------------------------

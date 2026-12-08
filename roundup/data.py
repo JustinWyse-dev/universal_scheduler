@@ -221,12 +221,21 @@ def load_resources(mode: str | None = None) -> pd.DataFrame:
     return load_snapshot(mode).resources
 
 
-def app_today(events: pd.DataFrame, mode: str = "sample") -> date:
-    """Today (Mountain time) if the data covers it, otherwise a date the data does cover."""
+def app_today(events: pd.DataFrame, mode: str = "sample", window: tuple[str, str] = ("", "")) -> date:
+    """Today (Mountain time) if the snapshot covers it, otherwise a date the snapshot does cover.
+
+    The snapshot's own window decides when it has one: a booking months ahead doesn't make the empty
+    weeks before it "covered" (the sample copy would otherwise open on blank days once its window
+    has passed).
+    """
     today = mountain_today()
     if events.empty:
         return today
     first, last = events["start"].min().date(), events["end"].max().date()
+    try:
+        first, last = date.fromisoformat(window[0]), date.fromisoformat(window[1])
+    except (TypeError, ValueError, IndexError):
+        pass  # no window on file: go by the events themselves
     if first <= today <= last:
         return today
     if mode == "sample" and first <= C.SAMPLE_ANCHOR_DATE <= last:

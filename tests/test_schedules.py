@@ -5,7 +5,7 @@ the same layout as the real daily sheets.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 import pytest
@@ -172,3 +172,34 @@ def test_every_calendar_is_complete():
     assert set(C.DEPARTMENT_CALENDARS.values()) <= set(C.CALENDARS)
     # Estimates (not bookings) and people's duty/time off start switched off.
     assert calendars.default_visible() == set(C.CALENDARS) - {"estimates", "staff"}
+
+
+# ---------------------------------------------------------------------------
+# The day the app opens on
+# ---------------------------------------------------------------------------
+
+def _two_events() -> pd.DataFrame:
+    """One booking inside the snapshot window and one months ahead (invented)."""
+    return pd.DataFrame({"start": [datetime(2031, 3, 3, 9), datetime(2031, 9, 1, 9)],
+                         "end": [datetime(2031, 3, 3, 12), datetime(2031, 9, 1, 12)]})
+
+
+def test_starting_day_is_today_inside_the_window(monkeypatch):
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_today", lambda: date(2031, 3, 10))
+    assert data.app_today(_two_events(), "real", ("2031-02-24", "2031-03-31")) == date(2031, 3, 10)
+
+
+def test_starting_day_ignores_far_ahead_bookings_once_the_window_has_passed(monkeypatch):
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_today", lambda: date(2031, 5, 1))
+    assert data.app_today(_two_events(), "real", ("2031-02-24", "2031-03-31")) == date(2031, 3, 31)
+    monkeypatch.setattr(C, "SAMPLE_ANCHOR_DATE", date(2031, 3, 3))
+    assert data.app_today(_two_events(), "sample", ("2031-02-24", "2031-03-31")) == date(2031, 3, 3)
+
+
+def test_starting_day_without_a_window_goes_by_the_events(monkeypatch):
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_today", lambda: date(2031, 5, 1))
+    assert data.app_today(_two_events(), "real") == date(2031, 5, 1)
+    assert data.app_today(_two_events(), "real", ("", "")) == date(2031, 5, 1)
