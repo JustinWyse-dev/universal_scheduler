@@ -107,6 +107,8 @@ class Generator:
         self.ski = make(2, "Ski & Snowboard", "instructor")
         self.everyone = (self.rec + self.specialists + self.equestrian + self.gfs + self.managers
                          + self.interns + self.camps_staff + self.ski)
+        # Names no one above has (taking them draws no random numbers).
+        self.spare_names = list(it)
         # Each instructor works four fixed weekdays (Mon=0 … Sat=5).
         self.workdays = {p.email: {(i + k) % 6 for k in range(4)} for i, p in enumerate(self.rec)}
 
@@ -244,6 +246,57 @@ class Generator:
         self._overnight_groups()
         self._time_off_and_misc()
         self._plant_violations()
+        self._volunteer_and_coach()
+        self._equestrian_calendar()
+
+    def _copy_to(self, cal: str, subject: str, *, people=(), notes="", categories=()) -> None:
+        """Put a copy of the first program called `subject` (on or after the anchor day) on another
+        calendar, the way Outlook shows one meeting on every calendar it was sent to. The app merges
+        copies with the same subject, start and end back into one event."""
+        first = self.anchor.isoformat()
+        src = next((r for r in self.rows if r["subject"] == subject and r["start"][:10] >= first
+                    and r["calendar"] != cal), None)
+        if src is None:
+            return
+        start, end = (datetime.strptime(src[k], "%Y-%m-%dT%H:%M:%S") for k in ("start", "end"))
+        self.add(cal, subject, start, end, people=people, notes=notes, categories=categories)
+
+    def _volunteer_and_coach(self):
+        """The NAC Volunteer and COACH Interns calendars. Most of what they hold are copies of
+        programs on a program calendar; a few items are their own. Draws no random numbers, so
+        everything generated before stays the same."""
+        a = self.anchor
+        first, last = self.spare_names[0]
+        coach = Person(first, last, "Camps/Community/Education", "intern")  # a COACH coordinator
+        # Copies: the Saturday sled hockey session asks for volunteers; a COACH intern helps
+        # at the Winter Club. Volunteers outside NAC aren't attendees (their addresses are dropped).
+        self._copy_to("volunteer", "SH - Winter Session 1", notes="Interns/Volunteer: 4 volunteers needed")
+        self._copy_to("coachinterns", "PC ALL - Winter Club", people=[coach])
+        # The Volunteer calendar's own item: an evening orientation.
+        thu = self._weekday(3, 3)
+        self.add("volunteer", "Volunteer Orientation", datetime.combine(thu, time(17, 30)),
+                 datetime.combine(thu, time(19, 0)), location="The Hub", categories=["Training"])
+        # COACH intern shifts, Tuesdays and Thursdays mornings.
+        d = self.start
+        while d <= self.end:
+            if d.weekday() in (1, 3) and d not in (date(2026, 12, 25), date(2027, 1, 1)):
+                self.add("coachinterns", "COACH Intern Shift", datetime.combine(d, time(9, 0)),
+                         datetime.combine(d, time(13, 0)), people=[coach])
+            d += timedelta(days=1)
+
+    def _equestrian_calendar(self):
+        """The NAC Equestrian calendar: a copy of an EAL program and the team's own Monday meeting.
+        Draws no random numbers."""
+        first = self.anchor.isoformat()
+        eal = next((r for r in self.rows if r["subject"].startswith("EAL - ") and r["start"][:10] >= first), None)
+        if eal is not None:
+            self._copy_to("equestrian", eal["subject"])
+        d = self.start
+        while d <= self.end:
+            if d.weekday() == 0:
+                self.add("equestrian", "Barn Team Huddle", datetime.combine(d, time(9, 0)),
+                         datetime.combine(d, time(10, 0)), people=self.equestrian, rooms=["Equestrian Center"])
+            d += timedelta(days=1)
 
     def _overnight_groups(self):
         starts = [self.anchor + timedelta(days=2), self.anchor + timedelta(days=16)]

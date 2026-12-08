@@ -1,0 +1,278 @@
+"""Accessibility and display settings, chosen on Home and kept in this browser.
+
+Text size, high contrast, an easier-to-read font, bigger buttons, less motion,
+lists instead of charts, and a phone or computer layout. The browser's own zoom
+and the device's settings (dark mode, reduced motion, more contrast, Windows
+contrast themes) are followed as well; these are for people who'd rather not dig
+for them.
+
+The choice is kept in a cookie (`rb_access`) that the app reads when it opens and
+rewrites when a setting changes. It stays in this browser and holds nothing but
+the settings. This module is plain Python and CSS so tests can check it without a
+browser; roundup/ui.py does the Streamlit part.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+
+COOKIE = "rb_access"
+COOKIE_DAYS = 400  # browsers keep a cookie at most about this long
+
+# key -> (label, percent of the browser's text size)
+TEXT_SIZES = {"default": ("Default", 100), "large": ("Large", 125), "xlarge": ("Extra large", 150)}
+SHOW_AS = {"auto": "Automatic", "charts": "Charts", "lists": "Lists"}
+LAYOUTS = {"auto": "Automatic", "phone": "Phone", "computer": "Computer"}
+# Calendar's Day, Work week and Week grids: roomy gives every day and hour room enough that events at the
+# same time sit side by side and stay readable (the grid scrolls when it must); compact fits the screen.
+CALENDAR_SPACING = {"roomy": "Roomy", "compact": "Compact"}
+
+# Atkinson Hyperlegible was drawn for low-vision readers (Braille Institute); letters that
+# are easy to mix up (I l 1, O 0, b d p q) look different.
+READABLE_FONT = "'Atkinson Hyperlegible', Verdana, Tahoma, sans-serif"
+READABLE_FONT_URL = ("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400"
+                     "&display=swap")
+
+PHONE_MAX_PX = 640  # Streamlit stacks columns below this width
+TARGET_PX = 44      # the size WCAG 2.5.5 asks for (Apple and Android guidance agree)
+
+
+@dataclass(frozen=True)
+class Settings:
+    text: str = "default"   # TEXT_SIZES
+    contrast: bool = False  # high contrast
+    readable: bool = False  # easier-to-read font and spacing
+    targets: bool = False   # bigger buttons and links
+    motion: bool = False    # reduce motion
+    show: str = "auto"      # SHOW_AS: lists on phones and at extra-large text, charts otherwise
+    layout: str = "auto"    # LAYOUTS
+    calendar: str = "roomy"  # CALENDAR_SPACING
+
+    @property
+    def scale(self) -> float:
+        """Text size as a factor (1.0, 1.25, 1.5), for charts and the calendar's own frame."""
+        return TEXT_SIZES[self.text][1] / 100
+
+    @property
+    def is_default(self) -> bool:
+        return self == Settings()
+
+
+NAMES = tuple(f.name for f in fields(Settings))
+_CHOICES = {"text": TEXT_SIZES, "show": SHOW_AS, "layout": LAYOUTS, "calendar": CALENDAR_SPACING}
+_SHORT = {"text": "t", "contrast": "c", "readable": "r", "targets": "b", "motion": "m", "show": "s", "layout": "l",
+          "calendar": "k"}
+_LONG = {v: k for k, v in _SHORT.items()}
+
+
+def dump(s: Settings) -> str:
+    """Cookie-safe text, e.g. 't-large.c-1.r-0.b-1.m-0.s-auto.l-auto.k-roomy' (letters, digits, dots, dashes)."""
+    parts = []
+    for name in NAMES:
+        value = getattr(s, name)
+        parts.append(f"{_SHORT[name]}-{int(value) if isinstance(value, bool) else value}")
+    return ".".join(parts)
+
+
+def parse(raw: str | None) -> Settings:
+    """Settings from the cookie. Anything missing or unreadable keeps its default."""
+    found: dict = {}
+    for part in str(raw or "").split("."):
+        short, _, value = part.partition("-")
+        name = _LONG.get(short)
+        if name in _CHOICES:
+            if value in _CHOICES[name]:
+                found[name] = value
+        elif name and value in ("0", "1"):
+            found[name] = value == "1"
+    return Settings(**found)
+
+
+def cookie_js(s: Settings) -> str:
+    """The JavaScript statement that saves the settings in this browser."""
+    return f"document.cookie = '{COOKIE}={dump(s)}; max-age={COOKIE_DAYS * 86400}; path=/; SameSite=Lax';"
+
+
+def cookie_script(s: Settings) -> str:
+    return f"<script>{cookie_js(s)}</script>"
+
+
+# ---------------------------------------------------------------------------
+# Phone or computer
+# ---------------------------------------------------------------------------
+def is_phone_browser(user_agent: str) -> bool:
+    """A first guess from the browser's own description. Tablets count as computers: they have room
+    for the timeline. Narrow windows on a computer are handled by CSS (RESPONSIVE_CSS)."""
+    ua = (user_agent or "").lower()
+    if "ipad" in ua or "tablet" in ua or ("android" in ua and "mobile" not in ua):
+        return False
+    return any(word in ua for word in ("iphone", "ipod", "android", "mobile", "mobi", "windows phone"))
+
+
+def phone_layout(s: Settings, user_agent: str) -> bool:
+    if s.layout != "auto":
+        return s.layout == "phone"
+    return is_phone_browser(user_agent)
+
+
+def lists_instead_of_charts(s: Settings, user_agent: str) -> bool:
+    """Timelines and charts become plain lists: on phones and at extra-large text by default (labels
+    no longer fit in the bars), or whenever chosen. Lists also read well with a screen reader."""
+    if s.show != "auto":
+        return s.show == "lists"
+    return phone_layout(s, user_agent) or s.text == "xlarge"
+
+
+# ---------------------------------------------------------------------------
+# CSS for each setting (added after the base styles, so these win)
+# ---------------------------------------------------------------------------
+SR_ONLY = ("position:absolute !important; width:1px !important; height:1px !important; padding:0 !important; "
+           "margin:-1px !important; overflow:hidden !important; clip:rect(0,0,0,0) !important; "
+           "white-space:nowrap !important; border:0 !important;")
+
+_ICON = '[data-testid="stIconMaterial"]'
+
+_READABLE_CSS = f"""
+html, body, p, li, dd, dt, label, input, textarea, select, td, th, caption, h1, h2, h3, h4, h5, h6,
+.stMarkdown, .rb-app, .rb-wordmark, .rb-heading, .rb-calhead, .rb-dayhead, .rb-agenda-day,
+[data-testid="stMetricValue"], [data-testid="stMetricLabel"], [data-testid="stCaptionContainer"],
+[data-testid="stWidgetLabel"], button p, [role="tab"] p, .stButton button, .stDownloadButton button,
+.stLinkButton a, .stFormSubmitButton button, .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p,
+[data-testid="stSidebarNavLink"] span:not({_ICON}) {{ font-family: {READABLE_FONT} !important; }}
+p, li, dd, td, th, label, .stMarkdown, [data-testid="stCaptionContainer"] {{ line-height: 1.65 !important;
+  letter-spacing: .03em !important; word-spacing: .12em !important; }}
+p, .stMarkdown p {{ margin-bottom: .6em; }}
+h1, h2, h3, h4, h5, h6 {{ letter-spacing: .01em !important; line-height: 1.3 !important; }}
+*, *::before, *::after {{ text-transform: none !important; }}
+em, i, .rb-cell.rb-off {{ font-style: normal !important; }}
+.rb-allday, .rb-chip, .rb-cal, .rb-status {{ white-space: normal !important; }}
+"""
+
+# Bigger buttons and links: on for touch screens anyway (see RESPONSIVE_CSS).
+TARGETS_CSS = f"""
+.stButton button, .stDownloadButton button, .stFormSubmitButton button, .stLinkButton a,
+[data-testid="stPageLink"] a, [data-testid="stSidebarNavLink"], [data-testid="stExpander"] summary,
+button[role="tab"], [data-testid^="stBaseButton-pills"], [data-testid^="stBaseButton-segmented_control"],
+[data-baseweb="select"] > div, [data-baseweb="input"], [class*="st-key-evb-"] button, button.rb-cell,
+[class*="st-key-calon_"] label, [class*="st-key-calgrp_"] label, .st-key-calall label,
+[class*="st-key-prognav_"] button {{ min-height: {TARGET_PX}px !important; }}
+.stButton button, .stDownloadButton button, .stFormSubmitButton button {{ min-width: {TARGET_PX}px !important; }}
+[data-testid="stCheckbox"] label, [data-testid="stRadio"] label {{ min-height: {TARGET_PX}px; align-items: center; }}
+[class*="st-key-evb-"], .st-key-home_links [data-testid="stPageLink"] {{ margin-bottom: 0 !important; }}
+"""
+
+_NO_MOTION_CSS = """
+*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+"""
+
+# Colors come from the high-contrast palettes (ui.LIGHT_HC / ui.DARK_HC); this adds the rest.
+HIGH_CONTRAST_CSS = """
+.stApp { color: var(--rb-ink) !important; }  /* not the background: ui._theme_marker reads it to tell dark mode */
+.stMarkdown p, .stMarkdown li, [data-testid="stWidgetLabel"] p, [data-testid="stMetricLabel"] p,
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p, .rb-muted, .rb-sub, .rb-fix,
+.rb-kv dt, .rb-board thead th, .rb-calgroup, .rb-allday-label { color: var(--rb-ink) !important;
+  opacity: 1 !important; }
+a { text-decoration: underline !important; text-underline-offset: .15em; }
+.stButton button, .stDownloadButton button, .stFormSubmitButton button, .stLinkButton a,
+[data-testid="stExpander"] details, [data-baseweb="select"] > div, [data-baseweb="input"],
+[data-baseweb="textarea"] { border: 2px solid var(--rb-ink) !important; }
+[data-testid="stSidebar"] { border-right: 2px solid var(--rb-ink); }
+.rb-cell small, .rb-cell.rb-cancelled, [class*="st-key-evb-"] button p { opacity: 1 !important; }
+.rb-cell, .rb-allday, .rb-cal { border: 2px solid var(--bar) !important; border-left-width: 6px !important; }
+[class*="st-key-evb-"] button { border-width: 2px !important; border-left-width: 6px !important; }
+[class*="st-key-prognav_"] button { border-left: 6px solid var(--bar) !important; }
+[class*="st-key-calon_"] label:has(input:checked) { border: 2px solid var(--bar); }
+.rb-board td, .rb-board th { border-bottom-color: var(--rb-border) !important; }
+a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,
+[tabindex]:focus-visible { outline-width: 4px !important; }
+"""
+
+RESPONSIVE_CSS = f"""
+.rb-sr {{ {SR_ONLY} }}
+@media (max-width: {PHONE_MAX_PX}px) {{
+  .block-container {{ padding-left: 1rem !important; padding-right: 1rem !important; padding-top: 3.6rem !important;
+    padding-bottom: 3rem !important; }}
+  .rb-header {{ gap: .35rem .8rem; padding-bottom: .45rem; margin-bottom: .5rem; }}
+  .rb-header img {{ height: 34px; }}
+  .rb-app {{ font-size: 1.05rem; }}
+  .rb-sub {{ display: none; }}
+  .rb-asof {{ margin-left: 0; text-align: left; flex-basis: 100%; font-size: .82rem; }}
+  h1 {{ font-size: 1.6rem !important; }}
+  .rb-kv {{ grid-template-columns: 1fr; gap: 0; }}
+  .rb-kv dd {{ margin-bottom: .55rem; }}
+  .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-cal_title h1, .st-key-home_title h1,
+  .st-key-prog_title h1 {{ font-size: 1.15rem !important; white-space: normal !important; }}
+  /* The day or week title takes its own line above the arrows. */
+  [data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
+  [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title) {{ flex: 1 1 100% !important; order: -1;
+    min-width: 0 !important; }}
+  .rb-board {{ font-size: .86rem; }}
+  .rb-board-wrap {{ max-height: 75vh; }}
+  .rb-allday {{ max-width: 100%; white-space: normal; }}
+  .rb-footer {{ margin-top: 1.5rem; }}
+  /* Rows of numbers (st.metric in columns) sit two to a line instead of one tall stack. */
+  [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {{ flex-direction: row !important;
+    flex-wrap: wrap !important; gap: .25rem 1rem !important; }}
+  [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) > [data-testid="stColumn"] {{
+    flex: 1 1 calc(50% - 1rem) !important; min-width: calc(50% - 1rem) !important; width: auto !important; }}
+  [data-testid="stMetricValue"] {{ font-size: 1.75rem !important; }}
+  [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {{ white-space: normal !important;
+    overflow: visible !important; text-overflow: clip !important; }}
+  /* A narrow computer window: the side list of programs sits above the schedule as a row of chips. */
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]), [data-testid="stColumn"]:has([class*="st-key-calon_"]) {{
+    flex: 1 1 100% !important; width: 100% !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stVerticalBlock"] {{
+    flex-direction: row !important; flex-wrap: wrap !important; gap: .35rem !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) .rb-calgroup,
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) .rb-pagehint {{ display: none; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"] {{
+    width: auto !important; margin-bottom: 0 !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"]:has(.rb-calgroup),
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"]:has(.rb-pagehint) {{
+    display: none !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"]:has(.rb-calhead) {{
+    width: 100% !important; }}
+}}
+@media (pointer: coarse) {{ {TARGETS_CSS} }}
+@media (forced-colors: active) {{
+  .rb-cal, .rb-chip, .rb-status, .rb-cell, .rb-allday, .rb-attn, .rb-banner, .rb-stat, .rb-ok,
+  [class*="st-key-evb-"] button {{ border: 1px solid CanvasText !important; }}
+  .rb-dot {{ forced-color-adjust: none; }}
+}}
+"""
+
+
+def css(s: Settings) -> str:
+    """CSS for the chosen settings. Empty when everything is at its default."""
+    parts = []
+    if s.readable:
+        parts.append(f"@import url('{READABLE_FONT_URL}');")  # an @import must come first
+    if s.text != "default":
+        # Streamlit sizes text in rem, so this scales the whole page, and keeps the browser's own setting.
+        parts.append(f"html {{ font-size: {TEXT_SIZES[s.text][1]}% !important; }}")
+    if s.readable:
+        parts.append(_READABLE_CSS)
+    if s.targets:
+        parts.append(TARGETS_CSS)
+    if s.motion:
+        parts.append(_NO_MOTION_CSS)
+    if s.contrast:
+        parts.append(HIGH_CONTRAST_CSS)
+    return "\n".join(parts)
+
+
+def frame_css(s: Settings) -> str:
+    """The same text size and font inside the calendar, which draws in its own frame."""
+    parts = []
+    if s.readable:
+        parts.append(f"@import url('{READABLE_FONT_URL}');")
+    if s.text != "default":
+        parts.append(f"html {{ font-size: {TEXT_SIZES[s.text][1]}%; }}")
+    if s.readable:
+        parts.append(f".fc, .fc * {{ font-family: {READABLE_FONT} !important; letter-spacing: .02em; }}")
+        parts.append(".fc * { text-transform: none !important; }")
+    if s.contrast:
+        parts.append(".fc-event { border-width: 2px !important; border-left-width: 6px !important; }"
+                     " .fc-event * { opacity: 1 !important; } .fc a { text-decoration: underline; }")
+    if s.motion:
+        parts.append(_NO_MOTION_CSS)
+    return "\n".join(parts)

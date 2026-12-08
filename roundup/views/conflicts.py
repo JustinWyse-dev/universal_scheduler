@@ -10,18 +10,23 @@ import streamlit as st
 from .. import config as C
 from .. import rules, ui
 
+PAGE = "conflicts"
+
 
 def _evidence(event_ids, ctx: ui.Context, key: str) -> None:
     for eid in event_ids:
         ev = ctx.event(eid)
         if ev is None:
             continue
-        c1, c2 = st.columns([5, 1])
+        c1, c2 = st.columns([5, 1.4])
         c1.markdown(ui.event_line(ev, ctx) + f"<div class='rb-muted' style='font-size:.82rem'>"
                     f"{html.escape(ui.source_label(ev))}</div>", unsafe_allow_html=True)
-        if ev["web_link"]:
-            c2.link_button("Source", ev["web_link"], key=ui.wkey("src", key, eid),
-                           help=f"Open “{ev['title']}” in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}")
+        with c2.container(horizontal=True, gap="small"):
+            st.button("Details", key=ui.wkey("det", key, eid), on_click=ui.open_details, args=([eid], PAGE),
+                      icon=":material/open_in_new:", help=f"Everything about “{ev['title']}”, and who needs to know")
+            if ev["web_link"]:
+                st.link_button("Source", ev["web_link"], key=ui.wkey("src", key, eid),
+                               help=f"Open “{ev['title']}” in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}")
 
 
 def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
@@ -83,10 +88,10 @@ def agenda_markdown(ctx: ui.Context, hits: pd.DataFrame, pending: pd.DataFrame, 
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Conflicts")
+    st.title("Conflicts", anchor=False)
     st.caption("Rule breaks to fix and softer checks, each with a suggested fix. Dismissing only hides an item in "
                "this browser tab: nothing changes in Outlook or Salesforce.")
-    c = st.columns([2, 2, 2, 1])
+    c = st.columns([2, 2, 2])
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=28, key="conf_dates")
     show = c[1].segmented_control("Show", ["Conflicts", "Checks"], selection_mode="multi", default=["Conflicts"],
@@ -95,7 +100,8 @@ def render(ctx: ui.Context) -> None:
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
     picked = c[2].multiselect("Rules", rule_names, key="conf_rules")
-    show_dismissed = c[3].toggle("Dismissed", key="conf_dismissed", help="Show items you dismissed this session")
+    show_dismissed = st.toggle("Show items I dismissed", key="conf_dismissed",
+                               help="Dismissed items stay hidden in this browser tab until you show them again")
 
     v = all_v.copy()
     if not v.empty:
@@ -130,7 +136,7 @@ def render(ctx: ui.Context) -> None:
         if len(live) > 200:
             st.caption(f"Showing 200 of {len(live)}. Narrow the dates or rules.")
         if show_dismissed and not hidden.empty:
-            st.markdown("#### Dismissed this session")
+            ui.section("Dismissed this session")
             for v_ in hidden.to_dict("records"):
                 _hit(v_, ctx, dismissed=True)
     with tabs[1]:
@@ -148,8 +154,15 @@ def render(ctx: ui.Context) -> None:
                 "Priority": pending.apply(lambda e: rules.booking_priority(e) or "", axis=1).astype(str),
                 "Source": pending.apply(ui.source_label, axis=1), "Link": pending["web_link"],
             })
-            st.dataframe(table, hide_index=True, column_config={
-                "Link": st.column_config.LinkColumn("Link", display_text="Open")})
+            state = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="single-row",
+                                 key=f"pending-{ui.nonce('pending')}", column_config={
+                                     "Link": st.column_config.LinkColumn("Link", display_text="Open")})
+            st.caption("Tick a row to open it.")
+            picked = state.selection.rows if state and state.selection else []
+            if picked:
+                ui.open_details([pending.iloc[picked[0]]["event_id"]], PAGE)
+                ui.bump("pending")
+                st.rerun()
             ui.downloads(pending, ctx, "pending", key="pending")
     with tabs[2]:
         if attention.empty:
@@ -167,4 +180,7 @@ def render(ctx: ui.Context) -> None:
                            file_name=f"scheduling-agenda-{first:%Y%m%d}.md", mime="text/markdown",
                            key="agenda_dl", on_click="ignore")
         with st.container(border=True):
-            st.markdown(md.replace("$", "\\$"))
+            # On the page the agenda sits under the page's own title, so its headings move down a level.
+            shown = "\n".join(("#" + line) if line.startswith("#") else line for line in md.splitlines())
+            st.markdown(shown.replace("$", "\\$"))
+    ui.show_details(ctx, PAGE)

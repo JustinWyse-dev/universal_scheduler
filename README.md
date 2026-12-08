@@ -14,17 +14,18 @@ The sidebar groups the pages into **Schedules**, **Plan & check** and **Help**.
 | Page | What it's for |
 |---|---|
 | Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then a timeline with a row per calendar, who's on duty, vehicles and rooms, and links to each program's schedule |
-| Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" to switch each calendar on and off, a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
-| Program schedules | Each program laid out the way its team works: the Ski & Snowboard daily board with what Salesforce has booked beside it, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of clickable cards for every other program |
+| Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
+| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard daily board with what Salesforce has booked beside it, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
 | Find a time | Open time blocks for a program, group size and support level (open ones first), with the reason each closed block is closed |
 | Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; a meeting agenda |
-| Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules |
-| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked |
+| Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
+| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
 | About the data | What was loaded, what couldn't be read, and what still needs confirming |
 
 Click any event for its details: when, where, staff and volunteers, roster or sign-up counts, any
 conflicts with a suggested fix, **Who needs to know**, and links to the source and to the program's own
-schedule. Every filtered view can be downloaded as CSV or `.ics`.
+schedule. Tables of events work the same way: tick a row to open it. Every filtered view can be
+downloaded as CSV or `.ics`.
 
 **Finding your way around**
 
@@ -35,8 +36,33 @@ schedule. Every filtered view can be downloaded as CSV or `.ics`.
 - Colors group related calendars into seven families (Ski & Snowboard and Competition are both navy;
   camps, community, school district and groups are all violet). The calendar name is on every event, and
   the checkboxes under "My calendars" double as the color key. See `docs/BRANDING.md`.
-- **Dark mode** (sidebar) switches light and dark; the choice is remembered in this browser. The data
-  source switch is tucked under **Data source**.
+- **Accessibility & display** (top of Home, and a button in the sidebar on every page) holds every
+  display setting; see below. The data source switch is tucked under **Data source** in the sidebar.
+
+**Accessibility & display**
+
+| Setting | What it does |
+|---|---|
+| Text size | Default, Large (125%) or Extra large (150%): every page, the calendar and the charts |
+| Show schedules as | Charts or Lists. Automatic shows lists on phones and at extra-large text, timelines and charts otherwise. Lists read well with a screen reader |
+| Layout | Phone or Computer. Automatic guesses from the device; tablets get the computer layout |
+| Calendar spacing | Roomy (default): in Week and Work week each day keeps room to read and one event shows per time, with "+N" listing the rest (the calendar scrolls sideways if the screen is narrow); Day shows up to four side by side. Compact fits the whole week on screen |
+| Dark mode | Light text on a dark background (the page reloads to switch) |
+| High contrast | Black and white text, 2px borders, underlined links. On by itself when the device asks for more contrast |
+| Easier-to-read font and spacing | Atkinson Hyperlegible, more space between letters, words and lines, no all-capitals |
+| Bigger buttons and links | Everything you can tap at least 44px tall. Always on for touch screens |
+| Reduce motion | No animations. On by itself when the device asks for less motion |
+
+The settings are saved in a cookie in this browser (`rb_access`, settings only, nothing else) and are
+never sent anywhere. Windows contrast themes, the browser's zoom and screen readers work as well:
+the first press of Tab offers **Skip to the page**, every page has one heading at the top level and
+headings for each part that never skip a level, icon-only buttons have spoken names, charts have a
+text description and the same numbers in a table, labels wrap instead of being cut off, and the
+program boards are labeled tables you can reach with the keyboard.
+
+**On a phone** the sidebar folds away, the header and filters stack, rows of numbers sit two to a line,
+Home shows the day as a list, Calendar opens as a list with its search and filters in a fold-out, and
+the program boards scroll sideways with the first column kept in view.
 
 ## Run it locally (Windows PowerShell)
 
@@ -262,7 +288,8 @@ don't change.
 | `roundup/calendars.py` | Which calendar each event belongs to, and calendar colors in light and dark |
 | `roundup/import_schedule.py` | Imports a program's own schedule file (the ski sheet) into `data/raw/` |
 | `roundup/skisync.py` | Lines the Salesforce ski bookings up with the ski sheet, by day and half day |
-| `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads |
+| `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads, the Accessibility & display panel |
+| `roundup/access.py` | The display settings, the cookie that keeps them, phone detection, and the CSS for each setting and for small screens |
 | `docs/BRANDING.md` | Brand notes taken from the NAC website |
 | `tests/` | pytest suite |
 

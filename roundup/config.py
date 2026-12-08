@@ -45,6 +45,10 @@ REFRESH_DAYS_AHEAD = 28
 # Individual lesson subjects often contain the participant's name
 # ("IC - First Last"). When True the app shows initials instead.
 MASK_PARTICIPANT_NAMES = True
+# Subjects on these calendars name COACH's supported volunteers ("Barn Chores - Name", "Name OFF",
+# "Name on Campus", "Name Out of Town", "... with Name"). With MASK_PARTICIPANT_NAMES on, those
+# first names become initials unless they belong to an NAC person invited to the event.
+MASK_NAME_CALENDARS = ("coachinterns", "equestrian")
 
 # Salesforce Lightning base URL for "open in Salesforce" links, e.g.
 # "https://<your-domain>.lightning.force.com". Blank = no link.
@@ -147,7 +151,8 @@ ROOM_MAILBOXES = {
     "mmctrainingroom": "Mountain Center Training Room",
 }
 # Shared mailboxes that appear as attendees but are neither people, rooms nor vehicles.
-SHARED_MAILBOXES = {"volunteer", "groupreservations", "equestrian", "coachinterns", "hr"}
+SHARED_MAILBOXES = {"volunteer", "groupreservations", "equestrian", "coachinterns", "hr", "lodging",
+                    "reservations", "program.office", "nacftemployees"}
 # Attendees outside these domains (partners, schools, guests) are dropped at refresh and load:
 # they aren't NAC staff, and their names and addresses are contact details this hub doesn't keep.
 # example.org is the invented domain the sample data uses.
@@ -183,9 +188,34 @@ OUTLOOK_CALENDARS = {
     "internschedule": "Intern Schedule",
     # "nac.skiboard": "Ski & Snowboard",  # "NAC Ski&Board": seen as an attendee, but the
     # connector returns 404 for it (no shared access yet). Uncomment once access is granted.
+    "equestrian": "NAC Equestrian",
+    # These two mostly hold copies of programs that are on a calendar above. They come last:
+    # when copies merge, the first calendar in this list decides the type and department.
+    "volunteer": "NAC Volunteer",
+    "coachinterns": "COACH Interns",
 }
+# Other spellings of the same mailboxes, seen as attendees. They are the same calendar:
+# never pull one twice under two names.
+CALENDAR_ALIASES = {"intern.schedule": "internschedule", "coach.interns": "coachinterns"}
 # Mailboxes that are calendars, not people (never counted as staff).
-CALENDAR_MAILBOXES = set(OUTLOOK_CALENDARS) | {"nac.skiboard", "skischedule", "nacskisnowboard"}
+CALENDAR_MAILBOXES = (set(OUTLOOK_CALENDARS) | set(CALENDAR_ALIASES)
+                      | {"nac.skiboard", "skischedule", "nacskisnowboard"})
+# Staff shifts on these calendars are intern shifts and land on Interns.
+INTERN_CALENDARS = ("internschedule", "coachinterns")
+# Staff shifts on these calendars also give the people on them the intern role. Not COACH:
+# there the NAC people invited are coordinators and leads, and the interns are named in the
+# subject (TO CONFIRM; list interns in staff_overrides.csv meanwhile).
+INTERN_ROLE_CALENDARS = ("internschedule",)
+# On COACH, a timed event with more NAC people than this is a gathering (an intern lunch, an
+# all-staff breakfast), typed as a meeting, not a shift (TO CONFIRM).
+COACH_SHIFT_MAX_PEOPLE = 3
+# Those gatherings are optional: someone on a program while invited to one is a check, not a
+# conflict, since they'll likely skip it (agreed Dec 8, 2026). Only meetings whose type was set
+# by one of these calendars count.
+GATHERING_CALENDARS = ("coachinterns",)
+# Everything on these Outlook calendars also shows on this app calendar, including programs
+# whose own copy is on another calendar (keys of OUTLOOK_CALENDARS -> keys of CALENDARS).
+OUTLOOK_ALSO_ON = {"volunteer": "volunteers", "internschedule": "interns", "coachinterns": "interns"}
 
 SOURCES = {
     "outlook": "Outlook shared calendars",
@@ -302,6 +332,9 @@ CALENDAR_DEPARTMENTS = {
     "camps": "Camps/Community/Education",
     "internschedule": "Recreation",
     "nac.skiboard": "Ski & Snowboard",
+    "equestrian": "Equestrian",
+    "volunteer": "Volunteers",
+    "coachinterns": "Camps/Community/Education",
 }
 # Outlook category -> department (checked before the calendar default).
 CATEGORY_DEPARTMENTS = {

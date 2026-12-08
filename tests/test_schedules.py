@@ -147,6 +147,9 @@ def _one(**kw) -> dict:
     ({"event_type": "vehicle", "department": "Equipment"}, "vehicles"),
     ({"event_type": "MOD"}, "staff"),
     ({"event_type": "staff shift", "calendar": "Intern Schedule"}, "interns"),
+    ({"event_type": "staff shift", "calendar": "COACH Interns"}, "interns"),
+    ({"event_type": "staff shift", "calendar": "Custom Schedule"}, "rec"),
+    ({"event_type": "training", "department": "Volunteers", "calendar": "NAC Volunteer"}, "volunteers"),
     ({"department": "Camps/Community/Education", "event_type": "camp"}, "camps"),
     ({"department": "Camps/Community/Education", "title": "Holiday Movie Night"}, "community"),
     ({"department": "Adventure"}, "adventure"),
@@ -162,6 +165,57 @@ def test_events_also_show_on_resource_calendars():
     assert calendars.all_calendars(ev, "rec", {"vol-1"}) == ["rec", "vehicles", "lodge", "volunteers"]
     frame = pd.DataFrame([{**ev, "cals": ["rec", "vehicles"]}, {**_one(), "cals": ["adventure"]}])
     assert len(calendars.visible(frame, {"vehicles"})) == 1
+
+
+def test_copies_on_volunteer_and_intern_calendars_show_there_too():
+    ev = _one(department="Adventure", calendar="Adventure Schedule + NAC Volunteer")
+    assert calendars.all_calendars(ev, "adventure", set()) == ["adventure", "volunteers"]
+    ev = _one(department="Camps/Community/Education", event_type="camp", calendar="Camps + COACH Interns")
+    assert calendars.all_calendars(ev, "camps", set()) == ["camps", "interns"]
+    # Only a calendar's whole label counts, not a title that happens to contain it.
+    assert calendars.all_calendars(_one(calendar="Old NAC Volunteer list"), "rec", set()) == ["rec"]
+
+
+def test_intern_role_comes_from_intern_schedule_shifts_only():
+    from roundup import data
+    raw = pd.DataFrame([
+        # On COACH the people invited are coordinators; the interns are named in the subject.
+        _one(event_type="staff shift", calendar="COACH Interns", staff=["coach-1"],
+             department="Camps/Community/Education"),
+        _one(event_type="staff shift", calendar="Intern Schedule + Custom Schedule", staff=["intern-1"]),
+        _one(event_type="staff shift", calendar="Custom Schedule", staff=["gf-1"])])
+    roles = data.build_staff(raw).set_index("staff_id")["role"]
+    assert roles["intern-1"] == "intern" and roles["coach-1"] != "intern" and roles["gf-1"] != "intern"
+    # Both still land on Interns.
+    assert [calendars.home_calendar(ev) for ev in raw.to_dict("records")] == ["interns", "interns", "rec"]
+
+
+def test_sample_volunteer_and_coach_calendars(sample_snapshot):
+    ev, staff = sample_snapshot.events, sample_snapshot.staff
+    # Copies merge into the program's own event, which also shows on Volunteers / Interns.
+    vol = ev[ev["calendar"].str.contains("NAC Volunteer", regex=False)]
+    copies = vol[vol["calendar"] != "NAC Volunteer"]
+    assert len(copies) == 1 and copies.iloc[0]["calendar"] == "Adventure Schedule + NAC Volunteer"
+    assert copies.iloc[0]["cal"] == "rec" and "volunteers" in copies.iloc[0]["cals"]
+    assert set(vol.loc[vol["calendar"] == "NAC Volunteer", "cal"]) == {"volunteers"}
+    camp = ev[ev["calendar"] == "Camps + COACH Interns"]
+    assert len(camp) == 1 and camp.iloc[0]["cal"] == "camps" and "interns" in camp.iloc[0]["cals"]
+    # COACH shifts land on Interns; the coordinator on them keeps their own role and department.
+    shifts = ev[ev["calendar"] == "COACH Interns"]
+    assert len(shifts) and set(shifts["cal"]) == {"interns"}
+    coach = staff[staff["staff_id"].isin({s for ids in shifts["staff"] for s in ids})]
+    assert list(coach["role"]) != ["intern"] and list(coach["department"]) == ["Camps/Community/Education"]
+
+
+def test_sample_equestrian_calendar(sample_snapshot):
+    ev = sample_snapshot.events
+    eq = ev[ev["calendar"].str.contains("NAC Equestrian", regex=False)]
+    # The EAL copy merges into the program's own event; the team meeting is the calendar's own.
+    copies = eq[eq["calendar"] != "NAC Equestrian"]
+    assert len(copies) == 1 and copies.iloc[0]["calendar"] == "Adventure Schedule + NAC Equestrian"
+    assert copies.iloc[0]["cal"] == "equestrian"
+    own = eq[eq["calendar"] == "NAC Equestrian"]
+    assert len(own) and set(own["title"]) == {"Barn Team Huddle"} and set(own["cal"]) == {"equestrian"}
 
 
 def test_every_calendar_is_complete():

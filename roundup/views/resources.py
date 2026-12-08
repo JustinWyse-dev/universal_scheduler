@@ -13,6 +13,7 @@ from .. import rules, ui
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
 CLASH = "⚠ Double-booked"
+PAGE = "resources"
 
 
 def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> pd.DataFrame:
@@ -31,7 +32,7 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Vehicles & rooms")
+    st.title("Vehicles & rooms", anchor=False)
     st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once means it is "
                "double-booked. Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike "
                "fleets appear once real data exists.")
@@ -66,25 +67,19 @@ def render(ctx: ui.Context) -> None:
     book["s"] = book["start"].clip(lower=lo)
     book["e"] = book["end"].clip(upper=hi)
 
-    chart = alt.Chart(book).mark_bar(cornerRadius=3, height=alt.RelativeBandSize(0.7)).encode(
-        x=alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),
-                axis=alt.Axis(format="%a %b %d", labelAngle=0, tickCount="day")),
-        x2="e:T",
-        y=alt.Y("Resource:N", title=None, sort=alt.SortField("Type"),
-                axis=alt.Axis(labelLimit=240, labelOverlap=False)),
-        color=alt.Color("Booking:N", scale=alt.Scale(domain=["OK", CLASH], range=[C.NAVY, C.ORANGE]),
-                        legend=alt.Legend(title=None, orient="top")),
-        strokeDash=alt.condition(alt.datum.Booking == "OK", alt.value([1, 0]), alt.value([4, 2])),
-        # White edges keep back-to-back bookings in one row visibly separate.
-        stroke=alt.condition(alt.datum.Booking == "OK", alt.value("#FFFFFF"), alt.value(C.INK)),
-        strokeWidth=alt.condition(alt.datum.Booking == "OK", alt.value(1), alt.value(2)),
-        tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Booking:N"],
-    ).properties(height=alt.Step(28),
-                 title=alt.TitleParams("Bookings by vehicle and room",
-                                       subtitle="Orange with a dashed outline = double-booked", anchor="start"))
-    st.altair_chart(chart, width="stretch")
+    book = book.sort_values(["Type", "Resource", "start"], kind="stable")
+    # What a phone shows first: which room or vehicle, when, for what, and whether it is double-booked.
+    table = book[["Resource", "When", "Event", "Booking", "Status", "Type", "Department"]]
+    if ui.use_lists():
+        # The same bookings as a table (phones, and "Show schedules as: Lists").
+        ui.section("Bookings")
+        ui.event_table(table, book["event_id"], "res-book", PAGE)
+    else:
+        _chart(book, lo, hi, len(res_v))
+        with st.expander("All bookings in this range (table)"):
+            ui.event_table(table, book["event_id"], "res-book", PAGE)
 
-    st.markdown("### Double-booked")
+    ui.section("Double-booked")
     if res_v.empty:
         st.success("✔ No vehicle, room or lodge room is double-booked in this range.")
     for row in res_v.to_dict("records"):
@@ -95,14 +90,46 @@ def render(ctx: ui.Context) -> None:
                 st.markdown(f"**Suggested:** {ui._md(row['recommendation'])}")
             for eid in row["event_ids"]:
                 ev = ctx.event(eid)
-                if ev is not None and ev["web_link"]:
-                    st.link_button(f"Open “{ev['title'][:40]}”", ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
+                if ev is None:
+                    continue
+                st.markdown(f"**{ui._md(ev['title'])}** · {ui.when_text(ev)}")
+                with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                    st.button("Details", key=ui.wkey("res-det", row["key"], eid), on_click=ui.open_details,
+                              args=([eid], PAGE), icon=":material/open_in_new:",
+                              help=f"Everything about “{ev['title']}”")
+                    if ev["web_link"]:
+                        st.link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}",
+                                       ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
 
-    with st.expander("All bookings in this range (table)"):
-        st.dataframe(book[["Resource", "Type", "When", "Event", "Status", "Department", "Booking"]]
-                     .sort_values(["Type", "Resource"]), hide_index=True)
     with st.expander("Every vehicle and room Roundup knows about"):
         st.dataframe(ctx.snap.resources.assign(resource_type=ctx.snap.resources["resource_type"].map(
             lambda t: _TYPE_LABELS.get(t, t))).rename(columns={"resource_id": "ID", "name": "Name",
                                                               "resource_type": "Type", "location": "Location",
                                                               "source": "From"}), hide_index=True)
+    ui.show_details(ctx, PAGE)
+
+
+def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int) -> None:
+    """Bookings as bars on a row per vehicle or room."""
+    k = ui.text_scale()
+    chart = alt.Chart(book).mark_bar(cornerRadius=3, height=alt.RelativeBandSize(0.7)).encode(
+        x=alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),
+                axis=alt.Axis(format="%a %b %d", labelAngle=0, tickCount="day")),
+        x2="e:T",
+        y=alt.Y("Resource:N", title=None, sort=alt.SortField("Type"),
+                axis=alt.Axis(labelLimit=round(240 * k), labelOverlap=False)),
+        color=alt.Color("Booking:N", scale=alt.Scale(domain=["OK", CLASH], range=[ui.pal()["heading"], C.ORANGE]),
+                        legend=alt.Legend(title=None, orient="top")),
+        strokeDash=alt.condition(alt.datum.Booking == "OK", alt.value([1, 0]), alt.value([4, 2])),
+        # Page-colored edges keep back-to-back bookings in one row visibly separate.
+        stroke=alt.condition(alt.datum.Booking == "OK", alt.value(ui.pal()["card"]), alt.value(ui.pal()["ink"])),
+        strokeWidth=alt.condition(alt.datum.Booking == "OK", alt.value(1), alt.value(2)),
+        tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Booking:N"],
+    ).properties(height=alt.Step(round(28 * k)),
+                 title=alt.TitleParams("Bookings by vehicle and room",
+                                       subtitle="Orange with a dashed outline = double-booked", anchor="start"))
+    n_res = book["Resource"].nunique()
+    st.altair_chart(ui.style_chart(chart), width="stretch",
+                    alt=f"Timeline: {len(book)} booking{'s' if len(book) != 1 else ''} on {n_res} vehicle"
+                        f"{'s' if n_res != 1 else ''} and rooms, {n_double} double-booked. The table under the "
+                        "chart lists every booking.")

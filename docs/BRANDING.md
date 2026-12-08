@@ -51,6 +51,26 @@ How they were picked (and what `tests/test_branding.py` checks):
 To add a calendar, give it an existing family. A new family needs a color that passes those tests in
 both modes; past seven, fold into the nearest family instead.
 
+## Accessibility settings
+
+The **Accessibility & display** panel (Home and the sidebar) can change the look; the brand rules still
+hold under every setting. What `tests/test_access.py` checks:
+
+- **High contrast** swaps the page colors for `LIGHT_HC` / `DARK_HC` in `roundup/ui.py`: text at least
+  7:1 against the page and cards (WCAG AAA), borders and accents at least 3:1. Light mode uses black text
+  and a deeper navy (`#002A4A`) for headings and links; dark mode white text on black with a pale blue
+  (`#CDE3F7`). Calendar events become white (or black) cards with black (or white) text, and the calendar
+  color moves to a 2px border with a 6px stripe, so identity still never rests on a tint. Moab Orange
+  stays the attention color (`#E07A2E` on black, for 3:1). The same palette turns on by itself when the
+  device asks for more contrast (`prefers-contrast: more`).
+- **Windows contrast themes** (`forced-colors`): the browser picks every color; cards, chips and status
+  labels keep a 1px border in the system text color so they stay visible.
+- **Easier-to-read font** replaces Futura/Jost and Lato with Atkinson Hyperlegible (Google Fonts, free),
+  drawn for low-vision readers, with wider letter, word and line spacing and no all-capitals
+  (navigation and buttons drop their uppercase too). Icons keep their own font.
+- **Text size** scales the page from the browser's own size (125% or 150%), so it adds to the reader's
+  zoom instead of replacing it. Charts and the calendar frame scale with it.
+
 ## Type
 
 | Use | Guide | Website | App |

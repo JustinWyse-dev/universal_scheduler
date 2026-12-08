@@ -72,6 +72,8 @@ def build_outlook(staging: Path) -> pd.DataFrame:
                 bad += 1
                 continue
             cal = str(e.get("cal") or path.parent.name).split("_")[0]
+            # Another spelling of the same mailbox is the same calendar (pulled twice = one copy).
+            cal = C.CALENDAR_ALIASES.get(cal, cal)
             key = (cal, str(e.get("id", "")))
             rows[key] = {
                 "calendar": cal,

@@ -68,37 +68,82 @@ def _current_cal(ctx: ui.Context) -> str:
     return st.session_state.setdefault("prog_cal", mine or "ski")
 
 
+def _go_cal(key: str) -> None:
+    st.session_state["prog_cal"] = key
+
+
+def _program_label(key: str, counts: dict[str, int]) -> str:
+    return calendars.label(key) + ("" if counts.get(key) else " · empty")
+
+
 def _selector(ctx: ui.Context, cal: str) -> None:
+    """On a phone: one drop-down (a list of programs would fill the screen)."""
     if st.session_state.get("prog_pick") != cal:
         st.session_state["prog_pick"] = cal
     counts = ui.calendar_counts(ctx.events)
     keys = [k for k in C.CALENDARS if k not in ("other",)]
-    st.pills("Calendar", keys, key="prog_pick", on_change=_picked_cal, required=True, label_visibility="collapsed",
-             format_func=lambda k: calendars.label(k) + ("" if counts.get(k) else " · empty"))
+    st.selectbox("Program", keys, key="prog_pick", on_change=_picked_cal,
+                 format_func=lambda k: _program_label(k, counts))
 
 
-def _week_bar(ctx: ui.Context, monday: date) -> list[date]:
+def _side_list(ctx: ui.Context, cal: str) -> None:
+    """On a computer: every program down the side, grouped like "My calendars" on Calendar. Each row is
+    one large button with its calendar's color; the program showing is filled and ticked."""
+    counts = ui.calendar_counts(ctx.events)
+    st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
+    st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
+    for group, keys in calendars.groups().items():
+        keys = [k for k in keys if k != "other"]
+        if not keys:
+            continue
+        st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
+        for k in keys:
+            st.button(_program_label(k, counts), key=f"prognav_{k}", on_click=_go_cal, args=(k,), width="stretch")
+    k = html.escape(cal)
+    # The program showing: filled with its color, bold and ticked (the tick is also read out).
+    st.html(f"<style>.st-key-prognav_{k} button {{ background: var(--fill) !important; "
+            f"border-color: var(--bar) !important; }} .st-key-prognav_{k} button p {{ color: var(--text) !important; "
+            f"font-weight: 700; }} .st-key-prognav_{k} button p::after {{ content: ' ✓'; }}</style>")
+
+
+def _page_name(cal: str) -> str:
+    return f"Program schedules · {calendars.label(cal)}"
+
+
+def _week_bar(ctx: ui.Context, monday: date, cal: str) -> list[date]:
     today = ui.today(ctx)
     sunday = monday + timedelta(days=6)
-    c = st.columns([0.8, 0.42, 0.42, 7.2], vertical_alignment="center", gap="small")
-    c[0].button("Today", key="prog_today", on_click=ui.set_day, args=(today,), width="stretch",
-                help=f"Go to the week of {today:%A, %B} {today.day}")
-    c[1].button("", key="prog_prev", on_click=_step, args=(-1,), icon=":material/chevron_left:", help="Week before")
-    c[2].button("", key="prog_next", on_click=_step, args=(1,), icon=":material/chevron_right:", help="Week after")
-    with c[3].container(key="prog_title"):
-        span = (f"{monday:%B} {monday.day} – {sunday.day}, {sunday.year}" if monday.month == sunday.month
-                else f"{monday:%b} {monday.day} – {sunday:%b} {sunday.day}, {sunday.year}")
-        st.markdown(f"Week of {span}")
+    span = (f"{monday:%B} {monday.day} – {sunday.day}, {sunday.year}" if monday.month == sunday.month
+            else f"{monday:%b} {monday.day} – {sunday:%b} {sunday.day}, {sunday.year}")
+    # A row that wraps on a narrow screen (st.columns would stack every button on its own line).
+    with st.container(key="prog_toolbar", horizontal=True, vertical_alignment="center", gap="small"):
+        st.button("Today", key="prog_today", on_click=ui.set_day, args=(today,),
+                  help=f"Go to the week of {today:%A, %B} {today.day}")
+        st.button("", key="prog_prev", on_click=_step, args=(-1,), icon=":material/chevron_left:",
+                  help="Previous week")
+        st.button("", key="prog_next", on_click=_step, args=(1,), icon=":material/chevron_right:", help="Next week")
+        with st.container(key="prog_title", width="stretch"):
+            ui.show_title(_page_name(cal), f"Week of {span}")
     return [monday + timedelta(days=i) for i in range(7)]
 
 
 # ---------------------------------------------------------------------------
 # Shared bits
 # ---------------------------------------------------------------------------
-def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "") -> str:
+def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "", ids=(),
+          heading: str = "") -> str:
+    """One booking in a board. The hover tip is also written out for screen readers (hover alone
+    can't be reached by keyboard or touch). With event ids it is a button that opens them in the
+    Details pop-up (several ids open as a list under `heading`)."""
     sub = f"<small>{html.escape(small)}</small>" if small else ""
     title = f' title="{html.escape(tip)}"' if tip else ""
-    return f'<span class="rb-cell rb-cal-{cal or "other"} {cls}"{title}>{html.escape(text)}{sub}</span>'
+    extra = tip[len(text):].lstrip(" ·") if tip.startswith(text) else tip
+    said = f"<span class='rb-sr'> · {html.escape(extra)}</span>" if extra else ""
+    inner = f"{html.escape(text)}{sub}{said}"
+    if ids:
+        return (f'<button type="button" class="rb-cell rb-cal-{cal or "other"} {cls}"{title}'
+                f'{ui.open_attr(ids, heading)}>{inner}</button>')
+    return f'<span class="rb-cell rb-cal-{cal or "other"} {cls}"{title}>{inner}</span>'
 
 
 def _board(first_col: str, header: list[str], rows: list[tuple]) -> None:
@@ -107,6 +152,13 @@ def _board(first_col: str, header: list[str], rows: list[tuple]) -> None:
     Rows are (name, cells) or (name, cells, css class); cells None = a section heading.
     """
     th = "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in [first_col, *header])
+    # "Instructor schedule, Mon 12/7 to Sun 12/13" or "Instructor schedule: AM and PM"
+    name = f"{first_col} schedule"
+    if len(header) > 2:
+        name += f", {header[0]} to {header[-1]}"
+    elif header:
+        name += ": " + " and ".join(h.split(" · ")[0] for h in header)
+    name = html.escape(name)
     body = []
     for row in rows:
         name, cells = row[0], row[1]
@@ -116,7 +168,10 @@ def _board(first_col: str, header: list[str], rows: list[tuple]) -> None:
         else:
             body.append(f"<tr class='{cls}'><th scope='row' class='rb-name'>{html.escape(name)}</th>"
                         + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
-    st.markdown(f"<div class='rb-board-wrap'><table class='rb-board'><thead><tr>{th}</tr></thead>"
+    # A wide board scrolls sideways on a phone: the region can take keyboard focus so it can be scrolled
+    # with the arrow keys, and is named for screen readers.
+    st.markdown(f"<div class='rb-board-wrap' role='region' aria-label='{name}' tabindex='0'><table class='rb-board'>"
+                f"<caption class='rb-sr'>{name}</caption><thead><tr>{th}</tr></thead>"
                 f"<tbody>{''.join(body)}</tbody></table></div>", unsafe_allow_html=True)
 
 
@@ -160,7 +215,8 @@ _SYNC_ICON = {"ok": "✔", "note": "ⓘ", "alert": "⚠"}
 
 
 def _sync_cell(half: dict | None, empty: str = "Nothing in Salesforce") -> str:
-    """One half day: what Salesforce has booked, and how that lines up with the ski sheet."""
+    """One half day: what Salesforce has booked, and how that lines up with the ski sheet. Opens the
+    half day's Salesforce lesson types."""
     if not half or not half["offerings"]:
         return f"<span class='rb-muted'>{html.escape(empty)}</span>"
     level, verdict = skisync.compare(half)
@@ -168,8 +224,9 @@ def _sync_cell(half: dict | None, empty: str = "Nothing in Salesforce") -> str:
     if level in ("note", "alert"):
         small += f" (sheet: {skisync.sheet_text(half)})"
     cls = {"alert": "rb-sync rb-sync-alert", "ok": "rb-sync rb-sync-ok"}.get(level, "rb-sync")
-    return (f"<span class='rb-cell {cls}'>{html.escape(skisync.booked_text(half))}"
-            f"<small>{html.escape(small)}</small></span>")
+    day = half["date"]
+    return _cell(skisync.booked_text(half), "", cls, small, ids=list(half.get("offering_ids") or []),
+                 heading=f"Booked in Salesforce · {day:%a %b} {day.day} {half['half']}")
 
 
 def _sheet_span(ctx: ui.Context) -> str:
@@ -196,7 +253,8 @@ def _offer_cell(ev: dict) -> str:
                     ("full" if left == 0 else f"{int(left)} spot{'s' if left != 1 else ''} left"))
     if pd.notna(ev.get("waitlisted")) and ev["waitlisted"]:
         bits.append(f"{int(ev['waitlisted'])} waitlisted")
-    return _cell(text, "ski", "rb-unstaffed" if pd.notna(left) and left < 0 else "", " · ".join(bits), ev["title"])
+    return _cell(text, "ski", "rb-unstaffed" if pd.notna(left) and left < 0 else "", " · ".join(bits), ev["title"],
+                 ids=[ev["event_id"]])
 
 
 def _ski_day_bookings(ctx: ui.Context, day: date) -> None:
@@ -256,7 +314,7 @@ def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
         cls += " rb-cancelled"
         bits.insert(0, "cancelled")
     tip = " · ".join(x for x in [ev["title"], ev["notes"]] if x)
-    return _cell(ev["title"], "ski", cls, " · ".join(b for b in bits if b), tip)
+    return _cell(ev["title"], "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]])
 
 
 def _ski_day(ctx: ui.Context, day: date) -> None:
@@ -309,7 +367,8 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
             elif sid in on_shift:
                 slot[h].append(_cell("Open", cls="rb-open", small="on shift, nothing assigned"))
             else:
-                slot[h].append("<span class='rb-muted' title='Not scheduled'>—</span>")
+                slot[h].append("<span class='rb-muted' title='Not scheduled'><span aria-hidden='true'>—</span>"
+                               "<span class='rb-sr'>Not scheduled</span></span>")
 
     rows: list[tuple] = []
     halves = [ctx.ski_sync.get((day, h)) for h in skisync.HALVES]
@@ -343,7 +402,8 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
     _board("Instructor", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows)
     with st.expander("How to read this board", icon=":material/help:"):
         st.markdown(
-            "- **Lessons** show the participant's initials only. Hover a lesson for its full notes.\n"
+            "- **Lessons** show the participant's initials only. Click a lesson (or a Salesforce count) for its "
+            "details: when and where, instructors and volunteers, notes, and any problems.\n"
             "- **★ requested**: the participant asked for this instructor. **◆ preference on file**: check the ski "
             "sheet before reassigning.\n"
             "- **Open**: on shift with nothing assigned. **Flex** instructors work only what they're given; "
@@ -383,12 +443,14 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
         return
     vols = _volunteer_ids(ctx)
     grid: dict[str, dict[date, dict[str, str]]] = {}
+    grid_ids: dict[str, dict[date, list[str]]] = {}
     for ev in evs.to_dict("records"):
         d = ev["start"].date()
         kind = ev["event_type"]
         for sid in ev["staff"]:
             if sid in vols:
                 continue
+            grid_ids.setdefault(sid, {}).setdefault(d, []).append(ev["event_id"])
             slot = grid.setdefault(sid, {}).setdefault(d, {})
             for h in _halves(ev):
                 if kind == "time off":
@@ -412,7 +474,9 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
             gap = sum(max(int(r["gap"]), 0) for r in (am, pm) if r and pd.notna(r["gap"]))
             small = f"⚠ {gap} not on the sheet" if gap else ("" if d in covered else "sheet not posted")
             cells.append(_cell(_pair(am["booked"] if am else 0, pm["booked"] if pm else 0), "",
-                               "rb-sync rb-sync-alert" if gap else "rb-sync", small))
+                               "rb-sync rb-sync-alert" if gap else "rb-sync", small,
+                               ids=[i for r in (am, pm) if r for i in r["offering_ids"]],
+                               heading=f"Booked in Salesforce · {d:%a %b} {d.day}"))
         rows.append(("Booked in Salesforce", cells, "rb-summary"))
     if covered & set(days):
         cells = []
@@ -423,7 +487,9 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
             am, pm = sync[(d, "AM")], sync[(d, "PM")]
             open_ = sum(r["open"] for r in (am, pm) if r)
             cells.append(_cell(_pair(am["people"] if am else 0, pm["people"] if pm else 0), "", "rb-sync",
-                               f"⚠ {open_} need{'s' if open_ == 1 else ''} an instructor" if open_ else ""))
+                               f"⚠ {open_} need{'s' if open_ == 1 else ''} an instructor" if open_ else "",
+                               ids=[i for r in (am, pm) if r for i in r["lesson_ids"]],
+                               heading=f"Lessons on the ski sheet · {d:%a %b} {d.day}"))
         rows.append(("People in lessons (sheet)", cells, "rb-summary"))
     for sid in sorted(grid, key=ctx.staff_name):
         cells = []
@@ -434,7 +500,8 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
                 continue
             am, pm = slot.get("AM", "–"), slot.get("PM", "–")
             cls = "rb-off" if am == "Off" and pm == "Off" else ""
-            cells.append(_cell(_pair(am, pm), "ski", cls))
+            cells.append(_cell(_pair(am, pm), "ski", cls, ids=grid_ids[sid].get(d, []),
+                               heading=f"{ctx.staff_name(sid)} · {d:%a %b} {d.day}"))
         rows.append((ctx.staff_name(sid), cells))
     _board("Instructor", [_day_head(d, today) for d in days], rows)
     st.caption("Each cell reads AM | PM. L = lesson, T = training, S = team or session, + = more than one, "
@@ -453,7 +520,7 @@ def _ski_bookings_week(ctx: ui.Context, days: list[date], today: date) -> None:
     st.caption("People booked in Salesforce each half day, against the lessons on the ski sheet. ✔ the totals "
                "match · ⓘ the sheet has more · ⚠ Salesforce has bookings the sheet doesn't show. "
                f"{_sheet_span(ctx)} {_ski_stamp(ctx)}")
-    st.markdown("##### Lesson types this week")
+    ui.section("Lesson types this week")
     table = pd.DataFrame({
         "Day": offers["start"].dt.date, "Half": offers["start"].apply(skisync.half_of), "Lesson type": offers["title"],
         "Booked": offers["booked"], "Spots": offers["capacity"], "Left": offers["spots_remaining"],
@@ -522,11 +589,17 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
             "School": visits["group_name"], "Level": visits["tags"].apply(lambda t: ", ".join(t)),
             "Programs": visits["program"], "Codes": visits["program_code"],
             "Status": visits["status"].map(ui.status_text), "Notes": visits["notes"]})
-        st.dataframe(table, hide_index=True, width="stretch", height=520,
-                     column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
-                                    "Notes": st.column_config.TextColumn(width="large")})
-        st.caption("Read from the district's Jan–Apr schedule. Visits set their own times, so the Rec time-block "
-                   "rules don't apply to them.")
+        state = st.dataframe(table, hide_index=True, width="stretch", height=520, on_select="rerun",
+                             selection_mode="single-row", key=f"school-term-{ui.nonce('schoolterm')}",
+                             column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
+                                            "Notes": st.column_config.TextColumn(width="large")})
+        st.caption("Tick a row to open the visit. Read from the district's Jan–Apr schedule. Visits set their own "
+                   "times, so the Rec time-block rules don't apply to them.")
+        picked = state.selection.rows if state and state.selection else []
+        if picked:
+            ui.open_details([visits.iloc[picked[0]]["event_id"]], PAGE)
+            ui.bump("schoolterm")
+            st.rerun()
     with tab_rot:
         live = visits[visits["status"] != "cancelled"]
         if live.empty:
@@ -572,7 +645,8 @@ def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None
             hits = [e for e in evs.to_dict("records") if room in e["rooms"] and e["start"] <= night < e["end"]]
             if hits:
                 who = hits[0]["title"].split("–", 1)[-1].strip() if "–" in hits[0]["title"] else hits[0]["title"]
-                cells.append(_cell(who, hits[0]["cal"], "" if hits[0]["status"] == "confirmed" else "rb-open"))
+                cells.append(_cell(who, hits[0]["cal"], "" if hits[0]["status"] == "confirmed" else "rb-open",
+                                   ids=[e["event_id"] for e in hits], heading=f"{room} · {d:%a %b} {d.day} night"))
             else:
                 cells.append("")
         rows.append((room.replace("Lodge Room", "Room"), cells))
@@ -600,7 +674,7 @@ def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> N
             hits = sorted((e for e in evs.to_dict("records") if vehicle in e["vehicles"] and _overlaps_day(e, d)),
                           key=lambda e: e["start"])
             cells.append("".join(_cell(e["title"], e["cal"], "" if e["status"] == "confirmed" else "rb-open",
-                                       _vehicle_time(e, d)) for e in hits))
+                                       _vehicle_time(e, d), ids=[e["event_id"]]) for e in hits))
         rows.append((vehicle, cells))
     _board("Vehicle", [_day_head(d, today) for d in days], rows)
     st.caption("Each booking takes the color of the program using the vehicle. Two bookings in one cell at the "
@@ -629,7 +703,8 @@ def view_volunteers(ctx: ui.Context, cal: str, days: list[date], today: date) ->
             hits = sorted((e for e in evs.to_dict("records") if sid in e["staff"] and _overlaps_day(e, d)),
                           key=lambda e: e["start"])
             cells.append("".join(_cell(e["title"], e["cal"], small=" / ".join(_halves(e)) if e["source"] ==
-                                       "ski_schedule" else rules.fmt_range(e["start"], e["end"])) for e in hits))
+                                       "ski_schedule" else rules.fmt_range(e["start"], e["end"]),
+                                       ids=[e["event_id"]]) for e in hits))
         rows.append((ctx.staff_name(sid), cells))
     per_day = [len({s for e in evs.to_dict("records") if _overlaps_day(e, d) for s in e["staff"] if s in vols})
                for d in days]
@@ -721,12 +796,27 @@ VIEWS = {"ski": view_ski, "school": view_school, "lodge": view_lodge, "vehicles"
 
 def render(ctx: ui.Context) -> None:
     cal = _current_cal(ctx)
-    st.markdown("<p class='rb-pagehint'>Pick a program. Each one is laid out the way its team works.</p>",
-                unsafe_allow_html=True)
-    _selector(ctx, cal)
+    phone = ui.is_phone()
+    ui.board_clicks(PAGE)
+    if phone:
+        st.markdown("<p class='rb-pagehint'>Pick a program. Each one is laid out the way its team works.</p>",
+                    unsafe_allow_html=True)
+        _selector(ctx, cal)
     today = ui.today(ctx)
     view = VIEWS.get(C.CALENDARS[cal].get("view", "week"), view_week)
-    days = _week_bar(ctx, _week(ctx)) if view is not view_school else []
-    view(ctx, cal, days, today)
+    if view is view_school:
+        days = []
+        ui.show_title(_page_name(cal))
+    else:
+        days = _week_bar(ctx, _week(ctx), cal)
+    if phone:
+        main = st.container()
+    else:
+        # Like Calendar: the list of programs down the side, the schedule beside it.
+        rail, main = st.columns([1.05, 4], gap="medium")
+        with rail:
+            _side_list(ctx, cal)
+    with main:
+        view(ctx, cal, days, today)
     ui.keep_day_in_address(ui.current_day(ctx))
     ui.show_details(ctx, PAGE)

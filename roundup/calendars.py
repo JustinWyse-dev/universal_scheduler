@@ -23,6 +23,20 @@ def _has(text: str, words) -> bool:
     return any(w in low for w in words)
 
 
+def outlook_calendars(ev: dict) -> set[str]:
+    """Keys of the Outlook calendars an event came from (copies merged into one event
+    carry every calendar's label, joined with " + ")."""
+    labels = {p.strip() for p in str(ev.get("calendar") or "").split(" + ")}
+    return {key for key, lab in C.OUTLOOK_CALENDARS.items() if lab in labels}
+
+
+def is_intern_shift(ev: dict, roles: bool = False) -> bool:
+    """A staff shift on an intern calendar. With roles=True, only on calendars whose shifts make
+    the people on them interns (config.INTERN_ROLE_CALENDARS)."""
+    cals = C.INTERN_ROLE_CALENDARS if roles else C.INTERN_CALENDARS
+    return ev.get("event_type") == "staff shift" and bool(outlook_calendars(ev) & set(cals))
+
+
 def home_calendar(ev: dict) -> str:
     """The one calendar an event belongs to (decides its color)."""
     source, etype, dept = ev.get("source", ""), ev.get("event_type", ""), ev.get("department", "")
@@ -43,7 +57,7 @@ def home_calendar(ev: dict) -> str:
         return "vehicles"
     if etype in STAFF_TYPES:
         return "staff"
-    if "Intern Schedule" in cal_text and etype == "staff shift":
+    if is_intern_shift(ev):
         return "interns"
     if dept == "Camps/Community/Education":
         is_camp = etype == "camp" or "camp" in text.lower() or "Camps" in cal_text
@@ -59,6 +73,10 @@ def all_calendars(ev: dict, home: str, volunteer_ids: set[str]) -> list[str]:
         cals.append("lodge")
     if volunteer_ids & set(ev.get("staff") or []) and "volunteers" not in cals:
         cals.append("volunteers")
+    for key in sorted(outlook_calendars(ev)):
+        also = C.OUTLOOK_ALSO_ON.get(key)
+        if also and also not in cals:
+            cals.append(also)
     return cals
 
 
@@ -132,9 +150,14 @@ LIGHT_FILL = 0.84
 DARK_FILL = 0.74
 
 
-def swatch(key: str, dark: bool = False) -> dict[str, str]:
-    """bar = accent stripe and checkbox color; fill = event background; text = event text."""
+def swatch(key: str, dark: bool = False, high_contrast: bool = False) -> dict[str, str]:
+    """bar = accent stripe and checkbox color; fill = event background; text = event text.
+
+    High contrast keeps the calendar's color for the stripe and border only: events sit on the
+    plain page color with black (or white) text."""
     bar = color(key, dark)
+    if high_contrast:
+        return {"bar": bar, "fill": "#000000" if dark else "#FFFFFF", "text": "#FFFFFF" if dark else "#000000"}
     if dark:
         return {"bar": bar, "fill": mix(bar, DARK_BG, DARK_FILL), "text": DARK_TEXT}
     return {"bar": bar, "fill": mix(bar, "#FFFFFF", LIGHT_FILL), "text": C.INK}

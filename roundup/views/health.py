@@ -7,13 +7,15 @@ import streamlit as st
 from .. import config as C
 from .. import skisync, ui
 
+PAGE = "health"
+
 
 def _ski_sync(ctx: ui.Context) -> None:
     """How the ski sheet lines up with Salesforce, and how fresh each side is."""
     sync = ctx.snap.ski_sync
     if sync.empty:
         return
-    st.markdown("### Ski & Snowboard: the sheet and Salesforce")
+    ui.section("Ski & Snowboard: the sheet and Salesforce")
     both = sync[sync["on_sheet"] & (sync["offerings"] > 0)]
     levels = [skisync.compare(r)[0] for r in both.to_dict("records")]
     days = sorted(ctx.ski_sheet_days)
@@ -33,7 +35,7 @@ def _ski_sync(ctx: ui.Context) -> None:
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("About the data")
+    st.title("About the data", anchor=False)
     st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read.")
     snap = ctx.snap
     ev = snap.events
@@ -49,21 +51,21 @@ def render(ctx: ui.Context) -> None:
         st.caption("Real data stays in data/raw/ on this machine (git-ignored). Run /refresh-data in Claude Code to "
                    "pull a new snapshot; the app reloads it automatically.")
 
-    st.markdown("### Counts by source")
+    ui.section("Counts by source")
     by_source = ev.groupby("source").agg(Events=("event_id", "size"), First=("start", "min"), Last=("end", "max"))
     by_source.index = [C.SOURCES.get(s, s) for s in by_source.index]
     st.dataframe(by_source, column_config={"First": st.column_config.DatetimeColumn(format="MMM D, YYYY"),
                                            "Last": st.column_config.DatetimeColumn(format="MMM D, YYYY")})
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown("#### By event type")
+        ui.subsection("By event type")
         st.dataframe(ev.groupby("event_type").size().rename("Events").sort_values(ascending=False)
                      .rename_axis("Type"))
     with c2:
-        st.markdown("#### By status")
+        ui.subsection("By status")
         st.dataframe(ev["status"].map(ui.status_text).value_counts().rename("Events").rename_axis("Status"))
 
-    st.markdown("### How well each event was read")
+    ui.section("How well each event was read")
     conf = ev["parse_confidence"].value_counts()
     c = st.columns(3)
     c[0].metric("High confidence", int(conf.get("high", 0)))
@@ -79,10 +81,10 @@ def render(ctx: ui.Context) -> None:
         else:
             st.caption("These didn't follow a known subject pattern (HOLD -, REQUEST, GF -, B05-, MOD:, program "
                        "codes…). Rename them at the source or add a pattern in roundup/sources/outlook.py.")
-            st.dataframe(pd.DataFrame({"Title": unparsed["title"], "Calendar": unparsed["calendar"],
-                                       "When": unparsed.apply(ui.when_text, axis=1),
-                                       "Link": unparsed["web_link"]}), hide_index=True,
-                         column_config={"Link": st.column_config.LinkColumn(display_text="Open")})
+            ui.event_table(pd.DataFrame({"Title": unparsed["title"], "Calendar": unparsed["calendar"],
+                                         "When": unparsed.apply(ui.when_text, axis=1),
+                                         "Link": unparsed["web_link"]}), unparsed["event_id"], "health-unparsed",
+                           PAGE, column_config={"Link": st.column_config.LinkColumn(display_text="Open")})
 
     unassigned = ev[ev["department"] == C.UNASSIGNED]
     with st.expander(f"Unassigned department ({len(unassigned)})", expanded=len(unassigned) > 0):
@@ -92,9 +94,10 @@ def render(ctx: ui.Context) -> None:
             st.caption("No calendar, program code, category or subject keyword mapped these to a department. Add a "
                        "mapping in roundup/config.py (CALENDAR_DEPARTMENTS, CATEGORY_DEPARTMENTS, "
                        "SUBJECT_DEPARTMENT_KEYWORDS, PORTAL_PROGRAM_DEPARTMENTS, BUCKET_DEPARTMENTS).")
-            st.dataframe(pd.DataFrame({"Title": unassigned["title"], "Source": unassigned["source"].map(C.SOURCES),
-                                       "Type": unassigned["event_type"], "Tags": unassigned["tags"].apply("; ".join)}),
-                         hide_index=True)
+            ui.event_table(pd.DataFrame({"Title": unassigned["title"], "Source": unassigned["source"].map(C.SOURCES),
+                                         "Type": unassigned["event_type"],
+                                         "Tags": unassigned["tags"].apply("; ".join)}),
+                           unassigned["event_id"], "health-unassigned", PAGE)
 
     with st.expander(f"Missing start or end times ({len(snap.missing_times)})"):
         if snap.missing_times.empty:
@@ -119,7 +122,7 @@ def render(ctx: ui.Context) -> None:
 
     _ski_sync(ctx)
 
-    st.markdown("### Staff")
+    ui.section("Staff")
     staff = snap.staff
     st.caption("People come from calendar attendees. Roles and departments are inferred unless set in "
                "staff_overrides.csv (same folder as the snapshot).")
@@ -127,11 +130,11 @@ def render(ctx: ui.Context) -> None:
                  .rename(columns={"department": "Department", "role": "Role"}), hide_index=True)
 
     if snap.messages:
-        st.markdown("### Manual drops")
+        ui.section("Manual drops")
         for msg in snap.messages:
             st.markdown(f"- {ui._md(msg)}")
 
-    st.markdown("### Still to confirm")
+    ui.section("Still to confirm")
     st.markdown(
         "- **Season boundaries** (max programs per block): Winter Nov 25 – Apr 15, Spring to May 31, Summer to "
         "Aug 31, Fall to Nov 24 (`SEASONS` in config.py).\n"
@@ -145,3 +148,4 @@ def render(ctx: ui.Context) -> None:
         "Instructors come from the ski sheet (imported as a file) and bookings from Salesforce.\n"
         "- **HandsOn Connect** (volunteer shifts) isn't in Metabase; drop an export in data/raw/manual/ to include it.\n"
         "- **Logo:** add the full-color logo as assets/nac_logo.png (the site only has a white version).")
+    ui.show_details(ctx, PAGE)

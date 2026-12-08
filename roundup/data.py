@@ -85,7 +85,7 @@ def build_staff(raw: pd.DataFrame, overrides: pd.DataFrame | None = None) -> pd.
                 if ev.get("department") and ev["department"] != C.UNASSIGNED and ev.get("event_type") not in ("MOD", "meeting"):
                     p["depts"][ev["department"]] += 1
                 role = given_role or _ROLE_FROM_TYPE.get(ev.get("event_type"))
-                if ev.get("calendar") == C.OUTLOOK_CALENDARS.get("internschedule") and ev.get("event_type") == "staff shift":
+                if calendars.is_intern_shift(ev, roles=True):
                     role = "intern"
                 if role:
                     p["roles"].add(role)

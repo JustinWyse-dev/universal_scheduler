@@ -18,7 +18,7 @@ def _week_label(wk, complete: set) -> str:
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Staff & hours")
+    st.title("Staff & hours", anchor=False)
     st.markdown("<div class='rb-banner' role='note'><strong>ⓘ Hours scheduled on shared calendars.</strong> "
                 "Not timesheets or payroll. Hours = calendar time plus setup/takedown buffers, overlapping events "
                 "counted once. Time off and manager-on-duty entries don't count.</div>", unsafe_allow_html=True)
@@ -78,47 +78,68 @@ def render(ctx: ui.Context) -> None:
         "Days worked": summary["days_worked"], "Days off": summary["days_off"],
         "Flags": summary["flags"].apply(lambda f: "⚠ " + "; ".join(f) if f else ""),
     })
-    st.dataframe(table, hide_index=True, column_config={
+    picked = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="single-row",
+                          key=f"staff-hours-{ui.nonce('staffhours')}", column_config={
         "Hours": st.column_config.ProgressColumn("Hours", min_value=0, max_value=60, format="%.1f h"),
         "Limit": st.column_config.NumberColumn(format="%.0f h"),
         "Open hours": st.column_config.NumberColumn(format="%.1f h"),
         "Flags": st.column_config.TextColumn(width="large")})
+    st.caption("Tick a row to see that person's week under the chart.")
+    rows = picked.selection.rows if picked and picked.selection else []
+    if rows and rows[0] < len(summary):
+        # Show that person in "One person's week" below; clearing the tick keeps the table ready for the next one.
+        st.session_state["staff_person"] = summary["staff_id"].iloc[rows[0]]
+        ui.bump("staffhours")
+        st.rerun()
 
     chart_df = summary[summary["hours"] > 0].copy()
-    if not chart_df.empty:
+    # The table above already has every number; the chart is a picture of it, left out when lists are chosen.
+    if not chart_df.empty and not ui.use_lists():
+        k, p = ui.text_scale(), ui.pal()
         chart_df["Status"] = chart_df["flags"].apply(lambda f: "Flagged" if f else "OK")
         chart_df["label"] = chart_df.apply(lambda r: f"{r['hours']:.1f} h" + (" ⚠" if r["flags"] else ""), axis=1)
         chart_df = chart_df.drop(columns=["flags", "week_start"])
         base = alt.Chart(chart_df).encode(
-            y=alt.Y("name:N", sort="-x", title=None),
+            # "max" survives the layers being merged ("-x" doesn't), so the busiest person is on top.
+            y=alt.Y("name:N", sort=alt.EncodingSortField("hours", op="max", order="descending"), title=None,
+                    axis=alt.Axis(labelOverlap=False, labelLimit=round(200 * k))),
             tooltip=[alt.Tooltip("name:N", title="Name"), alt.Tooltip("role:N", title="Role"),
                      alt.Tooltip("hours:Q", title="Hours", format=".1f"),
                      alt.Tooltip("days_worked:Q", title="Days worked")])
         bars = base.mark_bar(cornerRadiusEnd=3).encode(
             x=alt.X("hours:Q", title="Hours scheduled this week"),
-            color=alt.Color("Status:N", scale=alt.Scale(domain=["OK", "Flagged"], range=[C.NAVY, C.ORANGE]),
+            color=alt.Color("Status:N", scale=alt.Scale(domain=["OK", "Flagged"], range=[p["heading"], C.ORANGE]),
                             legend=alt.Legend(title=None, orient="top")))
-        labels = base.mark_text(align="left", dx=4, color=C.INK).encode(
+        labels = base.mark_text(align="left", dx=4, color=p["ink"], fontSize=round(11 * k)).encode(
             x="hours:Q", text=alt.Text("label:N"))
         limit = alt.Chart(pd.DataFrame({"x": [C.HOURLY_MAX_WEEKLY_HOURS], "t": [f"{C.HOURLY_MAX_WEEKLY_HOURS} h max (hourly)"]}))
-        rule = limit.mark_rule(color=C.GREY, strokeDash=[4, 3]).encode(x="x:Q")
-        rule_text = limit.mark_text(align="left", dx=4, dy=-6, color=C.GREY).encode(x="x:Q", text="t:N", y=alt.value(0))
-        chart = alt.layer(bars, labels, rule, rule_text).properties(
-            height=max(160, 22 * len(chart_df)),
-            title=alt.TitleParams("Hours by person", subtitle="Bars marked ⚠ break a staffing rule", anchor="start"))
-        st.altair_chart(chart, width="stretch")
+        rule = limit.mark_rule(color=p["muted"], strokeDash=[4, 3]).encode(x="x:Q")
+        rule_text = limit.mark_text(align="left", dx=4, dy=-6, color=p["muted"], fontSize=round(11 * k)).encode(
+            x="x:Q", text="t:N", y=alt.value(0))
+        chart = ui.style_chart(alt.layer(bars, labels, rule, rule_text).properties(
+            # A fixed row height (not a fixed chart height) so every name has room and none is hidden.
+            height=alt.Step(round(24 * k)),
+            title=alt.TitleParams("Hours by person", subtitle="Bars marked ⚠ break a staffing rule", anchor="start")))
+        n_flag = int((chart_df["Status"] == "Flagged").sum())
+        st.altair_chart(chart, width="stretch",
+                        alt=f"Bar chart: hours scheduled this week for {len(chart_df)} "
+                            f"{'person' if len(chart_df) == 1 else 'people'}, most first; {n_flag} flagged for a "
+                            "staffing rule. The table above has the same hours.")
 
-    st.markdown("### One person's week")
+    ui.section("One person's week")
     names = dict(zip(summary["staff_id"], summary["name"]))
-    default = ctx.view.staff_id if ctx.view.staff_id in names else next(iter(names))
-    sid = st.selectbox("Person", list(names), index=list(names).index(default), format_func=names.get,
-                       key="staff_person")
+    if st.session_state.get("staff_person") not in names:
+        st.session_state["staff_person"] = ctx.view.staff_id if ctx.view.staff_id in names else next(iter(names))
+    sid = st.selectbox("Person", list(names), format_func=names.get, key="staff_person")
     mine = ui.in_range(ctx.snap.events, wk, wk + timedelta(days=6))
     mine = mine[mine["staff"].apply(lambda s: sid in s)].sort_values("start")
     if mine.empty:
         st.caption("Nothing on the shared calendars for this person this week.")
     else:
-        ui.event_expanders(mine, ctx, key="staffweek")
+        # One heading per day: the same shift on two days would otherwise read the same.
+        for d, day_events in mine.groupby(mine["start"].dt.date, sort=True):
+            ui.subsection(f"{d:%A, %B} {d.day}")
+            ui.event_expanders(day_events, ctx, key="staffweek")
         ui.downloads(mine, ctx, f"{sid}-week", key="staffweek")
     st.download_button("Download hours table (CSV)", table.to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-hours-{wk:%Y%m%d}.csv", mime="text/csv", key="hours_csv",

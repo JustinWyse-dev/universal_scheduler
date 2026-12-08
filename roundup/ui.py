@@ -9,7 +9,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import cached_property
 
@@ -17,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import calendars, data, rules, skisync
+from . import access, calendars, data, rules, skisync
 from .ics import to_ics
 from .schema import events_for_csv
 
@@ -184,18 +185,26 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
 def context() -> Context:
     """Load (cached) and render the sidebar controls. app.py calls this once per run.
 
-    Sidebar order (under the page list): View as, Dark mode, then the data
-    source tucked into an expander. Containers keep that order even though the
-    data source has to be read first.
+    Sidebar order (under the page list): View as, Accessibility & display, then
+    the data source tucked into an expander. Containers keep that order even
+    though the data source has to be read first.
     """
     view_box = st.sidebar.container()
     settings_box = st.sidebar.container()
     with settings_box:
-        theme_switch()
+        st.button("Accessibility & display", key="side_access", icon=":material/accessibility_new:",
+                  on_click=_open_access, width="stretch",
+                  help="Text size, contrast, dark mode, an easier-to-read font, bigger buttons, lists instead of "
+                       "charts. Saved in this browser.")
         mode = _sidebar_mode()
+        _apply_theme_choice()
+        if st.session_state.pop("_rb_save_access", False):
+            st.html(access.cookie_script(settings()), unsafe_allow_javascript=True)
     snap, violations, attention = _load(mode, data.snapshot_stamp(mode))
     with view_box:
         view = _sidebar_view(snap.staff)
+    if st.session_state.get("_rb_access_open"):
+        _access_dialog()
     return Context(snap, violations, attention, view, data.app_today(snap.events, snap.mode, snap.window))
 
 
@@ -212,6 +221,14 @@ LIGHT = {"heading": C.NAVY, "ink": C.INK, "muted": C.GREY, "card": C.WHITE, "sur
 DARK = {"heading": "#9CC3E6", "ink": "#F2F4F7", "muted": "#A9AFB8", "card": "#151A24", "surface": "#1A1F2B",
         "border": "#2B3240", "grid": "#262C38", "today": "#17233A", "accent": C.ORANGE, "link": "#9CC3E6",
         "chip_bg": "#151A24"}
+# High contrast (the "High contrast" setting, or a device that asks for more contrast): every
+# text color reaches 7:1 (WCAG AAA) and lines and borders are dark (or light) enough to see.
+LIGHT_HC = {"heading": "#002A4A", "ink": "#000000", "muted": "#2E2E2E", "card": "#FFFFFF", "surface": "#F1F4F7",
+            "border": "#4A4A4A", "grid": "#7A7A7A", "today": "#E3ECF5", "accent": C.ORANGE, "link": "#002A4A",
+            "chip_bg": "#FFFFFF"}
+DARK_HC = {"heading": "#CDE3F7", "ink": "#FFFFFF", "muted": "#DADDE2", "card": "#000000", "surface": "#0C1018",
+           "border": "#B9C0CB", "grid": "#68707D", "today": "#0F2038", "accent": "#E07A2E", "link": "#CDE3F7",
+           "chip_bg": "#000000"}
 
 
 def is_dark() -> bool:
@@ -222,34 +239,72 @@ def is_dark() -> bool:
 
 
 def pal() -> dict[str, str]:
+    if settings().contrast:
+        return DARK_HC if is_dark() else LIGHT_HC
     return DARK if is_dark() else LIGHT
 
 
-def _vars(p: dict[str, str], dark: bool) -> str:
+def swatch(key: str) -> dict[str, str]:
+    """A calendar's colors for the current theme and contrast setting."""
+    return calendars.swatch(key, is_dark(), settings().contrast)
+
+
+def _vars(p: dict[str, str], dark: bool, high_contrast: bool = False) -> str:
     out = [f"--rb-{k}:{v};" for k, v in p.items()]
     for key in C.CALENDARS:
-        sw = calendars.swatch(key, dark)
+        sw = calendars.swatch(key, dark, high_contrast)
         out += [f"--cal-{key}-bar:{sw['bar']};", f"--cal-{key}-fill:{sw['fill']};", f"--cal-{key}-text:{sw['text']};"]
     return "".join(out)
 
 
-_THEME_MARKER = """
+# Buttons that show only an arrow get a spoken name here (screen readers would otherwise read
+# the icon's name, "chevron_left"). Keys are widget keys; tests/test_access.py checks that every
+# icon-only button in the views has one.
+BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev": "Back", "cal_next": "Forward",
+                "prog_prev": "Previous week", "prog_next": "Next week"}
+
+
+def _theme_marker() -> str:
+    names = ",".join(f"'{k}':'{v}'" for k, v in BUTTON_NAMES.items())
+    return """
 <script>
 (function () {
   if (window.__rbThemeMarker) return;
   window.__rbThemeMarker = true;
+  var names = {%s};
   function apply() {
     var app = document.querySelector('.stApp') || document.body;
     var m = (getComputedStyle(app).backgroundColor || '').match(/\\d+/g);
-    if (!m) return;
-    var lum = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
-    var mode = lum < 128 ? 'dark' : 'light';
-    if (document.documentElement.dataset.rbTheme !== mode) document.documentElement.dataset.rbTheme = mode;
+    if (m) {
+      var lum = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
+      var mode = lum < 128 ? 'dark' : 'light';
+      if (document.documentElement.dataset.rbTheme !== mode) document.documentElement.dataset.rbTheme = mode;
+    }
+    Object.keys(names).forEach(function (k) {
+      document.querySelectorAll('.st-key-' + k + ' button').forEach(function (b) {
+        if (b.getAttribute('aria-label') !== names[k]) b.setAttribute('aria-label', names[k]);
+      });
+    });
+    // "Skip to the page": the first stop for the Tab key, past the menu and sidebar to the page's heading.
+    if (!document.getElementById('rb-skip')) {
+      var a = document.createElement('a');
+      a.id = 'rb-skip'; a.href = '#'; a.className = 'rb-skip'; a.textContent = 'Skip to the page';
+      a.addEventListener('click', function (e) {
+        e.preventDefault();
+        var main = document.querySelector('[data-testid="stMain"]');
+        var h = main && (main.querySelector('h1') || main);
+        if (!h) return;
+        if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+        h.focus();
+        h.scrollIntoView({block: 'start'});
+      });
+      document.body.insertBefore(a, document.body.firstChild);
+    }
   }
   apply();
   setInterval(apply, 800);
 })();
-</script>"""
+</script>""" % names
 
 
 def inject_css() -> None:
@@ -262,13 +317,21 @@ def inject_css() -> None:
         f"{{ background-color: var(--cal-{k}-bar) !important; border-color: var(--cal-{k}-bar) !important; }}\n"
         f'[class*="st-key-evb-{k}-"] button {{ background: var(--cal-{k}-fill) !important; '
         f"border:1px solid var(--cal-{k}-bar) !important; border-left:5px solid var(--cal-{k}-bar) !important; "
-        f"color: var(--cal-{k}-text) !important; }}"
+        f"color: var(--cal-{k}-text) !important; }}\n"
+        f".st-key-calon_{k} label:has(input:checked), .st-key-prognav_{k} {{ --bar: var(--cal-{k}-bar); "
+        f"--fill: var(--cal-{k}-fill); --text: var(--cal-{k}-text); }}"
         for k in C.CALENDARS)
+    s = settings()
+    # A device that asks for more contrast gets the high-contrast colors without being asked.
+    more = ("" if s.contrast else
+            f"@media (prefers-contrast: more) {{ :root {{ {_vars(LIGHT_HC, False, True)} }} "
+            f"html[data-rb-theme=\"dark\"] {{ {_vars(DARK_HC, True, True)} }} {access.HIGH_CONTRAST_CSS} }}")
+    light, dark = (LIGHT_HC, DARK_HC) if s.contrast else (LIGHT, DARK)
     st.html(f"""
 <style>
 @import url('{C.GOOGLE_FONTS_URL}');
-:root {{ {_vars(LIGHT, False)} }}
-html[data-rb-theme="dark"] {{ {_vars(DARK, True)} }}
+:root {{ {_vars(light, False, s.contrast)} }}
+html[data-rb-theme="dark"] {{ {_vars(dark, True, s.contrast)} }}
 html, body, p, li, label, input, textarea, select, td, th, .stMarkdown, [data-testid="stMetricValue"],
 [data-testid="stMetricLabel"], [data-testid="stCaptionContainer"] {{ font-family: {C.BODY_FONT_STACK}; }}
 h1, h2, h3, h4, h5, h6, .rb-heading {{ font-family: {C.HEADING_FONT_STACK} !important; color: var(--rb-heading);
@@ -365,16 +428,72 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-allday-label {{ font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
   color:var(--rb-muted); margin-right:.3rem; }}
 .rb-allday {{ display:inline-block; border-left:4px solid var(--bar); background:var(--fill); color:var(--text);
-  border-radius:6px; padding:.12rem .55rem; font-size:.84rem; line-height:1.35; max-width:22rem; overflow:hidden;
-  text-overflow:ellipsis; white-space:nowrap; }}
+  border-radius:6px; padding:.12rem .55rem; font-size:.84rem; line-height:1.35; max-width:100%; }}
 .rb-agenda-day {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.05rem;
   border-bottom:1px solid var(--rb-border); padding:.6rem 0 .2rem 0; margin-bottom:.2rem; }}
 .rb-agenda-day.rb-is-today {{ border-bottom:3px solid var(--rb-accent); }}
-[class*="st-key-calon_"] {{ margin-bottom:-.55rem; }}
-[class*="st-key-calon_"] label > span + div {{ border-width:2px !important; }}
+/* "My calendars": the whole row is the target (not just the small box), and a calendar that is on is
+   filled with its color and ticked. */
+[class*="st-key-calon_"] {{ width:100% !important; margin-bottom:-.8rem; }}
+[class*="st-key-calon_"] [data-testid="stCheckbox"], [class*="st-key-calon_"] label {{ width:100%; }}
+[class*="st-key-calon_"] label {{ display:flex !important; align-items:center; gap:.6rem; min-height:2.5rem;
+  padding:.3rem .55rem; border-radius:8px; border:1px solid transparent; cursor:pointer; }}
+[class*="st-key-calon_"] label:hover {{ background:var(--rb-surface); border-color:var(--rb-border); }}
+[class*="st-key-calon_"] label:has(input:checked) {{ background:var(--fill); border-color:var(--bar); }}
+[class*="st-key-calon_"] label:has(input:checked) p {{ color:var(--text) !important; font-weight:700; }}
+[class*="st-key-calon_"] label:has(input:focus-visible) {{ outline:3px solid var(--rb-link); outline-offset:1px; }}
+[class*="st-key-calon_"] label > span + div {{ border-width:2px !important; width:1.3rem !important;
+  height:1.3rem !important; flex:none; }}
 [class*="st-key-calon_"] label:has(input:checked) > span + div svg {{ stroke: var(--rb-card) !important;
   color: var(--rb-card) !important; }}
-[class*="st-key-calon_"] label p {{ font-size:.9rem; }}
+[class*="st-key-calon_"] label p {{ font-size:.92rem; }}
+/* The master rows ("All calendars", then one per group) turn a whole group on or off. They are as large
+   as a calendar row, in the heading color, and the calendars under a group sit a little indented. */
+[class*="st-key-calgrp_"], .st-key-calall {{ width:100% !important; margin:.45rem 0 -.8rem 0; }}
+[class*="st-key-calgrp_"] [data-testid="stCheckbox"], .st-key-calall [data-testid="stCheckbox"],
+[class*="st-key-calgrp_"] label, .st-key-calall label {{ width:100%; }}
+[class*="st-key-calgrp_"] label, .st-key-calall label {{ display:flex !important; align-items:center; gap:.6rem;
+  min-height:2.5rem; padding:.3rem .55rem; border-radius:8px; border:1px solid transparent;
+  border-bottom:1px solid var(--rb-border); cursor:pointer; }}
+[class*="st-key-calgrp_"] label:hover, .st-key-calall label:hover {{ background:var(--rb-surface);
+  border-color:var(--rb-border); }}
+[class*="st-key-calgrp_"] label:has(input:focus-visible), .st-key-calall label:has(input:focus-visible) {{
+  outline:3px solid var(--rb-link); outline-offset:1px; }}
+[class*="st-key-calgrp_"] label > span + div, .st-key-calall label > span + div {{ position:relative;
+  border:2px solid var(--rb-heading) !important; width:1.3rem !important; height:1.3rem !important; flex:none; }}
+[class*="st-key-calgrp_"] label:has(input:checked) > span + div,
+.st-key-calall label:has(input:checked) > span + div {{ background-color:var(--rb-heading) !important; }}
+[class*="st-key-calgrp_"] label:has(input:checked) > span + div svg,
+.st-key-calall label:has(input:checked) > span + div svg {{ stroke:var(--rb-card) !important;
+  color:var(--rb-card) !important; }}
+[class*="st-key-calgrp_"] label p, .st-key-calall label p {{ font-size:.92rem; font-weight:700;
+  color:var(--rb-heading); }}
+[class*="st-key-calon_"] {{ margin-left:.6rem; width:calc(100% - .6rem) !important; }}
+/* Program schedules: the list of programs down the side, one large button each. */
+[class*="st-key-prognav_"] {{ margin-bottom:-.8rem; }}
+[class*="st-key-prognav_"] button {{ justify-content:flex-start !important; text-align:left; min-height:2.5rem;
+  padding:.3rem .6rem !important; background:transparent !important; color:var(--rb-ink) !important;
+  border:1px solid transparent !important; border-left:5px solid var(--bar) !important; border-radius:8px !important;
+  font-family:{C.BODY_FONT_STACK} !important; font-weight:400 !important; letter-spacing:0 !important; }}
+[class*="st-key-prognav_"] button:hover {{ background:var(--rb-surface) !important;
+  border-color:var(--rb-border) !important; border-left-color:var(--bar) !important; }}
+[class*="st-key-prognav_"] button > div, [class*="st-key-evb-"] button > div,
+[class*="st-key-prognav_"] button > div > span {{ justify-content:flex-start !important; }}
+[class*="st-key-prognav_"] button p {{ font-size:.92rem; white-space:normal; text-align:left; word-break:normal;
+  overflow-wrap:normal; }}
+/* The side lists (programs, "My calendars") keep a readable width; the schedule takes the rest. */
+[data-testid="stColumn"]:has([class*="st-key-prognav_"]), [data-testid="stColumn"]:has([class*="st-key-calon_"]) {{
+  flex:0 0 14rem !important; width:14rem !important; min-width:14rem !important; }}
+[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-prognav_"]) >
+  [data-testid="stColumn"]:last-child,
+[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-calon_"]) >
+  [data-testid="stColumn"]:last-child {{ flex:1 1 0 !important; min-width:0 !important; }}
+/* Bookings on the HTML boards are buttons that open the Details pop-up. */
+button.rb-cell {{ width:100%; text-align:left; font:inherit; line-height:1.3; cursor:pointer; border-top:0;
+  border-right:0; border-bottom:0; min-height:2.25rem; }}
+button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration: underline; }}
+.rb-board button.rb-cell:focus-visible {{ outline-offset:-3px !important; }}
+[class*="st-key-rb_board_clicks"] {{ display:none !important; }}
 [class*="st-key-evb-"] {{ margin-bottom:-.55rem; }}
 [class*="st-key-evb-"] button {{ justify-content:flex-start !important; text-align:left; padding:.3rem .5rem !important;
   min-height:0 !important; border-radius:6px !important; font-family:{C.BODY_FONT_STACK} !important;
@@ -392,11 +511,36 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-dayhead.rb-is-today {{ border-bottom:3px solid var(--rb-accent); }}
 .rb-empty {{ font-size:.8rem; padding:.2rem 0; }}
 .rb-pagehint {{ color:var(--rb-muted); margin:0 0 .35rem 0; }}
-.st-key-home_links [data-testid="stPageLink"] p {{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-.st-key-home_links [data-testid="stPageLink"] {{ margin-bottom:-.35rem; }}
-.st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p {{ font-family:{C.HEADING_FONT_STACK};
-  font-weight:700; font-size:1.3rem; color:var(--rb-heading); margin:.2rem 0 0 0; white-space:nowrap; }}
-</style>{_THEME_MARKER}""", unsafe_allow_javascript=True)
+.st-key-home_links [data-testid="stPageLink"] p {{ white-space:normal; }}
+.rb-skip {{ position:fixed; left:-9999px; top:.6rem; z-index:1000001; }}
+.rb-skip:focus {{ left:.75rem; background:var(--rb-card); color:var(--rb-link); padding:.6rem 1rem;
+  border:3px solid var(--rb-link); border-radius:8px; font-weight:700; text-decoration:underline; }}
+.rb-h3 {{ font-size:1.02rem !important; margin:.8rem 0 .25rem 0 !important; padding:0 !important; }}
+/* Every button bar and small text button is at least 36px tall by default (44px with "Bigger buttons and
+   links", and on touch screens). */
+[data-testid^="stBaseButton-pills"], [data-testid^="stBaseButton-segmented_control"],
+[data-testid="stBaseButton-tertiary"] {{ min-height:2.25rem !important; }}
+[data-testid="stBaseButton-tertiary"] {{ padding:.25rem .6rem !important; }}
+/* Words are never cut off with "…" or hidden in a sideways scroll: a number's label and a button bar wrap onto
+   another line in a narrow window or with large text. */
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {{ white-space:normal !important;
+  overflow:visible !important; text-overflow:clip !important; }}
+[data-testid="stButtonGroup"] > div {{ flex-wrap:wrap !important; row-gap:.35rem; overflow:visible !important; }}
+.st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p,
+.st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1 {{ font-family:{C.HEADING_FONT_STACK};
+  font-weight:700; font-size:1.3rem !important; color:var(--rb-heading); margin:.2rem 0 0 0 !important;
+  padding:0 !important; line-height:1.3 !important; white-space:nowrap; letter-spacing:.01em; }}
+/* The title keeps its full width; the row wraps (the date box moves down) before the title is cut off. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
+[data-testid="stLayoutWrapper"]:has(> .st-key-prog_title) {{ min-width: fit-content; }}
+.rb-h2 {{ font-size:1.2rem !important; margin:1.1rem 0 .35rem 0 !important; padding:0 !important; }}
+.rb-board-wrap:focus-visible {{ outline: 3px solid var(--rb-link); outline-offset: 2px; }}
+{more}
+{access.RESPONSIVE_CSS}
+</style>
+<style>
+{access.css(s)}
+</style>{_theme_marker()}""", unsafe_allow_javascript=True)
 
 
 # ---------------------------------------------------------------------------
@@ -411,24 +555,164 @@ PAGE_PATHS = ["/", "/calendar", "/programs", "/availability", "/conflicts", "/st
 PAGES: dict = {}
 
 
-def _queue_theme() -> None:
-    st.session_state["_rb_apply_theme"] = "Dark" if st.session_state.get("ui_dark") else "Light"
+# ---------------------------------------------------------------------------
+# Accessibility and display settings (roundup/access.py): on Home, and in a
+# pop-up from the sidebar button on every page
+# ---------------------------------------------------------------------------
+ACCESS_KEY = "rb_access"
+_PANELS = ("home", "dlg")  # where the settings can be shown; their widgets are kept in step
 
 
-def theme_switch() -> None:
-    st.toggle("Dark mode", value=is_dark(), key="ui_dark", on_change=_queue_theme,
-              help="Switch between light and dark. Your choice is remembered in this browser.")
+def settings() -> access.Settings:
+    """This browser's settings: from the cookie when the app opens, then kept for the session."""
+    s = st.session_state.get(ACCESS_KEY)
+    if s is None:
+        try:
+            raw = st.context.cookies.get(access.COOKIE, "")
+        except Exception:  # noqa: BLE001 - no browser (tests)
+            raw = ""
+        s = st.session_state[ACCESS_KEY] = access.parse(raw)
+    return s
+
+
+def user_agent() -> str:
+    try:
+        return st.context.headers.get("User-Agent", "") or ""
+    except Exception:  # noqa: BLE001 - no browser (tests)
+        return ""
+
+
+def is_phone() -> bool:
+    """Lay pages out for a phone: the setting, or a guess from the browser."""
+    return access.phone_layout(settings(), user_agent())
+
+
+def use_lists() -> bool:
+    """Show plain lists instead of timelines and charts."""
+    return access.lists_instead_of_charts(settings(), user_agent())
+
+
+def text_scale() -> float:
+    return settings().scale
+
+
+def _wkey_for(panel: str, name: str) -> str:
+    return f"{panel}_acc_{name}"
+
+
+def _store(s: access.Settings) -> None:
+    st.session_state[ACCESS_KEY] = s
+    st.session_state["_rb_save_access"] = True
+    st.session_state["_rb_access_dirty"] = True
+    for panel in _PANELS:
+        for name in access.NAMES:
+            st.session_state[_wkey_for(panel, name)] = getattr(s, name)
+
+
+def _setting_changed(panel: str, name: str) -> None:
+    value = st.session_state.get(_wkey_for(panel, name))
+    if value is not None:
+        _store(replace(settings(), **{name: value}))
+
+
+def _reset_settings() -> None:
+    _store(access.Settings())
+    for panel in _PANELS:
+        st.session_state[_wkey_for(panel, "dark")] = False
+    if is_dark():
+        st.session_state["_rb_apply_theme"] = "Light"
+
+
+def _dark_changed(key: str) -> None:
+    st.session_state["_rb_apply_theme"] = "Dark" if st.session_state.get(key) else "Light"
+
+
+def _apply_theme_choice() -> None:
+    """Streamlit remembers the chosen theme per page address in localStorage; this sets it for
+    every page, then reloads so the new theme applies everywhere (other settings are in the cookie)."""
     choice = st.session_state.pop("_rb_apply_theme", None)
     if choice:
         paths = ",".join(f"'{p}'" for p in PAGE_PATHS)
         st.html(f"""<script>
 (function () {{
+  {access.cookie_js(settings())}  // save the other settings first: the reload starts a new session
   var v = JSON.stringify('{choice}');
   [{paths}].forEach(function (p) {{ window.localStorage.setItem('stActiveTheme-' + p + '-v2', v); }});
   window.localStorage.setItem('stActiveTheme-' + window.location.pathname + '-v2', v);
   window.location.reload();
 }})();
 </script>""", unsafe_allow_javascript=True)
+
+
+def access_panel(panel: str) -> None:
+    """Every setting, each saved in this browser as soon as it changes."""
+    s = settings()
+    for name in access.NAMES:
+        k = _wkey_for(panel, name)
+        if k not in st.session_state:
+            st.session_state[k] = getattr(s, name)
+    dark_key = _wkey_for(panel, "dark")
+    if dark_key not in st.session_state:
+        st.session_state[dark_key] = is_dark()
+
+    def toggle(label: str, name: str, help_text: str) -> None:
+        st.toggle(label, key=_wkey_for(panel, name), on_change=_setting_changed, args=(panel, name), help=help_text)
+
+    def choice(label: str, name: str, options: dict, help_text: str) -> None:
+        labels = {k: (v[0] if isinstance(v, tuple) else v) for k, v in options.items()}
+        # Radio buttons wrap onto a second line on a narrow screen at large text; a button bar would scroll.
+        st.radio(label, list(options), format_func=labels.get, key=_wkey_for(panel, name), horizontal=True,
+                 on_change=_setting_changed, args=(panel, name), help=help_text)
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        choice("Text size", "text", access.TEXT_SIZES,
+               "Makes all text bigger, including the calendar and charts. Your browser's zoom (Ctrl and +, or "
+               "pinch on a phone) works too.")
+        choice("Show schedules as", "show", access.SHOW_AS,
+               "Lists read well with a screen reader, at large text sizes and on small screens. Automatic shows "
+               "lists on phones and at extra-large text, and timelines and charts otherwise.")
+        choice("Layout", "layout", access.LAYOUTS,
+               "Automatic guesses from your device. Phone puts the calendar's filters in a fold-out and opens "
+               "it as a list.")
+        choice("Calendar spacing", "calendar", access.CALENDAR_SPACING,
+               "For Calendar's Day, Work week and Week. Roomy gives each day and hour more space, so events at "
+               "the same time sit side by side with room to read (at most two, or four in Day; the rest are "
+               "under \"+ more\"), and the calendar scrolls when it needs to. Compact fits the whole week on the "
+               "screen.")
+    with right:
+        st.toggle("Dark mode", key=dark_key, on_change=_dark_changed, args=(dark_key,),
+                  help="Light text on a dark background. The page reloads to switch.")
+        toggle("High contrast", "contrast",
+               "Black and white text, stronger borders and underlined links. On automatically when your device "
+               "asks for more contrast.")
+        toggle("Easier-to-read font and spacing", "readable",
+               "Atkinson Hyperlegible, a font made for low vision, with more space between letters, words and "
+               "lines, and no all-capitals.")
+        toggle("Bigger buttons and links", "targets",
+               "Every button, link and check box at least 44 pixels tall. Always on for touch screens.")
+        toggle("Reduce motion", "motion",
+               "No animations or sliding. On automatically when your device asks for less motion.")
+    st.button("Reset to defaults", key=f"{panel}_acc_reset", on_click=_reset_settings,
+              icon=":material/restart_alt:", disabled=s.is_default and not is_dark())
+    st.caption("Saved in this browser only, so you won't need to set them again here. Nothing is sent "
+               "anywhere. Screen readers, your browser's zoom and your device's own accessibility settings "
+               "work with Roundup too.")
+
+
+def _open_access() -> None:
+    st.session_state["_rb_access_open"] = True
+
+
+def _close_access() -> None:
+    st.session_state.pop("_rb_access_open", None)
+
+
+@st.dialog("Accessibility & display", width="large", on_dismiss=_close_access)
+def _access_dialog() -> None:
+    access_panel("dlg")
+    if st.session_state.pop("_rb_access_dirty", False):
+        st.rerun()  # the whole page, so the new setting shows straight away
 
 
 def _logo_html() -> str:
@@ -481,7 +765,9 @@ _DEPT_INDEX = {name: i for i, name in enumerate(C.DEPARTMENTS)}
 def dept_chip(dept: str) -> str:
     d = C.DEPARTMENTS.get(dept, C.DEPARTMENTS[C.UNASSIGNED])
     i = _DEPT_INDEX.get(dept, _DEPT_INDEX[C.UNASSIGNED])
-    return f'<span class="rb-chip rb-dept-{i}" title="{html.escape(dept)}">{html.escape(d["tag"])}</span>'
+    # The short tag on screen; the full name for screen readers (a hover tip can't be reached by touch or keyboard).
+    return (f'<span class="rb-chip rb-dept-{i}" title="{html.escape(dept)}"><span aria-hidden="true">'
+            f'{html.escape(d["tag"])}</span><span class="rb-sr">{html.escape(dept)}</span></span>')
 
 
 def status_badge(status: str) -> str:
@@ -697,6 +983,47 @@ def _md(text: str) -> str:
             .replace("[", "\\[").replace("$", "\\$"))
 
 
+def page_title(name: str, visible: str = "") -> str:
+    """The page's one h1: the page name (for screen readers and their list of headings, hidden on
+    screen) followed by the visible title, if any. Returned as HTML for st.markdown."""
+    hidden = f"<span class='rb-sr'>{html.escape(name)}{': ' if visible else ''}</span>"
+    if not visible:
+        return f"<h1 class='rb-sr'>{html.escape(name)}</h1>"
+    return f"<h1>{hidden}{html.escape(visible)}</h1>"
+
+
+def show_title(name: str, visible: str = "") -> None:
+    st.markdown(page_title(name, visible), unsafe_allow_html=True, anchors=False)
+
+
+def section(text: str) -> None:
+    """A section heading (h2) in the size the pages use for sections."""
+    st.markdown(f"<h2 class='rb-h2'>{html.escape(text)}</h2>", unsafe_allow_html=True, anchors=False)
+
+
+def subsection(text: str) -> None:
+    """A heading inside a section (h3), so the headings a screen reader lists never skip a level."""
+    st.markdown(f"<h3 class='rb-h3'>{html.escape(text)}</h3>", unsafe_allow_html=True, anchors=False)
+
+
+def card_flag(status: str) -> str:
+    """The letter in an event card's widget key that sets its outline (see the evb- CSS rules)."""
+    return "x" if status == "cancelled" else ("p" if status in C.PENDING_STATUSES else "c")
+
+
+def style_chart(chart):
+    """Text size and font from the accessibility settings, for any Altair chart.
+
+    Call it before the chart's own configure_* calls: Altair's configure() starts the config afresh."""
+    s = settings()
+    k = s.scale
+    if s.readable:
+        chart = chart.configure(font=access.READABLE_FONT)
+    return (chart.configure_axis(labelFontSize=round(11 * k), titleFontSize=round(12 * k))
+            .configure_legend(labelFontSize=round(12 * k), titleFontSize=round(12 * k))
+            .configure_title(fontSize=round(15 * k), subtitleFontSize=round(12 * k)))
+
+
 def event_expanders(events: pd.DataFrame, ctx: Context, key: str, limit: int = 150) -> None:
     vols = ctx.volunteer_ids
     for ev in events.head(limit).to_dict("records"):
@@ -858,6 +1185,44 @@ def _only_cal(key: str) -> None:
     _set_cals([key])
 
 
+def group_key(group: str | None) -> str:
+    """The widget key of a master row: one per group of calendars, and "calall" for every calendar."""
+    if group is None:
+        return "calall"
+    return "calgrp_" + "".join(c if c.isalnum() else "_" for c in group.lower()).strip("_")
+
+
+def _set_group(keys: list[str], wkey: str) -> None:
+    """A master row was ticked (turn every calendar under it on) or unticked (turn them all off)."""
+    on = cal_on()
+    if st.session_state.get(wkey):
+        on.update(keys)
+    else:
+        on.difference_update(keys)
+    for k in keys:
+        st.session_state[f"calon_{k}"] = k in on
+
+
+def how_many_on(n_on: int, total: int) -> str:
+    """The state of a master row in words, so a part-on group is never shown by its box alone."""
+    if n_on >= total:
+        return "all on"
+    if n_on == 0:
+        return "all off"
+    return f"{n_on} of {total} on"
+
+
+def _master_row(label: str, keys: list[str], group: str | None, on: set[str]) -> bool:
+    """A full-width row that turns a whole group on or off. Ticked when all are on, a dash when some are."""
+    wkey = group_key(group)
+    n_on = sum(k in on for k in keys)
+    st.session_state[wkey] = n_on == len(keys)  # always follows the calendars under it
+    # Plain words: a checkbox's label is also its spoken name, and markdown stars would be read out.
+    st.checkbox(f"{label} · {how_many_on(n_on, len(keys))}", key=wkey, on_change=_set_group,
+                args=(keys, wkey))
+    return 0 < n_on < len(keys)
+
+
 def calendar_counts(events: pd.DataFrame) -> dict[str, int]:
     counts: dict[str, int] = {}
     if "cals" in events.columns:
@@ -875,19 +1240,25 @@ def calendar_list(events: pd.DataFrame, title: str = "My calendars") -> set[str]
     on = cal_on()
     counts = calendar_counts(events)
     st.markdown(f'<div class="rb-calhead">{html.escape(title)}</div>', unsafe_allow_html=True)
+    mixed = []
+    if _master_row("All calendars", list(C.CALENDARS), None, on):
+        mixed.append(group_key(None))
     for group, keys in calendars.groups().items():
-        st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
+        if _master_row(group, keys, group, on):
+            mixed.append(group_key(group))
         for k in keys:
             wk = f"calon_{k}"
             if wk not in st.session_state:
                 st.session_state[wk] = k in on
             n = counts.get(k, 0)
             st.checkbox(f"{calendars.label(k)} ({n})", key=wk, on_change=_sync_cal, args=(k,))
-    c1, c2 = st.columns(2)
-    c1.button("All", key="cal_all", on_click=_set_cals, args=(list(C.CALENDARS),), type="tertiary",
-              icon=":material/select_all:", help="Show every calendar")
-    c2.button("Reset", key="cal_reset", on_click=_set_cals, args=(sorted(calendars.default_visible()),),
-              type="tertiary", icon=":material/restart_alt:", help="Back to the default calendars")
+    if mixed:
+        # A dash in the box of a part-on group, as in Outlook (the words on the row say how many).
+        st.html("<style>" + ", ".join(f".st-key-{m} label > span + div::after" for m in mixed)
+                + " { content:''; position:absolute; left:22%; right:22%; top:calc(50% - 1.5px); height:3px;"
+                  " border-radius:2px; background:var(--rb-heading); }</style>")
+    st.button("Reset to default", key="cal_reset", on_click=_set_cals, args=(sorted(calendars.default_visible()),),
+              type="tertiary", icon=":material/restart_alt:", help="Back to the calendars shown at first")
     return set(on)
 
 
@@ -938,6 +1309,75 @@ def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
     st.markdown(f"### {_md(heading or f'{len(evs)} events')}")
     st.caption("Open any one for details, who needs to know and a link to the source.")
     event_expanders(evs, ctx, key="dlg", limit=80)
+
+
+# Boards on Program schedules are HTML tables (a grid of Streamlit buttons would lose the row and column
+# headers that screen readers announce). Their bookings are real <button> elements carrying the event ids;
+# this small component, which draws nothing, passes a click (or Enter or Space) on one back to Python.
+_BOARD_JS = """
+export default function ({ parentElement, setTriggerValue }) {
+  const doc = parentElement.ownerDocument || document;
+  const win = doc.defaultView || window;
+  win.__rbOpen = setTriggerValue;
+  if (!win.__rbBoardClick) {
+    win.__rbBoardClick = function (e) {
+      const el = e.target && e.target.closest ? e.target.closest('[data-rb-open]') : null;
+      if (!el || !win.__rbOpen) return;
+      e.preventDefault();
+      win.__rbOpen('open', el.getAttribute('data-rb-open'));
+    };
+    doc.addEventListener('click', win.__rbBoardClick);
+  }
+  return function () { if (win.__rbOpen === setTriggerValue) win.__rbOpen = null; };
+}
+"""
+try:
+    _board_component = st.components.v2.component("rb_board_clicks", js=_BOARD_JS)
+except Exception:  # noqa: BLE001 - an older Streamlit, or no runtime (some tests): boards still show
+    _board_component = None
+
+
+def open_attr(ids, heading: str = "") -> str:
+    """The attribute that makes an element in an HTML board open these events in the Details pop-up."""
+    payload = json.dumps({"ids": [str(i) for i in ids], "heading": heading})
+    return f' data-rb-open="{html.escape(payload, quote=True)}"'
+
+
+def board_clicks(page: str) -> None:
+    """Call once on a page with clickable boards (before show_details)."""
+    if _board_component is None:
+        return
+    try:
+        result = _board_component(key=f"rb_board_clicks_{page}", on_open_change=lambda: None)
+    except Exception:  # noqa: BLE001 - no browser (tests)
+        return
+    raw = getattr(result, "open", None)
+    if not raw:
+        return
+    try:
+        asked = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        ids = [str(i) for i in asked.get("ids", [])][:200]
+    except (ValueError, TypeError, AttributeError):
+        return
+    if ids:
+        open_details(ids, page, str(asked.get("heading", ""))[:120])
+
+
+def event_table(table: pd.DataFrame, event_ids, key: str, page: str, headings=None,
+                hint: str = "Tick a row to open it.", **kwargs) -> None:
+    """A table whose rows are events, in the order of `event_ids` (an id, or a list of ids, per row);
+    ticking a row opens it in the Details pop-up, so a table is never a dead end."""
+    ids = list(event_ids)
+    state = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="single-row",
+                         key=f"{key}-{nonce(key)}", **kwargs)
+    st.caption(hint)
+    picked = state.selection.rows if state and state.selection else []
+    if picked and picked[0] < len(ids):
+        chosen = ids[picked[0]]
+        open_details(list(chosen) if isinstance(chosen, (list, tuple)) else [chosen], page,
+                     list(headings)[picked[0]] if headings is not None else "")
+        bump(key)
+        st.rerun()
 
 
 def show_details(ctx: Context, page: str) -> None:
@@ -1070,9 +1510,49 @@ def _allday_strip(all_day: pd.DataFrame) -> None:
     if not chips:
         return
     pills = "".join(f'<span class="rb-allday rb-cal-{html.escape(c["cal"])}" title="{html.escape(c["tip"])}">'
-                    f'{html.escape(c["text"])}</span>' for c in chips)
+                    f'<span class="rb-sr">{html.escape(c["tip"])}: </span>{html.escape(c["text"])}</span>'
+                    for c in chips)
     st.markdown(f'<div class="rb-allday-row"><span class="rb-allday-label">All day</span>{pills}</div>',
                 unsafe_allow_html=True)
+
+
+def day_list_entries(events: pd.DataFrame, day: date, ctx: Context | None = None) -> list[dict]:
+    """The day as a list: all-day events first, then everything else by start time. Busy calendars
+    collapse into counted blocks, as on the timeline (a ski morning, a night of lodge rooms)."""
+    items, all_day = timeline_items(events, day, ctx)
+    out: list[dict] = []
+    if not all_day.empty:
+        recs = all_day.sort_values(["cal", "start"]).to_dict("records")
+        for cal in dict.fromkeys(e["cal"] for e in recs):
+            mine = [e for e in recs if e["cal"] == cal]
+            if len(mine) > 2:
+                out.append({"cal": cal, "when": "All day", "what": cluster_label(mine), "status": "confirmed",
+                            "more": "", "ids": [e["event_id"] for e in mine]})
+                continue
+            for e in mine:
+                out.append({"cal": cal, "when": "All day", "what": e["title"], "status": e["status"],
+                            "more": e["location"], "ids": [e["event_id"]]})
+    for it in sorted(items, key=lambda r: (r["s"], r["e"], r["cal"])):
+        out.append({"cal": it["cal"], "when": it["tip_when"], "what": it["tip_title"], "status": it["status"],
+                    "more": "" if len(it["ids"]) > 1 else it["tip_more"], "ids": it["ids"]})
+    return out
+
+
+def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
+    """The day as a list of buttons, one per event or block (phones, and "Show schedules as: Lists").
+
+    Each says its time and calendar in words, so nothing depends on color, and opens the details."""
+    entries = day_list_entries(events, day, ctx)
+    if not entries:
+        st.info("Nothing on the calendars that are switched on.")
+        return
+    for n, e in enumerate(entries):
+        status = "" if e["status"] == "confirmed" else f"{status_text(e['status'])} · "
+        label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {status}{_md(e['what'])}"
+                 + (f" · {_md(e['more'])}" if e["more"] else ""))
+        heading = f"{calendars.label(e['cal'])} · {e['what']} · {e['when']}"
+        st.button(label, key=f"evb-{e['cal']}-{card_flag(e['status'])}-{wkey('dl', page, day, n, e['ids'][0])}",
+                  on_click=open_details, args=(e["ids"], page, heading), width="stretch")
 
 
 def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_lanes: int = 3,
@@ -1085,15 +1565,16 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     if not items:
         st.info("Nothing with a start and end time on the calendars that are switched on.")
         return
-    dark = is_dark()
-    order = {k: i for i, k in enumerate(C.CALENDARS)}
+    k = text_scale()
+    height_step = round(height_step * k)
+    order = {c: i for i, c in enumerate(C.CALENDARS)}
     rows, lookup = [], {}
     for n, it in enumerate(items):
         key = f"b{n}"
         lookup[key] = it
         rows.append({"key": key, "row": f"{order.get(it['cal'], 99):02d}|{calendars.label(it['cal'])}|{it['lane']}",
                      "cal": it["cal"], "s": it["s"].isoformat(), "e": it["e"].isoformat(),
-                     "label": _fit(it["label"], it["e"] - it["s"]), "dash": _DASH.get(it["status"], "solid"),
+                     "label": _fit(it["label"], it["e"] - it["s"], k), "dash": _DASH.get(it["status"], "solid"),
                      "What": it["tip_title"], "When": it["tip_when"], "More": it["tip_more"] or " ",
                      "Calendar": calendars.label(it["cal"])})
     df = pd.DataFrame(rows)
@@ -1103,17 +1584,18 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     base = pd.Timestamp(day)
     lo = min(base + pd.Timedelta(hours=7), earliest.floor("h"))
     hi = max(base + pd.Timedelta(hours=18), latest.ceil("h"))
-    cals = [k for k in C.CALENDARS if k in set(df["cal"])]
-    sw = {k: calendars.swatch(k, dark) for k in cals}
-    fill = alt.Scale(domain=cals, range=[sw[k]["fill"] for k in cals])
-    stroke = alt.Scale(domain=cals, range=[sw[k]["bar"] for k in cals])
-    text_color = calendars.DARK_TEXT if dark else C.INK
+    cals = [c for c in C.CALENDARS if c in set(df["cal"])]
+    sw = {c: swatch(c) for c in cals}
+    fill = alt.Scale(domain=cals, range=[sw[c]["fill"] for c in cals])
+    stroke = alt.Scale(domain=cals, range=[sw[c]["bar"] for c in cals])
+    text_color = pal()["ink"]
     x = alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),
               axis=alt.Axis(format="%-I %p", tickCount="hour", labelAngle=0,
                             grid=True, gridDash=[2, 3], orient="top", domain=False, ticks=False, labelPadding=6))
     y = alt.Y("row:N", title=None, sort=row_order,
               axis=alt.Axis(labelExpr="split(datum.value, '|')[2] == '0' ? split(datum.value, '|')[1] : ''",
-                            labelLimit=200, labelFontWeight="bold", labelFontSize=12, ticks=False, domain=False,
+                            labelLimit=round(200 * k), labelFontWeight="bold", labelFontSize=round(12 * k),
+                            ticks=False, domain=False,
                             labelPadding=10, grid=False))
     pick = alt.selection_point(name="pick", fields=["key"], on="click", empty=False)
     tooltip = ["What:N", "When:N", "Calendar:N", alt.Tooltip("More:N", title=" ")]
@@ -1130,7 +1612,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     accent = alt.Chart(df).mark_tick(thickness=4, size=bar_px, xOffset=2, cornerRadius=2).encode(
         x="s:T", y=alt.Y("row:N", sort=row_order), color=alt.Color("cal:N", scale=stroke, legend=None),
         tooltip=tooltip)
-    labels = alt.Chart(df).mark_text(align="left", baseline="middle", dx=9, fontSize=12, color=text_color,
+    labels = alt.Chart(df).mark_text(align="left", baseline="middle", dx=9, fontSize=round(12 * k), color=text_color,
                                      cursor="pointer").encode(
         x="s:T", y=alt.Y("row:N", sort=row_order), text="label:N", tooltip=tooltip)
     layers = [bars, accent, labels]
@@ -1138,8 +1620,12 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     if now.date() == day and lo <= pd.Timestamp(now) <= hi:
         now_df = pd.DataFrame({"t": [pd.Timestamp(now).isoformat()], "tag": [f"Now {rules.fmt_time(now)}"]})
         layers.append(alt.Chart(now_df).mark_rule(color=C.ORANGE, strokeWidth=2).encode(x="t:T"))
-    chart = alt.layer(*layers).properties(height=alt.Step(height_step)).configure_view(stroke=None)
-    state = st.altair_chart(chart, width="stretch", on_select="rerun", selection_mode="pick",
+    chart = style_chart(alt.layer(*layers).properties(height=alt.Step(height_step))).configure_view(stroke=None)
+    counts = calendar_counts(pd.DataFrame({"cals": [[it["cal"]] for it in items]}))
+    alt_text = (f"Timeline for {day:%A, %B} {day.day}, from {rules.fmt_time(lo)} to {rules.fmt_time(hi)}: "
+                + "; ".join(f"{calendars.label(c)}, {n} item{'s' if n != 1 else ''}" for c, n in counts.items())
+                + ". For the same day as a list, choose Show schedules as: Lists in Accessibility & display.")
+    state = st.altair_chart(chart, width="stretch", on_select="rerun", selection_mode="pick", alt=alt_text,
                             key=f"tl-{page}-{day}-{nonce('tl-' + page)}")
     picked = (state or {}).get("selection", {}).get("pick") if state else None
     if picked:
@@ -1151,7 +1637,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
             st.rerun()
 
 
-def _fit(text: str, length: pd.Timedelta) -> str:
-    """Trim a label to roughly what fits in its bar (about 9 characters an hour)."""
-    room = max(4, int(length.total_seconds() / 3600 * 9))
+def _fit(text: str, length: pd.Timedelta, scale: float = 1.0) -> str:
+    """Trim a label to roughly what fits in its bar (about 9 characters an hour at the default text size)."""
+    room = max(4, int(length.total_seconds() / 3600 * 9 / scale))
     return text if len(text) <= room else text[: room - 1].rstrip() + "…"

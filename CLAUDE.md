@@ -36,7 +36,9 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
   Scheduled By, Date Scheduled)
 - Medical or personal reasons for time off (shown as "Time off")
 - Participant names in individual-lesson subjects are masked to initials
-  (`MASK_PARTICIPANT_NAMES` in `roundup/config.py`)
+  (`MASK_PARTICIPANT_NAMES` in `roundup/config.py`). So are supported volunteers' first names in
+  COACH and Equestrian subjects (`MASK_NAME_CALENDARS`, `outlook.mask_names`); NAC people invited to
+  the event keep theirs
 
 Cleaning happens twice: while `/refresh-data` pulls, and again in `roundup/refresh.py` and the
 source readers (`roundup/sources/common.py`). Metabase readers keep only whitelisted columns
@@ -69,6 +71,21 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   each lesson once (`ui.Context.fold_ski`). Tests: `tests/test_skisync.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`.
+- **Accessibility and phones**: `roundup/access.py` (settings, the `rb_access` cookie, phone guess,
+  CSS per setting and `RESPONSIVE_CSS` for screens under 640px); the panel is `ui.access_panel`, on
+  Home and behind the sidebar button. Pages ask `ui.use_lists()` (show a list or table instead of a
+  timeline or chart), `ui.is_phone()`, `ui.text_scale()` (size charts and fixed widths by it) and
+  `ui.pal()` (colors, high-contrast aware); style Altair charts with `ui.style_chart` and give each an
+  `alt=`. Every page has one h1 (`ui.page_title`/`ui.show_title`, or `st.title(..., anchor=False)`),
+  `ui.section` for h2s and `ui.subsection` for h3s; never markdown `###`. An icon-only
+  `st.button("", key=...)` needs a spoken name in `ui.BUTTON_NAMES`. Don't add `role="status"`/`alert`
+  to things that redraw on every rerun (screen readers repeat them). Side lists (programs, "My
+  calendars") are rows at least 2.5rem tall that react to a click anywhere on the row; in "My
+  calendars" a master row per group (`ui._master_row`) says in words how many are on. Nothing about
+  an event is a dead end: bookings on the HTML boards in `programs.py` are buttons (pass `ids=` to
+  `_cell`; `ui.board_clicks(PAGE)` hands the click on), a table of events is `ui.event_table` (tick a
+  row to open it), and a page that opens Details ends with `ui.show_details(ctx, PAGE)`. The "Skip to
+  the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
 - **Words on screen**: plain ones. "Salesforce", not "Portal"; a vehicle or room with two bookings at
   once is "double-booked", not a "collision"; a lesson "needs an instructor". Write real plurals
   ("1 day off", "2 days off"), never "day(s)".
@@ -115,6 +132,9 @@ $env:DATA_MODE = "sample"; .\.venv\Scripts\streamlit.exe run app.py --server.hea
 ```powershell
 $env:DATA_MODE = "real"; .\.venv\Scripts\streamlit.exe run app.py --server.headless true
 ```
+
+For a change to layout or styling, also look at it in the browser at phone size (375x812) and with
+the Accessibility & display settings on (extra-large text, high contrast, dark mode).
 
 If sample data shapes change, regenerate with `.\.venv\Scripts\python.exe -m roundup.sample_data`
 and keep the planted rule violations that `tests/test_rules.py` expects.

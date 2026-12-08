@@ -196,6 +196,21 @@ def test_same_group_rotation_is_not_double_booking():
     assert rules.check_staff_double_booking(events(a, b), staff_df(person("sam"))) == []
 
 
+def test_program_during_a_coach_gathering_is_a_check():
+    crowd = ["sam", *[f"p{i}" for i in range(C.COACH_SHIFT_MAX_PEOPLE)]]
+    prog = ev("AR - One", staff=["sam"])
+    lunch = ev("Sample Intern Lunch", start=f"{WED} 13:00", end=f"{WED} 13:30", event_type="meeting", code="",
+               calendar="COACH Interns", staff=crowd)
+    hits = rules.check_staff_double_booking(events(prog, lunch), staff_df(person("sam")))
+    assert len(hits) == 1 and hits[0].severity == "check" and "invited to" in hits[0].message
+    # A small COACH meeting, or a big meeting on another calendar, still clashes.
+    small = {**lunch, "event_id": "small", "staff": ["sam"]}
+    other = {**lunch, "event_id": "other", "calendar": "Adventure Schedule + COACH Interns"}
+    for meeting in (small, other):
+        hits = rules.check_staff_double_booking(events(prog, meeting), staff_df(person("sam")))
+        assert [h.severity for h in hits] == ["conflict"]
+
+
 def test_work_during_time_off():
     off = ev("Sam PTO", start=f"{WED} 00:00", end="2026-12-10 00:00", all_day=True, event_type="time off",
              code="", staff=["sam"])

@@ -32,9 +32,19 @@ Delete `data/raw/staging/` if it exists. Everything below writes into it.
 
 Calendars (mailboxes at `@nationalabilitycenter.org`) are listed in `OUTLOOK_CALENDARS` in
 `roundup/config.py`: `adventureschedule`, `customschedule`, `vehicleschedule`, `camps`,
-`internschedule`. The Ski & Snowboard calendar is `nac.skiboard@nationalabilitycenter.org`; it is
-commented out there because this account gets "item not found" (no shared access yet). Once access is
-granted, uncomment it and it will be pulled like the others.
+`internschedule`, `equestrian` (NAC Equestrian), `volunteer` (NAC Volunteer) and `coachinterns`
+(COACH Interns). The Ski & Snowboard
+calendar is `nac.skiboard@nationalabilitycenter.org`; it is commented out there because this account
+gets "item not found" (no shared access yet). Once access is granted, uncomment it and it will be pulled
+like the others.
+
+`intern.schedule@` and `coach.interns@` (in `CALENDAR_ALIASES`) are other spellings of `internschedule@`
+and `coachinterns@`. Pull each calendar once, under the name in `OUTLOOK_CALENDARS`, never under both
+spellings. If that name returns "item not found", try the other spelling once and write its pages under
+the main name (`cal: "coachinterns"`); `roundup.refresh` also files an alias under the main name. The Volunteer and
+COACH calendars mostly hold copies of programs already on another calendar. The app merges copies with
+the same subject, start and end, so report any copy whose subject differs from the program calendar's.
+If one of them returns "item not found", skip it, say so, and carry on with the rest.
 
 Pull each calendar in its own subagent (they can run in parallel). For each:
 
@@ -61,8 +71,9 @@ Pull each calendar in its own subagent (they can run in parallel). For each:
 | `notes` | From `summary`, keep **only** these lines if present, joined with ` \| `: `Lesson Time…`, `Staff…`, `Interns/Volunteer…`, `Scheduled By <name>`, `Date Scheduled <date>`. Drop everything else (participant names, MOD phone numbers, medical or personal details, links, meeting IDs, passcodes). When unsure, drop it. |
 
 4. Report back only: events written, pages, the date range covered, distinct attendee addresses that
-   look like rooms, vehicles or other resources (with display names), any address that looks like the
-   Ski & Snowboard calendar, and up to 5 subjects that look hard to parse. No participant names.
+   look like rooms, vehicles or other resources (with display names), any address that looks like a
+   shared calendar not in `OUTLOOK_CALENDARS` (Ski & Snowboard, Equestrian and the like), and up to 5
+   subjects that look hard to parse. No participant names.
 
 ## 4. Metabase (Salesforce data)
 

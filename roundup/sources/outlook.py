@@ -260,7 +260,10 @@ def parse_row(row: dict, mask_participants: bool = True) -> dict:
         event_type = "training"
     elif "meeting" in title.lower() or "team info" in cats:
         event_type = "meeting"
-    elif cal in ("customschedule", "internschedule") and len(people) >= 1 and not all_day:
+    elif cal == "coachinterns" and len(people) > C.COACH_SHIFT_MAX_PEOPLE and not all_day:
+        event_type = "meeting"
+        confidence = "medium"
+    elif (cal == "customschedule" or cal in C.INTERN_CALENDARS) and len(people) >= 1 and not all_day:
         event_type = "staff shift"
         confidence = "medium"
     elif cal == "camps" and not all_day:
@@ -347,7 +350,51 @@ def load(folder: Path, mask_participants: bool = True) -> pd.DataFrame:
         return pd.DataFrame()
     raw = pd.read_csv(path, dtype=str, keep_default_na=False)
     rows = [parse_row(r, mask_participants) for r in raw.to_dict("records")]
-    return merge_cross_calendar(rows)
+    merged = merge_cross_calendar(rows)
+    return mask_names(merged) if mask_participants else merged
+
+
+_NAME = r"[A-Z][a-z]+"
+_NAME_LIST = rf"{_NAME}(?:\s*(?:,|&|\band\b)\s*{_NAME})*"
+_NAME_PATTERNS = (
+    re.compile(rf"^(?P<head>.+?\s-\s*)(?P<names>{_NAME_LIST})\s*$"),               # Barn Chores - Ann & Bo
+    re.compile(rf"^(?P<head>)(?P<names>{_NAME})(?=\s+(?:OFF|Off|off|on Campus|Out of Town)\b)"),  # Ann OFF
+    re.compile(rf"^(?P<head>.+?\bwith\s+)(?P<names>{_NAME})\s*$"),                  # Pancakes with Ann
+)
+
+
+def mask_names_in_title(title: str, keep: set[str] = frozenset()) -> str:
+    """First names in a COACH-style subject become initials, except those in `keep` (lowercase
+    first names of NAC people on the event). Program subjects ("AR - ...", "PC ALL - ...") are left."""
+    for pattern in _NAME_PATTERNS:
+        m = pattern.search(title or "")
+        if not m:
+            continue
+        head = m.group("head").strip(" -")
+        if head and (_head_codes(head)[0] or head.lower().startswith("pc all")):
+            return title
+        names = re.sub(_NAME, lambda w: w.group(0) if w.group(0).lower() in keep else w.group(0)[0] + ".",
+                       m.group("names"))
+        start, end = m.span("names")
+        return title[:start] + names + title[end:]
+    return title
+
+
+def mask_names(events: pd.DataFrame) -> pd.DataFrame:
+    """Mask the supported volunteers' first names on calendars in config.MASK_NAME_CALENDARS.
+    Runs after copies merge, so a masked title never stops two copies from merging."""
+    if events.empty:
+        return events
+    labels = {C.OUTLOOK_CALENDARS[k] for k in C.MASK_NAME_CALENDARS if k in C.OUTLOOK_CALENDARS}
+    out = events.copy()
+    for i, ev in out.iterrows():
+        if not labels & {p.strip() for p in str(ev["calendar"]).split(" + ")}:
+            continue
+        keep = {str(n).split()[0].lower() for n in ev["staff_names"] if str(n).strip()}
+        out.at[i, "title"] = mask_names_in_title(ev["title"], keep)
+        if ev["group_name"] and ev["group_name"] == ev["title"]:
+            out.at[i, "group_name"] = out.at[i, "title"]
+    return out
 
 
 _CAL_ORDER = list(C.OUTLOOK_CALENDARS.values())

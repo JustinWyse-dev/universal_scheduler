@@ -1,0 +1,323 @@
+"""Accessibility and display settings (roundup/access.py): saving them, reading them back, the
+phone and list choices, the CSS each one adds, and the high-contrast colors."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from roundup import access, calendars
+from roundup import config as C
+from roundup.access import Settings
+
+from .test_branding import contrast
+
+PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+ANDROID_PHONE_UA = "Mozilla/5.0 (Linux; Android 14; Example Phone) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+ANDROID_TABLET_UA = "Mozilla/5.0 (Linux; Android 14; Example Tab) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+IPAD_UA = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+
+
+def test_settings_survive_the_cookie():
+    s = Settings(text="xlarge", contrast=True, readable=True, targets=True, motion=True, show="lists",
+                 layout="phone", calendar="compact")
+    assert access.parse(access.dump(s)) == s
+    assert access.parse(access.dump(Settings())) == Settings()
+
+
+def test_cookie_text_is_safe_to_store():
+    # Cookie values may not hold spaces, commas, semicolons or quotes.
+    raw = access.dump(Settings(text="large", show="charts", layout="computer"))
+    assert re.fullmatch(r"[a-z0-9.\-]+", raw), raw
+
+
+@pytest.mark.parametrize("raw", [None, "", "garbage", "t-huge.c-yes.s-maybe", "x-1.y-2", "t-.c-", "c-1;evil=1"])
+def test_unreadable_cookie_falls_back_to_defaults(raw):
+    s = access.parse(raw)
+    assert s.text in access.TEXT_SIZES and s.show in access.SHOW_AS and s.layout in access.LAYOUTS
+    assert isinstance(s.contrast, bool)
+
+
+def test_partial_cookie_keeps_what_it_can():
+    s = access.parse("t-large.c-1.s-bogus")
+    assert s == Settings(text="large", contrast=True)
+
+
+def test_cookie_script_saves_for_a_long_time_in_this_browser_only():
+    script = access.cookie_script(Settings(contrast=True))
+    assert f"{access.COOKIE}={access.dump(Settings(contrast=True))}" in script
+    assert "path=/" in script and "max-age=" in script
+    assert "domain=" not in script.lower()
+
+
+def test_text_scale():
+    assert Settings().scale == 1.0
+    assert Settings(text="large").scale > 1.0
+    assert Settings(text="xlarge").scale > Settings(text="large").scale
+
+
+def test_phone_guess_from_the_browser():
+    assert access.is_phone_browser(PHONE_UA)
+    assert access.is_phone_browser(ANDROID_PHONE_UA)
+    assert not access.is_phone_browser(ANDROID_TABLET_UA)
+    assert not access.is_phone_browser(IPAD_UA)
+    assert not access.is_phone_browser(DESKTOP_UA)
+    assert not access.is_phone_browser("")
+
+
+def test_layout_setting_beats_the_guess():
+    assert access.phone_layout(Settings(layout="phone"), DESKTOP_UA)
+    assert not access.phone_layout(Settings(layout="computer"), PHONE_UA)
+    assert access.phone_layout(Settings(), PHONE_UA)
+    assert not access.phone_layout(Settings(), DESKTOP_UA)
+
+
+def test_lists_on_phones_unless_chosen_otherwise():
+    assert access.lists_instead_of_charts(Settings(), PHONE_UA)
+    assert not access.lists_instead_of_charts(Settings(), DESKTOP_UA)
+    assert access.lists_instead_of_charts(Settings(show="lists"), DESKTOP_UA)
+    assert not access.lists_instead_of_charts(Settings(show="charts"), PHONE_UA)
+    assert access.lists_instead_of_charts(Settings(layout="phone"), DESKTOP_UA)
+    # Extra-large labels don't fit in timeline bars.
+    assert access.lists_instead_of_charts(Settings(text="xlarge"), DESKTOP_UA)
+    assert not access.lists_instead_of_charts(Settings(text="xlarge", show="charts"), DESKTOP_UA)
+
+
+def test_default_settings_add_no_css():
+    assert access.css(Settings()) == ""
+    assert access.frame_css(Settings()) == ""
+
+
+def test_each_setting_adds_its_css():
+    assert "font-size: 150%" in access.css(Settings(text="xlarge"))
+    assert "Atkinson Hyperlegible" in access.css(Settings(readable=True))
+    assert "text-transform: none" in access.css(Settings(readable=True))
+    assert f"{access.TARGET_PX}px" in access.css(Settings(targets=True))
+    assert "animation: none" in access.css(Settings(motion=True))
+    assert "text-decoration: underline" in access.css(Settings(contrast=True))
+
+
+def test_font_import_comes_first():
+    # A stylesheet ignores an @import that isn't at the top.
+    for css in (access.css(Settings(readable=True, text="large")),
+                access.frame_css(Settings(readable=True, text="large"))):
+        assert css.startswith("@import"), css[:60]
+
+
+def test_readable_font_keeps_icons():
+    # Streamlit's icons are a font too; swapping every span's font would turn them into words.
+    css = access.css(Settings(readable=True))
+    assert ":not([data-testid=\"stIconMaterial\"])" in css
+    assert " span {" not in css and " span," not in css
+
+
+def test_touch_screens_always_get_big_targets_and_phones_their_layout():
+    css = access.RESPONSIVE_CSS
+    assert "@media (pointer: coarse)" in css and f"{access.TARGET_PX}px" in css
+    assert f"@media (max-width: {access.PHONE_MAX_PX}px)" in css
+    assert "@media (forced-colors: active)" in css
+
+
+def test_high_contrast_text_reaches_aaa():
+    from roundup import ui
+    for p in (ui.LIGHT_HC, ui.DARK_HC):
+        for bg in ("card", "surface", "today"):
+            for fg in ("ink", "heading", "muted", "link"):
+                assert contrast(p[fg], p[bg]) >= 7, (fg, bg, round(contrast(p[fg], p[bg]), 2))
+        # Lines, borders and the alert accent are parts of the page people need to see (3:1).
+        for part in ("border", "accent"):
+            assert contrast(p[part], p["card"]) >= 3, (part, round(contrast(p[part], p["card"]), 2))
+
+
+def test_high_contrast_calendar_colors():
+    for dark, page in ((False, "#FFFFFF"), (True, "#000000")):
+        for key in C.CALENDARS:
+            sw = calendars.swatch(key, dark, high_contrast=True)
+            assert contrast(sw["text"], sw["fill"]) >= 7, key
+            assert contrast(sw["bar"], page) >= 3, key
+
+
+def test_every_arrow_button_has_a_spoken_name():
+    # A button with an icon and no words is read out as the icon's name ("chevron_left").
+    from roundup import ui
+    views = Path(__file__).resolve().parents[1] / "roundup" / "views"
+    found = set()
+    for path in views.glob("*.py"):
+        found |= set(re.findall(r'button\(\s*""\s*,\s*key="([^"]+)"', path.read_text(encoding="utf-8")))
+    assert found, "expected some icon-only buttons"
+    missing = found - set(ui.BUTTON_NAMES)
+    assert not missing, missing
+
+
+def test_board_bookings_are_buttons_that_open_details():
+    # A booking on an HTML board is a real button (reachable by keyboard) that names its events.
+    import html as html_mod
+    import json
+
+    from roundup.views import programs
+    cell = programs._cell('Ski lesson · A.B. "quoted" <b>', "ski", small="AM", ids=["ski:1", "ski:2"],
+                          heading="Instructor · Tue Dec 8")
+    assert cell.startswith('<button type="button" class="rb-cell rb-cal-ski')
+    raw = re.search(r'data-rb-open="([^"]*)"', cell).group(1)
+    assert json.loads(html_mod.unescape(raw)) == {"ids": ["ski:1", "ski:2"], "heading": "Instructor · Tue Dec 8"}
+    assert "<b>" not in cell  # the text is escaped
+    assert programs._cell("Off", cls="rb-off").startswith("<span")  # nothing to open
+
+
+def test_side_lists_and_board_bookings_are_large_targets():
+    from roundup import ui
+    ui_src = Path(ui.__file__).read_text(encoding="utf-8")
+    # The whole calendar row toggles (not just the box), and the program list rows are full-width buttons.
+    assert '[class*="st-key-calon_"] label {{ display:flex !important;' in ui_src
+    assert "min-height:2.5rem" in ui_src
+    for target in ('[class*="st-key-calon_"] label', '[class*="st-key-prognav_"] button', "button.rb-cell"):
+        assert target in access.TARGETS_CSS
+
+
+def test_calendar_spacing_defaults_to_roomy_and_old_cookies_keep_it():
+    assert Settings().calendar == "roomy"
+    # A cookie saved before the setting existed still reads, with the default.
+    assert access.parse("t-large.c-1.r-0.b-0.m-0.s-auto.l-auto").calendar == "roomy"
+    assert access.parse(access.dump(Settings(calendar="compact"))).calendar == "compact"
+
+
+def test_roomy_calendar_gives_days_room_and_compact_fits_the_screen(monkeypatch):
+    from roundup import ui
+    from roundup.views import calendar_view
+    monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="roomy"))
+    roomy_week = calendar_view._spacing_css("Week")
+    assert "min-width: calc(70rem + 4rem)" in roomy_week and "overflow-x: auto" in roomy_week
+    assert "min-width: calc" not in calendar_view._spacing_css("Day")  # one day always has the full width
+    monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="compact"))
+    assert "min-width: calc" not in calendar_view._spacing_css("Week")
+
+
+VIEWS = Path(__file__).resolve().parents[1] / "roundup" / "views"
+
+
+def test_every_page_title_is_one_plain_h1_and_headings_use_the_helpers():
+    for path in VIEWS.glob("*.py"):
+        src = path.read_text(encoding="utf-8")
+        # A title with an anchor link adds a stray "link" stop after the heading for keyboard and screen readers.
+        for line in re.findall(r"st\.title\(.*", src):
+            assert "anchor=False" in line, (path.name, line)
+        # Markdown "###" headings skip levels; ui.section (h2) and ui.subsection (h3) keep the outline in order.
+        assert not re.search(r'markdown\(f?"#', src), path.name
+
+
+def test_subsections_are_h3_and_escaped(monkeypatch):
+    from roundup import ui
+    seen = []
+    monkeypatch.setattr(ui.st, "markdown", lambda body, **kw: seen.append(body))
+    ui.subsection("Lodge <rooms> & beds")
+    assert seen == ["<h3 class='rb-h3'>Lodge &lt;rooms&gt; &amp; beds</h3>"]
+
+
+def test_skip_link_jumps_past_the_menu_to_the_page_heading():
+    from roundup import ui
+    script = ui._theme_marker()
+    assert "Skip to the page" in script and "rb-skip" in script
+    assert "querySelector('h1')" in script and "h.focus()" in script
+    assert ".rb-skip:focus" in Path(ui.__file__).read_text(encoding="utf-8")
+
+
+def test_department_chips_say_the_full_name_to_screen_readers():
+    from roundup import ui
+    dept = next(iter(C.DEPARTMENTS))
+    chip = ui.dept_chip(dept)
+    assert f'<span class="rb-sr">{dept}</span>' in chip.replace("&amp;", "&")
+    assert 'aria-hidden="true"' in chip  # the short tag isn't read out as well
+
+
+def test_every_page_that_opens_details_shows_them():
+    # A click that asks for the pop-up on a page that never draws it would do nothing.
+    for path in VIEWS.glob("*.py"):
+        src = path.read_text(encoding="utf-8")
+        if any(hook in src for hook in ("open_details", "event_table(", "board_clicks(", "day_list(")):
+            assert "ui.show_details(ctx, PAGE)" in src, path.name
+
+
+class _Ticked:
+    def __init__(self, rows):
+        self.selection = type("Sel", (), {"rows": rows})()
+
+
+@pytest.mark.parametrize("ids, headings, expected", [
+    (["e1", "e2", "e3"], None, (["e2"], "resources", "")),
+    ([["a", "b"], ["c"], ["d"]], ["Pat · Tue", "Sam · Tue", "Lee · Tue"], (["c"], "resources", "Sam · Tue")),
+])
+def test_ticking_a_table_row_opens_that_row(monkeypatch, ids, headings, expected):
+    import pandas as pd
+
+    from roundup import ui
+    opened, reruns = [], []
+    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: _Ticked([1]))
+    monkeypatch.setattr(ui.st, "caption", lambda *a, **kw: None)
+    monkeypatch.setattr(ui.st, "rerun", lambda: reruns.append(True))
+    monkeypatch.setattr(ui, "nonce", lambda key: 0)
+    monkeypatch.setattr(ui, "bump", lambda key: None)
+    monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
+    ui.event_table(pd.DataFrame({"Event": ["x", "y", "z"]}), ids, "t", "resources", headings=headings)
+    assert opened == [expected] and reruns == [True]
+
+
+def test_an_untouched_table_opens_nothing(monkeypatch):
+    import pandas as pd
+
+    from roundup import ui
+    opened = []
+    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: _Ticked([]))
+    monkeypatch.setattr(ui.st, "caption", lambda *a, **kw: None)
+    monkeypatch.setattr(ui, "nonce", lambda key: 0)
+    monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
+    ui.event_table(pd.DataFrame({"Event": ["x"]}), ["e1"], "t", "resources")
+    assert opened == []
+
+
+def test_master_rows_say_how_many_are_on_in_words():
+    from roundup import ui
+    assert ui.how_many_on(9, 9) == "all on"
+    assert ui.how_many_on(0, 9) == "all off"
+    assert ui.how_many_on(5, 9) == "5 of 9 on"  # part on: words, not only a dash in the box
+
+
+def test_each_group_has_its_own_master_row():
+    from roundup import ui
+    keys = [ui.group_key(g) for g in calendars.groups()] + [ui.group_key(None)]
+    assert len(set(keys)) == len(keys)
+    assert all(re.fullmatch(r"calgrp_[a-z0-9_]+|calall", k) for k in keys)
+    # Master rows get the same large target as a calendar row.
+    assert '[class*="st-key-calgrp_"] label' in access.TARGETS_CSS and ".st-key-calall label" in access.TARGETS_CSS
+
+
+def test_a_master_row_turns_its_whole_group_on_or_off(monkeypatch):
+    from roundup import ui
+    group, keys = next(iter(calendars.groups().items()))
+    other = next(k for k in C.CALENDARS if k not in keys)
+    state = {"cal_on": {keys[0], other}}
+    monkeypatch.setattr(ui.st, "session_state", state)
+    wkey = ui.group_key(group)
+    state[wkey] = True  # ticked
+    ui._set_group(keys, wkey)
+    assert state["cal_on"] == set(keys) | {other}
+    assert all(state[f"calon_{k}"] for k in keys)
+    state[wkey] = False  # unticked
+    ui._set_group(keys, wkey)
+    assert state["cal_on"] == {other}  # calendars in other groups are left alone
+    assert not any(state[f"calon_{k}"] for k in keys)
+
+
+def test_master_row_is_ticked_only_when_all_are_on_and_its_label_is_plain(monkeypatch):
+    from roundup import ui
+    group, keys = next(iter(calendars.groups().items()))
+    state, labels = {}, []
+    monkeypatch.setattr(ui.st, "session_state", state)
+    monkeypatch.setattr(ui.st, "checkbox", lambda label, **kw: labels.append(label))
+    assert ui._master_row(group, keys, group, {keys[0]}) is (len(keys) > 1)  # part on
+    assert state[ui.group_key(group)] is False
+    assert ui._master_row(group, keys, group, set(keys)) is False
+    assert state[ui.group_key(group)] is True
+    # The label is also the spoken name: no markdown stars to be read out.
+    assert labels[-1] == f"{group} · all on" and "*" not in "".join(labels)

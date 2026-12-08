@@ -516,6 +516,20 @@ def explode_staff(events: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def is_gathering(ev) -> bool:
+    """An optional gathering (an intern lunch, an all-staff breakfast): a meeting typed by a calendar in
+    config.GATHERING_CALENDARS, with more NAC people invited than config.COACH_SHIFT_MAX_PEOPLE.
+
+    Merged copies list the deciding calendar first, so a meeting that only also sits on COACH
+    keeps its own reading."""
+    if ev.get("event_type") != "meeting":
+        return False
+    first = str(ev.get("calendar") or "").split(" + ")[0].strip()
+    labels = {C.OUTLOOK_CALENDARS.get(k) for k in C.GATHERING_CALENDARS}
+    staff = ev.get("staff")
+    return first in labels and isinstance(staff, list) and len(staff) > C.COACH_SHIFT_MAX_PEOPLE
+
+
 def _work(events: pd.DataFrame) -> pd.DataFrame:
     """Timed, active events that count as someone working."""
     df = explode_staff(events)
@@ -526,11 +540,13 @@ def check_staff_double_booking(events: pd.DataFrame, staff: pd.DataFrame | None 
     """Never double-book a person (buffers count), or schedule them during their time off.
 
     A shift is the window someone is working, so programs inside their own
-    shift are fine; two shifts, or two programs, at once are not.
+    shift are fine; two shifts, or two programs, at once are not. An optional
+    gathering (is_gathering) at the same time as their program is only a check.
     """
     names = _staff_names(staff)
     out = []
     work = _work(events)
+    gatherings = {e["event_id"] for e in active(events).to_dict("records") if is_gathering(e)}
     for sid, grp in work.groupby("staff_id"):
         for a, b in _pairs(grp.to_dict("records"), staff_overlap, padded=True):
             if (a["event_type"] in C.SHIFT_EVENT_TYPES) != (b["event_type"] in C.SHIFT_EVENT_TYPES):
@@ -538,7 +554,15 @@ def check_staff_double_booking(events: pd.DataFrame, staff: pd.DataFrame | None 
             if same_booking(a, b) or same_activity(a, b):
                 continue
             who = names.get(sid, sid)
-            if raw_overlap(a, b):
+            optional = next((x for x in (a, b) if x["event_id"] in gatherings), None)
+            if optional is not None and raw_overlap(a, b):
+                other = b if optional is a else a
+                out.append(Violation(
+                    "staff_double_booked", RULE_NAMES["staff_double_booked"], a["start"].date(),
+                    (a["event_id"], b["event_id"]), who,
+                    f"{who} is on {describe(other)} and invited to {describe(optional)} at the same time.",
+                    "They'll likely skip the gathering; no action unless they're needed.", severity="check"))
+            elif raw_overlap(a, b):
                 out.append(Violation(
                     "staff_double_booked", RULE_NAMES["staff_double_booked"], a["start"].date(),
                     (a["event_id"], b["event_id"]), who, f"{who} is on {describe(a)} and {describe(b)} at the same time.",

@@ -21,7 +21,7 @@ _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some s
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Find a time")
+    st.title("Find a time", anchor=False)
     st.caption("Pick a program, dates and group size. Open time blocks come first, and every closed block says "
                "why. It only suggests times: nothing is booked.")
     with st.form("avail_form", border=True):

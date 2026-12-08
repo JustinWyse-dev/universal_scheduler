@@ -169,6 +169,87 @@ def test_cross_calendar_copies_merge():
     assert len(merged) == 1 and set(merged.iloc[0]["staff"]) == {"sam-aspen", "pat-lupine"}
 
 
+def test_volunteer_and_coach_mailboxes_are_not_staff():
+    people, _, _ = outlook.classify_attendees([
+        ["NAC Volunteer", "volunteer" + DOMAIN], ["COACH Interns", "coachinterns" + DOMAIN],
+        ["COACH Interns", "coach.interns" + DOMAIN], ["Intern Schedule", "intern.schedule" + DOMAIN],
+        ["Sam Aspen", "sam" + DOMAIN]])
+    assert [p[0] for p in people] == ["Sam Aspen"]
+
+
+def test_coach_intern_shift():
+    ev = outlook.parse_row(row("COACH Intern Shift", cal="coachinterns", attendees=[["Sam Aspen", "sam" + DOMAIN]]))
+    assert ev["event_type"] == "staff shift" and ev["calendar"] == "COACH Interns"
+    assert ev["department"] == "Camps/Community/Education"
+
+
+def test_coach_gathering_is_a_meeting_not_a_shift():
+    crowd = [[f"Person {i}", f"person{i}" + DOMAIN] for i in range(C.COACH_SHIFT_MAX_PEOPLE + 1)]
+    ev = outlook.parse_row(row("Sample Staff Breakfast", cal="coachinterns", attendees=crowd))
+    assert ev["event_type"] == "meeting" and len(ev["staff"]) == len(crowd)
+    # The same crowd on the Intern Schedule keeps its old reading.
+    assert outlook.parse_row(row("Sample Staff Breakfast", cal="internschedule", attendees=crowd))["event_type"] == "staff shift"
+
+
+def test_shared_mailboxes_are_not_people():
+    people, _, _ = outlook.classify_attendees([
+        ["NAC Lodging", "lodging" + DOMAIN], ["Reservations", "reservations" + DOMAIN],
+        ["Program Office", "Program.Office" + DOMAIN], ["HR", "hr@discovernac.org"],
+        ["Sam Aspen", "sam" + DOMAIN]])
+    assert [p[0] for p in people] == ["Sam Aspen"]
+
+
+def test_volunteer_calendar_item_of_its_own():
+    ev = outlook.parse_row(row("Volunteer Orientation", cal="volunteer", categories=["Training"]))
+    assert ev["event_type"] == "training" and ev["department"] == "Volunteers"
+    assert ev["calendar"] == "NAC Volunteer"
+
+
+def test_supported_volunteer_names_masked_in_coach_subjects():
+    m = outlook.mask_names_in_title
+    assert m("Barn Chores - Wren") == "Barn Chores - W."
+    assert m("Admin Tasks - Wren, Arden, Lane & Teagan") == "Admin Tasks - W., A., L. & T."
+    assert m("Archery Set up & Support - Wren") == "Archery Set up & Support - W."
+    assert m("Wren OFF") == "W. OFF" and m("Wren on Campus") == "W. on Campus"
+    assert m("Wren Out of Town") == "W. Out of Town" and m("Pancakes with Wren") == "Pancakes with W."
+    # NAC people invited to the event keep their names.
+    assert m("Admin Tasks - Wren & Sage", keep={"sage"}) == "Admin Tasks - W. & Sage"
+    assert m("Sage on Campus", keep={"sage"}) == "Sage on Campus"
+    # Programs, places and plain titles are left alone.
+    for title in ("PC ALL - Kite Making", "AR - Sample School", "Horse Greetings - Spring Open House",
+                  "Morning Check-In & Coat Drop", "First Day of Spring Session", "Sage 9-5:30"):
+        assert m(title) == title
+
+
+def test_names_masked_only_on_coach_and_equestrian_and_after_merging():
+    coach = outlook.parse_row(row("Barn Chores - Wren", cal="coachinterns", attendees=[["Sam Aspen", "sam" + DOMAIN]]))
+    eq = outlook.parse_row(row("Barn Chores - Wren", cal="equestrian"))
+    other = outlook.parse_row(row("Lodge Support - Wren", cal="customschedule", start="2026-12-10T09:00:00",
+                                  end="2026-12-10T10:00:00"))
+    out = outlook.mask_names(outlook.merge_cross_calendar([coach, eq, other])).set_index("calendar")["title"]
+    assert out["NAC Equestrian + COACH Interns"] == "Barn Chores - W."   # the copies still merged
+    assert out["Custom Schedule"] == "Lodge Support - Wren"
+
+
+def test_equestrian_calendar_item_of_its_own():
+    ev = outlook.parse_row(row("Barn Team Huddle", cal="equestrian", attendees=[["Sam Aspen", "sam" + DOMAIN]]))
+    assert ev["calendar"] == "NAC Equestrian" and ev["department"] == "Equestrian"
+    assert ev["event_type"] == "meeting" and ev["staff"] == ["sam-aspen"]
+
+
+def test_program_calendar_decides_when_a_volunteer_copy_merges():
+    # The Volunteer copy comes first on purpose: calendar order decides, not row order.
+    vol = outlook.parse_row(row("Sample Family Day", cal="volunteer"))
+    prog = outlook.parse_row(row("Sample Family Day", cal="adventureschedule",
+                                 attendees=[["Sam Aspen", "sam" + DOMAIN]]))
+    assert vol["department"] == "Volunteers" and prog["department"] == "Recreation"
+    merged = outlook.merge_cross_calendar([vol, prog])
+    assert len(merged) == 1
+    ev = merged.iloc[0]
+    assert ev["calendar"] == "Adventure Schedule + NAC Volunteer"
+    assert ev["department"] == "Recreation" and ev["staff"] == ["sam-aspen"]
+
+
 def test_event_ids_unique_for_similar_outlook_ids():
     a = outlook.parse_row({**row("A"), "event_id": "AAMkX" + "1" * 40 + "SAMETAIL" * 3})
     b = outlook.parse_row({**row("A"), "event_id": "AAMkY" + "2" * 40 + "SAMETAIL" * 3})
@@ -232,6 +313,17 @@ def test_build_outlook_cleans_and_dedupes(tmp_path):
     r = df.iloc[0]
     assert "555" not in r["subject"] and r["location"] == "" and "Participant" not in r["notes"]
     assert json.loads(r["attendees"]) == [["Sam", "sam" + DOMAIN]]
+
+
+def test_build_outlook_reads_another_spelling_as_the_same_calendar(tmp_path):
+    item = {"id": "AAMk2", "subject": "COACH Intern Shift", "start": "2026-12-09T09:00:00",
+            "end": "2026-12-09T13:00:00", "all_day": False, "attendees": [], "categories": []}
+    for cal in ("coachinterns", "coach.interns"):
+        folder = tmp_path / "outlook" / cal
+        folder.mkdir(parents=True)
+        (folder / "page_0000.jsonl").write_text(json.dumps({**item, "cal": cal}), encoding="utf-8")
+    df = refresh.build_outlook(tmp_path)
+    assert list(df["calendar"]) == ["coachinterns"]
 
 
 def test_sample_snapshot_loads_through_same_parsers(sample_snapshot):

@@ -11,7 +11,7 @@ from roundup import ui
 from roundup.views import availability, calendar_view, conflicts, health, home, programs, resources, staff
 
 st.set_page_config(page_title=C.APP_NAME, page_icon=":material/calendar_month:", layout="wide",
-                   initial_sidebar_state="expanded")
+                   initial_sidebar_state="auto")  # open on computers, folded away on phones
 ui.inject_css()
 ctx = ui.context()
 
