@@ -1,4 +1,4 @@
-"""Vehicles & rooms: a timeline of vehicles and rooms, with collisions highlighted."""
+"""Vehicles & rooms: a timeline of vehicles and rooms, with anything double-booked highlighted."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -12,6 +12,7 @@ from .. import rules, ui
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
+CLASH = "⚠ Double-booked"
 
 
 def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> pd.DataFrame:
@@ -31,9 +32,9 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -
 
 def render(ctx: ui.Context) -> None:
     st.title("Vehicles & rooms")
-    st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once is a collision. "
-               "Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike fleets appear "
-               "once real data exists.")
+    st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once means it is "
+               "double-booked. Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike "
+               "fleets appear once real data exists.")
     c = st.columns([2, 3])
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=7, key="res_dates")
@@ -41,7 +42,7 @@ def render(ctx: ui.Context) -> None:
     types = c[1].multiselect("Show", present, default=[t for t in ("vehicle", "room", "lodge room") if t in present],
                              format_func=_TYPE_LABELS.get, key="res_types")
     if not types:
-        st.info("Pick at least one resource type.")
+        st.info("Pick at least one thing to show.")
         return
     events = ui.in_range(ctx.events, first, last)
     book = _bookings(events, ctx.snap.resources, types)
@@ -53,14 +54,14 @@ def render(ctx: ui.Context) -> None:
     clash_pairs = {(s, e) for s, ids in zip(res_v["subject"], res_v["event_ids"]) for e in ids} if not res_v.empty else set()
 
     m = st.columns(3)
-    m[0].metric("Resources in use", book["resource_id"].nunique() if not book.empty else 0)
+    m[0].metric("Vehicles & rooms in use", book["resource_id"].nunique() if not book.empty else 0)
     m[1].metric("Bookings", len(book))
-    m[2].metric("Collisions", len(res_v))
+    m[2].metric("Double-booked", len(res_v), help="Times a vehicle or room has two bookings at once")
     if book.empty:
-        st.info("No bookings for these resources in this range and view.")
+        st.info("Nothing is booked for these in this range and view.")
         return
-    book["Collision"] = book.apply(lambda r: "⚠ Collision" if (r["Resource"], r["event_id"]) in clash_pairs
-                                   or (r["resource_id"], r["event_id"]) in clash_pairs else "OK", axis=1)
+    book["Booking"] = book.apply(lambda r: CLASH if (r["Resource"], r["event_id"]) in clash_pairs
+                                 or (r["resource_id"], r["event_id"]) in clash_pairs else "OK", axis=1)
     lo, hi = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
     book["s"] = book["start"].clip(lower=lo)
     book["e"] = book["end"].clip(upper=hi)
@@ -71,21 +72,21 @@ def render(ctx: ui.Context) -> None:
         x2="e:T",
         y=alt.Y("Resource:N", title=None, sort=alt.SortField("Type"),
                 axis=alt.Axis(labelLimit=240, labelOverlap=False)),
-        color=alt.Color("Collision:N", scale=alt.Scale(domain=["OK", "⚠ Collision"], range=[C.NAVY, C.ORANGE]),
+        color=alt.Color("Booking:N", scale=alt.Scale(domain=["OK", CLASH], range=[C.NAVY, C.ORANGE]),
                         legend=alt.Legend(title=None, orient="top")),
-        strokeDash=alt.condition(alt.datum.Collision == "OK", alt.value([1, 0]), alt.value([4, 2])),
+        strokeDash=alt.condition(alt.datum.Booking == "OK", alt.value([1, 0]), alt.value([4, 2])),
         # White edges keep back-to-back bookings in one row visibly separate.
-        stroke=alt.condition(alt.datum.Collision == "OK", alt.value("#FFFFFF"), alt.value(C.INK)),
-        strokeWidth=alt.condition(alt.datum.Collision == "OK", alt.value(1), alt.value(2)),
-        tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Collision:N"],
+        stroke=alt.condition(alt.datum.Booking == "OK", alt.value("#FFFFFF"), alt.value(C.INK)),
+        strokeWidth=alt.condition(alt.datum.Booking == "OK", alt.value(1), alt.value(2)),
+        tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Booking:N"],
     ).properties(height=alt.Step(28),
-                 title=alt.TitleParams("Bookings by resource",
-                                       subtitle="Orange with a dashed outline = collision", anchor="start"))
+                 title=alt.TitleParams("Bookings by vehicle and room",
+                                       subtitle="Orange with a dashed outline = double-booked", anchor="start"))
     st.altair_chart(chart, width="stretch")
 
-    st.markdown("### Collisions")
+    st.markdown("### Double-booked")
     if res_v.empty:
-        st.success("✔ No vehicle, room, lodge or horse collisions in this range.")
+        st.success("✔ No vehicle, room or lodge room is double-booked in this range.")
     for row in res_v.to_dict("records"):
         with st.container(border=True):
             st.markdown(f"<div class='rb-alert'><strong>⚠ {row['rule']}</strong> · {row['message']}</div>",
@@ -98,9 +99,9 @@ def render(ctx: ui.Context) -> None:
                     st.link_button(f"Open “{ev['title'][:40]}”", ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
 
     with st.expander("All bookings in this range (table)"):
-        st.dataframe(book[["Resource", "Type", "When", "Event", "Status", "Department", "Collision"]]
+        st.dataframe(book[["Resource", "Type", "When", "Event", "Status", "Department", "Booking"]]
                      .sort_values(["Type", "Resource"]), hide_index=True)
-    with st.expander("Resource list"):
+    with st.expander("Every vehicle and room Roundup knows about"):
         st.dataframe(ctx.snap.resources.assign(resource_type=ctx.snap.resources["resource_type"].map(
             lambda t: _TYPE_LABELS.get(t, t))).rename(columns={"resource_id": "ID", "name": "Name",
                                                               "resource_type": "Type", "location": "Location",

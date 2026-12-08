@@ -1,7 +1,8 @@
 """Program schedules: each calendar in the shape its team works in.
 
 Every calendar in config.CALENDARS names a "view". Tailored views:
-  ski         the daily board (instructors x AM/PM) and the week at a glance
+  ski         the daily board (instructors x AM/PM) with what Salesforce has booked beside it,
+              the week at a glance and the week's Salesforce bookings
   school      the school district term: visits, the monthly rotation, room notes
   lodge       lodge rooms x nights
   vehicles    vehicles x days
@@ -21,7 +22,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import rules, ui
+from .. import rules, skisync, ui
 from ..sources import ski
 
 PAGE = "programs"
@@ -144,9 +145,85 @@ def _ski_events(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
     return ev[ev["source"] == "ski_schedule"]
 
 
+def _ski_offers(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
+    """What Salesforce has for Ski & Snowboard (bookable lesson types with their sign-ups), cancelled left out."""
+    ev = rules.active(ui.in_range(ctx.events, first, last))
+    return ev[(ev["source"] == "portal") & (ev["cal"] == "ski")]
+
+
 def _volunteer_ids(ctx: ui.Context) -> set[str]:
     staff = ctx.snap.staff
     return set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+
+
+_SYNC_ICON = {"ok": "✔", "note": "ⓘ", "alert": "⚠"}
+
+
+def _sync_cell(half: dict | None, empty: str = "Nothing in Salesforce") -> str:
+    """One half day: what Salesforce has booked, and how that lines up with the ski sheet."""
+    if not half or not half["offerings"]:
+        return f"<span class='rb-muted'>{html.escape(empty)}</span>"
+    level, verdict = skisync.compare(half)
+    small = f"{_SYNC_ICON.get(level, 'ⓘ')} {verdict}"
+    if level in ("note", "alert"):
+        small += f" (sheet: {skisync.sheet_text(half)})"
+    cls = {"alert": "rb-sync rb-sync-alert", "ok": "rb-sync rb-sync-ok"}.get(level, "rb-sync")
+    return (f"<span class='rb-cell {cls}'>{html.escape(skisync.booked_text(half))}"
+            f"<small>{html.escape(small)}</small></span>")
+
+
+def _sheet_span(ctx: ui.Context) -> str:
+    days = sorted(ctx.ski_sheet_days)
+    if not days:
+        return "No ski sheet has been imported yet."
+    return f"The sheet covers {days[0]:%b} {days[0].day} – {days[-1]:%b} {days[-1].day}."
+
+
+def _ski_stamp(ctx: ui.Context) -> str:
+    """When each side was read, since the sheet and Salesforce arrive separately."""
+    bits = [f"Salesforce as of {ui.fmt_stamp(ctx.snap.refreshed_at)}"]
+    if ctx.snap.ski_imported_at:
+        bits.append(f"ski sheet imported {ui.fmt_stamp(ctx.snap.ski_imported_at)}")
+    return " · ".join(bits) + "."
+
+
+def _offer_cell(ev: dict) -> str:
+    cap, booked, left = ev["capacity"], ev["booked"], ev["spots_remaining"]
+    text = f"{int(booked)} of {int(cap)} booked" if pd.notna(cap) and pd.notna(booked) else "Bookable"
+    bits = []
+    if pd.notna(left):
+        bits.append(f"overbooked by {int(-left)}" if left < 0 else
+                    ("full" if left == 0 else f"{int(left)} spot{'s' if left != 1 else ''} left"))
+    if pd.notna(ev.get("waitlisted")) and ev["waitlisted"]:
+        bits.append(f"{int(ev['waitlisted'])} waitlisted")
+    return _cell(text, "ski", "rb-unstaffed" if pd.notna(left) and left < 0 else "", " · ".join(bits), ev["title"])
+
+
+def _ski_day_bookings(ctx: ui.Context, day: date) -> None:
+    """A day the ski sheet doesn't cover: what Salesforce has booked, by lesson type."""
+    offers = ui.on_day(_ski_offers(ctx, day, day), day)
+    if offers.empty:
+        st.info(f"Nothing on the ski sheet or in Salesforce for this day. {_sheet_span(ctx)}")
+        return
+    st.markdown("<div class='rb-banner' role='note'><strong>ⓘ The ski sheet doesn't reach this day yet.</strong> "
+                f"{html.escape(_sheet_span(ctx))} Instructors show here once the sheet covers it. Until then, "
+                "this is what is booked in Salesforce.</div>", unsafe_allow_html=True)
+    recs = offers.sort_values(["title", "start"]).to_dict("records")
+    booked = int(sum(e["booked"] for e in recs if pd.notna(e["booked"])))
+    left = int(sum(max(e["spots_remaining"], 0) for e in recs if pd.notna(e["spots_remaining"])))
+    waiting = int(sum(e["waitlisted"] for e in recs if pd.notna(e.get("waitlisted"))))
+    pills = [_pill(booked, "booked in Salesforce"), _pill(left, "spots left"),
+             _pill(waiting, "waitlisted") if waiting else ""]
+    st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
+    rows: list[tuple] = []
+    for title in dict.fromkeys(e["title"] for e in recs):
+        rows.append((title, ["".join(_offer_cell(e) for e in recs if e["title"] == title
+                                     and skisync.half_of(e["start"]) == h) for h in skisync.HALVES]))
+    rows.append(("All lessons", [_sync_cell(ctx.ski_sync.get((day, h)), "—") for h in skisync.HALVES], "rb-total"))
+    am, pm = C.SKI_HALF_DAYS["AM"], C.SKI_HALF_DAYS["PM"]
+    _board("Lesson type", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows)
+    st.caption("Sign-ups per lesson type, from Salesforce. Salesforce doesn't list instructors: those come from "
+               f"the ski sheet. {_ski_stamp(ctx)}")
 
 
 # Short forms of the ski sheet's notes for the board (the pop-up and exports keep the full text).
@@ -185,12 +262,12 @@ def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
 def _ski_day(ctx: ui.Context, day: date) -> None:
     evs = ui.on_day(_ski_events(ctx, day, day), day)
     if evs.empty:
-        st.info("Nothing on the ski schedule for this day.")
+        _ski_day_bookings(ctx, day)
         return
     vols = _volunteer_ids(ctx)
-    banners = evs[evs["all_day"] & ~evs["event_type"].isin(calendars.STAFF_TYPES)]
+    banners = evs[evs["all_day"] & ~evs["event_type"].isin([*calendars.STAFF_TYPES, *C.SHIFT_LIKE_TYPES])]
     if not banners.empty:
-        st.markdown("<div class='rb-allday-row'><span class='rb-allday-label'>Today</span>" + "".join(
+        st.markdown("<div class='rb-allday-row'><span class='rb-allday-label'>All day</span>" + "".join(
             f"<span class='rb-allday rb-cal-ski'>{html.escape(t)}</span>" for t in banners["title"]) + "</div>",
             unsafe_allow_html=True)
     timed = evs[~evs["all_day"]]
@@ -234,9 +311,14 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
             else:
                 slot[h].append("<span class='rb-muted' title='Not scheduled'>—</span>")
 
-    rows: list[tuple[str, list[str] | None]] = []
+    rows: list[tuple] = []
+    halves = [ctx.ski_sync.get((day, h)) for h in skisync.HALVES]
+    booked_row = any(h and h["offerings"] for h in halves)
+    if booked_row:
+        rows.append(("Booked in Salesforce", [_sync_cell(h) for h in halves], "rb-summary"))
+    missing = sum(max(int(h["gap"]), 0) for h in halves if h and pd.notna(h["gap"]))
     if unstaffed["AM"] or unstaffed["PM"]:
-        rows.append(("⚠ Not staffed", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
+        rows.append(("⚠ Needs an instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
     team = sorted((s for s in cells if s not in flex), key=lambda s: (s not in supervisors, ctx.staff_name(s)))
     for sid in team:
         name = ctx.staff_name(sid) + (" · supervisor" if sid in supervisors else "")
@@ -255,13 +337,24 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
              _pill(len(on_shift), "instructors on shift"), _pill(len(flex), "flex") if flex else "",
              _pill(len(on_call), "on call") if on_call else "", _pill(len(vol_today), "volunteers"),
              _pill(len({x for ids in off["staff"] for x in ids}), "off"),
-             _pill(len(unstaffed["AM"]) + len(unstaffed["PM"]), "not staffed", alert=True)]
+             _pill(len(unstaffed["AM"]) + len(unstaffed["PM"]), "need an instructor", alert=True),
+             _pill(missing, "booked, not on the sheet", alert=True) if missing else ""]
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
     _board("Instructor", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows)
-    st.caption("Lessons show the participant's initials only. ★ requested = the participant asked for this "
-               "instructor. ◆ = an instructor preference is on file: check the ski sheet before reassigning. "
-               "“Open” = on shift with nothing assigned. Flex instructors work only what they're given; "
-               "“On call” = flex with nothing assigned, free to cover. Hover a lesson for its full notes.")
+    with st.expander("How to read this board", icon=":material/help:"):
+        st.markdown(
+            "- **Lessons** show the participant's initials only. Hover a lesson for its full notes.\n"
+            "- **★ requested**: the participant asked for this instructor. **◆ preference on file**: check the ski "
+            "sheet before reassigning.\n"
+            "- **Open**: on shift with nothing assigned. **Flex** instructors work only what they're given; "
+            "**On call** means flex with nothing assigned, free to cover.\n"
+            "- **Booked in Salesforce**: people signed up for that half day, next to the lessons on this sheet. "
+            "Salesforce doesn't list instructors, so they come from the sheet. ✔ the totals match · ⓘ the sheet "
+            "has more (make-ups and late bookings do this) · ⚠ Salesforce has bookings the sheet doesn't show.\n"
+            "- **Spots** are per lesson type, so one type can be over its limit while another still has room. "
+            "The Salesforce bookings tab lists each type.")
+    if booked_row:
+        st.caption(_ski_stamp(ctx))
 
 
 def _t(day: date, pair) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -276,11 +369,17 @@ def _pill(n, text: str, alert: bool = False) -> str:
 _CODES = {"individual lesson": "L", "training": "T", "session": "S"}
 
 
+def _pair(am, pm) -> str:
+    return f"{am} | {pm}"
+
+
 def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
     evs = _ski_events(ctx, days[0], days[-1])
     evs = evs[~evs["all_day"] | evs["event_type"].isin(["time off", "on call"])]
-    if evs.empty:
-        st.info("Nothing on the ski schedule this week.")
+    sync = {(d, h): ctx.ski_sync.get((d, h)) for d in days for h in skisync.HALVES}
+    booked_any = any(r and r["offerings"] for r in sync.values())
+    if evs.empty and not booked_any:
+        st.info(f"Nothing on the ski sheet or in Salesforce this week. {_sheet_span(ctx)}")
         return
     vols = _volunteer_ids(ctx)
     grid: dict[str, dict[date, dict[str, str]]] = {}
@@ -301,7 +400,31 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
                 elif slot.get(h) != "Off":
                     code = _CODES.get(kind, "P")
                     slot[h] = code if slot.get(h) in (None, "·", "F") else slot[h] + "+"
-    rows = []
+    rows: list[tuple] = []
+    covered = ctx.ski_sheet_days
+    if booked_any:
+        cells = []
+        for d in days:
+            am, pm = sync[(d, "AM")], sync[(d, "PM")]
+            if not ((am and am["offerings"]) or (pm and pm["offerings"])):
+                cells.append("<span class='rb-muted'>—</span>")
+                continue
+            gap = sum(max(int(r["gap"]), 0) for r in (am, pm) if r and pd.notna(r["gap"]))
+            small = f"⚠ {gap} not on the sheet" if gap else ("" if d in covered else "sheet not posted")
+            cells.append(_cell(_pair(am["booked"] if am else 0, pm["booked"] if pm else 0), "",
+                               "rb-sync rb-sync-alert" if gap else "rb-sync", small))
+        rows.append(("Booked in Salesforce", cells, "rb-summary"))
+    if covered & set(days):
+        cells = []
+        for d in days:
+            if d not in covered:
+                cells.append("<span class='rb-muted'>—</span>")
+                continue
+            am, pm = sync[(d, "AM")], sync[(d, "PM")]
+            open_ = sum(r["open"] for r in (am, pm) if r)
+            cells.append(_cell(_pair(am["people"] if am else 0, pm["people"] if pm else 0), "", "rb-sync",
+                               f"⚠ {open_} need{'s' if open_ == 1 else ''} an instructor" if open_ else ""))
+        rows.append(("People in lessons (sheet)", cells, "rb-summary"))
     for sid in sorted(grid, key=ctx.staff_name):
         cells = []
         for d in days:
@@ -311,11 +434,44 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
                 continue
             am, pm = slot.get("AM", "–"), slot.get("PM", "–")
             cls = "rb-off" if am == "Off" and pm == "Off" else ""
-            cells.append(_cell(f"{am} | {pm}", "ski", cls))
+            cells.append(_cell(_pair(am, pm), "ski", cls))
         rows.append((ctx.staff_name(sid), cells))
     _board("Instructor", [_day_head(d, today) for d in days], rows)
-    st.caption("AM | PM. L = lesson, T = training, S = team or session, + = more than one, · = on shift with "
-               "nothing assigned, F = flex (on call), Off = off, — = not scheduled.")
+    st.caption("Each cell reads AM | PM. L = lesson, T = training, S = team or session, + = more than one, "
+               "· = on shift with nothing assigned, F = flex (on call), Off = off, — = not scheduled. The top rows "
+               "count people: booked in Salesforce, and in lessons on the sheet.")
+
+
+def _ski_bookings_week(ctx: ui.Context, days: list[date], today: date) -> None:
+    """The week's Salesforce side: totals per half day against the sheet, then every lesson type."""
+    offers = _ski_offers(ctx, days[0], days[-1]).sort_values(["start", "title"])
+    if offers.empty:
+        st.info("Salesforce has no Ski & Snowboard offerings this week.")
+        return
+    _board("Half day", [_day_head(d, today) for d in days],
+           [(h, [_sync_cell(ctx.ski_sync.get((d, h)), "—") for d in days]) for h in skisync.HALVES])
+    st.caption("People booked in Salesforce each half day, against the lessons on the ski sheet. ✔ the totals "
+               "match · ⓘ the sheet has more · ⚠ Salesforce has bookings the sheet doesn't show. "
+               f"{_sheet_span(ctx)} {_ski_stamp(ctx)}")
+    st.markdown("##### Lesson types this week")
+    table = pd.DataFrame({
+        "Day": offers["start"].dt.date, "Half": offers["start"].apply(skisync.half_of), "Lesson type": offers["title"],
+        "Booked": offers["booked"], "Spots": offers["capacity"], "Left": offers["spots_remaining"],
+        "Waitlisted": offers["waitlisted"], "Notes": offers["notes"].str.replace(" | ", " · ", regex=False)})
+    state = st.dataframe(table, hide_index=True, width="stretch", height=min(520, 38 + 35 * len(table)),
+                         on_select="rerun", selection_mode="single-row", key=f"ski-offers-{ui.nonce('skioffers')}",
+                         column_config={"Day": st.column_config.DateColumn(format="ddd MMM D"),
+                                        "Booked": st.column_config.NumberColumn(format="%d"),
+                                        "Spots": st.column_config.NumberColumn(format="%d"),
+                                        "Left": st.column_config.NumberColumn(format="%d", help="Negative = overbooked"),
+                                        "Waitlisted": st.column_config.NumberColumn(format="%d"),
+                                        "Notes": st.column_config.TextColumn(width="medium")})
+    st.caption("Tick a row to open it, with who the ski sheet has teaching that half day.")
+    picked = state.selection.rows if state and state.selection else []
+    if picked:
+        ui.open_details([offers.iloc[picked[0]]["event_id"]], PAGE)
+        ui.bump("skioffers")
+        st.rerun()
 
 
 def _picked_ski_day() -> None:
@@ -328,20 +484,15 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     day = shared if days[0] <= shared <= days[-1] else days[0]
     if st.session_state.get("ski_day") != day:
         st.session_state["ski_day"] = day
-    tab_day, tab_week, tab_portal = st.tabs(["Daily board", "Week at a glance", "Portal offerings"])
+    tab_day, tab_week, tab_booked = st.tabs(["Daily board", "Week at a glance", "Salesforce bookings"])
     with tab_day:
         st.segmented_control("Day", days, key="ski_day", required=True, label_visibility="collapsed",
                              on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
         _ski_day(ctx, st.session_state.get("ski_day") or day)
     with tab_week:
         _ski_week(ctx, days, today)
-    with tab_portal:
-        portal = ui.in_range(ctx.events, days[0], days[-1])
-        portal = portal[(portal["source"] == "portal") & (portal["cal"] == "ski")]
-        if portal.empty:
-            st.caption("No Ski & Snowboard offerings from the Salesforce portal this week.")
-        else:
-            ui.event_expanders(portal.sort_values("start"), ctx, key="prog-ski-portal")
+    with tab_booked:
+        _ski_bookings_week(ctx, days, today)
 
 
 # ---------------------------------------------------------------------------
@@ -453,7 +604,7 @@ def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> N
         rows.append((vehicle, cells))
     _board("Vehicle", [_day_head(d, today) for d in days], rows)
     st.caption("Each booking takes the color of the program using the vehicle. Two bookings in one cell at the "
-               "same time are collisions (see Resources and Conflicts).")
+               "same time mean the vehicle is double-booked (see Vehicles & rooms, or Conflicts).")
 
 
 def _vehicle_time(ev, d: date) -> str:

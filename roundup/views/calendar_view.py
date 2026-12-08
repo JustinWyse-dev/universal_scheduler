@@ -5,6 +5,13 @@ underlined), "My calendars" (each with its own color) to switch calendars on
 and off, then more filters. Main area: Day, Work week, Week (the default),
 Month or Agenda. Click an event for its details; click a day in Month to open
 that day. The day is shared with Home and Program schedules.
+
+Ski lessons show once, from the ski sheet with the instructor on them; the
+Salesforce offerings for the same half days stay off unless "Salesforce ski
+sign-ups" is switched on (ui.Context.fold_ski).
+
+Several events on one calendar with the same start and end (a morning of ski
+lessons) show as one counted block; click it to list them (GROUP_AT).
 """
 from __future__ import annotations
 
@@ -18,11 +25,14 @@ from streamlit_calendar import calendar
 
 from .. import calendars
 from .. import config as C
-from .. import data, ui
+from .. import data, rules, ui
 
 PAGE = "calendar"
 VIEWS = {"Day": "timeGridDay", "Work week": "workWeek", "Week": "timeGridWeek", "Month": "dayGridMonth",
          "Agenda": "agenda"}
+# How many events on one calendar with the same start and end become one counted block.
+# Day has room for more side by side; Agenda is a list, so it always shows every event.
+GROUP_AT = {"Day": 6, "Work week": 3, "Week": 3, "Month": 3}
 
 
 # ---------------------------------------------------------------------------
@@ -123,6 +133,8 @@ def _css(p: dict[str, str]) -> str:
 .fc-event.rb-draft, .fc-event.rb-estimate {{ border-style: dotted !important; }}
 .fc-event.rb-cancelled {{ opacity: .6; }}
 .fc-event.rb-cancelled .fc-event-title {{ text-decoration: line-through; }}
+.fc-event.rb-group {{ border-width: 2px !important; border-left-width: 4px !important; }}
+.fc-event.rb-group .fc-event-title {{ font-weight: 700; }}
 .fc .fc-more-link, .fc .fc-timegrid-more-link {{ color: {p['link']}; font-weight: 700; background: {p['surface']};
   border-radius: 4px; }}
 .fc .fc-popover {{ background: {p['card']}; border-color: {p['border']}; border-radius: 8px;
@@ -184,15 +196,84 @@ def _fc_event(ev: dict, dark: bool, card: str) -> dict:
     }
 
 
+def grouped_events(records: list[dict], need: int | None, first: date | None = None,
+                   last: date | None = None) -> tuple[list[dict], list[dict]]:
+    """Split events into the ones shown singly and the counted blocks.
+
+    A block is `need` or more live, timed events on one calendar with the same start and end.
+    Lodge stays run for nights on end, one bar per room; when `need` or more rooms are booked on
+    any night between `first` and `last` they become one block per night instead.
+    Returns (single events, blocks); a block is {"id", "cal", "start", "end", "events"}, plus
+    "all_day" and "label" for a lodge night.
+    """
+    if not need:
+        return records, []
+    slots: dict[tuple, list[dict]] = {}
+    singles: list[dict] = []
+    stays: list[dict] = []
+    for ev in records:
+        if ev["status"] == "cancelled":
+            singles.append(ev)
+        elif ev["event_type"] == "lodge stay" and ev["all_day"] and first and last:
+            stays.append(ev)
+        elif ev["all_day"]:
+            singles.append(ev)
+        else:
+            slots.setdefault((ev.get("cal", "other"), ev["start"], ev["end"]), []).append(ev)
+    blocks = []
+    for (cal, start, end), evs in slots.items():
+        if len(evs) < need:
+            singles += evs
+            continue
+        digest = hashlib.md5("|".join(sorted(e["event_id"] for e in evs)).encode()).hexdigest()[:10]
+        blocks.append({"id": f"grp-{digest}", "cal": cal, "start": start, "end": end, "events": evs})
+    nights: dict[pd.Timestamp, list[dict]] = {}
+    for ev in stays:
+        night = max(ev["start"].normalize(), pd.Timestamp(first))
+        while night < ev["end"] and night <= pd.Timestamp(last):
+            nights.setdefault(night, []).append(ev)
+            night += pd.Timedelta(days=1)
+    if nights and max(len(evs) for evs in nights.values()) >= need:
+        for night, evs in sorted(nights.items()):
+            blocks.append({"id": f"grp-lodge-{night:%Y%m%d}", "cal": "lodge", "start": night,
+                           "end": night + pd.Timedelta(days=1), "events": evs, "all_day": True,
+                           "label": f"{len(evs)} lodge room{'' if len(evs) == 1 else 's'}"})
+    else:
+        singles += stays
+    return singles, blocks
+
+
+def _block_label(block: dict) -> str:
+    return block.get("label") or ui.cluster_label(block["events"])
+
+
+def _fc_block(block: dict, dark: bool) -> dict:
+    sw = calendars.swatch(block["cal"], dark)
+    pending = sum(1 for e in block["events"] if e["status"] in C.PENDING_STATUSES)
+    title = f"▦ {_block_label(block)}" + (f" · {pending} not confirmed" if pending else "")
+    fmt = "%Y-%m-%d" if block.get("all_day") else "%Y-%m-%dT%H:%M:%S"
+    return {"id": block["id"], "title": title, "start": block["start"].strftime(fmt),
+            "end": block["end"].strftime(fmt), "allDay": bool(block.get("all_day")), "backgroundColor": sw["fill"],
+            "borderColor": sw["bar"], "textColor": sw["text"],
+            "classNames": ["rb-confirmed", f"rb-cal-{block['cal']}", "rb-group"]}
+
+
+def _block_heading(block: dict) -> str:
+    start = block["start"]
+    when = (f"night of {start:%a %b} {start.day}" if block.get("all_day")
+            else f"{start:%a %b} {start.day}, {rules.fmt_range(start, block['end'])}")
+    return f"{calendars.label(block['cal'])} · {_block_label(block)} · {when}"
+
+
 # ---------------------------------------------------------------------------
 # Pieces of the page
 # ---------------------------------------------------------------------------
-def _toolbar(ctx: ui.Context, view: str, first: date, last: date) -> str:
+def _toolbar(ctx: ui.Context, view: str, first: date, last: date) -> None:
     today = today_for(ctx)
     if st.session_state.get("cal_view_w") != view:
         st.session_state["cal_view_w"] = view  # e.g. a click on a day in Month opened Day
     with st.container(key="cal_toolbar"):
-        c = st.columns([1.15, 0.5, 0.5, 3.1, 4.7, 2.4], vertical_alignment="center", gap="small")
+        c = st.columns([1.0, 0.45, 0.45, 4.1, 5.0], vertical_alignment="center", gap="small")
         c[0].button("Today", key="cal_today", on_click=ui.set_day, args=(today,),
                     help=f"Go to {today:%A, %B} {today.day}", width="stretch")
         c[1].button("", key="cal_prev", on_click=_go, args=(-1,), icon=":material/chevron_left:", help="Back")
@@ -201,9 +282,6 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date) -> str:
             st.markdown(_title(view, first, last))
         c[4].segmented_control("View", list(VIEWS), key="cal_view_w", on_change=_set_view, required=True,
                                label_visibility="collapsed")
-        query = c[5].text_input("Search", key="cal_q", placeholder="Search titles, groups, places",
-                                label_visibility="collapsed", icon=":material/search:")
-    return query.strip()
 
 
 def _problem_days(ctx: ui.Context) -> set[date]:
@@ -289,13 +367,16 @@ def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
     }
 
 
-def _handle_click(state) -> None:
+def _handle_click(state, blocks: dict[str, dict]) -> None:
     if not isinstance(state, dict):
         return
     if state.get("callback") == "eventClick":
         eid = state.get("eventClick", {}).get("event", {}).get("id")
-        if eid:
+        if eid in blocks:
+            ui.open_details([e["event_id"] for e in blocks[eid]["events"]], PAGE, _block_heading(blocks[eid]))
+        elif eid:
             ui.open_details([eid], PAGE)
+        if eid:
             ui.bump("cal")
             st.rerun()
     if state.get("callback") == "dateClick":
@@ -312,8 +393,11 @@ def _handle_click(state) -> None:
 def render(ctx: ui.Context) -> None:
     anchor, view = _anchor(ctx), _view()
     first, last = _range(view, anchor)
-    query = _toolbar(ctx, view, first, last)
+    _toolbar(ctx, view, first, last)
     dark, p = ui.is_dark(), ui.pal()
+    rail, main = st.columns([1.05, 4], gap="medium")
+    query = rail.text_input("Search", key="cal_q", placeholder="Search titles, groups, places",
+                            label_visibility="collapsed", icon=":material/search:").strip()
 
     pad = timedelta(days=7)
     events = ui.in_range(ctx.events, first - pad, last + pad)
@@ -321,9 +405,10 @@ def render(ctx: ui.Context) -> None:
         events = events[~events["event_type"].isin(C.SHIFT_LIKE_TYPES)]
     if not st.session_state.get("cal_cancelled", False):
         events = events[events["status"] != "cancelled"]
+    if not st.session_state.get("cal_ski_signups", False):
+        events = ctx.fold_ski(events)
     events = _search(events, query)
 
-    rail, main = st.columns([1.05, 4], gap="medium")
     with rail:
         _mini_month(ctx, anchor, first, last, p, dark)
         cal_box, filter_box = st.container(), st.container()
@@ -336,24 +421,32 @@ def render(ctx: ui.Context) -> None:
                   help="Instructor and staff shifts (the ski schedule has one per person per day). Off keeps the "
                        "calendar readable.")
         st.toggle("Cancelled", key="cal_cancelled", help="Show cancelled events, struck through.")
+        if ctx.ski_duplicates:
+            st.toggle("Salesforce ski sign-ups", key="cal_ski_signups",
+                      help="Ski lessons show once, from the ski sheet, with the instructor on them. Switch this "
+                           "on to also see the Salesforce offerings for the same half days (spots and sign-ups; "
+                           "Salesforce doesn't list instructors). The Ski & Snowboard schedule compares the two.")
 
     shown = calendars.visible(events, on)
     with main:
         if last < ctx.first_day - timedelta(days=1) or first > ctx.last_day + timedelta(days=1):
             st.info(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                     f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
-        fc_events = [_fc_event(ev, dark, p["card"]) for ev in shown.to_dict("records")]
+        singles, blocks = grouped_events(shown.to_dict("records"), GROUP_AT.get(view), first - pad, last + pad)
+        fc_events = [_fc_event(ev, dark, p["card"]) for ev in singles] + [_fc_block(b, dark) for b in blocks]
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         state = calendar(events=fc_events, options=_options(ctx, view, anchor), custom_css=_css(p),
                          callbacks=callbacks, key=f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.nonce('cal')}")
-        _handle_click(state)
+        _handle_click(state, {b["id"]: b for b in blocks})
 
         in_view = ui.in_range(shown, first, last)
         n_cals = len({c for cs in in_view["cals"] for c in cs} & on) if not in_view.empty else 0
         st.caption(f"{len(in_view)} events on {n_cals} calendars · solid = confirmed · striped with a dashed "
                    "outline = on hold or requested · dotted = draft or estimate · struck through = cancelled. "
-                   "Click an event for details" + ("; click a day to open it." if view == "Month" else ".")
+                   + ("▦ = several at the same time on one calendar (or a night of lodge rooms): click to "
+                      "list them. " if blocks else "")
+                   + "Click an event for details" + ("; click a day to open it." if view == "Month" else ".")
                    + " In the small month, an orange underline marks a day with a conflict.")
         with st.expander("Download this view", icon=":material/download:"):
             ui.downloads(in_view.sort_values("start"), ctx, f"calendar-{first:%Y%m%d}", key="cal")

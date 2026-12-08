@@ -53,7 +53,9 @@ def render(ctx: ui.Context) -> None:
         now = pd.Timestamp(data.mountain_now())
         started = result["start"] < now
         if started.any():
-            st.caption(f"{int(started.sum())} block(s) earlier today are left out because they've already started.")
+            n = int(started.sum())
+            st.caption(f"{n} time block{' earlier today is' if n == 1 else 's earlier today are'} left out: "
+                       "already started.")
         result = result[~started].reset_index(drop=True)
     if result.empty:
         st.info("No time blocks to check for that program and booking type.")
@@ -65,7 +67,7 @@ def render(ctx: ui.Context) -> None:
     m[2].metric("Blocked", int(counts.get("Blocked", 0)))
     m[3].metric("Staff needed", int(result["staff_needed"].iloc[0]),
                 help=f"{size} participants at support level {support}: one staff member per "
-                     f"{C.SUPPORT_RATIO[support]} (ratio TO CONFIRM in config.py)")
+                     f"{C.SUPPORT_RATIO[support]} (this ratio is still to be confirmed)")
     show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi",
                                 default=["Open", "Request only"], key="avail_show")
     view = result[result["status"].isin(show or ["Open", "Request only", "Blocked"])].copy()
@@ -81,13 +83,14 @@ def render(ctx: ui.Context) -> None:
             "block": st.column_config.TextColumn("Block"),
             "staff_free": st.column_config.NumberColumn("Qualified staff free"),
             "staff_needed": st.column_config.NumberColumn("Staff needed"),
-            "portal_spots": st.column_config.TextColumn("Portal spots left",
-                                                        help="Only for programs sold in the Portal; — means none listed"),
+            "portal_spots": st.column_config.TextColumn("Salesforce spots left",
+                                                        help="Only for programs people book through Salesforce; "
+                                                             "— means none are listed for that block"),
             "reasons": st.column_config.TextColumn("Why", width="large"),
         })
-    st.caption("“Qualified staff” = people whose role and department fit the program (config.STAFF_POOLS) and who "
-               "aren't already booked, on time off, over their weekly hours or out of days. Roles come from the "
-               "calendars and data/raw/staff_overrides.csv.")
+    st.caption("“Qualified staff” are people whose role and department fit the program and who aren't already "
+               "booked, on time off, over their weekly hours or out of working days that week. About the data "
+               "explains where roles come from.")
     st.download_button("Download CSV", result.to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-availability-{code}-{first:%Y%m%d}.csv", mime="text/csv",
                        key="avail_csv", on_click="ignore")

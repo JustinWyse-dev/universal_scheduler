@@ -189,11 +189,11 @@ CALENDAR_MAILBOXES = set(OUTLOOK_CALENDARS) | {"nac.skiboard", "skischedule", "n
 
 SOURCES = {
     "outlook": "Outlook shared calendars",
-    "portal": "Salesforce portal offerings (Metabase)",
+    "portal": "Salesforce offerings (Metabase)",
     "lodge": "Booker25 lodge reservations (Metabase)",
     "group_estimates": "Salesforce group estimates (Metabase)",
     "manual": "Manual drops",
-    "ski_schedule": "Ski & Snowboard daily schedule (Excel)",
+    "ski_schedule": "Ski & Snowboard sheet (imported file)",
     "school_district": "SLC School District schedule",
 }
 

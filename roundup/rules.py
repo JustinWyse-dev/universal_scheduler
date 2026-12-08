@@ -16,6 +16,7 @@ from typing import Callable, Iterable
 import pandas as pd
 
 from . import config as C
+from . import skisync
 
 # ---------------------------------------------------------------------------
 # Results
@@ -384,7 +385,8 @@ def check_block_capacity(events: pd.DataFrame) -> list[Violation]:
         out.append(Violation(
             "block_capacity", RULE_NAMES["block_capacity"], d, tuple(e["event_id"] for e in ranked), label,
             f"{len(unique)} programs in the {label} block on {d:%a %b} {d.day}; the {season_for(d)} limit is {cap}.",
-            "Move the lowest-priority booking(s): " + ", ".join(f"“{e['title']}”" for e in ranked[cap:]) + ".",
+            ("Move the lowest-priority booking: " if len(ranked) - cap == 1 else "Move the lowest-priority bookings: ")
+            + ", ".join(f"“{e['title']}”" for e in ranked[cap:]) + ".",
         ))
     return out
 
@@ -649,7 +651,7 @@ def staff_week_summary(events: pd.DataFrame, staff: pd.DataFrame, weeks: Iterabl
             if limit is not None and h > limit:
                 flags.append(f"Over {limit:g} h")
             if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and worked > 7 - C.MIN_DAYS_OFF_PER_WEEK:
-                flags.append(f"Only {7 - worked} day(s) off")
+                flags.append(days_off_text(7 - worked))
             if person["role"] == "program specialist":
                 if h < lo:
                     flags.append(f"Specialist under {lo} h")
@@ -673,6 +675,11 @@ def _wk(r) -> str:
     return f"the week of {r['week_start']:%b} {r['week_start'].day}"
 
 
+def days_off_text(days_off: int) -> str:
+    """'No days off', 'Only 1 day off'."""
+    return "No days off" if days_off <= 0 else f"Only {days_off} day{'' if days_off == 1 else 's'} off"
+
+
 def check_weekly_hours(events, staff, summary=None) -> list[Violation]:
     """Hourly staff max 41 hours a week (or their own lower max)."""
     s = summary if summary is not None else staff_week_summary(events, staff)
@@ -692,7 +699,8 @@ def check_days_off(events, staff, summary=None) -> list[Violation]:
     return _summary_violations(
         s, "days_off",
         lambda r: r["role"] not in C.NO_DAYS_OFF_RULE_ROLES and r["days_off"] < C.MIN_DAYS_OFF_PER_WEEK,
-        lambda r: f"{r['name']} ({r['role']}) works {r['days_worked']} days in {_wk(r)}; only {r['days_off']} day(s) off.",
+        lambda r: f"{r['name']} ({r['role']}) works {r['days_worked']} days in {_wk(r)}: "
+                  f"{days_off_text(r['days_off']).lower()}.",
         lambda r: "Give at least one of those shifts to someone else.")
 
 
@@ -799,8 +807,16 @@ def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.Data
     return violations_frame(found)
 
 
-def needs_attention(events: pd.DataFrame) -> pd.DataFrame:
-    """Not rule breaks, but things the scheduling meeting should see."""
+def _spots(n: int) -> str:
+    return f"{n} spot{'' if n == 1 else 's'}"
+
+
+def needs_attention(events: pd.DataFrame, ski_sync: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Not rule breaks, but things the scheduling meeting should see.
+
+    `ski_sync` (skisync.build) adds half days where Salesforce has more ski lessons booked than the
+    ski sheet shows; it is worked out here when not given.
+    """
     act = active(events)
     rows = []
     for ev in act.to_dict("records"):
@@ -811,13 +827,15 @@ def needs_attention(events: pd.DataFrame) -> pd.DataFrame:
         elif "TBD" in ev["notes"]:
             reason = ev["notes"]
         elif pd.notna(ev["spots_remaining"]) and ev["spots_remaining"] < 0:
-            reason = f"Overbooked by {int(-ev['spots_remaining'])} in the Portal"
-        elif ev["source"] == "portal" and pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) \
-                and ev["staff_assigned"] < ev["staff_expected"]:
+            reason = f"Overbooked by {int(-ev['spots_remaining'])} in Salesforce"
+        elif (ev["source"] == "portal" and pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"])
+              and ev["staff_assigned"] < ev["staff_expected"]):
             reason = f"{int(ev['staff_assigned'])} of {int(ev['staff_expected'])} expected staff assigned"
         if reason:
             rows.append({"event_id": ev["event_id"], "date": ev["start"].date(), "title": ev["title"], "reason": reason})
-    return pd.DataFrame(rows, columns=["event_id", "date", "title", "reason"])
+    rows += skisync.attention(skisync.build(events) if ski_sync is None else ski_sync, events)
+    out = pd.DataFrame(rows, columns=["event_id", "date", "title", "reason"])
+    return out.sort_values("date", kind="stable").reset_index(drop=True) if not out.empty else out
 
 
 # ---------------------------------------------------------------------------
@@ -1014,9 +1032,9 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
             request_reasons = ["Outdoor Climbing for groups is by request only."]
         if spots is not None:
             if joinable:
-                notes.insert(0, f"Joins the Portal offering here ({spots} spot(s) left).")
+                notes.insert(0, f"Joins the Salesforce offering here ({_spots(spots)} left).")
             else:
-                reasons.append(f"Only {spots} spot(s) left in Portal offerings for this block.")
+                reasons.append(f"Only {_spots(spots)} left in the Salesforce offerings for this block.")
         # Staffing.
         if pool.empty:
             free = []

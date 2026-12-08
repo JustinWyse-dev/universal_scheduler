@@ -1,25 +1,25 @@
 id,service_date,group_name,opp_stage,opp_type,product_name,product_program_c,program_bucket,exp_people,experiences,opp_days,last_modified_date
-00ksample00000,2026-12-29T00:00:00Z,Sample Rehab Partners,Deposit Due,Military,Climbing - Indoor: 05-10,Climbing - Indoor,REC,10,10,1,2026-11-10T12:00:00Z
-00ksample00001,2026-12-19T00:00:00Z,Sample Community Club,Deposit Due,Group,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,10,10,1,2026-11-28T12:00:00Z
-00ksample00002,2026-12-11T00:00:00Z,Sample High School,Proposal,VA-Grant,Team Building: 05-20,Team Building,REC,10,10,1,2026-11-14T12:00:00Z
-00ksample00003,2026-12-12T00:00:00Z,Sample Recovery Center,Proposal,VA-Grant,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,10,10,1,2026-11-16T12:00:00Z
-00ksample00004,2026-12-21T00:00:00Z,Sample Recovery Center,Proposal,VA-Grant,Team Building: 05-20,Team Building,REC,6,6,1,2026-11-22T12:00:00Z
-00ksample00005,2026-12-09T00:00:00Z,Sample Scout Troop,Cancelled Pre-Signing,VA-Grant,Archery: 11-15,Archery,REC,8,8,1,2026-12-05T12:00:00Z
-00ksample00006,2026-12-28T00:00:00Z,Sample Recovery Center,Deposit Due,VA-Grant,Snowshoe - Round Valley: 11-15,Snowshoeing,REC,6,6,1,2026-11-24T12:00:00Z
-00ksample00007,2026-12-18T00:00:00Z,Sample Scout Troop,Confirmed,Group,Team Building: 05-20,Team Building,REC,13,13,1,2026-11-26T12:00:00Z
-00ksample00008,2026-12-20T00:00:00Z,Demo Youth League,Deposit Due,VA-Grant,Snowshoe - Round Valley: 11-15,Snowshoeing,REC,8,8,1,2026-11-22T12:00:00Z
-00ksample00009,2027-01-01T00:00:00Z,Sample Scout Troop,Cancelled Pre-Signing,VA-Grant,Adaptive Ski Group Lesson,Ski & Snowboard,SKISNB,8,8,1,2026-11-09T12:00:00Z
-00ksample00010,2026-12-22T00:00:00Z,Demo Therapy Group,Confirmed,VA-Grant,Team Building: 05-20,Team Building,REC,6,6,1,2026-11-24T12:00:00Z
-00ksample00011,2026-12-16T00:00:00Z,Demo Therapy Group,Deposit Due,Military,Snowshoe - Round Valley: 11-15,Snowshoeing,REC,12,12,1,2026-11-11T12:00:00Z
-00ksample00012,2027-01-02T00:00:00Z,Sample Rehab Partners,Deposit Due,Group,Climbing - Indoor: 05-10,Climbing - Indoor,REC,12,12,1,2026-11-26T12:00:00Z
-00ksample00013,2026-12-20T00:00:00Z,Sample Scout Troop,Deposit Due,Military,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,8,8,1,2026-11-15T12:00:00Z
-00ksample00014,2026-12-07T00:00:00Z,Sample Charter Academy,Deposit Due,VA-Grant,Team Building: 05-20,Team Building,REC,12,12,1,2026-11-24T12:00:00Z
-00ksample00015,2026-12-18T00:00:00Z,Sample Charter Academy,Proposal,Group,Climbing - Indoor: 05-10,Climbing - Indoor,REC,10,10,1,2026-11-21T12:00:00Z
-00ksample00016,2026-12-24T00:00:00Z,Sample Community Club,Deposit Due,Group,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,6,6,1,2026-11-18T12:00:00Z
-00ksample00017,2026-12-20T00:00:00Z,Demo Therapy Group,Deposit Due,VA-Grant,Archery: 11-15,Archery,REC,6,6,1,2026-11-19T12:00:00Z
-00ksample00018,2027-01-04T00:00:00Z,Demo Transition Program,Proposal,Group,Team Building: 05-20,Team Building,REC,13,13,1,2026-11-13T12:00:00Z
-00ksample00019,2026-12-29T00:00:00Z,Sample High School,Proposal,Group,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,6,6,1,2026-12-06T12:00:00Z
-00ksample00020,2026-12-31T00:00:00Z,Demo Adult Day Program,Cancelled Pre-Signing,Military,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,13,13,1,2026-11-15T12:00:00Z
-00ksample00021,2026-12-07T00:00:00Z,Sample Rehab Partners,Deposit Due,Group,Climbing - Indoor: 05-10,Climbing - Indoor,REC,13,13,1,2026-11-09T12:00:00Z
-00ksample00022,2026-12-07T00:00:00Z,Sample Community Club,Confirmed,Military,Team Building: 05-20,Team Building,REC,6,6,1,2026-11-17T12:00:00Z
-00ksample00023,2026-12-11T00:00:00Z,Sample Recovery Center,Cancelled Pre-Signing,Group,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,10,10,1,2026-11-21T12:00:00Z
+00ksample00000,2026-12-27T00:00:00Z,Sample Elementary School,Deposit Due,Military,Snowshoe - Round Valley: 11-15,Snowshoeing,REC,6,6,1,2026-12-05T12:00:00Z
+00ksample00001,2026-12-31T00:00:00Z,Demo Adult Day Program,Cancelled Pre-Signing,Group,Climbing - Indoor: 05-10,Climbing - Indoor,REC,6,6,1,2026-11-30T12:00:00Z
+00ksample00002,2026-12-31T00:00:00Z,Demo Youth League,Deposit Due,Group,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,12,12,1,2026-12-05T12:00:00Z
+00ksample00003,2026-12-18T00:00:00Z,Sample Elementary School,Confirmed,Military,Team Building: 05-20,Team Building,REC,8,8,1,2026-11-20T12:00:00Z
+00ksample00004,2026-12-23T00:00:00Z,Demo School District,Proposal,Group,Team Building: 05-20,Team Building,REC,13,13,1,2026-11-08T12:00:00Z
+00ksample00005,2026-12-20T00:00:00Z,Sample High School,Proposal,Military,Adaptive Ski Group Lesson,Ski & Snowboard,SKISNB,6,6,1,2026-11-24T12:00:00Z
+00ksample00006,2026-12-14T00:00:00Z,Sample Elementary School,Confirmed,Group,Snowshoe - Round Valley: 11-15,Snowshoeing,REC,6,6,1,2026-12-06T12:00:00Z
+00ksample00007,2026-12-14T00:00:00Z,Sample Elementary School,Deposit Due,Military,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,6,6,1,2026-12-06T12:00:00Z
+00ksample00008,2026-12-27T00:00:00Z,Sample Recovery Center,Confirmed,Group,Archery: 11-15,Archery,REC,6,6,1,2026-11-24T12:00:00Z
+00ksample00009,2026-12-13T00:00:00Z,Demo Adult Day Program,Confirmed,Group,Team Building: 05-20,Team Building,REC,12,12,1,2026-11-26T12:00:00Z
+00ksample00010,2026-12-18T00:00:00Z,Sample Elementary School,Cancelled Pre-Signing,Group,Archery: 11-15,Archery,REC,8,8,1,2026-11-08T12:00:00Z
+00ksample00011,2026-12-11T00:00:00Z,Sample Charter Academy,Proposal,VA-Grant,Team Building: 05-20,Team Building,REC,6,6,1,2026-12-04T12:00:00Z
+00ksample00012,2027-01-01T00:00:00Z,Demo Adult Day Program,Cancelled Pre-Signing,Group,Archery: 11-15,Archery,REC,12,12,1,2026-11-09T12:00:00Z
+00ksample00013,2026-12-17T00:00:00Z,Demo Therapy Group,Cancelled Pre-Signing,VA-Grant,Team Building: 05-20,Team Building,REC,8,8,1,2026-11-17T12:00:00Z
+00ksample00014,2026-12-12T00:00:00Z,Sample High School,Cancelled Pre-Signing,VA-Grant,Archery: 11-15,Archery,REC,13,13,1,2026-11-08T12:00:00Z
+00ksample00015,2027-01-04T00:00:00Z,Sample Elementary School,Deposit Due,Group,Archery: 11-15,Archery,REC,12,12,1,2026-11-21T12:00:00Z
+00ksample00016,2026-12-28T00:00:00Z,Sample High School,Cancelled Pre-Signing,Military,Climbing - Indoor: 05-10,Climbing - Indoor,REC,12,12,1,2026-11-19T12:00:00Z
+00ksample00017,2027-01-03T00:00:00Z,Demo Therapy Group,Deposit Due,VA-Grant,Climbing - Indoor: 05-10,Climbing - Indoor,REC,13,13,1,2026-12-03T12:00:00Z
+00ksample00018,2026-12-16T00:00:00Z,Demo Adult Day Program,Confirmed,Military,Team Building: 05-20,Team Building,REC,12,12,1,2026-11-26T12:00:00Z
+00ksample00019,2026-12-15T00:00:00Z,Sample Scout Troop,Deposit Due,Military,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,6,6,1,2026-11-29T12:00:00Z
+00ksample00020,2027-01-02T00:00:00Z,Demo Adult Day Program,Confirmed,Military,Snowshoe - Round Valley: 11-15,Snowshoeing,REC,12,12,1,2026-11-11T12:00:00Z
+00ksample00021,2027-01-02T00:00:00Z,Demo Therapy Group,Deposit Due,Military,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,10,10,1,2026-11-30T12:00:00Z
+00ksample00022,2026-12-15T00:00:00Z,Sample Recovery Center,Confirmed,Group,Equine Assisted Partnership - Group (90 Min),Equine Assisted Learning,EQ,8,8,1,2026-11-22T12:00:00Z
+00ksample00023,2027-01-04T00:00:00Z,Sample Recovery Center,Deposit Due,Group,Adaptive Ski Group Lesson,Ski & Snowboard,SKISNB,12,12,1,2026-11-10T12:00:00Z

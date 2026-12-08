@@ -59,11 +59,19 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
   dark (contrast, color-blind separation, never mistaken for Moab Orange); see `docs/BRANDING.md`.
-- **Program schedule files**: `roundup/sources/ski.py` (ski workbook, imported with
-  `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and `roundup/sources/school.py`
-  (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
+- **Program schedule files**: `roundup/sources/ski.py` (the ski sheet, a Google Sheet downloaded as
+  Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and
+  `roundup/sources/school.py` (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
+- **Ski sheet and Salesforce**: `roundup/skisync.py`. Salesforce knows what is booked and never lists an
+  instructor; the ski sheet knows who teaches. They are matched by day and half day and compared as
+  totals, never booking by booking (that would take participant records). Never add instructors to a
+  Salesforce offering's `staff`: the same person would then look double-booked. Home and Calendar show
+  each lesson once (`ui.Context.fold_ski`). Tests: `tests/test_skisync.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`.
+- **Words on screen**: plain ones. "Salesforce", not "Portal"; a vehicle or room with two bookings at
+  once is "double-booked", not a "collision"; a lesson "needs an instructor". Write real plurals
+  ("1 day off", "2 days off"), never "day(s)".
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
   accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
   signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in
@@ -73,7 +81,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 
 1. In Claude Code run `/refresh-data` (procedure in `.claude/commands/refresh-data.md`). It pulls
    Outlook shared calendars (Microsoft 365 connector) and Metabase tables (`aa.portal_offering`,
-   `aa.lodge_reservations`, `aa.group_exp` future estimates) into `data/raw/staging/`.
+   `aa.lodge_reservations`, `aa.group_exp` future estimates) into `data/raw/staging/`. If the user
+   gives the ski sheet as an Excel file, it imports that too, so both sides of the ski comparison
+   are fresh.
 2. It then runs `.\.venv\Scripts\python.exe -m roundup.refresh --start YYYY-MM-DD --end YYYY-MM-DD`,
    which cleans again, writes `data/raw/*.csv` and `refreshed_at.txt`, and deletes staging.
 3. The running app picks up the new files automatically.

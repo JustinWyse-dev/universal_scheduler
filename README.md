@@ -1,8 +1,8 @@
 # NAC Roundup
 
-Every National Ability Center schedule in one place: Outlook shared calendars, Salesforce Portal
-offerings, Booker25 lodge stays and Salesforce group estimates, merged into one read-only hub that
-flags scheduling-rule conflicts before they happen.
+Every National Ability Center schedule in one place: Outlook shared calendars, Salesforce
+offerings, Booker25 lodge stays, Salesforce group estimates and the Ski & Snowboard sheet, merged into
+one read-only hub that flags scheduling-rule conflicts before they happen.
 
 This is a **first draft**. It reads snapshot files only. It never creates, edits or deletes anything
 in Outlook, Metabase or Salesforce, and it has no login yet (a "View as" selector simulates roles).
@@ -14,12 +14,12 @@ The sidebar groups the pages into **Schedules**, **Plan & check** and **Help**.
 | Page | What it's for |
 |---|---|
 | Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then a timeline with a row per calendar, who's on duty, vehicles and rooms, and links to each program's schedule |
-| Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" to switch each calendar on and off, a small month (conflict days underlined), search and more filters |
-| Program schedules | Each program laid out the way its team works: the Ski & Snowboard daily board, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of clickable cards for every other program |
+| Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" to switch each calendar on and off, a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
+| Program schedules | Each program laid out the way its team works: the Ski & Snowboard daily board with what Salesforce has booked beside it, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of clickable cards for every other program |
 | Find a time | Open time blocks for a program, group size and support level (open ones first), with the reason each closed block is closed |
 | Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; a meeting agenda |
 | Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules |
-| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with collisions |
+| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked |
 | About the data | What was loaded, what couldn't be read, and what still needs confirming |
 
 Click any event for its details: when, where, staff and volunteers, roster or sign-up counts, any
@@ -106,7 +106,7 @@ or with a custom window (days back, days ahead):
 /refresh-data 7 56
 ```
 
-It pulls the shared Outlook calendars and three Metabase tables (Portal offerings, Booker25 lodge
+It pulls the shared Outlook calendars and three Metabase tables (Salesforce offerings, Booker25 lodge
 stays, Salesforce group estimates) into `data/raw/staging/`, then builds the snapshot with:
 
 ```powershell
@@ -122,14 +122,17 @@ can be dropped as CSV or Excel into `data/raw/manual/`. File-name patterns and c
 
 ### Program schedule files
 
-**Ski & Snowboard daily workbook** (one sheet per day). Import it with:
+**Ski & Snowboard sheet** (one tab per day). The team keeps it as a Google Sheet. Download it as
+Excel (File > Download > Microsoft Excel) and import it with:
 
 ```powershell
 .\.venv\Scripts\python.exe -m roundup.import_schedule ski "C:\path\to\26-27 SCHEDULE.xlsx"
 ```
 
-Only cleaned rows are written, to `data/raw/ski_schedule.csv`; the workbook itself is not copied. What
-is kept, and what isn't:
+Only cleaned rows are written, to `data/raw/ski_schedule.csv`; the workbook itself is not copied. The
+import ends with a line on how the sheet lines up with Salesforce. **Import again whenever the sheet
+changes:** instructors come from the sheet, and the app only knows what the last import held (the ski
+board shows when that was). What is kept, and what isn't:
 
 | On the sheet | In the app |
 |---|---|
@@ -141,7 +144,34 @@ is kept, and what isn't:
 | M/U, CXL, Sess, SB | Make-up note, cancelled, session lesson, snowboard lesson |
 | Team or group rosters in the side columns | A head count on that program ("10 on the roster"); names are never stored, and unlabeled or "… STAFF" lists are skipped |
 | FLEX rows | Flex instructors get their own section on the board; one with nothing assigned is **on call** |
-| Rows with no instructor | "Not staffed" row at the top of the board, and an item on Home |
+| Rows with no instructor | "Needs an instructor" row at the top of the board, and an item on Home |
+
+#### How ski lessons line up with Salesforce
+
+Two sources describe the same ski lessons, and neither has the whole picture:
+
+| | Knows | Doesn't know |
+|---|---|---|
+| Salesforce (through Metabase) | What is booked: each lesson type per half day, its spots, sign-ups and waitlist | Who teaches. It never lists an instructor |
+| The ski sheet | Who teaches each lesson, flex instructors, who is off | Spots and the waitlist |
+
+Nothing this hub may read links one booking to one row on the sheet (that would take participant
+records), so `roundup/skisync.py` matches them by **day and half day** and compares totals: people
+booked in Salesforce against people in lessons on the sheet.
+
+- **Ski & Snowboard schedule**: the daily board starts with a "Booked in Salesforce" row (✔ the totals
+  match, ⓘ the sheet has more, ⚠ Salesforce has bookings the sheet doesn't show). Week at a glance
+  has both counts per day, and the **Salesforce bookings** tab lists every lesson type with its spots.
+- **A Salesforce lesson's pop-up** shows who the sheet has teaching that half day, instead of
+  "nobody assigned".
+- **Home and Calendar show each lesson once.** On days the sheet covers, they show the sheet's lessons
+  (with the instructor) and leave out the Salesforce copy. On days the sheet doesn't reach yet, they show
+  what is booked in Salesforce. Calendar has a "Salesforce ski sign-ups" switch to see both.
+- **Needs attention** lists a half day where Salesforce has more people booked than the sheet has in
+  lessons. The sheet having more is normal (make-ups and late bookings), so it is only noted.
+
+A Salesforce offering whose name starts with `CXL` is shown as cancelled. The number of cancelled
+bookings on an offering is only a note: the offering itself still runs.
 
 **SLC School District term** is a hand-kept CSV, `data/raw/school_district.csv`, one row per visit or
 room closure, with the columns `date, start, end, school, level, programs, status, rooms, note` (see
@@ -198,7 +228,7 @@ don't change.
 - **Outlook calendars**: Microsoft Graph `calendarView` on each shared mailbox with an Entra ID app
   registration (`Calendars.Read`). A stub with the details is `load_live_graph()` in
   `roundup/sources/outlook.py`.
-- **Portal offerings, lodge stays, group estimates**: query BigQuery (dataset `aa`) directly with a
+- **Salesforce offerings, lodge stays, group estimates**: query BigQuery (dataset `aa`) directly with a
   read-only service account, or a saved Metabase question through its API. Keep the same column
   whitelists as `roundup/sources/metabase.py`.
 - **Sign-in**: replace the "View as" selector with Entra ID sign-in and map each person to a role.
@@ -218,7 +248,8 @@ don't change.
 | `roundup/sample_data.py` | Generates `data/sample/` |
 | `roundup/views/` | One file per page (`programs.py` holds the tailored program schedules) |
 | `roundup/calendars.py` | Which calendar each event belongs to, and calendar colors in light and dark |
-| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski workbook) into `data/raw/` |
+| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski sheet) into `data/raw/` |
+| `roundup/skisync.py` | Lines the Salesforce ski bookings up with the ski sheet, by day and half day |
 | `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads |
 | `docs/BRANDING.md` | Brand notes taken from the NAC website |
 | `tests/` | pytest suite |
@@ -228,5 +259,7 @@ don't change.
 Values marked **TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
 season, support-level staffing ratios, whether individual lessons count toward the per-block program
 limit, whether "Park City Mountain Village" means McGrath Mountain Center, ski lesson and shift times
-per half day, and the school-schedule codes SSH (read as SS) and EQ (read as EAL). The logo file
+per half day, and the school-schedule codes SSH (read as SS) and EQ (read as EAL). Also: that a
+Salesforce offering named `CXL …` is cancelled, and that ski lessons Salesforce lists at "National
+Ability Center" run at McGrath Mountain Center. The logo file
 `assets/nac_logo.png` isn't in the repository yet; until it is, the header shows the name in navy text.

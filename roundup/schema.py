@@ -13,7 +13,7 @@ EVENT_COLUMNS = [
     "event_id", "source", "source_id", "web_link", "title", "department", "event_type",
     "program", "program_code", "start", "end", "all_day", "buffer_before_min",
     "buffer_after_min", "location", "rooms", "vehicles", "equipment", "staff",
-    "group_name", "capacity", "booked", "spots_remaining", "staff_expected",
+    "group_name", "capacity", "booked", "spots_remaining", "waitlisted", "staff_expected",
     "staff_assigned", "status", "manager_approved", "parse_confidence", "notes",
     "calendar", "tags", "updated_at",
 ]
@@ -25,7 +25,7 @@ LIST_COLUMNS = ("rooms", "vehicles", "equipment", "staff", "tags")
 TEXT_COLUMNS = ("event_id", "source", "source_id", "web_link", "title", "department",
                 "event_type", "program", "program_code", "location", "group_name",
                 "status", "parse_confidence", "notes", "calendar")
-NUMBER_COLUMNS = ("capacity", "booked", "spots_remaining", "staff_expected", "staff_assigned")
+NUMBER_COLUMNS = ("capacity", "booked", "spots_remaining", "waitlisted", "staff_expected", "staff_assigned")
 
 
 def split_list(value) -> list[str]:

@@ -95,7 +95,7 @@ def render(ctx: ui.Context) -> None:
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
     picked = c[2].multiselect("Rules", rule_names, key="conf_rules")
-    show_dismissed = c[3].toggle("Dismissed", key="conf_dismissed", help="Show hits you dismissed this session")
+    show_dismissed = c[3].toggle("Dismissed", key="conf_dismissed", help="Show items you dismissed this session")
 
     v = all_v.copy()
     if not v.empty:
@@ -118,7 +118,7 @@ def render(ctx: ui.Context) -> None:
     m[2].metric("Pending holds & requests", len(pending))
     m[3].metric("Dismissed this session", len(hidden))
 
-    tabs = st.tabs(["Rule hits", "Pending holds & requests", "Needs attention", "Meeting agenda"])
+    tabs = st.tabs(["Conflicts & checks", "Pending holds & requests", "Needs attention", "Meeting agenda"])
     with tabs[0]:
         if live.empty:
             st.success("✔ Nothing to resolve in this range and view.")
@@ -153,11 +153,11 @@ def render(ctx: ui.Context) -> None:
             ui.downloads(pending, ctx, "pending", key="pending")
     with tabs[2]:
         if attention.empty:
-            st.info("Nothing flagged as not staffed or overbooked in this range.")
+            st.info("Nothing is flagged as not staffed, overbooked or missing from the ski sheet in this range.")
         else:
             for a in attention.to_dict("records"):
                 ev = ctx.event(a["event_id"])
-                with st.expander(f"⚠ {a['date']:%a %b} {a['date'].day} · {a['title']} — {a['reason']}"):
+                with st.expander(f"ⓘ {a['date']:%a %b} {a['date'].day} · {a['title']}: {a['reason']}"):
                     if ev is not None:
                         ui.event_detail(ev, ctx, key="attn")
     with tabs[3]:

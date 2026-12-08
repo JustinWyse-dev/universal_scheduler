@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import calendars
+from . import calendars, skisync
 from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
 from .sources import manual, metabase, outlook, school, ski
@@ -42,6 +42,10 @@ class Snapshot:
     messages: list[str] = field(default_factory=list)
     # Rows dropped because a start or end time was missing (shown on About the data).
     missing_times: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # Ski & Snowboard: Salesforce bookings against the ski sheet, one row per day and half day (skisync).
+    ski_sync: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # When the ski sheet was imported (real mode; it arrives separately from /refresh-data).
+    ski_imported_at: str = ""
 
 
 def resolve_mode(requested: str | None = None) -> str:
@@ -172,7 +176,16 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     events = events[~no_time].sort_values("start").reset_index(drop=True)
     events = calendars.assign(events, staff)
     refreshed, window = _read_refresh_info(folder)
-    return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing)
+    return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing,
+                    skisync.build(events, staff), _ski_imported_at(folder) if mode == "real" else "")
+
+
+def _ski_imported_at(folder: Path) -> str:
+    """The ski sheet's own "as of": when import_schedule last wrote it."""
+    path = folder / C.SKI_SCHEDULE_FILE
+    if not path.exists():
+        return ""
+    return datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="minutes")
 
 
 def snapshot_stamp(mode: str | None = None) -> float:

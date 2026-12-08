@@ -114,7 +114,28 @@ This cleans the staging files a second time (phones, emails, links, meeting IDs,
 columns), writes `data/raw/outlook_events.csv`, `portal_offerings.csv`, `lodge.csv`,
 `group_estimates.csv` and `refreshed_at.txt`, then deletes `data/raw/staging/`.
 
-## 6. Report
+## 6. Ski & Snowboard sheet (when the user has it)
+
+Salesforce never lists an instructor: instructors come from the ski team's sheet (a Google Sheet, one
+tab per day). The app lines the two up by day and half day (`roundup/skisync.py`), so the sheet should
+be as fresh as the Salesforce pull.
+
+- Ask the user for the sheet downloaded as Excel (in Google Sheets: File > Download > Microsoft Excel),
+  or use a path they already gave. Do not open, copy or quote the workbook: it holds participant names
+  and support notes. The importer keeps initials and the schedule shape only.
+- Import it. Only cleaned rows are written, to `data/raw/ski_schedule.csv`:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<path to the .xlsx>"
+```
+
+- The last line it prints says how the sheet lines up with Salesforce. Pass that on.
+- If the user has no fresh copy, skip this step and say so: the ski board shows when the sheet was last
+  imported, and days past the sheet show Salesforce bookings without instructors.
+
+## 7. Report
 
 Tell the user the row counts per file, the window, anything unparsed or unmapped (the About the data page
-shows the details), and any new room/vehicle/ski-calendar addresses to add to `roundup/config.py`.
+shows the details), and any new room/vehicle/ski-calendar addresses to add to `roundup/config.py`. For
+Ski & Snowboard, say which days the sheet covers and any half day where Salesforce has more people booked
+than the sheet has in lessons.

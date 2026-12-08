@@ -5,7 +5,31 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import ui
+from .. import skisync, ui
+
+
+def _ski_sync(ctx: ui.Context) -> None:
+    """How the ski sheet lines up with Salesforce, and how fresh each side is."""
+    sync = ctx.snap.ski_sync
+    if sync.empty:
+        return
+    st.markdown("### Ski & Snowboard: the sheet and Salesforce")
+    both = sync[sync["on_sheet"] & (sync["offerings"] > 0)]
+    levels = [skisync.compare(r)[0] for r in both.to_dict("records")]
+    days = sorted(ctx.ski_sheet_days)
+    c = st.columns(4)
+    c[0].metric("Half days compared", len(both), help="Mornings and afternoons that are on the ski sheet and in "
+                "Salesforce")
+    c[1].metric("✔ Match", levels.count("ok"))
+    c[2].metric("ⓘ Sheet has more", levels.count("note"), help="Make-ups and late bookings do this")
+    c[3].metric("⚠ Not on the sheet", levels.count("alert"), help="Salesforce has more people booked than the "
+                "sheet has in lessons. These are listed under Needs attention.")
+    span = f"The ski sheet covers {days[0]:%b} {days[0].day} – {days[-1]:%b} {days[-1].day}" if days else \
+        "No ski sheet has been imported"
+    stamp = f", imported {ui.fmt_stamp(ctx.snap.ski_imported_at)}" if ctx.snap.ski_imported_at and days else ""
+    st.caption(f"{span}{stamp}. Bookings come from Salesforce and instructors from the ski sheet. Nothing links one "
+               "booking to one lesson, so the two are compared as totals per half day. The sheet is imported as a "
+               "file: import it again after it changes (the README has the command).")
 
 
 def render(ctx: ui.Context) -> None:
@@ -33,17 +57,18 @@ def render(ctx: ui.Context) -> None:
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("#### By event type")
-        st.dataframe(ev.groupby("event_type").size().rename("Events").sort_values(ascending=False))
+        st.dataframe(ev.groupby("event_type").size().rename("Events").sort_values(ascending=False)
+                     .rename_axis("Type"))
     with c2:
         st.markdown("#### By status")
-        st.dataframe(ev["status"].map(ui.status_text).value_counts().rename("Events"))
+        st.dataframe(ev["status"].map(ui.status_text).value_counts().rename("Events").rename_axis("Status"))
 
     st.markdown("### How well each event was read")
     conf = ev["parse_confidence"].value_counts()
     c = st.columns(3)
     c[0].metric("High confidence", int(conf.get("high", 0)))
     c[1].metric("Medium (check)", int(conf.get("medium", 0)), help="Read, but the time window, program or type "
-                "was inferred. The calendar shows these with an orange edge.")
+                "was worked out from the wording. Their pop-up says “Please check”.")
     c[2].metric("Unparsed", int(conf.get("unparsed", 0)), help="Didn't match any subject convention; shown as "
                 "meetings, never guessed")
 
@@ -92,6 +117,8 @@ def render(ctx: ui.Context) -> None:
     with st.expander(f"Programs without a location ({len(no_loc)})"):
         st.dataframe(pd.DataFrame({"Title": no_loc["title"], "Calendar": no_loc["calendar"]}), hide_index=True)
 
+    _ski_sync(ctx)
+
     st.markdown("### Staff")
     staff = snap.staff
     st.caption("People come from calendar attendees. Roles and departments are inferred unless set in "
@@ -110,7 +137,11 @@ def render(ctx: ui.Context) -> None:
         "Aug 31, Fall to Nov 24 (`SEASONS` in config.py).\n"
         "- **Support ratios** used by Find a time: I = 6, II = 3, III = 1 participants per staff member.\n"
         "- **Park City Mountain Village** is mapped to McGrath Mountain Center.\n"
-        "- **Ski & Snowboard calendar** (`nac.skiboard@`) isn't shared with the account that runs /refresh-data yet, "
-        "so ski lessons come only from Portal offerings.\n"
+        "- **Ski lesson location:** Salesforce lists ski lessons at the organization's name, so they are shown at "
+        "McGrath Mountain Center.\n"
+        "- **Cancelled offerings:** a Salesforce offering whose name starts with CXL is shown as cancelled.\n"
+        "- **Ski lesson times:** mornings 9:00–11:30, afternoons 12:30–3:00 (`SKI_HALF_DAYS` in config.py).\n"
+        "- **Ski & Snowboard calendar** (`nac.skiboard@`) isn't shared with the account that runs /refresh-data yet. "
+        "Instructors come from the ski sheet (imported as a file) and bookings from Salesforce.\n"
         "- **HandsOn Connect** (volunteer shifts) isn't in Metabase; drop an export in data/raw/manual/ to include it.\n"
         "- **Logo:** add the full-color logo as assets/nac_logo.png (the site only has a white version).")

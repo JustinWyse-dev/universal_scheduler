@@ -32,6 +32,8 @@ GROUP_COLUMNS = ["id", "service_date", "group_name", "opp_stage", "opp_type", "p
                  "last_modified_date"]
 
 _TRUE = ("true", "1", "1.0")
+_CXL_RE = re.compile(r"\s*cxl\b", re.I)
+CXL_NOTE = "Name starts with CXL, so it is shown as cancelled"
 
 
 def _read(folder: Path, name: str, columns: list[str]) -> pd.DataFrame:
@@ -83,26 +85,31 @@ def parse_offering(r: dict) -> dict | None:
     capacity = to_float(r.get("total_spots_available_c"))
     remaining = to_float(r.get("spots_remaining"))
     booked = (capacity - remaining) if capacity is not None and remaining is not None else None
-    if (to_float(r.get("cancelled_c")) or 0) >= 1:
+    # A class renamed with a leading "CXL" is how an offering is marked as off (the same marker the ski
+    # sheet uses). cancelled_c is not that: it counts bookings cancelled on an offering that still runs
+    # (a full camp can show 2), so it only becomes a note.
+    retired = bool(_CXL_RE.match(class_name))
+    sched = str(r.get("schedule_status_c", "")).lower()
+    if retired or sched == "cancelled":
         status = "cancelled"
     elif str(r.get("is_request", "")).lower() in _TRUE:
         status = "request"
     else:
-        sched = str(r.get("schedule_status_c", "")).lower()
-        status = {"draft": "draft", "hold": "hold", "cancelled": "cancelled"}.get(sched, "confirmed")
+        status = {"draft": "draft", "hold": "hold"}.get(sched, "confirmed")
     prog = C.PROGRAMS.get(codes[0]) if codes else None
     notes = []
     confidence = "high" if codes else "medium"
-    if class_name.upper().startswith("CXL") and status != "cancelled":
-        notes.append("Name starts with CXL but the record isn't marked cancelled")
+    if retired:
+        notes.append(CXL_NOTE)
         confidence = "medium"
     if remaining is not None and remaining < 0:
         notes.append(f"Overbooked by {int(-remaining)}")
-    waitlisted = to_float(r.get("waitlisted_c"))
+    waitlisted = to_float(r.get("waitlisted_c")) or 0
     if waitlisted:
         notes.append(f"{int(waitlisted)} waitlisted")
-    if r.get("lesson_type"):
-        notes.append(str(r["lesson_type"]))
+    cancels = int(to_float(r.get("cancelled_c")) or 0)
+    if cancels and not retired:
+        notes.append(f"{cancels} booking{'s' if cancels != 1 else ''} cancelled")
     rid = str(r.get("id", ""))
     return _event(
         event_id=f"portal:{rid}", source="portal", source_id=rid, web_link=salesforce_link(rid),
@@ -110,12 +117,21 @@ def parse_offering(r: dict) -> dict | None:
         event_type="offering", program=program_c, program_code="/".join(codes),
         start=start, end=end, buffer_before_min=prog["before"] if prog else 0,
         buffer_after_min=prog["after"] if prog else 0,
-        location=map_location(str(r.get("location_name", ""))) or str(r.get("location_name", "")),
-        capacity=capacity, booked=booked, spots_remaining=remaining,
+        location=offering_location(str(r.get("location_name", "")), prog),
+        capacity=capacity, booked=booked, spots_remaining=remaining, waitlisted=waitlisted or None,
         staff_expected=to_float(r.get("expected_staff_c")), staff_assigned=to_float(r.get("staff_c")),
         status=status, parse_confidence=confidence, notes=" | ".join(notes),
-        calendar="Salesforce portal", tags=[str(r.get("custom_type_c", ""))] if r.get("custom_type_c") else [],
+        calendar="Salesforce", tags=[str(r.get("custom_type_c", ""))] if r.get("custom_type_c") else [],
     )
+
+
+def offering_location(raw: str, prog: dict | None) -> str:
+    """Where an offering runs. The organization's own name isn't a place, so a program that runs
+    somewhere else (ski lessons at the mountain) keeps its usual location."""
+    place = map_location(raw) or raw
+    if prog and raw.strip().lower() == C.ORG_NAME.lower() and prog["location"]:
+        return prog["location"]
+    return place
 
 
 # ---------------------------------------------------------------------------

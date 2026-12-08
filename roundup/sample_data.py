@@ -22,6 +22,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 
 from . import config as C
+from . import skisync
 from .sources import metabase, outlook, school, ski
 
 DOMAIN = "example.org"
@@ -363,43 +364,77 @@ class Generator:
                  datetime.combine(day, time(13, 30)), people=[rec[-1]], categories=["Archery"])
 
     # ----- other sources --------------------------------------------------
-    def portal(self) -> pd.DataFrame:
+    def portal(self, ski_rows: pd.DataFrame) -> pd.DataFrame:
+        """Salesforce offerings (bookable lesson types with their sign-ups).
+
+        Ski lesson types are sized from the ski sheet, so the two line up the way the real ones do: most
+        half days match and a few are off by one. Planted: the sample's first afternoon has one more
+        booked than the sheet shows and the first Saturday afternoon two more (both "to check"), one
+        offering is overbooked, a few carry a cancelled booking (the offering still runs) and one
+        class is renamed "CXL …" (shown as cancelled). Days past the sheet only have Salesforce.
+        """
+        rng = random.Random(C.SAMPLE_SEED + 11)
+        lessons = ski_rows[(ski_rows["kind"] == "lesson") & (ski_rows["status"] != "cancelled")]
+        on_sheet: dict[tuple[str, str], int] = defaultdict(int)
+        for r in lessons.to_dict("records"):
+            on_sheet[(r["date"], r["half"])] += skisync.people_in(r["title"])
+        sheet_days = set(ski_rows["date"])
+        saturday = next(self.anchor + timedelta(days=i) for i in range(7)
+                        if (self.anchor + timedelta(days=i)).weekday() == 5)
+        extra = {(self.anchor.isoformat(), "PM"): 1, (saturday.isoformat(), "PM"): 2,
+                 ((self.anchor + timedelta(days=1)).isoformat(), "AM"): -1,
+                 ((self.anchor + timedelta(days=3)).isoformat(), "PM"): -1,
+                 ((self.anchor + timedelta(days=9)).isoformat(), "AM"): -1}
+        types = [("Ski & Snowboard Single Lesson", "Non-Equipment", C.ORG_NAME, 6),
+                 ("Monoski/Biski/Ski Bike/Slider - Single Lesson", "Equipment", "Park City Mountain Village", 3)]
+        priority = ("Priority Booking Ski & Snowboard Single Lesson", "Non-Equipment", C.ORG_NAME, 2)
         rows, n = [], 0
+
+        def offering(d, clock, ampm, cls, ltype, place, program, cap, booked, minutes=150, waitlisted=0,
+                     cancelled=0):
+            nonlocal n
+            n += 1
+            rows.append({
+                "id": f"a1Wsample{n:05d}", "name": f"Appt-9{n:05d}", "start_date_c": f"{d}T00:00:00Z",
+                "start_time_c": clock, "am_pm": ampm, "duration_mins_c": minutes, "program_c": program,
+                "location_name": place, "lesson_type": ltype, "class_name": cls, "custom_type_c": "Indv/Session",
+                "total_spots_available_c": cap, "spots_remaining": cap - booked,
+                "capacity_booked": round(booked / cap, 3) if cap else "", "waitlisted_c": waitlisted,
+                "expected_staff_c": "", "staff_c": 0, "schedule_status_c": "", "is_request": "false",
+                "is_waitlist": "true" if booked >= cap else "false", "cancelled_c": cancelled,
+            })
+
         d = self.start
         while d <= self.end:
+            weekend = d.weekday() >= 5
             if C.SKI_SEASON[0] <= d <= C.SKI_SEASON[1] and d != date(2026, 12, 25):
                 for clock, ampm in (("09:00:00.000Z", "AM"), ("12:30:00.000Z", "PM")):
-                    for cls, ltype in (("Ski & Snowboard Single Lesson", "Non-Equipment"),
-                                       ("Monoski/Biski/Ski Bike/Slider - Single Lesson", "Equipment")):
-                        n += 1
-                        cap = self.rng.choice([2, 3, 4, 5, 6])
-                        booked = min(cap, self.rng.randint(0, cap + (1 if d.weekday() >= 5 else 0)))
-                        if n == 7:
-                            booked = cap + 1  # planted overbooking
-                        rows.append({
-                            "id": f"a1Wsample{n:05d}", "name": f"Appt-9{n:05d}",
-                            "start_date_c": f"{d}T00:00:00Z", "start_time_c": clock, "am_pm": ampm,
-                            "duration_mins_c": 150, "program_c": "Ski & Snowboard",
-                            "location_name": "Park City Mountain Village", "lesson_type": ltype,
-                            "class_name": cls, "custom_type_c": "Indv/Session", "total_spots_available_c": cap,
-                            "spots_remaining": cap - booked, "capacity_booked": round(booked / cap, 3),
-                            "waitlisted_c": 1 if booked >= cap and self.rng.random() < 0.5 else 0,
-                            "expected_staff_c": "", "staff_c": "", "schedule_status_c": "",
-                            "is_request": "false", "is_waitlist": "true" if booked >= cap else "false",
-                            "cancelled_c": 0,
-                        })
+                    key = (d.isoformat(), ampm)
+                    if d.isoformat() in sheet_days:
+                        people = max(0, on_sheet.get(key, 0) + extra.get(key, 0))
+                    else:
+                        people = rng.randint(3, 9) if weekend else rng.randint(1, 5)
+                    kinds = types + [priority] if weekend else types
+                    split = [0] * len(kinds)
+                    for _ in range(people):
+                        split[rng.choices(range(len(kinds)), weights=[k[3] for k in kinds])[0]] += 1
+                    for (cls, ltype, place, _), booked in zip(kinds, split):
+                        cap = max(2, booked + rng.choice([0, 1, 1, 2, 3]))
+                        if key == (saturday.isoformat(), "AM") and cls == types[0][0] and booked >= 2:
+                            cap = booked - 1  # planted overbooking
+                        full = booked >= cap
+                        offering(d, clock, ampm, cls, ltype, place, "Ski & Snowboard", cap, booked,
+                                 waitlisted=rng.choice([1, 2]) if full and rng.random() < 0.5 else 0,
+                                 cancelled=1 if booked and rng.random() < 0.15 else 0)
+                if d.weekday() == 5:
+                    offering(d, "09:00:00.000Z", "AM", "Sample Snow Social Club", "Non-Equipment",
+                             "Park City Mountain Village", "Ski & Snowboard", 10, rng.randint(2, 6))
                 if d.weekday() in (1, 3, 5):
-                    n += 1
-                    rows.append({
-                        "id": f"a1Wsample{n:05d}", "name": f"Appt-9{n:05d}", "start_date_c": f"{d}T00:00:00Z",
-                        "start_time_c": "09:00:00.000Z", "am_pm": "AM", "duration_mins_c": 420,
-                        "program_c": "Competition", "location_name": "Park City Mountain Village",
-                        "lesson_type": "Non-Equipment", "class_name": "Sample Alpine Team Training",
-                        "custom_type_c": "Indv/Session", "total_spots_available_c": 12,
-                        "spots_remaining": self.rng.randint(2, 8), "capacity_booked": "", "waitlisted_c": 0,
-                        "expected_staff_c": 2, "staff_c": "", "schedule_status_c": "", "is_request": "false",
-                        "is_waitlist": "false", "cancelled_c": 0,
-                    })
+                    offering(d, "09:00:00.000Z", "AM", "Sample Alpine Team Training", "Non-Equipment",
+                             "Park City Mountain Village", "Competition", 12, rng.randint(4, 10), minutes=420)
+                if d.weekday() == 2:
+                    offering(d, "09:00:00.000Z", "AM", "CXL Sample Alpine Team Clinic", "Non-Equipment",
+                             "Park City Mountain Village", "Competition", 12, 0, minutes=420)
             d += timedelta(days=1)
         return pd.DataFrame(rows, columns=metabase.PORTAL_COLUMNS)
 
@@ -463,7 +498,8 @@ class Generator:
         flex (on call) instructors, request notes and team roster counts.
 
         Planted: one lesson with no instructor each weekend day, one cancelled
-        lesson, and one instructor listed on two lessons at once (a conflict).
+        lesson, one lesson two people share, and one instructor listed on two
+        lessons at once (a conflict).
         """
         rng = random.Random(C.SAMPLE_SEED + 7)
         instructors = [f"{f} {l}" for f, l in zip(SKI_FIRST, SKI_LAST)]
@@ -506,7 +542,8 @@ class Generator:
             for half in ("AM", "PM"):
                 n = min(len(crew), 5 if weekend else 3)
                 helpers_free = rng.sample(volunteers[2:], len(volunteers) - 2)
-                for i, p in enumerate(rng.sample(crew, n)):
+                picked = rng.sample(crew, n)
+                for i, p in enumerate(picked):
                     initials = f"{rng.choice(letters)}.{rng.choice(letters)}."
                     kind = "Snowboard lesson" if i == 1 else "Ski lesson"
                     helpers = [helpers_free.pop()] if i % 2 == 0 and helpers_free else []
@@ -521,6 +558,9 @@ class Generator:
                 if weekend:
                     row(day, half, "lesson", f"Ski lesson · {rng.choice(letters)}.{rng.choice(letters)}.",
                         notes="NOT STAFFED: needs an instructor")
+                free = [p for p in crew if p not in picked]
+                if offset == 4 and half == "PM" and free:  # two people sharing one lesson
+                    row(day, half, "lesson", "Ski lesson · K.M. & T.R.", free[0])
             if offset == 2:
                 row(day, "PM", "lesson", "Ski lesson · Q.Z.", crew[0], status="cancelled")
             if offset == 5:  # the same instructor on two lessons at once
@@ -559,13 +599,14 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
     folder = folder or C.SAMPLE_DIR
     folder.mkdir(parents=True, exist_ok=True)
     outlook_df = pd.DataFrame(gen.rows, columns=outlook.SNAPSHOT_COLUMNS).sort_values("start")
+    ski_rows = gen.ski_schedule()
     files = {
         outlook.SNAPSHOT_FILE: outlook_df,
-        metabase.PORTAL_FILE: gen.portal(),
+        metabase.PORTAL_FILE: gen.portal(ski_rows),
         metabase.LODGE_FILE: gen.lodge(),
         metabase.GROUP_FILE: gen.group_estimates(),
         "staff_overrides.csv": gen.staff_overrides(),
-        C.SKI_SCHEDULE_FILE: gen.ski_schedule(),
+        C.SKI_SCHEDULE_FILE: ski_rows,
         C.SCHOOL_DISTRICT_FILE: gen.school_district(),
     }
     for name, df in files.items():

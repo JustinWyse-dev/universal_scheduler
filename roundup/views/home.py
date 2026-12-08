@@ -2,9 +2,12 @@
 
 Top to bottom: the day and its arrows, anything that needs attention (most
 serious first, each with a suggested fix), then the timeline, a row per
-calendar in its color. Underneath: who's on duty, resources in use, and links
-to each program's own schedule. The day is shared with Calendar and Program
-schedules and kept in the address.
+calendar in its color. Underneath: who's on duty, vehicles and rooms in use,
+and links to each program's own schedule. The day is shared with Calendar and
+Program schedules and kept in the address.
+
+Ski lessons show once: from the ski sheet (with the instructor) on days it
+covers, from Salesforce on days it doesn't yet (ui.Context.fold_ski).
 """
 from __future__ import annotations
 
@@ -129,47 +132,49 @@ def _time_or_days(ev: dict, day: date) -> str:
 
 
 def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
-    st.markdown("#### Resources")
+    """Vehicles, rooms and lodge rooms in use, side by side."""
+    st.markdown("#### Vehicles & rooms")
     recs = day_live.to_dict("records")
     vehicles = sorted((v, _time_or_days(e, day), e["title"]) for e in recs for v in e["vehicles"])
     rooms = sorted((r, _time_or_days(e, day), e["title"]) for e in recs for r in e["rooms"]
                    if not str(r).lower().startswith("lodge room"))
     lodge = sorted({r for e in recs for r in e["rooms"] if str(r).lower().startswith("lodge room")})
     n_lodge = int((ctx.snap.resources["resource_type"] == "lodge room").sum())
-    with st.container(border=True):
+    c_vehicles, c_rooms, c_lodge = st.columns([1.3, 1.3, 1], gap="small")
+    with c_vehicles.container(border=True):
         st.markdown(f"{ui.cal_chip('vehicles')} <strong>{len({v[0] for v in vehicles})}</strong> "
                     "<span class='rb-muted'>in use</span>", unsafe_allow_html=True)
-        st.markdown(_rows_html(vehicles[:8]) or "<span class='rb-muted'>No vehicles booked.</span>",
+        st.markdown(_rows_html(vehicles[:6]) or "<span class='rb-muted'>No vehicles booked.</span>",
                     unsafe_allow_html=True)
-        if len(vehicles) > 8:
-            st.caption(f"{len(vehicles) - 8} more on the Resources page.")
-    with st.container(border=True):
+        if len(vehicles) > 6:
+            st.caption(f"{len(vehicles) - 6} more on Vehicles & rooms.")
+    with c_rooms.container(border=True):
+        st.markdown(f"<strong>Rooms</strong> <span class='rb-muted'>· {len(rooms)} "
+                    f"booking{'' if len(rooms) == 1 else 's'}</span>", unsafe_allow_html=True)
+        st.markdown(_rows_html(rooms[:6]) or "<span class='rb-muted'>No rooms booked.</span>", unsafe_allow_html=True)
+        if len(rooms) > 6:
+            st.caption(f"{len(rooms) - 6} more on Vehicles & rooms.")
+    with c_lodge.container(border=True):
         st.markdown(f"{ui.cal_chip('lodge')} <strong>{len(lodge)}</strong>"
-                    f"<span class='rb-muted'> of {n_lodge} lodge rooms booked</span>", unsafe_allow_html=True)
-        if lodge:
-            st.markdown("<span class='rb-muted'>" + html.escape(", ".join(r.replace("Lodge Room ", "")
-                                                                         for r in lodge)) + "</span>",
-                        unsafe_allow_html=True)
-    with st.container(border=True):
-        st.markdown(f"<strong>Rooms</strong> <span class='rb-muted'>· {len(rooms)} bookings</span>",
-                    unsafe_allow_html=True)
-        st.markdown(_rows_html(rooms[:8]) or "<span class='rb-muted'>No rooms booked.</span>", unsafe_allow_html=True)
+                    f"<span class='rb-muted'> of {n_lodge} rooms booked</span>", unsafe_allow_html=True)
+        st.markdown("<span class='rb-muted'>" + (html.escape("Rooms " + ", ".join(
+            r.replace("Lodge Room ", "") for r in lodge)) if lodge else "No lodge rooms booked.") + "</span>",
+            unsafe_allow_html=True)
 
 
 def _on_duty(ctx: ui.Context, day: date) -> None:
     st.markdown("#### On duty")
     everyone = ui.on_day(ctx.snap.events, day)
     mod = everyone[everyone["event_type"] == "MOD"]
-    names = "; ".join(t.replace("MOD:", "").strip() for t in mod["title"]) if not mod.empty else ""
-    st.markdown(f"**Manager on duty:** {ui._md(names) if names else '_none listed_'}")
+    managers = "; ".join(t.replace("MOD:", "").strip() for t in mod["title"]) if not mod.empty else ""
     off = rules.explode_staff(rules.active(ui.on_day(ctx.events, day)))
     off = off[off["event_type"] == "time off"] if not off.empty else off
     people = sorted({ctx.staff_name(s) for s in off["staff_id"]}) if not off.empty else []
-    st.markdown(f"**Time off:** {ui._md(', '.join(people)) if people else '_no one_'}")
     oncall = everyone[everyone["event_type"] == "on call"]
-    names = sorted({ctx.staff_name(s) for ids in oncall["staff"] for s in ids})
-    if names:
-        st.markdown(f"**On call (ski flex):** {ui._md(', '.join(names))}")
+    flex = sorted({ctx.staff_name(s) for ids in oncall["staff"] for s in ids})
+    st.markdown(ui._kv([("Manager on duty", managers or "None listed"), ("Time off", ", ".join(people) or "No one"),
+                        ("On call", (", ".join(flex) + " (ski flex instructors)") if flex else "")]),
+                unsafe_allow_html=True)
 
 
 def _working(ctx: ui.Context, day: date) -> None:
@@ -199,7 +204,7 @@ def _working(ctx: ui.Context, day: date) -> None:
 
 def _next_day(ctx: ui.Context, day: date, on: set[str]) -> None:
     nxt = day + timedelta(days=1)
-    evs = calendars.visible(rules.active(ui.on_day(ctx.events, nxt)), on)
+    evs = calendars.visible(rules.active(ctx.fold_ski(ui.on_day(ctx.events, nxt))), on)
     evs = evs[~evs["event_type"].isin(ui.TIMELINE_HIDE)]
     counts = ui.calendar_counts(evs)
     chips = "".join(ui.cal_chip(k, f"{calendars.label(k)} {counts[k]}") for k in C.CALENDARS if counts.get(k))
@@ -215,16 +220,17 @@ def _program_links(ctx: ui.Context, day: date) -> None:
     if page is None:
         return
     st.markdown("#### Program schedules")
-    st.caption("Each program's own view: the ski board by instructor, the school district term, lodge nights, "
-               "vehicles and volunteers.")
-    week = ui.in_range(ctx.events, day, day + timedelta(days=6))
-    counts = ui.calendar_counts(week)
+    st.caption("Each program's own view, with how much it has on in the next 7 days: the ski board by "
+               "instructor, the school district term, lodge nights, vehicles and volunteers.")
+    week = ctx.fold_ski(ui.in_range(ctx.events, day, day + timedelta(days=6)))
+    counts = ui.calendar_counts(week[~week["event_type"].isin(ui.TIMELINE_HIDE)])
     keys = [k for k, cal in C.CALENDARS.items() if cal.get("view") != "week" or counts.get(k)]
     keys = [k for k in keys if k not in ("other", "estimates")]
-    cols = st.columns(4)
-    for i, k in enumerate(keys):
-        cols[i % 4].page_link(page, label=f"{calendars.label(k)} · {counts.get(k, 0)}",
-                              icon=":material/event_note:", query_params={"cal": k})
+    with st.container(key="home_links"):
+        cols = st.columns(4, gap="small")
+        for i, k in enumerate(keys):
+            cols[i % 4].page_link(page, label=f"{calendars.label(k)} · {counts.get(k, 0)}",
+                                  icon=":material/event_note:", query_params={"cal": k})
 
 
 def render(ctx: ui.Context) -> None:
@@ -241,21 +247,23 @@ def render(ctx: ui.Context) -> None:
     if not attention.empty:
         attention = attention[(attention["date"] == day) & attention["event_id"].isin(set(day_events["event_id"]))]
     _attention(ctx, conflicts, attention)
+    # From here on each ski lesson counts once (the sheet's row, not its Salesforce copy).
+    shown = ctx.fold_ski(day_events)
+    day_live = rules.active(shown)
     _stats(day_live)
 
     on = ui.calendar_picker_compact(day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)], key="home_cals")
-    ui.day_timeline(calendars.visible(day_events, on), day, ctx, PAGE)
+    ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
     st.caption("Click a bar for details. A busy calendar (a ski morning) shows one counted block per time slot. "
                "Dashed outline = on hold or requested, dotted = draft or estimate. Staff shifts, manager on duty, "
-               "on call and time off are listed below, not on the timeline.")
+               "on call and time off are listed below, not on the timeline."
+               + (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
+                  "the same lessons are on the Ski & Snowboard schedule." if len(shown) < len(day_events) else ""))
     _next_day(ctx, day, on)
 
-    left, right = st.columns([3, 2], gap="large")
-    with left:
-        _program_links(ctx, day)
-        _working(ctx, day)
-    with right:
-        _on_duty(ctx, day)
-        _resources(ctx, day_live, day)
+    _on_duty(ctx, day)
+    _working(ctx, day)
+    _resources(ctx, day_live, day)
+    _program_links(ctx, day)
     ui.keep_day_in_address(day)
     ui.show_details(ctx, PAGE)

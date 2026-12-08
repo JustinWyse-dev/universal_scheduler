@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import calendars, data, rules
+from . import calendars, data, rules, skisync
 from .ics import to_ics
 from .schema import events_for_csv
 
@@ -30,7 +30,7 @@ from .schema import events_for_csv
 def _load(mode: str, stamp: float):
     snap = data.load_snapshot(mode)
     violations = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window)
-    attention = rules.needs_attention(snap.events)
+    attention = rules.needs_attention(snap.events, snap.ski_sync)
     return snap, violations, attention
 
 
@@ -107,6 +107,27 @@ class Context:
     def volunteer_ids(self) -> set[str]:
         staff = self.snap.staff
         return set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+
+    @cached_property
+    def ski_sync(self) -> dict:
+        """(day, "AM" / "PM") -> Salesforce ski bookings against the ski sheet (roundup/skisync.py)."""
+        return skisync.lookup(self.snap.ski_sync)
+
+    @cached_property
+    def ski_sheet_days(self) -> set[date]:
+        """Days the imported ski sheet covers."""
+        return skisync.sheet_days(self.snap.events)
+
+    @cached_property
+    def ski_duplicates(self) -> set[str]:
+        """Salesforce ski lesson offerings on days the ski sheet covers: the same lessons, seen twice."""
+        return skisync.duplicate_ids(self.snap.events)
+
+    def fold_ski(self, events: pd.DataFrame) -> pd.DataFrame:
+        """Each ski lesson once: leave out the Salesforce copy where the ski sheet has the lesson
+        with its instructor. Home and Calendar use this; the ski board and the pop-up show both."""
+        dup = self.ski_duplicates
+        return events[~events["event_id"].isin(dup)] if dup and not events.empty else events
 
     @property
     def first_day(self) -> date:
@@ -327,6 +348,14 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-cell.rb-open {{ border-left:4px dotted var(--rb-border); background:transparent; color:var(--rb-muted); }}
 .rb-cell.rb-cancelled {{ text-decoration: line-through; opacity:.75; }}
 .rb-cell.rb-unstaffed {{ border-left:4px solid var(--rb-accent); }}
+.rb-cell.rb-sync {{ border-left:4px solid var(--rb-muted); background:transparent; color:var(--rb-ink);
+  font-weight:700; }}
+.rb-cell.rb-sync small {{ font-weight:400; opacity:1; color:var(--rb-muted); }}
+.rb-cell.rb-sync.rb-sync-ok {{ border-left-color:{C.GREEN}; }}
+.rb-cell.rb-sync.rb-sync-alert {{ border-left-color:var(--rb-accent); }}
+.rb-cell.rb-sync.rb-sync-alert small {{ color:var(--rb-ink); font-weight:700; }}
+.rb-board tr.rb-summary td, .rb-board tr.rb-summary .rb-name {{ background:var(--rb-surface);
+  border-bottom:2px solid var(--rb-border); }}
 .rb-legend {{ display:flex; flex-wrap:wrap; gap:.35rem .2rem; align-items:center; font-size:.82rem; }}
 .rb-calgroup {{ font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
   color:var(--rb-muted); margin:.6rem 0 .1rem 0; }}
@@ -363,6 +392,8 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-dayhead.rb-is-today {{ border-bottom:3px solid var(--rb-accent); }}
 .rb-empty {{ font-size:.8rem; padding:.2rem 0; }}
 .rb-pagehint {{ color:var(--rb-muted); margin:0 0 .35rem 0; }}
+.st-key-home_links [data-testid="stPageLink"] p {{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.st-key-home_links [data-testid="stPageLink"] {{ margin-bottom:-.35rem; }}
 .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p {{ font-family:{C.HEADING_FONT_STACK};
   font-weight:700; font-size:1.3rem; color:var(--rb-heading); margin:.2rem 0 0 0; white-space:nowrap; }}
 </style>{_THEME_MARKER}""", unsafe_allow_javascript=True)
@@ -373,8 +404,7 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 # ---------------------------------------------------------------------------
 # Streamlit remembers the chosen theme per page address in localStorage; this
 # sets it for every page, then reloads so the new theme applies everywhere.
-PAGE_PATHS = ["/", "/home", "/calendar", "/programs", "/availability", "/conflicts", "/staff", "/resources",
-              "/health"]
+PAGE_PATHS = ["/", "/calendar", "/programs", "/availability", "/conflicts", "/staff", "/resources", "/health"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -464,6 +494,16 @@ def status_text(status: str) -> str:
     return f"{s['icon']} {s['label']}"
 
 
+# Plain words for event types that read as jargon.
+TYPE_LABELS = {"offering": "bookable offering (Salesforce)", "GF shift": "group facilitator shift",
+               "MOD": "manager on duty", "flex": "flex instructor", "on call": "on call (flex)",
+               "vehicle": "vehicle booking"}
+
+
+def type_label(ev) -> str:
+    return TYPE_LABELS.get(ev["event_type"], ev["event_type"])
+
+
 def when_text(ev) -> str:
     start, end = ev["start"], ev["end"]
     if ev["all_day"]:
@@ -496,11 +536,11 @@ def event_line(ev, ctx: Context | None = None, show_staff: bool = True) -> str:
 
 
 def source_label(ev) -> str:
-    return {"outlook": f"Outlook · {ev['calendar']}", "portal": "Salesforce portal offering (Metabase)",
-            "lodge": "Booker25 lodge reservation (Metabase)",
-            "group_estimates": "Salesforce group opportunity (Metabase, estimate)",
+    return {"outlook": f"Outlook · {ev['calendar']}", "portal": "Salesforce offering (through Metabase)",
+            "lodge": "Booker25 lodge reservation (through Metabase)",
+            "group_estimates": "Salesforce group opportunity (through Metabase, an estimate)",
             "manual": f"Manual drop · {ev['calendar']}",
-            "ski_schedule": "Ski & Snowboard daily schedule (Excel import)",
+            "ski_schedule": "Ski & Snowboard sheet (imported file)",
             "school_district": f"{C.SCHOOL_DISTRICT_LABEL} schedule (manual import)"}.get(ev["source"], ev["source"])
 
 
@@ -508,7 +548,9 @@ def source_label(ev) -> str:
 ATTENTION_FIXES = (
     ("no instructor", "Assign an instructor. Anyone listed under Flex (on call) on the ski board is free to cover."),
     ("Not Staffed", "Assign staff on the program's calendar."),
-    ("Overbooked", "Check the roster and capacity in the Portal."),
+    ("not on the ski sheet", "Add the lesson to the ski sheet with an instructor, or check in Salesforce whether "
+                             "the booking was cancelled. If the sheet changed since it was imported, import it again."),
+    ("Overbooked", "Check the roster and the limit in Salesforce."),
     ("expected staff", "Assign the remaining staff, or confirm the lower number is fine."),
     ("TBD", "Confirm the details with the program team."),
 )
@@ -559,32 +601,69 @@ def board_link(ev) -> tuple[str, str] | None:
     return None
 
 
+def _half_total(half: dict) -> tuple[str, str]:
+    """('Morning total', '9 booked in Salesforce across 6 lesson types · 10 lessons on the ski sheet. …')."""
+    label = f"{skisync.HALF_WORDS[half['half']].title()} total"
+    types = f"{half['offerings']} lesson type{'s' if half['offerings'] != 1 else ''}"
+    if not half["on_sheet"]:
+        return label, f"{skisync.booked_text(half)} in Salesforce across {types}."
+    level, verdict = skisync.compare(half)
+    text = f"{half['booked']} booked in Salesforce across {types} · {skisync.sheet_text(half)} on the ski sheet."
+    return label, text + (f" {verdict}." if level in ("note", "alert") else " They match.")
+
+
+def _staff_rows(ev, ctx: Context, crew: list[str]) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """(who is on it, the half day's totals). Salesforce never lists staff on an offering, so a ski
+    lesson offering shows who the ski sheet has teaching that half day."""
+    key = skisync.key_for(ev)
+    half = ctx.ski_sync.get(key) if key else None
+    total = [_half_total(half)] if half is not None and half["offerings"] else []
+    if ev["source"] != "portal":
+        return [("Staff", ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
+                                                         C.PROGRAM_EVENT_TYPES else ""))], total
+    if crew:
+        return [("Staff", ", ".join(crew))], total
+    if half is not None:
+        who = [("Instructors", skisync.staffing_text(half))]
+        if half["instructors"]:
+            who.append(("Teaching", ", ".join(sorted(ctx.staff_name(s) for s in half["instructors"]))))
+        return who, total
+    expected, assigned = ev["staff_expected"], ev["staff_assigned"]
+    if pd.notna(expected) and expected > 0:
+        return [("Staff", f"{int(assigned) if pd.notna(assigned) else 0} of {int(expected)} expected staff "
+                          "assigned in Salesforce")], total
+    return [("Staff", "Not listed in Salesforce. This program's own calendar shows who is on it.")], total
+
+
 def event_detail(ev, ctx: Context, key: str = "") -> None:
     """Full details for one event: what, when, where, who, any problems with a fix, and links."""
     chips = "".join(cal_chip(k) for k in (ev.get("cals") or [ev.get("cal", "other")]))
     badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
     st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(ev['department'])} · "
-                f"{html.escape(ev['event_type'])}</span>", unsafe_allow_html=True)
+                f"{html.escape(type_label(ev))}</span>", unsafe_allow_html=True)
     vols = ctx.volunteer_ids
     crew = [ctx.staff_name(s) for s in ev["staff"] if s not in vols]
     helpers = [ctx.staff_name(s) for s in ev["staff"] if s in vols]
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
-    rows.append(("Staff", ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
-                                                         C.PROGRAM_EVENT_TYPES else "")))
+    who, total = _staff_rows(ev, ctx, crew)
+    rows += who
     rows.append(("Volunteers", ", ".join(helpers)))
-    if ev["group_name"] and ev["group_name"] != ev["title"]:
-        rows.append(("Group", ev["group_name"]))
-    if ev["program"]:
-        rows.append(("Program", f"{ev['program']} ({ev['program_code']})" if ev["program_code"] else ev["program"]))
     if pd.notna(ev["capacity"]):
-        spots = "" if pd.isna(ev["spots_remaining"]) else f" · {int(ev['spots_remaining'])} spots left"
+        left = ev["spots_remaining"]
+        spots = "" if pd.isna(left) else (f" · overbooked by {int(-left)}" if left < 0 else
+                                          f" · {int(left)} spot{'s' if left != 1 else ''} left")
         booked = int(ev["booked"]) if pd.notna(ev["booked"]) else "?"
         rows.append(("Signed up", f"{booked} of {int(ev['capacity'])}{spots}"))
     elif pd.notna(ev["booked"]):
         label = "On the roster" if ev["source"] == "ski_schedule" else "People"
         rows.append((label, f"{int(ev['booked'])}" + (" (estimate)" if ev["status"] == "estimate" else "")))
+    rows += total
+    if ev["group_name"] and ev["group_name"] != ev["title"]:
+        rows.append(("Group", ev["group_name"]))
+    if ev["program"] and ev["program"] != ev["title"]:
+        rows.append(("Program", f"{ev['program']} ({ev['program_code']})" if ev["program_code"] else ev["program"]))
     rows += [("Vehicles", ", ".join(ev["vehicles"])), ("Equipment", ", ".join(ev["equipment"])),
-             ("Notes", ev["notes"])]
+             ("Notes", ev["notes"].replace(" | ", " · "))]
     if ev["parse_confidence"] != "high":
         rows.append(("Please check", "Some details were read from the entry's wording, so check the original if "
                                      "anything looks off."))
@@ -619,9 +698,15 @@ def _md(text: str) -> str:
 
 
 def event_expanders(events: pd.DataFrame, ctx: Context, key: str, limit: int = 150) -> None:
+    vols = ctx.volunteer_ids
     for ev in events.head(limit).to_dict("records"):
         time_part = "All day" if ev["all_day"] else rules.fmt_time(ev["start"])
-        label = f"{status_text(ev['status'])} · {time_part} · {ev['title']}"
+        status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
+        label = f"{status}{time_part} · {_md(ev['title'])}"
+        crew = [ctx.staff_name(s) for s in ev["staff"] if s not in vols]
+        if crew and ev["event_type"] in C.PROGRAM_EVENT_TYPES:
+            # A list of same-time lessons is told apart by who is teaching each.
+            label += f" · {_md(', '.join(crew[:2]))}" + (f" +{len(crew) - 2}" if len(crew) > 2 else "")
         with st.expander(label):
             event_detail(pd.Series(ev), ctx, key=key)
     if len(events) > limit:
@@ -696,7 +781,7 @@ def date_range_input(label: str, ctx: Context, default_days: int = 7, key: str =
 # ---------------------------------------------------------------------------
 EXPORT_COLUMNS = ["title", "status", "department", "event_type", "program", "program_code", "start", "end",
                   "all_day", "location", "rooms", "vehicles", "equipment", "staff", "group_name", "capacity",
-                  "booked", "spots_remaining", "notes", "calendar", "source", "web_link", "event_id"]
+                  "booked", "spots_remaining", "waitlisted", "notes", "calendar", "source", "web_link", "event_id"]
 
 
 def downloads(events: pd.DataFrame, ctx: Context, name: str, key: str) -> None:
@@ -889,7 +974,8 @@ def _lanes(items: list[dict]) -> int:
     return len(ends)
 
 
-def _cluster_label(evs: list[dict]) -> str:
+def cluster_label(evs: list[dict]) -> str:
+    """'10 lessons, 2 trainings' for a block of events shown as one."""
     kinds: dict[str, int] = {}
     for e in evs:
         kinds[e["event_type"]] = kinds.get(e["event_type"], 0) + 1
@@ -900,8 +986,8 @@ def _cluster_label(evs: list[dict]) -> str:
 
 def _cluster(cal: str, evs: list[dict]) -> dict:
     s, e = min(x["s"] for x in evs), max(x["e"] for x in evs)
-    return {"cal": cal, "s": s, "e": e, "ids": [x["event_id"] for x in evs], "label": f"▦ {_cluster_label(evs)}",
-            "status": "confirmed", "tip_title": _cluster_label(evs),
+    return {"cal": cal, "s": s, "e": e, "ids": [x["event_id"] for x in evs], "label": f"▦ {cluster_label(evs)}",
+            "status": "confirmed", "tip_title": cluster_label(evs),
             "tip_when": rules.fmt_range(s, e), "tip_more": "Click to list them"}
 
 
@@ -960,16 +1046,32 @@ def _merge_overlaps(cal: str, evs: list[dict]) -> list[dict]:
     return out
 
 
-def _allday_strip(all_day: pd.DataFrame, limit: int = 14) -> None:
+def allday_chips(all_day: pd.DataFrame, group_over: int = 2) -> list[dict]:
+    """Chips for the all-day strip: one per event, or one counted chip for a calendar with more
+    than `group_over` of them (a night of lodge rooms), so the strip stays one or two lines."""
+    chips: list[dict] = []
     if all_day.empty:
-        return
+        return chips
     rows = all_day.sort_values(["cal", "start"]).to_dict("records")
-    pills = "".join(
-        f'<span class="rb-allday rb-cal-{html.escape(e["cal"])}" title="{html.escape(calendars.label(e["cal"]))}">'
-        f'{"" if e["status"] == "confirmed" else html.escape(status_text(e["status"])) + " · "}'
-        f'{html.escape(e["title"])}</span>' for e in rows[:limit])
-    more = f'<span class="rb-muted">+{len(rows) - limit} more</span>' if len(rows) > limit else ""
-    st.markdown(f'<div class="rb-allday-row"><span class="rb-allday-label">All day</span>{pills}{more}</div>',
+    for cal in dict.fromkeys(e["cal"] for e in rows):
+        mine = [e for e in rows if e["cal"] == cal]
+        if len(mine) > group_over:
+            chips.append({"cal": cal, "text": f"{calendars.label(cal)} · {len(mine)} all day",
+                          "tip": " · ".join(e["title"] for e in mine[:12]) + (" …" if len(mine) > 12 else "")})
+            continue
+        for e in mine:
+            status = "" if e["status"] == "confirmed" else status_text(e["status"]) + " · "
+            chips.append({"cal": cal, "text": f"{status}{e['title']}", "tip": calendars.label(cal)})
+    return chips
+
+
+def _allday_strip(all_day: pd.DataFrame) -> None:
+    chips = allday_chips(all_day)
+    if not chips:
+        return
+    pills = "".join(f'<span class="rb-allday rb-cal-{html.escape(c["cal"])}" title="{html.escape(c["tip"])}">'
+                    f'{html.escape(c["text"])}</span>' for c in chips)
+    st.markdown(f'<div class="rb-allday-row"><span class="rb-allday-label">All day</span>{pills}</div>',
                 unsafe_allow_html=True)
 
 

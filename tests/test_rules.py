@@ -362,3 +362,9 @@ def test_sample_approved_bike_sharing_not_flagged(sample_snapshot):
 def test_every_rule_has_a_name():
     assert set(rules.RULE_NAMES) >= {"double_booked_program", "staff_double_booked", "room_double_booked"}
     assert all(code in C.PROGRAMS for code in C.BLOCK_CAP_CODES)
+
+
+def test_days_off_text_reads_plainly():
+    assert rules.days_off_text(0) == "No days off"
+    assert rules.days_off_text(1) == "Only 1 day off"
+    assert rules.days_off_text(2) == "Only 2 days off"
