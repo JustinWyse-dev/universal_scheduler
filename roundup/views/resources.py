@@ -1,4 +1,4 @@
-"""Resources: a timeline of vehicles and rooms, with collisions highlighted."""
+"""Vehicles & rooms: a timeline of vehicles and rooms, with collisions highlighted."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -30,10 +30,10 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Resources")
-    st.caption("Vehicles, bookable rooms and lodge rooms are exclusive: two bookings at once is a collision. Shared "
-               "areas (The Hub, Observation Room…) can hold several groups. Horses and bike fleets are placeholders "
-               "until real data exists.")
+    st.title("Vehicles & rooms")
+    st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once is a collision. "
+               "Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike fleets appear "
+               "once real data exists.")
     c = st.columns([2, 3])
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=7, key="res_dates")

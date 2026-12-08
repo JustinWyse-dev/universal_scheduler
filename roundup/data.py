@@ -14,9 +14,10 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import calendars
 from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
-from .sources import manual, metabase, outlook
+from .sources import manual, metabase, outlook, school, ski
 from .sources.outlook import SNAPSHOT_FILE
 
 _ROLE_FROM_TYPE = {
@@ -39,7 +40,7 @@ class Snapshot:
     refreshed_at: str = ""
     window: tuple[str, str] = ("", "")
     messages: list[str] = field(default_factory=list)
-    # Rows dropped because a start or end time was missing (shown on Data health).
+    # Rows dropped because a start or end time was missing (shown on About the data).
     missing_times: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
@@ -69,7 +70,9 @@ def build_staff(raw: pd.DataFrame, overrides: pd.DataFrame | None = None) -> pd.
             ids = ev.get("staff") if isinstance(ev.get("staff"), list) else []
             names = ev.get("staff_names") if isinstance(ev.get("staff_names"), list) else [""] * len(ids)
             emails = ev.get("staff_emails") if isinstance(ev.get("staff_emails"), list) else [""] * len(ids)
-            for sid, name, email in zip(ids, names, emails):
+            # Sources that know each person's role on the event (the ski schedule) say so.
+            given = ev.get("staff_roles") if isinstance(ev.get("staff_roles"), list) else [""] * len(ids)
+            for sid, name, email, given_role in zip(ids, names, emails, given):
                 p = people.setdefault(sid, {"names": Counter(), "emails": set(), "depts": Counter(), "roles": set()})
                 if name:
                     p["names"][name] += 1
@@ -77,7 +80,7 @@ def build_staff(raw: pd.DataFrame, overrides: pd.DataFrame | None = None) -> pd.
                     p["emails"].add(email.lower())
                 if ev.get("department") and ev["department"] != C.UNASSIGNED and ev.get("event_type") not in ("MOD", "meeting"):
                     p["depts"][ev["department"]] += 1
-                role = _ROLE_FROM_TYPE.get(ev.get("event_type"))
+                role = given_role or _ROLE_FROM_TYPE.get(ev.get("event_type"))
                 if ev.get("calendar") == C.OUTLOOK_CALENDARS.get("internschedule") and ev.get("event_type") == "staff shift":
                     role = "intern"
                 if role:
@@ -152,7 +155,8 @@ def build_resources(events: pd.DataFrame) -> pd.DataFrame:
 def load_snapshot(mode: str | None = None) -> Snapshot:
     mode = resolve_mode(mode)
     folder = C.RAW_DIR if mode == "real" else C.SAMPLE_DIR
-    frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), metabase.load(folder)]
+    frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), metabase.load(folder), ski.load(folder),
+              school.load(folder)]
     messages: list[str] = []
     if mode == "real":
         manual_df, messages = manual.load(C.MANUAL_DIR)
@@ -166,6 +170,7 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     no_time = events["start"].isna() | events["end"].isna()
     missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
     events = events[~no_time].sort_values("start").reset_index(drop=True)
+    events = calendars.assign(events, staff)
     refreshed, window = _read_refresh_info(folder)
     return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing)
 

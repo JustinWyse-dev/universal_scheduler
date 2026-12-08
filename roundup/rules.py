@@ -58,6 +58,10 @@ RULE_NAMES = {
     "room_double_booked": "Room double-booked",
     "horse_double_booked": "Horse double-booked",
 }
+# Most urgent first: two things in one place at once, then capacity and timing, then hours.
+RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_booked", "horse_double_booked",
+                "double_booked_program", "block_capacity", "program_vs_session", "bike_sharing", "time_blocks",
+                "weekdays_only", "oc_groups_by_request", "weekly_hours", "specialist_hours", "days_off")
 RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing")
 STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours")
 VIOLATION_COLUMNS = ["key", "rule_id", "rule", "date", "event_ids", "subject", "message",
@@ -173,6 +177,10 @@ def same_activity(a, b) -> bool:
     """
     if {a["event_type"], b["event_type"]} & {"lodge stay"} or "candidate" in (a["source"], b["source"]):
         return False
+    if a["event_type"] == b["event_type"] == "individual lesson":
+        # Lesson titles are masked ("Ski lesson · J.H."), so they all look alike: two lessons are
+        # one activity only when they are the same entry twice.
+        return a["title"] == b["title"] and a["start"] == b["start"]
     ga, gb = _norm(a.get("group_name")), _norm(b.get("group_name"))
     if ga and ga == gb:
         return True
@@ -338,7 +346,8 @@ def check_program_vs_session(events: pd.DataFrame) -> list[Violation]:
     df = program_rows(events)
     out = []
     for code, grp in df.groupby("code"):
-        if not (grp["event_type"] == "session").any():
+        # Campus programs share a block's space; on the mountain, ski teams and lessons run side by side.
+        if code not in C.BLOCK_CAP_CODES or not (grp["event_type"] == "session").any():
             continue
         for a, b in _pairs(grp.to_dict("records"), lambda x, y: raw_overlap(x, y) and not same_booking(x, y)):
             if (a["event_type"] == "session") == (b["event_type"] == "session"):
@@ -427,6 +436,8 @@ def check_time_blocks(events: pd.DataFrame) -> list[Violation]:
 
         if ev["location"] in C.OFFSITE_LOCATIONS:
             continue  # time blocks are for programs on NAC campuses
+        if ev["source"] in C.TIME_BLOCK_EXEMPT_SOURCES:
+            continue  # contracted schedules (school district) set their own times
         if prog["blocks"] == "rec":
             spanned = blocks_overlapping(ev["start"], ev["end"], blocks)
             kinds = {b["kind"] for b in spanned}
@@ -795,7 +806,10 @@ def needs_attention(events: pd.DataFrame) -> pd.DataFrame:
     for ev in act.to_dict("records"):
         reason = ""
         if "NOT STAFFED" in ev["notes"]:
-            reason = "Marked “Not Staffed” on the calendar"
+            reason = ("Lesson with no instructor on the ski schedule" if ev["source"] == "ski_schedule"
+                      else "Marked “Not Staffed” on the calendar")
+        elif "TBD" in ev["notes"]:
+            reason = ev["notes"]
         elif pd.notna(ev["spots_remaining"]) and ev["spots_remaining"] < 0:
             reason = f"Overbooked by {int(-ev['spots_remaining'])} in the Portal"
         elif ev["source"] == "portal" and pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) \

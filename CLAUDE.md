@@ -55,7 +55,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
 - **Loading**: `roundup/data.py` is the only module pages call for data.
-- **Pages**: `roundup/views/` (one file per page); shared UI and branding in `roundup/ui.py`.
+- **Calendars**: `CALENDARS` in `roundup/config.py` (label, group, color family, tailored view);
+  placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
+  give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
+  dark (contrast, color-blind separation, never mistaken for Moab Orange); see `docs/BRANDING.md`.
+- **Program schedule files**: `roundup/sources/ski.py` (ski workbook, imported with
+  `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and `roundup/sources/school.py`
+  (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
+- **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
+  branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`.
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
   accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
   signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in

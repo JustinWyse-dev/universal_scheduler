@@ -9,18 +9,34 @@ in Outlook, Metabase or Salesforce, and it has no login yet (a "View as" selecto
 
 ## Pages
 
+The sidebar groups the pages into **Schedules**, **Plan & check** and **Help**.
+
 | Page | What it's for |
 |---|---|
-| Today | One day at a glance: programs, groups, who's working, vehicles and rooms, manager on duty, today's conflicts |
-| Calendar | Week/month/day calendar of everything, filterable by department, location, program, status and person |
-| Find availability | Open time blocks for a program, group size and support level, with the reason each closed block is closed |
-| Conflicts | Every rule hit with its evidence and source links; dismiss false positives for the session; pending holds and requests; a meeting agenda |
+| Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then a timeline with a row per calendar, who's on duty, vehicles and rooms, and links to each program's schedule |
+| Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" to switch each calendar on and off, a small month (conflict days underlined), search and more filters |
+| Program schedules | Each program laid out the way its team works: the Ski & Snowboard daily board, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of clickable cards for every other program |
+| Find a time | Open time blocks for a program, group size and support level (open ones first), with the reason each closed block is closed |
+| Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; a meeting agenda |
 | Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules |
-| Resources | Vehicles, bookable rooms and lodge rooms on a timeline, with collisions |
-| Data health | What was loaded, what couldn't be read, and what still needs confirming |
+| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with collisions |
+| About the data | What was loaded, what couldn't be read, and what still needs confirming |
 
-Every event detail shows **Who needs to know** and a link back to the source. Every filtered view can
-be downloaded as CSV or `.ics`.
+Click any event for its details: when, where, staff and volunteers, roster or sign-up counts, any
+conflicts with a suggested fix, **Who needs to know**, and links to the source and to the program's own
+schedule. Every filtered view can be downloaded as CSV or `.ics`.
+
+**Finding your way around**
+
+- **View as** (sidebar) shows what each role looks at first. A program manager picks their program,
+  and Program schedules opens on it.
+- Home, Calendar and Program schedules share one day. It's kept in the address bar (`?day=2026-12-12`),
+  so Back, refresh and a copied link all return to the same day.
+- Colors group related calendars into seven families (Ski & Snowboard and Competition are both navy;
+  camps, community, school district and groups are all violet). The calendar name is on every event, and
+  the checkboxes under "My calendars" double as the color key. See `docs/BRANDING.md`.
+- **Dark mode** (sidebar) switches light and dark; the choice is remembered in this browser. The data
+  source switch is tucked under **Data source**.
 
 ## Run it locally (Windows PowerShell)
 
@@ -100,10 +116,41 @@ stays, Salesforce group estimates) into `data/raw/staging/`, then builds the sna
 The app notices new files and reloads on its own; the header shows **Data as of** the refresh time.
 The full procedure, including exactly which fields are kept, is in `.claude/commands/refresh-data.md`.
 
-Sources that aren't in Metabase (HandsOn Connect volunteer shifts, a Ski & Snowboard export, a
-Groups & Military spreadsheet) can be dropped as CSV into `data/raw/manual/`. File-name patterns and
-column mappings are in `MANUAL_SOURCES` in `roundup/config.py`. Excel files also work after
-`.\.venv\Scripts\python.exe -m pip install openpyxl`.
+Sources that aren't in Metabase (HandsOn Connect volunteer shifts, a Groups & Military spreadsheet)
+can be dropped as CSV or Excel into `data/raw/manual/`. File-name patterns and column mappings are in
+`MANUAL_SOURCES` in `roundup/config.py`.
+
+### Program schedule files
+
+**Ski & Snowboard daily workbook** (one sheet per day). Import it with:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski "C:\path\to\26-27 SCHEDULE.xlsx"
+```
+
+Only cleaned rows are written, to `data/raw/ski_schedule.csv`; the workbook itself is not copied. What
+is kept, and what isn't:
+
+| On the sheet | In the app |
+|---|---|
+| Participant names in lessons | Initials only (`Ski lesson · J.S.`) |
+| Equipment and support notes (bi-ski, mono, slider, VI…), volunteer numbers | Dropped |
+| (r) | "Requested this instructor" (★ on the board) |
+| (m), (f), (c) | "Instructor preference on file: check the ski sheet before reassigning" (◆); which preference, and why, is not kept |
+| Resort codes DV, CY, BR | Lesson marked offsite "At Deer Valley" etc. |
+| M/U, CXL, Sess, SB | Make-up note, cancelled, session lesson, snowboard lesson |
+| Team or group rosters in the side columns | A head count on that program ("10 on the roster"); names are never stored, and unlabeled or "… STAFF" lists are skipped |
+| FLEX rows | Flex instructors get their own section on the board; one with nothing assigned is **on call** |
+| Rows with no instructor | "Not staffed" row at the top of the board, and an item on Home |
+
+**SLC School District term** is a hand-kept CSV, `data/raw/school_district.csv`, one row per visit or
+room closure, with the columns `date, start, end, school, level, programs, status, rooms, note` (see
+`data/sample/school_district.csv`). Dates are `YYYY-MM-DD`, times like `10:30am`; leave `school` empty
+and fill `rooms` for a room closure.
+
+To give another program its own layout (Equestrian, say), add a view function to
+`roundup/views/programs.py`, list it in `VIEWS`, and set that calendar's `view` in `CALENDARS` in
+`roundup/config.py`.
 
 Per-person settings for real staff (role, department, hourly or salaried, weekly hour limit) go in
 `data/raw/staff_overrides.csv`, which is never committed. `data/sample/staff_overrides.csv` shows the
@@ -164,13 +211,15 @@ don't change.
 |---|---|
 | `app.py` | Entry point: page navigation, header, footer |
 | `roundup/config.py` | Everything you might want to change: brand, departments, locations, time blocks, program codes, rule limits |
-| `roundup/rules.py` | Every scheduling rule, each its own function, plus Find availability |
+| `roundup/rules.py` | Every scheduling rule, each its own function, plus Find a time |
 | `roundup/data.py` | Loads the snapshot for the current mode |
 | `roundup/sources/` | One reader per source, plus shared cleaning |
 | `roundup/refresh.py` | Builds `data/raw/` from `/refresh-data` staging files |
 | `roundup/sample_data.py` | Generates `data/sample/` |
-| `roundup/views/` | One file per page |
-| `roundup/ui.py` | Shared layout, branding, event details and downloads |
+| `roundup/views/` | One file per page (`programs.py` holds the tailored program schedules) |
+| `roundup/calendars.py` | Which calendar each event belongs to, and calendar colors in light and dark |
+| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski workbook) into `data/raw/` |
+| `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads |
 | `docs/BRANDING.md` | Brand notes taken from the NAC website |
 | `tests/` | pytest suite |
 
@@ -178,5 +227,6 @@ don't change.
 
 Values marked **TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
 season, support-level staffing ratios, whether individual lessons count toward the per-block program
-limit, and whether "Park City Mountain Village" means McGrath Mountain Center. The logo file
+limit, whether "Park City Mountain Village" means McGrath Mountain Center, ski lesson and shift times
+per half day, and the school-schedule codes SSH (read as SS) and EQ (read as EAL). The logo file
 `assets/nac_logo.png` isn't in the repository yet; until it is, the header shows the name in navy text.

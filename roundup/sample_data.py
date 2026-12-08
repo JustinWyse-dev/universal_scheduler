@@ -3,7 +3,8 @@
     .\\.venv\\Scripts\\python.exe -m roundup.sample_data
 
 Writes data/sample/: outlook_events.csv, portal_offerings.csv, lodge.csv,
-group_estimates.csv, staff_overrides.csv and refreshed_at.txt, with the same
+group_estimates.csv, staff_overrides.csv, ski_schedule.csv, school_district.csv
+and refreshed_at.txt, with the same
 columns and conventions /refresh-data produces (calendar times include staff
 buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
 room mailboxes as attendees). Every name is invented; addresses use
@@ -21,7 +22,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 
 from . import config as C
-from .sources import metabase, outlook
+from .sources import metabase, outlook, school, ski
 
 DOMAIN = "example.org"
 B = {b["label"].split(" ")[0]: b for b in C.REC_BLOCKS}  # "9:00–10:15" -> block
@@ -46,6 +47,12 @@ GROUPS = ["Sample Elementary School", "Sample High School", "Sample Rehab Partne
           "Sample Recovery Center", "Demo Transition Program", "Sample Scout Troop", "Demo Adult Day Program",
           "Sample Charter Academy", "Demo Therapy Group", "Sample Community Club", "Demo School District"]
 OVERNIGHT = ["Sample Veterans Retreat", "Demo Adaptive Ski Week", "Sample Military Family Camp"]
+# Ski schedule people: invented, and kept apart from the Outlook sample staff.
+SKI_FIRST = ["Alpine", "Banks", "Carver", "Dune", "Edge", "Fern", "Glen", "Haven", "Isle"]
+SKI_LAST = ["Powder", "Corduroy", "Mogul", "Gondola", "Traverse", "Cornice", "Glissade", "Telemark", "Sitzmark"]
+SKI_FLEX = ["Bluebird Hardpack", "Flurry Sastrugi"]  # part-timers listed under FLEX on weekends
+VOL_FIRST = ["Lark", "Moss", "Nova", "Onyx", "Pike", "Rain"]
+VOL_LAST = ["Snowfield", "Icefall", "Hoarfrost", "Rime", "Graupel", "Firn"]
 
 
 @dataclass
@@ -344,7 +351,7 @@ class Generator:
         # 12. Day group in the overnight-only evening block.
         self.program("adventureschedule", "PB", self._weekday(9, 2), EVE, "Sample Community Club",
                      people=[rec[1]], check=False)
-        # 13. An event nobody can parse (shows on Data health).
+        # 13. An event nobody can parse (shows on About the data).
         self.add("camps", "RD - MC Full Day", datetime.combine(fri, time()),
                  datetime.combine(fri + timedelta(days=1), time()), all_day=True)
         # 14. Checks, not conflicts: a school group with custom times across lunch (no
@@ -450,6 +457,101 @@ class Generator:
                          "max_weekly_hours": max_h})
         return pd.DataFrame(rows)
 
+    # ----- ski & snowboard daily schedule (the Excel import's cleaned rows) --
+    def ski_schedule(self) -> pd.DataFrame:
+        """Two weeks of the ski sheet: shifts, lessons (initials only), teams, trainings, time off,
+        flex (on call) instructors, request notes and team roster counts.
+
+        Planted: one lesson with no instructor each weekend day, one cancelled
+        lesson, and one instructor listed on two lessons at once (a conflict).
+        """
+        rng = random.Random(C.SAMPLE_SEED + 7)
+        instructors = [f"{f} {l}" for f, l in zip(SKI_FIRST, SKI_LAST)]
+        volunteers = [f"{f} {l}" for f, l in zip(VOL_FIRST, VOL_LAST)]
+        letters = "ABCDEFGHJKLMNPRSTW"
+        rows = []
+
+        def row(day, half, kind, title="", instructor="", vols=(), location=C.SKI_DEFAULT_LOCATION,
+                status="confirmed", notes="", booked=""):
+            rows.append({"date": day.isoformat(), "half": half, "kind": kind, "title": title,
+                         "instructor": instructor, "volunteers": "; ".join(vols), "location": location,
+                         "status": status, "notes": notes, "booked": str(booked)})
+
+        for offset in range(12):
+            day = self.anchor + timedelta(days=offset)
+            weekend = day.weekday() >= 5
+            # Five days on, two off, staggered so every day is covered.
+            working = [p for i, p in enumerate(instructors) if (day.weekday() + i) % 7 not in (0, 1)]
+            resting = [p for p in instructors if p not in working]
+            for p in resting[:2]:
+                row(day, "AM", "off", instructor=p)
+                row(day, "PM", "off", instructor=p)
+            supervisor = working[0]
+            for p in working:
+                for half in ("AM", "PM"):
+                    row(day, half, "shift", "Supervisor" if p == supervisor else "", p)
+            crew = working[1:]
+            if weekend:
+                row(day, "DAY", "banner", "Session 1")
+                row(day, "AM", "program", "Team Flyers", crew[0], [volunteers[0]], booked=8)
+                row(day, "AM", "program", "Team Flyers", crew[1], booked=8)
+                row(day, "PM", "program", "Howlers", crew[0], [volunteers[1]], booked=6)
+                crew = crew[2:]
+                for p in SKI_FLEX:
+                    row(day, "DAY", "flex", "Flex (on call)", p, notes=ski.ON_CALL_NOTE)
+            if day.weekday() == 3:
+                for half in ("AM", "PM"):
+                    row(day, half, "program", "New Hire Ski Training Day 1", crew[-1])
+                crew = crew[:-1]
+            for half in ("AM", "PM"):
+                n = min(len(crew), 5 if weekend else 3)
+                helpers_free = rng.sample(volunteers[2:], len(volunteers) - 2)
+                for i, p in enumerate(rng.sample(crew, n)):
+                    initials = f"{rng.choice(letters)}.{rng.choice(letters)}."
+                    kind = "Snowboard lesson" if i == 1 else "Ski lesson"
+                    helpers = [helpers_free.pop()] if i % 2 == 0 and helpers_free else []
+                    offsite = weekend and i == 2 and half == "PM"
+                    notes = [f"At {C.SKI_RESORTS['CY']}"] if offsite else []
+                    if i == 0 and half == "AM":
+                        notes.append(ski.REQUESTED_NOTE)
+                    if i == 1 and half == "PM" and offset % 3 == 0:
+                        notes.append(ski.PREFERENCE_NOTE)
+                    row(day, half, "lesson", f"{kind} · {initials}", p, helpers,
+                        location="Offsite" if offsite else C.SKI_DEFAULT_LOCATION, notes="; ".join(notes))
+                if weekend:
+                    row(day, half, "lesson", f"Ski lesson · {rng.choice(letters)}.{rng.choice(letters)}.",
+                        notes="NOT STAFFED: needs an instructor")
+            if offset == 2:
+                row(day, "PM", "lesson", "Ski lesson · Q.Z.", crew[0], status="cancelled")
+            if offset == 5:  # the same instructor on two lessons at once
+                row(day, "AM", "lesson", "Ski lesson · X.Y.", crew[0])
+        return pd.DataFrame(rows, columns=ski.SNAPSHOT_COLUMNS)
+
+    # ----- school district standing schedule ------------------------------
+    def school_district(self) -> pd.DataFrame:
+        """Weekly school visits (Tue elementary, Wed middle, Thu high) up to the winter break."""
+        rows = []
+        visits = {
+            1: [("10:30am", "11:45am", "Maple Elementary (sample)", "Elementary", "IC/TB"),
+                ("12:15pm", "1:30pm", "Juniper Elementary (sample)", "Elementary", "SSH")],
+            2: [("10:30am", "11:45am", "Ridge Middle (sample)", "Middle", "NS/SSH"),
+                ("12:15pm", "1:15pm", "Ridge Middle (sample)", "Middle", "TB")],
+            3: [("10:30am", "11:45am", "Valley High (sample)", "High", "IC/TB"),
+                ("12:00pm", "12:45pm", "Valley High (sample)", "High", "EQ")],
+        }
+        d = self.anchor
+        while d <= min(self.end, date(d.year, 12, 18)):
+            for start, end, place, level, programs in visits.get(d.weekday(), []):
+                cancelled = d == self.anchor + timedelta(days=2) and programs == "NS/SSH"
+                rows.append({"date": d.isoformat(), "start": start, "end": end, "school": place, "level": level,
+                             "programs": programs, "status": "cancelled" if cancelled else "confirmed",
+                             "rooms": "", "note": "Cancelled this date; make-up next week" if cancelled else ""})
+            d += timedelta(days=1)
+        closure = self.anchor + timedelta(days=9)
+        rows.append({"date": closure.isoformat(), "start": "", "end": "", "school": "", "level": "", "programs": "",
+                     "status": "confirmed", "rooms": "Multi-Purpose Room 2; Multi-Purpose Room 3",
+                     "note": "TBD: staging for an event (sample)"})
+        return pd.DataFrame(rows, columns=school.COLUMNS)
 
 def generate(anchor: date | None = None, seed: int | None = None, folder=None) -> dict[str, int]:
     gen = Generator(anchor or C.SAMPLE_ANCHOR_DATE, C.SAMPLE_SEED if seed is None else seed)
@@ -463,6 +565,8 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         metabase.LODGE_FILE: gen.lodge(),
         metabase.GROUP_FILE: gen.group_estimates(),
         "staff_overrides.csv": gen.staff_overrides(),
+        C.SKI_SCHEDULE_FILE: gen.ski_schedule(),
+        C.SCHOOL_DISTRICT_FILE: gen.school_district(),
     }
     for name, df in files.items():
         df.to_csv(folder / name, index=False, encoding="utf-8")

@@ -19,6 +19,38 @@ the website is noted for reference.
 or 18.7px bold). In this app orange is used for borders, icons and alert stripes, not for small text
 or button labels.
 
+## Calendar colors
+
+Calendars share seven color families (`CALENDAR_FAMILIES` in `roundup/config.py`). The color says what
+kind of thing an event is, and the calendar name, shown on every event, says which one. People can tell
+about six or seven colors apart at a glance, so seventeen separate calendar colors stopped helping.
+
+| Family | Calendars | Light | Dark |
+|---|---|---|---|
+| Rec | Rec | `#8E1B5C` | `#A44883` |
+| Ski, snowboard & competition | Ski & Snowboard, Competition | `#015591` (navy, one step lighter) | `#1E66C2` |
+| Adventure & rafting | Adventure, Moab Rafting | `#829E58` (Splore Green, one step lighter) | `#34893B` |
+| Equestrian | Equestrian | `#804810` | `#B19F3C` |
+| Camps, community & groups | Camps, Community, SLC School District, Groups & Military, Group estimates | `#7368D4` | `#9087F6` |
+| Lodge, vehicles & people | Lodge, Vehicles, Volunteers, Interns, On duty & time off | `#028A9B` | `#38AAB3` |
+| Other | Anything no rule places | Duct Tape Grey `#5F6063` | `#9A9B9E` |
+
+How they were picked (and what `tests/test_branding.py` checks):
+
+- **Any two families look different**, because any two calendars can sit side by side: at least 15 apart
+  for full color vision and 8 apart for red- or green-blind vision (OKLab distance x100, color blindness
+  simulated with Machado et al. 2009).
+- **Nothing looks like Moab Orange**, which means "needs attention". That is why Equestrian turns from
+  saddle brown to gold in dark mode: a brown light enough to see on a dark page looks orange.
+- **Contrast:** stripes and checkboxes are at least 3:1 against the page; event text is at least 4.5:1 on
+  the tint behind it.
+- Dark mode has its own steps, checked against the dark page and card colors, not a flipped copy.
+- Status never relies on color: holds and requests are striped and dashed, estimates dotted, cancelled
+  struck through, and each carries a word or icon.
+
+To add a calendar, give it an existing family. A new family needs a color that passes those tests in
+both modes; past seven, fold into the nearest family instead.
+
 ## Type
 
 | Use | Guide | Website | App |

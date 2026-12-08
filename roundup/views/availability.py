@@ -1,4 +1,4 @@
-"""Find availability: open blocks for a program, with the reasons a block is closed."""
+"""Find a time: open blocks for a program (listed first), with the reason each other block is closed."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -21,9 +21,9 @@ _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some s
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Find availability")
-    st.caption("Checks every time block against the rules, staffing on the shared calendars and Portal capacity. "
-               "Read-only: it suggests blocks, it doesn't book anything.")
+    st.title("Find a time")
+    st.caption("Pick a program, dates and group size. Open time blocks come first, and every closed block says "
+               "why. It only suggests times: nothing is booked.")
     with st.form("avail_form", border=True):
         top = st.columns([1, 1])
         start, end = ctx.default_day, min(ctx.default_day + timedelta(days=13), ctx.last_day)
@@ -38,7 +38,7 @@ def render(ctx: ui.Context) -> None:
         support = c[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_HELP[s],
                                  key="avail_support")
         btype = c[2].selectbox("Booking type", C.BOOKING_TYPES, key="avail_type")
-        st.form_submit_button("Find open blocks", type="primary")
+        st.form_submit_button("Find open times", type="primary")
     if isinstance(dates, (list, tuple)) and len(dates) == 2:
         first, last = dates
     else:
@@ -69,6 +69,8 @@ def render(ctx: ui.Context) -> None:
     show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi",
                                 default=["Open", "Request only"], key="avail_show")
     view = result[result["status"].isin(show or ["Open", "Request only", "Blocked"])].copy()
+    order = {"Open": 0, "Request only": 1, "Blocked": 2}
+    view = view.assign(_rank=view["status"].map(order)).sort_values(["_rank", "start"]).drop(columns="_rank")
     view["Status"] = view["status"].map(_STATUS_ICON)
     view["Date"] = view["date"].apply(lambda d: f"{d:%a %b} {d.day}")
     view["portal_spots"] = view["portal_spots"].apply(lambda v: "—" if pd.isna(v) else f"{int(v)}")

@@ -3,7 +3,7 @@
 Each file is matched against config.MANUAL_SOURCES by filename pattern; the
 mapping says which columns hold the title, date and times, and which
 department, event type and status to use. Unmatched files are listed on the
-Data health page and otherwise ignored.
+About the data page and otherwise ignored.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def load(folder: Path) -> tuple[pd.DataFrame, list[str]]:
             continue
         try:
             df = _read_any(path)
-        except Exception as exc:  # noqa: BLE001 - report any read problem on Data health
+        except Exception as exc:  # noqa: BLE001 - report any read problem on About the data
             messages.append(f"{path.name}: couldn't read ({exc}).")
             continue
         missing = [mapping[k] for k in ("title", "date") if mapping.get(k) not in df.columns]

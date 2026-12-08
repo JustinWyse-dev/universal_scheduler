@@ -116,5 +116,5 @@ columns), writes `data/raw/outlook_events.csv`, `portal_offerings.csv`, `lodge.c
 
 ## 6. Report
 
-Tell the user the row counts per file, the window, anything unparsed or unmapped (the Data health page
+Tell the user the row counts per file, the window, anything unparsed or unmapped (the About the data page
 shows the details), and any new room/vehicle/ski-calendar addresses to add to `roundup/config.py`.

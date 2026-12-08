@@ -1,0 +1,14 @@
+date,start,end,school,level,programs,status,rooms,note
+2026-12-08,10:30am,11:45am,Maple Elementary (sample),Elementary,IC/TB,confirmed,,
+2026-12-08,12:15pm,1:30pm,Juniper Elementary (sample),Elementary,SSH,confirmed,,
+2026-12-09,10:30am,11:45am,Ridge Middle (sample),Middle,NS/SSH,cancelled,,Cancelled this date; make-up next week
+2026-12-09,12:15pm,1:15pm,Ridge Middle (sample),Middle,TB,confirmed,,
+2026-12-10,10:30am,11:45am,Valley High (sample),High,IC/TB,confirmed,,
+2026-12-10,12:00pm,12:45pm,Valley High (sample),High,EQ,confirmed,,
+2026-12-15,10:30am,11:45am,Maple Elementary (sample),Elementary,IC/TB,confirmed,,
+2026-12-15,12:15pm,1:30pm,Juniper Elementary (sample),Elementary,SSH,confirmed,,
+2026-12-16,10:30am,11:45am,Ridge Middle (sample),Middle,NS/SSH,confirmed,,
+2026-12-16,12:15pm,1:15pm,Ridge Middle (sample),Middle,TB,confirmed,,
+2026-12-17,10:30am,11:45am,Valley High (sample),High,IC/TB,confirmed,,
+2026-12-17,12:00pm,12:45pm,Valley High (sample),High,EQ,confirmed,,
+2026-12-16,,,,,,confirmed,Multi-Purpose Room 2; Multi-Purpose Room 3,TBD: staging for an event (sample)

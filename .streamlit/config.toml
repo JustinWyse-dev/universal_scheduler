@@ -1,12 +1,33 @@
-# NAC brand theme. Fonts: Futura / Gandhi Sans are licensed, so the app loads the
-# closest free fallbacks (Jost, Lato) in roundup/ui.py and falls back to system fonts.
+# NAC brand themes, light and dark. Fonts: Futura / Gandhi Sans are licensed, so the app
+# loads the closest free fallbacks (Jost, Lato) in roundup/ui.py and falls back to system fonts.
+# The sidebar's "Dark mode" switch (or ⋮ menu > Settings) picks between the two; the first
+# visit follows the computer's own light/dark setting.
 [theme]
-base = "light"
+font = "sans serif"
+baseRadius = "8px"
+showSidebarBorder = true
+
+[theme.light]
 primaryColor = "#003C69"              # NAC Navy
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#E6ECF0"  # navy at 10%
 textColor = "#111111"
-font = "sans serif"
+borderColor = "#D5DCE3"
+linkColor = "#003C69"
+
+[theme.light.sidebar]
+backgroundColor = "#F3F6F8"
+
+[theme.dark]
+primaryColor = "#2F74B5"              # navy lifted for contrast on dark backgrounds
+backgroundColor = "#0E1117"
+secondaryBackgroundColor = "#1A1F2B"
+textColor = "#F2F4F7"
+borderColor = "#2B3240"
+linkColor = "#9CC3E6"
+
+[theme.dark.sidebar]
+backgroundColor = "#131823"
 
 [server]
 headless = true
@@ -16,4 +37,4 @@ runOnSave = false
 gatherUsageStats = false
 
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"

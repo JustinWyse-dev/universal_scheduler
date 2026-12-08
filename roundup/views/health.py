@@ -1,4 +1,4 @@
-"""Data health: what was loaded, what couldn't be read, and what still needs a decision."""
+"""About the data: what was loaded, what couldn't be read, and what still needs a decision."""
 from __future__ import annotations
 
 import pandas as pd
@@ -9,7 +9,8 @@ from .. import ui
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Data health")
+    st.title("About the data")
+    st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read.")
     snap = ctx.snap
     ev = snap.events
     m = st.columns(4)
@@ -107,7 +108,7 @@ def render(ctx: ui.Context) -> None:
     st.markdown(
         "- **Season boundaries** (max programs per block): Winter Nov 25 – Apr 15, Spring to May 31, Summer to "
         "Aug 31, Fall to Nov 24 (`SEASONS` in config.py).\n"
-        "- **Support ratios** used by Find availability: I = 6, II = 3, III = 1 participants per staff member.\n"
+        "- **Support ratios** used by Find a time: I = 6, II = 3, III = 1 participants per staff member.\n"
         "- **Park City Mountain Village** is mapped to McGrath Mountain Center.\n"
         "- **Ski & Snowboard calendar** (`nac.skiboard@`) isn't shared with the account that runs /refresh-data yet, "
         "so ski lessons come only from Portal offerings.\n"

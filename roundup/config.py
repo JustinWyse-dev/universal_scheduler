@@ -133,7 +133,7 @@ LOCATION_MAP = {
 }
 
 # Room mailboxes (local part of the address) -> room name. Rooms found in
-# attendees that aren't listed here show on the Data health page.
+# attendees that aren't listed here show on the About the data page.
 ROOM_MAILBOXES = {
     "thehub": "The Hub",
     "thehubconferenceroom": "Hub Conference Room",
@@ -193,7 +193,106 @@ SOURCES = {
     "lodge": "Booker25 lodge reservations (Metabase)",
     "group_estimates": "Salesforce group estimates (Metabase)",
     "manual": "Manual drops",
+    "ski_schedule": "Ski & Snowboard daily schedule (Excel)",
+    "school_district": "SLC School District schedule",
 }
+
+# ---------------------------------------------------------------------------
+# Ski & Snowboard daily schedule (Excel workbook, one sheet per day)
+# ---------------------------------------------------------------------------
+# Imported with:  python -m roundup.import_schedule ski "<path to .xlsx>"
+# Only the schedule shape is kept: instructors, volunteers, AM/PM assignments,
+# flex (on call) instructors, request markers as plain notes and roster head
+# counts. Participant names become initials; equipment and support notes
+# (bi-ski, mono, VI, …) are dropped; roster names are counted, never stored.
+SKI_SCHEDULE_FILE = "ski_schedule.csv"
+# Lesson times per half day (TO CONFIRM) and the instructor shift around them.
+SKI_HALF_DAYS = {"AM": (time(9, 0), time(11, 30)), "PM": (time(12, 30), time(15, 0))}
+SKI_SHIFT_HALVES = {"AM": (time(8, 30), time(12, 0)), "PM": (time(12, 0), time(15, 30))}
+SKI_DEFAULT_LOCATION = "McGrath Mountain Center"
+# Resort codes from the workbook key; lessons there are off campus.
+SKI_RESORTS = {"DV": "Deer Valley", "CY": "Canyons", "BR": "Brighton"}
+
+# ---------------------------------------------------------------------------
+# SLC School District standing schedule
+# ---------------------------------------------------------------------------
+# A CSV (data/raw/school_district.csv) with one row per school visit or room
+# closure; see README. The district sets its own times, so these events skip
+# the time-block rules (TO CONFIRM).
+SCHOOL_DISTRICT_FILE = "school_district.csv"
+SCHOOL_DISTRICT_LABEL = "SLC School District"
+# Codes used in school schedules that aren't NAC program codes (TO CONFIRM).
+PROGRAM_CODE_ALIASES = {"SSH": "SS", "EQ": "EAL"}
+# Sources whose events set their own times (skip the time-block rules).
+TIME_BLOCK_EXEMPT_SOURCES = ("school_district",)
+
+# ---------------------------------------------------------------------------
+# Calendars (the "My calendars" list, like Outlook)
+# ---------------------------------------------------------------------------
+# Every event belongs to one calendar and can also show on others (a program
+# that uses a bus also shows on Vehicles). Rules for which calendar an event
+# lands on live in roundup/calendars.py. "view" picks the tailored page on
+# Program schedules (see roundup/views/programs.py); "week" is the general
+# calendar. Add a program by adding an entry here and giving it a family.
+#
+# Colors come in seven families: the color says what kind of thing an event is
+# and the name says which calendar. People can tell about six or seven colors
+# apart at a glance, so related calendars share one (Ski & Snowboard and
+# Competition are both "snow"). Each family has its own light- and dark-mode
+# color, picked so every two families look different with full color vision and
+# with red- or green-blindness, none looks like Moab Orange (kept for alerts),
+# stripes pass 3:1 against the page and event text passes 4.5:1 on the tint
+# behind it. Snow is navy one step lighter and Adventure is Splore Green one
+# step lighter. Check tests/test_branding.py and docs/BRANDING.md before
+# changing one.
+CALENDAR_FAMILIES: dict[str, dict[str, str]] = {
+    "snow": {"label": "Ski, snowboard & competition", "light": "#015591", "dark": "#1E66C2"},
+    "rec": {"label": "Rec", "light": "#8E1B5C", "dark": "#A44883"},
+    "adventure": {"label": "Adventure & rafting", "light": "#829E58", "dark": "#34893B"},
+    "equestrian": {"label": "Equestrian", "light": "#804810", "dark": "#B19F3C"},
+    "community": {"label": "Camps, community & groups", "light": "#7368D4", "dark": "#9087F6"},
+    "operations": {"label": "Lodge, vehicles & people", "light": "#028A9B", "dark": "#38AAB3"},
+    # Neutral grey for anything no rule places.
+    "other": {"label": "Other", "light": GREY, "dark": "#9A9B9E"},
+}
+CALENDARS: dict[str, dict] = {
+    "rec": {"label": "Rec", "group": "Programs", "family": "rec", "view": "week"},
+    "ski": {"label": "Ski & Snowboard", "group": "Programs", "family": "snow", "view": "ski"},
+    "competition": {"label": "Competition", "group": "Programs", "family": "snow", "view": "week"},
+    "adventure": {"label": "Adventure", "group": "Programs", "family": "adventure", "view": "week"},
+    "moab": {"label": "Moab Rafting", "group": "Programs", "family": "adventure", "view": "week"},
+    "equestrian": {"label": "Equestrian", "group": "Programs", "family": "equestrian", "view": "week"},
+    "camps": {"label": "Camps", "group": "Programs", "family": "community", "view": "week"},
+    "community": {"label": "Community", "group": "Community & groups", "family": "community", "view": "week"},
+    "slcsd": {"label": SCHOOL_DISTRICT_LABEL, "group": "Community & groups", "family": "community",
+              "view": "school"},
+    "groups": {"label": "Groups & Military", "group": "Community & groups", "family": "community",
+               "view": "week"},
+    # Off by default: estimated future group days, not bookings.
+    "estimates": {"label": "Group estimates (not booked)", "group": "Community & groups",
+                  "family": "community", "view": "week", "default": False},
+    "lodge": {"label": "Lodge", "group": "Operations", "family": "operations", "view": "lodge"},
+    "vehicles": {"label": "Vehicles", "group": "Operations", "family": "operations", "view": "vehicles"},
+    "volunteers": {"label": "Volunteers", "group": "Operations", "family": "operations", "view": "volunteers"},
+    "interns": {"label": "Interns", "group": "Operations", "family": "operations", "view": "week"},
+    # Off by default: people's time off and duty, not programs (Home lists them under "On duty").
+    "staff": {"label": "On duty & time off", "group": "Operations", "family": "operations", "view": "week",
+              "default": False},
+    "other": {"label": "Other", "group": "Operations", "family": "other", "view": "week"},
+}
+# Department -> calendar, for events no more specific rule places.
+DEPARTMENT_CALENDARS = {
+    "Recreation": "rec", "Adventure": "adventure", "Ski & Snowboard": "ski", "Equestrian": "equestrian",
+    "Groups & Military": "groups", "Competition": "competition", "Moab Rafting": "moab",
+    "Volunteers": "volunteers", "Lodge": "lodge", "Equipment": "vehicles",
+    "Camps/Community/Education": "community",
+}
+# Title or group words that put an event on a calendar (lowercase substrings).
+CALENDAR_KEYWORDS = {"slcsd": ("slcsd", "school district")}
+# Shown on the calendar only when "Show staff shifts" is on (they're the
+# working window around programs, not appointments).
+# "flex" marks a ski flex instructor for the day (they work only what's assigned).
+SHIFT_LIKE_TYPES = ("staff shift", "GF shift", "flex")
 
 # Default department per Outlook calendar.
 CALENDAR_DEPARTMENTS = {
@@ -296,10 +395,6 @@ MANUAL_SOURCES = {
         "title": "Group", "date": "Date", "start_time": "Start", "end_time": "End",
         "department": "Groups & Military", "event_type": "overnight group", "status": "draft",
     },
-    "*ski*schedule*": {
-        "title": "Lesson", "date": "Date", "start_time": "Start", "end_time": "End",
-        "department": "Ski & Snowboard", "event_type": "individual lesson", "status": "confirmed",
-    },
     "*handson*": {
         "title": "Opportunity", "date": "Date", "start_time": "Start Time", "end_time": "End Time",
         "department": "Volunteers", "event_type": "staff shift", "status": "confirmed",
@@ -311,7 +406,7 @@ MANUAL_SOURCES = {
 # ---------------------------------------------------------------------------
 EVENT_TYPES = [
     "session", "individual lesson", "offering", "day group", "overnight group", "camp",
-    "staff shift", "GF shift", "MOD", "time off", "vehicle", "room booking",
+    "staff shift", "GF shift", "flex", "MOD", "on call", "time off", "vehicle", "room booking",
     "lodge stay", "training", "meeting",
 ]
 # Programs (count toward rules about program blocks).
@@ -369,7 +464,7 @@ SKI_SEASON = (date(2026, 11, 25), date(2027, 4, 15))
 # before / after: staff buffer minutes. blocks: block set to use.
 # days: allowed weekdays (Mon=0 … Sun=6). no_double_book: never two at once.
 # seasons: when offered (demo assumption, TO CONFIRM). room/location/equipment:
-# defaults for Find availability.
+# defaults for Find a time.
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
 WEEKDAYS = (0, 1, 2, 3, 4)
 ALL_SEASONS = ("Winter", "Spring", "Summer", "Fall")
@@ -451,7 +546,7 @@ STAFF_POOLS["SKI"] = (("instructor", "program specialist", "volunteer", "intern"
 STAFF_POOLS["EAL"] = (("instructor", "program specialist"), ("Equestrian",))
 OVERNIGHT_EXTRA_POOL = (("group facilitator",), ("Groups & Military",))
 
-# Booking types offered on the Find availability page.
+# Booking types offered on the Find a time page.
 BOOKING_TYPES = ["day group", "overnight group", "camp", "individual lesson", "session"]
 
 # ---------------------------------------------------------------------------

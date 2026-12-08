@@ -26,7 +26,7 @@ def _evidence(event_ids, ctx: ui.Context, key: str) -> None:
 
 def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
     cls = "rb-alert" if v["severity"] == "conflict" else "rb-check"
-    tag = "⚠ Conflict" if v["severity"] == "conflict" else "◇ Check"
+    tag = "⚠ Conflict" if v["severity"] == "conflict" else "ⓘ Check"
     if v["request_only"]:
         tag = "? Needs a request"
     with st.container(border=True):
@@ -34,7 +34,7 @@ def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
                     f"<span class='rb-muted'>· {v['date']:%a %b} {v['date'].day}</span><br>"
                     f"{html.escape(v['message'])}</div>", unsafe_allow_html=True)
         if v["recommendation"]:
-            st.markdown(f"**Suggested:** {ui._md(v['recommendation'])}")
+            st.markdown(f"**Suggested fix:** {ui._md(v['recommendation'])}")
         if v["event_ids"]:
             _evidence(v["event_ids"], ctx, key=v["key"])
         if dismissed:
@@ -84,6 +84,8 @@ def agenda_markdown(ctx: ui.Context, hits: pd.DataFrame, pending: pd.DataFrame, 
 
 def render(ctx: ui.Context) -> None:
     st.title("Conflicts")
+    st.caption("Rule breaks to fix and softer checks, each with a suggested fix. Dismissing only hides an item in "
+               "this browser tab: nothing changes in Outlook or Salesforce.")
     c = st.columns([2, 2, 2, 1])
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=28, key="conf_dates")

@@ -1,19 +1,54 @@
-"""Brand colors must meet WCAG AA contrast wherever the app puts text on them."""
+"""Brand colors must meet WCAG AA contrast wherever the app puts text on them,
+and calendar colors must stay easy to tell apart, including with color blindness."""
 from __future__ import annotations
+
+import itertools
+import math
 
 from roundup import config as C
 
 
-def _lum(hex_color: str) -> float:
+def _linear(hex_color: str) -> list[float]:
     h = hex_color.lstrip("#")
     rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
-    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+
+
+def _lum(hex_color: str) -> float:
+    r, g, b = _linear(hex_color)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
 def contrast(a: str, b: str) -> float:
     la, lb = sorted((_lum(a), _lum(b)), reverse=True)
     return (la + 0.05) / (lb + 0.05)
+
+
+# Red-blind (protan) and green-blind (deutan) vision, Machado, Oliveira & Fernandes (2009), full severity.
+_CVD = {
+    "protan": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    "deutan": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+}
+
+
+def _oklab(rgb: list[float]) -> tuple[float, float, float]:
+    r, g, b = rgb
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def difference(a: str, b: str, vision: str | None = None) -> float:
+    """How different two colors look (OKLab distance x100), optionally as seen with color blindness."""
+    def seen(h: str) -> tuple[float, float, float]:
+        rgb = _linear(h)
+        if vision:
+            rgb = [min(1.0, max(0.0, sum(m * c for m, c in zip(row, rgb)))) for row in _CVD[vision]]
+        return _oklab(rgb)
+    return 100 * math.dist(seen(a), seen(b))
 
 
 def test_department_colors_meet_aa():
@@ -37,3 +72,48 @@ def test_orange_never_used_for_small_text_on_white():
 def test_every_status_has_a_symbol_not_only_a_color():
     for key, s in C.STATUSES.items():
         assert s["icon"] and s["label"] and s["border"], key
+
+
+def test_calendar_colors_meet_aa_in_light_and_dark():
+    from roundup import calendars
+    for key in C.CALENDARS:
+        light, dark = calendars.swatch(key, False), calendars.swatch(key, True)
+        # The stripe and checkbox are UI parts (3:1); event text sits on the tint (4.5:1).
+        assert contrast(light["bar"], C.WHITE) >= 3, key
+        assert contrast(light["text"], light["fill"]) >= 4.5, key
+        assert contrast(dark["bar"], calendars.DARK_BG) >= 3, key
+        assert contrast(dark["text"], dark["fill"]) >= 4.5, key
+
+
+def test_calendars_share_a_few_color_families():
+    # People can tell about six or seven colors apart at a glance, so related calendars share one.
+    assert len(C.CALENDAR_FAMILIES) <= 7
+    used = {cal["family"] for cal in C.CALENDARS.values()}
+    assert used == set(C.CALENDAR_FAMILIES)  # every calendar has a family, and no family is unused
+    for fam in C.CALENDAR_FAMILIES.values():
+        assert fam["label"] and fam["light"].startswith("#") and fam["dark"].startswith("#")
+
+
+def test_color_families_stay_apart_and_clear_of_alert_orange():
+    # Any two calendars can sit side by side, so every pair of families is checked:
+    # 15 apart for full color vision, 8 apart for red- or green-blind vision.
+    # "other" is the neutral grey for anything no rule places.
+    colored = [f for f in C.CALENDAR_FAMILIES if f != "other"]
+    for mode in ("light", "dark"):
+        for fa, fb in itertools.combinations(colored, 2):
+            a, b = C.CALENDAR_FAMILIES[fa][mode], C.CALENDAR_FAMILIES[fb][mode]
+            assert difference(a, b) >= 15, (mode, fa, fb, round(difference(a, b), 1))
+            for vision in _CVD:
+                assert difference(a, b, vision) >= 8, (mode, vision, fa, fb, round(difference(a, b, vision), 1))
+        # Moab Orange means "needs attention", so no calendar may look like it.
+        for f in C.CALENDAR_FAMILIES:
+            c = C.CALENDAR_FAMILIES[f][mode]
+            assert difference(c, C.ORANGE) >= 15, (mode, f, round(difference(c, C.ORANGE), 1))
+
+
+def test_dark_palette_text_meets_aa():
+    from roundup import ui
+    for bg in ("card", "surface"):
+        for fg in ("ink", "heading", "muted", "link"):
+            assert contrast(ui.DARK[fg], ui.DARK[bg]) >= 4.5, (fg, bg)
+            assert contrast(ui.LIGHT[fg], ui.LIGHT[bg]) >= 4.5, (fg, bg)

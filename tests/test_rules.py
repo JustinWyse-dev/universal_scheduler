@@ -161,6 +161,16 @@ def test_staff_double_booked():
     assert len(hits) == 1 and hits[0].severity == "conflict" and hits[0].subject == "Sam"
 
 
+def test_two_lessons_at_once_is_double_booking():
+    # Masked lesson titles look alike; two different lessons for one instructor still clash.
+    a = ev("Ski lesson · A.B.", event_type="individual lesson", code="SKI", staff=["sam"])
+    b = ev("Ski lesson · C.D.", event_type="individual lesson", code="SKI", staff=["sam"])
+    hits = rules.check_staff_double_booking(events(a, b), staff_df(person("sam")))
+    assert len(hits) == 1 and hits[0].severity == "conflict"
+    same_entry_twice = ev("Ski lesson · A.B.", event_type="individual lesson", code="SKI", staff=["sam"])
+    assert rules.check_staff_double_booking(events(a, same_entry_twice), staff_df(person("sam"))) == []
+
+
 def test_staff_buffers_overlap_is_tight_turnaround_check():
     a = ev("IC - One", start=f"{WED} 10:30", end=f"{WED} 11:45", buffer_after_min=15, staff=["sam"])
     b = ev("AR - Two", start=f"{WED} 11:45", end=f"{WED} 13:00", staff=["sam"])

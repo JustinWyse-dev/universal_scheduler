@@ -1,137 +1,361 @@
-"""Calendar: month / week / day / list views with filters, colored by department."""
+"""Calendar: every NAC calendar in one place, Outlook style.
+
+Left rail: a mini month to jump to any day (days with conflicts are
+underlined), "My calendars" (each with its own color) to switch calendars on
+and off, then more filters. Main area: Day, Work week, Week (the default),
+Month or Agenda. Click an event for its details; click a day in Month to open
+that day. The day is shared with Home and Program schedules.
+"""
 from __future__ import annotations
 
+import calendar as pycal
 import hashlib
-import html
+from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
 
+from .. import calendars
 from .. import config as C
-from .. import ui
+from .. import data, ui
 
-# Holds, requests, drafts and estimates differ by border style, background and a
-# text prefix, not just color.
-_CSS = f"""
-.fc {{ font-family: {C.BODY_FONT_STACK}; }}
-.fc .fc-toolbar-title {{ font-family: {C.HEADING_FONT_STACK}; color: {C.NAVY}; font-weight: 700; }}
-.fc .fc-button-primary {{ background: {C.NAVY}; border-color: {C.NAVY}; text-transform: uppercase;
-  font-weight: 700; letter-spacing: .03em; }}
-.fc .fc-button-primary:not(:disabled).fc-button-active {{ background: {C.INK}; border-color: {C.INK}; }}
-.fc-event {{ border-width: 2px !important; }}
-.fc-event.rb-hold, .fc-event.rb-request {{ border-style: dashed !important; }}
-.fc-event.rb-draft, .fc-event.rb-estimate {{ border-style: dotted !important; border-width: 3px !important; }}
-.fc-event.rb-estimate {{ background-image: repeating-linear-gradient(135deg, rgba(0,60,105,.10) 0 6px,
-  transparent 6px 12px) !important; }}
+PAGE = "calendar"
+VIEWS = {"Day": "timeGridDay", "Work week": "workWeek", "Week": "timeGridWeek", "Month": "dayGridMonth",
+         "Agenda": "agenda"}
+
+
+# ---------------------------------------------------------------------------
+# Where the calendar is pointed (the shared day, see ui.current_day)
+# ---------------------------------------------------------------------------
+def _anchor(ctx: ui.Context) -> date:
+    return ui.current_day(ctx)
+
+
+def _view() -> str:
+    return st.session_state.setdefault("cal_view", "Week")
+
+
+def _monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def _range(view: str, anchor: date) -> tuple[date, date]:
+    if view == "Day":
+        return anchor, anchor
+    if view == "Work week":
+        return _monday(anchor), _monday(anchor) + timedelta(days=4)
+    if view == "Week":
+        return _monday(anchor), _monday(anchor) + timedelta(days=6)
+    if view == "Month":
+        first = anchor.replace(day=1)
+        return first, first.replace(day=pycal.monthrange(first.year, first.month)[1])
+    return anchor, anchor + timedelta(days=6)
+
+
+def _shifted(view: str, anchor: date, step: int) -> date:
+    if view == "Day":
+        return anchor + timedelta(days=step)
+    if view == "Month":
+        y, m = divmod(anchor.month - 1 + step, 12)
+        year, month = anchor.year + y, m + 1
+        return date(year, month, min(anchor.day, pycal.monthrange(year, month)[1]))
+    return anchor + timedelta(days=7 * step)
+
+
+def _title(view: str, first: date, last: date) -> str:
+    if view == "Day":
+        return f"{first:%A, %B} {first.day}, {first.year}"
+    if view == "Month":
+        return f"{first:%B %Y}"
+    if first.year != last.year:
+        return f"{first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}"
+    if first.month != last.month:
+        return f"{first:%b} {first.day} – {last:%b} {last.day}, {last.year}"
+    return f"{first:%B} {first.day} – {last.day}, {last.year}"
+
+
+def _go(step: int) -> None:
+    ui.set_day(_shifted(_view(), st.session_state[ui.DAY_KEY], step))
+
+
+def _set_view() -> None:
+    st.session_state["cal_view"] = st.session_state.get("cal_view_w") or _view()
+
+
+def today_for(ctx: ui.Context) -> date:
+    return ui.today(ctx)
+
+
+# ---------------------------------------------------------------------------
+# Look (FullCalendar renders in its own frame, so it gets its colors here)
+# ---------------------------------------------------------------------------
+def _css(p: dict[str, str]) -> str:
+    return f"""
+.fc {{ font-family: {C.BODY_FONT_STACK}; color: {p['ink']}; background: {p['card']};
+  --fc-border-color: {p['grid']}; --fc-page-bg-color: {p['card']}; --fc-neutral-bg-color: {p['surface']};
+  --fc-today-bg-color: {p['today']}; --fc-now-indicator-color: {C.ORANGE}; --fc-non-business-color: {p['surface']}88;
+  --fc-list-event-hover-bg-color: {p['surface']}; --fc-highlight-color: {p['today']}; }}
+.fc-theme-standard .fc-scrollgrid {{ border: 1px solid {p['border']}; border-radius: 10px; overflow: hidden; }}
+.fc .fc-col-header-cell {{ padding: .35rem 0; background: {p['card']}; }}
+.fc .fc-col-header-cell-cushion {{ color: {p['muted']}; font-weight: 600; text-decoration: none; font-size: .82rem;
+  text-transform: uppercase; letter-spacing: .04em; }}
+.fc .fc-col-header-cell.fc-day-today {{ box-shadow: inset 0 -3px 0 {C.ORANGE}; }}
+.fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {{ color: {p['heading']}; }}
+.fc .fc-daygrid-day-number {{ color: {p['ink']}; text-decoration: none; font-weight: 600; font-size: .85rem; }}
+.fc .fc-day-today .fc-daygrid-day-number {{ background: {p['heading']}; color: {p['card']}; border-radius: 999px;
+  min-width: 1.6em; text-align: center; margin: 2px; padding: 1px 6px; }}
+.fc .fc-day-other .fc-daygrid-day-number {{ color: {p['muted']}; }}
+.fc .fc-daygrid-day {{ cursor: pointer; }}
+.fc .fc-timegrid-slot {{ height: 1.75em; }}
+.fc .fc-timegrid-slot-minor {{ border-top-style: dotted; }}
+.fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion {{ color: {p['muted']}; font-size: .74rem;
+  text-transform: lowercase; }}
+.fc-event {{ border-width: 1px !important; border-left-width: 4px !important; border-radius: 5px !important;
+  font-size: .78rem; box-shadow: none !important; cursor: pointer; }}
+.fc-event .fc-event-main {{ padding: 1px 4px; }}
+.fc-event:hover {{ filter: brightness(0.96); }}
+.fc-timegrid-event .fc-event-time {{ font-weight: 600; font-size: .72rem; opacity: .9; }}
+.fc-timegrid-event .fc-event-title {{ font-weight: 600; }}
+.fc-daygrid-block-event .fc-event-time {{ font-weight: 700; }}
+.fc-event.rb-hold, .fc-event.rb-request {{ border-style: dashed !important;
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.14) 6px 12px); }}
+.fc-event.rb-draft, .fc-event.rb-estimate {{ border-style: dotted !important; }}
+.fc-event.rb-cancelled {{ opacity: .6; }}
 .fc-event.rb-cancelled .fc-event-title {{ text-decoration: line-through; }}
-.fc-event.rb-cancelled {{ opacity: .75; }}
-.fc .fc-timegrid-more-link, .fc .fc-daygrid-more-link {{ color: {C.NAVY}; font-weight: 700; }}
+.fc .fc-more-link, .fc .fc-timegrid-more-link {{ color: {p['link']}; font-weight: 700; background: {p['surface']};
+  border-radius: 4px; }}
+.fc .fc-popover {{ background: {p['card']}; border-color: {p['border']}; border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); }}
+.fc .fc-popover-header {{ background: {p['surface']}; color: {p['ink']}; font-weight: 700; }}
+.fc .fc-list {{ border-radius: 10px; overflow: hidden; border-color: {p['border']}; }}
+.fc .fc-list-day-cushion {{ background: {p['surface']} !important; color: {p['heading']}; }}
+.fc .fc-list-day-text, .fc .fc-list-day-side-text {{ color: {p['heading']}; text-decoration: none; font-weight: 700; }}
+.fc .fc-list-event td {{ color: {p['ink']}; border-color: {p['grid']}; }}
+.fc .fc-list-event-time {{ color: {p['muted']}; white-space: nowrap; }}
+.fc .fc-list-event-dot {{ border-width: 6px; }}
+.fc .fc-list-empty {{ background: {p['card']}; color: {p['muted']}; }}
 """
 
 
-def _fc_event(ev, staff_names: dict[str, str]) -> dict:
-    dept = C.DEPARTMENTS.get(ev["department"], C.DEPARTMENTS[C.UNASSIGNED])
-    status = C.STATUSES.get(ev["status"], C.STATUSES["confirmed"])
-    confirmed = ev["status"] == "confirmed"
-    prefix = "" if confirmed else f"{status['icon']} {status['label'].upper()} · "
-    classes = [f"rb-{ev['status']}"]
+def _mini_css(p: dict[str, str]) -> str:
+    return f"""
+.fc {{ font-family: {C.BODY_FONT_STACK}; font-size: .76rem; color: {p['ink']}; background: transparent;
+  --fc-border-color: transparent; --fc-page-bg-color: transparent; --fc-today-bg-color: transparent; }}
+.fc .fc-toolbar.fc-header-toolbar {{ margin-bottom: .2rem; }}
+.fc .fc-toolbar-title {{ font-family: {C.HEADING_FONT_STACK}; font-size: .95rem; font-weight: 700;
+  color: {p['heading']}; }}
+.fc .fc-button, .fc .fc-button-primary {{ background: transparent !important; border: none !important;
+  color: {p['ink']} !important; box-shadow: none !important; padding: .1rem .3rem; }}
+.fc .fc-button:hover {{ background: {p['surface']} !important; }}
+.fc-theme-standard td, .fc-theme-standard th, .fc-theme-standard .fc-scrollgrid {{ border: none !important; }}
+.fc .fc-col-header-cell-cushion {{ color: {p['muted']}; font-weight: 600; text-decoration: none; }}
+.fc .fc-daygrid-day-frame {{ min-height: 0 !important; }}
+.fc .fc-daygrid-day-top {{ justify-content: center; }}
+.fc .fc-daygrid-day-number {{ color: {p['ink']}; text-decoration: none; padding: 3px 0; width: 1.9em;
+  text-align: center; border-radius: 999px; }}
+.fc .fc-daygrid-day:hover .fc-daygrid-day-number {{ background: {p['surface']}; }}
+.fc .fc-day-other .fc-daygrid-day-number {{ color: {p['muted']}; opacity: .7; }}
+.fc .fc-day-today .fc-daygrid-day-number {{ background: {p['heading']} !important; color: {p['card']}; font-weight: 700; }}
+.fc .fc-daygrid-day-events {{ display: none; }}
+.fc .fc-daygrid-day {{ cursor: pointer; }}
+.fc .fc-bg-event {{ background: {p['today']}; opacity: 1; }}
+.fc .fc-bg-event.rb-problem {{ background: transparent !important; box-shadow: inset 0 -3px 0 {C.ORANGE}; }}
+"""
+
+
+def _fc_event(ev: dict, dark: bool, card: str) -> dict:
+    cal = ev.get("cal", "other")
+    sw = calendars.swatch(cal, dark)
+    status = ev["status"]
+    info = C.STATUSES.get(status, {"icon": "•", "label": status})
+    prefix = "" if status == "confirmed" else f"{info['icon']} {info['label']} · "
+    fmt = "%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"
     return {
         "id": ev["event_id"],
         "title": f"{prefix}{ev['title']}",
-        "start": ev["start"].strftime("%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"),
-        "end": ev["end"].strftime("%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"),
+        "start": ev["start"].strftime(fmt),
+        "end": ev["end"].strftime(fmt),
         "allDay": bool(ev["all_day"]),
-        "backgroundColor": dept["bg"] if confirmed else C.WHITE,
-        "borderColor": dept["bg"] if dept["bg"] not in (C.WHITE, "#E7E7E8", "#D9E2E9") else C.GREY,
-        "textColor": dept["text"] if confirmed else C.INK,
-        "classNames": classes,
-        "extendedProps": {"department": ev["department"], "status": status["label"],
-                          "staff": ", ".join(staff_names.get(s, s) for s in ev["staff"][:6])},
+        "backgroundColor": card if status in C.PENDING_STATUSES else sw["fill"],
+        "borderColor": sw["bar"],
+        "textColor": sw["text"],
+        "classNames": [f"rb-{status}", f"rb-cal-{cal}"],
     }
 
 
-def _filters(events: pd.DataFrame, ctx: ui.Context) -> pd.DataFrame:
-    with st.expander("Filters", expanded=True, icon=":material/filter_list:"):
-        c = st.columns(4)
-        depts = c[0].multiselect("Department", sorted(events["department"].unique()), key="cal_dept")
-        sources = c[1].multiselect("Source", sorted(events["source"].unique()),
-                                   format_func=lambda s: C.SOURCES.get(s, s), key="cal_source")
-        locs = c[2].multiselect("Location", sorted(l for l in events["location"].unique() if l), key="cal_loc")
-        codes = sorted({code for pc in events["program_code"] for code in pc.split("/") if code})
-        progs = c[3].multiselect("Program", codes, format_func=lambda k: f"{k} · {C.PROGRAMS[k]['name']}"
-                                 if k in C.PROGRAMS else k, key="cal_prog")
-        c = st.columns(4)
+# ---------------------------------------------------------------------------
+# Pieces of the page
+# ---------------------------------------------------------------------------
+def _toolbar(ctx: ui.Context, view: str, first: date, last: date) -> str:
+    today = today_for(ctx)
+    if st.session_state.get("cal_view_w") != view:
+        st.session_state["cal_view_w"] = view  # e.g. a click on a day in Month opened Day
+    with st.container(key="cal_toolbar"):
+        c = st.columns([1.15, 0.5, 0.5, 3.1, 4.7, 2.4], vertical_alignment="center", gap="small")
+        c[0].button("Today", key="cal_today", on_click=ui.set_day, args=(today,),
+                    help=f"Go to {today:%A, %B} {today.day}", width="stretch")
+        c[1].button("", key="cal_prev", on_click=_go, args=(-1,), icon=":material/chevron_left:", help="Back")
+        c[2].button("", key="cal_next", on_click=_go, args=(1,), icon=":material/chevron_right:", help="Forward")
+        with c[3].container(key="cal_title"):
+            st.markdown(_title(view, first, last))
+        c[4].segmented_control("View", list(VIEWS), key="cal_view_w", on_change=_set_view, required=True,
+                               label_visibility="collapsed")
+        query = c[5].text_input("Search", key="cal_q", placeholder="Search titles, groups, places",
+                                label_visibility="collapsed", icon=":material/search:")
+    return query.strip()
+
+
+def _problem_days(ctx: ui.Context) -> set[date]:
+    v = ui.active_violations(ctx)
+    return set(v["date"]) if not v.empty else set()
+
+
+def _mini_month(ctx: ui.Context, anchor: date, first: date, last: date, p: dict, dark: bool) -> None:
+    options = {
+        "initialView": "dayGridMonth", "initialDate": anchor.isoformat(), "timeZone": "UTC",
+        "now": today_for(ctx).isoformat(), "firstDay": 1, "fixedWeekCount": False, "height": 262,
+        "headerToolbar": {"left": "title", "center": "", "right": "prev,next"},
+        "titleFormat": {"month": "long", "year": "numeric"}, "dayHeaderFormat": {"weekday": "narrow"},
+    }
+    span = [{"start": first.isoformat(), "end": (last + timedelta(days=1)).isoformat(), "display": "background"}]
+    month0 = anchor.replace(day=1) - timedelta(days=7)
+    span += [{"start": d.isoformat(), "end": (d + timedelta(days=1)).isoformat(), "display": "background",
+              "classNames": ["rb-problem"]} for d in sorted(_problem_days(ctx)) if month0 <= d <= month0 + timedelta(days=50)]
+    state = calendar(events=span, options=options, custom_css=_mini_css(p), callbacks=["dateClick"],
+                     key=f"mini-{anchor:%Y%m}-{first}-{int(dark)}-{len(span)}-{ui.nonce('mini')}")
+    if isinstance(state, dict) and state.get("callback") == "dateClick":
+        picked = str(state.get("dateClick", {}).get("date", ""))[:10]
+        try:
+            ui.set_day(date.fromisoformat(picked))
+        except ValueError:
+            return
+        ui.bump("mini")
+        st.rerun()
+
+
+def _more_filters(events: pd.DataFrame, ctx: ui.Context) -> pd.DataFrame:
+    with st.expander("More filters", icon=":material/filter_list:"):
         staff_ids = sorted({s for ids in events["staff"] for s in ids}, key=ctx.staff_name)
-        people = c[0].multiselect("Staff", staff_ids, format_func=ctx.staff_name, key="cal_staff")
-        types = c[1].multiselect("Event type", sorted(events["event_type"].unique()), key="cal_type")
-        statuses = c[2].multiselect("Status", [s for s in C.STATUSES if s in set(events["status"])],
-                                    format_func=ui.status_text, key="cal_status")
-        text = c[3].text_input("Search", placeholder="Title, group, notes…", key="cal_text")
-        show_cancelled = st.toggle("Show cancelled", value=False, key="cal_cancelled")
-    df = events if show_cancelled or "cancelled" in statuses else events[events["status"] != "cancelled"]
-    if depts:
-        df = df[df["department"].isin(depts)]
-    if sources:
-        df = df[df["source"].isin(sources)]
-    if locs:
-        df = df[df["location"].isin(locs)]
-    if progs:
-        df = df[df["program_code"].apply(lambda pc: bool(set(pc.split("/")) & set(progs)))]
+        people = st.multiselect("Staff", staff_ids, format_func=ctx.staff_name, key="cal_staff")
+        locs = st.multiselect("Location", sorted(x for x in events["location"].unique() if x), key="cal_loc")
+        statuses = st.multiselect("Status", [s for s in C.STATUSES if s in set(events["status"])],
+                                  format_func=ui.status_text, key="cal_status")
+        codes = sorted({code for pc in events["program_code"] for code in pc.split("/") if code})
+        progs = st.multiselect("Program", codes, format_func=lambda k: f"{k} · {C.PROGRAMS[k]['name']}"
+                               if k in C.PROGRAMS else k, key="cal_prog")
     if people:
-        df = df[df["staff"].apply(lambda s: bool(set(s) & set(people)))]
-    if types:
-        df = df[df["event_type"].isin(types)]
+        events = events[events["staff"].apply(lambda s: bool(set(s) & set(people)))]
+    if locs:
+        events = events[events["location"].isin(locs)]
     if statuses:
-        df = df[df["status"].isin(statuses)]
-    if text:
-        t = text.lower()
-        hay = (df["title"] + " " + df["group_name"] + " " + df["notes"] + " " + df["location"]).str.lower()
-        df = df[hay.str.contains(t, regex=False)]
-    return df
+        events = events[events["status"].isin(statuses)]
+    if progs:
+        events = events[events["program_code"].apply(lambda pc: bool(set(pc.split("/")) & set(progs)))]
+    return events
 
 
-def _legend(events: pd.DataFrame) -> None:
-    depts = [d for d in C.DEPARTMENTS if d in set(events["department"])]
-    chips = " ".join(f"{ui.dept_chip(d)}<span class='rb-muted'>{html.escape(d)}</span>&nbsp;&nbsp;" for d in depts)
-    stats = " ".join(ui.status_badge(s) for s in C.STATUSES)
-    st.markdown(f"<div class='rb-line'>{chips}</div><div class='rb-line'>{stats} "
-                "<span class='rb-muted'>· Confirmed = solid fill; pending = white with a dashed or dotted border "
-                "and the status in the title</span></div>", unsafe_allow_html=True)
+def _search(events: pd.DataFrame, query: str) -> pd.DataFrame:
+    if not query or events.empty:
+        return events
+    hay = (events["title"] + " " + events["group_name"] + " " + events["location"] + " " + events["program"] + " "
+           + events["notes"]).str.lower()
+    return events[hay.str.contains(query.lower(), regex=False)]
+
+
+def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
+    now = data.mountain_now() if ctx.snap.mode == "real" else pd.Timestamp(ctx.default_day) + pd.Timedelta(hours=10)
+    month = view == "Month"
+    return {
+        "initialView": VIEWS[view], "initialDate": (_monday(anchor) if view == "Work week" else anchor).isoformat(),
+        "headerToolbar": False, "timeZone": "UTC", "now": pd.Timestamp(now).strftime("%Y-%m-%dT%H:%M:%S"),
+        "nowIndicator": True, "firstDay": 1, "height": 820 if month else 780,
+        "slotMinTime": "06:00:00", "slotMaxTime": "22:00:00", "scrollTime": "07:30:00",
+        "slotDuration": "00:30:00", "expandRows": True, "allDaySlot": True, "allDayText": "all day",
+        "slotLabelFormat": {"hour": "numeric", "meridiem": "short"},
+        "eventTimeFormat": {"hour": "numeric", "minute": "2-digit", "meridiem": "short"},
+        "dayHeaderFormat": {"weekday": "short"} if month else
+        {"weekday": "short", "month": "numeric", "day": "numeric", "omitCommas": True},
+        "businessHours": {"daysOfWeek": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "17:00"},
+        "eventDisplay": "block", "dayMaxEvents": 4 if month else 3,
+        "eventMaxStack": 5 if view == "Day" else 2, "slotEventOverlap": False, "moreLinkClick": "popover",
+        "fixedWeekCount": False, "navLinks": False, "displayEventEnd": not month,
+        "views": {
+            "workWeek": {"type": "timeGrid", "duration": {"days": 7}, "hiddenDays": [0, 6]},
+            "agenda": {"type": "list", "duration": {"days": 7}, "listDayFormat": {"weekday": "long"},
+                       "listDaySideFormat": {"month": "long", "day": "numeric"}},
+        },
+        "noEventsContent": "Nothing on the calendars you have switched on.",
+    }
+
+
+def _handle_click(state) -> None:
+    if not isinstance(state, dict):
+        return
+    if state.get("callback") == "eventClick":
+        eid = state.get("eventClick", {}).get("event", {}).get("id")
+        if eid:
+            ui.open_details([eid], PAGE)
+            ui.bump("cal")
+            st.rerun()
+    if state.get("callback") == "dateClick":
+        picked = str(state.get("dateClick", {}).get("date", ""))[:10]
+        try:
+            ui.set_day(date.fromisoformat(picked))
+            st.session_state["cal_view"] = "Day"
+        except ValueError:
+            pass
+        ui.bump("cal")
+        st.rerun()
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Calendar")
-    events = _filters(ctx.events, ctx)
-    _legend(events)
-    names = dict(zip(ctx.snap.staff["staff_id"], ctx.snap.staff["name"]))
-    fc_events = [_fc_event(ev, names) for ev in events.to_dict("records")]
-    options = {
-        "initialView": "timeGridWeek", "initialDate": ctx.default_day.isoformat(),
-        "headerToolbar": {"left": "prev,next today", "center": "title",
-                          "right": "dayGridMonth,timeGridWeek,timeGridDay,listWeek"},
-        "buttonText": {"today": "Today", "month": "Month", "week": "Week", "day": "Day", "list": "List"},
-        "slotMinTime": "06:00:00", "slotMaxTime": "22:30:00", "scrollTime": "08:00:00", "nowIndicator": True,
-        "firstDay": 1, "eventDisplay": "block", "dayMaxEvents": 4, "eventMaxStack": 3, "height": 760,
-        "navLinks": True, "moreLinkClick": "day",
-        "eventTimeFormat": {"hour": "numeric", "minute": "2-digit", "meridiem": "short"},
-    }
-    digest = hashlib.md5("|".join(sorted(events["event_id"])).encode()).hexdigest()[:8]
-    state = calendar(events=fc_events, options=options, custom_css=_CSS, callbacks=["eventClick"],
-                     key=f"cal-{ctx.snap.mode}-{digest}")
-    clicked = None
-    if isinstance(state, dict) and state.get("callback") == "eventClick":
-        clicked = state.get("eventClick", {}).get("event", {}).get("id")
-    if clicked:
-        st.session_state["cal_selected"] = clicked
-    selected = st.session_state.get("cal_selected")
-    ev = ctx.event(selected) if selected else None
-    st.markdown("### Event details")
-    if ev is None:
-        st.caption("Click an event in the calendar to see its details, who needs to know and a link to the source.")
-    else:
-        with st.container(border=True):
-            st.markdown(f"**{ui._md(ev['title'])}**")
-            ui.event_detail(ev, ctx, key="cal")
-    st.markdown("### Download this view")
-    ui.downloads(events, ctx, "calendar", key="cal")
+    anchor, view = _anchor(ctx), _view()
+    first, last = _range(view, anchor)
+    query = _toolbar(ctx, view, first, last)
+    dark, p = ui.is_dark(), ui.pal()
+
+    pad = timedelta(days=7)
+    events = ui.in_range(ctx.events, first - pad, last + pad)
+    if not st.session_state.get("cal_shifts", False):
+        events = events[~events["event_type"].isin(C.SHIFT_LIKE_TYPES)]
+    if not st.session_state.get("cal_cancelled", False):
+        events = events[events["status"] != "cancelled"]
+    events = _search(events, query)
+
+    rail, main = st.columns([1.05, 4], gap="medium")
+    with rail:
+        _mini_month(ctx, anchor, first, last, p, dark)
+        cal_box, filter_box = st.container(), st.container()
+        with filter_box:  # shown under the calendar list, but applied first so the counts match
+            events = _more_filters(events, ctx)
+        with cal_box:
+            on = ui.calendar_list(ui.in_range(events, first, last))
+        st.divider()
+        st.toggle("Staff shifts", key="cal_shifts",
+                  help="Instructor and staff shifts (the ski schedule has one per person per day). Off keeps the "
+                       "calendar readable.")
+        st.toggle("Cancelled", key="cal_cancelled", help="Show cancelled events, struck through.")
+
+    shown = calendars.visible(events, on)
+    with main:
+        if last < ctx.first_day - timedelta(days=1) or first > ctx.last_day + timedelta(days=1):
+            st.info(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
+                    f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
+        fc_events = [_fc_event(ev, dark, p["card"]) for ev in shown.to_dict("records")]
+        callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
+        digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
+        state = calendar(events=fc_events, options=_options(ctx, view, anchor), custom_css=_css(p),
+                         callbacks=callbacks, key=f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.nonce('cal')}")
+        _handle_click(state)
+
+        in_view = ui.in_range(shown, first, last)
+        n_cals = len({c for cs in in_view["cals"] for c in cs} & on) if not in_view.empty else 0
+        st.caption(f"{len(in_view)} events on {n_cals} calendars · solid = confirmed · striped with a dashed "
+                   "outline = on hold or requested · dotted = draft or estimate · struck through = cancelled. "
+                   "Click an event for details" + ("; click a day to open it." if view == "Month" else ".")
+                   + " In the small month, an orange underline marks a day with a conflict.")
+        with st.expander("Download this view", icon=":material/download:"):
+            ui.downloads(in_view.sort_values("start"), ctx, f"calendar-{first:%Y%m%d}", key="cal")
+    ui.keep_day_in_address(anchor)
+    ui.show_details(ctx, PAGE)
