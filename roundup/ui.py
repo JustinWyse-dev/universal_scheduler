@@ -10,6 +10,7 @@ import base64
 import hashlib
 import html
 import json
+import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -260,7 +261,7 @@ def _vars(p: dict[str, str], dark: bool, high_contrast: bool = False) -> str:
 # Buttons that show only an arrow get a spoken name here (screen readers would otherwise read
 # the icon's name, "chevron_left"). Keys are widget keys; tests/test_access.py checks that every
 # icon-only button in the views has one.
-BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev": "Back", "cal_next": "Forward",
+BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev": "Previous", "cal_next": "Next",
                 "prog_prev": "Previous week", "prog_next": "Next week"}
 
 
@@ -280,9 +281,11 @@ def _theme_marker() -> str:
       var mode = lum < 128 ? 'dark' : 'light';
       if (document.documentElement.dataset.rbTheme !== mode) document.documentElement.dataset.rbTheme = mode;
     }
-    Object.keys(names).forEach(function (k) {
+    var more = document.getElementById('rb-btn-names');
+    var all = Object.assign({}, names, more ? JSON.parse(more.dataset.names || '{}') : {});
+    Object.keys(all).forEach(function (k) {
       document.querySelectorAll('.st-key-' + k + ' button').forEach(function (b) {
-        if (b.getAttribute('aria-label') !== names[k]) b.setAttribute('aria-label', names[k]);
+        if (b.getAttribute('aria-label') !== all[k]) b.setAttribute('aria-label', all[k]);
       });
     });
     // "Skip to the page": the first stop for the Tab key, past the menu and sidebar to the page's heading.
@@ -732,6 +735,7 @@ def fmt_stamp(text: str) -> str:
 
 
 def header(ctx: Context) -> None:
+    st.session_state["_rb_btn_names"] = {}  # filled by name_button() during this run
     snap = ctx.snap
     window = ""
     if snap.window[0]:
@@ -751,6 +755,10 @@ def header(ctx: Context) -> None:
 
 
 def footer() -> None:
+    names = st.session_state.get("_rb_btn_names") or {}
+    if names:
+        st.markdown(f'<div id="rb-btn-names" hidden data-names="{html.escape(json.dumps(names))}"></div>',
+                    unsafe_allow_html=True)
     st.markdown(f'<div class="rb-footer">{html.escape(C.ORG_NAME)} · {html.escape(C.FOOTER_LINE)}<br>'
                 f'{html.escape(C.APP_NAME)} is a read-only draft: it never changes Outlook, Metabase or Salesforce.</div>',
                 unsafe_allow_html=True)
@@ -996,6 +1004,18 @@ def show_title(name: str, visible: str = "") -> None:
     st.markdown(page_title(name, visible), unsafe_allow_html=True, anchors=False)
 
 
+def plural(n: int, one: str, many: str | None = None) -> str:
+    """'1 event', '2 events'; give `many` when adding an s isn't right ('1 person', '3 people')."""
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def name_button(key: str, name: str) -> None:
+    """A spoken name for a button whose visible label is short and repeated ("Details"), so a screen
+    reader's list of buttons says which one it is. footer() writes the names out once per run."""
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "-", key.strip())  # the class Streamlit gives the button's box
+    st.session_state.setdefault("_rb_btn_names", {})[safe] = name
+
+
 def section(text: str) -> None:
     """A section heading (h2) in the size the pages use for sections."""
     st.markdown(f"<h2 class='rb-h2'>{html.escape(text)}</h2>", unsafe_allow_html=True, anchors=False)
@@ -1145,7 +1165,7 @@ def downloads(events: pd.DataFrame, ctx: Context, name: str, key: str) -> None:
     c2.download_button("Download .ics", to_ics(events, f"{C.APP_NAME} – {name}").encode("utf-8"),
                        file_name=f"roundup-{name}-{stamp}.ics", mime="text/calendar", key=f"ics-{key}",
                        on_click="ignore", help="Import into Outlook or Google Calendar (a copy; it won't sync).")
-    c3.caption(f"{len(events)} events in this view.")
+    c3.caption(f"{plural(len(events), 'event')} in this view.")
 
 
 # ---------------------------------------------------------------------------
@@ -1331,10 +1351,10 @@ def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
         return
     if len(evs) == 1:
         ev = evs.iloc[0]
-        st.markdown(f"### {_md(ev['title'])}")
+        subsection(ev["title"])
         event_detail(ev, ctx, key="dlg")
         return
-    st.markdown(f"### {_md(heading or f'{len(evs)} events')}")
+    subsection(heading or f"{len(evs)} events")
     st.caption("Open any one for details, who needs to know and a link to the source.")
     event_expanders(evs, ctx, key="dlg", limit=80)
 

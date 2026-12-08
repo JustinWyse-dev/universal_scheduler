@@ -339,9 +339,9 @@ def test_find_availability_marks_blocked_and_open():
     res = resources_df(("MPR2", "MPR2", "room"))
     out = rules.find_availability(events(taken), staff, res, date(2026, 12, 9), date(2026, 12, 9), "AR", 6, "I")
     by_block = out.set_index("block")
-    assert by_block.loc["12:45–2:00", "status"] == "Blocked"
-    assert by_block.loc["9:00–10:15", "status"] == "Open"
-    assert "6:45–8:00" not in by_block.index  # evening blocks only for overnight groups
+    assert by_block.loc["12:45–2:00 PM", "status"] == "Blocked"
+    assert by_block.loc["9:00–10:15 AM", "status"] == "Open"
+    assert "6:45–8:00 PM" not in by_block.index  # evening blocks only for overnight groups
 
 
 def test_find_availability_staffing_shortfall():

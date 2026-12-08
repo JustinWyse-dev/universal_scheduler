@@ -459,27 +459,27 @@ SHIFT_EVENT_TYPES = ("staff shift", "GF shift")
 # ---------------------------------------------------------------------------
 # kind: program | lunch (no programming) | overnight_only | overnight_by_request
 REC_BLOCKS = [
-    {"label": "9:00–10:15", "start": time(9, 0), "end": time(10, 15), "kind": "program"},
-    {"label": "10:30–11:45", "start": time(10, 30), "end": time(11, 45), "kind": "program"},
-    {"label": "12:00–12:30 Lunch", "start": time(12, 0), "end": time(12, 30), "kind": "lunch"},
-    {"label": "12:45–2:00", "start": time(12, 45), "end": time(14, 0), "kind": "program"},
-    {"label": "2:15–3:30", "start": time(14, 15), "end": time(15, 30), "kind": "program"},
-    {"label": "3:45–5:00", "start": time(15, 45), "end": time(17, 0), "kind": "program"},
-    {"label": "5:15–6:30", "start": time(17, 15), "end": time(18, 30), "kind": "program"},
-    {"label": "6:45–8:00", "start": time(18, 45), "end": time(20, 0), "kind": "overnight_only"},
-    {"label": "8:15–9:30", "start": time(20, 15), "end": time(21, 30), "kind": "overnight_by_request"},
+    {"label": "9:00–10:15 AM", "start": time(9, 0), "end": time(10, 15), "kind": "program"},
+    {"label": "10:30–11:45 AM", "start": time(10, 30), "end": time(11, 45), "kind": "program"},
+    {"label": "12:00–12:30 PM Lunch", "start": time(12, 0), "end": time(12, 30), "kind": "lunch"},
+    {"label": "12:45–2:00 PM", "start": time(12, 45), "end": time(14, 0), "kind": "program"},
+    {"label": "2:15–3:30 PM", "start": time(14, 15), "end": time(15, 30), "kind": "program"},
+    {"label": "3:45–5:00 PM", "start": time(15, 45), "end": time(17, 0), "kind": "program"},
+    {"label": "5:15–6:30 PM", "start": time(17, 15), "end": time(18, 30), "kind": "program"},
+    {"label": "6:45–8:00 PM", "start": time(18, 45), "end": time(20, 0), "kind": "overnight_only"},
+    {"label": "8:15–9:30 PM", "start": time(20, 15), "end": time(21, 30), "kind": "overnight_by_request"},
 ]
 CC_BLOCKS = [
-    {"label": "9:00–12:00", "start": time(9, 0), "end": time(12, 0), "kind": "program"},
-    {"label": "1:00–4:00", "start": time(13, 0), "end": time(16, 0), "kind": "program"},
+    {"label": "9:00 AM–12:00 PM", "start": time(9, 0), "end": time(12, 0), "kind": "program"},
+    {"label": "1:00–4:00 PM", "start": time(13, 0), "end": time(16, 0), "kind": "program"},
 ]
 SKI_BLOCKS = [
-    {"label": "9:00–11:30", "start": time(9, 0), "end": time(11, 30), "kind": "program"},
-    {"label": "12:30–3:00", "start": time(12, 30), "end": time(15, 0), "kind": "program"},
+    {"label": "9:00–11:30 AM", "start": time(9, 0), "end": time(11, 30), "kind": "program"},
+    {"label": "12:30–3:00 PM", "start": time(12, 30), "end": time(15, 0), "kind": "program"},
 ]
 EAL_BLOCKS = [
-    {"label": "1:00–2:15", "start": time(13, 0), "end": time(14, 15), "kind": "program"},
-    {"label": "6:00–7:15", "start": time(18, 0), "end": time(19, 15), "kind": "program"},
+    {"label": "1:00–2:15 PM", "start": time(13, 0), "end": time(14, 15), "kind": "program"},
+    {"label": "6:00–7:15 PM", "start": time(18, 0), "end": time(19, 15), "kind": "program"},
 ]
 BLOCK_SETS = {"rec": REC_BLOCKS, "cc": CC_BLOCKS, "ski": SKI_BLOCKS, "eal": EAL_BLOCKS}
 

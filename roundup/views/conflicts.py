@@ -22,11 +22,14 @@ def _evidence(event_ids, ctx: ui.Context, key: str) -> None:
         c1.markdown(ui.event_line(ev, ctx) + f"<div class='rb-muted' style='font-size:.82rem'>"
                     f"{html.escape(ui.source_label(ev))}</div>", unsafe_allow_html=True)
         with c2.container(horizontal=True, gap="small"):
+            where = "Outlook" if ev["source"] == "outlook" else "Salesforce"
             st.button("Details", key=ui.wkey("det", key, eid), on_click=ui.open_details, args=([eid], PAGE),
                       icon=":material/open_in_new:", help=f"Everything about “{ev['title']}”, and who needs to know")
+            ui.name_button(ui.wkey("det", key, eid), f"Details: {ev['title']}")
             if ev["web_link"]:
-                st.link_button("Source", ev["web_link"], key=ui.wkey("src", key, eid),
-                               help=f"Open “{ev['title']}” in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}")
+                st.link_button(f"Open in {where}", ev["web_link"], key=ui.wkey("src", key, eid),
+                               help=f"Open “{ev['title']}” in {where}")
+                ui.name_button(ui.wkey("src", key, eid), f"Open {ev['title']} in {where}")
 
 
 def _when(v: dict) -> str:

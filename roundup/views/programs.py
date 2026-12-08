@@ -275,7 +275,7 @@ def _ski_day_bookings(ctx: ui.Context, day: date) -> None:
     booked = int(sum(e["booked"] for e in recs if pd.notna(e["booked"])))
     left = int(sum(max(e["spots_remaining"], 0) for e in recs if pd.notna(e["spots_remaining"])))
     waiting = int(sum(e["waitlisted"] for e in recs if pd.notna(e.get("waitlisted"))))
-    pills = [_pill(booked, "booked in Salesforce"), _pill(left, "spots left"),
+    pills = [_pill(booked, "booked in Salesforce"), _pill(left, "spots left", one="spot left"),
              _pill(waiting, "waitlisted") if waiting else ""]
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
     rows: list[tuple] = []
@@ -397,11 +397,15 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
     blocks = work[work["event_type"] != "individual lesson"]
     vol_today = {s for ids in work["staff"] for s in ids if s in vols}
     lessons = lessons[lessons["status"] != "cancelled"]
-    pills = [_pill(len(lessons), "lessons"), _pill(len(blocks), "team & training blocks"),
-             _pill(len(on_shift), "instructors on shift"), _pill(len(flex), "flex") if flex else "",
-             _pill(len(on_call), "on call") if on_call else "", _pill(len(vol_today), "volunteers"),
+    pills = [_pill(len(lessons), "lessons", one="lesson"),
+             _pill(len(blocks), "team & training blocks", one="team or training block"),
+             _pill(len(on_shift), "instructors on shift", one="instructor on shift"),
+             _pill(len(flex), "flex") if flex else "",
+             _pill(len(on_call), "on call") if on_call else "",
+             _pill(len(vol_today), "volunteers", one="volunteer"),
              _pill(len({x for ids in off["staff"] for x in ids}), "off"),
-             _pill(len(unstaffed["AM"]) + len(unstaffed["PM"]), "need an instructor", alert=True),
+             _pill(len(unstaffed["AM"]) + len(unstaffed["PM"]), "need an instructor", alert=True,
+                   one="needs an instructor"),
              _pill(missing, "booked, not on the sheet", alert=True) if missing else ""]
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
     _board("Instructor", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows)
@@ -426,9 +430,9 @@ def _t(day: date, pair) -> tuple[pd.Timestamp, pd.Timestamp]:
     return pd.Timestamp.combine(day, pair[0]), pd.Timestamp.combine(day, pair[1])
 
 
-def _pill(n, text: str, alert: bool = False) -> str:
+def _pill(n, text: str, alert: bool = False, one: str = "") -> str:
     cls = "rb-stat rb-stat-alert" if alert and n else "rb-stat"
-    return f"<span class='{cls}'><b>{int(n)}</b> {html.escape(text)}</span>"
+    return f"<span class='{cls}'><b>{int(n)}</b> {html.escape(one if int(n) == 1 and one else text)}</span>"
 
 
 _CODES = {"individual lesson": "L", "training": "T", "session": "S"}
@@ -714,7 +718,7 @@ def view_volunteers(ctx: ui.Context, cal: str, days: list[date], today: date) ->
     per_day = [len({s for e in evs.to_dict("records") if _overlaps_day(e, d) for s in e["staff"] if s in vols})
                for d in days]
     rows.append(("Volunteers", [f"<strong>{n}</strong>" for n in per_day], "rb-total"))
-    st.markdown(f"<div class='rb-stats'>{_pill(len(people), 'volunteers this week')}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='rb-stats'>{_pill(len(people), 'volunteers this week', one='volunteer this week')}</div>", unsafe_allow_html=True)
     _board("Volunteer", [_day_head(d, today) for d in days], rows)
 
 

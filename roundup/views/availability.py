@@ -70,7 +70,7 @@ def render(ctx: ui.Context) -> None:
     m[1].metric("Request only", int(counts.get("Request only", 0)))
     m[2].metric("Blocked", int(counts.get("Blocked", 0)))
     m[3].metric("Staff needed", int(result["staff_needed"].iloc[0]),
-                help=f"{size} participants at support level {support}: one staff member per "
+                help=f"{ui.plural(int(size), 'participant')} at support level {support}: one staff member per "
                      f"{C.SUPPORT_RATIO[support]} (this ratio is still to be confirmed)")
     show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi",
                                 default=["Open", "Request only"], key="avail_show")

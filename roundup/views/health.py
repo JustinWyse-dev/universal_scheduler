@@ -143,7 +143,7 @@ def render(ctx: ui.Context) -> None:
         "- **Ski lesson location:** Salesforce lists ski lessons at the organization's name, so they are shown at "
         "McGrath Mountain Center.\n"
         "- **Cancelled offerings:** a Salesforce offering whose name starts with CXL is shown as cancelled.\n"
-        "- **Ski lesson times:** mornings 9:00–11:30, afternoons 12:30–3:00 (`SKI_HALF_DAYS` in config.py).\n"
+        "- **Ski lesson times:** mornings 9:00–11:30 AM, afternoons 12:30–3:00 PM (`SKI_HALF_DAYS` in config.py).\n"
         "- **Ski & Snowboard calendar** (`nac.skiboard@`) isn't shared with the account that runs /refresh-data yet. "
         "Instructors come from the ski sheet (imported as a file) and bookings from Salesforce.\n"
         "- **HandsOn Connect** (volunteer shifts) isn't in Metabase; drop an export in data/raw/manual/ to include it.\n"

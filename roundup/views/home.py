@@ -57,9 +57,9 @@ def _toolbar(ctx: ui.Context, day: date) -> None:
 # ---------------------------------------------------------------------------
 # Pieces
 # ---------------------------------------------------------------------------
-def _stat(n: int, text: str, alert: bool = False, icon: str = "") -> str:
+def _stat(n: int, text: str, alert: bool = False, icon: str = "", one: str = "") -> str:
     cls = "rb-stat rb-stat-alert" if alert and n else "rb-stat"
-    return f'<span class="{cls}">{icon}<b>{n}</b> {html.escape(text)}</span>'
+    return f'<span class="{cls}">{icon}<b>{n}</b> {html.escape(one if n == 1 and one else text)}</span>'
 
 
 def _stats(day_live: pd.DataFrame) -> None:
@@ -67,7 +67,8 @@ def _stats(day_live: pd.DataFrame) -> None:
     work = rules._work(day_live)
     working = work["staff_id"].nunique() if not work.empty else 0
     pending = int(day_live["status"].isin(C.PENDING_STATUSES).sum())
-    pills = [_stat(programs, "programs, groups & lessons"), _stat(working, "people working"),
+    pills = [_stat(programs, "programs, groups & lessons", one="program, group or lesson"),
+             _stat(working, "people working", one="person working"),
              _stat(pending, "on hold or requested")]
     st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
 
@@ -96,8 +97,10 @@ def _item(it: dict) -> None:
     c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
     c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {word}: "
                 f"{html.escape(it['head'])}.</span> {html.escape(it['text'])}{fix}</div>", unsafe_allow_html=True)
-    c2.button("Details", key=ui.wkey("home-x", it["key"]), type="tertiary", icon=":material/open_in_new:",
+    key = ui.wkey("home-x", it["key"])
+    c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
               on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
+    ui.name_button(key, f"Details: {it['head']}")
 
 
 def _attention(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) -> None:

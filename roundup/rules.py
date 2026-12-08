@@ -446,13 +446,13 @@ def check_time_blocks(events: pd.DataFrame) -> list[Violation]:
             spanned = blocks_overlapping(ev["start"], ev["end"], blocks)
             kinds = {b["kind"] for b in spanned}
             if "lunch" in kinds:
-                add(f"{describe(ev)} overlaps the 12:00–12:30 lunch block (no programming).{caveat}",
+                add(f"{describe(ev)} overlaps the 12:00–12:30 PM lunch block (no programming).{caveat}",
                     "Move it to 12:45 or to a morning block.")
             elif kinds & {"overnight_only", "overnight_by_request"} and not is_overnight_program(ev, overnight):
                 add(f"{describe(ev)} is in an evening block, which is for overnight groups only.{caveat}",
                     "Move it to a daytime block.")
             elif "overnight_by_request" in kinds and ev["status"] == "confirmed" and not ev["manager_approved"]:
-                add(f"{describe(ev)} uses the 8:15–9:30 block, which overnight groups get by request only.",
+                add(f"{describe(ev)} uses the 8:15–9:30 PM block, which overnight groups get by request only.",
                     "Log it as a request and get manager approval.", request_only=True)
             elif not (spanned and ev["start"].time() == spanned[0]["start"] and ev["end"].time() == spanned[-1]["end"]):
                 add(f"{describe(ev)} doesn't line up with the Recreation time blocks.",
@@ -1060,7 +1060,8 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
             if joinable:
                 notes.insert(0, f"Joins the Salesforce offering here ({_spots(spots)} left).")
             else:
-                reasons.append(f"Only {_spots(spots)} left in the Salesforce offerings for this block.")
+                reasons.append(f"Only {_spots(spots)} left in the Salesforce offerings for this block." if spots
+                               else "No spots left in the Salesforce offerings for this block.")
         # Staffing.
         if pool.empty:
             free = []
@@ -1075,8 +1076,9 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
                 people_by_day[d] = {sid: g.to_dict("records") for sid, g in day_people.groupby("staff_id")}
             free = free_staff(cand, people_by_day[d], pool_rows, week_hours, week_days)
             if len(free) < needed:
-                reasons.append(f"Only {len(free)} qualified staff free; this booking needs {needed} "
-                               f"(support level {support_level}, {group_size} participants).")
+                have = f"Only {len(free)} qualified staff free" if free else "No qualified staff free"
+                reasons.append(f"{have}; this booking needs {needed} (support level {support_level}, "
+                               f"{group_size} participant{'' if group_size == 1 else 's'}).")
         status = "Blocked" if reasons else ("Request only" if request_reasons else "Open")
         rows.append({
             "date": d, "day": f"{d:%a}", "block": cand["_block"], "start": start, "end": end, "status": status,

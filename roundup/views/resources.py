@@ -97,6 +97,7 @@ def render(ctx: ui.Context) -> None:
                     st.button("Details", key=ui.wkey("res-det", row["key"], eid), on_click=ui.open_details,
                               args=([eid], PAGE), icon=":material/open_in_new:",
                               help=f"Everything about “{ev['title']}”")
+                    ui.name_button(ui.wkey("res-det", row["key"], eid), f"Details: {ev['title']}")
                     if ev["web_link"]:
                         st.link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}",
                                        ev["web_link"], key=ui.wkey("res-src", row["key"], eid))

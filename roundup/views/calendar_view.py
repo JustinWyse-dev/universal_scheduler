@@ -518,7 +518,7 @@ def render(ctx: ui.Context) -> None:
 
         in_view = ui.in_range(shown, first, last)
         n_cals = len({c for cs in in_view["cals"] for c in cs} & on) if not in_view.empty else 0
-        st.caption(f"{len(in_view)} events on {n_cals} calendars · solid = confirmed · striped with a dashed "
+        st.caption(f"{ui.plural(len(in_view), 'event')} on {ui.plural(n_cals, 'calendar')} · solid = confirmed · striped with a dashed "
                    "outline = on hold or requested · dotted = draft or estimate · struck through = cancelled. "
                    + ("▦ = several at the same time on one calendar (or a night of lodge rooms): click to "
                       "list them. " if blocks else "")
