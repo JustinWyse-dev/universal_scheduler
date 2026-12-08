@@ -1,0 +1,144 @@
+"""Who is on an event, at a glance: who teaches, who volunteers and who takes part.
+
+Every page uses the same three marks, and words always sit close by (the legend, the Details
+pop-up, a list's text), so nothing depends on the picture alone. Participants are never named: a
+group's name, a count, or the initials the masking already left in a lesson's title.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+import pandas as pd
+
+MARKS = {"teach": "🧑‍🏫", "vol": "🤝", "part": "👥"}
+WORDS = {"teach": "Teaching", "vol": "Volunteering", "part": "Participating"}
+LEGEND = "🧑‍🏫 teaching · 🤝 volunteering · 👥 participating"
+
+# Events with participants. Staff shifts, meetings, time off, vans and rooms have none.
+PARTICIPANT_TYPES = ("individual lesson", "session", "offering", "day group", "overnight group", "camp", "GF shift")
+
+_INITIALS_RE = re.compile(r"(?<![A-Za-z])(?:[A-Z]\.){1,3}(?![A-Za-z])")
+_NEEDED_RE = re.compile(r"(\d+)\s*(?:more\s+)?(?:volunteers?|interns?|people)?\s*needed", re.I)
+_HELPERS_HEAD_RE = re.compile(r"^(?:interns?\s*/\s*volunteers?|volunteers?|interns?)$", re.I)
+_SPLIT_RE = re.compile(r"\s*(?:,|&|\band\b|;)\s*")
+
+
+@dataclass
+class Roster:
+    """What the staff list says about each person: their name and their role."""
+    names: dict[str, str] = field(default_factory=dict)
+    roles: dict[str, str] = field(default_factory=dict)
+    intern_first_names: set[str] = field(default_factory=set)
+
+    @classmethod
+    def from_staff(cls, staff: pd.DataFrame) -> "Roster":
+        if staff is None or staff.empty:
+            return cls()
+        names = dict(zip(staff["staff_id"], staff["name"]))
+        roles = dict(zip(staff["staff_id"], staff["role"]))
+        firsts = [str(n).split()[0].lower() for n, r in zip(staff["name"], staff["role"]) if r == "intern" and str(n).split()]
+        # A first name two interns share can't tell them apart, so it isn't used.
+        return cls(names, roles, {f for f in firsts if firsts.count(f) == 1})
+
+
+def short_name(name: str) -> str:
+    """"Sawyer Tamarack" -> "Sawyer T." (room for more names in a small box)."""
+    parts = str(name).split()
+    return f"{parts[0]} {parts[-1][0]}." if len(parts) > 1 and parts[-1][0].isalpha() else str(name)
+
+
+def note_value(notes: str, head_re: re.Pattern | str) -> str:
+    """The text after "Head:" in the kept note lines ("Staff: Rowan, Sage | Lesson Time: …")."""
+    pattern = re.compile(rf"^{head_re}$", re.I) if isinstance(head_re, str) else head_re
+    for part in str(notes or "").split(" | "):
+        head, sep, value = part.partition(":")
+        if sep and pattern.match(head.strip()):
+            return value.strip()
+    return ""
+
+
+def _list(value: str) -> list[str]:
+    return [x for x in _SPLIT_RE.split(value) if x]
+
+
+def _first(name: str) -> str:
+    return name.split()[0].lower() if name.split() else ""
+
+
+def participants(ev) -> list[str]:
+    """Who takes part, without naming anyone: a lesson's initials, a group's name, a count."""
+    if ev.get("event_type") not in PARTICIPANT_TYPES:
+        return []
+    if ev.get("event_type") == "individual lesson":
+        return _INITIALS_RE.findall(str(ev.get("title", "")))[:3] or ["1 participant"]
+    out = []
+    group = str(ev.get("group_name") or "").strip()
+    if group:
+        out.append(group)
+    booked, cap, wait = ev.get("booked"), ev.get("capacity"), ev.get("waitlisted")
+    if pd.notna(booked) and pd.notna(cap) and cap:
+        text = f"{int(booked)} of {int(cap)}"
+        if pd.notna(wait) and wait > 0:
+            text += f" +{int(wait)} waitlist"
+        out.append(text)
+    elif pd.notna(booked) and booked:
+        out.append(f"{'about ' if ev.get('status') == 'estimate' else ''}{int(booked)}")
+    return out
+
+
+def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
+    """{"teach": [...], "vol": [...], "part": [...]} for one event.
+
+    Teaching: staff invited to it (interns marked), or the "Staff:" note line when nobody is invited.
+    Volunteering: volunteers invited to it, and the "Interns/Volunteer:" note line ("2 needed" when it
+    asks for people instead of naming them)."""
+    fmt = short_name if short else str
+    teach, vol = [], []
+    for sid in ev.get("staff") if isinstance(ev.get("staff"), list) else []:
+        role = roster.roles.get(sid, "staff")
+        name = fmt(roster.names.get(sid, sid))
+        if role == "volunteer":
+            vol.append(name)
+        else:
+            teach.append(name + (" (intern)" if role == "intern" else ""))
+    notes = ev.get("notes") or ""
+    if not teach:
+        teach = _list(note_value(notes, "staff"))
+    seen = {_first(n) for n in teach + vol}
+    helpers = note_value(notes, _HELPERS_HEAD_RE)
+    needed = _NEEDED_RE.search(helpers)
+    if needed:
+        vol.append(f"{needed.group(1)} needed")
+    else:
+        for name in _list(helpers):
+            if _first(name) in seen:
+                continue
+            seen.add(_first(name))
+            if _first(name) in roster.intern_first_names:
+                teach.append(f"{name} (intern)")
+            else:
+                vol.append(name)
+    return {"teach": teach, "vol": vol, "part": participants(ev)}
+
+
+def glance(w: dict[str, list[str]], title: str = "", limit: int = 2) -> str:
+    """"🧑‍🏫 Sawyer T. · 🤝 2 needed · 👥 12 of 15": short enough for a calendar box.
+    A group already named in the title isn't named twice."""
+    bits = []
+    for kind in ("teach", "vol", "part"):
+        items = list(w.get(kind) or [])
+        if kind == "part" and title:
+            # Initials stay (they say who the lesson is for); a group named in the title becomes "group".
+            kept = [x for x in items if x not in title or _INITIALS_RE.fullmatch(x)]
+            items = kept or (["group"] if items else [])
+        if not items:
+            continue
+        more = len(items) - limit
+        bits.append(f"{MARKS[kind]} {', '.join(items[:limit])}" + (f" +{more}" if more > 0 else ""))
+    return " · ".join(bits)
+
+
+def worded(w: dict[str, list[str]]) -> list[tuple[str, str]]:
+    """The same, in words: [("Teaching", "Sawyer Tamarack, Indy Talus"), …], for Details and lists."""
+    return [(WORDS[k], ", ".join(w[k])) for k in ("teach", "vol", "part") if w.get(k)]

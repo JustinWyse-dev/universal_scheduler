@@ -44,11 +44,17 @@ _GROUPISH_RE = re.compile(
 _SHARED_MAILBOXES = C.SHARED_MAILBOXES
 
 
+def ews_id(event_id: str) -> str:
+    """The connector hands back the URL-safe form of an Exchange id ("/" written as "-", "+" as "_").
+    Outlook on the web only finds the item by its original form."""
+    return (event_id or "").replace("-", "/").replace("_", "+")
+
+
 def web_link_for(event_id: str) -> str:
     """Outlook on the web link, rebuilt from the event id (same shape the connector returns)."""
     if not event_id:
         return ""
-    return f"https://outlook.office365.com/owa/?itemid={quote(event_id, safe='')}&exvsurl=1&path=/calendar/item"
+    return f"https://outlook.office365.com/owa/?itemid={quote(ews_id(event_id), safe='')}&exvsurl=1&path=/calendar/item"
 
 
 def _local(address: str) -> str:

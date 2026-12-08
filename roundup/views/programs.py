@@ -22,7 +22,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import rules, skisync, ui
+from .. import people, rules, skisync, ui
 from ..sources import ski
 
 PAGE = "programs"
@@ -735,14 +735,11 @@ def _card_label(ev: dict, ctx: ui.Context) -> str:
     bits = [f"**{when}** {_plain(ev['title'])}"]
     if ev["status"] != "confirmed":
         bits[0] = f"{ui.status_text(ev['status'])} · {bits[0]}"
-    if pd.notna(ev["capacity"]) and pd.notna(ev["booked"]):
-        bits.append(f"{int(ev['booked'])} of {int(ev['capacity'])} signed up")
-    elif pd.notna(ev["booked"]):
-        bits.append(f"{int(ev['booked'])} people")
+    seen = ui.glance(ev, ctx)
+    if seen:
+        bits.append(_plain(seen))
     if pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) and ev["staff_assigned"] < ev["staff_expected"]:
         bits.append(f"⚠ {int(ev['staff_assigned'])} of {int(ev['staff_expected'])} staff")
-    elif len(ev["staff"]):
-        bits.append(f"{len(ev['staff'])} staff")
     return " · ".join(bits)
 
 
@@ -792,8 +789,8 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
                           help=" · ".join(x for x in [ev["title"], ev["location"], ev["notes"]] if x))
             if len(day) > 40:
                 st.caption(f"+{len(day) - 40} more: see Calendar.")
-    st.caption("Click a card for details. Striped with a dashed outline = on hold or requested. "
-               "⚠ = fewer staff than expected.")
+    st.caption(f"Click a card for details. Who: {people.LEGEND}. Striped with a dashed outline = on hold or "
+               "requested. ⚠ = fewer staff than expected.")
     _tailor_note(cal)
     with st.expander("Download this week", icon=":material/download:"):
         ui.downloads(evs.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")

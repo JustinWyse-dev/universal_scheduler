@@ -175,6 +175,8 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
     events = events[~no_time].sort_values("start").reset_index(drop=True)
     events = calendars.assign(events, staff)
+    if mode == "sample":
+        events["web_link"] = ""  # invented events aren't in Outlook or Salesforce: nothing to open
     refreshed, window = _read_refresh_info(folder)
     return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing,
                     skisync.build(events, staff), _ski_imported_at(folder) if mode == "real" else "")

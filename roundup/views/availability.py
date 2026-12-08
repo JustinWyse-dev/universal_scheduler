@@ -1,11 +1,15 @@
-"""Find a time: open blocks for a program (listed first), with the reason each other block is closed."""
+"""Booking: build a whole group's schedule at once, or find a time for one program.
+
+Both tabs only suggest. Nothing is booked in Outlook or Salesforce."""
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import pandas as pd
 import streamlit as st
 
+from .. import booking
 from .. import config as C
 from .. import data, rules, ui
 
@@ -16,12 +20,23 @@ _STATUS_ICON = {"Open": "✔ Open", "Request only": "? Request only", "Blocked":
 def _find(mode: str, stamp: float, first, last, code: str, size: int, support: str, btype: str) -> pd.DataFrame:
     snap, _, _ = ui._load(mode, stamp)
     return rules.find_availability(snap.events, snap.staff, snap.resources, first, last, code, size, support, btype)
+
+
 _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
                  "III": "Level III · one-to-one support"}
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Find a time", anchor=False)
+    st.title("Booking", anchor=False)
+    group_tab, time_tab = st.tabs(["Build a group schedule", "Find a time"])
+    with group_tab:
+        _group_schedule(ctx)
+    with time_tab:
+        _find_a_time(ctx)
+
+
+def _find_a_time(ctx: ui.Context) -> None:
+    ui.section("Find a time")
     st.caption("Pick a program, dates and group size. Open time blocks come first, and every closed block says "
                "why. It only suggests times: nothing is booked.")
     with st.form("avail_form", border=True):
@@ -98,3 +113,181 @@ def render(ctx: ui.Context) -> None:
     st.download_button("Download CSV", result.to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-availability-{code}-{first:%Y%m%d}.csv", mime="text/csv",
                        key="avail_csv", on_click="ignore")
+
+
+# ---------------------------------------------------------------------------
+# Build a group schedule (roundup/booking.py)
+# ---------------------------------------------------------------------------
+_PART_LABELS = list(C.DAY_PARTS.values())
+_PART_CODES = {v: k for k, v in C.DAY_PARTS.items()}
+_CODE_RE = re.compile(r"\(([A-Z]+)\)$")
+
+
+def _program_label(code: str) -> str:
+    return f"{C.PROGRAMS[code]['name']} ({code})"
+
+
+def _needs_table(preset: dict) -> pd.DataFrame:
+    rows = [{"Program": _program_label(code), "How many": int(count), "When": C.DAY_PARTS.get(part, "Any time")}
+            for code, count, part in preset["needs"] if code in C.PROGRAMS]
+    return pd.DataFrame(rows, columns=["Program", "How many", "When"])
+
+
+def _needs_from(table: pd.DataFrame) -> tuple[tuple[str, int, str], ...]:
+    out = []
+    for row in table.to_dict("records"):
+        m = _CODE_RE.search(str(row.get("Program") or ""))
+        count = row.get("How many")
+        if not m or m.group(1) not in C.PROGRAMS or pd.isna(count) or int(count) < 1:
+            continue
+        out.append((m.group(1), int(count), _PART_CODES.get(row.get("When"), "any")))
+    return tuple(out)
+
+
+def _preset_changed() -> None:
+    preset = C.BOOKING_PRESETS.get(st.session_state.get("gb_preset"))
+    if not preset:
+        return
+    st.session_state.update({"gb_type": preset["booking_type"], "gb_size": preset["size"],
+                             "gb_support": preset["support"], "gb_per_day": preset["per_day"],
+                             "gb_weekdays": preset["weekdays_only"], "gb_needs": _needs_table(preset)})
+    st.session_state.pop("gb_dates", None)  # the preset's own dates are worked out again
+    ui.bump("gb_editor")
+
+
+@st.cache_data(show_spinner="Placing every activity…", max_entries=16)
+def _plan(mode: str, stamp: float, first, last, days: tuple, btype: str, size: int, support: str,
+          needs: tuple, per_day: int, group: str, cutoff: str):
+    snap, _, _ = ui._load(mode, stamp)
+
+    def availability(code: str) -> pd.DataFrame:
+        a = _find(mode, stamp, first, last, code, size, support, btype)
+        return a[a["start"] >= pd.Timestamp(cutoff)] if cutoff and not a.empty else a
+
+    placed, unplaced = booking.plan_group(availability, list(days), [booking.Need(*n) for n in needs], per_day)
+    drafts = booking.draft_events(placed, group, btype, size)
+    problems = booking.check_draft(snap.events, snap.staff, snap.resources, drafts)
+    return placed, unplaced, drafts, problems
+
+
+def _card(p: dict) -> None:
+    with st.container(border=True):
+        status = "" if p["status"] == "Open" else "  \n**? Request only**"
+        st.markdown(f"✎ **{p['block']}**  \n{p['program']}{status}")
+        staff = (f"needs {ui.plural(int(p['staff_needed']), 'staff member', 'staff')} · "
+                 f"{int(p['staff_free'])} qualified free")
+        st.caption(staff + (f" · {p['note']}" if p["note"] else ""))
+
+
+def _board(placed: pd.DataFrame, days: list) -> None:
+    for i in range(0, len(days), 7):
+        week = days[i:i + 7]
+        cols = st.columns(len(week), gap="small")
+        for col, d in zip(cols, week):
+            mine = placed[placed["date"] == d]
+            with col:
+                st.markdown(f"<div class='rb-dayhead'>{d:%a} <b>{d.day}</b> <span class='rb-muted'>{d:%b}</span>"
+                            "</div>", unsafe_allow_html=True)
+                if mine.empty:
+                    st.markdown("<div class='rb-muted rb-empty'>Nothing</div>", unsafe_allow_html=True)
+                for p in mine.to_dict("records"):
+                    _card(p)
+
+
+def _group_schedule(ctx: ui.Context) -> None:
+    ui.section("Build a group schedule")
+    st.caption("Say what the group needs and Roundup places each activity in an open time block, with the same "
+               "checks as Find a time. Then it checks the whole draft against every rule. Nothing is booked: you "
+               "get a draft to look over, download and share.")
+    presets = list(C.BOOKING_PRESETS)
+    if st.session_state.get("gb_preset") not in presets:
+        st.session_state["gb_preset"] = presets[0]
+        _preset_changed()
+    st.selectbox("Start from", presets, format_func=lambda k: C.BOOKING_PRESETS[k]["label"], key="gb_preset",
+                 on_change=_preset_changed,
+                 help="A preset fills in what the group needs. Change anything before building. "
+                      "The presets are examples still to be confirmed with program managers.")
+    lo, hi = ui.covered_dates(ctx)
+    preset = C.BOOKING_PRESETS[st.session_state["gb_preset"]]
+    ui.keep_dates_inside("gb_dates", lo, hi)
+    if "gb_dates" not in st.session_state:
+        st.session_state["gb_dates"] = booking.preset_dates(preset, ctx.default_day, lo, hi)
+    with st.form("gb_form", border=True):
+        top = st.columns([2, 2, 1.4])
+        group = top[0].text_input("Group", key="gb_name", placeholder="Group or school name",
+                                  help="Only shown on this draft. Use the group's name, never a participant's.")
+        dates = top[1].date_input("Dates", key="gb_dates", min_value=lo, max_value=hi, format="MM/DD/YYYY",
+                                  help=ui.covered_help(ctx))
+        btype = top[2].selectbox("Booking type", C.GROUP_BOOKING_TYPES, key="gb_type")
+        row = st.columns(4, vertical_alignment="bottom")
+        size = row[0].number_input("Group size", min_value=1, max_value=200, step=1, key="gb_size")
+        support = row[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_HELP[s],
+                                   key="gb_support")
+        per_day = row[2].number_input("Most activities a day", min_value=1, max_value=6, step=1, key="gb_per_day")
+        weekdays = row[3].checkbox("Weekdays only", key="gb_weekdays")
+        st.markdown("**What the group needs**")
+        table = st.data_editor(
+            st.session_state["gb_needs"], key=f"gb_editor_{ui.nonce('gb_editor')}", num_rows="dynamic",
+            hide_index=True, width="stretch",
+            column_config={
+                "Program": st.column_config.SelectboxColumn(
+                    "Program", options=[_program_label(c) for c in C.PROGRAMS], required=True, width="medium"),
+                "How many": st.column_config.NumberColumn("How many", min_value=1, max_value=20, step=1, width="small",
+                                                          required=True, help="Times over the whole stay"),
+                "When": st.column_config.SelectboxColumn("When", options=_PART_LABELS, required=True, width="small",
+                                                         help="Morning starts before noon; evening from 5 PM"),
+            })
+        st.form_submit_button("Build the schedule", type="primary")
+
+    if isinstance(dates, (list, tuple)) and len(dates) == 2:
+        first, last = dates
+    else:
+        st.info("Pick a first and a last day.")
+        return
+    days = booking.group_days(first, last, bool(weekdays))
+    needs = _needs_from(table)
+    if not days or not needs:
+        st.info("Add at least one program and pick dates that include a day the group can come.")
+        return
+    cutoff = ""
+    if ctx.snap.mode == "real":
+        cutoff = str(pd.Timestamp(data.mountain_now()).floor("15min"))
+    name = group.strip() or "New group"
+    placed, unplaced, drafts, problems = _plan(
+        ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, tuple(days), btype, int(size), support,
+        needs, int(per_day), name, cutoff)
+
+    wanted = sum(n[1] for n in needs)
+    conflicts = problems[problems["severity"] == "conflict"] if not problems.empty else problems
+    checks = problems[problems["severity"] != "conflict"] if not problems.empty else problems
+    m = st.columns(4)
+    m[0].metric("Placed", f"{len(placed)} of {wanted}")
+    m[1].metric("Request only", int((placed["status"] == "Request only").sum()) if not placed.empty else 0)
+    m[2].metric("Couldn't place", int(unplaced["missing"].sum()) if not unplaced.empty else 0)
+    m[3].metric("Conflicts", len(conflicts), help="Rule breaks the draft would cause next to everything already "
+                                                  "on the calendars")
+    for u in unplaced.to_dict("records"):
+        times = "" if u["missing"] == 1 else f" ({u['missing']} times)"
+        st.warning(f"**Couldn't place {u['program']}{times}.** {u['reason']}", icon=":material/event_busy:")
+    for v in conflicts.to_dict("records"):
+        st.error(f"**{v['rule']}.** {v['message']} {v['recommendation']}", icon=":material/report:")
+    for v in checks.to_dict("records"):
+        st.info(f"**Worth a look: {v['rule']}.** {v['message']} {v['recommendation']}", icon=":material/info:")
+
+    if placed.empty:
+        return
+    ui.subsection(f"Draft for {name}")
+    if ui.use_lists():
+        view = placed.assign(Day=placed["date"].apply(lambda d: f"{d:%a %b} {d.day}"),
+                             Status=placed["status"].map(_STATUS_ICON))
+        st.dataframe(view[["Day", "block", "program", "Status", "staff_needed", "staff_free", "note"]],
+                     hide_index=True, column_config={
+                         "block": "Block", "program": "Program", "staff_needed": "Staff needed",
+                         "staff_free": "Qualified staff free", "note": st.column_config.TextColumn("Notes", width="large")})
+    else:
+        _board(placed, days)
+    st.caption("✎ = draft, not booked. ? Request only = needs a manager's OK first. To book it, enter each activity "
+               "in Salesforce or on the program's Outlook calendar as usual. The downloads below are a copy for "
+               "sharing; they don't sync.")
+    with st.expander("Download this draft", icon=":material/download:"):
+        ui.downloads(drafts, ctx, f"group-{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}", key="gb")

@@ -135,6 +135,18 @@ def test_time_off_belongs_to_named_person():
     assert ev["title"] == "Rowan · Time off"
 
 
+def test_outlook_link_uses_the_original_exchange_id():
+    # The connector's id writes "/" as "-" and "+" as "_"; Outlook on the web needs them back.
+    link = outlook.web_link_for("AAkAbc-Def_Ghi=")
+    assert "itemid=AAkAbc%2FDef%2BGhi%3D&" in link
+    assert link.startswith("https://outlook.office365.com/owa/?itemid=")
+    assert outlook.web_link_for("") == ""
+
+
+def test_sample_events_have_nothing_to_open(sample_snapshot):
+    assert (sample_snapshot.events["web_link"] == "").all()
+
+
 def test_time_off_reasons_never_shown():
     t = outlook.time_off_title
     assert t("Robin sick") == "Robin · Time off" and t("Robin OFF - dentist appt") == "Robin · Time off"

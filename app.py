@@ -55,7 +55,7 @@ pages = {
     "calendar": st.Page(page_calendar, title="Calendar", icon=":material/calendar_month:", url_path="calendar"),
     "programs": st.Page(page_programs, title="Program schedules", icon=":material/view_timeline:",
                         url_path="programs"),
-    "availability": st.Page(page_availability, title="Find a time", icon=":material/event_available:",
+    "availability": st.Page(page_availability, title="Booking", icon=":material/event_available:",
                             url_path="availability"),
     "conflicts": st.Page(page_conflicts, title=f"Conflicts ({n_conflicts})" if n_conflicts else "Conflicts",
                          icon=":material/report:", url_path="conflicts"),

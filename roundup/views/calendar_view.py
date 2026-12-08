@@ -28,7 +28,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
 
-from .. import access, calendars
+from .. import access, calendars, people
 from .. import config as C
 from .. import data, rules, ui
 
@@ -181,9 +181,10 @@ def _mini_css(p: dict[str, str]) -> str:
 """
 
 
-def _fc_event(ev: dict, dark: bool, card: str, name_calendar: bool = False) -> dict:
+def _fc_event(ev: dict, dark: bool, card: str, name_calendar: bool = False, who: str = "") -> dict:
     """One event for FullCalendar. In Agenda (a list with only a colored dot) the calendar's name
-    leads the title, so the calendar is never told by color alone."""
+    leads the title, so the calendar is never told by color alone. `who` (teaching, volunteering,
+    taking part) follows the title."""
     cal = ev.get("cal", "other")
     sw = calendars.swatch(cal, dark, ui.settings().contrast)
     status = ev["status"]
@@ -194,7 +195,7 @@ def _fc_event(ev: dict, dark: bool, card: str, name_calendar: bool = False) -> d
     fmt = "%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"
     return {
         "id": ev["event_id"],
-        "title": f"{prefix}{ev['title']}",
+        "title": f"{prefix}{ev['title']}" + (f" · {who}" if who else ""),
         "start": ev["start"].strftime(fmt),
         "end": ev["end"].strftime(fmt),
         "allDay": bool(ev["all_day"]),
@@ -506,7 +507,7 @@ def render(ctx: ui.Context) -> None:
                     f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
         singles, blocks = grouped_events(shown.to_dict("records"), GROUP_AT.get(view), first - pad, last + pad)
         named = view == "Agenda"
-        fc_events = ([_fc_event(ev, dark, p["card"], named) for ev in singles]
+        fc_events = ([_fc_event(ev, dark, p["card"], named, ui.glance(ev, ctx)) for ev in singles]
                      + [_fc_block(b, dark, named) for b in blocks])
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
@@ -518,7 +519,8 @@ def render(ctx: ui.Context) -> None:
 
         in_view = ui.in_range(shown, first, last)
         n_cals = len({c for cs in in_view["cals"] for c in cs} & on) if not in_view.empty else 0
-        st.caption(f"{ui.plural(len(in_view), 'event')} on {ui.plural(n_cals, 'calendar')} · solid = confirmed · striped with a dashed "
+        st.caption(f"{ui.plural(len(in_view), 'event')} on {ui.plural(n_cals, 'calendar')} · "
+                   f"Who: {people.LEGEND} · solid = confirmed · striped with a dashed "
                    "outline = on hold or requested · dotted = draft or estimate · struck through = cancelled. "
                    + ("▦ = several at the same time on one calendar (or a night of lodge rooms): click to "
                       "list them. " if blocks else "")

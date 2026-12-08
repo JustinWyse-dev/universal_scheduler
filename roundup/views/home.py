@@ -21,7 +21,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import data, rules, ui
+from .. import data, people, rules, ui
 
 PAGE = "home"
 
@@ -271,11 +271,12 @@ def render(ctx: ui.Context) -> None:
         help="Every item becomes a button you can reach with the Tab key and open with Enter.")
     if as_list:
         ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
-        st.caption("Select any item for details. A busy calendar (a ski morning) shows one counted item per time "
+        st.caption(f"Who: {people.LEGEND}. Select any item for details. A busy calendar (a ski morning) shows one counted item per time "
                    "slot. Staff shifts, manager on duty, on call and time off are listed below." + ski_note)
     else:
         ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
-        st.caption("Click a bar or an all-day item for details, or show the day as a list to use the keyboard. "
+        st.caption(f"Who: {people.LEGEND}. Click a bar or an all-day item for details, or show the day as a "
+                   "list to use the keyboard. "
                    "A busy calendar (a ski morning) shows one counted block per time slot. Dashed outline = on hold or requested, dotted = draft or estimate. Staff shifts, manager "
                    "on duty, on call and time off are listed below, not on the timeline." + ski_note)
     _next_day(ctx, day, on)

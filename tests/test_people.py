@@ -1,0 +1,64 @@
+"""Who is teaching, volunteering and taking part (roundup/people.py). Invented names only."""
+from __future__ import annotations
+
+import pandas as pd
+
+from roundup import people
+
+STAFF = pd.DataFrame([
+    {"staff_id": "sawyer-tamarack", "name": "Sawyer Tamarack", "role": "instructor"},
+    {"staff_id": "blake-mesa", "name": "Blake Mesa", "role": "intern"},
+    {"staff_id": "remy-aspen", "name": "Remy Aspen", "role": "volunteer"},
+])
+ROSTER = people.Roster.from_staff(STAFF)
+
+
+def _ev(**kw):
+    base = {"title": "AR - Sample Charter Academy", "event_type": "day group", "staff": [], "notes": "",
+            "group_name": "", "booked": float("nan"), "capacity": float("nan"), "waitlisted": float("nan"),
+            "status": "confirmed"}
+    return {**base, **kw}
+
+
+def test_invited_people_split_into_teaching_and_volunteering():
+    w = people.who(_ev(staff=["sawyer-tamarack", "blake-mesa", "remy-aspen"]), ROSTER)
+    assert w["teach"] == ["Sawyer T.", "Blake M. (intern)"]
+    assert w["vol"] == ["Remy A."]
+
+
+def test_note_lines_fill_in_when_nobody_is_invited():
+    w = people.who(_ev(notes="Staff: Rowan, Sage | Interns/Volunteer: Blake, Hollis"), ROSTER)
+    assert w["teach"] == ["Rowan", "Sage", "Blake (intern)"]
+    assert w["vol"] == ["Hollis"]
+
+
+def test_a_request_for_volunteers_reads_as_needed():
+    w = people.who(_ev(notes="Interns/Volunteer: 4 volunteers needed"), ROSTER)
+    assert w["vol"] == ["4 needed"]
+
+
+def test_participants_are_initials_groups_or_counts_never_names():
+    lesson = people.participants(_ev(title="PB - Q.M.", event_type="individual lesson"))
+    assert lesson == ["Q.M."]
+    assert people.participants(_ev(title="PB - lesson", event_type="individual lesson")) == ["1 participant"]
+    group = people.participants(_ev(group_name="Sample Charter Academy"))
+    assert group == ["Sample Charter Academy"]
+    offering = people.participants(_ev(event_type="offering", booked=12.0, capacity=15.0, waitlisted=2.0))
+    assert offering == ["12 of 15 +2 waitlist"]
+    assert people.participants(_ev(event_type="staff shift")) == []
+
+
+def test_glance_is_short_and_never_repeats_the_group_in_the_title():
+    ev = _ev(staff=["sawyer-tamarack", "remy-aspen"], group_name="Sample Charter Academy")
+    text = people.glance(people.who(ev, ROSTER), ev["title"])
+    assert text == "🧑‍🏫 Sawyer T. · 🤝 Remy A. · 👥 group"
+    lesson = _ev(title="PB - Q.M.", event_type="individual lesson", staff=["sawyer-tamarack"])
+    assert people.glance(people.who(lesson, ROSTER), lesson["title"]) == "🧑‍🏫 Sawyer T. · 👥 Q.M."
+    many = {"teach": ["A", "B", "C", "D"], "vol": [], "part": []}
+    assert people.glance(many) == "🧑‍🏫 A, B +2"
+
+
+def test_worded_names_each_mark():
+    w = {"teach": ["Sawyer Tamarack"], "vol": ["2 needed"], "part": ["Q.M."]}
+    assert people.worded(w) == [("Teaching", "Sawyer Tamarack"), ("Volunteering", "2 needed"),
+                                ("Participating", "Q.M.")]

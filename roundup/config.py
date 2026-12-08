@@ -587,6 +587,37 @@ OVERNIGHT_EXTRA_POOL = (("group facilitator",), ("Groups & Military",))
 # Booking types offered on the Find a time page.
 BOOKING_TYPES = ["day group", "overnight group", "camp", "individual lesson", "session"]
 
+# Group schedules (Booking page): types a whole group's schedule can be built for, and the presets
+# that fill in what it needs. Each need is (program code, how many times over the dates, part of
+# the day: "any", "morning", "afternoon" or "evening"). A program out of season is skipped with a
+# note, so one preset works all year. Demo presets, TO CONFIRM with program managers.
+GROUP_BOOKING_TYPES = ["camp", "day group", "overnight group"]
+DAY_PARTS = {"any": "Any time", "morning": "Morning", "afternoon": "Afternoon", "evening": "Evening"}
+BOOKING_PRESETS: dict[str, dict] = {
+    "day-camp-week": {
+        "label": "Day camp week", "booking_type": "camp", "days": 5, "weekdays_only": True, "per_day": 2,
+        "size": 12, "support": "II",
+        "needs": [("IC", 2, "any"), ("AR", 1, "any"), ("PB", 1, "any"), ("TB", 1, "morning"),
+                  ("CY", 1, "afternoon"), ("SS", 1, "any"), ("CC", 1, "morning"), ("PS", 1, "afternoon")],
+    },
+    "school-day-trip": {
+        "label": "School day trip", "booking_type": "day group", "days": 1, "weekdays_only": True, "per_day": 2,
+        "size": 20, "support": "I",
+        "needs": [("IC", 1, "morning"), ("AR", 1, "afternoon")],
+    },
+    "overnight-retreat": {
+        "label": "Overnight retreat (3 days)", "booking_type": "overnight group", "days": 3, "weekdays_only": False,
+        "per_day": 3, "size": 10, "support": "II",
+        "needs": [("TB", 2, "any"), ("IC", 1, "any"), ("AR", 1, "any"), ("CY", 1, "any"), ("EAL", 1, "any"),
+                  ("PB", 1, "evening")],
+    },
+    "winter-club": {
+        "label": "Winter club day", "booking_type": "day group", "days": 1, "weekdays_only": False, "per_day": 3,
+        "size": 8, "support": "II",
+        "needs": [("SS", 1, "morning"), ("IC", 1, "afternoon"), ("FTB", 1, "any")],
+    },
+}
+
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)
 # ---------------------------------------------------------------------------

@@ -19,7 +19,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, calendars, data, rules, skisync
+from . import access, calendars, data, people, rules, skisync
 from .ics import to_ics
 from .schema import events_for_csv
 
@@ -109,6 +109,11 @@ class Context:
     def volunteer_ids(self) -> set[str]:
         staff = self.snap.staff
         return set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+
+    @cached_property
+    def roster(self) -> people.Roster:
+        """Each person's name and role, for who is teaching, volunteering and taking part."""
+        return people.Roster.from_staff(self.snap.staff)
 
     @cached_property
     def ski_sync(self) -> dict:
@@ -813,14 +818,25 @@ def when_text(ev) -> str:
     return text
 
 
+def who(ev, ctx: Context, short: bool = True) -> dict[str, list[str]]:
+    """Who is teaching, volunteering and taking part (roundup/people.py)."""
+    return people.who(ev, ctx.roster, short=short)
+
+
+def glance(ev, ctx: Context | None, limit: int = 2) -> str:
+    """"🧑‍🏫 Sawyer T. · 🤝 2 needed · 👥 12 of 15", or "" when nobody is known."""
+    return people.glance(who(ev, ctx), str(ev["title"]), limit) if ctx is not None else ""
+
+
+def who_legend() -> str:
+    return f"<span class='rb-muted'>Who: {html.escape(people.LEGEND)}</span>"
+
+
 def event_line(ev, ctx: Context | None = None, show_staff: bool = True) -> str:
-    """One-line HTML summary: status, department, time, title, staff."""
+    """One-line HTML summary: status, department, time, title, who."""
     time_part = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
-    staff = ""
-    if show_staff and ctx is not None and len(ev["staff"]):
-        names = [ctx.staff_name(s) for s in ev["staff"][:4]]
-        more = f" +{len(ev['staff']) - 4}" if len(ev["staff"]) > 4 else ""
-        staff = f' <span class="rb-muted">· {html.escape(", ".join(names))}{more}</span>'
+    seen = glance(ev, ctx, limit=3) if show_staff else ""
+    staff = f' <span class="rb-muted">· {html.escape(seen)}</span>' if seen else ""
     title = html.escape(ev["title"])
     if ev["status"] == "cancelled":
         title = f"<s>{title}</s>"
@@ -913,10 +929,10 @@ def _staff_rows(ev, ctx: Context, crew: list[str]) -> tuple[list[tuple[str, str]
     half = ctx.ski_sync.get(key) if key else None
     total = [_half_total(half)] if half is not None and half["offerings"] else []
     if ev["source"] != "portal":
-        return [("Staff", ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
-                                                         C.PROGRAM_EVENT_TYPES else ""))], total
+        return [(people.WORDS["teach"], ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
+                                                                      C.PROGRAM_EVENT_TYPES else ""))], total
     if crew:
-        return [("Staff", ", ".join(crew))], total
+        return [(people.WORDS["teach"], ", ".join(crew))], total
     if half is not None:
         who = [("Instructors", skisync.staffing_text(half))]
         if half["instructors"]:
@@ -935,13 +951,14 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
     st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(ev['department'])} · "
                 f"{html.escape(type_label(ev))}</span>", unsafe_allow_html=True)
-    vols = ctx.volunteer_ids
-    crew = [ctx.staff_name(s) for s in ev["staff"] if s not in vols]
-    helpers = [ctx.staff_name(s) for s in ev["staff"] if s in vols]
+    named = who(ev, ctx, short=False)
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
-    who, total = _staff_rows(ev, ctx, crew)
-    rows += who
-    rows.append(("Volunteers", ", ".join(helpers)))
+    staffing, total = _staff_rows(ev, ctx, named["teach"])
+    rows += staffing
+    rows.append((people.WORDS["vol"], ", ".join(named["vol"])))
+    if ev["event_type"] == "individual lesson" and named["part"]:
+        initials = "." in "".join(named["part"])
+        rows.append((people.WORDS["part"], ", ".join(named["part"]) + (" (initials only)" if initials else "")))
     if pd.notna(ev["capacity"]):
         left = ev["spots_remaining"]
         spots = "" if pd.isna(left) else (f" · overbooked by {int(-left)}" if left < 0 else
@@ -952,8 +969,8 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
         label = "On the roster" if ev["source"] == "ski_schedule" else "People"
         rows.append((label, f"{int(ev['booked'])}" + (" (estimate)" if ev["status"] == "estimate" else "")))
     rows += total
-    if ev["group_name"] and ev["group_name"] != ev["title"]:
-        rows.append(("Group", ev["group_name"]))
+    if ev["group_name"]:
+        rows.append((people.WORDS["part"], ev["group_name"]))
     if ev["program"] and ev["program"] != ev["title"]:
         rows.append(("Program", f"{ev['program']} ({ev['program_code']})" if ev["program_code"] else ev["program"]))
     rows += [("Vehicles", ", ".join(ev["vehicles"])), ("Equipment", ", ".join(ev["equipment"])),
@@ -976,8 +993,11 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     if board and PAGES.get("programs") is not None:
         links[1].page_link(PAGES["programs"], label=board[1], icon=":material/view_timeline:",
                            query_params={"cal": board[0], "day": ev["start"].date().isoformat()})
-    links[2].caption(f"Source: {source_label(ev)}"
-                     + (f" · record {ev['source_id']}" if ev["source_id"] and not ev["web_link"] else ""))
+    if ctx.snap.mode == "sample":
+        note = " · sample event, so there's nothing to open in Outlook or Salesforce"
+    else:
+        note = f" · record {ev['source_id']}" if ev["source_id"] and not ev["web_link"] else ""
+    links[2].caption(f"Source: {source_label(ev)}{note}")
 
 
 def wkey(*parts) -> str:
@@ -1480,12 +1500,10 @@ def _cluster(cal: str, evs: list[dict]) -> dict:
 
 
 def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
-    who = ""
-    if ctx is not None and len(ev["staff"]):
-        names = [ctx.staff_name(x) for x in ev["staff"][:3]]
-        who = ", ".join(names) + (f" +{len(ev['staff']) - 3}" if len(ev["staff"]) > 3 else "")
+    who = glance(ev, ctx, limit=3)
     status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
-    return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]], "label": f"{status}{ev['title']}",
+    return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]],
+            "label": f"{status}{ev['title']}" + (f" · {who}" if who else ""),
             "status": ev["status"], "tip_title": ev["title"],
             "tip_when": rules.fmt_range(ev["start"], ev["end"]),
             "tip_more": " · ".join(x for x in [ev["location"], who] if x)}
