@@ -132,6 +132,19 @@ def test_time_off_belongs_to_named_person():
                                start="2026-12-09T00:00:00", end="2026-12-10T00:00:00",
                                attendees=[["Sam Aspen", "sam" + DOMAIN], ["Rowan Birch", "rowan" + DOMAIN]]))
     assert ev["event_type"] == "time off" and ev["staff"] == ["rowan-birch"]
+    assert ev["title"] == "Rowan · Time off"
+
+
+def test_time_off_reasons_never_shown():
+    t = outlook.time_off_title
+    assert t("Robin sick") == "Robin · Time off" and t("Robin OFF - dentist appt") == "Robin · Time off"
+    assert t("Robin PTO surgery recovery") == "Robin · Time off" and t("Robin Ash OFF") == "Robin Ash · Time off"
+    assert t("Dentist - Robin off") == "Time off" and t("PTO") == "Time off"
+    ev = outlook.parse_row(row("Wren OFF - family trip", cal="coachinterns", all_day="True",
+                               start="2026-12-09T00:00:00", end="2026-12-10T00:00:00"))
+    assert ev["event_type"] == "time off" and ev["title"] == "Wren · Time off"
+    assert outlook.mask_names_in_title(ev["title"]) == "W. · Time off"
+    assert outlook.mask_names_in_title("Time off") == "Time off"  # "Time" is not a name
 
 
 def test_medical_reason_never_kept_in_notes():

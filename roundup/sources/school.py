@@ -19,7 +19,7 @@ import pandas as pd
 
 from .. import config as C
 from ..schema import split_list
-from .common import clean_subject, parse_clock
+from .common import clean_subject, parse_clock, room_name
 
 COLUMNS = ["date", "start", "end", "school", "level", "programs", "status", "rooms", "note"]
 
@@ -50,7 +50,7 @@ def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
         end = day.normalize() + (pd.Timedelta(hours=et.hour, minutes=et.minute) if et else pd.Timedelta(days=1))
         school = clean_subject(r.get("school", ""))
         programs = r.get("programs", "").strip()
-        rooms = split_list(r.get("rooms", ""))
+        rooms = [room_name(x) for x in split_list(r.get("rooms", ""))]
         note = clean_subject(r.get("note", ""))
         closure = not school and not programs
         codes = codes_for(programs)

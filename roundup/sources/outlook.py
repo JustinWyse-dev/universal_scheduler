@@ -300,6 +300,8 @@ def parse_row(row: dict, mask_participants: bool = True) -> dict:
         # Time off belongs to the person named in the subject ("Rowan OFF"), not to
         # whoever else was invited. Nobody named -> nobody's time is blocked.
         people = [(n, a) for n, a in people if _named_in(n, title)]
+        # The reason never shows (sick, appointments, plans): only who is off.
+        title = time_off_title(title)
     staff = [staff_id_for(name, addr) for name, addr in people]
     if "not staffed" in cats:
         notes = ("NOT STAFFED | " + notes).strip(" |")
@@ -356,9 +358,18 @@ def load(folder: Path, mask_participants: bool = True) -> pd.DataFrame:
 
 _NAME = r"[A-Z][a-z]+"
 _NAME_LIST = rf"{_NAME}(?:\s*(?:,|&|\band\b)\s*{_NAME})*"
+_PEOPLE = rf"{_NAME}(?:\s+{_NAME})?(?:\s*(?:,|&|\band\b)\s*{_NAME}(?:\s+{_NAME})?)*"
+
+
+def time_off_title(title: str) -> str:
+    """'Rowan OFF - dentist' -> 'Rowan · Time off'. Whatever names the reason is dropped; when the words
+    before the time-off word aren't just names, the title is plain 'Time off'."""
+    m = _TIME_OFF_RE.search(title or "")
+    head = (title[:m.start()] if m else "").strip(" -–—:·,|/")
+    return f"{head} · Time off" if head and re.fullmatch(_PEOPLE, head) else "Time off"
 _NAME_PATTERNS = (
     re.compile(rf"^(?P<head>.+?\s-\s*)(?P<names>{_NAME_LIST})\s*$"),               # Barn Chores - Ann & Bo
-    re.compile(rf"^(?P<head>)(?P<names>{_NAME})(?=\s+(?:OFF|Off|off|on Campus|Out of Town)\b)"),  # Ann OFF
+    re.compile(rf"^(?P<head>)(?!Time\s)(?P<names>{_NAME})(?=\s+(?:OFF|Off|off|on Campus|Out of Town)\b|\s+·\s+Time off$)"),  # Ann OFF
     re.compile(rf"^(?P<head>.+?\bwith\s+)(?P<names>{_NAME})\s*$"),                  # Pancakes with Ann
 )
 

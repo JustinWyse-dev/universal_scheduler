@@ -150,6 +150,11 @@ ROOM_MAILBOXES = {
     "mountaincentertrainingroom": "Mountain Center Training Room",
     "mmctrainingroom": "Mountain Center Training Room",
 }
+# Rooms as people write them out (lower case) -> the room name used everywhere else, so a closure
+# written "Multi-Purpose Room 2" blocks the same room as a booking of MPR2.
+ROOM_ALIASES = {"multi-purpose room 2": "MPR2", "multi-purpose room 3": "MPR3",
+                "multipurpose room 2": "MPR2", "multipurpose room 3": "MPR3",
+                "mpr 2": "MPR2", "mpr 3": "MPR3"}
 # Shared mailboxes that appear as attendees but are neither people, rooms nor vehicles.
 SHARED_MAILBOXES = {"volunteer", "groupreservations", "equestrian", "coachinterns", "hr", "lodging",
                     "reservations", "program.office", "nacftemployees"}

@@ -125,7 +125,9 @@ def test_school_district_rows():
     assert visit["start"] == pd.Timestamp("2027-01-05 10:30") and visit["event_type"] == "day group"
     assert cancelled["status"] == "cancelled"
     assert closure["event_type"] == "room booking" and closure["all_day"]
-    assert closure["title"] == "Unavailable: MPR 2, MPR 3" and closure["notes"] == "TBD: staging"
+    assert closure["title"] == "Unavailable: MPR2, MPR3" and closure["notes"] == "TBD: staging"
+    assert closure["rooms"] == ["MPR2", "MPR3"]  # one name per room, however it was written
+    assert school.events_from_rows(df.assign(rooms="Multi-Purpose Room 2"))["rooms"].iloc[2] == ["MPR2"]
     assert set(calendars.assign(ev)["cal"]) == {"slcsd"}
     assert rules.check_time_blocks(ev) == []  # visits set their own times
 

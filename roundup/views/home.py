@@ -263,14 +263,17 @@ def render(ctx: ui.Context) -> None:
     on = ui.calendar_picker_compact(day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)], key="home_cals")
     ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
                 "the same lessons are on the Ski & Snowboard schedule." if len(shown) < len(day_events) else "")
-    if ui.use_lists():
+    as_list = ui.use_lists() or st.toggle(
+        "Show this day as a list", key="home_as_list",
+        help="Every item becomes a button you can reach with the Tab key and open with Enter.")
+    if as_list:
         ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
         st.caption("Select any item for details. A busy calendar (a ski morning) shows one counted item per time "
                    "slot. Staff shifts, manager on duty, on call and time off are listed below." + ski_note)
     else:
         ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
-        st.caption("Click a bar for details. A busy calendar (a ski morning) shows one counted block per time "
-                   "slot. Dashed outline = on hold or requested, dotted = draft or estimate. Staff shifts, manager "
+        st.caption("Click a bar or an all-day item for details, or show the day as a list to use the keyboard. "
+                   "A busy calendar (a ski morning) shows one counted block per time slot. Dashed outline = on hold or requested, dotted = draft or estimate. Staff shifts, manager "
                    "on duty, on call and time off are listed below, not on the timeline." + ski_note)
     _next_day(ctx, day, on)
 

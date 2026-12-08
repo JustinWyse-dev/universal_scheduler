@@ -45,7 +45,7 @@ def render(ctx: ui.Context) -> None:
     if not types:
         st.info("Pick at least one thing to show.")
         return
-    events = ui.in_range(ctx.events, first, last)
+    events = ui.in_range(ctx.snap.events, first, last)  # every team: a van booked by another team isn't free
     book = _bookings(events, ctx.snap.resources, types)
 
     v = ctx.violations

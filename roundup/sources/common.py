@@ -151,6 +151,11 @@ def map_location(text: str) -> str:
     return ""
 
 
+def room_name(room: str) -> str:
+    """One name per room: "Multi-Purpose Room 2" and "MPR 2" become "MPR2" (config.ROOM_ALIASES)."""
+    return C.ROOM_ALIASES.get(" ".join(str(room).lower().split()), str(room).strip())
+
+
 def room_location(room: str) -> str:
     for loc, rooms in C.LOCATIONS.items():
         if room in rooms:

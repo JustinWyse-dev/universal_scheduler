@@ -64,8 +64,13 @@ def _current_cal(ctx: ui.Context) -> str:
     asked = st.query_params.get("cal")
     if asked in C.CALENDARS and asked != st.session_state.get("_prog_qp"):
         st.session_state["prog_cal"] = asked
-    st.session_state["_prog_qp"] = asked
-    return st.session_state.setdefault("prog_cal", mine or "ski")
+    cal = st.session_state.setdefault("prog_cal", mine or "ski")
+    # The address always names the program on screen, so a link to a program (from Home or Details),
+    # Back, refresh and a shared link all open the program they say.
+    st.session_state["_prog_qp"] = cal
+    if asked != cal:
+        st.query_params["cal"] = cal
+    return cal
 
 
 def _go_cal(key: str) -> None:
@@ -80,7 +85,7 @@ def _selector(ctx: ui.Context, cal: str) -> None:
     """On a phone: one drop-down (a list of programs would fill the screen)."""
     if st.session_state.get("prog_pick") != cal:
         st.session_state["prog_pick"] = cal
-    counts = ui.calendar_counts(ctx.events)
+    counts = ui.calendar_counts(ctx.snap.events)
     keys = [k for k in C.CALENDARS if k not in ("other",)]
     st.selectbox("Program", keys, key="prog_pick", on_change=_picked_cal,
                  format_func=lambda k: _program_label(k, counts))
@@ -89,7 +94,7 @@ def _selector(ctx: ui.Context, cal: str) -> None:
 def _side_list(ctx: ui.Context, cal: str) -> None:
     """On a computer: every program down the side, grouped like "My calendars" on Calendar. Each row is
     one large button with its calendar's color; the program showing is filled and ticked."""
-    counts = ui.calendar_counts(ctx.events)
+    counts = ui.calendar_counts(ctx.snap.events)
     st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
     st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
     for group, keys in calendars.groups().items():
@@ -161,16 +166,16 @@ def _board(first_col: str, header: list[str], rows: list[tuple]) -> None:
     name = html.escape(name)
     body = []
     for row in rows:
-        name, cells = row[0], row[1]
+        label, cells = row[0], row[1]
         cls = row[2] if len(row) > 2 else ""
         if cells is None:
-            body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1}'>{html.escape(name)}</td></tr>")
+            body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1}'>{html.escape(label)}</td></tr>")
         else:
-            body.append(f"<tr class='{cls}'><th scope='row' class='rb-name'>{html.escape(name)}</th>"
+            body.append(f"<tr class='{cls}'><th scope='row' class='rb-name'>{html.escape(label)}</th>"
                         + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
     # A wide board scrolls sideways on a phone: the region can take keyboard focus so it can be scrolled
     # with the arrow keys, and is named for screen readers.
-    st.markdown(f"<div class='rb-board-wrap' role='region' aria-label='{name}' tabindex='0'><table class='rb-board'>"
+    st.markdown(f"<div class='rb-board-wrap' role='region' aria-label=\"{name}\" tabindex='0'><table class='rb-board'>"
                 f"<caption class='rb-sr'>{name}</caption><thead><tr>{th}</tr></thead>"
                 f"<tbody>{''.join(body)}</tbody></table></div>", unsafe_allow_html=True)
 
@@ -196,13 +201,13 @@ def _tailor_note(cal: str) -> None:
 # Ski & Snowboard: the daily board
 # ---------------------------------------------------------------------------
 def _ski_events(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
-    ev = ui.in_range(ctx.events, first, last)
+    ev = ui.in_range(ctx.snap.events, first, last)
     return ev[ev["source"] == "ski_schedule"]
 
 
 def _ski_offers(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
     """What Salesforce has for Ski & Snowboard (bookable lesson types with their sign-ups), cancelled left out."""
-    ev = rules.active(ui.in_range(ctx.events, first, last))
+    ev = rules.active(ui.in_range(ctx.snap.events, first, last))
     return ev[(ev["source"] == "portal") & (ev["cal"] == "ski")]
 
 
@@ -566,7 +571,7 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
 # SLC School District: the term
 # ---------------------------------------------------------------------------
 def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    evs = ctx.events[ctx.events["source"] == "school_district"].sort_values("start")
+    evs = ctx.snap.events[ctx.snap.events["source"] == "school_district"].sort_values("start")
     if evs.empty:
         st.info(f"No {C.SCHOOL_DISTRICT_LABEL} schedule loaded. It comes in as data/raw/{C.SCHOOL_DISTRICT_FILE}.")
         return
@@ -629,7 +634,7 @@ def _overlaps_day(ev, d: date) -> bool:
 
 
 def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    evs = rules.active(ui.in_range(ctx.events, days[0], days[-1]))
+    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
     evs = evs[evs["cals"].apply(lambda cs: "lodge" in cs)]
     rooms = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "lodge room", "name"])
                    | {r for rs in evs["rooms"] for r in rs if str(r).lower().startswith("lodge room")})
@@ -660,7 +665,7 @@ def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None
 
 
 def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    evs = rules.active(ui.in_range(ctx.events, days[0], days[-1]))
+    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
     evs = evs[evs["vehicles"].apply(len) > 0]
     fleet = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "vehicle", "name"])
                    | {v for vs in evs["vehicles"] for v in vs})
@@ -689,7 +694,7 @@ def _vehicle_time(ev, d: date) -> str:
 
 def view_volunteers(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     vols = _volunteer_ids(ctx)
-    evs = rules.active(ui.in_range(ctx.events, days[0], days[-1]))
+    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
     evs = evs[evs["staff"].apply(lambda s: bool(vols & set(s)))]
     if evs.empty:
         st.info("No volunteers scheduled this week. HandsOn Connect shifts come in as a manual drop in "
@@ -742,7 +747,7 @@ def _flag(status: str) -> str:
 
 
 def view_week(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    evs = ui.in_range(ctx.events, days[0], days[-1])
+    evs = ui.in_range(ctx.snap.events, days[0], days[-1])
     evs = evs[evs["cals"].apply(lambda cs: cal in cs)]
     c1, c2 = st.columns([1, 1])
     show_shifts = c1.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)

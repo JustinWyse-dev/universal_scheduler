@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import html
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 import streamlit as st
@@ -29,6 +29,12 @@ def _evidence(event_ids, ctx: ui.Context, key: str) -> None:
                                help=f"Open “{ev['title']}” in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}")
 
 
+def _when(v: dict) -> str:
+    """"Wed Dec 9", or "Week of Mon Dec 7" for the rules that judge a whole week."""
+    day = f"{v['date']:%a %b} {v['date'].day}"
+    return f"Week of {day}" if v.get("rule_id") in rules.WEEKLY_RULES else day
+
+
 def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
     cls = "rb-alert" if v["severity"] == "conflict" else "rb-check"
     tag = "⚠ Conflict" if v["severity"] == "conflict" else "ⓘ Check"
@@ -36,7 +42,7 @@ def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
         tag = "? Needs a request"
     with st.container(border=True):
         st.markdown(f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong> "
-                    f"<span class='rb-muted'>· {v['date']:%a %b} {v['date'].day}</span><br>"
+                    f"<span class='rb-muted'>· {_when(v)}</span><br>"
                     f"{html.escape(v['message'])}</div>", unsafe_allow_html=True)
         if v["recommendation"]:
             st.markdown(f"**Suggested fix:** {ui._md(v['recommendation'])}")
@@ -64,7 +70,7 @@ def agenda_markdown(ctx: ui.Context, hits: pd.DataFrame, pending: pd.DataFrame, 
     conflicts = hits[hits["severity"] == "conflict"]
     lines += [f"## 1. Conflicts to resolve ({len(conflicts)})", ""]
     for v in conflicts.to_dict("records"):
-        lines.append(f"- **{v['date']:%a %b} {v['date'].day} · {v['rule']}:** {v['message']}"
+        lines.append(f"- **{_when(v)} · {v['rule']}:** {v['message']}"
                      + (f" *Suggested:* {v['recommendation']}" if v["recommendation"] else ""))
     if conflicts.empty:
         lines.append("- None.")
@@ -82,7 +88,7 @@ def agenda_markdown(ctx: ui.Context, hits: pd.DataFrame, pending: pd.DataFrame, 
     if include_checks:
         checks = hits[hits["severity"] == "check"]
         lines += ["", f"## 4. Checks (worth a look, {len(checks)})", ""]
-        lines += [f"- {v['date']:%a %b} {v['date'].day} · {v['rule']}: {v['message']}" for v in checks.to_dict("records")]
+        lines += [f"- {_when(v)} · {v['rule']}: {v['message']}" for v in checks.to_dict("records")]
     lines += ["", "---", f"{C.ORG_NAME} · {C.FOOTER_LINE}"]
     return "\n".join(lines)
 
@@ -105,7 +111,11 @@ def render(ctx: ui.Context) -> None:
 
     v = all_v.copy()
     if not v.empty:
-        v = v[(v["date"] >= first) & (v["date"] <= last)]
+        # A weekly rule's hit is dated on its Monday: keep it while any day of that week is in the range,
+        # so this week's hours and days off still show when the range starts mid-week.
+        weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
+        reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
+        v = v[(reach >= first) & (v["date"] <= last)]
         wanted = {"Conflicts": "conflict", "Checks": "check"}
         v = v[v["severity"].isin([wanted[s] for s in show])]
         if picked:

@@ -26,10 +26,12 @@ def render(ctx: ui.Context) -> None:
                "why. It only suggests times: nothing is booked.")
     with st.form("avail_form", border=True):
         top = st.columns([1, 1])
-        start, end = ctx.default_day, min(ctx.default_day + timedelta(days=13), ctx.last_day)
-        if end < start:
-            end = start
-        dates = top[0].date_input("Dates", value=(start, end), key="avail_dates", format="MM/DD/YYYY")
+        lo, hi = ui.covered_dates(ctx)
+        start = min(max(lo, ctx.default_day), hi)
+        end = min(start + timedelta(days=13), hi)
+        ui.keep_dates_inside("avail_dates", lo, hi)
+        dates = top[0].date_input("Dates", value=(start, end), min_value=lo, max_value=hi, key="avail_dates",
+                                  format="MM/DD/YYYY", help=ui.covered_help(ctx))
         codes = list(C.PROGRAMS)
         code = top[1].selectbox("Program", codes, format_func=lambda k: f"{C.PROGRAMS[k]['name']} ({k})",
                                 index=codes.index("IC") if "IC" in codes else 0, key="avail_prog")
@@ -54,9 +56,11 @@ def render(ctx: ui.Context) -> None:
         started = result["start"] < now
         if started.any():
             n = int(started.sum())
-            st.caption(f"{n} time block{' earlier today is' if n == 1 else 's earlier today are'} left out: "
-                       "already started.")
+            st.caption(f"{n} time block{' is' if n == 1 else 's are'} left out: already started.")
         result = result[~started].reset_index(drop=True)
+        if result.empty and started.any():
+            st.info("Those dates have already passed. Pick dates from today on.")
+            return
     if result.empty:
         st.info("No time blocks to check for that program and booking type.")
         return

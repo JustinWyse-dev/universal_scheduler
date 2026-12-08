@@ -1090,11 +1090,33 @@ def in_range(events: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
     return events[(events["start"] < pd.Timestamp(last) + pd.Timedelta(days=1)) & (events["end"] > pd.Timestamp(first))]
 
 
+def covered_dates(ctx: Context) -> tuple[date, date]:
+    """The first and last day the snapshot covers. Outside them nothing is loaded, so every day would
+    look free: date pickers stay inside."""
+    return ctx.first_day, max(ctx.first_day, ctx.last_day)
+
+
+def covered_help(ctx: Context) -> str:
+    lo, hi = covered_dates(ctx)
+    return f"The data covers {lo:%b} {lo.day}, {lo:%Y} to {hi:%b} {hi.day}, {hi:%Y}."
+
+
+def keep_dates_inside(key: str, lo: date, hi: date) -> None:
+    """Forget a remembered date choice that falls outside lo..hi (after a refresh moved the window)."""
+    val = st.session_state.get(key)
+    vals = val if isinstance(val, (list, tuple)) else [val]
+    if any(isinstance(d, date) and not lo <= d <= hi for d in vals):
+        del st.session_state[key]
+
+
 def date_range_input(label: str, ctx: Context, default_days: int = 7, key: str = "") -> tuple[date, date]:
-    first = max(ctx.first_day, ctx.default_day - timedelta(days=0))
-    last = min(ctx.last_day, ctx.default_day + timedelta(days=default_days - 1))
-    picked = st.date_input(label, value=(first, last), min_value=ctx.first_day - timedelta(days=365),
-                           max_value=ctx.last_day + timedelta(days=365), key=key, format="MM/DD/YYYY")
+    lo, hi = covered_dates(ctx)
+    first = min(max(lo, ctx.default_day), hi)
+    last = min(hi, first + timedelta(days=default_days - 1))
+    if key:
+        keep_dates_inside(key, lo, hi)
+    picked = st.date_input(label, value=(first, last), min_value=lo, max_value=hi, key=key, format="MM/DD/YYYY",
+                           help=covered_help(ctx))
     if isinstance(picked, (list, tuple)):
         if len(picked) == 2:
             return picked[0], picked[1]
@@ -1262,17 +1284,23 @@ def calendar_list(events: pd.DataFrame, title: str = "My calendars") -> set[str]
     return set(on)
 
 
+def _pills_changed(key: str, keys: tuple[str, ...]) -> None:
+    """A click on the pills: change only the calendars shown as pills, keep every other choice."""
+    picked = set(st.session_state.get(key) or [])
+    _set_cals((cal_on() - set(keys)) | picked)
+
+
 def calendar_picker_compact(events: pd.DataFrame, key: str) -> set[str]:
-    """The same choice as a row of pills (for pages without a left rail)."""
+    """The same choice as a row of pills (for pages without a left rail).
+
+    The pills start from the shared choice on every run and only a click changes it, so a calendar
+    that isn't a pill today (nothing on it this day) is never switched off by moving to another day."""
     counts = calendar_counts(events)
     keys = [k for k in C.CALENDARS if counts.get(k)]
-    picked = st.pills("Calendars", keys, selection_mode="multi", default=[k for k in keys if k in cal_on()],
-                      format_func=lambda k: f"{calendars.label(k)} · {counts.get(k, 0)}", key=key,
-                      label_visibility="collapsed")
-    chosen = set(picked or [])
-    hidden = cal_on() - set(keys)
-    _set_cals(chosen | hidden)
-    return chosen
+    st.session_state[key] = [k for k in keys if k in cal_on()]
+    st.pills("Calendars", keys, selection_mode="multi", key=key, on_change=_pills_changed, args=(key, tuple(keys)),
+             format_func=lambda k: f"{calendars.label(k)} · {counts.get(k, 0)}", label_visibility="collapsed")
+    return {k for k in keys if k in cal_on()} | (cal_on() - set(keys))
 
 
 # ---------------------------------------------------------------------------
@@ -1497,23 +1525,29 @@ def allday_chips(all_day: pd.DataFrame, group_over: int = 2) -> list[dict]:
         mine = [e for e in rows if e["cal"] == cal]
         if len(mine) > group_over:
             chips.append({"cal": cal, "text": f"{calendars.label(cal)} · {len(mine)} all day",
-                          "tip": " · ".join(e["title"] for e in mine[:12]) + (" …" if len(mine) > 12 else "")})
+                          "tip": " · ".join(e["title"] for e in mine[:12]) + (" …" if len(mine) > 12 else ""),
+                          "ids": [e["event_id"] for e in mine], "status": "confirmed"})
             continue
         for e in mine:
             status = "" if e["status"] == "confirmed" else status_text(e["status"]) + " · "
-            chips.append({"cal": cal, "text": f"{status}{e['title']}", "tip": calendars.label(cal)})
+            chips.append({"cal": cal, "text": f"{status}{e['title']}", "tip": calendars.label(cal),
+                          "ids": [e["event_id"]], "status": e["status"]})
     return chips
 
 
-def _allday_strip(all_day: pd.DataFrame) -> None:
+def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None) -> None:
+    """All-day events above the timeline. Each chip is a button that opens its events (a counted chip
+    opens the list), so nothing on the day is a dead end."""
     chips = allday_chips(all_day)
     if not chips:
         return
-    pills = "".join(f'<span class="rb-allday rb-cal-{html.escape(c["cal"])}" title="{html.escape(c["tip"])}">'
-                    f'<span class="rb-sr">{html.escape(c["tip"])}: </span>{html.escape(c["text"])}</span>'
-                    for c in chips)
-    st.markdown(f'<div class="rb-allday-row"><span class="rb-allday-label">All day</span>{pills}</div>',
-                unsafe_allow_html=True)
+    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+        st.markdown('<span class="rb-allday-label">All day</span>', unsafe_allow_html=True)
+        for n, c in enumerate(chips):
+            heading = f"{calendars.label(c['cal'])} · {c['text']} · all day"
+            st.button(_md(c["text"]), help=c["tip"], width="content",
+                      key=f"evb-{c['cal']}-{card_flag(c['status'])}-{wkey('ad', page, day, n, c['ids'][0])}",
+                      on_click=open_details, args=(c["ids"], page, heading))
 
 
 def day_list_entries(events: pd.DataFrame, day: date, ctx: Context | None = None) -> list[dict]:
@@ -1561,7 +1595,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     import altair as alt
 
     items, all_day = timeline_items(events, day, ctx, max_lanes)
-    _allday_strip(all_day)
+    _allday_strip(all_day, page, day)
     if not items:
         st.info("Nothing with a start and end time on the calendars that are switched on.")
         return

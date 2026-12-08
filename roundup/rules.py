@@ -65,6 +65,8 @@ RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_boo
                 "weekdays_only", "oc_groups_by_request", "weekly_hours", "specialist_hours", "days_off")
 RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing")
 STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours")
+# Rules that judge a whole week. Their hits are dated on the Monday of that week.
+WEEKLY_RULES = ("weekly_hours", "days_off", "specialist_hours")
 VIOLATION_COLUMNS = ["key", "rule_id", "rule", "date", "event_ids", "subject", "message",
                      "recommendation", "request_only", "severity"]
 SEVERITY_LABELS = {"conflict": "Conflict", "check": "Check"}
