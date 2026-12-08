@@ -151,7 +151,7 @@ def test_rooms_and_shared_mailboxes():
 def test_partner_and_guest_attendees_are_not_staff():
     people, _, _ = outlook.classify_attendees([
         ["Sam Aspen", "sam" + DOMAIN], ["Pat Teacher", "pat@school.example.edu"],
-        ["Lee Partner", "lee@utah.edu"], ["HR", "hr@discovernac.org"]])
+        ["Lee Partner", "lee@partner.example.com"], ["HR", "hr@discovernac.org"]])
     assert [p[0] for p in people] == ["Sam Aspen"]
 
 
