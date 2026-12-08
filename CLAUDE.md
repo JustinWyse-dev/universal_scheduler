@@ -8,7 +8,7 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 
 1. **Real data stays on this machine.** Write real data only to `data/raw/`. `data/raw/` is in
    `.gitignore`; check with `git check-ignore data/raw/x` before writing. Never commit real data,
-   exports, tokens or secrets. The repository is private, but treat it as if it weren't.
+   exports, tokens or secrets. The GitHub repository is public: anyone can read every commit.
 2. **Two modes.** `DATA_MODE` (env var or `roundup/config.py`) is `real` (reads `data/raw/`), `sample`
    (reads `data/sample/`, invented names) or `auto`. If `data/raw/` has no snapshot the app falls
    back to sample mode and shows a "Sample data" banner. Sample mode is the only version that may be
@@ -92,6 +92,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 The Ski & Snowboard calendar (`nac.skiboard@`) is commented out in `OUTLOOK_CALENDARS` until this
 account has shared access. HandsOn Connect isn't in Metabase: volunteer shifts come in as a manual
 drop in `data/raw/manual/`.
+
+## The live copy
+
+The sample-data version runs at https://nac-roundup-demo.streamlit.app (Streamlit Community Cloud,
+Python 3.12, secret `DATA_MODE = "sample"`). It follows the `main` branch on GitHub and redeploys by
+itself a minute or two after `main` changes. Work on a branch; push to `main` only what is tested
+and safe for anyone to see, and only when the owner asks for the live copy to be updated.
 
 ## Before you finish a change
 

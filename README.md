@@ -194,15 +194,27 @@ columns.
 
 Tests use only invented data (`tests/conftest.py` and `data/sample/`).
 
-## Deploy sample mode to Streamlit Community Cloud
+## The live sample copy (Streamlit Community Cloud)
 
+The sample-data version is live at https://nac-roundup-demo.streamlit.app. Every page shows the
+**Sample data** banner; the names and events are invented.
+
+It runs from the `main` branch of the GitHub repository and redeploys by itself a minute or two
+after `main` changes. The repository is public, so anyone can read the code and its history.
 `data/raw/` is git-ignored, so the repository only ever contains sample data, and a deployed copy
 falls back to sample mode on its own.
 
-1. Push the repository to GitHub (it can stay private; Community Cloud can deploy private repos you
-   own).
-2. Go to https://share.streamlit.io, choose **Create app**, pick the repository and branch, and set
-   the main file to `app.py`.
+To update the live copy, push tested commits to `main`:
+
+```powershell
+git push origin HEAD:main
+```
+
+How it was set up, in case it ever needs redoing:
+
+1. Push the repository to GitHub.
+2. Go to https://share.streamlit.io, choose **Create app**, pick the repository and the `main`
+   branch, and set the main file to `app.py`.
 3. Under **Advanced settings**, choose Python 3.12 and add this secret so the mode is explicit:
 
    ```toml
