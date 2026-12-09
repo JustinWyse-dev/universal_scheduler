@@ -63,6 +63,20 @@ def test_core_text_pairs_meet_aa():
     assert contrast(C.NAVY, C.NAVY_TINT_10) >= 4.5
 
 
+def test_top_bar_logo_and_icon_are_in_the_repo():
+    # The navy top bar shows the white logo in every mode; the icon is the browser tab's.
+    for rel in (C.LOGO_ON_DARK_PATH, C.ICON_PATH):
+        assert (C.ROOT / rel).read_bytes().startswith(bytes([0x89]) + b"PNG"), rel
+
+
+def test_top_bar_menu_words_meet_aa_when_hovered():
+    # White words on navy, and on navy under the 14% white hover wash (ui.inject_css).
+    r, g, b = (int(C.NAVY.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    hovered = "#" + "".join(f"{round(c + 0.14 * (255 - c)):02X}" for c in (r, g, b))
+    assert contrast(C.WHITE, C.NAVY) >= 7
+    assert contrast(C.WHITE, hovered) >= 4.5
+
+
 def test_orange_never_used_for_small_text_on_white():
     # Moab Orange is an accent (borders, icons, stripes); white text on it is below AA.
     assert contrast(C.ORANGE, C.WHITE) < 4.5

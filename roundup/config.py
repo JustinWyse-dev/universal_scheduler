@@ -23,7 +23,10 @@ ORG_NAME = "National Ability Center"
 TAGLINE = "Every NAC schedule in one place"
 FOOTER_LINE = "Empowering individuals with disabilities for over 40 years."
 TIMEZONE = "America/Denver"
-LOGO_PATH = "assets/nac_logo.png"
+# From nationalabilitycenter.org (Dec 8, 2026): the site's white logo, rendered
+# to PNG at three times display size; and the site's browser-tab icon.
+LOGO_ON_DARK_PATH = "assets/nac-logo-white.png"  # in the navy top bar (every mode)
+ICON_PATH = "assets/nac-icon.png"
 LOGO_ALT = "National Ability Center logo"
 
 # ---------------------------------------------------------------------------
@@ -617,6 +620,28 @@ BOOKING_PRESETS: dict[str, dict] = {
         "needs": [("SS", 1, "morning"), ("IC", 1, "afternoon"), ("FTB", 1, "any")],
     },
 }
+
+# ---------------------------------------------------------------------------
+# Sales page (TO CONFIRM with the group reservations and marketing teams)
+# ---------------------------------------------------------------------------
+SALES_LOOK_AHEAD_DAYS = (7, 14, 28)
+SALES_LAST_MINUTE_DAYS = 3      # open spots this close are "last-minute": worth a quick push
+SALES_PUSH_BELOW = 0.5          # a class less than half full, with spots left, is one to push
+SALES_PUSH_MIN_SPOTS = 4        # ...as long as it has at least this many spots left in the period
+# Salesforce opportunity stage (lowercase) -> the next step for a group booked ahead. Stages not
+# listed (Confirmed, cancelled ones) need nothing from sales.
+SALES_STAGE_STEPS = {
+    "prospecting": "Make first contact and offer dates",
+    "qualification": "Find out the group's size, needs and dates",
+    "proposal": "Follow up on the proposal",
+    "negotiation": "Agree the dates and send the quote",
+    "deposit due": "Confirm the dates and chase the deposit",
+    "final payment due": "Confirm numbers and chase the final payment",
+}
+# A past group is a lead when it hasn't booked again. "Around this time last year" means a visit
+# from two weeks before to this many days after today's date, one year ago.
+SALES_LEAD_SEASON_DAYS = 60
+SALES_LEAD_YEARS = 2            # how far back past group bookings go
 
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)

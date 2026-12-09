@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import calendar as pycal
 import hashlib
+import re
 from datetime import date, timedelta
 
 import pandas as pd
@@ -38,6 +39,7 @@ VIEWS = {"Day": "timeGridDay", "Work week": "workWeek", "Week": "timeGridWeek", 
 # How many events on one calendar with the same start and end become one counted block.
 # Day has room for more side by side; Agenda is a list, so it always shows every event.
 GROUP_AT = {"Day": 6, "Work week": 3, "Week": 3, "Month": 3}
+LINE_BREAK = chr(10)  # who goes on its own line under an event's title
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +107,14 @@ def today_for(ctx: ui.Context) -> date:
 # ---------------------------------------------------------------------------
 # Look (FullCalendar renders in its own frame, so it gets its colors here)
 # ---------------------------------------------------------------------------
+_REM_SIZE = re.compile(r"font-size: (\d*\.?\d+)rem")
+
+
+def _scaled(css: str) -> str:
+    """Font sizes follow the text-size setting, which access.frame_css passes in as --rb-text."""
+    return _REM_SIZE.sub(r"font-size: calc(\1rem * var(--rb-text, 1))", css)
+
+
 def _css(p: dict[str, str]) -> str:
     return f"""
 .fc {{ font-family: {C.BODY_FONT_STACK}; color: {p['ink']}; background: {p['card']};
@@ -139,6 +149,7 @@ def _css(p: dict[str, str]) -> str:
 .fc-event.rb-cancelled {{ opacity: .6; }}
 .fc-event.rb-cancelled .fc-event-title {{ text-decoration: line-through; }}
 .fc-event.rb-group {{ border-width: 2px !important; border-left-width: 4px !important; }}
+.fc-timegrid-event-harness-inset .fc-timegrid-event {{ box-shadow: 0 0 0 1.5px {p['card']} !important; }}
 .fc-event.rb-group .fc-event-title {{ font-weight: 700; }}
 .fc .fc-more-link, .fc .fc-timegrid-more-link {{ color: {p['link']}; font-weight: 700; background: {p['surface']};
   border-radius: 4px; }}
@@ -184,7 +195,7 @@ def _mini_css(p: dict[str, str]) -> str:
 def _fc_event(ev: dict, dark: bool, card: str, name_calendar: bool = False, who: str = "") -> dict:
     """One event for FullCalendar. In Agenda (a list with only a colored dot) the calendar's name
     leads the title, so the calendar is never told by color alone. `who` (teaching, volunteering,
-    taking part) follows the title."""
+    taking part) goes on its own line under the title (after it in Agenda)."""
     cal = ev.get("cal", "other")
     sw = calendars.swatch(cal, dark, ui.settings().contrast)
     status = ev["status"]
@@ -195,7 +206,7 @@ def _fc_event(ev: dict, dark: bool, card: str, name_calendar: bool = False, who:
     fmt = "%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"
     return {
         "id": ev["event_id"],
-        "title": f"{prefix}{ev['title']}" + (f" · {who}" if who else ""),
+        "title": f"{prefix}{ev['title']}" + ((" · " if name_calendar else LINE_BREAK) + who if who else ""),
         "start": ev["start"].strftime(fmt),
         "end": ev["end"].strftime(fmt),
         "allDay": bool(ev["all_day"]),
@@ -314,7 +325,7 @@ def _mini_month(ctx: ui.Context, anchor: date, first: date, last: date, p: dict,
     month0 = anchor.replace(day=1) - timedelta(days=7)
     span += [{"start": d.isoformat(), "end": (d + timedelta(days=1)).isoformat(), "display": "background",
               "classNames": ["rb-problem"]} for d in sorted(_problem_days(ctx)) if month0 <= d <= month0 + timedelta(days=50)]
-    state = calendar(events=span, options=options, custom_css=access.frame_css(ui.settings()) + _mini_css(p),
+    state = calendar(events=span, options=options, custom_css=access.frame_css(ui.settings()) + _scaled(_mini_css(p)),
                      callbacks=["dateClick"],
                      key=f"mini-{anchor:%Y%m}-{first}-{int(dark)}-{len(span)}-{ui.nonce('mini')}")
     if isinstance(state, dict) and state.get("callback") == "dateClick":
@@ -327,21 +338,22 @@ def _mini_month(ctx: ui.Context, anchor: date, first: date, last: date, p: dict,
         st.rerun()
 
 
-def _more_filters(events: pd.DataFrame, ctx: ui.Context, folded: bool = True) -> pd.DataFrame:
+def _more_filters(events: pd.DataFrame, ctx: ui.Context, folded: bool = True, wide: bool = False) -> pd.DataFrame:
     """Staff, location, status and program filters. Unfolded when the whole rail is already in a
-    fold-out (on a phone): Streamlit doesn't allow one fold-out inside another."""
+    fold-out: Streamlit doesn't allow one fold-out inside another. Wide puts the four in a row."""
     box = st.expander("More filters", icon=":material/filter_list:") if folded else st.container()
     with box:
         if not folded:
             st.markdown("<div class='rb-calhead'>More filters</div>", unsafe_allow_html=True)
+        cols = st.columns(4) if wide else [st.container()] * 4
         staff_ids = sorted({s for ids in events["staff"] for s in ids}, key=ctx.staff_name)
-        people = st.multiselect("Staff", staff_ids, format_func=ctx.staff_name, key="cal_staff")
-        locs = st.multiselect("Location", sorted(x for x in events["location"].unique() if x), key="cal_loc")
-        statuses = st.multiselect("Status", [s for s in C.STATUSES if s in set(events["status"])],
-                                  format_func=ui.status_text, key="cal_status")
+        people = cols[0].multiselect("Staff", staff_ids, format_func=ctx.staff_name, key="cal_staff")
+        locs = cols[1].multiselect("Location", sorted(x for x in events["location"].unique() if x), key="cal_loc")
+        statuses = cols[2].multiselect("Status", [s for s in C.STATUSES if s in set(events["status"])],
+                                       format_func=ui.status_text, key="cal_status")
         codes = sorted({code for pc in events["program_code"] for code in pc.split("/") if code})
-        progs = st.multiselect("Program", codes, format_func=lambda k: f"{k} · {C.PROGRAMS[k]['name']}"
-                               if k in C.PROGRAMS else k, key="cal_prog")
+        progs = cols[3].multiselect("Program", codes, format_func=lambda k: f"{k} · {C.PROGRAMS[k]['name']}"
+                                    if k in C.PROGRAMS else k, key="cal_prog")
     if people:
         events = events[events["staff"].apply(lambda s: bool(set(s) & set(people)))]
     if locs:
@@ -365,8 +377,8 @@ def _roomy() -> bool:
     return ui.settings().calendar == "roomy"
 
 
-# Roomy: the narrowest a day may get in the time grid, and the height of half an hour (both in the
-# calendar's rem, so they grow with the text size). Past that the grid scrolls instead of squeezing.
+# Roomy: the narrowest a day may get in the time grid, and the height of half an hour (both grow with
+# the text size). Past that the grid scrolls instead of squeezing.
 DAY_MIN_REM = {"Week": 10, "Work week": 10, "Day": 0}
 SLOT_EM = {True: 2.6, False: 1.75}
 
@@ -377,15 +389,15 @@ def _spacing_css(view: str) -> str:
     roomy = _roomy()
     css = [f".fc .fc-timegrid-slot {{ height: {SLOT_EM[roomy]}em; }}",
            # Titles wrap between words; a word only breaks when it can't fit at all.
-           ".fc-timegrid-event .fc-event-title, .fc-timegrid-event .fc-event-time { white-space: normal; "
+           ".fc-timegrid-event .fc-event-title, .fc-timegrid-event .fc-event-time { white-space: pre-line; "
            "overflow-wrap: break-word; word-break: normal; hyphens: auto; }",
            ".fc-timegrid-event .fc-event-main { overflow: hidden; }",
-           ".fc .fc-timegrid-more-link { min-width: 1.9rem; min-height: 1.6rem; display: flex; "
-           "align-items: center; justify-content: center; }"]
+           ".fc .fc-timegrid-more-link { bottom: auto !important; height: auto !important; min-height: 1.5rem; "
+           "padding: 0 .5rem; display: flex; align-items: center; justify-content: center; border-radius: 999px; "
+           "font-size: .72rem; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.3); z-index: 5; }"]
     if roomy and DAY_MIN_REM.get(view):
         days = 5 if view == "Work week" else 7
-        css.append(f"html, body {{ overflow-x: auto !important; }} "
-                   f".fc {{ min-width: calc({days * DAY_MIN_REM[view]}rem + 4rem); }}")
+        css.append(f".fc {{ min-width: calc(({days * DAY_MIN_REM[view]}rem + 4rem) * var(--rb-text, 1)); }}")
     if roomy:
         css.append(".fc-timegrid-event-harness + .fc-timegrid-event-harness .fc-timegrid-event, "
                    ".fc-timegrid-event-harness-inset .fc-timegrid-event { margin-left: 3px; }")
@@ -405,15 +417,17 @@ def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
         # Roomy keeps each half hour tall and scrolls; compact stretches the rows to fill the height.
         "slotDuration": "00:30:00", "expandRows": not roomy, "allDaySlot": True, "allDayText": "all day",
         "slotLabelFormat": {"hour": "numeric", "meridiem": "short"},
-        "eventTimeFormat": {"hour": "numeric", "minute": "2-digit", "meridiem": "short"},
+        "eventTimeFormat": {"hour": "numeric", "minute": "2-digit", "meridiem": "short", "omitZeroMinute": True},
         "dayHeaderFormat": {"weekday": "short"} if month else
         {"weekday": "short", "month": "numeric", "day": "numeric", "omitCommas": True},
         "businessHours": {"daysOfWeek": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "17:00"},
         "eventDisplay": "block", "dayMaxEvents": 4 if month else 3,
-        # At most this many events side by side; the rest are behind "+ more" (a list that opens in place).
-        "eventMaxStack": (4 if roomy else 5) if view == "Day" else (1 if roomy else 2), "slotEventOverlap": False,
-        "moreLinkClick": "popover",
-        "fixedWeekCount": False, "navLinks": False, "displayEventEnd": not month,
+        # Day has room for several events side by side, a week for two. Past that, the rest are behind a
+        # small "+2 more" at the top (a list that opens in place).
+        "eventMaxStack": (4 if roomy else 5) if view == "Day" else 2, "slotEventOverlap": False,
+        "moreLinkClick": "popover", "moreLinkText": "more",
+        # A week shows when each event starts (one short line); Day and Agenda show the end too.
+        "fixedWeekCount": False, "navLinks": False, "displayEventEnd": view in ("Day", "Agenda"),
         # Events can be reached with Tab and opened with Enter, not only clicked.
         "eventInteractive": True,
         "views": {
@@ -459,13 +473,19 @@ def render(ctx: ui.Context) -> None:
     _toolbar(ctx, view, first, last)
     dark, p = ui.is_dark(), ui.pal()
     phone = ui.is_phone()
-    if phone:
-        # The rail would push the calendar far down a phone screen, so it folds away above it.
-        rail, main = st.expander("Search, calendars and filters", icon=":material/filter_list:"), st.container()
-    else:
+    side = not phone and st.session_state.get("cal_side", False)
+    if side:
         rail, main = st.columns([1.05, 4], gap="medium")
-    query = rail.text_input("Search", key="cal_q", placeholder="Search titles, groups, places",
-                            label_visibility="collapsed", icon=":material/search:").strip()
+    else:
+        # Folded above the calendar, so the calendar gets the whole width (always on a phone).
+        q = str(st.session_state.get("cal_q") or "").strip()
+        label = "Search, calendars and filters" + (f" · searching “{q}”" if q else "")
+        rail, main = st.expander(label, icon=":material/filter_list:"), st.container()
+    # Folded on a computer, the panel is as wide as the page: lay it out in rows, not one long column.
+    wide = not side and not phone
+    search_box, day_box = rail.columns([3, 1], vertical_alignment="bottom") if wide else (rail, rail)
+    query = search_box.text_input("Search", key="cal_q", placeholder="Search titles, groups, places",
+                                  label_visibility="collapsed", icon=":material/search:").strip()
 
     pad = timedelta(days=7)
     events = ui.in_range(ctx.events, first - pad, last + pad)
@@ -478,27 +498,32 @@ def render(ctx: ui.Context) -> None:
     events = _search(events, query)
 
     with rail:
-        if phone:
+        if side:
+            _mini_month(ctx, anchor, first, last, p, dark)
+        else:
             if st.session_state.get("cal_pick") != anchor:
                 st.session_state["cal_pick"] = anchor
-            st.date_input("Go to a day", value=None, key="cal_pick", on_change=_picked, format="MM/DD/YYYY")
-        else:
-            _mini_month(ctx, anchor, first, last, p, dark)
+            day_box.date_input("Go to a day", value=None, key="cal_pick", on_change=_picked, format="MM/DD/YYYY")
         cal_box, filter_box = st.container(), st.container()
         with filter_box:  # shown under the calendar list, but applied first so the counts match
-            events = _more_filters(events, ctx, folded=not phone)
+            events = _more_filters(events, ctx, folded=side, wide=wide)
         with cal_box:
-            on = ui.calendar_list(ui.in_range(events, first, last))
+            on = ui.calendar_list(ui.in_range(events, first, last), columns=3 if wide else 1)
         st.divider()
-        st.toggle("Staff shifts", key="cal_shifts",
-                  help="Instructor and staff shifts (the ski schedule has one per person per day). Off keeps the "
-                       "calendar readable.")
-        st.toggle("Cancelled", key="cal_cancelled", help="Show cancelled events, struck through.")
+        row = st.columns(4) if wide else [st.container()] * 4
+        row[0].toggle("Staff shifts", key="cal_shifts",
+                      help="Instructor and staff shifts (the ski schedule has one per person per day). Off keeps "
+                           "the calendar readable.")
+        row[1].toggle("Cancelled", key="cal_cancelled", help="Show cancelled events, struck through.")
         if ctx.ski_duplicates:
-            st.toggle("Salesforce ski sign-ups", key="cal_ski_signups",
-                      help="Ski lessons show once, from the ski sheet, with the instructor on them. Switch this "
-                           "on to also see the Salesforce offerings for the same half days (spots and sign-ups; "
-                           "Salesforce doesn't list instructors). The Ski & Snowboard schedule compares the two.")
+            row[2].toggle("Salesforce ski sign-ups", key="cal_ski_signups",
+                          help="Ski lessons show once, from the ski sheet, with the instructor on them. Switch this "
+                               "on to also see the Salesforce offerings for the same half days (spots and sign-ups; "
+                               "Salesforce doesn't list instructors). The Ski & Snowboard schedule compares the two.")
+        if not phone:
+            row[3].toggle("Keep this panel at the side", key="cal_side",
+                          help="On: search, the small month and your calendars stay to the left of the calendar. "
+                               "Off: they fold into a panel above it, and the calendar gets the whole width.")
 
     shown = calendars.visible(events, on)
     with main:
@@ -507,12 +532,13 @@ def render(ctx: ui.Context) -> None:
                     f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
         singles, blocks = grouped_events(shown.to_dict("records"), GROUP_AT.get(view), first - pad, last + pad)
         named = view == "Agenda"
-        fc_events = ([_fc_event(ev, dark, p["card"], named, ui.glance(ev, ctx)) for ev in singles]
+        fc_events = ([_fc_event(ev, dark, p["card"], named, ui.glance(ev, ctx) if view != "Month" else "")
+                      for ev in singles]
                      + [_fc_block(b, dark, named) for b in blocks])
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
-        look = access.frame_css(ui.settings()) + _css(p) + _spacing_css(view)
+        look = access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view))
         state = calendar(events=fc_events, options=_options(ctx, view, anchor), custom_css=look, callbacks=callbacks,
                          key=f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.wkey(look)}-{ui.nonce('cal')}")
         _handle_click(state, {b["id"]: b for b in blocks})

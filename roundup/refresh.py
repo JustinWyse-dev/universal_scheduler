@@ -28,7 +28,25 @@ METABASE_FILES = {
     "portal_offerings": (metabase.PORTAL_FILE, metabase.PORTAL_COLUMNS, ["id"]),
     "lodge": (metabase.LODGE_FILE, metabase.LODGE_COLUMNS, ["name", "resource_name", "b_25_start_date_c"]),
     "group_estimates": (metabase.GROUP_FILE, metabase.GROUP_COLUMNS, ["id"]),
+    "group_history": (metabase.GROUP_HISTORY_FILE, metabase.GROUP_HISTORY_COLUMNS, ["id"]),
 }
+# Two years of past bookings change little from one refresh to the next: if this pull failed or was
+# skipped, keep the last file rather than writing an empty one.
+OPTIONAL = {"group_history"}
+
+
+def clean_group_history(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Past group bookings, second pass: organizations only. Cancelled bookings and names that look
+    like a private party (a family or household) are never written. Returns (rows kept, rows dropped)."""
+    if df.empty:
+        return df, 0
+    stage = df["opp_stage"].astype(str) if "opp_stage" in df.columns else pd.Series("", index=df.index)
+    name = df["group_name"].astype(str) if "group_name" in df.columns else pd.Series("", index=df.index)
+    drop = stage.str.contains("cancel", case=False) | name.str.contains(metabase.PRIVATE_GROUP_RE)
+    return df[~drop], int(drop.sum())
+
+
+CLEANERS = {"group_history": clean_group_history}
 
 
 def ensure_ignored(raw_dir: Path) -> None:
@@ -95,10 +113,14 @@ def build_outlook(staging: Path) -> pd.DataFrame:
     return df.sort_values(["start", "calendar"]).reset_index(drop=True)
 
 
+def _staged(staging: Path, name: str) -> list[Path]:
+    return sorted((staging / "metabase").glob(f"{name}*.json"))
+
+
 def build_metabase(staging: Path, name: str) -> pd.DataFrame:
     _, columns, key = METABASE_FILES[name]
     frames = []
-    for path in sorted((staging / "metabase").glob(f"{name}*.json")):
+    for path in _staged(staging, name):
         payload = json.loads(path.read_text(encoding="utf-8"))
         df = pd.DataFrame(payload.get("rows", []), columns=payload.get("columns", []))
         frames.append(df[[c for c in columns if c in df.columns]])  # whitelist only
@@ -107,6 +129,20 @@ def build_metabase(staging: Path, name: str) -> pd.DataFrame:
     df = pd.concat(frames, ignore_index=True)
     key = [k for k in key if k in df.columns]
     return df.drop_duplicates(subset=key, keep="last") if key else df
+
+
+def write_metabase(staging: Path, raw: Path) -> None:
+    """Write each Metabase snapshot file from staging, cleaned and whitelisted."""
+    for name, (filename, _, _) in METABASE_FILES.items():
+        if name in OPTIONAL and not _staged(staging, name):
+            print(f"  {filename}: not pulled this time; kept the last one")
+            continue
+        df = build_metabase(staging, name)
+        dropped = 0
+        if name in CLEANERS:
+            df, dropped = CLEANERS[name](df)
+        df.to_csv(raw / filename, index=False, encoding="utf-8")
+        print(f"  {filename}: {len(df)} rows" + (f" ({dropped} dropped: cancelled or private)" if dropped else ""))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -126,10 +162,7 @@ def main(argv: list[str] | None = None) -> None:
     out = build_outlook(staging)
     out.to_csv(raw / outlook.SNAPSHOT_FILE, index=False, encoding="utf-8")
     print(f"  {outlook.SNAPSHOT_FILE}: {len(out)} events")
-    for name, (filename, _, _) in METABASE_FILES.items():
-        df = build_metabase(staging, name)
-        df.to_csv(raw / filename, index=False, encoding="utf-8")
-        print(f"  {filename}: {len(df)} rows")
+    write_metabase(staging, raw)
     stamp = datetime.now().astimezone().isoformat(timespec="minutes")
     (raw / "refreshed_at.txt").write_text(
         f"refreshed_at={stamp}\nwindow_start={args.start}\nwindow_end={args.end}\n", encoding="utf-8")

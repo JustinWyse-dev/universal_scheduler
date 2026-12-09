@@ -112,6 +112,22 @@ following `next_cursor` until `truncated` is false. Write each result to
  "order-by":[["asc",{},["field",{},24804]]]}]}
 ```
 
+**group_history** (`aa.group_exp`, table 200, past rows only, for the Sales page's "Past groups to
+invite back"). Call HSTART the day `SALES_LEAD_YEARS` (2) years before START. Organization, date,
+program and group size only: never revenue, prices, scholarship or opportunity names. Cancelled
+bookings and group names that mention a family or household (a private party, not an organization)
+are left out here and dropped again in step 5. About 6,000 rows: expect three pages.
+```json
+{"lib/type":"mbql/query","database":34,"stages":[{"lib/type":"mbql.stage/mbql","source-table":200,
+ "fields":[["field",{},24800],["field",{},24804],["field",{},50029],["field",{},24814],["field",{},24815],
+  ["field",{},24818],["field",{},24823],["field",{},49996],["field",{},24819]],
+ "filters":[["=",{},["field",{},24821],0],["between",{},["field",{},24804],"HSTART","END"],
+  ["does-not-contain",{"case-sensitive":false},["field",{},24814],"cancel"],
+  ["does-not-contain",{"case-sensitive":false},["field",{},50029],"family"],
+  ["does-not-contain",{"case-sensitive":false},["field",{},50029],"household"]],
+ "order-by":[["asc",{},["field",{},24804]]]}]}
+```
+
 HandsOn Connect (volunteer shifts) is **not** in Metabase. If volunteer shifts are needed, export them
 from HandsOn Connect and drop the file in `data/raw/manual/` (see `MANUAL_SOURCES` in config.py).
 
@@ -123,7 +139,8 @@ from HandsOn Connect and drop the file in `data/raw/manual/` (see `MANUAL_SOURCE
 
 This cleans the staging files a second time (phones, emails, links, meeting IDs, non-whitelisted
 columns), writes `data/raw/outlook_events.csv`, `portal_offerings.csv`, `lodge.csv`,
-`group_estimates.csv` and `refreshed_at.txt`, then deletes `data/raw/staging/`.
+`group_estimates.csv`, `group_history.csv` and `refreshed_at.txt`, then deletes `data/raw/staging/`.
+If the group_history pull failed or was skipped, the last `group_history.csv` is kept, and it says so.
 
 ## 6. Ski & Snowboard sheet (when the user has it)
 

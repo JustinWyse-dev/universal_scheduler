@@ -6,7 +6,6 @@ behaves the same.
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import html
 import json
@@ -278,7 +277,12 @@ def _theme_marker() -> str:
   if (window.__rbThemeMarker) return;
   window.__rbThemeMarker = true;
   var names = {%s};
+  var logoAlt = %s;
   function apply() {
+    // st.logo calls every logo "Logo"; say whose it is.
+    document.querySelectorAll('[data-testid="stHeaderLogo"], [data-testid="stSidebarLogo"]').forEach(function (i) {
+      if (i.alt !== logoAlt) i.alt = logoAlt;
+    });
     var app = document.querySelector('.stApp') || document.body;
     var m = (getComputedStyle(app).backgroundColor || '').match(/\\d+/g);
     if (m) {
@@ -312,7 +316,7 @@ def _theme_marker() -> str:
   apply();
   setInterval(apply, 800);
 })();
-</script>""" % names
+</script>""" % (names, json.dumps(C.LOGO_ALT))
 
 
 def inject_css() -> None:
@@ -347,14 +351,40 @@ h1, h2, h3, h4, h5, h6, .rb-heading {{ font-family: {C.HEADING_FONT_STACK} !impo
 h1 {{ font-size: 2.1rem !important; padding-top: .2rem !important; }}
 .stButton button, .stDownloadButton button, .stLinkButton a, .stFormSubmitButton button {{
   font-family: {C.HEADING_FONT_STACK}; font-weight: 700; letter-spacing: .03em; border-radius: 8px; }}
-.block-container {{ padding-top: 3rem !important; }}
+/* The top bar: navy, NAC's white logo, white capitals, as on nationalabilitycenter.org. Navy in every
+   mode (white on navy is about 11:1), with an orange rule under it like the page header's. Sized in
+   pixels (--rb-bar, smaller on phones) so larger text doesn't make the bar eat the screen; the menu
+   words still grow with the text. The sidebar's top strip matches it, so the white logo always sits
+   on navy. */
+:root {{ --rb-bar: 68px; --rb-logo: 48px; }}
+.block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; }}
+header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(--rb-bar) !important;
+  min-height: 0 !important; border-bottom: 3px solid {C.ORANGE}; }}
+[data-testid="stHeader"] [data-testid="stToolbar"] {{ height: 100% !important; align-items: center; }}
+[data-testid="stHeaderLogoContainer"] {{ height: auto !important; margin-right: 1.75rem; }}
+[data-testid="stHeaderLogo"], [data-testid="stSidebarLogo"] {{ height: var(--rb-logo) !important; width: auto !important;
+  max-width: none !important; margin: 0 !important; }}
+[data-testid="stTopNavSection"] p {{ color: #FFFFFF !important; font-family: {C.HEADING_FONT_STACK} !important;
+  font-weight: 700 !important; text-transform: uppercase; letter-spacing: .06em; font-size: .92rem; }}
+[data-testid="stHeader"] button, [data-testid="stHeader"] [data-testid="stIconMaterial"],
+[data-testid="stHeader"] [data-testid="stStatusWidget"], [data-testid="stSidebarHeader"] button,
+[data-testid="stSidebarHeader"] [data-testid="stIconMaterial"] {{ color: #FFFFFF !important; }}
+[data-testid="stHeader"] svg {{ color: #FFFFFF !important; fill: currentColor; }}
+[data-testid="stTopNavSection"]:hover, [data-testid="stHeader"] button:hover,
+[data-testid="stSidebarHeader"] button:hover {{ background: rgba(255, 255, 255, .14) !important; }}
+[data-testid="stHeader"] :focus-visible, [data-testid="stSidebarHeader"] :focus-visible {{
+  outline: 3px solid #FFFFFF !important; outline-offset: 2px !important; }}
+[data-testid="stSidebarContent"] {{ background: linear-gradient(to bottom, {C.NAVY} 0, {C.NAVY} var(--rb-bar),
+  {C.ORANGE} var(--rb-bar), {C.ORANGE} calc(var(--rb-bar) + 3px), transparent calc(var(--rb-bar) + 3px))
+  no-repeat local; scrollbar-gutter: auto !important; }}
+[data-testid="stSidebarHeader"] {{ height: var(--rb-bar) !important; min-height: 0 !important; align-items: center;
+  margin-bottom: 1.25rem !important; }}
 @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation: none !important;
   transition: none !important; scroll-behavior: auto !important; }} }}
 a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,
 [tabindex]:focus-visible {{ outline: 3px solid var(--rb-link) !important; outline-offset: 2px !important; }}
 .rb-header {{ display:flex; align-items:center; gap:1.25rem; padding:.1rem 0 .55rem 0;
-  border-bottom: 3px solid var(--rb-accent); margin-bottom: .75rem; flex-wrap: wrap; }}
-.rb-header img {{ height: 52px; width: auto; }}
+  border-bottom: 1px solid var(--rb-border); margin-bottom: .75rem; flex-wrap: wrap; }}
 .rb-wordmark {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.25rem;
   text-transform: uppercase; letter-spacing:.06em; line-height:1.1; }}
 .rb-app {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.15rem; margin:0; }}
@@ -489,12 +519,14 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 [class*="st-key-prognav_"] button > div > span {{ justify-content:flex-start !important; }}
 [class*="st-key-prognav_"] button p {{ font-size:.92rem; white-space:normal; text-align:left; word-break:normal;
   overflow-wrap:normal; }}
-/* The side lists (programs, "My calendars") keep a readable width; the schedule takes the rest. */
-[data-testid="stColumn"]:has([class*="st-key-prognav_"]), [data-testid="stColumn"]:has([class*="st-key-calon_"]) {{
+/* The side lists (programs, "My calendars") keep a readable width; the schedule takes the rest.
+   Not the calendar list's own columns in a wide fold-out (.st-key-calgrid): those share the width. */
+[data-testid="stColumn"]:has([class*="st-key-prognav_"]),
+[data-testid="stColumn"]:not(.st-key-calgrid *):has([class*="st-key-calon_"]) {{
   flex:0 0 14rem !important; width:14rem !important; min-width:14rem !important; }}
 [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-prognav_"]) >
   [data-testid="stColumn"]:last-child,
-[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-calon_"]) >
+[data-testid="stHorizontalBlock"]:not(.st-key-calgrid *):has(> [data-testid="stColumn"] [class*="st-key-calon_"]) >
   [data-testid="stColumn"]:last-child {{ flex:1 1 0 !important; min-width:0 !important; }}
 /* Bookings on the HTML boards are buttons that open the Details pop-up. */
 button.rb-cell {{ width:100%; text-align:left; font:inherit; line-height:1.3; cursor:pointer; border-top:0;
@@ -556,7 +588,8 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 # ---------------------------------------------------------------------------
 # Streamlit remembers the chosen theme per page address in localStorage; this
 # sets it for every page, then reloads so the new theme applies everywhere.
-PAGE_PATHS = ["/", "/calendar", "/programs", "/availability", "/conflicts", "/staff", "/resources", "/health"]
+PAGE_PATHS = ["/", "/calendar", "/programs", "/availability", "/sales", "/conflicts", "/staff", "/resources",
+              "/health"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -723,11 +756,17 @@ def _access_dialog() -> None:
         st.rerun()  # the whole page, so the new setting shows straight away
 
 
-def _logo_html() -> str:
-    path = C.ROOT / C.LOGO_PATH
+def brand_bar() -> None:
+    """NAC's white logo at the left of the top bar (styled navy in inject_css), as on the website."""
+    path = C.ROOT / C.LOGO_ON_DARK_PATH
     if path.exists():
-        b64 = base64.b64encode(path.read_bytes()).decode()
-        return f'<img src="data:image/png;base64,{b64}" alt="{html.escape(C.LOGO_ALT)}">'
+        st.logo(str(path), size="large")
+
+
+def _logo_html() -> str:
+    """The page header's mark: nothing when the top bar shows NAC's logo, else a text wordmark."""
+    if (C.ROOT / C.LOGO_ON_DARK_PATH).exists():
+        return ""
     return f'<div class="rb-wordmark" role="img" aria-label="{html.escape(C.ORG_NAME)}">National<br>Ability Center</div>'
 
 
@@ -1294,10 +1333,11 @@ def calendar_counts(events: pd.DataFrame) -> dict[str, int]:
     return counts
 
 
-def calendar_list(events: pd.DataFrame, title: str = "My calendars") -> set[str]:
+def calendar_list(events: pd.DataFrame, title: str = "My calendars", columns: int = 1) -> set[str]:
     """Outlook-style calendar checklist, grouped, with a count for the current range.
 
-    Each checkbox takes its calendar's color. Returns the calendars switched on.
+    Each checkbox takes its calendar's color. Returns the calendars switched on. With columns > 1
+    (a wide fold-out) the groups sit side by side, one group to a column, so the list stays short.
     """
     on = cal_on()
     counts = calendar_counts(events)
@@ -1305,15 +1345,17 @@ def calendar_list(events: pd.DataFrame, title: str = "My calendars") -> set[str]
     mixed = []
     if _master_row("All calendars", list(C.CALENDARS), None, on):
         mixed.append(group_key(None))
-    for group, keys in calendars.groups().items():
-        if _master_row(group, keys, group, on):
-            mixed.append(group_key(group))
-        for k in keys:
-            wk = f"calon_{k}"
-            if wk not in st.session_state:
-                st.session_state[wk] = k in on
-            n = counts.get(k, 0)
-            st.checkbox(f"{calendars.label(k)} ({n})", key=wk, on_change=_sync_cal, args=(k,))
+    slots = st.container(key="calgrid").columns(columns, gap="medium") if columns > 1 else [st.container()]
+    for i, (group, keys) in enumerate(calendars.groups().items()):
+        with slots[i % len(slots)]:
+            if _master_row(group, keys, group, on):
+                mixed.append(group_key(group))
+            for k in keys:
+                wk = f"calon_{k}"
+                if wk not in st.session_state:
+                    st.session_state[wk] = k in on
+                n = counts.get(k, 0)
+                st.checkbox(f"{calendars.label(k)} ({n})", key=wk, on_change=_sync_cal, args=(k,))
     if mixed:
         # A dash in the box of a part-on group, as in Outlook (the words on the row say how many).
         st.html("<style>" + ", ".join(f".st-key-{m} label > span + div::after" for m in mixed)

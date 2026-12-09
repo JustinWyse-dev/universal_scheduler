@@ -182,6 +182,11 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
                     skisync.build(events, staff), _ski_imported_at(folder) if mode == "real" else "")
 
 
+def load_group_history(mode: str | None = None) -> pd.DataFrame:
+    """Past group bookings by organization, for the Sales page (empty until /refresh-data pulls them)."""
+    return metabase.load_group_history(C.RAW_DIR if resolve_mode(mode) == "real" else C.SAMPLE_DIR)
+
+
 def _ski_imported_at(folder: Path) -> str:
     """The ski sheet's own "as of": when import_schedule last wrote it."""
     path = folder / C.SKI_SCHEDULE_FILE

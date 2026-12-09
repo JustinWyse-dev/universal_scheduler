@@ -99,6 +99,17 @@ def test_each_setting_adds_its_css():
     assert "text-decoration: underline" in access.css(Settings(contrast=True))
 
 
+def test_calendar_text_follows_the_text_size():
+    # The calendar puts its own class in front of every rule, so an `html` rule would never match:
+    # the size travels as --rb-text and every rem font size in the calendar is multiplied by it.
+    from roundup.views import calendar_view as cv
+
+    frame = access.frame_css(Settings(text="xlarge"))
+    assert "--rb-text: 1.5" in frame and "html" not in frame
+    look = cv._scaled(cv._css(cv.ui.pal()) + cv._mini_css(cv.ui.pal()))
+    assert all(part.startswith(" calc(") for part in look.split("font-size:")[1:]), look
+
+
 def test_font_import_comes_first():
     # A stylesheet ignores an @import that isn't at the top.
     for css in (access.css(Settings(readable=True, text="large")),
@@ -188,7 +199,8 @@ def test_roomy_calendar_gives_days_room_and_compact_fits_the_screen(monkeypatch)
     from roundup.views import calendar_view
     monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="roomy"))
     roomy_week = calendar_view._spacing_css("Week")
-    assert "min-width: calc(70rem + 4rem)" in roomy_week and "overflow-x: auto" in roomy_week
+    # The width grows with the text size; the frame's page scrolls sideways on its own past it.
+    assert "min-width: calc((70rem + 4rem) * var(--rb-text, 1))" in roomy_week
     assert "min-width: calc" not in calendar_view._spacing_css("Day")  # one day always has the full width
     monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="compact"))
     assert "min-width: calc" not in calendar_view._spacing_css("Week")

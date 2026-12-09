@@ -8,10 +8,14 @@ import streamlit as st
 
 from roundup import config as C
 from roundup import ui
-from roundup.views import availability, calendar_view, conflicts, health, home, programs, resources, staff
+from roundup.views import availability, calendar_view, conflicts, health, home, programs, resources, sales, staff
 
-st.set_page_config(page_title=C.APP_NAME, page_icon=":material/calendar_month:", layout="wide",
-                   initial_sidebar_state="auto")  # open on computers, folded away on phones
+# The pages are a menu across the top, so schedules get the whole width. The sidebar keeps only
+# "View as", Accessibility & display and the data source, folded away until opened (» at the top left).
+_icon = C.ROOT / C.ICON_PATH
+st.set_page_config(page_title=C.APP_NAME, page_icon=str(_icon) if _icon.exists() else ":material/calendar_month:",
+                   layout="wide", initial_sidebar_state="collapsed")
+ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalabilitycenter.org
 ui.inject_css()
 ctx = ui.context()
 
@@ -30,6 +34,10 @@ def page_programs():
 
 def page_availability():
     availability.render(ctx)
+
+
+def page_sales():
+    sales.render(ctx)
 
 
 def page_conflicts():
@@ -57,6 +65,7 @@ pages = {
                         url_path="programs"),
     "availability": st.Page(page_availability, title="Booking", icon=":material/event_available:",
                             url_path="availability"),
+    "sales": st.Page(page_sales, title="Sales", icon=":material/storefront:", url_path="sales"),
     "conflicts": st.Page(page_conflicts, title=f"Conflicts ({n_conflicts})" if n_conflicts else "Conflicts",
                          icon=":material/report:", url_path="conflicts"),
     "staff": st.Page(page_staff, title="Staff & hours", icon=":material/badge:", url_path="staff"),
@@ -67,9 +76,9 @@ pages = {
 ui.PAGES.update(pages)
 nav = st.navigation({
     "Schedules": [pages["home"], pages["calendar"], pages["programs"]],
-    "Plan & check": [pages["availability"], pages["conflicts"], pages["staff"], pages["resources"]],
+    "Plan & check": [pages["availability"], pages["sales"], pages["conflicts"], pages["staff"], pages["resources"]],
     "Help": [pages["health"]],
-}, position="sidebar")
+}, position="top")
 ui.header(ctx)
 nav.run()
 ui.footer()

@@ -5,6 +5,10 @@ Three snapshot files written by /refresh-data:
 - lodge.csv             aa.lodge_reservations Booker25 lodge room reservations
 - group_estimates.csv   aa.group_exp          future group bookings (estimates)
 
+And one that isn't an event, for the Sales page (load_group_history):
+- group_history.csv     aa.group_exp          past group bookings: organization, date, program,
+                                              group size. No revenue, contacts or participants.
+
 The live version would query BigQuery directly (see load_live_bigquery).
 """
 from __future__ import annotations
@@ -30,6 +34,12 @@ LODGE_COLUMNS = ["name", "b_25_start_date_c", "b_25_end_date_c", "reservation_ty
 GROUP_COLUMNS = ["id", "service_date", "group_name", "opp_stage", "opp_type", "product_name",
                  "product_program_c", "program_bucket", "exp_people", "experiences", "opp_days",
                  "last_modified_date"]
+GROUP_HISTORY_FILE = "group_history.csv"
+GROUP_HISTORY_COLUMNS = ["id", "service_date", "group_name", "opp_stage", "opp_type", "product_program_c",
+                         "program_bucket", "exp_people", "opp_days"]
+# A group name like this is a private party, not an organization: never stored (refresh.py drops it).
+PRIVATE_GROUP_RE = re.compile(r"\b(?:famil(?:y|ies)|household)\b", re.I)
+_STAGE_RE = re.compile(r"stage: ([^·|]+)")
 
 _TRUE = ("true", "1", "1.0")
 _CXL_RE = re.compile(r"\s*cxl\b", re.I)
@@ -201,6 +211,33 @@ def parse_group_estimate(r: dict) -> dict | None:
         calendar="Salesforce groups (estimates)", tags=[opp_type] if opp_type else [],
         updated_at=parse_wallclock(r.get("last_modified_date")),
     )
+
+
+def group_stage(notes: str) -> str:
+    """The Salesforce opportunity stage parse_group_estimate wrote into a group booking's notes."""
+    m = _STAGE_RE.search(str(notes or ""))
+    return m.group(1).strip() if m else ""
+
+
+def load_group_history(folder: Path) -> pd.DataFrame:
+    """Past group bookings, one row per group, day and program: who came, when, for what, how many.
+
+    Organizations only (the group's account name); cancelled bookings are left out."""
+    cols = ["date", "group_name", "program", "department", "people", "kind"]
+    rows = []
+    for r in _read(folder, GROUP_HISTORY_FILE, GROUP_HISTORY_COLUMNS).to_dict("records"):
+        day, group = _date(r.get("service_date")), str(r.get("group_name", "")).strip()
+        stage = str(r.get("opp_stage", "")).lower()
+        if (day is None or not group or any(s in stage for s in C.GROUP_CANCELLED_STAGES)
+                or PRIVATE_GROUP_RE.search(group)):
+            continue
+        program = str(r.get("product_program_c", "")).strip()
+        codes = program_codes_from_names(program, "")
+        bucket = str(r.get("program_bucket", "")).strip().upper()
+        dept = C.BUCKET_DEPARTMENTS.get(bucket) or (C.PROGRAM_DEPARTMENTS.get(codes[0]) if codes else C.UNASSIGNED)
+        rows.append({"date": day, "group_name": group, "program": program or dept, "department": dept,
+                     "people": to_float(r.get("exp_people")), "kind": str(r.get("opp_type", "")).strip()})
+    return pd.DataFrame(rows, columns=cols)
 
 
 def load(folder: Path) -> pd.DataFrame:

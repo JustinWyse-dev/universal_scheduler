@@ -85,7 +85,8 @@ geometric font close to Futura.
 
 ## Components seen on the site
 
-- **Header:** solid navy bar with the white logo at left (mountain mark plus stacked "NATIONAL ABILITY CENTER").
+- **Header:** solid navy bar with the white logo at left (mountain mark plus stacked "NATIONAL ABILITY CENTER")
+  and white, bold, uppercase menu words. The app's top bar follows it (see Logo).
 - **Buttons:** orange fill, white uppercase Futura bold, 8px corner radius, no shadow.
 - **Headlines:** two-line pairing, with a bold navy Futura line over a lighter serif line in orange.
 - **Photography:** full-bleed, bright outdoor action shots (sit-skiing, Nordic, Park City mountains).
@@ -94,7 +95,15 @@ geometric font close to Futura.
 
 ## Logo
 
-- The app shows `assets/nac_logo.png` on white. Don't stretch it, add effects, box it or redraw it.
-- The website header uses a white (reversed) SVG for the navy bar. For this app's white header you need
-  the full-color version from NAC marketing. If the file is missing, the header shows "National Ability
-  Center" in navy text.
+- From nationalabilitycenter.org (Dec 8, 2026): the header's white logo (SVG), rendered to
+  `assets/nac-logo-white.png` at three times its display size, and the site's browser-tab icon,
+  `assets/nac-icon.png` (192x192). Both are in the public repo, as they are on the public website.
+- The app copies the website's header: a navy bar across the top in every mode (light, dark, high
+  contrast) with the white logo at left, menu words in white bold capitals, and a thin Moab Orange rule
+  under it. White on navy is about 11:1. The bar is sized in pixels (68px, 60px on phones) so larger
+  text doesn't make it eat the screen; the menu words still grow. When the sidebar is open, the logo
+  moves to its top strip, which is navy too.
+- The logo is never shown on a light background: it's white. Don't stretch it, add effects, box it or
+  redraw it. For a full-color version on white, ask NAC marketing.
+- The browser tab uses the icon (`page_icon`). If a logo file is missing, the page header shows
+  "National Ability Center" in navy text instead.

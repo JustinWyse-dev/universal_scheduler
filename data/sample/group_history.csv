@@ -1,0 +1,50 @@
+id,service_date,group_name,opp_stage,opp_type,product_program_c,program_bucket,exp_people,opp_days
+a0Hhist00000,2025-01-08T00:00:00Z,Sample Elementary School,Final Payment Received,Group,Paddle Sports,ADV,12,1
+a0Hhist00001,2025-01-10T00:00:00Z,Demo Veterans Outreach,Final Payment Received,Group,Climbing - Indoor,REC,12,1
+a0Hhist00002,2025-01-13T00:00:00Z,Sample Community Club,Final Payment Received,VA-Grant,Archery,REC,8,1
+a0Hhist00003,2025-01-25T00:00:00Z,Sample Community Club,Final Payment Received,Group,Archery,REC,15,1
+a0Hhist00004,2025-01-29T00:00:00Z,Sample High School,Final Payment Received,VA-Grant,Ski & Snowboard,SKISNB,6,1
+a0Hhist00005,2025-02-03T00:00:00Z,Sample Rehab Partners,Final Payment Received,Group,Team Building,REC,10,1
+a0Hhist00006,2025-02-13T00:00:00Z,Demo Therapy Group,Final Payment Received,Military,Snowshoeing,REC,6,1
+a0Hhist00007,2025-04-23T00:00:00Z,Sample High School,Final Payment Received,VA-Grant,Ski & Snowboard,SKISNB,15,1
+a0Hhist00008,2025-05-12T00:00:00Z,Sample Community Club,Final Payment Received,VA-Grant,Snowshoeing,REC,15,1
+a0Hhist00009,2025-06-05T00:00:00Z,Sample University Club,Final Payment Received,Military,Archery,REC,8,1
+a0Hhist00010,2025-06-11T00:00:00Z,Sample Community Club,Final Payment Received,VA-Grant,Ski & Snowboard,SKISNB,12,1
+a0Hhist00011,2025-06-13T00:00:00Z,Sample Middle School,Final Payment Received,VA-Grant,Snowshoeing,REC,8,1
+a0Hhist00012,2025-07-06T00:00:00Z,Sample Hospital Rec Therapy,Final Payment Received,Military,Archery,REC,15,1
+a0Hhist00013,2025-07-28T00:00:00Z,Demo School District,Final Payment Received,Military,Ski & Snowboard,SKISNB,15,1
+a0Hhist00014,2025-08-13T00:00:00Z,Sample High School,Final Payment Received,Military,Ski & Snowboard,SKISNB,12,1
+a0Hhist00015,2025-09-18T00:00:00Z,Sample University Club,Final Payment Received,Group,Snowshoeing,REC,6,1
+a0Hhist00016,2025-09-28T00:00:00Z,Demo School District,Final Payment Received,Group,Ski & Snowboard,SKISNB,15,1
+a0Hhist00017,2025-10-12T00:00:00Z,Sample Rehab Partners,Final Payment Received,Military,Archery,REC,8,1
+a0Hhist00018,2025-10-15T00:00:00Z,Demo Transition Program,Final Payment Received,Military,Snowshoeing,REC,15,1
+a0Hhist00019,2025-10-27T00:00:00Z,Sample Middle School,Final Payment Received,Group,Paddle Sports,ADV,6,1
+a0Hhist00020,2025-11-12T00:00:00Z,Demo Adult Day Program,Final Payment Received,VA-Grant,Snowshoeing,REC,15,1
+a0Hhist00021,2025-12-04T00:00:00Z,Sample Middle School,Final Payment Received,Military,Snowshoeing,REC,6,1
+a0Hhist00022,2025-12-12T00:00:00Z,Sample Middle School,Final Payment Received,Military,Team Building,REC,10,1
+a0Hhist00023,2025-12-21T00:00:00Z,Demo Rotary Club,Final Payment Received,VA-Grant,Climbing - Indoor,REC,12,1
+a0Hhist00024,2025-12-28T00:00:00Z,Sample Middle School,Final Payment Received,Group,Equine Assisted Learning,EQ,8,1
+a0Hhist00025,2025-12-29T00:00:00Z,Demo Transition Program,Final Payment Received,VA-Grant,Challenge Course,ADV,8,1
+a0Hhist00026,2025-12-30T00:00:00Z,Sample Hospital Rec Therapy,Final Payment Received,Military,Snowshoeing,REC,14,1
+a0Hhist00027,2026-01-05T00:00:00Z,Sample Rehab Partners,Final Payment Received,Group,Team Building,REC,10,1
+a0Hhist00028,2026-01-06T00:00:00Z,Sample Scout Troop,Final Payment Received,VA-Grant,Challenge Course,ADV,12,1
+a0Hhist00029,2026-01-20T00:00:00Z,Demo Homeschool Co-op,Final Payment Received,VA-Grant,Snowshoeing,REC,15,1
+a0Hhist00030,2026-02-02T00:00:00Z,Sample University Club,Final Payment Received,Group,Archery,REC,12,1
+a0Hhist00031,2026-02-08T00:00:00Z,Sample Recovery Center,Final Payment Received,VA-Grant,Equine Assisted Learning,EQ,15,1
+a0Hhist00032,2026-02-20T00:00:00Z,Sample Elementary School,Final Payment Received,VA-Grant,Snowshoeing,REC,12,1
+a0Hhist00033,2026-03-08T00:00:00Z,Demo Youth League,Final Payment Received,VA-Grant,Climbing - Indoor,REC,12,1
+a0Hhist00034,2026-03-29T00:00:00Z,Demo Transition Program,Final Payment Received,VA-Grant,Snowshoeing,REC,15,1
+a0Hhist00035,2026-04-29T00:00:00Z,Demo Adult Day Program,Final Payment Received,Group,Team Building,REC,6,1
+a0Hhist00036,2026-05-09T00:00:00Z,Demo School District,Final Payment Received,Military,Archery,REC,12,1
+a0Hhist00037,2026-05-21T00:00:00Z,Demo Veterans Outreach,Cancelled Pre-Signing,Group,Equine Assisted Learning,EQ,8,1
+a0Hhist00038,2026-05-27T00:00:00Z,Sample Charter Academy,Final Payment Received,Military,Challenge Course,ADV,15,1
+a0Hhist00039,2026-06-08T00:00:00Z,Demo Adult Day Program,Final Payment Received,Military,Equine Assisted Learning,EQ,15,1
+a0Hhist00040,2026-06-14T00:00:00Z,Sample Recovery Center,Final Payment Received,Military,Equine Assisted Learning,EQ,15,1
+a0Hhist00041,2026-07-03T00:00:00Z,Demo Adult Day Program,Final Payment Received,Military,Challenge Course,ADV,8,1
+a0Hhist00042,2026-07-21T00:00:00Z,Demo Rotary Club,Final Payment Received,Military,Climbing - Indoor,REC,6,1
+a0Hhist00043,2026-08-10T00:00:00Z,Demo School District,Final Payment Received,VA-Grant,Ski & Snowboard,SKISNB,10,1
+a0Hhist00044,2026-09-19T00:00:00Z,Sample Recovery Center,Final Payment Received,Military,Equine Assisted Learning,EQ,10,1
+a0Hhist00045,2026-10-07T00:00:00Z,Sample High School,Final Payment Received,VA-Grant,Ski & Snowboard,SKISNB,6,1
+a0Hhist00046,2026-10-09T00:00:00Z,Sample Rehab Partners,Final Payment Received,Military,Team Building,REC,10,1
+a0Hhist00047,2026-10-12T00:00:00Z,Demo Homeschool Co-op,Final Payment Received,Group,Ski & Snowboard,SKISNB,15,1
+a0Hhist00048,2026-10-26T00:00:00Z,Demo Veterans Outreach,Final Payment Received,Group,Climbing - Indoor,REC,8,1

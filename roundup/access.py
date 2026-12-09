@@ -143,6 +143,8 @@ p, li, dd, td, th, label, .stMarkdown, [data-testid="stCaptionContainer"] {{ lin
 p, .stMarkdown p {{ margin-bottom: .6em; }}
 h1, h2, h3, h4, h5, h6 {{ letter-spacing: .01em !important; line-height: 1.3 !important; }}
 *, *::before, *::after {{ text-transform: none !important; }}
+[data-testid="stTopNavSection"] p {{ font-family: {READABLE_FONT} !important; text-transform: none !important;
+  letter-spacing: .02em !important; }}
 em, i, .rb-cell.rb-off {{ font-style: normal !important; }}
 .rb-allday, .rb-chip, .rb-cal, .rb-status {{ white-space: normal !important; }}
 """
@@ -189,10 +191,10 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 RESPONSIVE_CSS = f"""
 .rb-sr {{ {SR_ONLY} }}
 @media (max-width: {PHONE_MAX_PX}px) {{
-  .block-container {{ padding-left: 1rem !important; padding-right: 1rem !important; padding-top: 3.6rem !important;
-    padding-bottom: 3rem !important; }}
+  .block-container {{ padding-left: 1rem !important; padding-right: 1rem !important;
+    padding-top: calc(var(--rb-bar) + .75rem) !important; padding-bottom: 3rem !important; }}
+  :root {{ --rb-bar: 60px; --rb-logo: 40px; }}
   .rb-header {{ gap: .35rem .8rem; padding-bottom: .45rem; margin-bottom: .5rem; }}
-  .rb-header img {{ height: 34px; }}
   .rb-app {{ font-size: 1.05rem; }}
   .rb-sub {{ display: none; }}
   .rb-asof {{ margin-left: 0; text-align: left; flex-basis: 100%; font-size: .82rem; }}
@@ -261,12 +263,17 @@ def css(s: Settings) -> str:
 
 
 def frame_css(s: Settings) -> str:
-    """The same text size and font inside the calendar, which draws in its own frame."""
+    """The same text size and font inside the calendar, which draws in its own frame.
+
+    The calendar puts its own class in front of every rule it is given, so a rule for `html` never
+    matches. The text size travels as a number instead (--rb-text): the calendar's sizes are written
+    as calc(<rem> * var(--rb-text, 1)), and FullCalendar's own em sizes follow the .fc font size."""
     parts = []
     if s.readable:
         parts.append(f"@import url('{READABLE_FONT_URL}');")
     if s.text != "default":
-        parts.append(f"html {{ font-size: {TEXT_SIZES[s.text][1]}%; }}")
+        scale = TEXT_SIZES[s.text][1] / 100
+        parts.append(f".fc {{ --rb-text: {scale:g}; font-size: {scale:g}rem; }}")
     if s.readable:
         parts.append(f".fc, .fc * {{ font-family: {READABLE_FONT} !important; letter-spacing: .02em; }}")
         parts.append(".fc * { text-transform: none !important; }")

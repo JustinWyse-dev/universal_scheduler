@@ -3,8 +3,8 @@
     .\\.venv\\Scripts\\python.exe -m roundup.sample_data
 
 Writes data/sample/: outlook_events.csv, portal_offerings.csv, lodge.csv,
-group_estimates.csv, staff_overrides.csv, ski_schedule.csv, school_district.csv
-and refreshed_at.txt, with the same
+group_estimates.csv, group_history.csv, staff_overrides.csv, ski_schedule.csv,
+school_district.csv and refreshed_at.txt, with the same
 columns and conventions /refresh-data produces (calendar times include staff
 buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
 room mailboxes as attendees). Every name is invented; addresses use
@@ -48,6 +48,9 @@ GROUPS = ["Sample Elementary School", "Sample High School", "Sample Rehab Partne
           "Sample Recovery Center", "Demo Transition Program", "Sample Scout Troop", "Demo Adult Day Program",
           "Sample Charter Academy", "Demo Therapy Group", "Sample Community Club", "Demo School District"]
 OVERNIGHT = ["Sample Veterans Retreat", "Demo Adaptive Ski Week", "Sample Military Family Camp"]
+# Groups that came in the past and have nothing booked now (Sales page leads).
+PAST_ONLY = ["Sample Middle School", "Demo Rotary Club", "Sample Hospital Rec Therapy", "Demo Veterans Outreach",
+             "Sample University Club", "Demo Homeschool Co-op"]
 # Ski schedule people: invented, and kept apart from the Outlook sample staff.
 SKI_FIRST = ["Alpine", "Banks", "Carver", "Dune", "Edge", "Fern", "Glen", "Haven", "Isle"]
 SKI_LAST = ["Powder", "Corduroy", "Mogul", "Gondola", "Traverse", "Cornice", "Glissade", "Telemark", "Sitzmark"]
@@ -489,6 +492,19 @@ class Generator:
                     offering(d, "09:00:00.000Z", "AM", "CXL Sample Alpine Team Clinic", "Non-Equipment",
                              "Park City Mountain Village", "Competition", 12, 0, minutes=420)
             d += timedelta(days=1)
+        # Camps and Rec classes sold in Salesforce, on their own random numbers so the ski offerings
+        # above stay the same: one camp with room to sell, one full with a waitlist, a quiet class.
+        crng = random.Random(C.SAMPLE_SEED + 13)
+        for offset in range(14, 17):
+            offering(self.anchor + timedelta(days=offset), "09:00:00.000Z", "AM", "Sample Winter Break Camp",
+                     "Non-Equipment", C.ORG_NAME, "Camps", 12, crng.randint(3, 5), minutes=360)
+        for offset in range(21, 24):
+            offering(self.anchor + timedelta(days=offset), "09:00:00.000Z", "AM", "Demo Teen Ski Camp",
+                     "Non-Equipment", "Park City Mountain Village", "Camps", 8, 8, minutes=360,
+                     waitlisted=crng.choice([1, 2]))
+        for offset in range(2, C.REFRESH_DAYS_AHEAD, 7):
+            offering(self.anchor + timedelta(days=offset), "17:30:00.000Z", "PM", "Sample Climbing Night",
+                     "Non-Equipment", C.ORG_NAME, "Recreation", 10, crng.randint(1, 4), minutes=90)
         return pd.DataFrame(rows, columns=metabase.PORTAL_COLUMNS)
 
     def lodge(self) -> pd.DataFrame:
@@ -531,6 +547,37 @@ class Generator:
                 "last_modified_date": f"{self.anchor - timedelta(days=self.rng.randint(1, 30))}T12:00:00Z",
             })
         return pd.DataFrame(rows, columns=metabase.GROUP_COLUMNS)
+
+    def group_history(self) -> pd.DataFrame:
+        """Past group bookings over two years, for the Sales page's leads. Every group is invented.
+
+        Most of GROUPS come back (some are booked again in group_estimates); the PAST_ONLY groups
+        aren't booked now, and the first three came around this time last year: the top leads."""
+        rng = random.Random(C.SAMPLE_SEED + 17)
+        products = [("Climbing - Indoor", "REC"), ("Archery", "REC"), ("Snowshoeing", "REC"),
+                    ("Team Building", "REC"), ("Equine Assisted Learning", "EQ"), ("Ski & Snowboard", "SKISNB"),
+                    ("Paddle Sports", "ADV"), ("Challenge Course", "ADV")]
+        rows = []
+
+        def visit(group, day, product=None, people=None, stage="Final Payment Received"):
+            program, bucket = product or rng.choice(products)
+            rows.append({"service_date": f"{day}T00:00:00Z", "group_name": group, "opp_stage": stage,
+                         "opp_type": rng.choice(["Group", "Military", "VA-Grant"]), "product_program_c": program,
+                         "program_bucket": bucket, "exp_people": people or rng.choice([6, 8, 10, 12, 15]),
+                         "opp_days": 1})
+
+        for group in GROUPS + PAST_ONLY:
+            favorite = rng.choice(products)
+            for _ in range(rng.randint(1, 4)):
+                visit(group, self.anchor - timedelta(days=rng.randint(20, 700)),
+                      favorite if rng.random() < 0.7 else None)
+        for i, group in enumerate(PAST_ONLY[:3]):  # same season last year
+            visit(group, self.anchor - timedelta(days=365 - 5 - 9 * i), people=10 + 2 * i)
+        visit(PAST_ONLY[3], self.anchor - timedelta(days=200), stage="Cancelled Pre-Signing")
+        rows.sort(key=lambda r: r["service_date"])
+        for i, r in enumerate(rows):
+            r["id"] = f"a0Hhist{i:05d}"
+        return pd.DataFrame(rows, columns=metabase.GROUP_HISTORY_COLUMNS)
 
     def staff_overrides(self) -> pd.DataFrame:
         rows = []
@@ -658,6 +705,7 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         metabase.PORTAL_FILE: gen.portal(ski_rows),
         metabase.LODGE_FILE: gen.lodge(),
         metabase.GROUP_FILE: gen.group_estimates(),
+        metabase.GROUP_HISTORY_FILE: gen.group_history(),
         "staff_overrides.csv": gen.staff_overrides(),
         C.SKI_SCHEDULE_FILE: ski_rows,
         C.SCHOOL_DISTRICT_FILE: gen.school_district(),

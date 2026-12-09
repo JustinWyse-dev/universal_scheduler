@@ -70,7 +70,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Salesforce offering's `staff`: the same person would then look double-booked. Home and Calendar show
   each lesson once (`ui.Context.fold_ski`). Tests: `tests/test_skisync.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
-  branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`.
+  branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. The page menu runs across
+  the top (`st.navigation(position="top")`); the sidebar holds only "View as", accessibility and the
+  data source.
+- **Sales page**: sums in `roundup/sales.py`, page in `views/sales.py`, settings `SALES_*` in
+  `config.py` (TO CONFIRM). Open spots and classes to push come from Salesforce offerings; follow-ups
+  from group booking stages. "Invite back" reads `group_history.csv` (past `aa.group_exp` rows:
+  organization, date, program, group size; never revenue, contacts or participants); sample mode has
+  invented history. Tests: `tests/test_sales.py`.
 - **Accessibility and phones**: `roundup/access.py` (settings, the `rb_access` cookie, phone guess,
   CSS per setting and `RESPONSIVE_CSS` for screens under 640px); the panel is `ui.access_panel`, on
   Home and behind the sidebar button. Pages ask `ui.use_lists()` (show a list or table instead of a
@@ -98,7 +105,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 
 1. In Claude Code run `/refresh-data` (procedure in `.claude/commands/refresh-data.md`). It pulls
    Outlook shared calendars (Microsoft 365 connector) and Metabase tables (`aa.portal_offering`,
-   `aa.lodge_reservations`, `aa.group_exp` future estimates) into `data/raw/staging/`. If the user
+   `aa.lodge_reservations`, `aa.group_exp` future estimates, and `aa.group_exp` past group bookings two
+   years back: organizations only, no revenue) into `data/raw/staging/`. If the user
    gives the ski sheet as an Excel file, it imports that too, so both sides of the ski comparison
    are fresh.
 2. It then runs `.\.venv\Scripts\python.exe -m roundup.refresh --start YYYY-MM-DD --end YYYY-MM-DD`,
