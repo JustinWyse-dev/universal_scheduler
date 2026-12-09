@@ -1,0 +1,269 @@
+"""The Equestrian session sheet: reading the workbook, keeping only the schedule, and the Outlook comparison.
+
+Every name, horse and group here is invented.
+"""
+from datetime import datetime, time
+
+import pandas as pd
+import pytest
+
+from roundup import calendars, data, eqsync
+from roundup import config as C
+from roundup.schema import normalize_events
+from roundup.sources import equestrian as E
+
+HEADER = ["Date", "Time", "Staff", "Participant", "Horse", "Vol. Need", "Vol. Time", "Volunteers assigned", "Notes"]
+PRIVATE_WORDS = ["Avery", "Birch", "Ember", "Drift", "Dakota", "Flint", "Lark", "Moss", "Nova", "wheelchair", "anxious",
+                 "seizure", "extra", "Blocked", "Wren"]
+
+
+def _sheet(ws, rows):
+    ws.append(HEADER)
+    for r in rows:
+        ws.append(list(r) + [None] * (9 - len(r)))
+
+
+@pytest.fixture
+def workbook(tmp_path):
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    master = wb.active
+    master.title = "MASTER Winter"
+    _sheet(master, [("Tuesday",), (datetime(2027, 1, 5),), ("P", "9:00-9:50", "Rowan", "Template Rider", "Biscuit")])
+    week = wb.create_sheet("(1) Jan 4- Jan 10")
+    _sheet(week, [
+        ("Tuesday", "MOD: Rowan"),
+        (datetime(2027, 1, 5),),
+        ("Schooling:",),
+        (None, "Open", "Sage"),
+        (None, "Close", "Rowan"),
+        ("P", "2:30-3:20", "Rowan", "Avery Birch", "Biscuit", "Leader", "2:15-3:30", "Lark Moss 1234",
+         "uses a wheelchair", "anxious around dogs"),
+        (None, None, None, None, None, "SW", "2:15-3:30"),
+        ("P", "4:00-4:50", "Sage *needs extra support", None, None, "Leader ", "3:45-5:00"),
+        ("G", "5:00-6:20", "Rowan/Sage", "Ember Drift", "Comet", "Leader", "4:45-6:30", "Nova"),
+        (None, None, None, "Dakota Flint", "Pepper", "Leader", "4:45-6:30"),
+        (None, None, None, None, None, "SW Shadow"),
+        ("EAL", "11:45-1:15", None, "Sample Rehab Partners 6 participants/6 caregivers", None, "EAL Assist:",
+         "11:30-1:30"),
+        ("GRP\nRiding", None, "Sage", "Demo Youth League", None, "3 Leaders, 3 SW\nEAL Assist", "9:45-11:45"),
+        (None, "Rotation 1:"),
+        (None, "10:00-10:45"),
+        (None, "Rotation 2:"),
+        (None, "10:45-11:30"),
+        ("EAL", "1:30-2:15", "Sage", "Wren Talus", None, "0", None, None, "seizure plan on file"),
+        ("P", "6:30-7:20", "Rowan", "Blocked for EALs"),
+        ("Wednesday", "MOD:"),
+        (datetime(2027, 1, 6),),
+        ("P", "3:00-3:50", "Sage", "Avery Birch", "Biscuit", "TBD", "2:45-4:00"),
+        ("Sunday",),
+        (datetime(2027, 1, 10),),
+        (None, "Horses:", None, None, "Biscuit"),
+    ])
+    again = wb.create_sheet("(2) copy")
+    _sheet(again, [("Tuesday",), (datetime(2027, 1, 5),), ("P", "8:00-8:50", "Rowan", "Ember Drift", "Comet")])
+    path = tmp_path / "Winter.xlsx"
+    wb.save(path)
+    return path
+
+
+@pytest.fixture
+def rows(workbook):
+    return E.parse_workbook(workbook, mask=True)
+
+
+def _one(rows, **match):
+    hit = rows
+    for col, value in match.items():
+        hit = hit[hit[col] == value]
+    assert len(hit) == 1, match
+    return hit.iloc[0]
+
+
+def test_no_rider_volunteer_or_note_text_is_kept(rows):
+    text = rows.astype(str).to_csv(index=False)
+    for word in PRIVATE_WORDS:
+        assert word not in text, word
+
+
+def test_template_tab_and_repeated_dates_are_skipped(rows):
+    assert "Template" not in rows.astype(str).to_csv()
+    assert not (rows["start"] == "08:00").any()  # 1/5 again on a later tab
+    assert set(rows["date"]) == {"2027-01-05", "2027-01-06"}
+
+
+def test_private_lesson(rows):
+    r = _one(rows, date="2027-01-05", start="14:30")
+    assert (r["end"], r["kind"], r["title"]) == ("15:20", "private", "Private lesson · A.B.")
+    assert (r["instructors"], r["horses"], r["riders"]) == ("Rowan", "Biscuit", 1)
+    assert r["volunteer_roles"] == "Leader; Sidewalker"
+    assert (r["volunteers_filled"], r["volunteer_start"], r["volunteer_end"]) == (1, "14:15", "15:30")
+
+
+def test_open_private_keeps_the_instructor_and_drops_the_note(rows):
+    r = _one(rows, date="2027-01-05", start="16:00")
+    assert (r["title"], r["instructors"], r["riders"], r["volunteers_filled"]) == ("Private lesson · open", "Sage", 0, 0)
+
+
+def test_group_lesson_counts_riders_and_collects_horses(rows):
+    r = _one(rows, date="2027-01-05", start="17:00")
+    assert (r["kind"], r["title"], r["riders"]) == ("group lesson", "Group lesson · 2 riders", 2)
+    assert (r["instructors"], r["horses"]) == ("Rowan; Sage", "Comet; Pepper")
+    assert r["volunteer_roles"] == "Leader; Leader; Sidewalker shadow" and r["volunteers_filled"] == 1
+
+
+def test_eal_group_keeps_the_organization_only(rows):
+    r = _one(rows, date="2027-01-05", start="11:45")
+    assert (r["end"], r["kind"], r["group_name"], r["title"]) == ("13:15", "eal", "Sample Rehab Partners",
+                                                                 "EAL · Sample Rehab Partners")
+    assert r["volunteer_roles"] == "EAL assist" and r["instructors"] == ""
+
+
+def test_eal_for_one_person_is_initials(rows):
+    r = _one(rows, date="2027-01-05", start="13:30")
+    assert (r["title"], r["group_name"], r["volunteer_roles"]) == ("EAL · W.T.", "", "")
+
+
+def test_group_takes_its_times_from_the_rotations(rows):
+    r = _one(rows, kind="group")
+    assert (r["start"], r["end"], r["title"], r["group_name"]) == ("10:00", "11:30", "Demo Youth League",
+                                                                  "Demo Youth League")
+    roles = r["volunteer_roles"].split("; ")
+    assert roles.count("Leader") == 3 and roles.count("Sidewalker") == 3 and roles.count("EAL assist") == 1
+
+
+def test_blocked_time_is_a_hold(rows):
+    r = _one(rows, date="2027-01-05", start="18:30")
+    assert (r["status"], r["title"]) == ("hold", "Private lesson time held")
+
+
+def test_manager_on_duty_only_when_named(rows):
+    mods = rows[rows["kind"] == "mod"]
+    assert list(mods["date"]) == ["2027-01-05"] and list(mods["instructors"]) == ["Rowan"]
+
+
+def test_tbd_volunteer_role(rows):
+    assert _one(rows, date="2027-01-06")["volunteer_roles"] == "Volunteer"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("2:30-3:20", (time(14, 30), time(15, 20))), ("11:45-1:15", (time(11, 45), time(13, 15))),
+    ("9:00 - 10:15", (time(9, 0), time(10, 15))), ("6:00-7:15", (time(18, 0), time(19, 15))),
+    ("12:15-1:00", (time(12, 15), time(13, 0))), ("Open", None)])
+def test_times_without_am_pm(text, expected):
+    assert E.span(text) == expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Rowan", ["Rowan"]), ("Rowan/Sage", ["Rowan", "Sage"]), ("Rowan\nSage", ["Rowan", "Sage"]),
+    ("Sage *needs extra support", ["Sage"]), ("*sidewalker on the left/right", []), ("Sage?", ["Sage"]),
+    ("Rowan (sub)", ["Rowan"]), ("TBD", [])])
+def test_instructor_names(text, expected):
+    assert E.instructor_names(text) == expected
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("Leader", ["Leader"]), ("SW", ["Sidewalker"]), ("L Shadow", ["Leader shadow"]),
+    ("SW Shadow", ["Sidewalker shadow"]), ("Spotter", ["Spotter"]), (0.0, []),
+    ("4 Leaders, 8 SW", ["Leader"] * 4 + ["Sidewalker"] * 8)])
+def test_volunteer_roles(text, expected):
+    assert E.roles_from(text) == expected
+
+
+def test_events_from_rows(rows):
+    ev = E.events_from_rows(rows)
+    private = ev[ev["title"] == "Private lesson · A.B."].iloc[0]
+    assert private["equipment"] == ["Biscuit"] and private["rooms"] == [E.ARENA]
+    assert private["program_code"] == ""  # the sheet sets its own times: no time-block rules
+    assert "Volunteers: 1 needed" in private["notes"] and "Leader, Sidewalker (1 of 2 filled)" in private["notes"]
+    assert private["tags"] == ["private", "volunteers needed"]
+    open_one = ev[ev["title"] == "Private lesson · open"].iloc[0]
+    assert E.NO_RIDER_NOTE in open_one["notes"]
+    mod = ev[ev["event_type"] == "MOD"].iloc[0]
+    assert mod["all_day"] and mod["staff_roles"] == ["manager"]
+    assert {e for e in ev["event_id"]} == {E.row_event_id(r) for r in rows.fillna("").astype(str).to_dict("records")}
+
+
+def _outlook(title, start, end, staff=(), names=()):
+    return {"event_id": f"o-{title}-{start}", "source": "outlook", "title": title, "calendar": "NAC Equestrian",
+            "department": "Equestrian", "event_type": "meeting", "start": pd.Timestamp(start),
+            "end": pd.Timestamp(end), "all_day": False, "staff": list(staff), "staff_names": list(names),
+            "web_link": "https://outlook.example.org/x", "rooms": [], "vehicles": [], "equipment": [], "tags": [],
+            "notes": ""}
+
+
+def _combined(rows, *outlook):
+    raw = pd.concat([E.events_from_rows(rows), pd.DataFrame(list(outlook))], ignore_index=True)
+    return raw
+
+
+def test_first_names_become_the_person_on_the_equestrian_calendar(rows):
+    raw = _combined(rows, _outlook("Barn Team Huddle", "2027-01-04 09:00", "2027-01-04 10:00",
+                                   ["rowan-talus", "sage-birch", "sage-cedar"],
+                                   ["Rowan Talus", "Sage Birch", "Sage Cedar"]))
+    linked = eqsync.link_instructors(raw)
+    sheet = linked[linked["source"] == E.SOURCE]
+    staff = {s for ids in sheet["staff"] for s in ids}
+    assert "rowan-talus" in staff and "rowan" not in staff
+    assert "sage" in staff  # two people called Sage: left as written
+
+
+def test_outlook_comparison(rows):
+    raw = _combined(
+        rows,
+        _outlook("Sample Rehab Partners", "2027-01-05 12:15", "2027-01-05 13:15"),      # same group, other time
+        _outlook("Demo Youth League", "2027-01-05 10:00", "2027-01-05 11:30"),          # the same
+        _outlook("Sample Scout Troop visit", "2027-01-06 10:00", "2027-01-06 11:00"),   # only in Outlook
+        _outlook("EQ Team Meeting", "2027-01-06 11:00", "2027-01-06 12:00"),            # not a lesson
+    )
+    events = normalize_events(raw)
+    merged, sync = eqsync.merge(events, ("2027-01-01", "2027-01-31"))
+    status = dict(zip(sync["outlook_title"].where(sync["outlook_title"] != "", sync["sheet_title"]), sync["status"]))
+    assert status == {"Sample Rehab Partners": "times differ", "Demo Youth League": "same",
+                      "Sample Scout Troop visit": "only in Outlook"}
+    # A group on both shows once: the sheet's line, with Outlook's link and time.
+    from_outlook = merged[merged["source"] == "outlook"]
+    assert not from_outlook["title"].isin(["Sample Rehab Partners", "Demo Youth League"]).any()
+    eal = merged[merged["title"] == "EAL · Sample Rehab Partners"].iloc[0]
+    assert eal["web_link"] and "Outlook has: 12:15 PM–1:15 PM" in eal["notes"]
+    assert calendars.home_calendar(eal.to_dict()) == "equestrian"
+    assert (merged["title"] == "EQ Team Meeting").sum() == 1
+
+
+def test_sheet_groups_outside_the_outlook_window_are_not_missing(rows):
+    _, sync = eqsync.merge(normalize_events(E.events_from_rows(rows)), ("2026-12-01", "2027-01-04"))
+    assert sync.empty
+    _, sync = eqsync.merge(normalize_events(E.events_from_rows(rows)), ("2026-12-01", "2027-01-31"))
+    assert set(sync["status"]) == {"only on the sheet"} and len(sync) == 2
+
+
+def test_school_groups_on_the_sheet_stay_on_equestrian():
+    ev = {"source": E.SOURCE, "event_type": "day group", "title": "EAL · Demo School District",
+          "group_name": "Demo School District", "department": "Equestrian", "calendar": E.CALENDAR_LABEL}
+    assert calendars.home_calendar(ev) == "equestrian"
+
+
+def test_sample_sheet(sample_snapshot):
+    snap = sample_snapshot
+    sheet = snap.events[snap.events["source"] == E.SOURCE]
+    assert len(sheet) and set(sheet["cal"]) <= {"equestrian", "staff"}
+    horses = snap.resources[snap.resources["resource_type"] == "horse"]
+    assert len(horses) and not horses["resource_id"].str.startswith("HORSE-").any()
+    assert set(snap.eq_sync["status"]) == {"times differ", "only on the sheet", "only in Outlook"}
+    rows = snap.eq_rows[snap.eq_rows["kind"] != "mod"]
+    assert (rows["title"] == "Private lesson · open").any()
+
+
+def test_import_writes_only_the_cleaned_rows(workbook, tmp_path, monkeypatch):
+    from roundup import import_schedule
+
+    raw = tmp_path / "raw"
+    # The real guard asks git whether data/raw/ is ignored; a temp folder is outside the repo.
+    monkeypatch.setattr(import_schedule, "ensure_ignored", lambda folder: None)
+    import_schedule.main(["equestrian", str(workbook), "--raw-dir", str(raw)])
+    assert [p.name for p in raw.iterdir()] == [C.EQUESTRIAN_SCHEDULE_FILE]
+    text = (raw / C.EQUESTRIAN_SCHEDULE_FILE).read_text(encoding="utf-8")
+    for word in PRIVATE_WORDS:
+        assert word not in text, word
+    assert list(pd.read_csv(raw / C.EQUESTRIAN_SCHEDULE_FILE).columns) == E.SNAPSHOT_COLUMNS

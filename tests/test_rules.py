@@ -87,6 +87,15 @@ def test_block_capacity_winter_limit_two():
     assert rules.check_block_capacity(events(*three[:2])) == []
 
 
+def test_block_capacity_counts_the_same_whatever_the_row_order():
+    # A school-district copy of Group One must fold into Group One's calendar entry, not into Group Two's.
+    copy = ev("IC/TB - Group One", code="IC/TB", source="school_district", event_type="day group")
+    rows = [ev("IC/TB - Group One", code="IC/TB"), ev("IC - Group Two"), ev("SS - Group Three", code="SS"), copy]
+    for order in (rows, [copy, *rows[:3]], list(reversed(rows))):
+        hits = rules.check_block_capacity(events(*order))
+        assert len(hits) == 1 and hits[0].message.startswith("3 programs"), order
+
+
 def test_block_capacity_summer_limit_six():
     day = "2027-07-07"
     rows = [ev(f"{c} - G{i}", start=f"{day} 12:45", end=f"{day} 14:00") for i, c in

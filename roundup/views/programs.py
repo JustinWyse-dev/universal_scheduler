@@ -3,13 +3,14 @@
 Every calendar in config.CALENDARS names a "view". Tailored views:
   ski         the daily board (instructors x AM/PM) with what Salesforce has booked beside it,
               the week at a glance and the week's Salesforce bookings
+  equestrian  the session sheet: each day as the sheet lays it out, the week, horses x days,
+              volunteer spots, and the sheet's groups against the NAC Equestrian Outlook calendar
   school      the school district term: visits, the monthly rotation, room notes
   lodge       lodge rooms x nights
   vehicles    vehicles x days
   volunteers  volunteers x days
 Everything else uses "week": seven day columns of colored cards, one per
-event; click a card for its details. To tailor a new program (Equestrian,
-say): write a function here, add it to VIEWS and set the calendar's "view" in
+event; click a card for its details. To tailor a new program: write a function here, add it to VIEWS and set the calendar's "view" in
 config.CALENDARS. The week follows the day shared with Home and Calendar.
 """
 from __future__ import annotations
@@ -23,7 +24,7 @@ import streamlit as st
 from .. import calendars
 from .. import config as C
 from .. import people, rules, skisync, ui
-from ..sources import ski
+from ..sources import equestrian, ski
 
 PAGE = "programs"
 NOON, HALF_PAST = time(12, 0), time(12, 30)
@@ -151,12 +152,13 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
     return f'<span class="rb-cell rb-cal-{cal or "other"} {cls}"{title}>{inner}</span>'
 
 
-def _board(first_col: str, header: list[str], rows: list[tuple]) -> None:
+def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "") -> None:
     """A schedule grid with real row and column headers.
 
-    Rows are (name, cells) or (name, cells, css class); cells None = a section heading.
+    Rows are (name, cells) or (name, cells, css class); cells None = a section heading. `totals` names a
+    last column that sums the days (it isn't a day, so the board's spoken name leaves it out).
     """
-    th = "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in [first_col, *header])
+    th = "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in [first_col, *header, *([totals] if totals else [])])
     # "Instructor schedule, Mon 12/7 to Sun 12/13" or "Instructor schedule: AM and PM"
     name = f"{first_col} schedule"
     if len(header) > 2:
@@ -169,7 +171,7 @@ def _board(first_col: str, header: list[str], rows: list[tuple]) -> None:
         label, cells = row[0], row[1]
         cls = row[2] if len(row) > 2 else ""
         if cells is None:
-            body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1}'>{html.escape(label)}</td></tr>")
+            body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1 + bool(totals)}'>{html.escape(label)}</td></tr>")
         else:
             body.append(f"<tr class='{cls}'><th scope='row' class='rb-name'>{html.escape(label)}</th>"
                         + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
@@ -193,6 +195,8 @@ def _halves(ev) -> list[str]:
 
 
 def _tailor_note(cal: str) -> None:
+    if C.CALENDARS.get(cal, {}).get("view", "week") != "week":
+        return  # it has a view of its own; the week is one of its tabs
     st.caption(f"{calendars.label(cal)} uses the standard week. If the team keeps its own sheet (as Ski & "
                "Snowboard does), a view shaped like it can be added.")
 
@@ -631,6 +635,253 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
 
 
 # ---------------------------------------------------------------------------
+# Equestrian: the session sheet
+# ---------------------------------------------------------------------------
+_EQ_KINDS = {"private": "Private", "group lesson": "Group lesson", "group": "Group", "eal": "EAL"}
+_EQ_STATUS = {"times differ": "⚠ Times differ", "only in Outlook": "⚠ Only in Outlook",
+              "only on the sheet": "ⓘ Only on the sheet", "same": "✔ Same"}
+_ROLE_SHORT = {"Leader": "Leaders", "Sidewalker": "Sidewalkers", "Spotter": "Spotters",
+               "Leader shadow": "Shadows", "Sidewalker shadow": "Shadows", "EAL assist": "EAL assists"}
+
+
+def _px(n: int) -> int:
+    """A table column width that grows with the text size setting."""
+    return int(n * ui.text_scale())
+
+
+def _eq_kind(ev) -> str:
+    return next((_EQ_KINDS[t] for t in ev["tags"] if t in _EQ_KINDS), "")
+
+
+def _eq_who(title: str) -> str:
+    """'Private lesson · A.B.' -> 'A.B.'; a group's title is its name."""
+    return title.split(" · ", 1)[1] if " · " in title else title
+
+
+def _eq_rows(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
+    """The sheet's cleaned lesson rows in [first, last], each with the event it became."""
+    rows = ctx.snap.eq_rows
+    if rows is None or rows.empty:
+        return pd.DataFrame(columns=[*equestrian.SNAPSHOT_COLUMNS, "event_id", "day"])
+    rows = rows[rows["kind"] != "mod"].copy()
+    rows["day"] = pd.to_datetime(rows["date"]).dt.date
+    rows = rows[(rows["day"] >= first) & (rows["day"] <= last)]
+    rows["event_id"] = [equestrian.row_event_id(r) for r in rows.to_dict("records")]
+    return rows.sort_values(["day", "start"])
+
+
+def _eq_stamp(ctx: ui.Context) -> str:
+    bits = []
+    if ctx.snap.eq_imported_at:
+        bits.append(f"Session sheet imported {ui.fmt_stamp(ctx.snap.eq_imported_at)}")
+    if ctx.snap.refreshed_at:
+        bits.append(f"Outlook as of {ui.fmt_stamp(ctx.snap.refreshed_at)}")
+    return " · ".join(bits) + "." if bits else ""
+
+
+def _roles(text: str) -> list[str]:
+    return [r for r in str(text).split("; ") if r]
+
+
+def _eq_day(ctx: ui.Context, day: date) -> None:
+    """One day the way the sheet lays it out: time, lesson (type and rider or group), instructor, horses,
+    volunteers."""
+    evs = ui.on_day(ctx.snap.events[ctx.snap.events["source"] == equestrian.SOURCE], day)
+    mod = evs[evs["event_type"] == "MOD"]
+    lessons = evs[evs["event_type"] != "MOD"].sort_values("start")
+    if not mod.empty:
+        names = ", ".join(ctx.staff_name(s) for ids in mod["staff"] for s in ids)
+        st.markdown(f"<p><strong>Manager on duty:</strong> {html.escape(names)}</p>", unsafe_allow_html=True)
+    if lessons.empty:
+        st.info(f"Nothing on the session sheet for {day:%A, %B} {day.day}.")
+        return
+    rows = _eq_rows(ctx, day, day).set_index("event_id")
+    table = []
+    for ev in lessons.to_dict("records"):
+        r = rows.loc[ev["event_id"]] if ev["event_id"] in rows.index else None
+        roles = _roles(r["volunteer_roles"]) if r is not None else []
+        filled = int(float(r["volunteers_filled"] or 0)) if r is not None and roles else 0
+        notes = ["Outlook: " + n.split(": ", 1)[1] for n in str(ev["notes"]).split(" | ") if n.startswith("Outlook has: ")]
+        if equestrian.NO_RIDER_NOTE in str(ev["notes"]):
+            notes.insert(0, "⚠ No rider yet")
+        # Type and rider together, beside the time, so a phone shows them without scrolling sideways.
+        table.append({
+            "Time": rules.fmt_range(ev["start"], ev["end"]), "Lesson": f"{_eq_kind(ev)} · {_eq_who(ev['title'])}",
+            "Instructor": ", ".join(people.short_name(ctx.staff_name(s)) for s in ev["staff"]) or "—",
+            "Horses": ", ".join(ev["equipment"]) or "—",
+            "Volunteers": f"{filled} of {len(roles)} filled · {equestrian.role_summary(roles)}" if roles else "—",
+            "Notes": " · ".join(notes)})
+    ui.event_table(pd.DataFrame(table), lessons["event_id"], f"eq-day-{day:%Y%m%d}", PAGE, width="stretch",
+                   hint="Tick a row to open the lesson. Riders show as initials; volunteers are counted, never named.",
+                   # Every width set (they fit a laptop screen); larger text scrolls sideways.
+                   column_config={"Time": st.column_config.TextColumn(width=_px(120)),
+                                  "Lesson": st.column_config.TextColumn(width=_px(220)),
+                                  "Instructor": st.column_config.TextColumn(width=_px(95)),
+                                  "Horses": st.column_config.TextColumn(width=_px(125)),
+                                  "Volunteers": st.column_config.TextColumn(width=_px(215)),
+                                  "Notes": st.column_config.TextColumn(width=_px(165))})
+
+
+def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
+    """Horses x days: which lessons each horse is in."""
+    evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
+    evs = evs[(evs["source"] == equestrian.SOURCE) & (evs["equipment"].apply(len) > 0)]
+    herd = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "horse", "name"])
+                  | {h for hs in evs["equipment"] for h in hs})
+    if not herd:
+        st.info("No horses on the session sheet this week.")
+        return
+    recs = evs.to_dict("records")
+    rows = []
+    for horse in herd:
+        cells, total = [], 0
+        for d in days:
+            hits = sorted((e for e in recs if horse in e["equipment"] and e["start"].date() == d),
+                          key=lambda e: e["start"])
+            total += len(hits)
+            cells.append("".join(_cell(rules.fmt_time(e["start"]), "equestrian", small=f"{_eq_kind(e)} · {_eq_who(e['title'])}",
+                                       ids=[e["event_id"]]) for e in hits))
+        rows.append((horse, [*cells, f"<strong>{total}</strong>"]))
+    _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week")
+    st.caption("One row per horse on the session sheet; click a lesson to open it. A horse in two lessons at once "
+               "shows on Conflicts. How many lessons a horse may do in a day isn't a rule yet.")
+
+
+def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
+    """Volunteer spots the sheet asks for: per day by role, and the lessons that still need someone."""
+    rows = _eq_rows(ctx, days[0], days[-1])
+    rows = rows[rows["volunteer_roles"] != ""]
+    if rows.empty:
+        st.info("The session sheet asks for no volunteers this week.")
+        return
+    rows = rows.assign(n=rows["volunteer_roles"].map(lambda v: len(_roles(v))),
+                       filled=pd.to_numeric(rows["volunteers_filled"], errors="coerce").fillna(0).astype(int))
+    spots, filled = int(rows["n"].sum()), int(rows["filled"].sum())
+    no_rider = rows[(rows["kind"].isin(["private", "group lesson"])) & (rows["riders"].isin(["0", ""]))]
+    st.markdown("<div class='rb-stats'>" + _pill(spots, "volunteer spots this week", one="volunteer spot this week")
+                + _pill(filled, "filled") + _pill(spots - filled, "still open", alert=True)
+                + _pill(len(no_rider), "lessons ask for volunteers but have no rider yet", alert=True,
+                        one="lesson asks for volunteers but has no rider yet") + "</div>", unsafe_allow_html=True)
+    ui.subsection("By day")
+    order = list(dict.fromkeys(_ROLE_SHORT.values()))
+    per_day = []
+    for d in days:
+        today_rows = rows[rows["day"] == d]
+        if today_rows.empty:
+            continue
+        counts = {k: 0 for k in order}
+        for v in today_rows["volunteer_roles"]:
+            for r in _roles(v):
+                counts[_ROLE_SHORT.get(r, "Other")] = counts.get(_ROLE_SHORT.get(r, "Other"), 0) + 1
+        n, f = int(today_rows["n"].sum()), int(today_rows["filled"].sum())
+        per_day.append({"Day": _day_head(d, today), **{k: v for k, v in counts.items() if v or k in order},
+                        "Spots": n, "Filled": f, "Open": n - f})
+    st.dataframe(pd.DataFrame(per_day), hide_index=True, width="stretch")
+    ui.subsection("Lessons that still need volunteers")
+    need = rows[rows["filled"] < rows["n"]]
+    if need.empty:
+        st.caption("Every volunteer spot this week is filled.")
+        return
+    table, ids = [], []
+    for r in need.to_dict("records"):
+        day = r["day"]
+        start, end = pd.Timestamp(f"{day} {r['start']}"), pd.Timestamp(f"{day} {r['end']}")
+        when = ""
+        flags = []
+        if r["volunteer_start"] and r["volunteer_end"]:
+            vs, ve = pd.Timestamp(f"{day} {r['volunteer_start']}"), pd.Timestamp(f"{day} {r['volunteer_end']}")
+            when = rules.fmt_range(vs, ve)
+            if vs > start or ve < end:
+                flags.append("volunteer time doesn't cover the lesson")
+        else:
+            flags.append("no volunteer time on the sheet")
+        if r["kind"] in ("private", "group lesson") and r["riders"] in ("0", ""):
+            flags.append("no rider yet")
+        table.append({"Day": _day_head(day, today), "Lesson": f"{rules.fmt_time(start)} {r['title']}",
+                      "Volunteer time": when or "—", "Open": f"{r['n'] - r['filled']} of {r['n']}",
+                      "Roles": equestrian.role_summary(_roles(r["volunteer_roles"])),
+                      "Check": "⚠ " + "; ".join(flags) if flags else ""})
+        ids.append(r["event_id"])
+    ui.event_table(pd.DataFrame(table), ids, "eq-need", PAGE, width="stretch",
+                   hint="Tick a row to open the lesson. Counts come from the sheet's Volunteers assigned column; "
+                        "names are never read.",
+                   column_config={"Day": st.column_config.TextColumn(width=_px(80)),
+                                  "Lesson": st.column_config.TextColumn(width=_px(210)),
+                                  "Volunteer time": st.column_config.TextColumn(width=_px(150)),
+                                  "Open": st.column_config.TextColumn(width=_px(60)),
+                                  "Roles": st.column_config.TextColumn(width=_px(230)),
+                                  "Check": st.column_config.TextColumn(width=_px(230))})
+
+
+def _eq_outlook(ctx: ui.Context) -> None:
+    """The sheet's groups against the NAC Equestrian Outlook calendar, for the whole sheet."""
+    sync = ctx.snap.eq_sync
+    lessons = ctx.snap.eq_rows[ctx.snap.eq_rows["kind"] != "mod"] if not ctx.snap.eq_rows.empty else ctx.snap.eq_rows
+    sheet_days = sorted(set(pd.to_datetime(lessons["date"]).dt.date)) if not lessons.empty else []
+    last = pd.Timestamp(ctx.snap.window[1]).date() if ctx.snap.window[1] else None
+    if sheet_days and last and sheet_days[-1] > last:
+        n = sum(1 for d in sheet_days if d > last)
+        end = sheet_days[-1] + timedelta(days=2)
+        st.info(f"Outlook was read up to {last:%a %b} {last.day}, so {n} of the sheet's {len(sheet_days)} days "
+                f"{'hasn' if n == 1 else 'haven'}'t been compared yet. Run /refresh-data with an end date of "
+                f"{end:%b} {end.day} to compare them.")
+    if sync.empty:
+        st.caption("Nothing to compare on the days both cover.")
+        return
+    counts = sync["status"].value_counts().to_dict()
+    st.markdown("<div class='rb-stats'>" + _pill(counts.get("times differ", 0), "with different times", alert=True)
+                + _pill(counts.get("only in Outlook", 0), "only in Outlook", alert=True)
+                + _pill(counts.get("only on the sheet", 0), "groups only on the sheet")
+                + _pill(counts.get("same", 0), "the same") + "</div>", unsafe_allow_html=True)
+    table = pd.DataFrame({
+        "Date": [f"{d:%a %b} {d.day}" for d in sync["date"]],
+        "Status": sync["status"].map(_EQ_STATUS),
+        "On the sheet": [f"{rules.fmt_range(s, e)} {_eq_who(t)}" if t else "—"
+                         for s, e, t in zip(sync["sheet_start"], sync["sheet_end"], sync["sheet_title"])],
+        "In Outlook": [f"{rules.fmt_range(s, e)} {t}" if t else "—"
+                       for s, e, t in zip(sync["outlook_start"], sync["outlook_end"], sync["outlook_title"])]})
+    ids = [s or o for s, o in zip(sync["sheet_event_id"], sync["outlook_event_id"])]
+    ui.event_table(table, ids, "eq-sync", PAGE, width="stretch",
+                   hint="Tick a row to open it. A group on both shows once on the calendars, at the sheet's time, "
+                        "with Outlook's time in its notes. Meetings, barn chores and closures aren't compared.")
+
+
+def _picked_eq_day() -> None:
+    if st.session_state.get("eq_day"):
+        ui.set_day(st.session_state["eq_day"])
+
+
+def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+    if ctx.snap.eq_rows is None or ctx.snap.eq_rows.empty:
+        view_week(ctx, cal, days, today)
+        st.caption("The Equestrian session sheet isn't imported yet. Download it from Google Sheets "
+                   "(File → Download → Microsoft Excel), then run "
+                   "`.\\.venv\\Scripts\\python.exe -m roundup.import_schedule equestrian \"<the .xlsx>\"`.")
+        return
+    shared = ui.current_day(ctx)
+    day = shared if days[0] <= shared <= days[-1] else days[0]
+    if st.session_state.get("eq_day") != day:
+        st.session_state["eq_day"] = day
+    stamp = _eq_stamp(ctx)
+    if stamp:
+        st.caption(stamp)
+    tab_day, tab_week, tab_horses, tab_vol, tab_sync = st.tabs(
+        ["Day sheet", "Week", "Horses", "Volunteer spots", "Sheet and Outlook"])
+    with tab_day:
+        st.segmented_control("Day", days, key="eq_day", required=True, label_visibility="collapsed",
+                             on_change=_picked_eq_day, format_func=lambda d: _day_head(d, today))
+        _eq_day(ctx, st.session_state.get("eq_day") or day)
+    with tab_week:
+        view_week(ctx, cal, days, today)
+    with tab_horses:
+        _eq_horses(ctx, days, today)
+    with tab_vol:
+        _eq_volunteers(ctx, days, today)
+    with tab_sync:
+        _eq_outlook(ctx)
+
+
+# ---------------------------------------------------------------------------
 # Lodge, vehicles, volunteers: resource x day boards
 # ---------------------------------------------------------------------------
 def _overlaps_day(ev, d: date) -> bool:
@@ -639,7 +890,7 @@ def _overlaps_day(ev, d: date) -> bool:
 
 def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
-    evs = evs[evs["cals"].apply(lambda cs: "lodge" in cs)]
+    evs = evs[evs["cals"].apply(lambda cs: "lodge" in cs).astype(bool)]
     rooms = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "lodge room", "name"])
                    | {r for rs in evs["rooms"] for r in rs if str(r).lower().startswith("lodge room")})
     if not rooms:
@@ -749,7 +1000,8 @@ def _flag(status: str) -> str:
 
 def view_week(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     evs = ui.in_range(ctx.snap.events, days[0], days[-1])
-    evs = evs[evs["cals"].apply(lambda cs: cal in cs)]
+    # astype(bool): an empty week's mask would otherwise be read as a list of columns
+    evs = evs[evs["cals"].apply(lambda cs: cal in cs).astype(bool)]
     c1, c2 = st.columns([1, 1])
     show_shifts = c1.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
     show_cancelled = c2.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
@@ -796,8 +1048,8 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
         ui.downloads(evs.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
 
 
-VIEWS = {"ski": view_ski, "school": view_school, "lodge": view_lodge, "vehicles": view_vehicles,
-         "volunteers": view_volunteers, "week": view_week}
+VIEWS = {"ski": view_ski, "equestrian": view_equestrian, "school": view_school, "lodge": view_lodge,
+         "vehicles": view_vehicles, "volunteers": view_volunteers, "week": view_week}
 
 
 def render(ctx: ui.Context) -> None:

@@ -46,6 +46,8 @@ def home_calendar(ev: dict) -> str:
         return "staff" if etype in STAFF_TYPES else "ski"
     if source == "school_district":
         return "slcsd"
+    if source == "equestrian_schedule":  # before the keywords: its school groups are Equestrian sessions
+        return "staff" if etype in STAFF_TYPES else "equestrian"
     for key, words in C.CALENDAR_KEYWORDS.items():
         if _has(text, words):
             return key

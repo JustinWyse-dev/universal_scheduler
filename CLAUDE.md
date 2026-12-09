@@ -38,7 +38,8 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 - Participant names in individual-lesson subjects are masked to initials
   (`MASK_PARTICIPANT_NAMES` in `roundup/config.py`). So are supported volunteers' first names in
   COACH and Equestrian subjects (`MASK_NAME_CALENDARS`, `outlook.mask_names`); NAC people invited to
-  the event keep theirs
+  the event keep theirs. The Equestrian session sheet keeps riders as initials and counts volunteers;
+  its notes columns are never read
 
 Cleaning happens twice: while `/refresh-data` pulls, and again in `roundup/refresh.py` and the
 source readers (`roundup/sources/common.py`). Metabase readers keep only whitelisted columns
@@ -64,6 +65,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Program schedule files**: `roundup/sources/ski.py` (the ski sheet, a Google Sheet downloaded as
   Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and
   `roundup/sources/school.py` (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
+- **Equestrian session sheet**: `roundup/sources/equestrian.py` (a Google Sheet with one tab per week,
+  downloaded as Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule equestrian
+  "<xlsx>"`; writes `data/raw/equestrian_schedule.csv`). Horses on it become resources (type `horse`).
+  `roundup/eqsync.py` gives sheet instructors' first names the one matching person on the NAC Equestrian
+  calendar and folds each Outlook group into the sheet's line for it (the Outlook copy is dropped, so
+  nobody looks double-booked); the comparison is `Snapshot.eq_sync`. Sheet lessons have no program code
+  (no time-block rules). The Equestrian page (`programs.view_equestrian`) has Day sheet, Week, Horses,
+  Volunteer spots and Sheet and Outlook. Tests: `tests/test_equestrian.py`.
 - **Ski sheet and Salesforce**: `roundup/skisync.py`. Salesforce knows what is booked and never lists an
   instructor; the ski sheet knows who teaches. They are matched by day and half day and compared as
   totals, never booking by booking (that would take participant records). Never add instructors to a
@@ -107,8 +116,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
    Outlook shared calendars (Microsoft 365 connector) and Metabase tables (`aa.portal_offering`,
    `aa.lodge_reservations`, `aa.group_exp` future estimates, and `aa.group_exp` past group bookings two
    years back: organizations only, no revenue) into `data/raw/staging/`. If the user
-   gives the ski sheet as an Excel file, it imports that too, so both sides of the ski comparison
-   are fresh.
+   gives the ski sheet or the Equestrian session sheet as an Excel file, it imports that too, so both
+   sides of each comparison are fresh.
 2. It then runs `.\.venv\Scripts\python.exe -m roundup.refresh --start YYYY-MM-DD --end YYYY-MM-DD`,
    which cleans again, writes `data/raw/*.csv` and `refreshed_at.txt`, and deletes staging.
 3. The running app picks up the new files automatically.

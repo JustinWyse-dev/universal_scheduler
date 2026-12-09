@@ -377,7 +377,10 @@ def check_block_capacity(events: pd.DataFrame) -> list[Violation]:
     out = []
     for (d, label), evs in sorted(buckets.items()):
         unique: list[dict] = []
-        for ev in evs:  # the same booking from two sources counts once
+        # The same booking from two sources counts once. Calendar entries go first: one entry per group,
+        # so a copy in another system folds into its own group's entry, never into a different group's
+        # copy that happened to come first (the count must not depend on row order).
+        for ev in sorted(evs, key=lambda e: (e["source"] != "outlook", e["source"], e["start"], e["event_id"])):
             if not any(same_booking(ev, u) for u in unique):
                 unique.append(ev)
         cap = max_programs_per_block(d)

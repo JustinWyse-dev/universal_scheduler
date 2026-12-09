@@ -70,6 +70,11 @@ Pull each calendar in its own subagent (they can run in parallel). For each:
 | `cancelled` | `isCancelled` |
 | `notes` | From `summary`, keep **only** these lines if present, joined with ` \| `: `Lesson Time…`, `Staff…`, `Interns/Volunteer…`, `Scheduled By <name>`, `Date Scheduled <date>`. Drop everything else (participant names, MOD phone numbers, medical or personal details, links, meeting IDs, passcodes). When unsure, drop it. |
 
+Places are not reasons: "MMC" (McGrath Mountain Center), "on Campus" and "OFF" stay as written; only a
+medical or personal reason becomes `Time off`. When a page is too long to show, the connector saves it to a
+file and names the path: convert that file with a short Python script rather than copying events by hand
+(hand-copied ids break the "Open in Outlook" links).
+
 4. Report back only: events written, pages, the date range covered, distinct attendee addresses that
    look like rooms, vehicles or other resources (with display names), any address that looks like a
    shared calendar not in `OUTLOOK_CALENDARS` (Ski & Snowboard, Equestrian and the like), and up to 5
@@ -81,6 +86,10 @@ Load `execute_query` with ToolSearch `select:mcp__35ddccd1-643e-4d7b-9db0-cbac18
 Database 34 (BigQuery), schema `aa`. Run each query below with START/END substituted, `row_limit: 2000`,
 following `next_cursor` until `truncated` is false. Write each result to
 `data/raw/staging/metabase/<name>.json` as `{"columns": [<col names in order>], "rows": [<rows exactly as returned>]}`.
+Most results are too long to show and are saved to a file whose path the tool names (one JSON line with
+`cols`, `rows`, `truncated` and `next_cursor`). Build the staging file from those saved pages with a short
+Python script (`cols[i].name` gives the column names); never retype rows. Each page's `next_cursor` is in
+its saved file.
 
 **portal_offerings** (`aa.portal_offering`, table 2839; offerings with capacity only):
 ```json
@@ -161,9 +170,28 @@ be as fresh as the Salesforce pull.
 - If the user has no fresh copy, skip this step and say so: the ski board shows when the sheet was last
   imported, and days past the sheet show Salesforce bookings without instructors.
 
-## 7. Report
+## 7. Equestrian session sheet (when the user has it)
+
+The Equestrian team's sheet (a Google Sheet, one tab per week) holds every private, group and EAL
+session with its horses and volunteer roles. The NAC Equestrian Outlook calendar holds the groups too;
+the app pairs them (`roundup/eqsync.py`) only for days the Outlook pull covers, so pick a refresh end
+date at or past the sheet's last day when the user wants the whole sheet compared.
+
+- Ask for the sheet downloaded as Excel, or use a path the user already gave. Do not open, copy or quote
+  the workbook: it holds riders' and volunteers' names and support and medical notes. The importer keeps
+  initials, instructor first names, horses, group names and volunteer counts only.
+- Import it. Only cleaned rows are written, to `data/raw/equestrian_schedule.csv`:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule equestrian "<path to the .xlsx>"
+```
+
+- The last line it prints says how the sheet lines up with the Outlook calendar. Pass that on.
+
+## 8. Report
 
 Tell the user the row counts per file, the window, anything unparsed or unmapped (the About the data page
 shows the details), and any new room/vehicle/ski-calendar addresses to add to `roundup/config.py`. For
 Ski & Snowboard, say which days the sheet covers and any half day where Salesforce has more people booked
-than the sheet has in lessons.
+than the sheet has in lessons. For Equestrian, say which days the sheet covers and how many groups have
+different times or are on only one side.

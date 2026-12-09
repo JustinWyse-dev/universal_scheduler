@@ -4,7 +4,7 @@
 
 Writes data/sample/: outlook_events.csv, portal_offerings.csv, lodge.csv,
 group_estimates.csv, group_history.csv, staff_overrides.csv, ski_schedule.csv,
-school_district.csv and refreshed_at.txt, with the same
+equestrian_schedule.csv, school_district.csv and refreshed_at.txt, with the same
 columns and conventions /refresh-data produces (calendar times include staff
 buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
 room mailboxes as attendees). Every name is invented; addresses use
@@ -23,7 +23,7 @@ import pandas as pd
 
 from . import config as C
 from . import skisync
-from .sources import metabase, outlook, school, ski
+from .sources import equestrian, metabase, outlook, school, ski
 
 DOMAIN = "example.org"
 B = {b["label"].split(" ")[0]: b for b in C.REC_BLOCKS}  # "9:00–10:15" -> block
@@ -57,6 +57,8 @@ SKI_LAST = ["Powder", "Corduroy", "Mogul", "Gondola", "Traverse", "Cornice", "Gl
 SKI_FLEX = ["Bluebird Hardpack", "Flurry Sastrugi"]  # part-timers listed under FLEX on weekends
 VOL_FIRST = ["Lark", "Moss", "Nova", "Onyx", "Pike", "Rain"]
 VOL_LAST = ["Snowfield", "Icefall", "Hoarfrost", "Rime", "Graupel", "Firn"]
+# Invented horses for the Equestrian session sheet.
+SAMPLE_HORSES = ["Biscuit", "Comet", "Pepper", "Dusty", "Clover", "Bramble", "Nugget", "Sparrow"]
 
 
 @dataclass
@@ -300,6 +302,10 @@ class Generator:
                 self.add("equestrian", "Barn Team Huddle", datetime.combine(d, time(9, 0)),
                          datetime.combine(d, time(10, 0)), people=self.equestrian, rooms=["Equestrian Center"])
             d += timedelta(days=1)
+        # A visit on the Outlook calendar that the session sheet doesn't have yet (no staff invited).
+        sat = self._weekday(7, 5)
+        self.add("equestrian", "Demo Youth League barn visit", datetime.combine(sat, time(13, 0)),
+                 datetime.combine(sat, time(14, 0)), rooms=["Equestrian Center"])
 
     def _overnight_groups(self):
         starts = [self.anchor + timedelta(days=2), self.anchor + timedelta(days=16)]
@@ -667,6 +673,87 @@ class Generator:
                 row(day, "AM", "lesson", "Ski lesson · X.Y.", crew[0])
         return pd.DataFrame(rows, columns=ski.SNAPSHOT_COLUMNS)
 
+    # ----- equestrian session sheet (the Excel import's cleaned rows) -------
+    def equestrian_schedule(self) -> pd.DataFrame:
+        """Two weeks of the Equestrian session sheet: private and group riding lessons with horses and
+        volunteer roles (counts only), the manager on duty, and three groups to compare with Outlook:
+        the EAL group also on the NAC Equestrian calendar (the sheet starts it 15 minutes later), a group
+        only on the sheet, and an Outlook visit missing from the sheet (added in
+        _equestrian_calendar).
+
+        Planted for the Equestrian page: a private with volunteers asked for but no rider yet, a lesson
+        whose rider has no horse yet, and a group whose volunteer time doesn't cover it. Lessons sit
+        after the EAL block, Tuesday to Friday for the Equestrian team (Saturdays are a third
+        instructor's), so the team keeps two days off and no rule flags anything new.
+        """
+        rng = random.Random(C.SAMPLE_SEED + 11)
+        team = [p.first for p in self.equestrian]
+        third = "Juno"  # on the sheet only, not in Outlook: shows as a first name
+        letters = "ABCDEFGHJKLMNPRSTW"
+        rows = []
+
+        def hm(t: time) -> str:
+            return t.strftime("%H:%M")
+
+        def row(day, start, end, kind, title, *, group="", teach=(), horses=(), riders="", roles=(), filled=0,
+                vol=None, status="confirmed"):
+            # Volunteers come 15 minutes early and stay 10 minutes after, unless the line says otherwise.
+            vs, ve = vol or ((datetime.combine(day, start) - timedelta(minutes=15)).time(),
+                             (datetime.combine(day, end) + timedelta(minutes=10)).time())
+            rows.append({"date": day.isoformat(), "start": hm(start), "end": hm(end), "kind": kind, "title": title,
+                         "group_name": group, "instructors": "; ".join(teach), "horses": "; ".join(horses),
+                         "riders": riders, "volunteer_roles": "; ".join(roles),
+                         "volunteers_filled": filled if roles else "",
+                         "volunteer_start": hm(vs) if roles else "", "volunteer_end": hm(ve) if roles else "",
+                         "status": status, "sheet": f"Week of {day - timedelta(days=day.weekday()):%b %d}",
+                         "row": len(rows) + 2})
+
+        def rider() -> str:
+            return f"{rng.choice(letters)}.{rng.choice(letters)}."
+
+        copy = next((r for r in self.rows if r["calendar"] == "equestrian" and r["subject"].startswith("EAL - ")), None)
+        copy_day = date.fromisoformat(copy["start"][:10]) if copy else None
+        stable = list(SAMPLE_HORSES)
+        for offset in range(14):
+            day = self.anchor + timedelta(days=offset)
+            wd = day.weekday()
+            if wd not in (1, 2, 3, 4, 5) or day in (date(2026, 12, 25), date(2027, 1, 1)):
+                continue
+            teachers = [third] if wd == 5 else team
+            if wd in (1, 2, 3):
+                rows.append({**{c: "" for c in equestrian.SNAPSHOT_COLUMNS}, "date": day.isoformat(), "kind": "mod",
+                             "title": f"MOD: {team[wd % 2]}", "instructors": team[wd % 2], "status": "confirmed",
+                             "sheet": f"Week of {day - timedelta(days=wd):%b %d}", "row": len(rows) + 2})
+            horses = stable[offset % 3:] + stable[:offset % 3]
+            # Privates at 3, 4 and (Saturdays) 11; a group lesson at 5.
+            slots = [(time(15, 0), time(15, 50)), (time(16, 0), time(16, 50))]
+            if wd == 5:
+                slots = [(time(10, 0), time(10, 50)), (time(11, 0), time(11, 50))]
+            for i, (s, e) in enumerate(slots):
+                for j, who in enumerate(teachers):
+                    n = i * len(teachers) + j
+                    open_spot = offset == 2 and n == 0
+                    no_horse = offset == 3 and n == 1
+                    roles = ["Leader"] + (["Sidewalker"] if n % 2 else [])
+                    filled = len(roles) if n % 3 == 0 else (1 if n % 3 == 1 else 0)
+                    title = "Private lesson · open" if open_spot else f"Private lesson · {rider()}"
+                    row(day, s, e, "private", title, teach=[who], horses=[] if open_spot or no_horse else [horses[n]],
+                        riders=0 if open_spot else 1, roles=roles, filled=filled)
+            if wd != 5:
+                n = rng.choice((2, 3))
+                row(day, time(17, 0), time(18, 20), "group lesson", f"Group lesson · {n} riders", teach=[team[wd % 2]],
+                    horses=horses[4:4 + n], riders=n, roles=["Leader"] * n + ["Sidewalker"], filled=n - 1)
+            if day == copy_day:
+                # The same EAL group Outlook has, starting 15 minutes later on the sheet.
+                grp = copy["subject"].split(" - ", 1)[1]
+                row(day, time(13, 15), C.EAL_BLOCKS[0]["end"], "eal", f"EAL · {grp}", group=grp,
+                    teach=team, roles=["EAL assist", "EAL assist"], filled=1)
+            if wd == 4 and offset < 7:
+                row(day, time(10, 30), time(12, 0), "group", "Sample Recovery Center", group="Sample Recovery Center",
+                    teach=team, horses=horses[:3], roles=["Leader"] * 3 + ["Sidewalker"] * 3, filled=2,
+                    vol=(time(8, 45), time(10, 15)))
+        return pd.DataFrame(rows, columns=equestrian.SNAPSHOT_COLUMNS)
+
     # ----- school district standing schedule ------------------------------
     def school_district(self) -> pd.DataFrame:
         """Weekly school visits (Tue elementary, Wed middle, Thu high) up to the winter break."""
@@ -708,6 +795,7 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         metabase.GROUP_HISTORY_FILE: gen.group_history(),
         "staff_overrides.csv": gen.staff_overrides(),
         C.SKI_SCHEDULE_FILE: ski_rows,
+        C.EQUESTRIAN_SCHEDULE_FILE: gen.equestrian_schedule(),
         C.SCHOOL_DISTRICT_FILE: gen.school_district(),
     }
     for name, df in files.items():

@@ -199,12 +199,44 @@ booked in Salesforce against people in lessons on the sheet.
 A Salesforce offering whose name starts with `CXL` is shown as cancelled. The number of cancelled
 bookings on an offering is only a note: the offering itself still runs.
 
+**Equestrian session sheet** (one tab per week; the `MASTER` tab is the template and is skipped). The
+team keeps it as a Google Sheet. Download it as Excel and import it with:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule equestrian "C:\path\to\Winter 1.xlsx"
+```
+
+Only cleaned rows are written, to `data/raw/equestrian_schedule.csv`. Import again whenever the sheet
+changes. What is kept, and what isn't:
+
+| On the sheet | In the app |
+|---|---|
+| Participant (a rider's name) | Initials only (`Private lesson · J.S.`); an empty one is "open". Group lessons show a rider count |
+| Participant (a group's name) | Kept, with any head counts after it dropped (`EAL · Sample Rehab Partners`) |
+| Staff | Instructors' first names. A note in that column (`*…`) is dropped. When exactly one person on the NAC Equestrian calendar has that first name, the lesson shows that person |
+| Horse | Kept: horses are resources, with their own board and the horse double-booking check |
+| Vol. Need, Vol. Time | Roles (Leader, Sidewalker, Spotter, shadows, EAL assist) and the volunteer time |
+| Volunteers assigned | Counted (how many spots are filled); names and numbers are never read |
+| Notes (both columns) | Dropped: they hold support, medical and personal details |
+| MOD: in the time column | Manager on duty for the day |
+| `Blocked …` as the participant | Time held |
+
+Times on the sheet have no AM/PM: 8 to 11 are read as morning, 12 as noon, 1 to 7 as afternoon and
+evening. The sheet sets its own times, so its lessons carry no program code and skip the time-block
+rules.
+
+The sheet and the **NAC Equestrian** Outlook calendar both hold the groups. `roundup/eqsync.py` pairs an
+Outlook group with the sheet's line for it (same day, a shared name or overlapping times): the pair
+shows once, as the sheet's line with the Outlook link and, when Outlook has other times, a note. The
+Equestrian page's **Sheet and Outlook** tab lists every pair and what is only on one side, for the days
+the Outlook pull covers. Meetings, barn chores and closures on the Outlook calendar aren't compared.
+
 **SLC School District term** is a hand-kept CSV, `data/raw/school_district.csv`, one row per visit or
 room closure, with the columns `date, start, end, school, level, programs, status, rooms, note` (see
 `data/sample/school_district.csv`). Dates are `YYYY-MM-DD`, times like `10:30am`; leave `school` empty
 and fill `rooms` for a room closure.
 
-To give another program its own layout (Equestrian, say), add a view function to
+To give another program its own layout, add a view function to
 `roundup/views/programs.py`, list it in `VIEWS`, and set that calendar's `view` in `CALENDARS` in
 `roundup/config.py`.
 
@@ -286,8 +318,9 @@ don't change.
 | `roundup/sample_data.py` | Generates `data/sample/` |
 | `roundup/views/` | One file per page (`programs.py` holds the tailored program schedules) |
 | `roundup/calendars.py` | Which calendar each event belongs to, and calendar colors in light and dark |
-| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski sheet) into `data/raw/` |
+| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski or Equestrian sheet) into `data/raw/` |
 | `roundup/skisync.py` | Lines the Salesforce ski bookings up with the ski sheet, by day and half day |
+| `roundup/eqsync.py` | Lines the Equestrian sheet's groups up with the NAC Equestrian Outlook calendar |
 | `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads, the Accessibility & display panel |
 | `roundup/access.py` | The display settings, the cookie that keeps them, phone detection, and the CSS for each setting and for small screens |
 | `docs/BRANDING.md` | Brand notes taken from the NAC website |

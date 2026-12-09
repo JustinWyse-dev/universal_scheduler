@@ -160,7 +160,8 @@ ROOM_ALIASES = {"multi-purpose room 2": "MPR2", "multi-purpose room 3": "MPR3",
                 "mpr 2": "MPR2", "mpr 3": "MPR3"}
 # Shared mailboxes that appear as attendees but are neither people, rooms nor vehicles.
 SHARED_MAILBOXES = {"volunteer", "groupreservations", "equestrian", "coachinterns", "hr", "lodging",
-                    "reservations", "program.office", "nacftemployees"}
+                    "reservations", "program.office", "programoffice", "nacftemployees", "recreationschedule",
+                    "outreach"}
 # Attendees outside these domains (partners, schools, guests) are dropped at refresh and load:
 # they aren't NAC staff, and their names and addresses are contact details this hub doesn't keep.
 # example.org is the invented domain the sample data uses.
@@ -171,9 +172,9 @@ SHARED_AREAS = ("The Hub", "Equestrian Center", "Lodge", "Challenge Course", "Ar
 # Programs here don't follow the campus time blocks (e.g. climbing at The Front, rafting in Moab).
 OFFSITE_LOCATIONS = ("Offsite", "Moab")
 
-# Vehicle attendee mailboxes look like B05, V12, TR03, C02 (bus, van, trailer, car).
-VEHICLE_PATTERN = r"^(B|V|TR|C)\d{1,3}$"
-VEHICLE_KINDS = {"B": "Bus", "V": "Van", "TR": "Trailer", "C": "Car"}
+# Vehicle attendee mailboxes look like B05, V12, TR03, C02, S02 (bus, van, trailer, car, Suburban).
+VEHICLE_PATTERN = r"^(B|V|TR|C|S)\d{1,3}$"
+VEHICLE_KINDS = {"B": "Bus", "V": "Van", "TR": "Trailer", "C": "Car", "S": "Suburban"}
 
 # Placeholders until real data exists for them.
 PLACEHOLDER_RESOURCES = [
@@ -252,6 +253,17 @@ SKI_DEFAULT_LOCATION = "McGrath Mountain Center"
 SKI_RESORTS = {"DV": "Deer Valley", "CY": "Canyons", "BR": "Brighton"}
 
 # ---------------------------------------------------------------------------
+# Equestrian session sheet (one tab per week, downloaded from Google Sheets)
+# ---------------------------------------------------------------------------
+# Imported with:  python -m roundup.import_schedule equestrian "<path to .xlsx>"
+# Kept: dates, times, lesson type, instructor first names, horses, group names,
+# volunteer roles and how many are filled, the manager on duty. Riders become
+# initials (groups are counted); volunteer names and numbers, both notes columns
+# and support notes in the staff column are dropped. The sheet sets its own
+# times, so its lessons carry no program code and skip the time-block rules.
+EQUESTRIAN_SCHEDULE_FILE = "equestrian_schedule.csv"
+
+# ---------------------------------------------------------------------------
 # SLC School District standing schedule
 # ---------------------------------------------------------------------------
 # A CSV (data/raw/school_district.csv) with one row per school visit or room
@@ -262,7 +274,7 @@ SCHOOL_DISTRICT_LABEL = "SLC School District"
 # Codes used in school schedules that aren't NAC program codes (TO CONFIRM).
 PROGRAM_CODE_ALIASES = {"SSH": "SS", "EQ": "EAL"}
 # Sources whose events set their own times (skip the time-block rules).
-TIME_BLOCK_EXEMPT_SOURCES = ("school_district",)
+TIME_BLOCK_EXEMPT_SOURCES = ("school_district", "equestrian_schedule")
 
 # ---------------------------------------------------------------------------
 # Calendars (the "My calendars" list, like Outlook)
@@ -299,7 +311,7 @@ CALENDARS: dict[str, dict] = {
     "competition": {"label": "Competition", "group": "Programs", "family": "snow", "view": "week"},
     "adventure": {"label": "Adventure", "group": "Programs", "family": "adventure", "view": "week"},
     "moab": {"label": "Moab Rafting", "group": "Programs", "family": "adventure", "view": "week"},
-    "equestrian": {"label": "Equestrian", "group": "Programs", "family": "equestrian", "view": "week"},
+    "equestrian": {"label": "Equestrian", "group": "Programs", "family": "equestrian", "view": "equestrian"},
     "camps": {"label": "Camps", "group": "Programs", "family": "community", "view": "week"},
     "community": {"label": "Community", "group": "Community & groups", "family": "community", "view": "week"},
     "slcsd": {"label": SCHOOL_DISTRICT_LABEL, "group": "Community & groups", "family": "community",

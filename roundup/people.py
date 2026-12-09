@@ -71,6 +71,8 @@ def participants(ev) -> list[str]:
     if ev.get("event_type") not in PARTICIPANT_TYPES:
         return []
     if ev.get("event_type") == "individual lesson":
+        if ev.get("booked") == 0:  # an open lesson on the Equestrian sheet: no rider yet
+            return ["nobody booked yet"]
         return _INITIALS_RE.findall(str(ev.get("title", "")))[:3] or ["1 participant"]
     out = []
     group = str(ev.get("group_name") or "").strip()

@@ -212,12 +212,16 @@ def test_sample_volunteer_and_coach_calendars(sample_snapshot):
 def test_sample_equestrian_calendar(sample_snapshot):
     ev = sample_snapshot.events
     eq = ev[ev["calendar"].str.contains("NAC Equestrian", regex=False)]
-    # The EAL copy merges into the program's own event; the team meeting is the calendar's own.
+    # The EAL copy merges into the program's own event, and that event into the session sheet's line
+    # for the same group (eqsync); the team meeting and a visit are the calendar's own.
     copies = eq[eq["calendar"] != "NAC Equestrian"]
-    assert len(copies) == 1 and copies.iloc[0]["calendar"] == "Adventure Schedule + NAC Equestrian"
-    assert copies.iloc[0]["cal"] == "equestrian"
+    assert len(copies) == 1
+    assert copies.iloc[0]["calendar"] == "Equestrian session sheet + Adventure Schedule + NAC Equestrian"
+    assert copies.iloc[0]["source"] == "equestrian_schedule" and copies.iloc[0]["cal"] == "equestrian"
+    assert "Outlook has: 1:00 PM–2:15 PM" in copies.iloc[0]["notes"]  # the sheet starts it at 1:15
     own = eq[eq["calendar"] == "NAC Equestrian"]
-    assert len(own) and set(own["title"]) == {"Barn Team Huddle"} and set(own["cal"]) == {"equestrian"}
+    assert set(own["title"]) == {"Barn Team Huddle", "Demo Youth League barn visit"}
+    assert set(own["cal"]) == {"equestrian"}
 
 
 def test_every_calendar_is_complete():

@@ -890,6 +890,8 @@ def source_label(ev) -> str:
             "group_estimates": "Salesforce group opportunity (through Metabase, an estimate)",
             "manual": f"Manual drop · {ev['calendar']}",
             "ski_schedule": "Ski & Snowboard sheet (imported file)",
+            "equestrian_schedule": "Equestrian session sheet (imported file)"
+                                   + (" and Outlook · NAC Equestrian" if " + " in str(ev["calendar"]) else ""),
             "school_district": f"{C.SCHOOL_DISTRICT_LABEL} schedule (manual import)"}.get(ev["source"], ev["source"])
 
 
@@ -1005,14 +1007,15 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
         booked = int(ev["booked"]) if pd.notna(ev["booked"]) else "?"
         rows.append(("Signed up", f"{booked} of {int(ev['capacity'])}{spots}"))
     elif pd.notna(ev["booked"]):
-        label = "On the roster" if ev["source"] == "ski_schedule" else "People"
+        label = {"ski_schedule": "On the roster", "equestrian_schedule": "Riders"}.get(ev["source"], "People")
         rows.append((label, f"{int(ev['booked'])}" + (" (estimate)" if ev["status"] == "estimate" else "")))
     rows += total
     if ev["group_name"]:
         rows.append((people.WORDS["part"], ev["group_name"]))
     if ev["program"] and ev["program"] != ev["title"]:
         rows.append(("Program", f"{ev['program']} ({ev['program_code']})" if ev["program_code"] else ev["program"]))
-    rows += [("Vehicles", ", ".join(ev["vehicles"])), ("Equipment", ", ".join(ev["equipment"])),
+    rows += [("Vehicles", ", ".join(ev["vehicles"])),
+             ("Horses" if ev["source"] == "equestrian_schedule" else "Equipment", ", ".join(ev["equipment"])),
              ("Notes", ev["notes"].replace(" | ", " · "))]
     if ev["parse_confidence"] != "high":
         rows.append(("Please check", "Some details were read from the entry's wording, so check the original if "

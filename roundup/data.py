@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import calendars, skisync
+from . import calendars, eqsync, skisync
 from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
-from .sources import manual, metabase, outlook, school, ski
+from .sources import equestrian, manual, metabase, outlook, school, ski
 from .sources.outlook import SNAPSHOT_FILE
 
 _ROLE_FROM_TYPE = {
@@ -46,6 +46,11 @@ class Snapshot:
     ski_sync: pd.DataFrame = field(default_factory=pd.DataFrame)
     # When the ski sheet was imported (real mode; it arrives separately from /refresh-data).
     ski_imported_at: str = ""
+    # Equestrian: the session sheet's groups against the NAC Equestrian Outlook calendar (eqsync).
+    eq_sync: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # When the Equestrian sheet was imported (real mode), and its cleaned rows (volunteer shifts).
+    eq_imported_at: str = ""
+    eq_rows: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 def resolve_mode(requested: str | None = None) -> str:
@@ -149,7 +154,14 @@ def build_resources(events: pd.DataFrame) -> pd.DataFrame:
         prefix = re.match(r"[A-Z]+", v).group(0) if re.match(r"[A-Z]+", v) else ""
         kind = C.VEHICLE_KINDS.get(prefix, "Vehicle")
         rows.append({"resource_id": v, "name": f"{kind} {v[len(prefix):]}", "resource_type": "vehicle", "location": ""})
+    # Horses named on the Equestrian session sheet; the placeholder horses stand in until there are some.
+    sheet = events[events["source"] == equestrian.SOURCE] if "source" in events.columns else events.iloc[0:0]
+    horses = sorted({h for hs in sheet["equipment"] for h in hs})
+    for h in horses:
+        rows.append({"resource_id": h, "name": h, "resource_type": "horse", "location": equestrian.LOCATION})
     for p in C.PLACEHOLDER_RESOURCES:
+        if horses and p.get("resource_type") == "horse":
+            continue
         rows.append({**p, "source": "placeholder"})
     df = pd.DataFrame(rows)
     df["source"] = df.get("source", pd.Series(dtype=str)).fillna("events")
@@ -160,13 +172,14 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     mode = resolve_mode(mode)
     folder = C.RAW_DIR if mode == "real" else C.SAMPLE_DIR
     frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), metabase.load(folder), ski.load(folder),
-              school.load(folder)]
+              school.load(folder), equestrian.load(folder)]
     messages: list[str] = []
     if mode == "real":
         manual_df, messages = manual.load(C.MANUAL_DIR)
         frames.append(manual_df)
     frames = [f.dropna(axis=1, how="all") for f in frames if not f.empty]
     raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    raw = eqsync.link_instructors(raw)
     overrides_path = folder / "staff_overrides.csv"
     overrides = pd.read_csv(overrides_path, dtype=str) if overrides_path.exists() else None
     staff = build_staff(raw, overrides)
@@ -174,12 +187,15 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     no_time = events["start"].isna() | events["end"].isna()
     missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
     events = events[~no_time].sort_values("start").reset_index(drop=True)
+    refreshed, window = _read_refresh_info(folder)
+    events, eq_sync = eqsync.merge(events, window)
     events = calendars.assign(events, staff)
     if mode == "sample":
         events["web_link"] = ""  # invented events aren't in Outlook or Salesforce: nothing to open
-    refreshed, window = _read_refresh_info(folder)
     return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing,
-                    skisync.build(events, staff), _ski_imported_at(folder) if mode == "real" else "")
+                    skisync.build(events, staff), _imported_at(folder / C.SKI_SCHEDULE_FILE) if mode == "real" else "",
+                    eq_sync, _imported_at(folder / C.EQUESTRIAN_SCHEDULE_FILE) if mode == "real" else "",
+                    equestrian.read_rows(folder))
 
 
 def load_group_history(mode: str | None = None) -> pd.DataFrame:
@@ -187,9 +203,8 @@ def load_group_history(mode: str | None = None) -> pd.DataFrame:
     return metabase.load_group_history(C.RAW_DIR if resolve_mode(mode) == "real" else C.SAMPLE_DIR)
 
 
-def _ski_imported_at(folder: Path) -> str:
-    """The ski sheet's own "as of": when import_schedule last wrote it."""
-    path = folder / C.SKI_SCHEDULE_FILE
+def _imported_at(path: Path) -> str:
+    """A program sheet's own "as of": when import_schedule last wrote it."""
     if not path.exists():
         return ""
     return datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="minutes")
