@@ -490,7 +490,9 @@ def _declined(ctx, scoped_ids: set[str], team: set[str], now: datetime, voluntee
             if not later.empty:
                 continue
         d = pd.Timestamp(ev["start"]).date()
-        note = "" if _blank(r.get("note")) else f" · note: “{str(r['note']).strip()}”"
+        # The note is for planners only (the "confirmations" right); the volunteer team never sees it.
+        note = ("" if _blank(r.get("note")) or not ctx.can("confirmations")
+                else f" · note: “{str(r['note']).strip()}”")
         who = "A volunteer" if volunteers else _who(ctx, sid, vols)
         item = Todo(key=f"declined-{eid}-{sid}", title=f"Find {'another volunteer' if volunteers else 'someone else'} "
                                                        f"for {ev['title']}",

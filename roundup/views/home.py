@@ -118,6 +118,28 @@ def _todo_panel(ctx: ui.Context) -> None:
                   icon=":material/expand_less:" if st.session_state.get(TODO_ALL) else ":material/expand_more:")
 
 
+OFFERS_SHOWN = 5
+
+
+def _offered(ctx: ui.Context) -> None:
+    """A manager's offered shifts that haven't happened yet: where each stands and who took it."""
+    found = offer.mine(ctx)
+    if not found:
+        return
+    ui.section("Shifts you offered")
+    for i, (b, ev) in enumerate(found[:OFFERS_SHOWN]):
+        k = ui.wkey("offered", b["batch"], i)
+        with st.container(key=f"rb_offer_{k}", horizontal=True, gap="small", vertical_alignment="center"):
+            st.markdown(offer.offer_line(ctx, b, ev), unsafe_allow_html=True, width="stretch")
+            st.button("Details", key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
+                      on_click=ui.open_details, args=([b["event_id"]], PAGE, ev["title"]))
+            ui.name_button(f"{k}-see", f"Details: {ev['title']}")
+            if b["open"]:
+                offer.withdraw_button(ctx, b, ev, f"{k}-wd")
+    if len(found) > OFFERS_SHOWN:
+        st.caption(f"{len(found) - OFFERS_SHOWN} more on Open needs.")
+
+
 # ---------------------------------------------------------------------------
 # The day being shown (shared with Calendar and Program schedules)
 # ---------------------------------------------------------------------------
@@ -589,7 +611,7 @@ def render(ctx: ui.Context) -> None:
         st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                    f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
     _todo_panel(ctx)
-    offer.offered(ctx, PAGE)  # a manager's offered shifts: where each stands, who took it
+    _offered(ctx)
     whole = _whole_center(ctx)
     events = ctx.snap.events if whole else ctx.events
     day_events = ui.on_day(events, day)

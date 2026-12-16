@@ -23,6 +23,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -259,6 +260,11 @@ class NotAllowed(PermissionError):
     """The role can't make this change (the page also hides the form; this is the backstop)."""
 
 
+class NotFree(Exception):
+    """The person picking up an offered shift isn't free then any more; the message says why in plain words
+    ("you're on Morning lesson then (9:00 AM–12:00 PM)"). Nothing is written and the offer stays open."""
+
+
 @dataclass
 class Store:
     conn: sqlite3.Connection
@@ -345,7 +351,7 @@ class Store:
         h = hashlib.sha256()
         for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
                       "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
-                      "availability_requests", "availability_responses"):
+                      "availability_requests", "availability_responses", "shift_offers"):
             h.update(self.rows(table).to_csv(index=False).encode())
         answers = self.rows("confirmations")
         h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
@@ -567,10 +573,15 @@ class Store:
             self.conn.commit()
         return batch
 
-    def take_offer(self, role: str, own_staff_id: str, offer_id: int, summary: str = "") -> bool:
+    def take_offer(self, role: str, own_staff_id: str, offer_id: int, summary: str = "",
+                   busy: Callable[[str, str], str] | None = None) -> bool:
         """The person asked picks the shift up: they're put on it with a published assignment (as the Assign
         page would) and it counts as confirmed. First come, first served: once its places are taken the rest
-        of the people asked see it as taken. False when it's already gone (or no longer open)."""
+        of the people asked see it as taken. False when it's already gone (or no longer open).
+
+        `busy(staff_id, event_id)` re-checks, inside the lock and just before anything is written, that the
+        person is still free then (offers.clash: nothing else of theirs at the time, no time off). A non-empty
+        answer raises NotFree with it; nothing is written and the offer stays open for everyone asked."""
         with self._lock:
             row = self.get("shift_offers", offer_id)
             if row is None:
@@ -588,6 +599,9 @@ class Store:
                 self.conn.execute("UPDATE shift_offers SET status = 'gone' WHERE batch = ? AND status = 'open'", (batch,))
                 self.conn.commit()
                 return False
+            why = busy(sid, eid) if busy is not None else ""
+            if why:
+                raise NotFree(why)
             text = summary or f"Picked up: {eid}"
             self.update("shift_offers", int(offer_id), role, text, action="taken", check=False, status=OFFER_TAKEN)
             self.add("assignments", role, text, check=False, event_id=eid, kind="staff", value=sid, status=PUBLISHED,

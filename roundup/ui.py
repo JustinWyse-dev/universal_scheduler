@@ -1875,6 +1875,13 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     if ctx.can("assignments") and PAGES.get("assign") is not None and ev["source"] != planning.SOURCE:
         st.page_link(PAGES["assign"], label="Assign someone or something to this", icon=":material/person_add:",
                      query_params={"event": str(ev["event_id"])})
+    from . import offers
+    can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
+    if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
+        # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up).
+        st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
+                     else "Offer this shift to people", icon=":material/campaign:",
+                     query_params={"offer": str(ev["event_id"])})
     if ctx.can("change_requests") and PAGES.get("prepare") is not None:
         from .exports.change_requests import target_of
         if target_of(ev) is not None:
@@ -1928,7 +1935,8 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
 
 def answer_line(ctx: Context, row: dict) -> str:
     """'Pat E. can't make it · note: “…”' or 'Pat E. confirmed'. A volunteer is named only where the
-    rules allow it (ctx.volunteer_names_ok)."""
+    rules allow it (ctx.volunteer_names_ok). The note is for planners (the "confirmations" right) only:
+    every other role sees that the person can't make it, never what they wrote."""
     sid = str(row["staff_id"])
     if sid in ctx.volunteer_ids and not ctx.volunteer_names_ok:
         who_ = "A volunteer"
@@ -1937,6 +1945,8 @@ def answer_line(ctx: Context, row: dict) -> str:
     if row["state"] != "declined":
         return f"{who_} confirmed"
     note = "" if row.get("note") is None or pd.isna(row.get("note")) else str(row["note"]).strip()
+    if not ctx.can("confirmations"):
+        note = ""
     return f"{who_} can't make it (said so in Roundup)" + (f" · note: “{note}”" if note else "")
 
 

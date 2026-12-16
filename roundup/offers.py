@@ -11,12 +11,15 @@ Who qualifies is the "Who could cover" check (needs.who_is_free: the right progr
 hours and days-off rules, not on time off). Volunteers are never listed by name to others where the rules
 say so (ui.Context.volunteer_names_ok); a volunteer spot can always be offered to every volunteer free then.
 
-Writes go through store.Store: offer_shift, take_offer, pass_offer, withdraw_offer.
+Writes go through store.Store: offer_shift, take_offer, pass_offer, withdraw_offer. Picking a shift up
+re-checks first that the person is still free then (`clash`); if not, they're told why and the offer stays
+open.
 """
 from __future__ import annotations
 
 import pandas as pd
 
+from . import config as C
 from . import needs as needs_mod
 from . import planning, rules
 from .store import OFFER_GONE, OFFER_KINDS, OFFER_OPEN, OFFER_PASSED, OFFER_TAKEN, OFFER_WITHDRAWN
@@ -76,6 +79,45 @@ def who_could_take(events: pd.DataFrame, staff: pd.DataFrame, ev, kind: str,
         columns=["staff_id", "name"])
 
 
+def _mins(v) -> pd.Timedelta:
+    return pd.Timedelta(minutes=int(v) if v is not None and pd.notna(v) else 0)
+
+
+def _on(ids, staff_id: str) -> bool:
+    try:
+        return staff_id in list(ids)
+    except TypeError:
+        return False
+
+
+def clash(events: pd.DataFrame, plans: planning.Plans | None, staff_id: str, ev) -> str:
+    """Why `staff_id` can't take this shift any more, in plain words ('' = still free): time off that day,
+    or something else of theirs at the same time (a lesson, a meeting, a shift picked up since it was
+    offered). Being on a work shift that covers the time is fine, as in "Who could cover"."""
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    day = pd.Timestamp(start.date())
+    if plans is not None and planning.time_off(plans, staff_id, day.date()) \
+            and not planning.available(plans, staff_id, start, end):
+        return "you have time off that day"
+    if events is None or events.empty:
+        return ""
+    act = rules.active(events)
+    mine = act[act["staff"].apply(lambda ids: _on(ids, staff_id)) & (act["event_id"].astype(str) != str(ev["event_id"]))]
+    if mine.empty:
+        return ""
+    off = mine[(mine["event_type"] == "time off") & (mine["start"] < day + pd.Timedelta(days=1)) & (mine["end"] > day)]
+    if not off.empty:
+        return "you have time off that day"
+    pad_s, pad_e = start - _mins(ev.get("buffer_before_min")), end + _mins(ev.get("buffer_after_min"))
+    for o in mine.sort_values("start").to_dict("records"):
+        if bool(o.get("all_day")) or o["event_type"] in (*C.SHIFT_EVENT_TYPES, "banner"):
+            continue
+        o_s, o_e = o["start"] - _mins(o.get("buffer_before_min")), o["end"] + _mins(o.get("buffer_after_min"))
+        if (pad_s < o["end"] and o["start"] < pad_e) or (start < o_e and o_s < end):
+            return f"you're on {o['title']} then ({rules.fmt_range(o['start'], o['end'])})"
+    return ""
+
+
 def rows(plans: planning.Plans) -> pd.DataFrame:
     df = plans.shift_offers
     if df is None or df.empty or "batch" not in df.columns:
@@ -112,7 +154,7 @@ def batches(plans: planning.Plans) -> list[dict]:
             state = "taken"
         elif by[OFFER_OPEN]:
             state = "open"
-        elif len(by[OFFER_WITHDRAWN]) == len(grp):
+        elif by[OFFER_WITHDRAWN] and not by[OFFER_TAKEN]:
             state = "withdrawn"
         else:
             state = "nobody" if not by[OFFER_TAKEN] else "part"

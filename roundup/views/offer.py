@@ -3,8 +3,9 @@
 - `offer_form`: on Open needs (Who could cover, and Offer to volunteers), a program manager offers the
   shift to everyone qualified and free, or to people they pick.
 - `pick_up`: on Home, the person asked sees one "Pick it up" button; it asks "Take this shift?" with
-  Confirm and Not now. Confirm puts them on it (store.Store.take_offer); Not now clears it from their list.
-- `offered`: on a manager's Home, what they offered and who took it.
+  Confirm and Not now. Confirm checks they're still free (`still_free`) and puts them on it
+  (store.Store.take_offer); Not now clears it from their list.
+- `mine`, `offer_line`, `withdraw_button`: what a manager offered and who took it (Home draws the list).
 
 Words stay plain: "Pick it up", "Taken", "Not now". No reason is asked for saying no.
 """
@@ -128,10 +129,24 @@ def _ask(offer_id: int) -> None:
     st.session_state[PICK] = int(offer_id)
 
 
-def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str) -> None:
+def still_free(store: rstore.Store, role: str, mode: str):
+    """The re-check take_offer runs just before it writes: the schedule as it is now (other people may have
+    changed it since the page was drawn), asked whether the person still has nothing else then."""
+    def busy(staff_id: str, event_id: str) -> str:
+        snap, _, _, plans = ui.load_planned(mode, role, store)
+        hit = snap.events[snap.events["event_id"].astype(str) == str(event_id)]
+        return "" if hit.empty else offers.clash(snap.events, plans, staff_id, hit.iloc[0])
+    return busy
+
+
+def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str) -> None:
     st.session_state.pop(PICK, None)
     try:
-        ok = store.take_offer(role, own, offer_id, summary=f"{who} picked up: {words}")
+        ok = store.take_offer(role, own, offer_id, summary=f"{who} picked up: {words}",
+                              busy=still_free(store, role, mode))
+    except rstore.NotFree as e:
+        _say(False, f"You can't take {words}: {e}. Nothing was changed, and the offer stays open.")
+        return
     except rstore.NotAllowed as e:
         _say(False, str(e))
         return
@@ -139,7 +154,7 @@ def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, w
          f"Sorry, someone else just took {words}.")
 
 
-def _pass(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str) -> None:
+def _pass(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str = "") -> None:
     st.session_state.pop(PICK, None)
     try:
         store.pass_offer(role, own, offer_id, summary=f"{who}: not now for {words}")
@@ -156,7 +171,7 @@ def pick_up(ctx: ui.Context, t, key: str) -> None:
     ev = ctx.by_id[t.event_ids[0]]
     words = f"{ev['title']}, {_when(ev)}"
     who = _name(ctx, t.staff_id)
-    args = (ctx.store, ctx.view.role, ctx.view.staff_id, t.offer_id, words, who)
+    args = (ctx.store, ctx.view.role, ctx.view.staff_id, t.offer_id, words, who, ctx.snap.mode)
     if st.session_state.get(PICK) == t.offer_id:
         st.markdown("<strong>Take this shift?</strong>", unsafe_allow_html=True, width="content")
         k = f"{key}-take"
@@ -172,16 +187,14 @@ def pick_up(ctx: ui.Context, t, key: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# What a manager offered, and who took it (Home)
+# What a manager offered, and who took it (drawn on Home: views/home.py)
 # ---------------------------------------------------------------------------
-SHOWN = 5
-
-
-def offered(ctx: ui.Context, page: str) -> None:
-    """The shifts this role offered that haven't happened yet: where each stands, with Withdraw."""
+def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
+    """(offer, event) for the shifts this role offered that haven't happened yet, in the manager's programs,
+    newest first; withdrawn ones left out."""
     role = ctx.view.role
     if ctx.store is None or not any(rstore.can_offer(role, k) for k in rstore.OFFER_KINDS):
-        return
+        return []
     now = pd.Timestamp(answer.now(ctx))
     scoped = set(ctx.events["event_id"]) if ctx.view.programs else None
     found = []
@@ -191,28 +204,22 @@ def offered(ctx: ui.Context, page: str) -> None:
                 or (scoped is not None and b["event_id"] not in scoped)):
             continue
         found.append((b, ev))
-    if not found:
-        return
-    ui.section("Shifts you offered")
-    for i, (b, ev) in enumerate(found[:SHOWN]):
-        state = offers.status_words(b, lambda s: _name(ctx, s))
-        icon = {"taken": "ok", "open": "waiting", "part": "waiting"}.get(b["state"], "warning")
-        with st.container(key=f"rb_offer_{ui.wkey('offered', b['batch'], i)}", horizontal=True, gap="small",
-                          vertical_alignment="center"):
-            st.markdown(f"<div class='rb-todo'>{icons.icon(icon)}<div class='rb-todo-text'>"
-                        f"<div class='rb-todo-title'>{html.escape(ev['title'])}</div>"
-                        f"<div class='rb-todo-meta'>{html.escape(_when(ev))} · "
-                        f"{html.escape(offers.NEED_WORDS.get(b['kind'], ''))} · "
-                        f"<span class='rb-todo-when'>{html.escape(state)}</span></div></div></div>",
-                        unsafe_allow_html=True, width="stretch")
-            k = ui.wkey("offered-see", b["batch"], i)
-            st.button("Details", key=k, type="tertiary", icon=":material/open_in_new:",
-                      on_click=ui.open_details, args=([b["event_id"]], page, ev["title"]))
-            ui.name_button(k, f"Details: {ev['title']}")
-            if b["open"]:
-                k = ui.wkey("offered-wd", b["batch"], i)
-                st.button("Withdraw", key=k, type="tertiary", icon=":material/undo:",
-                          on_click=_withdraw, args=(ctx.store, role, b["batch"], f"{ev['title']}, {_when(ev)}"))
-                ui.name_button(k, f"Withdraw the offer: {ev['title']}")
-    if len(found) > SHOWN:
-        st.caption(f"{len(found) - SHOWN} more on Open needs.")
+    return found
+
+
+def withdraw_button(ctx: ui.Context, b: dict, ev, key: str) -> None:
+    """"Withdraw": take back an offer for the people still asked."""
+    st.button("Withdraw", key=key, type="tertiary", icon=":material/undo:",
+              on_click=_withdraw, args=(ctx.store, ctx.view.role, b["batch"], f"{ev['title']}, {_when(ev)}"))
+    ui.name_button(key, f"Withdraw the offer: {ev['title']}")
+
+
+def offer_line(ctx: ui.Context, b: dict, ev) -> str:
+    """The row's HTML: the shift, when, what it needs and where the offer stands."""
+    state = offers.status_words(b, lambda s: _name(ctx, s))
+    icon = {"taken": "ok", "open": "waiting", "part": "waiting"}.get(b["state"], "warning")
+    return (f"<div class='rb-todo'>{icons.icon(icon)}<div class='rb-todo-text'>"
+            f"<div class='rb-todo-title'>{html.escape(ev['title'])}</div>"
+            f"<div class='rb-todo-meta'>{html.escape(_when(ev))} · "
+            f"{html.escape(offers.NEED_WORDS.get(b['kind'], ''))} · "
+            f"<span class='rb-todo-when'>{html.escape(state)}</span></div></div></div>")

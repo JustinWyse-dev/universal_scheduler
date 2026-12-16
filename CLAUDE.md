@@ -175,11 +175,25 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
   badge, Data as of, Viewing as); the attention strip shows only for planning roles on
   `ui.STRIP_PAGES`.
-- **Home**: `views/home.py`. Planning roles get tiles for the day (per role), filters (calendars in a
+- **Home**: `views/home.py`. Every role starts with "To do" (below). Planning roles then get "Shifts you
+  offered", tiles for the day (per role), filters (calendars in a
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
   manager), the schedule with a rail (top three things needing attention, on duty, availability), and
-  Tomorrow / Who's working / Vehicles & rooms in tabs. A staff member or volunteer gets "My day": any
-  availability asked of them first, then their day and the next 7 days.
+  Tomorrow / Who's working / Vehicles & rooms in tabs. A staff member or volunteer gets "My day": their
+  To do first, then their day and the next 7 days.
+- **To do and shift answers**: `roundup/todo.py` (pure: each role's items, most urgent first) drawn by
+  Home's To do panel. "Confirm" / "Can't make it" buttons are `views/answer.py` (Home and My schedule);
+  answers live in store table `confirmations` (`store.confirm_shift`; right `confirm` answers for
+  yourself, `confirmations` for anyone). "Can't make it" takes the person off the event
+  (`planning._apply_declines`), so it needs someone again; no reason is asked, and the optional note is
+  shown to planners only and never written to the audit log. Tests: `tests/test_todo.py`.
+- **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
+  re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
+  `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
+  offers an open shift from Open needs (Who could cover, the Volunteers tab, or an event's details); each
+  person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?". The first to
+  confirm is put on it with a published assignment, after a re-check that they're still free; the others
+  see it as taken. Tests: `tests/test_offers.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`; a volunteer's answer needs no approval). Pages: `views/my_availability.py`

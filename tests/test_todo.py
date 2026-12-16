@@ -60,9 +60,9 @@ def week() -> pd.DataFrame:
 
 
 def context(db: Store, role: str, staff_id: str = "", programs=(), violations: pd.DataFrame | None = None,
-            evs: pd.DataFrame | None = None) -> ui.Context:
+            evs: pd.DataFrame | None = None, staff: pd.DataFrame | None = None) -> ui.Context:
     """What Home hands todo.items: the schedule with the store's plans in it, as `role` sees it."""
-    staff = team()
+    staff = team() if staff is None else staff
     plans = planning.Plans.from_store(db)
     if not store.can(role, "publish"):
         plans = plans.published_only()
@@ -225,15 +225,25 @@ def test_a_volunteer_who_cant_make_it_is_never_named_to_the_volunteer_team():
     db = fresh()
     evs = events(ev("HR - Sample Lesson", start="2026-12-17 10:00", end="2026-12-17 11:00", event_type="session",
                     staff=["sky-larch", "wren-vale"], event_id="lesson"))
-    db.confirm_shift(VOL, "wren-vale", "wren-vale", "lesson", store.DECLINED)
+    db.confirm_shift(VOL, "wren-vale", "wren-vale", "lesson", store.DECLINED, note="Back next week")
     ctx = context(db, "Volunteer team", evs=evs)
     lesson = ctx.snap.events.iloc[0]
     assert lesson["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in lesson["tags"]
     assert ("volunteers", 1, "1 more volunteer needed") in needs.needs_of(lesson.to_dict())
     ask = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("declined-"))
     assert ask.title == "Find another volunteer for HR - Sample Lesson"
-    assert ask.detail == "A volunteer can't make it" and "Wren" not in ask.detail
+    assert ask.detail == "A volunteer can't make it" and "Wren" not in ask.detail  # nor the note
     assert (ask.page, ask.params) == ("needs", {"tab": "volunteers"})
+
+
+def test_the_cant_make_it_note_is_for_planners_only():
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED, note="Can take a morning one")
+    [row] = planning.answers_on(planning.Plans.from_store(db), "tomorrow")
+    said = "Pat E. can't make it (said so in Roundup)"
+    assert ui.answer_line(context(db, PM, programs=["Recreation"]), row) == f"{said} · note: “Can take a morning one”"
+    for role in (STAFF, VOL, LEAD, "Volunteer team", "Lodge & operations"):
+        assert ui.answer_line(context(db, role), row) == said, role
 
 
 # ---------------------------------------------------------------------------
@@ -309,7 +319,12 @@ def test_home_starts_with_to_do_for_every_role(monkeypatch, role):
 
 
 def _store(at):
-    return at.session_state["_rb_store_sample"]
+    """The store the page wrote to: this session's sample copy (or the one shared copy, if sample mode
+    keeps one for everybody)."""
+    try:
+        return at.session_state["_rb_store_sample"]
+    except KeyError:
+        return ui.open_store("sample")
 
 
 def _button(at, ending: str):
@@ -340,6 +355,7 @@ def test_a_staff_member_says_they_cant_make_a_shift_from_home(monkeypatch):
     if no is None:
         pytest.skip("No shift to answer in the sample on this date")
     note = next(t for t in at.text_input if str(t.key or "").endswith("-note"))
+    assert any("Don't write health or personal reasons." in c.value for c in at.caption)
     note.input("Glad to swap for another day").run()
     _button(at, "-no").click().run()
     assert errors(at) == []

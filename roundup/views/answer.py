@@ -2,7 +2,8 @@
 
 A staff member or volunteer answers for their own shifts, lessons and duties; a program manager can answer
 for anyone (someone who phoned in). "Can't make it" asks for no reason: there's room for a short note to
-the manager ("No need to say why."), and the person is taken off the event until someone else is found
+the manager ("No need to say why. Don't write health or personal reasons."; only planners ever see it), and
+the person is taken off the event until someone else is found
 (planning.merge). Answers live in Roundup's store (store.Store.confirm_shift); nothing else is changed.
 """
 from __future__ import annotations
@@ -121,7 +122,8 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
         st.markdown(f"**{ui._md(text)}**")
         st.text_input("Note (optional)", key=f"{key}-note", max_chars=rstore.NOTE_MAX,
                        placeholder="For example: I could take the afternoon one")
-        st.caption("No need to say why." + ("" if mine else f" This takes {who} off it, and it will need someone."))
+        st.caption("No need to say why. Don't write health or personal reasons."
+                   + ("" if mine else f" This takes {who} off it, and it will need someone."))
         st.button(tell, key=f"{key}-no", type="primary", icon=":material/event_busy:",
                   on_click=_save, args=(store, role, own, staff_id, item, "declined", who, volunteer, f"{key}-note"))
     ui.name_button(k, f"Can't make it: {name}")
