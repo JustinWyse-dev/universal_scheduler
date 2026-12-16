@@ -736,8 +736,14 @@ html, body {{ font-variant-emoji: text; }}
   text-transform:uppercase; letter-spacing:.08em; }}
 .rb-side-sub {{ color:var(--rb-muted); font-size:.8rem; }}
 .rb-navhead {{ font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.1em; color:var(--rb-muted);
-  margin:.95rem 0 .45rem .6rem; }}
-.st-key-rb_menu [data-testid="stPageLink"] a {{ min-height:2.5rem; border-radius:8px; padding:.2rem .6rem;
+  margin:1.15rem 0 .4rem .75rem; line-height:1.2; }}
+.rb-navhead.rb-navhead-first {{ margin-top:.35rem; }}
+/* The menu sets its own spacing. Streamlit's gaps and negative margins let a highlighted page touch the
+   section name above it ("Assignments" ran into "PLAN"). */
+.st-key-rb_menu, .st-key-rb_menu [data-testid="stVerticalBlock"] {{ gap:0 !important; }}
+.st-key-rb_menu [data-testid="stElementContainer"] {{ margin:0 !important; }}
+.st-key-rb_menu [data-testid="stMarkdownContainer"]:has(.rb-navhead) {{ margin-bottom:0 !important; }}
+.st-key-rb_menu [data-testid="stPageLink"] a {{ min-height:2.5rem; border-radius:8px; padding:.2rem .6rem; margin:2px 0;
   border-left:3px solid transparent; }}
 .st-key-rb_menu [data-testid="stPageLink"] a:hover {{ background:var(--rb-surface); }}
 .st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] {{ background:var(--rb-surface);
@@ -747,7 +753,6 @@ html, body {{ font-variant-emoji: text; }}
   color:var(--rb-heading) !important; font-weight:700; }}
 .st-key-rb_menu [data-testid="stPageLink"] p {{ font-size:.95rem; white-space:normal !important;
   overflow:visible !important; text-overflow:clip !important; line-height:1.25; }}
-.st-key-rb_menu [data-testid="stElementContainer"] {{ margin-bottom:-.65rem; }}
 .st-key-rb_menu .stExpander {{ margin-top:1.1rem; }}
 .st-key-rb_menu .stExpander summary p {{ font-size:.9rem; color:var(--rb-muted); }}
 .rb-signed-in {{ display:flex; gap:.4rem; align-items:flex-start; line-height:1.35; margin:.2rem 0 .6rem 0; }}
@@ -867,7 +872,17 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
   {C.ORANGE} calc(var(--rb-bar) - 3px), {C.ORANGE} var(--rb-bar), transparent var(--rb-bar))
   no-repeat local; scrollbar-gutter: auto !important; }}
 [data-testid="stSidebarHeader"] {{ height: var(--rb-bar) !important; min-height: 0 !important; align-items: center;
-  margin-bottom: 1.25rem !important; }}
+  margin-bottom: 1.25rem !important; box-sizing: border-box; padding-bottom: 3px !important; }}
+/* The logo never moves. Streamlit draws it in the top bar while the sidebar is closed and in the sidebar
+   while it's open: both copies sit at the same spot (--rb-logo-x, centered above the orange line), and the
+   sidebar opens and closes at once instead of sliding, so opening the menu doesn't carry the logo along. */
+:root {{ --rb-logo-x: 20px; }}
+[data-testid="stHeaderLogoContainer"] {{ margin-left: var(--rb-logo-x) !important; }}
+[data-testid="stSidebarContent"] {{ position: relative; }}
+[data-testid="stSidebarHeader"] [data-testid="stLogoLink"] {{ position: absolute !important; left: var(--rb-logo-x);
+  top: calc((var(--rb-bar) - 3px - var(--rb-logo)) / 2); margin: 0 !important; }}
+[data-testid="stSidebar"], [data-testid="stSidebar"] > div, [data-testid="stSidebarContent"],
+[data-testid="stMain"], [data-testid="stAppViewContainer"], [data-testid="stHeader"] {{ transition: none !important; }}
 @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation: none !important;
   transition: none !important; scroll-behavior: auto !important; }} }}
 a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,
@@ -898,6 +913,10 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-line {{ padding:.15rem 0; line-height:1.55; }}
 .rb-muted {{ color:var(--rb-muted); }}
 .rb-alert {{ border-left:5px solid var(--rb-accent); padding:.15rem .7rem; margin:.25rem 0 .45rem 0; }}
+/* No yellow anywhere (Dec 16): Streamlit's warning box becomes the page's card with an orange edge. */
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {{ background:var(--rb-card) !important;
+  border:1px solid var(--rb-border); border-left:5px solid var(--st-needs-border) !important; }}
+[data-testid="stAlertContentWarning"], [data-testid="stAlertContentWarning"] p {{ color:var(--rb-ink) !important; }}
 .rb-check {{ border-left:5px dashed var(--rb-muted); padding:.15rem .7rem; margin:.25rem 0 .45rem 0; }}
 .rb-footer {{ margin-top:2.5rem; padding-top:.6rem; border-top:1px solid var(--rb-border); color:var(--rb-muted);
   font-size:.85rem; text-align:center; }}
@@ -1412,8 +1431,9 @@ def page_menu(box, ctx: Context, pages: dict, current: str) -> None:
         st.markdown(f"<div class='rb-side-brand'><span class='rb-side-app'>{html.escape(C.APP_NAME)}</span>"
                     f"<span class='rb-side-sub'>{html.escape(C.TAGLINE)}</span></div>", unsafe_allow_html=True)
         with st.container(key="rb_menu"):
-            for title, keys in sections:
-                st.markdown(f"<div class='rb-navhead' role='heading' aria-level='2'>{html.escape(title)}</div>",
+            for i, (title, keys) in enumerate(sections):
+                first = " rb-navhead-first" if i == 0 else ""
+                st.markdown(f"<div class='rb-navhead{first}' role='heading' aria-level='2'>{html.escape(title)}</div>",
                             unsafe_allow_html=True)
                 for k in keys:
                     if k in pages:
