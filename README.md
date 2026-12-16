@@ -10,6 +10,9 @@ HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" select
 Its own plans live in one file on this computer (`data/raw/roundup.db`; in sample mode, a copy that
 lasts until the page is reloaded).
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Running it day to day (start, refresh, change a rule, fix the usual problems) is in
+[docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
+[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md).
 
 ## Pages
 
@@ -399,7 +402,8 @@ anything that looks sensitive).
 
 confirms the app's results haven't changed after a change to the reader (it prints counts only).
 
-The step-by-step guide for the Salesforce admin and IT is `docs/SALESFORCE_CONNECT.md`.
+The step-by-step guide for the Salesforce admin and IT, with the go / no-go checklist, is
+[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md).
 
 - **Outlook calendars**: Microsoft Graph `calendarView` on each shared mailbox with an Entra ID app
   registration and Exchange's `Application Calendars.Read` role scoped to the shared calendar

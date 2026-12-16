@@ -87,3 +87,47 @@ Moving to live takes four things and no rewrite:
 2. an integration user the Salesforce admin creates and controls
 3. secrets on an approved host
 4. one setting: `SF_MODE=live`
+
+Step by step, for the Salesforce admin and the IT Lead: [SALESFORCE_CONNECT.md](SALESFORCE_CONNECT.md),
+which ends with the go / no-go checklist.
+
+## Rules, and who may approve an exception
+
+Every rule is a `check_*` function in `roundup/rules.py`, and every rule has an entry in
+`roundup/rules_catalog.toml`: its name, what it checks, the programs it covers, whether a hit is a
+**conflict** or something **to check**, the document it comes from, the role that may approve an
+exception, its numbers, and whether NAC has confirmed them (`TO CONFIRM` until then). The catalog also
+lists overlaps that are always allowed (a group facilitator's whole day with a group, helping with a
+program during it), shared equipment pools (adaptive and fat tire bikes) and departments piloting
+Roundup. About the data lists all of it.
+
+An exception is approved on Conflicts by the role the catalog names. It stays listed, marked
+**Approved**, stops counting as a conflict, and can be withdrawn; the change log keeps who approved it
+(by role) and when. A new rule without a catalog entry fails `tests/test_catalog.py`.
+
+## Roundup's own store
+
+`roundup/store.py` keeps the planning that lives in Outlook and spreadsheets today, in tables shaped
+like the Salesforce objects they could become (`Roundup_Assignment__c`, `Roundup_Availability__c`,
+`Roundup_Exception_Approval__c`, `Roundup_Staff_Level__c`, …): assignments and duties (drafts until
+published), weekly hours and time off (never a reason), horses and their time out, change requests,
+approved exceptions, instructor levels, the import files made, and a change log. Who may change what
+follows the table in "Who it's for" (`store.RIGHTS`). In real mode it's one SQLite file,
+`data/raw/roundup.db` (back it up); in sample mode each visitor gets a throwaway copy of
+`data/sample/store_seed.json`.
+
+## Department views
+
+| Department | Its view | Built from |
+|---|---|---|
+| Recreation | Home's time blocks, Open needs, Conflicts (equipment pools, allowed overlaps), Salesforce vs calendar | Outlook, Salesforce offerings |
+| Adventure; Groups & Military | Groups & Military: the week, the Big Picture plan against what's reserved (by group and by night) | The Big Picture workbook, Custom Schedule, group estimates, GoMeddo lodge stays |
+| Camps, Community & Education | Camp and intern weeks as banners over the day; the Interns board (shifts and duties, hours against each limit); the school term | Outlook (camps, intern and COACH calendars), the school CSV |
+| Equestrian | The session sheet by day with GoMeddo's readiness, horses, volunteer spots, the sheet against Outlook and against GoMeddo | The session sheet, Outlook, GoMeddo |
+| Ski & Snowboard | Today, the week, the season, volunteers, CE, the Salesforce match, the TV board | The ski sheet, Salesforce offerings, the volunteer and CE sheets |
+| Volunteers | Open needs → Volunteers (the volunteer team's first tab), and the HandsOn Connect file on Prepare files | Every program source; HandsOn Connect counts |
+| Lodge and operations | Lodge: rooms by night, turnovers against housekeeping, the plan by night; Vehicles & rooms with shared equipment | GoMeddo lodge stays, Outlook |
+
+## Running it
+
+Day to day (start, refresh, change a rule, fix the usual problems): [RUNBOOK.md](RUNBOOK.md).
