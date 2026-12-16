@@ -3,13 +3,15 @@
 Every check takes DataFrames in the unified model (roundup/schema.py) and
 returns Violation records with the evidence (event ids) attached. Nothing
 here touches Streamlit, files or the network, so the same rules drive the
-pages and the tests. Rule values (blocks, buffers, limits) live in config.py.
+pages and the tests. Rule values (blocks, buffers) live in config.py; the
+numbers each rule checks against come from the rules catalog through
+`catalog.setting`, so a rule changed on Conflicts > Rules takes effect here.
 """
 from __future__ import annotations
 
 import math
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Callable, Iterable
 
@@ -63,9 +65,13 @@ STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_ho
                "outside_availability", "two_departments", "staffable_capacity")
 # Rules that judge a whole week. Their hits are dated on the Monday of that week.
 WEEKLY_RULES = ("weekly_hours", "days_off", "specialist_hours")
+# A review on Conflicts (store table `reviews`): "in_hand" (someone is on it) or "not_a_problem".
+REVIEW_COLUMNS = ["review_state", "review_note", "reviewed_by", "reviewed_at"]
 VIOLATION_COLUMNS = ["key", "rule_id", "rule", "date", "event_ids", "subject", "message",
-                     "recommendation", "request_only", "severity", "approved_by"]
-SEVERITY_LABELS = {"conflict": "Conflict", "check": "Check", "approved": "Approved"}
+                     "recommendation", "request_only", "severity", "approved_by", *REVIEW_COLUMNS]
+# "cleared": someone said it's not a problem. Still listed on Conflicts, counted nowhere.
+SEVERITY_LABELS = {"conflict": "Conflict", "check": "Check", "approved": "Approved", "cleared": "Not a problem"}
+QUIET = ("approved", "cleared")  # severities that never count as something to fix
 
 # ---------------------------------------------------------------------------
 # Small helpers
@@ -244,7 +250,36 @@ def in_ski_season(d: date) -> bool:
 
 
 def max_programs_per_block(d: date) -> int:
-    return C.MAX_PROGRAMS_PER_BLOCK[season_for(d)]
+    season = season_for(d)
+    caps = catalog.setting("block_capacity", "max_per_block", C.MAX_PROGRAMS_PER_BLOCK) or {}
+    return int(caps.get(season, C.MAX_PROGRAMS_PER_BLOCK[season]))
+
+
+def min_days_off() -> int:
+    """Days off everyone but volunteers gets each week (days_off; 2 unless changed on Conflicts > Rules)."""
+    return int(catalog.setting("days_off", "min_per_week", C.MIN_DAYS_OFF_PER_WEEK))
+
+
+def specialist_range() -> tuple[int, int]:
+    """Hours a week a program specialist works (specialist_hours)."""
+    lo, hi = catalog.setting("specialist_hours", "range", C.SPECIALIST_HOURS_RANGE)
+    return int(lo), int(hi)
+
+
+def hourly_max() -> int:
+    """The most hours a week for hourly staff (weekly_hours)."""
+    return int(catalog.setting("weekly_hours", "hourly_max", C.HOURLY_MAX_WEEKLY_HOURS))
+
+
+def rule_name(rule_id: str) -> str:
+    """The rule's name with its numbers as they are now ("Fewer than 2 days off")."""
+    if rule_id == "days_off":
+        n = min_days_off()
+        return f"Fewer than {n} day{'' if n == 1 else 's'} off"
+    if rule_id == "specialist_hours":
+        lo, hi = specialist_range()
+        return f"Program specialist outside {lo}–{hi} hours"
+    return RULE_NAMES.get(rule_id) or (catalog.rule(rule_id).name if catalog.rule(rule_id) else rule_id)
 
 
 def blocks_overlapping(start, end, blocks: list[dict]) -> list[dict]:
@@ -326,7 +361,7 @@ def check_no_double_booked_programs(events: pd.DataFrame) -> list[Violation]:
 def check_bike_sharing(events: pd.DataFrame) -> list[Violation]:
     """CY and MTB share bikes: not at the same time unless manager-approved."""
     df = program_rows(events)
-    df = df[df["code"].isin(C.BIKE_SHARING_CODES)]
+    df = df[df["code"].isin(set(catalog.setting("bike_sharing", "codes", C.BIKE_SHARING_CODES)))]
     out = []
     for a, b in _pairs(df.to_dict("records"), raw_overlap):
         if a["code"] == b["code"] or a["manager_approved"] or b["manager_approved"]:
@@ -470,13 +505,14 @@ def check_time_blocks(events: pd.DataFrame) -> list[Violation]:
 def check_weekdays_only(events: pd.DataFrame) -> list[Violation]:
     """PS and WS run Monday–Friday only (EAL Tuesday–Thursday)."""
     names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    hard_codes = set(catalog.setting("weekdays_only", "codes", C.WEEKDAYS_ONLY_CODES))
     out = []
     for ev in program_rows(events).to_dict("records"):
         prog = C.PROGRAMS[ev["code"]]
         wd = ev["start"].weekday()
         if wd not in prog["days"]:
             allowed = f"{names[min(prog['days'])]}–{names[max(prog['days'])]}"
-            hard = ev["code"] in C.WEEKDAYS_ONLY_CODES
+            hard = ev["code"] in hard_codes
             out.append(Violation(
                 "weekdays_only", RULE_NAMES["weekdays_only"], ev["start"].date(), (ev["event_id"],), ev["code"],
                 f"{describe(ev)} is on a {names[wd]}; {prog['name']} runs {allowed}"
@@ -650,11 +686,16 @@ def snapshot_weeks(events: pd.DataFrame, window: tuple | None = None) -> list[da
 
 
 def hour_limit(person) -> float | None:
-    """Weekly cap for hourly staff: their own max, never above 41."""
+    """Weekly cap for hourly staff: the weekly_hours rule (41 unless changed on Conflicts > Rules), or
+    their own lower max (staff_overrides.csv). Everyone starts with the catalog's 41 (data.build_staff),
+    so a person still on it follows the rule as changed."""
     if not person["hourly"]:
         return None
+    cap = float(hourly_max())
     own = person["max_weekly_hours"]
-    return float(min(C.HOURLY_MAX_WEEKLY_HOURS, own)) if pd.notna(own) else float(C.HOURLY_MAX_WEEKLY_HOURS)
+    if own is None or pd.isna(own) or float(own) == float(C.HOURLY_MAX_WEEKLY_HOURS):
+        return cap
+    return float(min(cap, own))
 
 
 def staff_week_summary(events: pd.DataFrame, staff: pd.DataFrame, weeks: Iterable[date] | None = None) -> pd.DataFrame:
@@ -663,7 +704,8 @@ def staff_week_summary(events: pd.DataFrame, staff: pd.DataFrame, weeks: Iterabl
     daily = staff_daily_hours(events)
     if not daily.empty:
         daily["week_start"] = daily["date"].apply(week_start)
-    lo, hi = C.SPECIALIST_HOURS_RANGE
+    lo, hi = specialist_range()
+    min_off = min_days_off()
     rows = []
     for wk in weeks:
         wk_daily = daily[daily["week_start"] == wk] if not daily.empty else daily
@@ -675,7 +717,7 @@ def staff_week_summary(events: pd.DataFrame, staff: pd.DataFrame, weeks: Iterabl
             flags = []
             if limit is not None and h > limit:
                 flags.append(f"Over {limit:g} h")
-            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and worked > 7 - C.MIN_DAYS_OFF_PER_WEEK:
+            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and worked > 7 - min_off:
                 flags.append(days_off_text(7 - worked))
             if person["role"] == "program specialist":
                 if h < lo:
@@ -692,7 +734,8 @@ def staff_week_summary(events: pd.DataFrame, staff: pd.DataFrame, weeks: Iterabl
 
 
 def _summary_violations(summary, rule_id, predicate, message, rec) -> list[Violation]:
-    return [Violation(rule_id, RULE_NAMES[rule_id], r["week_start"], (), r["name"], message(r), rec(r))
+    name = rule_name(rule_id)
+    return [Violation(rule_id, name, r["week_start"], (), r["name"], message(r), rec(r))
             for r in summary.to_dict("records") if predicate(r)]
 
 
@@ -706,7 +749,7 @@ def days_off_text(days_off: int) -> str:
 
 
 def check_weekly_hours(events, staff, summary=None) -> list[Violation]:
-    """Hourly staff max 41 hours a week (or their own lower max)."""
+    """Hourly staff stay at or under the weekly limit (41 hours unless changed), or their own lower max."""
     s = summary if summary is not None else staff_week_summary(events, staff)
     if s.empty:
         return []
@@ -717,21 +760,22 @@ def check_weekly_hours(events, staff, summary=None) -> list[Violation]:
 
 
 def check_days_off(events, staff, summary=None) -> list[Violation]:
-    """Staff need at least 2 days off a week."""
+    """Staff need at least 2 days off a week (or as changed on Conflicts > Rules)."""
     s = summary if summary is not None else staff_week_summary(events, staff)
     if s.empty:
         return []
+    min_off = min_days_off()
     return _summary_violations(
         s, "days_off",
-        lambda r: r["role"] not in C.NO_DAYS_OFF_RULE_ROLES and r["days_off"] < C.MIN_DAYS_OFF_PER_WEEK,
+        lambda r: r["role"] not in C.NO_DAYS_OFF_RULE_ROLES and r["days_off"] < min_off,
         lambda r: f"{r['name']} ({r['role']}) works {r['days_worked']} days in {_wk(r)}: "
                   f"{days_off_text(r['days_off']).lower()}.",
         lambda r: "Give at least one of those shifts to someone else.")
 
 
 def check_specialist_hours(events, staff, summary=None) -> list[Violation]:
-    """Program specialists should get 30–40 hours a week."""
-    lo, hi = C.SPECIALIST_HOURS_RANGE
+    """Program specialists should get 30–40 hours a week (or as changed on Conflicts > Rules)."""
+    lo, hi = specialist_range()
     s = summary if summary is not None else staff_week_summary(events, staff)
     if s.empty:
         return []
@@ -1006,6 +1050,10 @@ def check_staffable_capacity(events: pd.DataFrame, staff: pd.DataFrame, plans) -
 def check_lodge_turnover(events: pd.DataFrame) -> list[Violation]:
     """More lodge rooms checking out on one day than housekeeping can turn before check-in (a check)."""
     cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
+    try:
+        check_in = fmt_time(datetime.strptime(str(catalog.setting("lodge_turnover", "check_in", "16:00")), "%H:%M"))
+    except ValueError:
+        check_in = "4:00 PM"
     stays = active(events)
     stays = stays[stays["event_type"] == "lodge stay"]
     out_by_day: dict[date, list[dict]] = {}
@@ -1019,7 +1067,7 @@ def check_lodge_turnover(events: pd.DataFrame) -> list[Violation]:
             found.append(Violation(
                 "lodge_turnover", RULE_NAMES["lodge_turnover"], d, tuple(dict.fromkeys(r["event_id"] for r in rows)),
                 "Lodge", f"{len(rooms)} lodge rooms check out on {d:%a %b} {d.day}; housekeeping can turn {cap} "
-                         "before the 4 PM check-in.",
+                         f"before the {check_in} check-in.",
                 "Stagger a group's arrival or departure by a day, or line up extra housekeeping help.",
                 severity="check"))
     return found
@@ -1154,6 +1202,58 @@ def apply_approvals(found: pd.DataFrame, overrides: pd.DataFrame | None) -> pd.D
     return found
 
 
+def apply_reviews(found: pd.DataFrame, reviews: pd.DataFrame | None) -> pd.DataFrame:
+    """Hits someone reviewed on Conflicts (store table `reviews`; the newest active review per hit):
+    "not_a_problem" becomes severity "cleared" (still listed, counted nowhere); "in_hand" keeps counting
+    and says who has it. An approved exception stays approved."""
+    if found.empty or reviews is None or reviews.empty:
+        return found
+    ok = reviews[reviews["status"] == "active"]
+    if ok.empty:
+        return found
+    latest = ok.sort_values("id").drop_duplicates("violation_key", keep="last").set_index("violation_key")
+    hit = found["key"].isin(latest.index)
+    if not hit.any():
+        return found
+    found = found.copy()
+    keys = found.loc[hit, "key"]
+
+    def note(r) -> str:
+        reason = r.get("reason") if r.get("state") == "not_a_problem" else ""
+        parts = [str(x).strip() for x in (reason, r.get("note")) if x is not None and not pd.isna(x) and str(x).strip()]
+        return " · ".join(parts)
+
+    notes = {k: note(r) for k, r in latest.to_dict("index").items()}
+    found.loc[hit, "review_state"] = keys.map(latest["state"]).fillna("")
+    found.loc[hit, "review_note"] = keys.map(notes).fillna("")
+    found.loc[hit, "reviewed_by"] = keys.map(latest["reviewed_by_role"]).fillna("")
+    found.loc[hit, "reviewed_at"] = keys.map(latest["created_at"]).fillna("").astype(str)
+    cleared = hit & (found["review_state"] == "not_a_problem") & found["severity"].isin(["conflict", "check"])
+    found.loc[cleared, "severity"] = "cleared"
+    return found
+
+
+def apply_rule_settings(found: list[Violation]) -> list[Violation]:
+    """Rules as changed on Conflicts > Rules (catalog.using / catalog.activate): a rule turned off loses its
+    hits; a rule switched to "check" (or "conflict") switches its conflicts and checks. Approved ones stay."""
+    changed = catalog.overrides()
+    if not changed:
+        return found
+    out = []
+    for v in found:
+        o = changed.get(v.rule_id)
+        if not o:
+            out.append(v)
+            continue
+        if not o.get("enabled", True):
+            continue
+        sev = o.get("severity") or ""
+        if sev in catalog.SEVERITIES and v.severity in catalog.SEVERITIES and v.severity != sev:
+            v = replace(v, severity=sev)
+        out.append(v)
+    return out
+
+
 def drop_pilot_checks(found: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
     """A department's mini-pilot can turn checks off for its own bookings (catalog: [[pilot]] checks_off)."""
     off = catalog.checks_off()
@@ -1173,16 +1273,13 @@ def drop_pilot_checks(found: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame
 
 
 def violations_frame(found: list[Violation]) -> pd.DataFrame:
-    rows = [{"key": v.key, **asdict(v)} for v in found]
+    blank = {c: "" for c in REVIEW_COLUMNS}
+    rows = [{"key": v.key, **asdict(v), **blank} for v in found]
     df = pd.DataFrame(rows, columns=VIOLATION_COLUMNS)
     return df.drop_duplicates("key").sort_values(["date", "rule"]).reset_index(drop=True) if not df.empty else df
 
 
-def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
-                   window: tuple | None = None, plans=None, today: date | None = None) -> pd.DataFrame:
-    """Every rule over the snapshot. `window` = (first day, last day) of the snapshot. `plans`
-    (planning.Plans) adds the checks that read Roundup's own availability, horse roster and approved
-    exceptions. `today` adds "volunteers still needed soon"."""
+def _all_hits(events, staff, resources, window, plans, today) -> list[Violation]:
     summary = staff_week_summary(events, staff, snapshot_weeks(events, window))
     found: list[Violation] = []
     for check in (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,
@@ -1205,8 +1302,167 @@ def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.Data
         found += check_availability(events, staff, plans)
         found += check_horses(events, resources, plans)
         found += check_staffable_capacity(events, staff, plans)
+    return found
+
+
+def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
+                   window: tuple | None = None, plans=None, today: date | None = None) -> pd.DataFrame:
+    """Every rule over the snapshot. `window` = (first day, last day) of the snapshot. `plans`
+    (planning.Plans) adds the checks that read Roundup's own availability, horse roster and approved
+    exceptions, and brings the rules as changed on Conflicts > Rules (`rule_settings`) and the reviews
+    (`reviews`). Without plans, the rules in effect here (catalog.overrides()). `today` adds
+    "volunteers still needed soon"."""
+    from . import rulesettings
+    in_effect = rulesettings.overrides(plans) if plans is not None else catalog.overrides()
+    with catalog.using(in_effect):
+        found = apply_rule_settings(_all_hits(events, staff, resources, window, plans, today))
     out = drop_pilot_checks(violations_frame(found), events)
-    return apply_approvals(out, getattr(plans, "overrides", None))
+    out = apply_approvals(out, getattr(plans, "overrides", None))
+    return apply_reviews(out, getattr(plans, "reviews", None))
+
+
+# ---------------------------------------------------------------------------
+# What to do about a hit, and by when (the Conflicts page leads with these)
+# ---------------------------------------------------------------------------
+def _get(v, name, default=None):
+    if isinstance(v, Violation):
+        return getattr(v, name, default)
+    try:
+        return v[name]
+    except (KeyError, IndexError, TypeError):
+        return default
+
+
+def _evs(v, events) -> list[dict]:
+    """The hit's events, soonest first (events: a frame, or a dict event_id -> event)."""
+    ids = list(_get(v, "event_ids", ()) or ())
+    if events is None or not ids:
+        return []
+    if isinstance(events, dict):
+        found = [events[i] for i in ids if i in events]
+    else:
+        found = events[events["event_id"].isin(ids)].to_dict("records")
+    return sorted(found, key=lambda e: e["start"])
+
+
+def _next_work(name: str, events, staff, first: date, last: date) -> datetime | None:
+    """The start of a person's next booking from `first` to `last` (time off and all-day entries left out)."""
+    if events is None or staff is None or not name:
+        return None
+    ids = set(staff.loc[staff["name"] == name, "staff_id"]) if not staff.empty else set()
+    if not ids:
+        return None
+    rows = events.values() if isinstance(events, dict) else events.to_dict("records")
+    starts = [pd.Timestamp(e["start"]) for e in rows
+              if ids & set(e.get("staff") or ()) and e.get("status") != "cancelled" and not e.get("all_day")
+              and e.get("event_type") != "time off" and first <= pd.Timestamp(e["start"]).date() <= last]
+    return min(starts).to_pydatetime() if starts else None
+
+
+def _due(v, events=None, today: date | None = None, staff=None) -> tuple[datetime, bool]:
+    """(when it has to be settled, whether that is a time of day)."""
+    d = _get(v, "date")
+    d = d.date() if isinstance(d, (datetime, pd.Timestamp)) else d
+    if _get(v, "rule_id") in WEEKLY_RULES:
+        monday = week_start(d)
+        if today is None or today <= monday:
+            return datetime.combine(monday, time(0, 0)), False
+        # The week has started: the person's next booking is the last chance to change it. Too few hours
+        # can be made up any day of the week.
+        sunday = monday + timedelta(days=6)
+        under = str(_get(v, "recommendation", "") or "").startswith("Add")
+        nxt = None if under else _next_work(str(_get(v, "subject", "") or ""), events, staff, today, sunday)
+        return (nxt, True) if nxt is not None else (datetime.combine(sunday, time(0, 0)), False)
+    evs = [e for e in _evs(v, events) if e.get("event_type") != "time off"] or _evs(v, events)
+    if evs:
+        first = evs[0]
+        if first.get("all_day"):
+            timed = [e for e in evs if not e.get("all_day")]
+            if timed:  # a room blocked all day and a booking in it: the booking's start
+                return pd.Timestamp(timed[0]["start"]).to_pydatetime(), True
+            return datetime.combine(pd.Timestamp(first["start"]).date(), time(0, 0)), False
+        return pd.Timestamp(first["start"]).to_pydatetime(), True
+    return datetime.combine(d, time(0, 0)), False
+
+
+def decide_by(v, events=None, today: date | None = None, staff=None) -> datetime:
+    """When it has to be settled: the earliest start among its events (a time off entry doesn't count).
+    For the weekly rules, the Monday of the week; once the week has started (`today`), the person's next
+    booking that week (`staff` names them), or its Sunday."""
+    return _due(v, events, today, staff)[0]
+
+
+def has_time(v, events=None, today: date | None = None, staff=None) -> bool:
+    """Whether decide_by() is a time of day (not only a date)."""
+    return _due(v, events, today, staff)[1]
+
+
+def _short_title(ev) -> str:
+    title = str(ev.get("title") or "the booking")
+    return title if len(title) <= 60 else title[:57].rstrip() + "…"
+
+
+def _first_sentence(text: str) -> str:
+    text = str(text or "").strip()
+    if not text:
+        return ""
+    m = re.search(r"(?<=[.!?])\s", text)
+    return (text[:m.start()] if m else text).strip().rstrip(".")
+
+
+def headline(v, events=None) -> str:
+    """The one thing to do about a hit, as a short imperative: the first line of its card."""
+    rid, subject = _get(v, "rule_id", ""), str(_get(v, "subject", "") or "")
+    evs = _evs(v, events)
+    work = [e for e in evs if e.get("event_type") != "time off"] or evs
+    timed = [e for e in work if not e.get("all_day")]
+    first = timed[0] if timed else (work[0] if work else None)
+    # When the clash begins: the later of the two starts (a booking in a room blocked all day: its start).
+    at = fmt_time(max(pd.Timestamp(e["start"]) for e in timed)) if timed else ""
+    at_words = f" at {at}" if at else ""
+    title = f"“{_short_title(first)}”" if first is not None else "the booking"
+    who = subject or "this person"
+    what = subject or "it"
+    if rid == "staff_double_booked":
+        if len(evs) > len(work):
+            return f"Find cover for {title}: {who} has time off then"
+        return f"Move one of {who}'s two bookings{at_words}"
+    if rid == "on_time_off":
+        return f"Find cover for {title}: {who} has time off then"
+    if rid == "outside_availability":
+        return f"Check {who} can do {title}"
+    if rid == "vehicle_double_booked":
+        return f"Move one of {what}'s two bookings{at_words} to another vehicle"
+    if rid == "room_double_booked":
+        return f"Move one of {what}'s two bookings{at_words} to another room"
+    if rid == "horse_double_booked":
+        return f"Give one of {what}'s two lessons{at_words} another horse"
+    if rid == "horse_unavailable":
+        return f"Give {title} another horse: {subject} is out"
+    if rid == "horse_work_limit":
+        return f"Give one of {subject}'s lessons another horse"
+    if rid in WEEKLY_RULES:
+        d = _get(v, "date")
+        monday = week_start(d.date() if isinstance(d, (datetime, pd.Timestamp)) else d)
+        wk = f"the week of {monday:%b} {monday.day}"
+        if rid == "weekly_hours":
+            return f"Cut {who}'s hours in {wk} (or approve the overtime)"
+        if rid == "days_off":
+            return f"Give {who} {'a second' if min_days_off() == 2 else 'another'} day off in {wk}"
+        lo, _ = specialist_range()
+        if str(_get(v, "recommendation", "") or "").startswith("Add"):
+            return f"Give {who} more hours in {wk} (target {lo})"
+        return f"Move some of {who}'s hours in {wk} to another specialist"
+    if rid == "time_blocks":
+        return f"Move {title} inside its time block"
+    if rid == "volunteer_unfilled":
+        return f"Find volunteers for {title}"
+    if rid in ("block_capacity", "double_booked_program", "program_vs_session", "bike_sharing", "weekdays_only"):
+        first = _first_sentence(_get(v, "recommendation", ""))
+        if first:
+            return first
+    fallback = _first_sentence(_get(v, "recommendation", ""))
+    return fallback or str(_get(v, "rule", "") or rule_name(rid))
 
 
 def _spots(n: int) -> str:
@@ -1318,6 +1574,7 @@ def free_staff(candidate: dict, people_by_id: dict[str, list[dict]], pool: pd.Da
     pad_s, pad_e = padded_window(candidate)
     need_h = (pad_e - pad_s).total_seconds() / 3600
     d = candidate["start"].date()
+    min_off = min_days_off()
     free = []
     for person in (pool.to_dict("records") if isinstance(pool, pd.DataFrame) else pool):
         sid = person["staff_id"]
@@ -1334,8 +1591,7 @@ def free_staff(candidate: dict, people_by_id: dict[str, list[dict]], pool: pd.Da
             if limit is not None and week_hours.get(sid, 0.0) + need_h > limit:
                 continue
             days = week_days.get(sid, set())
-            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and d not in days \
-                    and len(days) >= 7 - C.MIN_DAYS_OFF_PER_WEEK:
+            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and d not in days and len(days) >= 7 - min_off:
                 continue
         free.append(sid)
     return free
@@ -1396,6 +1652,7 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
     hits: dict[str, list[tuple[Violation, set[str]]]] = {c["event_id"]: [] for c in cands}
     found = [v for check in _CANDIDATE_CHECKS for v in check(trial)]
     found += [v for check in (check_room_double_booking, check_horse_double_booking) for v in check(trial, resources)]
+    found = apply_rule_settings(found)  # a rule turned off on Conflicts > Rules doesn't block a block
     for v in found:
         for eid in v.event_ids:
             if eid in hits:

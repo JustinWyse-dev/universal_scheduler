@@ -1,0 +1,511 @@
+"""Ready-made fixes for a rule hit, worked out only from what Roundup already holds (Conflicts, "Ways to fix
+it"). Pure: no Streamlit, no database.
+
+A fix is one or more draft rows for Roundup's own store, added through the same path as the Assign pop-up:
+
+- **Swap in a person** (staff double-booked, on time off, outside their hours, over their hours, too few
+  days off): people free then who can do the program, under their hour and days-off limits, fewest hours
+  this week first. The draft takes the person's place (`replaces`).
+- **Add a person** (a booking that needs an instructor or more staff): the same list.
+- **Another vehicle or room** (double-booked): one of the same type that is free then.
+- **Another horse** (double-booked, out, over its limits): one that is free, in work and under its limits.
+- **Another time** (too many programs in a block, a program on a day it doesn't run, outside its block,
+  two of a one-at-a-time program, a program in its session's block): the nearest free block
+  (`rules.find_availability`, the same checks on candidate blocks). Saved as a draft move (kind "move").
+
+`options()` runs the rules over the week with each fix in (planning.Trial), keeps the ones that settle the
+hit first, then those that break nothing, and says what each would break. Nothing is written to Outlook
+or Salesforce: a fix is a draft until someone publishes it on Assignments.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
+
+import pandas as pd
+
+from . import config as C
+from . import needs, planning, rules
+
+LIMIT = 4
+SAVED = "Saved as a draft; publish it from Assignments."
+PERSON_RULES = ("staff_double_booked", "on_time_off", "outside_availability")
+HOURS_RULES = ("weekly_hours", "days_off", "specialist_hours")
+RESOURCE_RULES = {"vehicle_double_booked": ("vehicle", "vehicles"), "room_double_booked": ("room", "rooms")}
+HORSE_RULES = ("horse_double_booked", "horse_unavailable", "horse_work_limit")
+TIME_RULES = ("block_capacity", "weekdays_only", "time_blocks", "double_booked_program", "program_vs_session",
+              "bike_sharing", "equipment_pool")
+NONE_WORDS = {
+    "person": "No one who can do this is free then without breaking a staff rule. Ask the pool, or approve "
+              "it as an exception.",
+    "hours": "No one free can take one of these bookings. Ask the pool, or approve it as an exception.",
+    "vehicle": "No other vehicle is free then. Move one trip to another time, or approve it as an exception.",
+    "room": "No other room of this kind is free then. Move one booking to another time, or approve it as an "
+            "exception.",
+    "horse": "No other horse is free, in work and under its limits then. Move a lesson, or approve it as an "
+             "exception.",
+    "time": "No free block nearby. Move it by hand, or approve it as an exception.",
+    "other": "Roundup can't settle this one by itself. Say you're on it, or mark it “Not a problem”.",
+    "volunteers": "Volunteers are found in HandsOn Connect: ask the volunteer team, or make the file on "
+                  "Prepare files.",
+    "more hours": "They need more hours, not fewer: give them a program that still needs staff (Open needs).",
+}
+
+
+@dataclass(frozen=True)
+class Fix:
+    label: str                      # the button: "Swap in Sam Example"
+    changes: str                    # what it changes, in one line
+    rows: tuple[dict, ...]          # assignments to add as drafts: {event_id, kind, value, replaces}
+    done: str                       # said once it's saved
+    rank: float = 0.0               # lower first (fewest hours this week, nearest time)
+    breaks: tuple[str, ...] = ()    # names of the rules it would trip (options() works them out)
+    breaks_conflict: bool = False   # any of those is a conflict, not only a check
+    solves: bool = True             # the hit is gone with this change in
+
+
+# ---------------------------------------------------------------------------
+# Small pieces
+# ---------------------------------------------------------------------------
+def _when(ev) -> str:
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    if ev.get("all_day"):
+        return f"{start:%a %b} {start.day}"
+    return f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
+
+
+def _title(ev) -> str:
+    t = str(ev.get("title") or "the booking")
+    return f"“{t if len(t) <= 50 else t[:47].rstrip() + '…'}”"
+
+
+def _short(ev) -> str:
+    """A booking's name short enough for a button."""
+    t = str(ev.get("title") or "the booking")
+    return t if len(t) <= 26 else t[:24].rstrip() + "…"
+
+
+def _week_hours(evs: list[dict], sid: str) -> float:
+    """One person's hours over some events, counted as the weekly hour rule counts them (overlaps once,
+    setup and takedown in)."""
+    if not evs:
+        return 0.0
+    df = pd.DataFrame(evs)
+    df["staff"] = pd.Series([[sid] for _ in range(len(df))], index=df.index, dtype=object)
+    daily = rules.staff_daily_hours(df)
+    return float(daily["hours"].sum()) if not daily.empty else 0.0
+
+
+def _first(name: str) -> str:
+    return str(name).split()[0] if str(name).strip() else str(name)
+
+
+def _h(x: float) -> str:
+    x = round(float(x), 1)
+    return f"{x:g} h"
+
+
+def _evs(v, events: pd.DataFrame) -> list[dict]:
+    ids = list(v["event_ids"] or ())
+    if not ids or events.empty:
+        return []
+    found = events[events["event_id"].isin(ids)].to_dict("records")
+    return sorted(found, key=lambda e: ids.index(e["event_id"]))
+
+
+def _move_first(evs: list[dict]) -> list[dict]:
+    """The booking that gives way first (lower booking priority, then less firm), as recommend_resolution."""
+    return sorted(evs, key=rules._keep_order, reverse=True)
+
+
+def _hours(ev) -> float:
+    s, e = rules.padded_window(ev) if "buffer_before_min" in ev else (ev["start"], ev["end"])
+    return max(0.0, (pd.Timestamp(e) - pd.Timestamp(s)).total_seconds() / 3600)
+
+
+def _person(staff: pd.DataFrame, staff_id: str) -> dict | None:
+    hit = staff[staff["staff_id"] == staff_id]
+    return hit.iloc[0].to_dict() if not hit.empty else None
+
+
+def person_id(name: str, ev: dict | None, staff: pd.DataFrame) -> str | None:
+    """The staff id behind a name on a hit (the one on the event first)."""
+    names = dict(zip(staff["staff_id"], staff["name"])) if not staff.empty else {}
+    if ev is not None:
+        on = [s for s in (ev.get("staff") or []) if names.get(s, s) == name or s == name]
+        if on:
+            return on[0]
+    hit = staff[staff["name"] == name] if not staff.empty else staff
+    return str(hit.iloc[0]["staff_id"]) if len(hit) == 1 else None
+
+
+# ---------------------------------------------------------------------------
+# People
+# ---------------------------------------------------------------------------
+def _qualified(ev: dict, person: dict | None, staff: pd.DataFrame) -> pd.DataFrame:
+    """Who can do the booking: the program's pool (config.STAFF_POOLS), else people in its program or the
+    person's own. Volunteers are never listed by name."""
+    codes = [c for c in rules.codes_of(ev) if c in C.STAFF_POOLS]
+    if codes:
+        btype = "overnight group" if ev.get("event_type") == "overnight group" else "day group"
+        pool = rules.staff_pool(staff, codes[0], btype)
+    else:
+        depts = {d for d in (ev.get("department"), (person or {}).get("department")) if d and d != C.UNASSIGNED}
+        pool = staff[staff["department"].isin(depts)] if depts else staff
+    return pool[pool["role"] != "volunteer"]
+
+
+def free_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, instead_of: str | None = None,
+                n: int = 4) -> list[dict]:
+    """People free for the whole booking who can do it, under their hour and days-off limits (rules.free_staff
+    through needs.who_is_free): people who usually work then first, then fewest hours this week."""
+    if staff is None or staff.empty:
+        return []
+    pool = _qualified(ev, _person(staff, instead_of) if instead_of else None, staff)
+    pool = pool[~pool["staff_id"].isin(list(ev.get("staff") or []))]
+    if pool.empty:
+        return []
+    start = pd.Timestamp(ev["start"])
+    week = rules.week_start(start.date())
+    # Only that week matters (that day's bookings, the week's hours and days off): much quicker.
+    near = events[(events["end"].dt.date >= week) & (events["start"].dt.date <= week + timedelta(days=6))]
+    free = needs.who_is_free(near, pool, start, pd.Timestamp(ev["end"]), "", plans)
+    if free.empty:
+        return []
+    free = free.assign(_u=free["usual"].map(needs.USUAL_ORDER).fillna(1))
+    return free.sort_values(["_u", "hours_this_week", "name"]).drop(columns="_u").head(n).to_dict("records")
+
+
+def _about(p: dict) -> str:
+    usual = {needs.USUAL_YES: ", usually works then", needs.USUAL_NO: ", outside their usual hours"}.get(p["usual"], "")
+    return f"{_first(p['name'])} has {_h(p['hours_this_week'])} this week{usual}"
+
+
+def _swap(ev: dict, p: dict, sid: str, who: str, on: bool = False) -> Fix:
+    return Fix(f"Swap in {p['name']}" + (f" · {_short(ev)}" if on else ""),
+               f"{p['name']} takes {who}'s place on {_title(ev)} ({_when(ev)}). {_about(p)}.",
+               ({"event_id": ev["event_id"], "kind": "staff", "value": p["staff_id"], "replaces": sid},),
+               f"Swapped in {p['name']} for {who} on {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
+
+
+def add_options(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, n: int = LIMIT) -> list[Fix]:
+    """"Add <name>" for a booking that still needs an instructor or more staff."""
+    return [Fix(f"Add {p['name']}", f"{p['name']} goes on {_title(ev)} ({_when(ev)}). {_about(p)}.",
+                ({"event_id": ev["event_id"], "kind": "staff", "value": p["staff_id"], "replaces": ""},),
+                f"Added {p['name']} to {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
+            for p in free_people(ev, events, staff, plans, n=n)]
+
+
+def _person_fixes(v, evs, events, staff, plans) -> list[Fix]:
+    work = [e for e in evs if e.get("event_type") != "time off" and not e.get("all_day")]
+    out: list[Fix] = []
+    for i, ev in enumerate(_move_first(work) if v["rule_id"] == "staff_double_booked" else work):
+        sid = person_id(v["subject"], ev, staff)
+        if sid is None or sid not in (ev.get("staff") or []):
+            continue
+        for p in free_people(ev, events, staff, plans, instead_of=sid, n=3 if i == 0 else 2):
+            out.append(_swap(ev, p, sid, v["subject"], on=len(work) > 1))
+    return out
+
+
+def _person_week(name: str, week: date, events: pd.DataFrame, staff: pd.DataFrame) -> tuple[str | None, list[dict]]:
+    sid = person_id(name, None, staff)
+    if sid is None:
+        return None, []
+    last = week + timedelta(days=6)
+    act = rules.active(events)
+    mine = act[act["staff"].apply(lambda s: sid in s) & (act["start"].dt.date >= week)
+               & (act["start"].dt.date <= last) & ~act["all_day"].astype(bool) & (act["event_type"] != "time off")]
+    return sid, mine.to_dict("records")
+
+
+def _hours_fixes(v, events, staff, plans) -> list[Fix]:
+    """Over the weekly hours (or a specialist over target): give one booking away. Too few days off: give
+    every booking on their lightest day away."""
+    week = rules.week_start(pd.Timestamp(v["date"]).date())
+    sid, mine = _person_week(v["subject"], week, events, staff)
+    if sid is None or not mine:
+        return []
+    who = v["subject"]
+    if v["rule_id"] == "days_off":
+        by_day: dict[date, list[dict]] = {}
+        for ev in mine:
+            by_day.setdefault(pd.Timestamp(ev["start"]).date(), []).append(ev)
+        out = []
+        for d, evs in sorted(by_day.items(), key=lambda kv: (sum(_hours(e) for e in kv[1]), kv[0]))[:3]:
+            rows, takers = [], []
+            for ev in sorted(evs, key=lambda e: e["start"]):
+                pick = free_people(ev, events, staff, plans, instead_of=sid, n=1)
+                if not pick:
+                    break
+                rows.append({"event_id": ev["event_id"], "kind": "staff", "value": pick[0]["staff_id"], "replaces": sid})
+                takers.append(pick[0]["name"])
+            if len(rows) != len(evs):
+                continue
+            names = ", ".join(dict.fromkeys(takers))
+            day = f"{d:%a %b} {d.day}"
+            n = len(rows)
+            out.append(Fix(f"Free up {day} for {_first(who)}",
+                           f"{names} take{'s' if len(set(takers)) == 1 else ''} {who}'s "
+                           f"{n} booking{'' if n == 1 else 's'} on {day}, so {_first(who)} gets that day off.",
+                           tuple(rows), f"{_first(who)} has {day} off now ({names} cover{'s' if len(set(takers)) == 1 else ''} it). "
+                           f"{SAVED}", sum(_hours(e) for e in evs)))
+        return out
+    if v["rule_id"] == "specialist_hours" and not _over(v):
+        return []  # under target: they need more work, not less
+    total = _week_hours(mine, sid)
+    limit = rules.hour_limit(_person(staff, sid) or {"hourly": False}) if v["rule_id"] == "weekly_hours" else \
+        rules.specialist_range()[1]
+    excess = max(0.0, total - (limit or total))
+    # What each booking takes off their week (overlaps counted once), then the ones that bring them under
+    # first (the smallest of those), then the biggest.
+    gain = {e["event_id"]: total - _week_hours([x for x in mine if x["event_id"] != e["event_id"]], sid) for e in mine}
+    order = sorted(mine, key=lambda e: (gain[e["event_id"]] < excess,
+                                        gain[e["event_id"]] if gain[e["event_id"]] >= excess else -gain[e["event_id"]]))
+    out = []
+    for ev in order[:3]:
+        for p in free_people(ev, events, staff, plans, instead_of=sid, n=1):
+            f = _swap(ev, p, sid, who)
+            out.append(replace(f, label=f"Give {_short(ev)} to {p['name']}",
+                               changes=f"{p['name']} takes {_title(ev)} ({_when(ev)}); {_first(who)} drops to "
+                                       f"{_h(total - gain[ev['event_id']])}. {_about(p)}.",
+                               rank=abs(gain[ev["event_id"]] - excess)))
+    return out
+
+
+def _over(v) -> bool:
+    """A specialist over target (not under it)."""
+    return str(v.get("recommendation") or "").startswith("Move")
+
+
+# ---------------------------------------------------------------------------
+# Vehicles, rooms, horses
+# ---------------------------------------------------------------------------
+def _resource_fixes(v, evs, events, resources) -> list[Fix]:
+    kind, col = RESOURCE_RULES[v["rule_id"]]
+    types = ("vehicle",) if kind == "vehicle" else ("room", "lodge room")
+    res = resources[resources["resource_type"].isin(types)]
+    lookup = rules.resource_lookup(res)
+    label = str(v["subject"])
+    rid = lookup.get(label, label)
+    mine = res[res["resource_id"] == rid]
+    rtype = mine.iloc[0]["resource_type"] if not mine.empty else types[0]
+    where = mine.iloc[0]["location"] if not mine.empty else ""
+    others = res[(res["resource_type"] == rtype) & (res["resource_id"] != rid)]
+    act = rules.active(events)
+    out = []
+    for i, ev in enumerate(_move_first(evs)):
+        token = next((t for t in ev[col] if lookup.get(t, t) == rid), None)
+        if token is None:
+            continue
+        on_ev = {lookup.get(t, t) for t in ev[col]}
+        at = act[(act["start"] < ev["end"]) & (act["end"] > ev["start"]) & (act["event_id"] != ev["event_id"])]
+        busy = {lookup.get(t, t) for ts in at[col] for t in ts}
+        free = others[~others["resource_id"].isin(busy | on_ev)]
+        if free.empty:
+            continue
+        kind_word = label.split()[0] if kind == "vehicle" and " " in label else ""
+        free = free.assign(_same=free["name"].str.split().str[0] != kind_word if kind_word else
+                           free["location"] != where).sort_values(["_same", "name"])
+        for j, r in enumerate(free.head(2 if i == 0 else 1).to_dict("records")):
+            seats = (" Check it seats the group." if kind_word and str(r["name"]).split()[0] != kind_word else "")
+            out.append(Fix(f"Move to {r['name']}" + (f" · {_short(ev)}" if len(evs) > 1 else ""),
+                           f"{_title(ev)} ({_when(ev)}) uses {r['name']} instead of {label}. {r['name']} is free "
+                           f"then.{seats}",
+                           ({"event_id": ev["event_id"], "kind": kind, "value": r["resource_id"], "replaces": token},),
+                           f"{_title(ev)} uses {r['name']} now. {SAVED}", float(i * 10 + j)))
+    return out
+
+
+def _horse_load(events: pd.DataFrame, resources: pd.DataFrame) -> tuple[dict, dict, list[tuple[dict, str]]]:
+    rows = rules._horse_rows(events, resources)
+    per_day: dict[tuple[str, date], int] = {}
+    per_week: dict[tuple[str, date], int] = {}
+    for ev, h in rows:
+        d = pd.Timestamp(ev["start"]).date()
+        per_day[(h, d)] = per_day.get((h, d), 0) + 1
+        per_week[(h, rules.week_start(d))] = per_week.get((h, rules.week_start(d)), 0) + 1
+    return per_day, per_week, rows
+
+
+def _horse_fixes(v, evs, events, resources, plans) -> list[Fix]:
+    horse = str(v["subject"])
+    roster = planning.roster(plans, resources)
+    if roster.empty:
+        return []
+    per_day, per_week, rows = _horse_load(events, resources)
+    targets = [e for e in evs if horse in (e.get("equipment") or [])]
+    if v["rule_id"] == "horse_work_limit":
+        targets = sorted(targets, key=lambda e: e["start"], reverse=True)[:2]  # the latest lessons first
+    elif v["rule_id"] == "horse_double_booked":
+        targets = _move_first(targets)
+    out = []
+    for i, ev in enumerate(targets):
+        d = pd.Timestamp(ev["start"]).date()
+        busy = {h for e, h in rows if e["event_id"] != ev["event_id"] and e["start"] < ev["end"] and e["end"] > ev["start"]}
+        picks = []
+        for r in roster.to_dict("records"):
+            h = r["name"]
+            if h == horse or h in (ev.get("equipment") or []) or r["status"] == "retired" or h in busy \
+                    or planning.horse_out(plans, h, d):
+                continue
+            daily, weekly = planning.horse_limits(plans, h)
+            today_n, week_n = per_day.get((h, d), 0), per_week.get((h, rules.week_start(d)), 0)
+            if (daily and today_n + 1 > daily) or (weekly and week_n + 1 > weekly):
+                continue
+            picks.append((today_n, week_n, h))
+        for today_n, week_n, h in sorted(picks)[:3 if i == 0 else 1]:
+            out.append(Fix(f"Use {h}" + (f" · {_short(ev)}" if len(targets) > 1 else ""),
+                           f"{h} takes {horse}'s place in {_title(ev)} ({_when(ev)}). {h} has "
+                           f"{today_n} other lesson{'' if today_n == 1 else 's'} that day.",
+                           ({"event_id": ev["event_id"], "kind": "horse", "value": h, "replaces": horse},),
+                           f"{h} is on {_title(ev)} instead of {horse}. {SAVED}", float(today_n * 10 + week_n)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Another time
+# ---------------------------------------------------------------------------
+def _time_targets(v, evs) -> list[dict]:
+    rid = v["rule_id"]
+    if rid == "block_capacity":
+        return list(reversed(evs))[:2]  # its events are ranked, the ones to move last
+    if rid == "program_vs_session":
+        return [e for e in evs if e.get("event_type") != "session"][:1] or evs[-1:]
+    if rid in ("double_booked_program", "bike_sharing", "equipment_pool"):
+        return _move_first(evs)[:2]
+    return evs[:1]
+
+
+def _time_fixes(v, evs, events, staff, resources, today: date | None) -> list[Fix]:
+    out = []
+    for i, ev in enumerate(_time_targets(v, evs)):
+        codes = rules.codes_of(ev)
+        if not codes or ev.get("all_day"):
+            continue
+        d = pd.Timestamp(ev["start"]).date()
+        first = max(d - timedelta(days=3), today) if today else d - timedelta(days=3)
+        last = d + timedelta(days=7)
+        if first > last:
+            continue
+        size = next((int(x) for x in (ev.get("booked"), ev.get("capacity")) if x is not None and pd.notna(x) and x > 0), 1)
+        btype = ev["event_type"] if ev.get("event_type") in C.PROGRAM_EVENT_TYPES else "day group"
+        others = events[events["event_id"] != ev["event_id"]]
+        found = rules.find_availability(others, staff, resources, first, last, codes[0], size, "I", btype)
+        if found.empty:
+            continue
+        found = found[(found["status"] == "Open") & (found["start"] != pd.Timestamp(ev["start"]))]
+        if found.empty:
+            continue
+        start0 = pd.Timestamp(ev["start"])
+        found = found.assign(_d=(found["date"].apply(lambda x: abs((x - d).days))),
+                             _t=(found["start"].apply(lambda s: abs((s.hour * 60 + s.minute) - (start0.hour * 60 + start0.minute)))))
+        for r in found.sort_values(["_d", "_t"]).head(3 if i == 0 else 1).to_dict("records"):
+            new = {"start": r["start"], "end": r["end"], "all_day": False}
+            out.append(Fix(f"Move to {_when(new)}" + (f" · {_short(ev)}" if len(evs) > 1 else ""),
+                           f"{_title(ev)} moves from {_when(ev)} to {_when(new)}, a block with room for it. "
+                           "Change it in Outlook or Salesforce too once it's settled.",
+                           ({"event_id": ev["event_id"], "kind": planning.MOVE,
+                             "value": planning.span_text(r["start"], r["end"]),
+                             "replaces": planning.span_text(ev["start"], ev["end"])},),
+                           f"{_title(ev)} moves to {_when(new)} in Roundup. {SAVED} The booking itself still "
+                           "moves in Outlook or Salesforce.", float(i * 100 + r["_d"] * 10 + r["_t"] / 60)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# All of it
+# ---------------------------------------------------------------------------
+def none_words(rule_id: str, v=None) -> str:
+    if rule_id in PERSON_RULES:
+        return NONE_WORDS["person"]
+    if rule_id == "specialist_hours" and v is not None and not _over(v):
+        return NONE_WORDS["more hours"]
+    if rule_id in HOURS_RULES:
+        return NONE_WORDS["hours"]
+    if rule_id in RESOURCE_RULES:
+        return NONE_WORDS[RESOURCE_RULES[rule_id][0]]
+    if rule_id in HORSE_RULES:
+        return NONE_WORDS["horse"]
+    if rule_id in TIME_RULES:
+        return NONE_WORDS["time"]
+    if rule_id == "volunteer_unfilled":
+        return NONE_WORDS["volunteers"]
+    return NONE_WORDS["other"]
+
+
+def candidates(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
+               today: date | None = None) -> list[Fix]:
+    """Every fix worth trying for a hit, before the rules judge them."""
+    rid = v["rule_id"]
+    evs = _evs(v, events)
+    if rid in PERSON_RULES:
+        return _person_fixes(v, evs, events, staff, plans)
+    if rid in HOURS_RULES:
+        return _hours_fixes(v, events, staff, plans)
+    if rid in RESOURCE_RULES:
+        return _resource_fixes(v, evs, events, resources)
+    if rid in HORSE_RULES:
+        return _horse_fixes(v, evs, events, resources, plans)
+    if rid in TIME_RULES:
+        return _time_fixes(v, evs, events, staff, resources, today)
+    return []
+
+
+def _day_of(row: dict, events: pd.DataFrame) -> date | None:
+    if row.get("kind") == planning.MOVE:
+        span = planning.span_of(row["value"])
+        return span[0].date() if span else None
+    hit = events[events["event_id"] == row["event_id"]]
+    return pd.Timestamp(hit.iloc[0]["start"]).date() if not hit.empty else None
+
+
+def judge(v, found: list[Fix], events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
+          plans) -> list[Fix]:
+    """Each fix with what it would break (the rules over its week, with it in) and whether it settles the
+    hit; the ones that settle it first, then those that break nothing, then by rank."""
+    if not found:
+        return []
+    days = [d for f in found for r in f.rows for d in [_day_of(r, events)] if d is not None]
+    hit_day = pd.Timestamp(v["date"]).date()
+    days.append(hit_day)
+    trial = planning.Trial(events, staff, resources, plans, min(days), max(days))
+    out = []
+    for f in found:
+        new, after = trial.after(list(f.rows))
+        live = after[~after["severity"].isin(rules.QUIET)] if not after.empty else after
+        new = new[~new["severity"].isin(rules.QUIET)] if not new.empty else new
+        same = new[(new["rule_id"] == v["rule_id"]) & (new["subject"] == v["subject"])] if not new.empty else new
+        solves = (live.empty or v["key"] not in set(live["key"])) and same.empty
+        other = new.drop(same.index) if not new.empty else new
+        names = tuple(dict.fromkeys(other["rule"])) if not other.empty else ()
+        out.append(replace(f, breaks=names, solves=bool(solves),
+                           breaks_conflict=bool(not other.empty and (other["severity"] == "conflict").any())))
+    return sorted(out, key=lambda f: (not f.solves, f.breaks_conflict, len(f.breaks), f.rank))
+
+
+def options(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
+            limit: int = LIMIT, today: date | None = None) -> tuple[list[Fix], str]:
+    """(the best few fixes, best first; the words to show when there are none). A fix that doesn't settle
+    the hit on its own is offered only when none does."""
+    if v["severity"] not in ("conflict", "check"):
+        return [], ""
+    found = judge(v, candidates(v, events, staff, resources, plans, today), events, staff, resources, plans)
+    settles = [f for f in found if f.solves]
+    return (settles or found)[:limit], none_words(v["rule_id"], v)
+
+
+def judge_adds(ev: dict, found: list[Fix], events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
+               plans) -> list[Fix]:
+    """"Add <name>" fixes with what each would break (no hit to settle)."""
+    if not found:
+        return []
+    d = pd.Timestamp(ev["start"]).date()
+    trial = planning.Trial(events, staff, resources, plans, d)
+    out = []
+    for f in found:
+        new, _ = trial.after(list(f.rows))
+        new = new[~new["severity"].isin(rules.QUIET)] if not new.empty else new
+        out.append(replace(f, breaks=tuple(dict.fromkeys(new["rule"])) if not new.empty else (),
+                           breaks_conflict=bool(not new.empty and (new["severity"] == "conflict").any())))
+    return sorted(out, key=lambda f: (f.breaks_conflict, len(f.breaks), f.rank))

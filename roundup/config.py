@@ -19,7 +19,7 @@ import os
 from datetime import date, time
 from pathlib import Path
 
-from .catalog import setting as _rule_setting
+from .catalog import default_setting as _rule_setting  # NAC's defaults; Conflicts > Rules can change them
 
 # ---------------------------------------------------------------------------
 # App identity
