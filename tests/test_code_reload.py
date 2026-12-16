@@ -1,4 +1,4 @@
-"""roundup/code_reload.py: a running app loads the newest code when its files change.
+﻿"""roundup/code_reload.py: a running app loads the newest code when its files change.
 
 Uses small invented packages written to a temporary folder, never the app's own files.
 """
@@ -66,13 +66,37 @@ def test_changed_code_loads_fresh_and_all_at_once(tmp_path, monkeypatch, forget)
     monkeypatch.syspath_prepend(str(tmp_path))
     forget(name)
     assert importlib.import_module(f"{name}.mod").VALUE == 1
-    assert code_reload.drop_stale_modules(name, pkg, ()) is False  # nothing changed
+    assert code_reload.drop_stale_modules(name, pkg, ()) == code_reload.NOTHING  # nothing changed
 
     _write(pkg / "mod.py", "VALUE = 22\n")  # what a pull from GitHub does
-    assert code_reload.drop_stale_modules(name, pkg, ()) is True
+    assert code_reload.drop_stale_modules(name, pkg, ()) == code_reload.MODULES
     assert name not in sys.modules and f"{name}.mod" not in sys.modules  # every module, not just one
     assert importlib.import_module(f"{name}.mod").VALUE == 22
-    assert code_reload.drop_stale_modules(name, pkg, ()) is False  # loaded fresh: nothing more to do
+    assert code_reload.drop_stale_modules(name, pkg, ()) == code_reload.NOTHING  # loaded fresh
+
+
+def test_a_changed_main_script_asks_for_a_rerun_and_a_changed_module_does_not(tmp_path, monkeypatch, forget):
+    name = "rb_main_pkg"
+    pkg = tmp_path / name
+    pkg.mkdir()
+    main = tmp_path / "main.py"
+    _write(main, "print('first')\n")
+    _write(pkg / "__init__.py",
+           "from pathlib import Path\n"
+           "from roundup.code_reload import code_stamp\n"
+           "LOADED_STAMP = code_stamp(Path(__file__).parent, (Path(__file__).parent.parent / 'main.py',))\n")
+    _write(pkg / "mod.py", "VALUE = 1\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    forget(name)
+    importlib.import_module(f"{name}.mod")
+    assert code_reload.drop_stale_modules(name, pkg, (main,)) == code_reload.NOTHING
+
+    _write(pkg / "mod.py", "VALUE = 22\n")
+    assert code_reload.drop_stale_modules(name, pkg, (main,)) == code_reload.MODULES  # no rerun: stay on the page
+    importlib.import_module(f"{name}.mod")
+
+    _write(main, "print('second, longer')\n")
+    assert code_reload.drop_stale_modules(name, pkg, (main,)) == code_reload.SCRIPT
 
 
 def test_code_loaded_before_the_stamp_existed_counts_as_old(tmp_path, monkeypatch, forget):
@@ -81,13 +105,13 @@ def test_code_loaded_before_the_stamp_existed_counts_as_old(tmp_path, monkeypatc
     monkeypatch.syspath_prepend(str(tmp_path))
     forget(name)
     importlib.import_module(f"{name}.mod")
-    assert code_reload.drop_stale_modules(name, pkg, ()) is True
+    assert code_reload.drop_stale_modules(name, pkg, ()) == code_reload.SCRIPT  # app.py may be old too
     assert name not in sys.modules
 
 
 def test_a_package_that_is_not_loaded_is_left_alone(tmp_path):
     pkg = _package(tmp_path, "rb_absent_pkg")
-    assert code_reload.drop_stale_modules("rb_absent_pkg", pkg, ()) is False
+    assert code_reload.drop_stale_modules("rb_absent_pkg", pkg, ()) == code_reload.NOTHING
 
 
 def test_roundup_records_the_code_it_loaded_including_app_py():

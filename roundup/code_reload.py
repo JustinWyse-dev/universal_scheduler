@@ -46,28 +46,48 @@ def code_stamp(root: Path = ROOT, extra: tuple[Path, ...] = (MAIN_SCRIPT,)) -> t
     return tuple(sorted(stamp))
 
 
+NOTHING, MODULES, SCRIPT = "", "modules", "script"
+
+
 def drop_stale_modules(package: str = PACKAGE, root: Path = ROOT,
-                       extra: tuple[Path, ...] = (MAIN_SCRIPT,)) -> bool:
+                       extra: tuple[Path, ...] = (MAIN_SCRIPT,)) -> str:
     """Forget `package` and its modules when the files on disk differ from the loaded ones.
 
     The package records the stamp of the code it loaded as `LOADED_STAMP` (roundup/__init__.py).
-    A package loaded before that existed has no stamp, so it counts as old. Returns True when the
-    modules were dropped: the caller should then rerun, so the main script is read fresh as well.
+    A package loaded before that existed has no stamp, so it counts as old. Returns NOTHING when the
+    loaded code is current, MODULES when the modules were dropped (the rest of this run imports them
+    fresh), and SCRIPT when app.py itself changed too (or can't be told). For SCRIPT, inside a running
+    app, it starts the run again so Streamlit reads app.py fresh as well; a rerun this early opens the
+    default page, which is why it happens only then. app.py ignores the result: it may be running a
+    newer or older copy of this module than its own, so it relies on nothing but this function's name.
     """
     pkg = sys.modules.get(package)
     if pkg is None:
-        return False
+        return NOTHING
     now = code_stamp(root, extra)
     if getattr(pkg, "LOADED_STAMP", None) == now:
-        return False
+        return NOTHING
     with _LOCK:
         pkg = sys.modules.get(package)
-        if pkg is None or getattr(pkg, "LOADED_STAMP", None) == now:
-            return False  # another visitor's run reloaded it a moment ago
+        then = getattr(pkg, "LOADED_STAMP", None) if pkg is not None else now
+        if then == now:
+            return NOTHING  # another visitor's run reloaded it a moment ago
         for name in [n for n in sys.modules if n == package or n.startswith(package + ".")]:
             sys.modules.pop(name, None)
         _clear_streamlit_caches()
-    return True
+    scripts = {os.path.relpath(str(p), root) for p in extra}
+    if then is None or {e for e in then if e[0] in scripts} != {e for e in now if e[0] in scripts}:
+        _rerun()
+        return SCRIPT
+    return MODULES
+
+
+def _rerun() -> None:
+    """Start this run again (only inside a running app; Streamlit's rerun ends the run by raising)."""
+    import streamlit as st
+    from streamlit import runtime
+    if runtime.exists():
+        st.rerun()
 
 
 def _clear_streamlit_caches() -> None:

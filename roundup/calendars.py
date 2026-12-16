@@ -102,6 +102,13 @@ def label(key: str) -> str:
     return C.CALENDARS.get(key, C.CALENDARS["other"])["label"]
 
 
+def tag(key: str) -> str:
+    """The short program name each calendar card starts with ("Rec", "Equestrian"), so a card says
+    which program it belongs to in words, not only by its color."""
+    cal = C.CALENDARS.get(key, C.CALENDARS["other"])
+    return cal.get("tag", cal["label"])
+
+
 def family(key: str) -> dict[str, str]:
     """The color family a calendar belongs to (config.CALENDAR_FAMILIES)."""
     return C.CALENDAR_FAMILIES[C.CALENDARS.get(key, C.CALENDARS["other"])["family"]]

@@ -415,27 +415,27 @@ CALENDAR_FAMILIES: dict[str, dict[str, str]] = {
 }
 CALENDARS: dict[str, dict] = {
     "rec": {"label": "Rec", "group": "Programs", "family": "rec", "view": "week"},
-    "ski": {"label": "Ski & Snowboard", "group": "Programs", "family": "snow", "view": "ski"},
+    "ski": {"label": "Ski & Snowboard", "group": "Programs", "family": "snow", "view": "ski", "tag": "Ski"},
     "competition": {"label": "Competition", "group": "Programs", "family": "snow", "view": "week"},
     "adventure": {"label": "Adventure", "group": "Programs", "family": "adventure", "view": "week"},
-    "moab": {"label": "Moab Rafting", "group": "Programs", "family": "adventure", "view": "week"},
+    "moab": {"label": "Moab Rafting", "group": "Programs", "family": "adventure", "view": "week", "tag": "Moab"},
     "equestrian": {"label": "Equestrian", "group": "Programs", "family": "equestrian", "view": "equestrian"},
     "camps": {"label": "Camps", "group": "Programs", "family": "community", "view": "week"},
     "community": {"label": "Community", "group": "Community & groups", "family": "community", "view": "week"},
     "slcsd": {"label": SCHOOL_DISTRICT_LABEL, "group": "Community & groups", "family": "community",
-              "view": "school"},
+              "view": "school", "tag": "School district"},
     "groups": {"label": "Groups & Military", "group": "Community & groups", "family": "community",
-               "view": "groups"},
+               "view": "groups", "tag": "Groups"},
     # Off by default: estimated future group days, not bookings.
     "estimates": {"label": "Group estimates (not booked)", "group": "Community & groups",
-                  "family": "community", "view": "week", "default": False},
+                  "family": "community", "view": "week", "default": False, "tag": "Group estimate"},
     "lodge": {"label": "Lodge", "group": "Operations", "family": "operations", "view": "lodge"},
     "vehicles": {"label": "Vehicles", "group": "Operations", "family": "operations", "view": "vehicles"},
     "volunteers": {"label": "Volunteers", "group": "Operations", "family": "operations", "view": "volunteers"},
     "interns": {"label": "Interns", "group": "Operations", "family": "operations", "view": "interns"},
     # Off by default: people's time off and duty, not programs (Home lists them under "On duty").
     "staff": {"label": "On duty & time off", "group": "Operations", "family": "operations", "view": "week",
-              "default": False},
+              "default": False, "tag": "Staff"},
     "other": {"label": "Other", "group": "Operations", "family": "other", "view": "week"},
 }
 # Department -> calendar, for events no more specific rule places.

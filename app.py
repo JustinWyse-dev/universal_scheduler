@@ -10,8 +10,7 @@ from roundup import code_reload
 
 # A push to the live copy changes the files under the running app. Load all of the new code at once,
 # even when nobody had the app open as it changed (roundup/code_reload.py says why that matters).
-if code_reload.drop_stale_modules():
-    st.rerun()
+code_reload.drop_stale_modules()
 
 from roundup import config as C  # noqa: E402
 from roundup import ui  # noqa: E402

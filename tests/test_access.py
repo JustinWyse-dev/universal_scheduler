@@ -206,6 +206,21 @@ def test_roomy_calendar_gives_days_room_and_compact_fits_the_screen(monkeypatch)
     assert "min-width: calc" not in calendar_view._spacing_css("Week")
 
 
+def test_every_calendar_card_names_its_program_in_words():
+    """Colors alone never tell programs apart: each card starts with its program's name."""
+    from roundup.views import calendar_view
+    css = calendar_view._tag_css()
+    for key in C.CALENDARS:
+        tag = calendars.tag(key)
+        assert tag and len(tag) <= 16 and tag == tag.strip()
+        assert f'.fc-timegrid-event.rb-cal-{key} .fc-event-title::before {{ content: "{tag}"; }}' in css
+        assert f".fc-daygrid-event.rb-cal-{key} .fc-event-title::before" in css
+    assert calendars.tag("ski") == "Ski" and calendars.tag("equestrian") == "Equestrian"
+    assert calendars.tag("no-such-calendar") == calendars.tag("other")
+    # A narrow card ends the name in "…" instead of splitting a word.
+    assert "text-overflow: ellipsis" in css and "white-space: nowrap" in css
+
+
 VIEWS = Path(__file__).resolve().parents[1] / "roundup" / "views"
 
 

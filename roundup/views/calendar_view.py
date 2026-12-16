@@ -494,6 +494,23 @@ def _spacing_css(view: str) -> str:
     return "\n".join(css)
 
 
+def _tag_css() -> str:
+    """Every card starts with its program in small capitals ("REC ·", "EQUESTRIAN ·"), so nobody has to
+    know the colors to tell programs apart. Agenda, a list, already leads with the calendar's name, and
+    a Month day's "to fix" chip spans programs, so neither gets one."""
+    # In the time grid the program gets a line of its own that ends in "…" when the card is narrow, so a
+    # word is never split; in Month and the all-day row (one line per event) it leads the line.
+    css = [".fc-timegrid-event .fc-event-title::before, .fc-daygrid-event .fc-event-title::before { "
+           "font-size: .8em; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }",
+           ".fc-timegrid-event .fc-event-title::before { display: block; white-space: nowrap; overflow: hidden; "
+           "text-overflow: ellipsis; }"]
+    for key in C.CALENDARS:
+        text = calendars.tag(key).replace("\\", "").replace('"', "'")
+        css.append(f'.fc-timegrid-event.rb-cal-{key} .fc-event-title::before {{ content: "{text}"; }}')
+        css.append(f'.fc-daygrid-event.rb-cal-{key} .fc-event-title::before {{ content: "{text} \\00B7  "; }}')
+    return "\n".join(css)
+
+
 def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
     now = data.mountain_now() if ctx.snap.mode == "real" else pd.Timestamp(ctx.default_day) + pd.Timedelta(hours=10)
     month = view == "Month"
@@ -647,7 +664,7 @@ def render(ctx: ui.Context) -> None:
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
-        look = access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view)) + FILL_CSS
+        look = access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view)) + _tag_css() + FILL_CSS
         with st.container(key="cal_frame"):
             state = calendar(events=fc_events, options=_options(ctx, view, anchor), custom_css=look,
                              callbacks=callbacks,
