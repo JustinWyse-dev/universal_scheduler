@@ -29,7 +29,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import catalog, data, eqsync, groupsplan, people, rules, skiseason, skisync, ui
+from .. import catalog, data, eqsync, groupsplan, people, planning, rules, skiseason, skisync, ui
 from ..sources import equestrian, ski
 from .prepare import reader as sf_reader
 
@@ -937,12 +937,20 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
             hits = sorted((e for e in recs if horse in e["equipment"] and e["start"].date() == d),
                           key=lambda e: e["start"])
             total += len(hits)
-            cells.append("".join(_cell(rules.fmt_time(e["start"]), "equestrian", small=f"{_eq_kind(e)} · {_eq_who(e['title'])}",
-                                       ids=[e["event_id"]]) for e in hits))
+            out = planning.horse_out(ctx.plans, horse, d)
+            # A day the horse is out: said in words, and each lesson it's still booked for is marked.
+            cell = f'<span class="rb-cell rb-off">Out · {html.escape(out.lower())}</span>' if out else ""
+            cell += "".join(_cell(("⚠ " if out else "") + rules.fmt_time(e["start"]), "equestrian",
+                                  cls="rb-unstaffed" if out else "",
+                                  small=f"{_eq_kind(e)} · {_eq_who(e['title'])}" + (" · needs another horse" if out else ""),
+                                  ids=[e["event_id"]]) for e in hits)
+            cells.append(cell)
         rows.append((horse, [*cells, f"<strong>{total}</strong>"]))
     _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week")
-    st.caption("One row per horse on the session sheet; click a lesson to open it. A horse in two lessons at once "
-               "shows on Conflicts. How many lessons a horse may do in a day isn't a rule yet.")
+    st.caption("One row per horse on the session sheet; click a lesson to open it. \"Out\" is a day the horse "
+               "rests, sees the vet or farrier, or is retired (Assignments → Horses); ⚠ marks a lesson it is "
+               "still booked for. A horse in two lessons at once shows on Conflicts. The daily and weekly lesson "
+               "limits are checked there too.")
 
 
 def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -1168,9 +1176,15 @@ def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
             night = pd.Timestamp(d) + pd.Timedelta(hours=20)
             hits = [e for e in evs.to_dict("records") if room in e["rooms"] and e["start"] <= night < e["end"]]
             if hits:
-                who = hits[0]["title"].split("–", 1)[-1].strip() if "–" in hits[0]["title"] else hits[0]["title"]
-                cells.append(_cell(who, hits[0]["cal"], "" if hits[0]["status"] == "confirmed" else "rb-open",
-                                   ids=[e["event_id"] for e in hits], heading=f"{room} · {d:%a %b} {d.day} night"))
+                first = hits[0]
+                who = first["title"].split("–", 1)[-1].strip() if "–" in first["title"] else first["title"]
+                twice = len(hits) > 1
+                note = (f"⚠ double-booked ({len(hits)} stays)" if twice
+                        else "" if first["status"] == "confirmed" else ui.status_text(first["status"]))
+                cells.append(_cell(("⚠ " if twice else "") + who, first["cal"],
+                                   "rb-unstaffed" if twice else "" if first["status"] == "confirmed" else "rb-open",
+                                   note, ids=[e["event_id"] for e in hits],
+                                   heading=f"{room} · {d:%a %b} {d.day} night"))
             else:
                 cells.append("")
         rows.append((room.replace("Lodge Room", "Room"), cells))
@@ -1179,8 +1193,8 @@ def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
     rows.append(("Booked", [f"<strong>{n}</strong> <span class='rb-muted'>of {len(rooms)}</span>" for n in nights],
                  "rb-total"))
     _board("Lodge room", [f"{_day_head(d, today)} night" for d in days], rows)
-    st.caption("One cell per room per night (who is in the room at 8 PM). From Booker25 via Metabase; guest "
-               "names are never pulled.")
+    st.caption("One cell per room per night (who is in the room at 8 PM); a hold or request says so, and ⚠ marks "
+               "a room with two stays that night. From GoMeddo via Metabase; guest names are never pulled.")
 
 
 def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -1415,7 +1429,9 @@ def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> N
             hits = sorted((e for e in evs.to_dict("records") if vehicle in e["vehicles"] and _overlaps_day(e, d)),
                           key=lambda e: e["start"])
             cells.append("".join(_cell(e["title"], e["cal"], "" if e["status"] == "confirmed" else "rb-open",
-                                       _vehicle_time(e, d), ids=[e["event_id"]]) for e in hits))
+                                       _vehicle_time(e, d) + ("" if e["status"] == "confirmed"
+                                                              else f" · {ui.status_text(e['status'])}"),
+                                       ids=[e["event_id"]]) for e in hits))
         rows.append((vehicle, cells))
     _board("Vehicle", [_day_head(d, today) for d in days], rows)
     st.caption("Each booking takes the color of the program using the vehicle. Two bookings in one cell at the "
@@ -1498,10 +1514,13 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources:
         return
     # Things that run for days (a 9-week session, an intern week) show once, above the days.
     span = evs[(evs["end"] - evs["start"]) > pd.Timedelta(hours=24)].sort_values("start")
+    week_all = evs
     evs = evs[~evs["event_id"].isin(span["event_id"])]
     if not span.empty:
         st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
         strip = st.columns(4, gap="small")
+        if len(span) > 12:
+            st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
         for i, ev in enumerate(span.head(12).to_dict("records")):
             last = (ev["end"] - pd.Timedelta(seconds=1)).date()
             label = f"**{ev['start']:%b} {ev['start'].day} – {last:%b} {last.day}** {_plain(ev['title'])}"
@@ -1528,7 +1547,7 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources:
                "requested. ⚠ = fewer staff than expected.")
     _tailor_note(cal)
     with st.expander("Download this week", icon=":material/download:"):
-        ui.downloads(evs.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
+        ui.downloads(week_all.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
 
 
 VIEWS = {"ski": view_ski, "equestrian": view_equestrian, "school": view_school, "lodge": view_lodge,

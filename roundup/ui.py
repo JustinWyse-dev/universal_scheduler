@@ -1017,6 +1017,14 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
             items.append(f"<span class='rb-strip-item'><span aria-hidden='true'>{k['icon']}</span> <b>{n}</b> "
                          f"{html.escape(k['one'] if n == 1 else k['many'])}</span>")
     label = f"{day:%a %b} {day.day}" + (" (today)" if day == today(ctx) else "")
+    lo, hi = covered_dates(ctx)
+    if not items and not lo <= day <= hi:
+        # Nothing is loaded for this day, so "all clear" would be a guess.
+        st.markdown(f"<div class='rb-strip' role='region' aria-label='Needs attention'>"
+                    f"<span class='rb-strip-day'>{html.escape(label)}</span> ⓘ Outside the data: "
+                    f"{html.escape(covered_help(ctx))} Conflicts and open needs can't be checked for this day."
+                    "</div>", unsafe_allow_html=True)
+        return
     if not items:
         st.markdown(f"<div class='rb-strip rb-strip-ok' role='region' aria-label='Needs attention'>"
                     f"<span class='rb-strip-day'>{html.escape(label)}</span> ✔ Every program is staffed and "

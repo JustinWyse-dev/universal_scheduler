@@ -12,7 +12,8 @@ lasts until the page is reloaded).
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Running it day to day (start, refresh, change a rule, fix the usual problems) is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
-[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md).
+[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md). A 15-minute walk-through of the sample data
+for showing it to a team is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 
 ## Pages
 

@@ -90,6 +90,12 @@ def _find_a_time(ctx: ui.Context) -> None:
     show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi",
                                 default=["Open", "Request only"], key="avail_show")
     view = result[result["status"].isin(show or ["Open", "Request only", "Blocked"])].copy()
+    if view.empty:
+        hidden = ", ".join(f"{int(counts.get(k, 0))} {k.lower()}" for k in ("Open", "Request only", "Blocked")
+                           if counts.get(k, 0))
+        st.info(f"Nothing to show with this choice ({hidden} in those dates). Pick Blocked under Show to see "
+                "why each block is closed, or try other dates or a smaller group.")
+        return
     order = {"Open": 0, "Request only": 1, "Blocked": 2}
     view = view.assign(_rank=view["status"].map(order)).sort_values(["_rank", "start"]).drop(columns="_rank")
     view["Status"] = view["status"].map(_STATUS_ICON)

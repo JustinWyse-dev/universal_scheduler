@@ -223,3 +223,12 @@ def test_tailored_program_views_open(monkeypatch, cal):
     tabs = [t.label for t in at.tabs]
     want = {"groups": "Plan vs reserved", "lodge": "Turnovers", "interns": "Board", "equestrian": "Sheet and GoMeddo"}
     assert want[cal] in tabs, tabs
+
+
+def test_the_horse_board_says_when_a_booked_horse_is_out(monkeypatch):
+    # The sample plants a horse out for the vet or farrier on Dec 15 that is still booked for a lesson.
+    at = run_page(monkeypatch, "programs", "Program manager", {"cal": "equestrian", "day": "2026-12-15"})
+    assert errors(at) == []
+    text = _texts(at)
+    assert "Out · vet or farrier" in text
+    assert "needs another horse" in text

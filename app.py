@@ -115,6 +115,8 @@ nav = st.navigation({
                      pages["resources"], pages["prepare"]],
     "Help": [pages["health"]],
 }, position="top")
+# Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.
+st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
 ui.header(ctx)
 ui.attention_strip(ctx, nav.url_path)
 nav.run()
