@@ -49,11 +49,14 @@ STATUS_COLORS: dict[str, dict[str, dict[str, str]]] = {
         CANCELLED: {"fill": "#1A1A1A", "text": "#DADDE2", "border": "#8A8A8A", "mark": "#DADDE2"},
     },
 }
-# The conflict badge sits on a card of any status, so it uses neither red nor orange.
-CONFLICT = {"light": {"fill": "#FFF7D6", "text": "#3D2E00", "border": "#3D2E00"},
-            "dark": {"fill": "#FFE58A", "text": "#2A1F00", "border": "#FFE58A"},
-            "light_hc": {"fill": "#FFF2B3", "text": "#000000", "border": "#000000"},
-            "dark_hc": {"fill": "#FFE58A", "text": "#000000", "border": "#FFFFFF"}}
+# The conflict badge sits on a card of any status. Red means "must fix" (no instructor, or two bookings
+# at once); a conflict is told apart from a missing instructor by its words, its warning icon and its
+# dashed edge, on the page's own card color. No yellow: Justin found the yellow highlights confusing
+# (Dec 16, 2026).
+CONFLICT = {"light": {"fill": "#FFFFFF", "text": "#9B1C1C", "border": "#B42318"},
+            "dark": {"fill": "#2A1414", "text": "#FFB4AB", "border": "#FF8A80"},
+            "light_hc": {"fill": "#FFFFFF", "text": "#7A0E0E", "border": "#000000"},
+            "dark_hc": {"fill": "#000000", "text": "#FFB4AB", "border": "#FFFFFF"}}
 
 
 def theme_name(dark: bool, high_contrast: bool = False) -> str:

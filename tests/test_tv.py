@@ -123,6 +123,71 @@ def test_demo_day_keeps_the_sample_board_busy():
 
 
 # ---------------------------------------------------------------------------
+# Shifts to pick up (the band along the bottom)
+# ---------------------------------------------------------------------------
+NEXT_MON = "2026-12-14"
+
+
+def _week():
+    return events(
+        _ski("Snowboard lesson · C.D.", "13:00", "15:30", staff=[], notes="NOT STAFFED: needs an instructor",
+             event_id="pm"),
+        _ski("Ski lesson · A.B.", "09:00", "11:30", staff=[], notes="NOT STAFFED", event_id="early"),
+        ev("AR - Rocky Ridge Rotary", start=f"{NEXT_MON} 10:00", end=f"{NEXT_MON} 12:00", staff=["ana"],
+           booked=12, notes="Volunteers: 2 needed", event_id="grp"),
+        ev("Therapeutic riding", start=f"{NEXT_MON} 13:00", end=f"{NEXT_MON} 14:00", event_type="session",
+           department="Equestrian", staff=["ben"], notes="Interns/Volunteer: 1 more needed", event_id="eq"),
+        ev("Barn chores", start=f"{NEXT_MON} 07:00", end=f"{NEXT_MON} 09:00", source="roundup", event_type="duty",
+           program="Barn chores", department="Equestrian", notes="NOT STAFFED", event_id="duty-1"),
+        ev("AR - Cancelled Club", start=f"{NEXT_MON} 09:00", end=f"{NEXT_MON} 10:00", status="cancelled",
+           notes="NOT STAFFED", event_id="gone"),
+        ev("AR - Far Away Group", start="2026-12-22 09:00", end="2026-12-22 10:00", notes="NOT STAFFED",
+           event_id="far"),
+        ev("All-staff meeting", start=f"{NEXT_MON} 08:00", end=f"{NEXT_MON} 09:00", event_type="meeting",
+           notes="NOT STAFFED", event_id="mtg"),
+        ev("AR - Fully Staffed Club", start=f"{NEXT_MON} 14:00", end=f"{NEXT_MON} 15:00", staff=["ana"],
+           event_id="ok"),
+    )
+
+
+def test_shifts_to_pick_up_are_what_still_needs_someone_soonest_first():
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    shifts = tv.open_shifts(_week(), now)
+    # Not one under way, cancelled, past the week ahead, a meeting, or one with everything it needs
+    assert [s.event_id for s in shifts] == ["pm", "duty-1", "grp", "eq"]
+    pm, duty, grp, eq = shifts
+    assert (pm.what, pm.needs, pm.urgent) == ("Snowboard lesson", [("instructor", "Needs an instructor")], True)
+    assert (duty.what, duty.needs, duty.urgent) == ("Barn chores", [("staff", "Needs staff")], True)
+    assert (grp.what, grp.needs, grp.urgent) == ("Archery · group", [("volunteers", "2 volunteer spots")], False)
+    assert eq.needs == [("volunteers", "1 volunteer spot")]
+    # The red band already names the board's lessons with no instructor; a board for some programs keeps to them
+    assert [s.event_id for s in tv.open_shifts(_week(), now, skip={"pm"})] == ["duty-1", "grp", "eq"]
+    assert [s.event_id for s in tv.open_shifts(_week(), now, departments=["Equestrian"])] == ["duty-1", "eq"]
+    assert [s.event_id for s in tv.open_shifts(_week(), now, days=1)] == ["pm"]
+    assert tv.need_words("staff", 2) == "Needs 2 staff" and tv.need_words("instructor", 1) == "Needs an instructor"
+
+
+def test_the_board_lists_shifts_to_pick_up_without_names():
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    board = tv.build(_day(), _crew(), DAY, now)
+    page = tv_view.board_html(board, as_of="", now=now, shifts=tv.open_shifts(_week(), now))
+    band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
+    for words in ("Shifts to pick up", "Today 1:00 PM", "Mon Dec 14 7:00 AM", "Barn chores", "Archery · group",
+                  "Needs an instructor", "2 volunteer spots", "1 volunteer spot", "Tell a program manager"):
+        assert words in band, words
+    # What it is and what it needs: never who it's for, a note, or a volunteer's name
+    for words in ("Rocky Ridge", "Rotary", "C.D.", "NOT STAFFED", "Volunteers:", "Ana", "Ben"):
+        assert words not in band, words
+    assert "<a " not in band and "<button" not in band  # nothing to click on a wall
+    assert "tv-shifts" not in tv_view.board_html(board, as_of="", now=now)  # nothing open: no band
+    many = tv.open_shifts(_week(), now) * 2
+    page = tv_view.board_html(board, as_of="", now=now, shifts=many)
+    assert f"8 shifts in the next {C.TV_SHIFT_DAYS} days · {C.TV_SHIFTS_SHOWN} soonest shown" in page
+    band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
+    assert band.count("<li>") == C.TV_SHIFTS_SHOWN
+
+
+# ---------------------------------------------------------------------------
 # Volunteer and CE sheets: counts in, names out
 # ---------------------------------------------------------------------------
 def test_volunteer_sheet_with_counts():

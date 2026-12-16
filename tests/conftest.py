@@ -61,3 +61,22 @@ def resources_df(*rows: tuple) -> pd.DataFrame:
 def sample_snapshot():
     from roundup import data
     return data.load_snapshot("sample")
+
+
+def _forget_demo_stores():
+    # A page test's run may load Roundup's modules afresh (roundup/code_reload.py), so the demo store
+    # can live in a newer copy of roundup.store than the one imported here: clear every copy.
+    import sys
+
+    from roundup import store
+    for mod in {id(m): m for m in (store, sys.modules.get("roundup.store")) if m is not None}.values():
+        mod.forget_demo_stores()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_demo_store():
+    """The demo store is shared by every session on a server (roundup/store.py): each test starts
+    from the invented seed, so no test sees another's changes."""
+    _forget_demo_stores()
+    yield
+    _forget_demo_stores()

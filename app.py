@@ -110,10 +110,13 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
     }
 
 
-# The TV upstairs (?board=ski-tv): only the board. No menus, no sidebar, nothing to click.
-if st.query_params.get("board") == "ski-tv":
+# The TV boards: only the board, no menus, no sidebar, nothing to click. ?board=ski-tv is the TV upstairs
+# (the ski sheet); ?board=tv is every program for the lobby, or the ones in &programs=equestrian,rec.
+_board = st.query_params.get("board")
+if _board in ("ski-tv", "tv"):
     st.navigation(list(make_pages(0).values()), position="hidden")
-    tv.render(ui.default_mode(), kiosk=True)
+    tv.render(ui.default_mode(), kiosk=True, ski=_board == "ski-tv",
+              departments=ui.programs_from_slugs(st.query_params.get("programs", "")) if _board == "tv" else None)
     st.stop()
 
 ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalabilitycenter.org
@@ -123,9 +126,10 @@ ctx = ui.context()
 pages = make_pages(len(ui.active_violations(ctx)))
 ui.PAGES.update(pages)
 if ctx.view.role == C.DISPLAY_ROLE:
-    # The display role sees the TV board and nothing else ("View as" stays in the sidebar for the demo).
+    # The display role sees the TV board and nothing else ("View as" stays in the sidebar for the demo):
+    # every program, or the ones picked under My programs.
     st.navigation(list(pages.values()), position="hidden")
-    tv.render(ctx.snap.mode, kiosk=False)
+    tv.render(ctx.snap.mode, kiosk=False, departments=ctx.view.departments or None)
     st.stop()
 # Every page is registered (a link or a shared address can open any of them); the menu in the sidebar
 # shows each role its own pages first and the rest under "More pages".
