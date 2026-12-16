@@ -1,4 +1,4 @@
-﻿"""roundup/code_reload.py: a running app loads the newest code when its files change.
+"""roundup/code_reload.py: a running app loads the newest code when its files change.
 
 Uses small invented packages written to a temporary folder, never the app's own files.
 """

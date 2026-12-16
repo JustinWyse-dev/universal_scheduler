@@ -105,15 +105,12 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
         kinds = st.pills("Kinds of need", [needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          selection_mode="multi", default=[needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          key="needs_kinds")
-    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
-    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
-    dept = st.selectbox("Program", ["All programs", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
-                        key="needs_dept", help="Staff looking for somewhere to help can see every program.",
-                        width=round(320 * ui.text_scale()))
+    shown = ui.program_choice(ctx, "needs_dept", help="Staff looking for somewhere to help can see every program.",
+                              width=round(360 * ui.text_scale()))
     last = day + timedelta(days=RANGES[span])
     events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
-    if dept != "All programs":
-        events = events[events["department"] == dept]
+    if shown is not None:
+        events = events[events["department"].isin(shown)]
     found = needs_mod.open_needs(events, day, last)
     want = {k for k, v in needs_mod.KINDS.items() if v["head"] in (kinds or [])}
     found = found[found["kind"].isin(want)] if not found.empty else found

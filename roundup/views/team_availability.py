@@ -35,25 +35,23 @@ def _audience_default(ctx: ui.Context) -> str:
     return "Volunteers" if ctx.view.role in ("Volunteer team",) else "Staff"
 
 
-def _filters(ctx: ui.Context) -> tuple[str, str]:
-    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
-    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+def _filters(ctx: ui.Context) -> tuple[str, list[str] | None]:
+    """Who, and which programs (None: every program; volunteers belong to every program)."""
     with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="team_filters"):
         who = st.segmented_control("Who", list(AUDIENCE), default=_audience_default(ctx),
                                    key="team_who") or _audience_default(ctx)
-        dept = st.selectbox("Program", ["Every program", *depts],
-                            index=(depts.index(mine) + 1) if mine in depts else 0, key="team_dept",
-                            width=round(260 * ui.text_scale()), disabled=who == "Volunteers")
-    return who, ("" if dept == "Every program" or who == "Volunteers" else dept)
+        depts = ui.program_choice(ctx, "team_dept", every="Every program", width=round(320 * ui.text_scale()),
+                                  disabled=who == "Volunteers")
+    return who, (None if who == "Volunteers" else depts)
 
 
-def _people(ctx: ui.Context, who: str, dept: str) -> pd.DataFrame:
-    """Everyone on the team being looked at: volunteers, or every staff member in the program."""
+def _people(ctx: ui.Context, who: str, depts: list[str] | None) -> pd.DataFrame:
+    """Everyone on the team being looked at: volunteers, or every staff member in the programs."""
     staff = ctx.snap.staff
     if who == "Volunteers":
         return staff[staff["role"] == "volunteer"].sort_values("name")
     team = staff[staff["role"] != "volunteer"]
-    return (team[team["department"] == dept] if dept else team).sort_values("name")
+    return (team[team["department"].isin(depts)] if depts is not None else team).sort_values("name")
 
 
 # ---------------------------------------------------------------------------
@@ -141,16 +139,17 @@ def _ask_form(ctx: ui.Context, today: date) -> None:
                "Tell them it's there the way you usually do.")
 
 
-def _requests_tab(ctx: ui.Context, who: str, dept: str, today: date) -> None:
+def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:
     reqs = ctx.plans.availability_requests
     reqs = reqs[reqs["status"] == "open"] if reqs is not None and not reqs.empty else pd.DataFrame()
     if not reqs.empty:
         reqs = reqs[reqs["audience"] == AUDIENCE[who]]
-        if dept and who == "Staff":
-            reqs = reqs[reqs["department"].fillna("").isin([dept, ""])]
+        if depts is not None and who == "Staff":
+            reqs = reqs[reqs["department"].fillna("").isin([*depts, ""])]
+    where = f" in {ui.programs_phrase(depts)}" if depts else ""
     if reqs.empty:
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('requests')}<span>No open requests to "
-                    f"{html.escape(AUDIENCE[who])}{' in ' + html.escape(dept) if dept else ''}.</span></div>",
+                    f"{html.escape(AUDIENCE[who])}{html.escape(where)}.</span></div>",
                     unsafe_allow_html=True)
     for r in (reqs.sort_values("due_day").to_dict("records") if not reqs.empty else []):
         _request_card(ctx, r, today)

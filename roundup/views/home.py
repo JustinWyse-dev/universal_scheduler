@@ -271,8 +271,8 @@ def _waiting_answers(ctx: ui.Context) -> int:
     if r is None or r.empty:
         return 0
     r = r[r["status"] == "proposed"]
-    if ctx.view.role == "Program manager" and ctx.view.department:
-        team = set(ctx.snap.staff.loc[ctx.snap.staff["department"] == ctx.view.department, "staff_id"])
+    if ctx.view.programs:
+        team = set(ctx.snap.staff.loc[ctx.snap.staff["department"].isin(ctx.view.programs), "staff_id"])
         r = r[r["staff_id"].isin(team)]
     return int(len(r))
 
@@ -385,7 +385,7 @@ def _rail_availability(ctx: ui.Context) -> None:
         reqs = reqs[reqs["audience"] == "volunteers"]
     if ctx.view.role == "Program manager" and not reqs.empty:
         reqs = reqs[(reqs["audience"] == "instructors")
-                    & reqs["department"].fillna("").isin([ctx.view.department, ""])]
+                    & reqs["department"].fillna("").isin([*ctx.view.programs, ""])]
     waiting = _waiting_answers(ctx) if ctx.view.role != "Volunteer team" else 0
     if reqs.empty and not waiting:
         return
@@ -421,13 +421,13 @@ def _filters(ctx: ui.Context, day_live: pd.DataFrame) -> tuple[set[str], str, bo
                                "or volunteers).")
         if _can_widen(ctx):
             st.toggle("Whole center", key="home_whole",
-                      help=f"Your program ({ctx.view.department}) is shown first. Turn this on to see every "
+                      help=f"Your programs ({ui.programs_phrase(ctx.view.programs)}) are shown first. Turn this on to see every "
                            "calendar at NAC.")
     return on, view, focus
 
 
 def _can_widen(ctx: ui.Context) -> bool:
-    return ctx.view.role == "Program manager" and bool(ctx.view.department)
+    return bool(ctx.view.programs)
 
 
 def _whole_center(ctx: ui.Context) -> bool:

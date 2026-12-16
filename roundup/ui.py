@@ -102,14 +102,27 @@ def load_planned(mode: str, role: str, db: rstore.Store | None = None):
 @dataclass
 class View:
     role: str = "Leadership"
-    department: str = ""
+    department: str = ""  # a program manager's first program (where Program schedules opens)
     staff_id: str = ""
     staff_name: str = ""
+    # "My programs": every program a program manager picked (department names). Empty: every program.
+    departments: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if self.department and not self.departments:
+            self.departments = [self.department]
+        if self.departments and not self.department:
+            self.department = self.departments[0]
+
+    @property
+    def programs(self) -> list[str]:
+        """A program manager's programs, or [] (every program) for any other role."""
+        return list(self.departments) if self.role == "Program manager" else []
 
     @property
     def label(self) -> str:
-        if self.role == "Program manager" and self.department:
-            return f"Program manager · {self.department}"
+        if self.programs:
+            return f"Program manager · {programs_phrase(self.programs)}"
         if self.role == "Staff member" and self.staff_name:
             return f"Staff member · {self.staff_name}"
         if self.role == "Volunteer" and self.staff_name:
@@ -118,9 +131,9 @@ class View:
 
     def scope(self, events: pd.DataFrame, staff: pd.DataFrame) -> pd.DataFrame:
         """The events this role would look at first."""
-        if self.role == "Program manager" and self.department:
-            team = set(staff.loc[staff["department"] == self.department, "staff_id"])
-            mask = (events["department"] == self.department) | events["staff"].apply(lambda s: bool(team & set(s)))
+        if self.programs:
+            team = set(staff.loc[staff["department"].isin(self.programs), "staff_id"])
+            mask = events["department"].isin(self.programs) | events["staff"].apply(lambda s: bool(team & set(s)))
             return events[mask]
         if self.role == "Staff member" and self.staff_id:
             return events[events["staff"].apply(lambda s: self.staff_id in s) | (events["event_type"] == "MOD")]
@@ -159,10 +172,17 @@ class View:
         if self.role == "Volunteer":
             # A volunteer isn't asked to fix the schedule: only what is about them.
             mask = violations["subject"] == self.staff_name if self.staff_name else mask & False
-        if self.role == "Program manager" and self.department:
-            team = set(staff.loc[staff["department"] == self.department, "name"])
+        if self.programs:
+            team = set(staff.loc[staff["department"].isin(self.programs), "name"])
             mask |= violations["subject"].isin(team)
         return violations[mask]
+
+
+def programs_phrase(depts: list[str], limit: int = 2) -> str:
+    """'Recreation', 'Recreation and Equestrian', or 'Recreation, Equestrian and 2 more'."""
+    if len(depts) > limit:
+        return f"{', '.join(depts[:limit])} and {len(depts) - limit} more"
+    return depts[0] if len(depts) == 1 else ", ".join(depts[:-1]) + " and " + depts[-1] if depts else ""
 
 
 @dataclass
@@ -335,6 +355,102 @@ def _role_to_address() -> None:
         st.query_params["as"] = slug
 
 
+# "My programs" in the address too (?programs=rec,equestrian, the programs' calendar names): a program
+# manager picks them once, every page opens filtered to them, and a bookmark or a shared link opens the
+# same view. No database: the address is the memory.
+PROGRAM_SLUGS = {cal: dept for dept, cal in C.DEPARTMENT_CALENDARS.items()}
+MY_PROGRAMS_KEY = "view_depts"
+
+
+def program_slug(dept: str) -> str:
+    return C.DEPARTMENT_CALENDARS.get(dept, "")
+
+
+def programs_from_slugs(text: str) -> list[str]:
+    """'rec,equestrian' -> ['Recreation', 'Equestrian'] (unknown names are skipped, order kept)."""
+    out = []
+    for slug in (text or "").lower().replace(" ", "").split(","):
+        dept = PROGRAM_SLUGS.get(slug)
+        if dept and dept not in out:
+            out.append(dept)
+    return out
+
+
+def _programs_from_address() -> None:
+    asked = (st.query_params.get("programs") or "").lower()
+    # Only a new address counts: leaving a page drops the address's extras, which mustn't clear the choice.
+    if asked and asked != st.session_state.get("_rb_programs_qp"):
+        st.session_state["_rb_programs_qp"] = asked
+        depts = programs_from_slugs(asked)
+        if depts:
+            st.session_state[MY_PROGRAMS_KEY] = depts
+
+
+def keep_view_in_address(view: View) -> None:
+    """Put the role and My programs back in the address on every page, so whatever page is bookmarked or
+    shared opens the same way. (Moving to another page drops them from the address.)"""
+    if auth.auth_mode() == auth.AZURE:
+        return  # signed in: the role comes from the sign-in, not the address
+    slug = role_slug(view.role)
+    if slug and st.query_params.get("as") != slug:
+        st.session_state["_rb_as_qp"] = slug
+        st.query_params["as"] = slug
+    progs = ",".join(program_slug(d) for d in view.programs if program_slug(d))
+    if progs:
+        if st.query_params.get("programs") != progs:
+            st.session_state["_rb_programs_qp"] = progs
+            st.query_params["programs"] = progs
+    elif "programs" in st.query_params:
+        del st.query_params["programs"]
+
+
+MY_PROGRAMS = "My programs"
+
+
+def program_choice(ctx: "Context", key: str, *, label: str = "Program", every: str = "All programs",
+                   help: str | None = None, width=None, disabled: bool = False, container=None) -> list[str] | None:
+    """A page's program filter. It opens on the program manager's own programs (My programs), and can show
+    every program or one other. Returns the programs to show, or None for every program."""
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = [d for d in ctx.view.programs if d in depts]
+    if len(mine) > 1:
+        options, index = [MY_PROGRAMS, every, *depts], 0
+    else:
+        options, index = [every, *depts], (depts.index(mine[0]) + 1 if mine else 0)
+    # When My programs change, the page opens on the new choice: an older pick on this page is dropped.
+    seen = f"_rb_pc_{key}"
+    if st.session_state.get(seen) != mine:
+        st.session_state[seen] = list(mine)
+        st.session_state.pop(key, None)
+    if key in st.session_state and st.session_state[key] not in options:
+        st.session_state.pop(key, None)
+    extra = {"width": width} if width is not None else {}
+    pick = (container or st).selectbox(
+        label, options, index=index, key=key, help=help, disabled=disabled,
+        format_func=lambda o: f"{MY_PROGRAMS} ({programs_phrase(mine)})" if o == MY_PROGRAMS else o, **extra)
+    if pick == MY_PROGRAMS:
+        return mine
+    if pick in (None, every):
+        return None
+    return [pick]
+
+
+def _my_programs_box(default: list[str]) -> list[str]:
+    """The sidebar's "My programs": pick once, every page follows."""
+    depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
+    _programs_from_address()
+    if MY_PROGRAMS_KEY not in st.session_state:
+        # Streamlit forgets a widget's value while it isn't drawn (another role), so a copy is kept.
+        st.session_state[MY_PROGRAMS_KEY] = (st.session_state.get("_rb_my_programs")
+                                             or [d for d in default if d in depts] or depts[:1])
+    chosen = st.multiselect("My programs", depts, key=MY_PROGRAMS_KEY, placeholder="Every program",
+                            help="Every page opens on these programs: Home, Calendar, Program schedules, what "
+                                 "needs people, conflicts, staff. Each page can still show every program. The "
+                                 "choice is kept in the address, so a bookmark or a shared link opens the same view.")
+    st.session_state["_rb_my_programs"] = list(chosen)
+    return list(chosen)
+
+
 class NoAccess(Exception):
     """Sign-in is on and this person may not see Roundup (no sign-in, or no Roundup role)."""
 
@@ -361,12 +477,9 @@ def _signed_in_view(staff: pd.DataFrame, user: auth.User) -> View:
     st.markdown(f"<div class='rb-signed-in'>{icons.icon('person')}<span><strong>{html.escape(user.name or user.email)}"
                 f"</strong><br><span class='rb-muted'>{html.escape(role)}</span></span></div>", unsafe_allow_html=True)
     if role == "Program manager":
-        depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
-        own = me["department"] if me is not None and me["department"] in depts else depts[0]
-        if "view_dept" not in st.session_state:
-            st.session_state["view_dept"] = own
-        view.department = st.selectbox("Program", depts, key="view_dept",
-                                       help="Opens on your own program; pick another to look at it.")
+        own = [me["department"]] if me is not None else []
+        view.departments = _my_programs_box(own)
+        view.department = view.departments[0] if view.departments else ""
     elif role in ("Staff member", "Volunteer"):
         if me is None:
             st.caption("Your sign-in address isn't on the shared calendars yet, so there's no schedule to show.")
@@ -389,9 +502,8 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
                              "to the address.")
     view = View(role=role)
     if role == "Program manager":
-        depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
-        view.department = st.selectbox("Your program", depts, key="view_dept",
-                                       help="Program schedules opens on this program's calendar.")
+        view.departments = _my_programs_box([])
+        view.department = view.departments[0] if view.departments else ""
     elif role == "Staff member":
         team = staff[staff["role"] != "volunteer"].sort_values("name")
         if team.empty:
@@ -441,6 +553,8 @@ def context() -> Context:
         st.title(C.APP_NAME, anchor=False)
         st.error(str(e), icon=":material/lock:")
         st.stop()
+    keep_view_in_address(view)
+    _calendars_follow_programs(view)
     db = open_store(mode)
     snap, violations, attention, plans = load_planned(mode, view.role, db)
     if st.session_state.get("_rb_access_open"):
@@ -2061,6 +2175,25 @@ def cal_on() -> set[str]:
     if "cal_on" not in st.session_state:
         st.session_state["cal_on"] = set(calendars.default_visible())
     return st.session_state["cal_on"]
+
+
+def program_calendars(depts: list[str]) -> list[str]:
+    """The calendars of these programs (config.DEPARTMENT_CALENDARS)."""
+    return [C.DEPARTMENT_CALENDARS[d] for d in depts if d in C.DEPARTMENT_CALENDARS]
+
+
+def _calendars_follow_programs(view: View) -> None:
+    """When a program manager's programs change, "My calendars" (shared by Home and Calendar) switches to
+    those programs' calendars; leaving the role puts the usual calendars back. Any calendar can still be
+    switched on or off by hand afterwards."""
+    applied = st.session_state.get("_rb_cal_programs")
+    progs = tuple(view.programs)
+    if progs and progs != applied:
+        _set_cals(program_calendars(list(progs)) or calendars.default_visible())
+        st.session_state["_rb_cal_programs"] = progs
+    elif not progs and applied:
+        _set_cals(calendars.default_visible())
+        st.session_state.pop("_rb_cal_programs", None)
 
 
 def _sync_cal(key: str) -> None:

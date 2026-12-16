@@ -226,14 +226,11 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
     c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
     span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span") \
         or "Next 14 days"
-    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
-    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
-    dept = c2.selectbox("Program", ["All programs", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
-                        key="asg_dept")
+    shown = ui.program_choice(ctx, "asg_dept", container=c2)
     last = day + timedelta(days=6 if span == "Next 7 days" else 13)
     events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
-    if dept != "All programs":
-        events = events[events["department"] == dept]
+    if shown is not None:
+        events = events[events["department"].isin(shown)]
     found = needs_mod.open_needs(events, day, last)
     found = found[found["kind"].isin(["instructor", "staff", "horse"])]
     if found.empty:
@@ -441,10 +438,11 @@ def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = 
         ui.name_button(k, f"Decline: {text}")
 
 
-def _people(ctx: ui.Context, dept: str) -> pd.DataFrame:
+def _people(ctx: ui.Context, depts: list[str] | None) -> pd.DataFrame:
+    """Staff (not volunteers) in these programs; None: everyone."""
     staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"]
-    if dept != "Everyone":
-        staff = staff[staff["department"] == dept]
+    if depts is not None:
+        staff = staff[staff["department"].isin(depts)]
     return staff.sort_values("name")
 
 
@@ -479,7 +477,7 @@ def time_off_table(ctx: ui.Context, first: date, last: date, staff_ids: set[str]
 def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
     """Weekly hours for someone: a manager's change applies at once; a staff member's own is a proposal."""
     if staff_id is None:
-        people = _people(ctx, "Everyone")
+        people = _people(ctx, None)
         staff_id = st.selectbox("Person", list(people["staff_id"]),
                                 format_func=dict(zip(people["staff_id"], people["name"])).get, key=f"{key}-who")
     days = st.pills("Days", WEEKDAYS, selection_mode="multi", default=WEEKDAYS[:5], key=f"{key}-days")
@@ -509,7 +507,7 @@ def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> Non
 def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
     """Time off: never asks why (it shows as "Time off")."""
     if staff_id is None:
-        people = _people(ctx, "Everyone")
+        people = _people(ctx, None)
         staff_id = st.selectbox("Person", list(people["staff_id"]),
                                 format_func=dict(zip(people["staff_id"], people["name"])).get, key=f"{key}-who")
     c1, c2 = st.columns([1.2, 2])
@@ -542,11 +540,8 @@ def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = N
     `people`: the team to show; None asks which."""
     ui.section("Weekly hours")
     if people is None:
-        depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
-        mine = ctx.view.department if ctx.view.role == "Program manager" else ""
-        dept = st.selectbox("Team", ["Everyone", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
-                            key="avail_dept", width=round(320 * ui.text_scale()))
-        people = _people(ctx, dept)
+        people = _people(ctx, ui.program_choice(ctx, "avail_dept", label="Team", every="Everyone",
+                                                width=round(360 * ui.text_scale())))
     grid = weekly_grid(ctx, people, day)
     st.dataframe(grid, hide_index=True, key="avail_grid")
     missing = int((grid["On file"] == "Not yet").sum()) if not grid.empty else 0

@@ -33,8 +33,8 @@ def render(ctx: ui.Context) -> None:
     wk = c[0].selectbox("Week", weeks, index=weeks.index(default_wk) if default_wk in weeks else 0,
                         format_func=lambda w: _week_label(w, complete), key="staff_week")
     staff = ctx.snap.staff
-    if ctx.view.role == "Program manager" and ctx.view.department:
-        staff = staff[staff["department"] == ctx.view.department]
+    if ctx.view.programs:
+        staff = staff[staff["department"].isin(ctx.view.programs)]
     elif ctx.view.role == "Staff member" and ctx.view.staff_id:
         staff = staff[staff["staff_id"] == ctx.view.staff_id]
     depts = c[1].multiselect("Department", sorted(staff["department"].unique()), key="staff_dept")

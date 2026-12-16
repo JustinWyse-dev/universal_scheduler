@@ -28,8 +28,8 @@ def _choices(ctx: ui.Context) -> pd.DataFrame:
     staff = ctx.snap.staff
     if ctx.view.role == "Volunteer team":
         return staff[staff["role"] == "volunteer"]
-    if ctx.view.role == "Program manager" and ctx.view.department:
-        mine = staff[(staff["department"] == ctx.view.department) & (staff["role"] != "volunteer")]
+    if ctx.view.programs:
+        mine = staff[staff["department"].isin(ctx.view.programs) & (staff["role"] != "volunteer")]
         return pd.concat([mine, staff[staff["role"] == "volunteer"]])
     return staff
 
