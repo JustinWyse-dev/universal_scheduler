@@ -281,6 +281,22 @@ SKI_SHIFT_HALVES = {"AM": (time(8, 30), time(12, 0)), "PM": (time(12, 0), time(1
 SKI_DEFAULT_LOCATION = "McGrath Mountain Center"
 # Resort codes from the workbook key; lessons there are off campus.
 SKI_RESORTS = {"DV": "Deer Valley", "CY": "Canyons", "BR": "Brighton"}
+# The team's other sheets, as counts only (roundup/sources/ski_extra.py), imported with
+#   python -m roundup.import_schedule ski-volunteers "<file>"   and   ... ski-ce "<file>"
+# Their exact columns are TO CONFIRM once the real exports are in hand.
+SKI_VOLUNTEERS_FILE = "ski_volunteers.csv"
+SKI_CE_FILE = "ski_ce_trainings.csv"
+# The NAC SKI&SB Outlook calendar isn't shared with this account yet (OUTLOOK_CALENDARS).
+SKI_CALENDAR_SHARED = False
+
+# The upstairs TV board (?board=ski-tv). Built for 1920x1080, read from 4-5 m away. TO CONFIRM with the
+# Ski & Snowboard team: the TV's browser and resolution, and how long each page should stay up.
+TV_PAGE_SECONDS = 12        # each page of the day stays up this long
+TV_ROWS_PER_PAGE = 9        # lessons per page at 32px+ text on a 1080-pixel-tall screen
+TV_REFRESH_SECONDS = 300    # reload the latest data every 5 minutes
+TV_STALE_MINUTES = 90       # older data gets a "may be out of date" banner (real data only)
+TV_NEXT_MINUTES = 75        # lessons starting within this many minutes are highlighted
+TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so a day is always ahead
 
 # ---------------------------------------------------------------------------
 # Equestrian session sheet (one tab per week, downloaded from Google Sheets)
@@ -688,4 +704,6 @@ SALES_LEAD_YEARS = 2            # how far back past group bookings go
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)
 # ---------------------------------------------------------------------------
-VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Group reservations"]
+VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Group reservations", "Display (TV board)"]
+# The display role sees only the TV board: no menus, nothing to click.
+DISPLAY_ROLE = "Display (TV board)"

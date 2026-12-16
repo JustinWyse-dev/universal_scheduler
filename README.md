@@ -16,7 +16,7 @@ The menu across the top groups the pages into **Schedules**, **Plan & check** an
 |---|---|
 | Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then the day as a **Timeline** (a row per calendar), **Time blocks** (every program in each of Recreation's time blocks side by side, the whole day on one screen; what Leadership sees first) or a **List**, then who's on duty, vehicles and rooms, and links to each program's schedule |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
-| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard daily board with what Salesforce has booked beside it, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
+| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (Today's board with what Salesforce has booked beside it, Week at a glance, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
 | Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours; volunteers are counted, never named), and **Who's free** for any time block and program |
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
@@ -178,6 +178,40 @@ board shows when that was). What is kept, and what isn't:
 | FLEX rows | Flex instructors get their own section on the board; one with nothing assigned is **on call** |
 | Rows with no instructor | "Needs an instructor" row at the top of the board, and an item on Home |
 
+**Ski volunteer shifts and CE trainings** (counts only). Download the front-of-house tab, the
+back-of-house sheets and the CE training sign-up sheet as Excel, and import each:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-volunteers "C:\path\to\front of house.xlsx"
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-ce "C:\path\to\CE sign-ups.xlsx"
+```
+
+Each keeps only the date, shift, role and how many spots are needed and filled (or a training's seats
+and sign-ups). A sheet that lists one name per row is counted, and the names are dropped before
+anything is written. A volunteer import replaces only the days and areas it covers, so front and back
+of house can come in separately. Until a file is imported, its tab says what's needed. The exact
+columns are TO CONFIRM once the real exports are in hand.
+
+#### The TV board
+
+The screen upstairs shows today's lessons: open the app's address with `?board=ski-tv` at the end
+(for example `http://localhost:8501/?board=ski-tv`). It has no menus and nothing to click, and is built
+for a 1920×1080 screen read from across the room: time, lesson, instructor, rider initials or a
+group's head count, and where (offsite lessons marked). Lessons starting soon are highlighted, lessons
+that need an instructor are pinned at the top, and flex and on-call instructors are along the bottom.
+
+- It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the data every five minutes
+  without reloading the page. With reduce motion on (the app setting, the screen's own setting or
+  `&motion=reduce` in the address) it steps from page to page instead of scrolling.
+- It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only).
+- Only instructor names and rider initials appear: never notes, support needs, equipment or contact
+  details, and volunteers are counted, not named.
+- "View as: Display (TV board)" shows the same board inside the app. In sample mode `&day=YYYY-MM-DD`
+  opens it on another day, and its clock starts at 8:45 AM so the demo always has a day ahead.
+
 #### How ski lessons line up with Salesforce
 
 Two sources describe the same ski lessons, and neither has the whole picture:
@@ -193,7 +227,7 @@ booked in Salesforce against people in lessons on the sheet.
 
 - **Ski & Snowboard schedule**: the daily board starts with a "Booked in Salesforce" row (✔ the totals
   match, ⓘ the sheet has more, ⚠ Salesforce has bookings the sheet doesn't show). Week at a glance
-  has both counts per day, and the **Salesforce bookings** tab lists every lesson type with its spots.
+  has both counts per day, and the **Salesforce match** tab lists every lesson type with its spots.
 - **A Salesforce lesson's pop-up** shows who the sheet has teaching that half day, instead of
   "nobody assigned".
 - **Home and Calendar show each lesson once.** On days the sheet covers, they show the sheet's lessons
@@ -359,8 +393,10 @@ The step-by-step guide for the Salesforce admin and IT is `docs/SALESFORCE_CONNE
 | `roundup/sample_data.py` | Generates `data/sample/` |
 | `roundup/views/` | One file per page (`programs.py` holds the tailored program schedules) |
 | `roundup/calendars.py` | Which calendar each event belongs to, and calendar colors in light and dark |
-| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski or Equestrian sheet) into `data/raw/` |
+| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski or Equestrian sheet, ski volunteer shifts, CE trainings) into `data/raw/` |
 | `roundup/skisync.py` | Lines the Salesforce ski bookings up with the ski sheet, by day and half day |
+| `roundup/skiseason.py` | The ski season week by week, and the volunteer and CE sheets in numbers |
+| `roundup/tv.py` | What the ski TV board shows (`views/tv.py` draws it) |
 | `roundup/eqsync.py` | Lines the Equestrian sheet's groups up with the NAC Equestrian Outlook calendar |
 | `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads, the Accessibility & display panel |
 | `roundup/access.py` | The display settings, the cookie that keeps them, phone detection, and the CSS for each setting and for small screens |

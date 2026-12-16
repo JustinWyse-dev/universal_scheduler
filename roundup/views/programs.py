@@ -1,8 +1,10 @@
 """Program schedules: each calendar in the shape its team works in.
 
 Every calendar in config.CALENDARS names a "view". Tailored views:
-  ski         the daily board (instructors x AM/PM) with what Salesforce has booked beside it,
-              the week at a glance and the week's Salesforce bookings
+  ski         one section for the whole team: Today (instructors x AM/PM, with what Salesforce has
+              booked beside it), the week at a glance, the season by week, volunteer shifts (front and
+              back of house, counts only), CE trainings, the team's Outlook calendar and the Salesforce
+              match. Links to the TV board (?board=ski-tv).
   equestrian  the session sheet: each day as the sheet lays it out, the week, horses x days,
               volunteer spots, and the sheet's groups against the NAC Equestrian Outlook calendar
   school      the school district term: visits, the monthly rotation, room notes
@@ -23,7 +25,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import people, rules, skisync, ui
+from .. import data, people, rules, skiseason, skisync, ui
 from ..sources import equestrian, ski
 
 PAGE = "programs"
@@ -559,19 +561,204 @@ def _picked_ski_day() -> None:
         ui.set_day(st.session_state["ski_day"])
 
 
+def _needs_export(what: str, kind: str, ask: str) -> None:
+    """A tab whose export hasn't come in yet: say so, who has it, and the one command that brings it in."""
+    st.markdown(f"<div class='rb-banner' role='note'><strong>ⓘ No {html.escape(what)} yet.</strong> "
+                f"{html.escape(ask)} Then bring it in (names are dropped on the way in; only counts are kept):"
+                "</div>", unsafe_allow_html=True)
+    st.code(f'.\\.venv\\Scripts\\python.exe -m roundup.import_schedule {kind} "<the downloaded file>.xlsx"',
+            language="powershell")
+
+
+def _imported(ctx: ui.Context, key: str) -> str:
+    for s in data.source_times(ctx.snap):
+        if s.key == key and s.as_of:
+            return f"Imported {ui.fmt_stamp(s.as_of)}."
+    return ""
+
+
+def _fill_cell(filled: int, needed: int) -> str:
+    if not needed:
+        return "<span class='rb-muted'>—</span>"
+    gap = max(needed - filled, 0)
+    return _cell(f"{min(filled, needed)} of {needed}", "volunteers", "rb-unstaffed" if gap else "",
+                 f"{gap} short" if gap else "full", f"{min(filled, needed)} of {needed} spots filled"
+                 + (f", {gap} short" if gap else ""))
+
+
+def _ski_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
+    vols = ctx.snap.ski_volunteers
+    if vols is None:
+        _needs_export("volunteer shift export", "ski-volunteers",
+                      "Ask the Ski & Snowboard team for the front-of-house tab (two weeks out) and the "
+                      "back-of-house sheets, downloaded as Excel.")
+        return
+    week = skiseason.totals(vols, days[0], days[-1])
+    soon = skiseason.short(vols, today, today + timedelta(days=13))
+    pills = []
+    for area in skiseason.AREAS:
+        filled, needed = week[area]
+        if needed:
+            pills.append(f"<span class='rb-stat'><b>{filled} of {needed}</b> {area} spots filled this week</span>")
+    n_short = int(soon["short"].sum()) if not soon.empty else 0
+    pills.append(_pill(n_short, "spots short in the next two weeks", alert=True, one="spot short in the next two weeks"))
+    st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
+    if not soon.empty:
+        ui.subsection("Short in the next two weeks")
+        items = []
+        for d, g in soon.groupby("date", sort=True):
+            n = int(g["short"].sum())
+            parts = ", ".join(f"{html.escape(r['role'])} {html.escape(r['shift'])}"
+                              + (" (back of house)" if r["area"] == "back of house" else "")
+                              + (f" ×{int(r['short'])}" if r["short"] > 1 else "") for r in g.to_dict("records"))
+            items.append(f"<li><b>{d:%a %b} {d.day}</b> · {n} spot{'s' if n != 1 else ''} short: {parts}</li>")
+        st.markdown(f"<ul class='rb-shortlist'>{''.join(items)}</ul>", unsafe_allow_html=True)
+    for area in skiseason.AREAS:
+        grid = skiseason.week_grid(vols, days, area)
+        ui.subsection(area.capitalize() + " this week")
+        if not grid:
+            st.caption(f"No {area} shifts on the sheet this week.")
+            continue
+        _board("Role and shift", [_day_head(d, today) for d in days],
+               [(label, [_fill_cell(*cells.get(d, (0, 0))) for d in days]) for label, cells in grid])
+    back = skiseason.by_month(vols, "back of house")
+    if not back.empty:
+        with st.expander("Back of house, the season by month", icon=":material/calendar_view_month:"):
+            st.dataframe(pd.DataFrame({"Month": back["month"], "Shifts": back["shifts"], "Spots": back["needed"],
+                                       "Filled": back["filled"], "Short": back["short"]}),
+                         hide_index=True, width="stretch",
+                         column_config={"Month": st.column_config.DateColumn(format="MMMM YYYY")})
+    st.caption("Counts only: the volunteer sheets list names, and Roundup keeps how many, never who. "
+               f"Volunteers sign up through the team's sheets. {_imported(ctx, 'ski_volunteers')}")
+
+
+def _ski_ce(ctx: ui.Context, today: date) -> None:
+    ce = ctx.snap.ski_ce
+    if ce is None:
+        _needs_export("CE training sign-up export", "ski-ce",
+                      "Ask the Ski & Snowboard team for the CE training sign-up sheet, downloaded as Excel.")
+        return
+    coming, held = skiseason.ce_split(ce, today)
+    full = int((coming["left"] <= 0).sum()) if not coming.empty else 0
+    seats = int(coming["left"].clip(lower=0).sum()) if not coming.empty else 0
+    st.markdown("<div class='rb-stats'>" + _pill(len(coming), "trainings coming up", one="training coming up")
+                + _pill(seats, "seats open", one="seat open") + _pill(full, "full") + "</div>",
+                unsafe_allow_html=True)
+
+    def table(df: pd.DataFrame) -> pd.DataFrame:
+        when = [f"{rules.fmt_range(*_t(d, (pd.Timestamp(a).time(), pd.Timestamp(b).time())))}" if a and b else ""
+                for d, a, b in zip(df["date"], df["start"], df["end"])]
+        status = ["Full" if pd.notna(x) and x <= 0 else (f"{int(x)} open" if pd.notna(x) else "")
+                  for x in df["left"]]
+        return pd.DataFrame({"Date": df["date"], "Time": when, "Training": df["title"],
+                             "Signed up": df["signed_up"], "Seats": df["capacity"], "Status": status})
+
+    if coming.empty:
+        st.info("No CE trainings coming up on the sign-up sheet.")
+    else:
+        st.dataframe(table(coming), hide_index=True, width="stretch",
+                     column_config={"Date": st.column_config.DateColumn(format="ddd MMM D"),
+                                    "Signed up": st.column_config.NumberColumn(format="%d"),
+                                    "Seats": st.column_config.NumberColumn(format="%d")})
+    if not held.empty:
+        with st.expander(f"Already held ({len(held)})", icon=":material/history:"):
+            st.dataframe(table(held), hide_index=True, width="stretch",
+                         column_config={"Date": st.column_config.DateColumn(format="ddd MMM D")})
+    st.caption(f"Counts only: who signed up stays on the team's sheet. {_imported(ctx, 'ski_ce')}")
+
+
+def _go_week(day: date) -> None:
+    ui.set_day(day)
+
+
+def _ski_season(ctx: ui.Context, days: list[date], today: date) -> None:
+    first, last = C.SKI_SEASON
+    weeks = skiseason.season_weeks(ctx.snap.ski_sync, ctx.snap.ski_volunteers, ctx.snap.ski_ce)
+    if weeks.empty:
+        st.info("No ski season is set (SKI_SEASON in roundup/config.py).")
+        return
+    this = skiseason.monday(today)
+    n = len(weeks)
+    at = next((i for i, w in enumerate(weeks["week"]) if w == this), None)
+    where = (f"week {at + 1} of {n}" if at is not None else
+             ("starts soon" if today < first else "over"))
+    st.markdown("<div class='rb-stats'>"
+                f"<span class='rb-stat'><b>{first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}</b>"
+                f" · {where}</span>"
+                + _pill(int(weeks["booked"].sum()), "booked in Salesforce this season")
+                + _pill(int(weeks["open"].sum()), "lessons need an instructor", alert=True, one="lesson needs an instructor")
+                + "</div>", unsafe_allow_html=True)
+    vol = ctx.snap.ski_volunteers is not None
+    table = pd.DataFrame({
+        "Week of": weeks["week"],
+        "When": ["This week" if w == this else ("Past" if w < this else "") for w in weeks["week"]],
+        "Booked in Salesforce": weeks["booked"],
+        "Spots left": weeks["spots_left"],
+        "People in lessons (sheet)": [p if d else None for p, d in zip(weeks["people"], weeks["sheet_days"])],
+        "Need an instructor": weeks["open"],
+        "Booked, not on the sheet": weeks["gap"],
+        "Volunteer spots": [f"{f} of {v}" if v else "" for f, v in zip(weeks["vol_filled"], weeks["vol_needed"])],
+        "CE trainings": weeks["ce"],
+    })
+    if not vol:
+        table = table.drop(columns=["Volunteer spots"])
+    state = st.dataframe(table, hide_index=True, width="stretch", height=min(640, 38 + 35 * len(table)),
+                         on_select="rerun", selection_mode="single-row", key=f"ski-season-{ui.nonce('skiseason')}",
+                         column_config={"Week of": st.column_config.DateColumn(format="ddd MMM D"),
+                                        "People in lessons (sheet)": st.column_config.NumberColumn(
+                                            format="%d", help="Blank: the ski sheet doesn't reach that week yet")})
+    st.caption("Tick a week to go to it: Today and Week at a glance then show that week. "
+               f"{_sheet_span(ctx)} Weeks it doesn't reach show Salesforce bookings only. {_ski_stamp(ctx)}")
+    picked = state.selection.rows if state and state.selection else []
+    if picked:
+        ui.set_day(weeks.iloc[picked[0]]["week"])
+        ui.bump("skiseason")
+        st.rerun()
+
+
+def _ski_calendar(ctx: ui.Context, days: list[date], today: date) -> None:
+    if not C.SKI_CALENDAR_SHARED:
+        st.markdown(
+            "<div class='rb-banner' role='note'><strong>ⓘ The Ski & Snowboard Outlook calendar isn't shared with "
+            "Roundup yet.</strong> It holds session dates and first group bookings. Once it is shared with the "
+            "account that runs /refresh-data, turn it on in <code>OUTLOOK_CALENDARS</code> and "
+            "<code>SKI_CALENDAR_SHARED</code> in roundup/config.py; it then shows here week by week. Until then, "
+            "this is Ski & Snowboard on the other shared calendars.</div>", unsafe_allow_html=True)
+    view_week(ctx, "ski", days, today, sources=("outlook",))
+
+
+def _tv_link(ctx: ui.Context, day: date) -> None:
+    # Sample data: open the demo board on the day showing here. Real data: the TV always shows today.
+    url = "./?board=ski-tv" + (f"&day={day.isoformat()}" if ctx.snap.mode == "sample" else "")
+    st.link_button("Open the TV board", url, icon=":material/tv:",
+                   help="Today's lessons for the screen upstairs: pages by itself, refreshes every few minutes. "
+                        "Opens in a new tab.")
+
+
 def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     shared = ui.current_day(ctx)
     day = shared if days[0] <= shared <= days[-1] else days[0]
     if st.session_state.get("ski_day") != day:
         st.session_state["ski_day"] = day
-    tab_day, tab_week, tab_booked = st.tabs(["Daily board", "Week at a glance", "Salesforce bookings"])
-    with tab_day:
-        st.segmented_control("Day", days, key="ski_day", required=True, label_visibility="collapsed",
-                             on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
+    tabs = st.tabs(["Today", "Week at a glance", "Season", "Volunteers", "CE trainings", "Calendar",
+                    "Salesforce match"])
+    with tabs[0]:
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", key="ski_daybar"):
+            st.segmented_control("Day", days, key="ski_day", required=True, label_visibility="collapsed",
+                                 on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
+            _tv_link(ctx, st.session_state.get("ski_day") or day)
         _ski_day(ctx, st.session_state.get("ski_day") or day)
-    with tab_week:
+    with tabs[1]:
         _ski_week(ctx, days, today)
-    with tab_booked:
+    with tabs[2]:
+        _ski_season(ctx, days, today)
+    with tabs[3]:
+        _ski_volunteers(ctx, days, today)
+    with tabs[4]:
+        _ski_ce(ctx, today)
+    with tabs[5]:
+        _ski_calendar(ctx, days, today)
+    with tabs[6]:
         _ski_bookings_week(ctx, days, today)
 
 
@@ -998,10 +1185,12 @@ def _flag(status: str) -> str:
     return "x" if status == "cancelled" else ("p" if status in C.PENDING_STATUSES else "c")
 
 
-def view_week(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = ()) -> None:
     evs = ui.in_range(ctx.snap.events, days[0], days[-1])
     # astype(bool): an empty week's mask would otherwise be read as a list of columns
     evs = evs[evs["cals"].apply(lambda cs: cal in cs).astype(bool)]
+    if sources:
+        evs = evs[evs["source"].isin(sources)]
     c1, c2 = st.columns([1, 1])
     show_shifts = c1.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
     show_cancelled = c2.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)

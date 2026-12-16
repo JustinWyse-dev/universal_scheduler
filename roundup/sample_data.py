@@ -699,6 +699,47 @@ class Generator:
         return pd.DataFrame(rows, columns=ski.SNAPSHOT_COLUMNS)
 
     # ----- equestrian session sheet (the Excel import's cleaned rows) -------
+    def ski_volunteers(self) -> pd.DataFrame:
+        """Ski volunteer shifts as counts: front of house two weeks out, back of house for the window.
+        Planted: the first Saturday's afternoon fitting shift is short two people."""
+        rng = random.Random(C.SAMPLE_SEED + 19)
+        rows = []
+        foh = [("Check-in desk", 2), ("Equipment fitting", 3), ("Lift assist", 2)]
+        boh = [("Equipment tuning", 2), ("Lodge set-up", 1)]
+        d = self.start
+        while d <= self.end:
+            if C.SKI_SEASON[0] <= d <= C.SKI_SEASON[1] and d != date(2026, 12, 25):
+                weekend = d.weekday() >= 5
+                if self.anchor <= d < self.anchor + timedelta(days=14):
+                    for shift in ("AM", "PM"):
+                        for role, n in foh:
+                            need = n + (1 if weekend else 0)
+                            filled = max(0, need - rng.choice([0, 0, 0, 1]))
+                            if weekend and shift == "PM" and role == "Equipment fitting" and d.weekday() == 5 \
+                                    and d < self.anchor + timedelta(days=7):
+                                filled = need - 2
+                            rows.append({"date": d.isoformat(), "area": "front of house", "shift": shift, "role": role,
+                                         "needed": need, "filled": filled})
+                if d.weekday() in (0, 3):
+                    for role, n in boh:
+                        rows.append({"date": d.isoformat(), "area": "back of house", "shift": "Day", "role": role,
+                                     "needed": n, "filled": max(0, n - rng.choice([0, 0, 1]))})
+            d += timedelta(days=1)
+        return pd.DataFrame(rows, columns=["date", "area", "shift", "role", "needed", "filled"])
+
+    def ski_ce(self) -> pd.DataFrame:
+        """Continuing-education trainings for ski instructors and volunteers: counts only."""
+        rng = random.Random(C.SAMPLE_SEED + 23)
+        titles = [("Teaching Progressions Clinic", "17:30", "19:30", 16), ("Sit-ski Refresher", "08:00", "09:00", 10),
+                  ("Lift Evacuation Practice", "15:30", "16:30", 20), ("New Volunteer Orientation", "18:00", "20:00", 24)]
+        rows = []
+        for i, offset in enumerate(range(-4, 30, 5)):
+            title, start, end, cap = titles[i % len(titles)]
+            d = self.anchor + timedelta(days=offset)
+            rows.append({"date": d.isoformat(), "start": start, "end": end, "title": title, "capacity": cap,
+                         "signed_up": min(cap, rng.randint(cap // 3, cap))})
+        return pd.DataFrame(rows, columns=["date", "start", "end", "title", "capacity", "signed_up"])
+
     def equestrian_schedule(self) -> pd.DataFrame:
         """Two weeks of the Equestrian session sheet: private and group riding lessons with horses and
         volunteer roles (counts only), the manager on duty, and three groups to compare with Outlook:
@@ -822,6 +863,8 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         C.SKI_SCHEDULE_FILE: ski_rows,
         C.EQUESTRIAN_SCHEDULE_FILE: gen.equestrian_schedule(),
         C.SCHOOL_DISTRICT_FILE: gen.school_district(),
+        C.SKI_VOLUNTEERS_FILE: gen.ski_volunteers(),
+        C.SKI_CE_FILE: gen.ski_ce(),
     }
     for name, df in files.items():
         df.to_csv(folder / name, index=False, encoding="utf-8")

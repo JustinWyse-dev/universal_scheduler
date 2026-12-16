@@ -39,6 +39,16 @@ def has_real_data() -> bool:
     return (C.RAW_DIR / data.SNAPSHOT_FILE).exists()
 
 
+def load(mode: str):
+    """The snapshot, its rule results and what needs attention (cached until new files arrive)."""
+    return _load(mode, data.snapshot_stamp(mode))
+
+
+def default_mode() -> str:
+    """The data mode without the sidebar's choice (the TV board has no sidebar)."""
+    return data.resolve_mode() if has_real_data() else "sample"
+
+
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles; not permissions)
 # ---------------------------------------------------------------------------
@@ -184,6 +194,9 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
             labels = dict(zip(people["staff_id"], people["name"] + " · " + people["role"]))
             sid = st.selectbox("Person", list(labels), format_func=labels.get, key="view_person")
             view.staff_id, view.staff_name = sid, dict(zip(people["staff_id"], people["name"]))[sid]
+    elif role == C.DISPLAY_ROLE:
+        st.caption("Shows only the ski TV board, as the screen upstairs does. On the TV itself, add "
+                   "`?board=ski-tv` to the address: no menus, nothing to click.")
     return view
 
 
@@ -375,8 +388,10 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 [data-testid="stSidebarHeader"] button:hover {{ background: rgba(255, 255, 255, .14) !important; }}
 [data-testid="stHeader"] :focus-visible, [data-testid="stSidebarHeader"] :focus-visible {{
   outline: 3px solid #FFFFFF !important; outline-offset: 2px !important; }}
-[data-testid="stSidebarContent"] {{ background: linear-gradient(to bottom, {C.NAVY} 0, {C.NAVY} var(--rb-bar),
-  {C.ORANGE} var(--rb-bar), {C.ORANGE} calc(var(--rb-bar) + 3px), transparent calc(var(--rb-bar) + 3px))
+/* The top bar is border-box: its 3px orange line is the bar's last 3px. The sidebar's line sits at
+   exactly the same height, so the two read as one line when the sidebar is open. */
+[data-testid="stSidebarContent"] {{ background: linear-gradient(to bottom, {C.NAVY} 0, {C.NAVY} calc(var(--rb-bar) - 3px),
+  {C.ORANGE} calc(var(--rb-bar) - 3px), {C.ORANGE} var(--rb-bar), transparent var(--rb-bar))
   no-repeat local; scrollbar-gutter: auto !important; }}
 [data-testid="stSidebarHeader"] {{ height: var(--rb-bar) !important; min-height: 0 !important; align-items: center;
   margin-bottom: 1.25rem !important; }}
@@ -418,6 +433,8 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   background:var(--rb-surface); color:var(--rb-ink); font-size:.86rem; border:1px solid var(--rb-border); }}
 .rb-stat b {{ font-size:1rem; color:var(--rb-heading); }}
 .rb-stat.rb-stat-alert {{ border:2px solid var(--rb-accent); }}
+.rb-shortlist {{ margin:.1rem 0 .9rem 0; padding-left:1.2rem; }}
+.rb-shortlist li {{ margin:.15rem 0; border-left:4px solid var(--rb-accent); padding-left:.5rem; list-style:none; }}
 .rb-board-wrap {{ max-height: 640px; overflow:auto; border:1px solid var(--rb-border); border-radius:8px; }}
 .rb-board {{ width:100%; border-collapse:separate; border-spacing:0; font-size:.92rem; }}
 .rb-board thead th {{ text-align:left; font-weight:700; color:var(--rb-muted); padding:.45rem .55rem;

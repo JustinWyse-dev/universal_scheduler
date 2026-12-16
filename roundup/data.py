@@ -19,7 +19,7 @@ from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
 from .salesforce import adapters as sf_adapters
 from .salesforce import settings as sf_settings
-from .sources import equestrian, manual, metabase, outlook, school, ski
+from .sources import equestrian, manual, metabase, outlook, school, ski, ski_extra
 from .sources.outlook import SNAPSHOT_FILE
 
 _ROLE_FROM_TYPE = {
@@ -56,6 +56,9 @@ class Snapshot:
     # Salesforce: which backend read it ("sample", "snapshot" or "live") and each source's "as of".
     sf_mode: str = ""
     salesforce: dict = field(default_factory=dict)
+    # Ski & Snowboard volunteer shifts and CE trainings, as counts (None: no export yet).
+    ski_volunteers: pd.DataFrame | None = None
+    ski_ce: pd.DataFrame | None = None
 
 
 def resolve_mode(requested: str | None = None) -> str:
@@ -202,7 +205,8 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing,
                     skisync.build(events, staff), _imported_at(folder / C.SKI_SCHEDULE_FILE) if mode == "real" else "",
                     eq_sync, _imported_at(folder / C.EQUESTRIAN_SCHEDULE_FILE) if mode == "real" else "",
-                    equestrian.read_rows(folder), reader.mode, reader.status())
+                    equestrian.read_rows(folder), reader.mode, reader.status(),
+                    ski_extra.load_volunteers(folder), ski_extra.load_ce(folder))
 
 
 def load_group_history(mode: str | None = None) -> pd.DataFrame:
@@ -266,6 +270,8 @@ def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTi
     for key, label, stamp, file in (("ski", "Ski & Snowboard sheet", snap.ski_imported_at, C.SKI_SCHEDULE_FILE),
                                     ("equestrian", "Equestrian session sheet", snap.eq_imported_at,
                                      C.EQUESTRIAN_SCHEDULE_FILE),
+                                    ("ski_volunteers", "Ski volunteer shifts", "", C.SKI_VOLUNTEERS_FILE),
+                                    ("ski_ce", "Ski CE trainings", "", C.SKI_CE_FILE),
                                     ("school", "SLC School District term", "", C.SCHOOL_DISTRICT_FILE)):
         path = snap.folder / file
         when = stamp or (sheet_time if path.exists() else "") or (_imported_at(path) if snap.mode == "real" else "")

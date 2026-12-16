@@ -108,6 +108,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   totals, never booking by booking (that would take participant records). Never add instructors to a
   Salesforce offering's `staff`: the same person would then look double-booked. Home and Calendar show
   each lesson once (`ui.Context.fold_ski`). Tests: `tests/test_skisync.py`.
+- **Ski section and TV board**: `view_ski` in `views/programs.py` has Today, Week at a glance, Season,
+  Volunteers, CE trainings, Calendar and Salesforce match. Volunteer shifts and CE sign-ups come in as
+  counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file says what's
+  needed); the season sums are in `roundup/skiseason.py`. The TV board (`?board=ski-tv`, or "View as:
+  Display (TV board)") is `roundup/tv.py` (what it shows) and `views/tv.py` (drawing, clock, paging,
+  refresh); `app.py` sends both there before the page menu. Settings `TV_*` in `config.py`. Only
+  instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. The page menu runs across
   the top (`st.navigation(position="top")`); the sidebar holds only "View as", accessibility and the

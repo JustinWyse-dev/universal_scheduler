@@ -18,6 +18,15 @@ columns and support notes are dropped. Only the cleaned rows are written, to
 data/raw/equestrian_schedule.csv. The import ends with how the sheet lines up
 with the Equestrian Outlook calendar already in data/raw/.
 
+    .\\.venv\\Scripts\\python.exe -m roundup.import_schedule ski-volunteers "C:\\path\\FOH.xlsx"
+    .\\.venv\\Scripts\\python.exe -m roundup.import_schedule ski-ce "C:\\path\\CE sign-ups.xlsx"
+
+The Ski & Snowboard volunteer sheets (front and back of house) and the CE training sign-up sheet are
+kept as counts only: how many spots each shift or training has and how many are filled. Names are
+dropped before anything is written (roundup/sources/ski_extra.py). Importing the volunteer sheet again
+replaces the rows for the dates it covers and keeps the others, so the front-of-house and
+back-of-house files can be imported one after the other.
+
 The SLC School District schedule is a hand-maintained CSV, so it needs no
 import: edit data/raw/school_district.csv directly (columns in README).
 """
@@ -31,12 +40,13 @@ import pandas as pd
 
 from . import config as C
 from .refresh import ensure_ignored
-from .sources import equestrian, ski
+from .sources import equestrian, ski, ski_extra
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=["ski", "equestrian"], help="which program's schedule this is")
+    ap.add_argument("kind", choices=["ski", "equestrian", "ski-volunteers", "ski-ce"],
+                    help="which program's schedule this is")
     ap.add_argument("path", help="the schedule file")
     ap.add_argument("--raw-dir", default=str(C.RAW_DIR))
     args = ap.parse_args(argv)
@@ -49,6 +59,9 @@ def main(argv: list[str] | None = None) -> None:
     raw.mkdir(parents=True, exist_ok=True)
     if args.kind == "equestrian":
         import_equestrian(src, raw)
+        return
+    if args.kind in ("ski-volunteers", "ski-ce"):
+        import_ski_extra(args.kind, src, raw)
         return
 
     rows = ski.parse_workbook(src, C.MASK_PARTICIPANT_NAMES)
@@ -90,6 +103,25 @@ def import_equestrian(src: Path, raw: Path) -> None:
         print(f"  {no_time} line{' has' if no_time == 1 else 's have'} no time and won't show on the calendar.")
     if raw.resolve() == C.RAW_DIR.resolve():
         print("  " + outlook_check())
+
+
+def import_ski_extra(kind: str, src: Path, raw: Path) -> None:
+    rows = ski_extra.import_file("volunteers" if kind == "ski-volunteers" else "ce", src)
+    if rows.empty:
+        need = ("date, area, shift, role, and needed/filled (or one name per row)" if kind == "ski-volunteers"
+                else "date, title, start, end, and capacity/signed_up (or one name per row)")
+        sys.exit(f"Found no rows. The sheet needs a header row with: {need}.")
+    out = raw / (C.SKI_VOLUNTEERS_FILE if kind == "ski-volunteers" else C.SKI_CE_FILE)
+    if kind == "ski-volunteers" and out.exists():  # keep other dates (front and back of house come separately)
+        old = ski_extra.clean_volunteers(pd.read_csv(out, dtype=str, keep_default_na=False))
+        keep = old[~(old["date"].isin(set(rows["date"])) & old["area"].isin(set(rows["area"])))]
+        rows = pd.concat([keep, rows], ignore_index=True).sort_values(["date", "area", "shift", "role"])
+    rows.to_csv(out, index=False, encoding="utf-8")
+    if kind == "ski-volunteers":
+        print(f"Wrote {out} ({len(rows)} shifts, {rows['date'].min()} to {rows['date'].max()}; "
+              f"{int(rows['filled'].sum())} of {int(rows['needed'].sum())} spots filled). No names were kept.")
+    else:
+        print(f"Wrote {out} ({len(rows)} trainings, {rows['date'].min()} to {rows['date'].max()}). No names were kept.")
 
 
 def outlook_check() -> str:

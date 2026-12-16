@@ -63,3 +63,25 @@ def test_every_page_opens(monkeypatch, page):
 @pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     assert errors(run_page(monkeypatch, page, role)) == []
+
+
+def _html(at: AppTest) -> str:
+    return "".join(str(getattr(e, "proto", "")) for e in at.get("html"))
+
+
+def test_tv_board_opens_on_its_own_address(monkeypatch):
+    at = run_page(monkeypatch, "home", query={"board": "ski-tv", "day": "2026-12-12"})
+    assert errors(at) == []
+    page = _html(at)
+    assert 'id=\\"rb-tv\\"' in page
+    assert "Saturday, December 12" in page and "Sample data" in page
+    assert not at.sidebar.selectbox  # no "View as" on the TV: nothing to click
+    assert h1s(at) == []  # the board's own heading is inside it, not the app's page title
+
+
+@pytest.mark.parametrize("page", ["home", "programs"])
+def test_display_role_sees_only_the_board(monkeypatch, page):
+    at = run_page(monkeypatch, page, C.DISPLAY_ROLE)
+    assert errors(at) == []
+    assert "Ski sheet as of" in _html(at)
+    assert h1s(at) == []  # no page of the app, only the board
