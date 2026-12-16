@@ -89,7 +89,7 @@ def test_board_html_shows_only_what_the_wall_may_show():
     b = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 08:30"))
     page = tv_view.board_html(b, as_of="Sat Dec 12, 7:00 AM", per_page=3)
     text = re.sub(r"<script>.*?</script>", "", page, flags=re.S)
-    for word in ("Ana Avalanche", "Ben Bluebird", "A.B.", "E.E.", "Needs an instructor", "On call", "Flo Flurry",
+    for word in ("Ana Avalanche", "Ben Bluebird", "A.B.", "E.E.", "No instructor", "On call", "Flo Flurry",
                  "Offsite", "Canyons", "Starting soon", "Page 1 of 2"):
         assert word in text, word
     # Never notes, support needs, volunteers' names or a participant's name

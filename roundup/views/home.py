@@ -23,7 +23,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import avail, icons, overlay, people, rules, ui
+from .. import avail, icons, overlay, people, readiness, rules, ui
 from .. import needs as needs_mod
 from .programs import _cell
 
@@ -266,12 +266,6 @@ def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, on: set[str]) ->
 # ---------------------------------------------------------------------------
 # The numbers for the day (tiles), per role
 # ---------------------------------------------------------------------------
-def _tile(n: int | str, label: str, icon: str = "", alert: bool = False, ok: bool = False) -> str:
-    cls = "rb-kpi" + (" rb-kpi-alert" if alert else (" rb-kpi-ok" if ok else ""))
-    return (f"<div class='{cls}'><span class='rb-kpi-n'>{html.escape(str(n))}</span>"
-            f"<span class='rb-kpi-label'>{icons.icon(icon) if icon else ''}{html.escape(label)}</span></div>")
-
-
 def _waiting_answers(ctx: ui.Context) -> int:
     r = ctx.plans.availability_responses
     if r is None or r.empty:
@@ -283,43 +277,83 @@ def _waiting_answers(ctx: ui.Context) -> int:
     return int(len(r))
 
 
-def _tiles(ctx: ui.Context, day_live: pd.DataFrame, n_conf: int, need_counts: dict[str, int]) -> None:
+def _go_team() -> None:
+    st.session_state["_rb_goto"] = "team"
+
+
+def _tile_button(i: int, t: dict, day: date) -> None:
+    """One number of the day. Clicking it opens the events it counts (never a dead end)."""
+    ids = [str(x) for x in dict.fromkeys(t.get("ids", []))]
+    heading = f"{t['label'][:1].upper()}{t['label'][1:]} · {day:%a %b} {day.day}"
+    kwargs: dict = {"on_click": ui.open_details, "args": (ids, PAGE, heading)} if ids else {}
+    if t.get("page"):
+        kwargs = {"on_click": _go_team}
+    st.button(f"**{t['n']}** {t['label']}", key=f"rb_kpi_{t.get('tone', 'n')}_{i}", icon=icons.md(t["icon"]),
+              disabled=not kwargs, width="stretch",
+              help=("Open the list" if ids else "Open Team availability" if t.get("page") else None), **kwargs)
+
+
+def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, found: pd.DataFrame,
+           day: date) -> None:
     role = ctx.view.role
-    programs = int(day_live["event_type"].isin(C.PROGRAM_EVENT_TYPES).sum())
+    progs = day_live[day_live["event_type"].isin(C.PROGRAM_EVENT_TYPES)]
     work = rules._work(day_live)
-    working = work["staff_id"].nunique() if not work.empty else 0
-    pending = int(day_live["status"].isin(C.PENDING_STATUSES).sum())
-    needing = sum(need_counts.values())
-    conf = _tile(n_conf, "conflict" if n_conf == 1 else "conflicts", "warning", alert=bool(n_conf), ok=not n_conf)
-    need = _tile(needing, "needs someone" if needing == 1 else "need someone", "needs", alert=bool(needing),
-                 ok=not needing)
+    conf_ids = [i for v in conflicts["event_ids"] for i in v] if not conflicts.empty else []
+    n_conf = len(conflicts)
+
+    def need_ids(*kinds: str) -> list:
+        return list(found.loc[found["kind"].isin(kinds), "event_id"]) if not found.empty else []
+
+    # The same statuses as every card: red = nobody teaching, orange = short of volunteers, staff or a horse.
+    sts = readiness.statuses(day_live, ctx.volunteer_ids)
+    no_inst = [i for i, s in sts.items() if s.applies and s.key == readiness.NO_INSTRUCTOR]
+    vol_ids = ([i for i, s in sts.items() if s.applies and s.key == readiness.NEEDS]
+               if role != "Volunteer team" else list(dict.fromkeys(need_ids("volunteers"))))
+    conf = {"n": n_conf, "label": "conflict" if n_conf == 1 else "conflicts", "icon": "warning", "ids": conf_ids,
+            "tone": "k" if n_conf else "g"}
+    red = {"n": len(no_inst), "label": "has no instructor" if len(no_inst) == 1 else "have no instructor",
+           "icon": "needs", "ids": no_inst, "tone": "r" if no_inst else "g"}
+    short = "volunteers" if role == "Volunteer team" else "people"
+    orange = {"n": len(vol_ids), "label": f"needs more {short}" if len(vol_ids) == 1 else f"need more {short}",
+              "icon": "volunteer", "ids": vol_ids, "tone": "o" if vol_ids else "g"}
+    programs = {"n": len(progs), "label": "programs, groups & lessons", "icon": "date",
+                "ids": list(progs["event_id"])}
     if role == "Volunteer team":
-        vols = need_counts.get("volunteers", 0)
-        on = work[work["staff_id"].isin(ctx.volunteer_ids)]["staff_id"].nunique() if not work.empty else 0
-        tiles = [_tile(on, "volunteers on shift", "volunteer"),
-                 _tile(vols, "need volunteers" if vols != 1 else "needs volunteers", "needs", alert=bool(vols),
-                       ok=not vols),
-                 _tile(programs, "programs, groups & lessons", "event"), conf]
+        on = work[work["staff_id"].isin(ctx.volunteer_ids)] if not work.empty else work
+        tiles = [{"n": on["staff_id"].nunique() if not on.empty else 0, "label": "volunteers on shift",
+                  "icon": "volunteer", "ids": list(on["event_id"]) if not on.empty else []}, orange, programs, conf]
     elif role == "Lodge & operations":
         recs = day_live.to_dict("records")
-        vehicles = len({v for e in recs for v in e["vehicles"]})
-        lodge = len({r for e in recs for r in e["rooms"] if str(r).lower().startswith("lodge room")})
-        rooms = sum(1 for e in recs for r in e["rooms"] if not str(r).lower().startswith("lodge room"))
-        tiles = [_tile(lodge, "lodge rooms booked", "lodge"), _tile(vehicles, "vehicles in use", "vehicle"),
-                 _tile(rooms, "room bookings", "room"), conf]
+        lodge_ev = [e for e in recs if any(str(r).lower().startswith("lodge room") for r in e["rooms"])]
+        veh_ev = [e for e in recs if e["vehicles"]]
+        room_ev = [e for e in recs if any(not str(r).lower().startswith("lodge room") for r in e["rooms"])]
+        tiles = [{"n": len({r for e in lodge_ev for r in e["rooms"] if str(r).lower().startswith("lodge room")}),
+                  "label": "lodge rooms booked", "icon": "lodge", "ids": [e["event_id"] for e in lodge_ev]},
+                 {"n": len({v for e in veh_ev for v in e["vehicles"]}), "label": "vehicles in use", "icon": "vehicle",
+                  "ids": [e["event_id"] for e in veh_ev]},
+                 {"n": sum(1 for e in room_ev for r in e["rooms"] if not str(r).lower().startswith("lodge room")),
+                  "label": "room bookings", "icon": "room", "ids": [e["event_id"] for e in room_ev]}, conf]
     elif role == "Group reservations":
-        groups = int(day_live["event_type"].isin(C.GROUP_EVENT_TYPES).sum())
-        tiles = [_tile(groups, "groups" if groups != 1 else "group", "group"),
-                 _tile(pending, "on hold or requested", "waiting"),
-                 _tile(programs, "programs, groups & lessons", "event"), conf]
+        groups = day_live[day_live["event_type"].isin(C.GROUP_EVENT_TYPES)]
+        pend = day_live[day_live["status"].isin(C.PENDING_STATUSES)]
+        tiles = [{"n": len(groups), "label": "groups" if len(groups) != 1 else "group", "icon": "group",
+                  "ids": list(groups["event_id"])},
+                 {"n": len(pend), "label": "on hold or requested", "icon": "waiting", "ids": list(pend["event_id"])},
+                 programs, conf]
     else:
-        tiles = [_tile(programs, "programs, groups & lessons", "event"),
-                 _tile(working, "people working" if working != 1 else "person working", "staff"), need, conf]
+        working = work["staff_id"].nunique() if not work.empty else 0
+        second = {"n": working, "label": "people working" if working != 1 else "person working", "icon": "staff",
+                  "ids": list(work["event_id"]) if not work.empty else []}
         if role == "Program manager":
             waiting = _waiting_answers(ctx)
-            tiles[1] = _tile(waiting, "availability answers to approve", "approve", alert=bool(waiting))
-    st.markdown(f"<div class='rb-kpis' role='group' aria-label='The day in numbers'>{''.join(tiles)}</div>",
-                unsafe_allow_html=True)
+            second = {"n": waiting, "label": "availability answers to approve", "icon": "approve",
+                      "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
+        tiles = [programs, second, red, orange, conf]
+    with st.container(key="rb_kpis", horizontal=True):
+        for i, t in enumerate(tiles):
+            _tile_button(i, t, day)
+    if st.session_state.pop("_rb_goto", None) == "team" and ui.PAGES.get("team") is not None:
+        st.switch_page(ui.PAGES["team"])
 
 
 # ---------------------------------------------------------------------------
@@ -493,7 +527,7 @@ def render(ctx: ui.Context) -> None:
     shown = ctx.fold_ski(day_events)
     day_live = rules.active(shown)
     found = needs_mod.open_needs(day_live, day, day)
-    _tiles(ctx, day_live, len(conflicts), needs_mod.counts(found))
+    _tiles(ctx, day_live, conflicts, found, day)
     on, view, focus = _filters(ctx, day_live)
     if focus:
         ids = set(found["event_id"]) | {i for v in conflicts["event_ids"] for i in v} | set(attention["event_id"])

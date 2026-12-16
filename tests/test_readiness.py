@@ -25,6 +25,15 @@ def test_no_instructor_beats_needing_volunteers():
     assert st.key == NO_INSTRUCTOR and st.label == "No instructor" and st.rule_id == "need_instructor"
 
 
+def test_short_of_staff_with_someone_teaching_is_orange_not_red():
+    # "Not Staffed" on the calendar, but an instructor is already on it: short, not uncovered.
+    short = readiness.status_of(ev(source="outlook", event_type="day group", notes="NOT STAFFED"))
+    assert short.key == NEEDS and short.label == "Needs 1 more staff" and short.rule_id == "need_staff"
+    nobody = readiness.status_of(ev(source="outlook", event_type="day group", notes="NOT STAFFED",
+                                    staff=[], staff_roles=[]))
+    assert nobody.key == NO_INSTRUCTOR and nobody.label == "No instructor"
+
+
 def test_cancelled_needs_nothing_even_without_an_instructor():
     st = readiness.status_of(ev(status="cancelled", staff=[], staff_roles=[], notes="NOT STAFFED"))
     assert st.key == CANCELLED and st.chip == "– Cancelled"

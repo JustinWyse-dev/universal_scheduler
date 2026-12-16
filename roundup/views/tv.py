@@ -17,7 +17,7 @@ from datetime import datetime
 import streamlit as st
 
 from .. import config as C
-from .. import data, rules, tv, ui
+from .. import data, rules, theme, tv, ui
 
 PAGE = "tv"
 TITLE = "Ski & Snowboard"
@@ -40,6 +40,10 @@ def board_now(mode: str, sample_day) -> datetime:
 # ---------------------------------------------------------------------------
 # The board as HTML (one block, so the clock and the pages can run in the browser)
 # ---------------------------------------------------------------------------
+# The status red for a missing instructor (roundup/theme.py, light theme: white text on it).
+RED = theme.STATUS_COLORS["light"][theme.NO_INSTRUCTOR]["fill"]
+
+
 def _e(text) -> str:
     return html.escape(str(text), quote=False)  # text only, never inside an attribute
 
@@ -53,7 +57,7 @@ def _row(r: tv.Row) -> str:
     tag = {"next": "<span class='tv-tag tv-tag-next'>Starting soon</span>",
            "now": "<span class='tv-tag'>Under way</span>"}.get(r.state, "")
     if r.needs:
-        inst = "<span class='tv-needs-text'><span aria-hidden='true'>⚠︎ </span>Needs an instructor</span>"
+        inst = "<span class='tv-noinst'><span aria-hidden='true'>✕ </span>No instructor</span>"
     else:
         inst = _e(", ".join(r.instructors) or "—")
     if r.volunteers:
@@ -75,8 +79,8 @@ def _needs_band(needs: list[tv.Row]) -> str:
     items = "".join(f"<li><b>{_e(_clock(r.start))}</b> {_e(r.lesson)} · {_e(r.who)}</li>" for r in shown)
     more = f"<li class='tv-more'>+ {len(needs) - len(shown)} more</li>" if len(needs) > len(shown) else ""
     n = len(needs)
-    return (f"<section class='tv-needs' aria-label='Needs an instructor'><h2><span aria-hidden='true'>⚠︎ </span>"
-            f"{n} {'lesson needs' if n == 1 else 'lessons need'} an instructor</h2><ul>{items}{more}</ul></section>")
+    return (f"<section class='tv-needs' aria-label='No instructor'><h2><span aria-hidden='true'>✕ </span>"
+            f"{n} {'lesson has' if n == 1 else 'lessons have'} no instructor</h2><ul>{items}{more}</ul></section>")
 
 
 def _people(label: str, names: list[str]) -> str:
@@ -194,6 +198,7 @@ def page_css(kiosk: bool) -> str:
 /* Text scales with the board's own width (cqw) and the screen's height: 33px on a 1920x1080 TV. */
 .tv {{ --fs: clamp(16px, min(1.75cqw, 3.1vh), 72px); --navy: {C.NAVY}; --deep: #00213A; --ink: #FFFFFF;
   --muted: #C9D6E3; --line: rgba(255,255,255,.22); --accent: {C.ORANGE}; --green: {C.GREEN};
+  --red: {RED};
   font-size: var(--fs); color: var(--ink); background: var(--deep); height: calc(100vh - {top});
   display: flex; flex-direction: column; overflow: hidden; font-family: "Source Sans Pro", "Segoe UI", sans-serif;
   line-height: 1.15; cursor: default; user-select: none; }}
@@ -211,9 +216,10 @@ def page_css(kiosk: bool) -> str:
 .tv-clockbox small {{ font-size: .6em; color: var(--muted); }}
 .tv-stale {{ background: #FFFFFF; color: #00213A; font-weight: 700; padding: .3em 1em; font-size: .8em;
   border-left: .45em solid var(--accent); }}
-.tv-needs {{ background: #FFFFFF; color: #00213A; padding: .35em 1em .4em; border-left: .45em solid var(--accent);
+/* No instructor: the one red on the wall (roundup/theme.py), pinned above the list. White on red is 6.5:1. */
+.tv-needs {{ background: var(--red); color: #FFFFFF; padding: .4em 1em .45em; border-left: .45em solid #FFFFFF;
   display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; }}
-.tv-needs h2 {{ font-size: .9em; margin: 0; padding: 0; color: #00213A; font-weight: 700; white-space: nowrap; }}
+.tv-needs h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap; }}
 .tv-needs ul {{ display: flex; flex-wrap: wrap; gap: .25em 1.2em; margin: 0; padding: 0; list-style: none; font-size: .85em; }}
 .tv-needs li b {{ font-variant-numeric: tabular-nums; }}
 .tv-table {{ flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 1em; }}
@@ -236,9 +242,10 @@ def page_css(kiosk: bool) -> str:
 .tv-row.is-next {{ background: #FFFFFF; color: #00213A; border-left-color: var(--green); }}
 .tv-row.is-next small, .tv-row.is-next .tv-home {{ color: #3D4450; }}
 .tv-row.is-now .tv-time b::before {{ content: "● "; color: var(--green); }}
-.tv-row.needs {{ border-left-color: var(--accent); }}
-.tv-needs-text {{ font-weight: 700; text-decoration: underline; text-decoration-thickness: .08em;
-  text-underline-offset: .15em; }}
+.tv-row.needs {{ border-left-color: var(--red); background: #FDE8E7; color: #3B0A06; }}
+.tv-row.needs small, .tv-row.needs .tv-home {{ color: #5C1F1A; }}
+.tv-noinst {{ display: inline-block; background: var(--red); color: #FFFFFF; font-weight: 800; padding: .05em .45em;
+  border-radius: .25em; text-transform: uppercase; letter-spacing: .03em; }}
 .tv-home {{ color: var(--muted); }}
 .tv-offsite {{ display: inline-block; font-size: .6em; font-weight: 700; padding: .1em .4em; margin-right: .3em;
   border: 2px solid currentColor; border-radius: .3em; text-transform: uppercase; vertical-align: middle;

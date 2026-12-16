@@ -189,6 +189,8 @@ def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "
         name += ": " + " and ".join(h.split(" · ")[0] for h in header)
     name = html.escape(name)
     body = []
+    # Each cell carries its column's name, so a phone can show the board as stacked cards (one per row).
+    labels = [html.escape(re.sub(r"<[^>]+>", "", h), quote=True) for h in [*header, *([totals] if totals else [])]]
     for row in rows:
         label, cells = row[0], row[1]
         cls = row[2] if len(row) > 2 else ""
@@ -196,7 +198,8 @@ def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "
             body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1 + bool(totals)}'>{html.escape(label)}</td></tr>")
         else:
             body.append(f"<tr class='{cls}'><th scope='row' class='rb-name'>{html.escape(label)}</th>"
-                        + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+                        + "".join(f"<td data-label=\"{labels[i] if i < len(labels) else ''}\">{c}</td>"
+                                  for i, c in enumerate(cells)) + "</tr>")
     # A wide board scrolls sideways on a phone: the region can take keyboard focus so it can be scrolled
     # with the arrow keys, and is named for screen readers.
     st.markdown(f"<div class='rb-board-wrap' role='region' aria-label=\"{name}\" tabindex='0'><table class='rb-board'>"
@@ -408,7 +411,13 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
         rows.append(("Booked in Salesforce", [_sync_cell(h) for h in halves], "rb-summary"))
     missing = sum(max(int(h["gap"]), 0) for h in halves if h and pd.notna(h["gap"]))
     if unstaffed["AM"] or unstaffed["PM"]:
-        rows.append(("⚠︎ Needs an instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
+        rows.append(("✕ No instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
+    who = st.selectbox("Show", ["Everyone", *sorted({ctx.staff_name(s) for s in cells})], key=f"ski_who_{day}",
+                       help="Everyone on the sheet, or one instructor's day.", width=320)
+    if who != "Everyone":
+        cells = {s: v for s, v in cells.items() if ctx.staff_name(s) == who}
+        flex = {s for s in flex if s in cells}
+        on_call = {s for s in on_call if s in cells}
     team = sorted((s for s in cells if s not in flex), key=lambda s: (s not in supervisors, ctx.staff_name(s)))
     for sid in team:
         name = ctx.staff_name(sid) + (" · supervisor" if sid in supervisors else "")
@@ -607,20 +616,21 @@ def _fill_cell(filled: int, needed: int) -> str:
                  + (f", {gap} short" if gap else ""))
 
 
-def _ski_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
+def _ski_volunteers(ctx: ui.Context, days: list[date], today: date, area: str = "front of house") -> None:
+    """One of Anna's two volunteer sheets: front of house (two weeks out) or back of house (the season)."""
     vols = ctx.snap.ski_volunteers
     if vols is None:
-        _needs_export("volunteer shift export", "ski-volunteers",
-                      "Ask the Ski & Snowboard team for the front-of-house tab (two weeks out) and the "
-                      "back-of-house sheets, downloaded as Excel.")
+        _needs_export(f"{area} volunteer export", f"ski-{area.split()[0]}",
+                      f"Ask the Ski & Snowboard team for the {area} sheet, downloaded as Excel. Until then this "
+                      "tab has nothing to show; sample mode has invented shifts.")
         return
-    week = skiseason.totals(vols, days[0], days[-1])
+    vols = vols[vols["area"] == area]
+    if vols.empty:
+        st.info(f"No {area} shifts on the sheet yet.")
+        return
+    filled, needed = skiseason.totals(vols, days[0], days[-1]).get(area, (0, 0))
     soon = skiseason.short(vols, today, today + timedelta(days=13))
-    pills = []
-    for area in skiseason.AREAS:
-        filled, needed = week[area]
-        if needed:
-            pills.append(f"<span class='rb-stat'><b>{filled} of {needed}</b> {area} spots filled this week</span>")
+    pills = [f"<span class='rb-stat'><b>{filled} of {needed}</b> spots filled this week</span>"] if needed else []
     n_short = int(soon["short"].sum()) if not soon.empty else 0
     pills.append(_pill(n_short, "spots short in the next two weeks", alert=True, one="spot short in the next two weeks"))
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
@@ -630,19 +640,18 @@ def _ski_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
         for d, g in soon.groupby("date", sort=True):
             n = int(g["short"].sum())
             parts = ", ".join(f"{html.escape(r['role'])} {html.escape(r['shift'])}"
-                              + (" (back of house)" if r["area"] == "back of house" else "")
                               + (f" ×{int(r['short'])}" if r["short"] > 1 else "") for r in g.to_dict("records"))
-            items.append(f"<li><b>{d:%a %b} {d.day}</b> · {n} spot{'s' if n != 1 else ''} short: {parts}</li>")
+            items.append(f"<li><b>{d:%a %b} {d.day}</b> · <span class='rb-st rb-st-needs'>! {n} spot"
+                         f"{'s' if n != 1 else ''} short</span> {parts}</li>")
         st.markdown(f"<ul class='rb-shortlist'>{''.join(items)}</ul>", unsafe_allow_html=True)
-    for area in skiseason.AREAS:
-        grid = skiseason.week_grid(vols, days, area)
-        ui.subsection(area.capitalize() + " this week")
-        if not grid:
-            st.caption(f"No {area} shifts on the sheet this week.")
-            continue
+    grid = skiseason.week_grid(vols, days, area)
+    ui.subsection(area.capitalize() + " this week")
+    if not grid:
+        st.caption(f"No {area} shifts on the sheet this week.")
+    else:
         _board("Role and shift", [_day_head(d, today) for d in days],
                [(label, [_fill_cell(*cells.get(d, (0, 0))) for d in days]) for label, cells in grid])
-    back = skiseason.by_month(vols, "back of house")
+    back = skiseason.by_month(vols, "back of house") if area == "back of house" else pd.DataFrame()
     if not back.empty:
         with st.expander("Back of house, the season by month", icon=":material/calendar_view_month:"):
             st.dataframe(pd.DataFrame({"Month": back["month"], "Shifts": back["shifts"], "Spots": back["needed"],
@@ -756,30 +765,40 @@ def _tv_link(ctx: ui.Context, day: date) -> None:
                         "Opens in a new tab.")
 
 
+def _sheet_link() -> None:
+    url = C.SHEET_LINKS.get("ski", "")
+    if url:
+        st.link_button("Open the ski sheet", url, icon=":material/table_view:",
+                       help="Anna's ski sheet, where changes are made. Opens in a new tab; Roundup only reads it.")
+
+
 def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     shared = ui.current_day(ctx)
     day = shared if days[0] <= shared <= days[-1] else days[0]
     if st.session_state.get("ski_day") != day:
         st.session_state["ski_day"] = day
-    tabs = st.tabs(["Today", "Week at a glance", "Season", "Volunteers", "CE trainings", "Calendar",
-                    "Salesforce match"])
+    tabs = st.tabs(["Today", "Week at a glance", "Season", "Front of house", "Back of house", "CE trainings",
+                    "Calendar", "Salesforce match"])
     with tabs[0]:
         with st.container(horizontal=True, vertical_alignment="center", gap="small", key="ski_daybar"):
             st.segmented_control("Day", days, key="ski_day", required=True, label_visibility="collapsed",
                                  on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
             _tv_link(ctx, st.session_state.get("ski_day") or day)
+            _sheet_link()
         _ski_day(ctx, st.session_state.get("ski_day") or day)
     with tabs[1]:
         _ski_week(ctx, days, today)
     with tabs[2]:
         _ski_season(ctx, days, today)
     with tabs[3]:
-        _ski_volunteers(ctx, days, today)
+        _ski_volunteers(ctx, days, today, "front of house")
     with tabs[4]:
-        _ski_ce(ctx, today)
+        _ski_volunteers(ctx, days, today, "back of house")
     with tabs[5]:
-        _ski_calendar(ctx, days, today)
+        _ski_ce(ctx, today)
     with tabs[6]:
+        _ski_calendar(ctx, days, today)
+    with tabs[7]:
         _ski_bookings_week(ctx, days, today)
 
 

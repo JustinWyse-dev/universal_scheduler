@@ -689,6 +689,35 @@ html, body {{ font-variant-emoji: text; }}
 .rb-kpi-alert {{ border-left:5px solid var(--rb-accent); }}
 .rb-kpi-ok {{ border-left:5px solid {C.GREEN}; }}
 .rb-kpi .rb-ms {{ color:var(--rb-heading); font-size:1.05rem; }}
+/* The same tiles as buttons: each opens the list it counts. Tone from the key: r red (no instructor),
+   o orange (needs), k conflict, g nothing to fix, n neutral. */
+.st-key-rb_kpis {{ display:grid !important; grid-template-columns:repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap:.6rem !important; margin:.2rem 0 .9rem 0; }}
+.st-key-rb_kpis > div {{ width:100% !important; min-width:0; }}
+.st-key-rb_kpis button {{ border:1px solid var(--rb-border); border-radius:10px; background:var(--rb-card);
+  padding:.55rem .85rem; min-height:4.4rem; height:100%; justify-content:flex-start; text-align:left;
+  align-items:center; gap:.5rem; }}
+.st-key-rb_kpis button p {{ color:var(--rb-muted); font-size:.84rem; line-height:1.3; text-align:left; margin:0; }}
+.st-key-rb_kpis button * {{ white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }}
+.st-key-rb_kpis button strong {{ display:block; font-family:{C.HEADING_FONT_STACK}; font-size:1.65rem;
+  font-weight:700; color:var(--rb-heading); line-height:1.1; }}
+.st-key-rb_kpis button [data-testid="stIconMaterial"] {{ color:var(--rb-heading); font-size:1.25rem; }}
+.st-key-rb_kpis button:disabled {{ opacity:1; cursor:default; }}
+.st-key-rb_kpis button:not(:disabled):hover {{ border-color:var(--rb-heading); }}
+.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button {{ background:var(--st-no_instructor-fill);
+  border:2px solid var(--st-no_instructor-border); }}
+.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button p,
+.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button strong,
+.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button [data-testid="stIconMaterial"] {{ color:var(--st-no_instructor-text); }}
+.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button {{ background:var(--st-needs-fill); border:2px solid var(--st-needs-border); }}
+.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button p,
+.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button strong,
+.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button [data-testid="stIconMaterial"] {{ color:var(--st-needs-text); }}
+.st-key-rb_kpis [class*="st-key-rb_kpi_k_"] button {{ border:2px dashed var(--st-conflict-border); }}
+.st-key-rb_kpis [class*="st-key-rb_kpi_g_"] button {{ border-left:5px solid var(--st-ready-border); }}
+@media (max-width: 640px) {{ .st-key-rb_kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap:.45rem !important; }}
+  .st-key-rb_kpis button {{ padding:.45rem .6rem; min-height:3.6rem; }}
+  .st-key-rb_kpis button strong {{ font-size:1.35rem; }} }}
 @media (max-width: 640px) {{ .rb-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap:.45rem; }}
   .rb-kpi {{ padding:.5rem .65rem; }} .rb-kpi-n {{ font-size:1.4rem; }} .rb-hide-phone {{ display:none; }}
   .rb-meta {{ gap:.25rem .6rem; }} }}
@@ -1390,7 +1419,7 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
             if not n:
                 continue
             ids = list(dict.fromkeys(found.loc[found["kind"] == kind, "event_id"]))
-            loud = "r" if kind in ("instructor", "staff") else "o"
+            loud = "r" if kind == "instructor" else "o"  # short of staff with someone teaching: orange
             icon = "\u2715" if loud == "r" else "!"
             st.button(f"{icon} {needs_mod.phrase(kind, n)}", key=f"rb_strip_{loud}_{kind}",
                       on_click=open_details, args=(ids, page, f"{needs_mod.KINDS[kind]['head']} · {label}"),
@@ -1870,6 +1899,12 @@ def event_expanders(events: pd.DataFrame, ctx: Context, key: str, limit: int = 1
         if crew and ev["event_type"] in C.PROGRAM_EVENT_TYPES:
             # A list of same-time lessons is told apart by who is teaching each.
             label += f" · {_md(', '.join(crew[:2]))}" + (f" +{len(crew) - 2}" if len(crew) > 2 else "")
+        st_ = ctx.status(ev)
+        if st_ is not None and st_.applies and st_.problem:
+            # The problem first, in the same icon and words as the card (✕ No instructor, ! Needs 2 vols).
+            label = f"**{st_.chip}** · {label}"
+        if ev["event_id"] in ctx.conflict_ids:
+            label += " · ⚠︎ Conflict"
         with st.expander(label):
             event_detail(pd.Series(ev), ctx, key=key)
     if len(events) > limit:

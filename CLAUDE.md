@@ -58,6 +58,19 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
   COACH and Equestrian subjects (`MASK_NAME_CALENDARS`, `outlook.mask_names`); NAC people invited to
   the event keep theirs. The Equestrian session sheet keeps riders as initials and counts volunteers;
   its notes columns are never read
+- Program sheets' health, disability, age and notes columns: never read, in any mode
+
+**Volunteer names (approved Dec 16, 2026).** Roundup is an inward-facing tool, so confirmed volunteers
+may appear as first name plus last initial ("Sam R.") in Day and Agenda views and in the Details
+panel. Sample mode always uses invented names. Real mode shows them only when `SHOW_VOLUNTEER_NAMES`
+(env `ROUNDUP_SHOW_VOLUNTEER_NAMES`, off by default) is on; otherwise it shows counts ("Vols 2/3").
+Never on the TV board, in exports, in screenshots or in committed files.
+
+**Status colors (approved Dec 16, 2026).** One status per event, from `roundup/readiness.py`
+(`status_of`), colors from `roundup/theme.py`: red "No instructor" (filled, ✕) beats orange "Needs
+volunteers" (!), then a quiet green "Ready" (✓, only when the data proves it), neutral "Unknown" (?),
+grey "Cancelled". Red is not a brand color; it is used because a missing instructor must stop the
+eye. A conflict adds its own ⚠ badge. Always an icon plus a word.
 
 Cleaning happens twice: while `/refresh-data` pulls, and again in `roundup/refresh.py` and the
 source readers (`roundup/sources/common.py`). Metabase readers keep only whitelisted columns
@@ -228,7 +241,9 @@ drop in `data/raw/manual/`.
 The sample-data version runs at https://nac-roundup-demo.streamlit.app (Streamlit Community Cloud,
 Python 3.12, secret `DATA_MODE = "sample"`). It follows the `main` branch on GitHub and redeploys by
 itself a minute or two after `main` changes. Work on a branch; push to `main` only what is tested
-and safe for anyone to see, and only when the owner asks for the live copy to be updated.
+and safe for anyone to see, and only when the owner asks for the live copy to be updated. (Dec 16,
+2026: `main` is still the demo branch and the owner asked for finished, tested work to go to `main`
+as soon as it is done, after the name scan.)
 
 ## Before you finish a change
 

@@ -98,9 +98,10 @@ def status_of(ev, volunteer_ids=frozenset()) -> Status:
     for kind in ("instructor", "staff"):
         if kind in found:
             n, detail = found[kind]
-            staffed = has_instructor(ev, volunteer_ids)
-            label = "No instructor" if kind == "instructor" or not staffed else f"Needs {n} more staff"
-            return Status(NO_INSTRUCTOR, label, detail, f"need_{kind}", n)
+            if kind == "staff" and has_instructor(ev, volunteer_ids):
+                # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
+                return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
+            return Status(NO_INSTRUCTOR, "No instructor", detail, f"need_{kind}", n)
     if "volunteers" in found:
         n, detail = found["volunteers"]
         return Status(NEEDS, f"Needs {n} vol{'s' if n != 1 else ''}", detail, "need_volunteers", n)

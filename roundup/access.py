@@ -240,6 +240,30 @@ RESPONSIVE_CSS = f"""
   [class*="st-key-evb-"] button {{ border: 1px solid CanvasText !important; }}
   .rb-dot {{ forced-color-adjust: none; }}
 }}
+/* Phones: a program board (a wide table) becomes stacked cards, one per row, each cell under its column's
+   name; cells with nothing scheduled are left out. */
+@media (max-width: {PHONE_MAX_PX}px) {{
+  .rb-board-wrap {{ max-height: none !important; overflow: visible !important; border: none !important; }}
+  .rb-board, .rb-board tbody, .rb-board tr, .rb-board td, .rb-board tbody th {{ display: block; width: 100%; }}
+  .rb-board thead {{ display: none; }}
+  .rb-board tbody tr {{ border: 1px solid var(--rb-border); border-radius: 8px; margin: 0 0 .6rem;
+    background: var(--rb-card); overflow: hidden; }}
+  .rb-board .rb-name {{ position: static !important; white-space: normal !important; box-shadow: none !important; }}
+  .rb-board td {{ border-bottom: none !important; padding: .3rem .6rem .45rem !important; }}
+  .rb-board td[data-label]::before {{ content: attr(data-label); display: block; font-size: .72rem; font-weight: 700;
+    color: var(--rb-muted); letter-spacing: .03em; margin-bottom: .15rem; }}
+  .rb-board td:empty, .rb-board td:has(> .rb-muted:only-child) {{ display: none; }}
+  .rb-board tr.rb-section {{ border: none; background: transparent; margin: .8rem 0 .3rem; }}
+}}
+/* Printing (a board on paper, as the ski team prints its sheet): only the page, full width, colors kept. */
+@media print {{
+  [data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stToolbar"], .rb-skip, .rb-footer,
+  [data-testid="stTabs"] [role="tablist"], .stButton, [data-testid="stLinkButton"], [data-testid="stPopover"],
+  [data-testid="stExpander"], .st-key-rb_strip, [data-testid="stSelectbox"] {{ display: none !important; }}
+  [data-testid="stMainBlockContainer"] {{ padding: 0 !important; max-width: none !important; }}
+  * {{ -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }}
+  .rb-board tr, .rb-cell {{ break-inside: avoid; }}
+}}
 """
 
 
