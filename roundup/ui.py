@@ -65,7 +65,8 @@ def open_store(mode: str) -> rstore.Store:
     if mode == "real":
         return rstore.shared_real_store()
     key = "_rb_store_sample"
-    if key not in st.session_state:
+    # Not a Store of this code: the app reloaded new code (roundup/code_reload.py), so start a fresh copy.
+    if not isinstance(st.session_state.get(key), rstore.Store):
         st.session_state[key] = rstore.Store.open("sample")
     return st.session_state[key]
 

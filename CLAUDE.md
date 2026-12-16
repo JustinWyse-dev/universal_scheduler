@@ -239,8 +239,12 @@ drop in `data/raw/manual/`.
 ## The live copy
 
 The sample-data version runs at https://nac-roundup-demo.streamlit.app (Streamlit Community Cloud,
-Python 3.12, secret `DATA_MODE = "sample"`). It follows the `main` branch on GitHub and redeploys by
-itself a minute or two after `main` changes. Work on a branch; push to `main` only what is tested
+Python 3.12, secret `DATA_MODE = "sample"`). It follows the `main` branch on GitHub: Streamlit Cloud
+pulls each push within a minute or two, and `app.py` loads the new code on the next page load
+(`roundup/code_reload.py`; Streamlit itself only notices changed files while someone has the app open,
+so before Dec 16, 2026 a push could sit unseen until a reboot). If the live copy still shows old pages
+five minutes after a push, the owner reboots it: share.streamlit.io, ⋮ beside the app, **Reboot app**.
+Work on a branch; push to `main` only what is tested
 and safe for anyone to see, and only when the owner asks for the live copy to be updated. (Dec 16,
 2026: `main` is still the demo branch and the owner asked for finished, tested work to go to `main`
 as soon as it is done, after the name scan.)

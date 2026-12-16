@@ -85,9 +85,11 @@ look at phone size and with Accessibility & display on (extra-large text, high c
 
 ## The public demo
 
-The sample-data copy at the Streamlit Community Cloud address in the README follows the `main` branch
-and redeploys a minute or two after `main` changes. Push to `main` only what is tested and safe for
-anyone to see. It only ever shows sample data: live Salesforce mode refuses to run there.
+The sample-data copy at the Streamlit Community Cloud address in the README follows the `main` branch.
+Streamlit Cloud pulls each push within a minute or two and the app loads the new code on the next page
+load (`roundup/code_reload.py`). If it still shows the old pages five minutes after a push, reboot it:
+sign in at share.streamlit.io, click ⋮ beside the app and choose **Reboot app**. Push to `main` only
+what is tested and safe for anyone to see. It only ever shows sample data: live Salesforce mode refuses to run there.
 
 ## When something goes wrong
 

@@ -339,8 +339,10 @@ Tests use only invented data (`tests/conftest.py` and `data/sample/`).
 The sample-data version is live at https://nac-roundup-demo.streamlit.app. Every page shows the
 **Sample data** banner; the names and events are invented.
 
-It runs from the `main` branch of the GitHub repository and redeploys by itself a minute or two
-after `main` changes. The repository is public, so anyone can read the code and its history.
+It runs from the `main` branch of the GitHub repository. Streamlit Cloud pulls each push within a
+minute or two, and the app loads the new code on the next page load. If it still shows the old pages
+five minutes after a push, sign in at share.streamlit.io, click ⋮ beside the app and choose
+**Reboot app**. The repository is public, so anyone can read the code and its history.
 `data/raw/` is git-ignored, so the repository only ever contains sample data, and a deployed copy
 falls back to sample mode on its own.
 

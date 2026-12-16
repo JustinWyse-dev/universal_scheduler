@@ -6,8 +6,15 @@ from __future__ import annotations
 
 import streamlit as st
 
-from roundup import config as C
-from roundup import ui
+from roundup import code_reload
+
+# A push to the live copy changes the files under the running app. Load all of the new code at once,
+# even when nobody had the app open as it changed (roundup/code_reload.py says why that matters).
+if code_reload.drop_stale_modules():
+    st.rerun()
+
+from roundup import config as C  # noqa: E402
+from roundup import ui  # noqa: E402
 from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_availability,
                           my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
 
