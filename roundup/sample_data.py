@@ -23,6 +23,8 @@ import pandas as pd
 
 from . import config as C
 from . import skisync
+from .salesforce.mapping import load_mapping
+from .salesforce.sample import write_fixtures
 from .sources import equestrian, metabase, outlook, school, ski
 
 DOMAIN = "example.org"
@@ -802,7 +804,12 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         df.to_csv(folder / name, index=False, encoding="utf-8")
     (folder / "refreshed_at.txt").write_text(
         f"refreshed_at={gen.anchor}T07:00-07:00\nwindow_start={gen.start}\nwindow_end={gen.end}\n", encoding="utf-8")
-    return {name: len(df) for name, df in files.items()}
+    counts = {name: len(df) for name, df in files.items()}
+    # The same bookings as Salesforce-shaped records (sample mode reads these), plus invented GoMeddo
+    # Equestrian bookings and HandsOn Connect shifts.
+    counts.update(write_fixtures(folder, folder / "salesforce", load_mapping(prefer_private=False),
+                                 f"{gen.anchor}T07:00-07:00"))
+    return counts
 
 
 if __name__ == "__main__":

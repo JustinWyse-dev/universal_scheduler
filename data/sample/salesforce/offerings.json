@@ -1,0 +1,5662 @@
+{
+ "totalSize": 195,
+ "done": true,
+ "records": [
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00001"
+   },
+   "Id": "a1Wsample00001",
+   "Name": "Appt-900001",
+   "Start_Date__c": "2026-11-30T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00002"
+   },
+   "Id": "a1Wsample00002",
+   "Name": "Appt-900002",
+   "Start_Date__c": "2026-11-30T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00003"
+   },
+   "Id": "a1Wsample00003",
+   "Name": "Appt-900003",
+   "Start_Date__c": "2026-11-30T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00004"
+   },
+   "Id": "a1Wsample00004",
+   "Name": "Appt-900004",
+   "Start_Date__c": "2026-11-30T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00005"
+   },
+   "Id": "a1Wsample00005",
+   "Name": "Appt-900005",
+   "Start_Date__c": "2026-12-01T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00006"
+   },
+   "Id": "a1Wsample00006",
+   "Name": "Appt-900006",
+   "Start_Date__c": "2026-12-01T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00007"
+   },
+   "Id": "a1Wsample00007",
+   "Name": "Appt-900007",
+   "Start_Date__c": "2026-12-01T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 2.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00008"
+   },
+   "Id": "a1Wsample00008",
+   "Name": "Appt-900008",
+   "Start_Date__c": "2026-12-01T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00009"
+   },
+   "Id": "a1Wsample00009",
+   "Name": "Appt-900009",
+   "Start_Date__c": "2026-12-01T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "5",
+    "capacity_booked": "0.583",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00010"
+   },
+   "Id": "a1Wsample00010",
+   "Name": "Appt-900010",
+   "Start_Date__c": "2026-12-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00011"
+   },
+   "Id": "a1Wsample00011",
+   "Name": "Appt-900011",
+   "Start_Date__c": "2026-12-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00012"
+   },
+   "Id": "a1Wsample00012",
+   "Name": "Appt-900012",
+   "Start_Date__c": "2026-12-02T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00013"
+   },
+   "Id": "a1Wsample00013",
+   "Name": "Appt-900013",
+   "Start_Date__c": "2026-12-02T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 1.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00014"
+   },
+   "Id": "a1Wsample00014",
+   "Name": "Appt-900014",
+   "Start_Date__c": "2026-12-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "CXL Sample Alpine Team Clinic",
+    "spots_remaining": "12",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00015"
+   },
+   "Id": "a1Wsample00015",
+   "Name": "Appt-900015",
+   "Start_Date__c": "2026-12-03T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00016"
+   },
+   "Id": "a1Wsample00016",
+   "Name": "Appt-900016",
+   "Start_Date__c": "2026-12-03T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00017"
+   },
+   "Id": "a1Wsample00017",
+   "Name": "Appt-900017",
+   "Start_Date__c": "2026-12-03T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00018"
+   },
+   "Id": "a1Wsample00018",
+   "Name": "Appt-900018",
+   "Start_Date__c": "2026-12-03T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00019"
+   },
+   "Id": "a1Wsample00019",
+   "Name": "Appt-900019",
+   "Start_Date__c": "2026-12-03T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "3",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00020"
+   },
+   "Id": "a1Wsample00020",
+   "Name": "Appt-900020",
+   "Start_Date__c": "2026-12-04T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00021"
+   },
+   "Id": "a1Wsample00021",
+   "Name": "Appt-900021",
+   "Start_Date__c": "2026-12-04T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00022"
+   },
+   "Id": "a1Wsample00022",
+   "Name": "Appt-900022",
+   "Start_Date__c": "2026-12-04T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.6",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00023"
+   },
+   "Id": "a1Wsample00023",
+   "Name": "Appt-900023",
+   "Start_Date__c": "2026-12-04T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00024"
+   },
+   "Id": "a1Wsample00024",
+   "Name": "Appt-900024",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00025"
+   },
+   "Id": "a1Wsample00025",
+   "Name": "Appt-900025",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 6.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00026"
+   },
+   "Id": "a1Wsample00026",
+   "Name": "Appt-900026",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00027"
+   },
+   "Id": "a1Wsample00027",
+   "Name": "Appt-900027",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00028"
+   },
+   "Id": "a1Wsample00028",
+   "Name": "Appt-900028",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00029"
+   },
+   "Id": "a1Wsample00029",
+   "Name": "Appt-900029",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00030"
+   },
+   "Id": "a1Wsample00030",
+   "Name": "Appt-900030",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Snow Social Club",
+    "spots_remaining": "7",
+    "capacity_booked": "0.3",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00031"
+   },
+   "Id": "a1Wsample00031",
+   "Name": "Appt-900031",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "2",
+    "capacity_booked": "0.833",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00032"
+   },
+   "Id": "a1Wsample00032",
+   "Name": "Appt-900032",
+   "Start_Date__c": "2026-12-06T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00033"
+   },
+   "Id": "a1Wsample00033",
+   "Name": "Appt-900033",
+   "Start_Date__c": "2026-12-06T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00034"
+   },
+   "Id": "a1Wsample00034",
+   "Name": "Appt-900034",
+   "Start_Date__c": "2026-12-06T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00035"
+   },
+   "Id": "a1Wsample00035",
+   "Name": "Appt-900035",
+   "Start_Date__c": "2026-12-06T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00036"
+   },
+   "Id": "a1Wsample00036",
+   "Name": "Appt-900036",
+   "Start_Date__c": "2026-12-06T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00037"
+   },
+   "Id": "a1Wsample00037",
+   "Name": "Appt-900037",
+   "Start_Date__c": "2026-12-06T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00038"
+   },
+   "Id": "a1Wsample00038",
+   "Name": "Appt-900038",
+   "Start_Date__c": "2026-12-07T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00039"
+   },
+   "Id": "a1Wsample00039",
+   "Name": "Appt-900039",
+   "Start_Date__c": "2026-12-07T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00040"
+   },
+   "Id": "a1Wsample00040",
+   "Name": "Appt-900040",
+   "Start_Date__c": "2026-12-07T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 2.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00041"
+   },
+   "Id": "a1Wsample00041",
+   "Name": "Appt-900041",
+   "Start_Date__c": "2026-12-07T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00042"
+   },
+   "Id": "a1Wsample00042",
+   "Name": "Appt-900042",
+   "Start_Date__c": "2026-12-08T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00043"
+   },
+   "Id": "a1Wsample00043",
+   "Name": "Appt-900043",
+   "Start_Date__c": "2026-12-08T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00044"
+   },
+   "Id": "a1Wsample00044",
+   "Name": "Appt-900044",
+   "Start_Date__c": "2026-12-08T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00045"
+   },
+   "Id": "a1Wsample00045",
+   "Name": "Appt-900045",
+   "Start_Date__c": "2026-12-08T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00046"
+   },
+   "Id": "a1Wsample00046",
+   "Name": "Appt-900046",
+   "Start_Date__c": "2026-12-08T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "7",
+    "capacity_booked": "0.417",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00047"
+   },
+   "Id": "a1Wsample00047",
+   "Name": "Appt-900047",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00048"
+   },
+   "Id": "a1Wsample00048",
+   "Name": "Appt-900048",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00049"
+   },
+   "Id": "a1Wsample00049",
+   "Name": "Appt-900049",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00050"
+   },
+   "Id": "a1Wsample00050",
+   "Name": "Appt-900050",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00051"
+   },
+   "Id": "a1Wsample00051",
+   "Name": "Appt-900051",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "CXL Sample Alpine Team Clinic",
+    "spots_remaining": "12",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00052"
+   },
+   "Id": "a1Wsample00052",
+   "Name": "Appt-900052",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00053"
+   },
+   "Id": "a1Wsample00053",
+   "Name": "Appt-900053",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00054"
+   },
+   "Id": "a1Wsample00054",
+   "Name": "Appt-900054",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00055"
+   },
+   "Id": "a1Wsample00055",
+   "Name": "Appt-900055",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00056"
+   },
+   "Id": "a1Wsample00056",
+   "Name": "Appt-900056",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "6",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00057"
+   },
+   "Id": "a1Wsample00057",
+   "Name": "Appt-900057",
+   "Start_Date__c": "2026-12-11T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00058"
+   },
+   "Id": "a1Wsample00058",
+   "Name": "Appt-900058",
+   "Start_Date__c": "2026-12-11T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00059"
+   },
+   "Id": "a1Wsample00059",
+   "Name": "Appt-900059",
+   "Start_Date__c": "2026-12-11T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 2.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00060"
+   },
+   "Id": "a1Wsample00060",
+   "Name": "Appt-900060",
+   "Start_Date__c": "2026-12-11T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00061"
+   },
+   "Id": "a1Wsample00061",
+   "Name": "Appt-900061",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "-1",
+    "capacity_booked": "1.25",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00062"
+   },
+   "Id": "a1Wsample00062",
+   "Name": "Appt-900062",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00063"
+   },
+   "Id": "a1Wsample00063",
+   "Name": "Appt-900063",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00064"
+   },
+   "Id": "a1Wsample00064",
+   "Name": "Appt-900064",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00065"
+   },
+   "Id": "a1Wsample00065",
+   "Name": "Appt-900065",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 6.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00066"
+   },
+   "Id": "a1Wsample00066",
+   "Name": "Appt-900066",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00067"
+   },
+   "Id": "a1Wsample00067",
+   "Name": "Appt-900067",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Snow Social Club",
+    "spots_remaining": "7",
+    "capacity_booked": "0.3",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00068"
+   },
+   "Id": "a1Wsample00068",
+   "Name": "Appt-900068",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "7",
+    "capacity_booked": "0.417",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00069"
+   },
+   "Id": "a1Wsample00069",
+   "Name": "Appt-900069",
+   "Start_Date__c": "2026-12-13T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00070"
+   },
+   "Id": "a1Wsample00070",
+   "Name": "Appt-900070",
+   "Start_Date__c": "2026-12-13T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00071"
+   },
+   "Id": "a1Wsample00071",
+   "Name": "Appt-900071",
+   "Start_Date__c": "2026-12-13T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00072"
+   },
+   "Id": "a1Wsample00072",
+   "Name": "Appt-900072",
+   "Start_Date__c": "2026-12-13T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00073"
+   },
+   "Id": "a1Wsample00073",
+   "Name": "Appt-900073",
+   "Start_Date__c": "2026-12-13T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00074"
+   },
+   "Id": "a1Wsample00074",
+   "Name": "Appt-900074",
+   "Start_Date__c": "2026-12-13T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00075"
+   },
+   "Id": "a1Wsample00075",
+   "Name": "Appt-900075",
+   "Start_Date__c": "2026-12-14T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.6",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00076"
+   },
+   "Id": "a1Wsample00076",
+   "Name": "Appt-900076",
+   "Start_Date__c": "2026-12-14T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00077"
+   },
+   "Id": "a1Wsample00077",
+   "Name": "Appt-900077",
+   "Start_Date__c": "2026-12-14T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00078"
+   },
+   "Id": "a1Wsample00078",
+   "Name": "Appt-900078",
+   "Start_Date__c": "2026-12-14T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00079"
+   },
+   "Id": "a1Wsample00079",
+   "Name": "Appt-900079",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00080"
+   },
+   "Id": "a1Wsample00080",
+   "Name": "Appt-900080",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00081"
+   },
+   "Id": "a1Wsample00081",
+   "Name": "Appt-900081",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00082"
+   },
+   "Id": "a1Wsample00082",
+   "Name": "Appt-900082",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00083"
+   },
+   "Id": "a1Wsample00083",
+   "Name": "Appt-900083",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "2",
+    "capacity_booked": "0.833",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00084"
+   },
+   "Id": "a1Wsample00084",
+   "Name": "Appt-900084",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00085"
+   },
+   "Id": "a1Wsample00085",
+   "Name": "Appt-900085",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00086"
+   },
+   "Id": "a1Wsample00086",
+   "Name": "Appt-900086",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00087"
+   },
+   "Id": "a1Wsample00087",
+   "Name": "Appt-900087",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00088"
+   },
+   "Id": "a1Wsample00088",
+   "Name": "Appt-900088",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "CXL Sample Alpine Team Clinic",
+    "spots_remaining": "12",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00089"
+   },
+   "Id": "a1Wsample00089",
+   "Name": "Appt-900089",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00090"
+   },
+   "Id": "a1Wsample00090",
+   "Name": "Appt-900090",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00091"
+   },
+   "Id": "a1Wsample00091",
+   "Name": "Appt-900091",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 6.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00092"
+   },
+   "Id": "a1Wsample00092",
+   "Name": "Appt-900092",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00093"
+   },
+   "Id": "a1Wsample00093",
+   "Name": "Appt-900093",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "5",
+    "capacity_booked": "0.583",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00094"
+   },
+   "Id": "a1Wsample00094",
+   "Name": "Appt-900094",
+   "Start_Date__c": "2026-12-18T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00095"
+   },
+   "Id": "a1Wsample00095",
+   "Name": "Appt-900095",
+   "Start_Date__c": "2026-12-18T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00096"
+   },
+   "Id": "a1Wsample00096",
+   "Name": "Appt-900096",
+   "Start_Date__c": "2026-12-18T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00097"
+   },
+   "Id": "a1Wsample00097",
+   "Name": "Appt-900097",
+   "Start_Date__c": "2026-12-18T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00098"
+   },
+   "Id": "a1Wsample00098",
+   "Name": "Appt-900098",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00099"
+   },
+   "Id": "a1Wsample00099",
+   "Name": "Appt-900099",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00100"
+   },
+   "Id": "a1Wsample00100",
+   "Name": "Appt-900100",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00101"
+   },
+   "Id": "a1Wsample00101",
+   "Name": "Appt-900101",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00102"
+   },
+   "Id": "a1Wsample00102",
+   "Name": "Appt-900102",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00103"
+   },
+   "Id": "a1Wsample00103",
+   "Name": "Appt-900103",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00104"
+   },
+   "Id": "a1Wsample00104",
+   "Name": "Appt-900104",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Snow Social Club",
+    "spots_remaining": "5",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00105"
+   },
+   "Id": "a1Wsample00105",
+   "Name": "Appt-900105",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "4",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00106"
+   },
+   "Id": "a1Wsample00106",
+   "Name": "Appt-900106",
+   "Start_Date__c": "2026-12-20T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.8",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00107"
+   },
+   "Id": "a1Wsample00107",
+   "Name": "Appt-900107",
+   "Start_Date__c": "2026-12-20T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00108"
+   },
+   "Id": "a1Wsample00108",
+   "Name": "Appt-900108",
+   "Start_Date__c": "2026-12-20T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00109"
+   },
+   "Id": "a1Wsample00109",
+   "Name": "Appt-900109",
+   "Start_Date__c": "2026-12-20T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 7.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.571",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00110"
+   },
+   "Id": "a1Wsample00110",
+   "Name": "Appt-900110",
+   "Start_Date__c": "2026-12-20T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00111"
+   },
+   "Id": "a1Wsample00111",
+   "Name": "Appt-900111",
+   "Start_Date__c": "2026-12-20T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00112"
+   },
+   "Id": "a1Wsample00112",
+   "Name": "Appt-900112",
+   "Start_Date__c": "2026-12-21T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00113"
+   },
+   "Id": "a1Wsample00113",
+   "Name": "Appt-900113",
+   "Start_Date__c": "2026-12-21T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00114"
+   },
+   "Id": "a1Wsample00114",
+   "Name": "Appt-900114",
+   "Start_Date__c": "2026-12-21T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00115"
+   },
+   "Id": "a1Wsample00115",
+   "Name": "Appt-900115",
+   "Start_Date__c": "2026-12-21T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00116"
+   },
+   "Id": "a1Wsample00116",
+   "Name": "Appt-900116",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00117"
+   },
+   "Id": "a1Wsample00117",
+   "Name": "Appt-900117",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00118"
+   },
+   "Id": "a1Wsample00118",
+   "Name": "Appt-900118",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.8",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00119"
+   },
+   "Id": "a1Wsample00119",
+   "Name": "Appt-900119",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00120"
+   },
+   "Id": "a1Wsample00120",
+   "Name": "Appt-900120",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "4",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00121"
+   },
+   "Id": "a1Wsample00121",
+   "Name": "Appt-900121",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00122"
+   },
+   "Id": "a1Wsample00122",
+   "Name": "Appt-900122",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00123"
+   },
+   "Id": "a1Wsample00123",
+   "Name": "Appt-900123",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00124"
+   },
+   "Id": "a1Wsample00124",
+   "Name": "Appt-900124",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00125"
+   },
+   "Id": "a1Wsample00125",
+   "Name": "Appt-900125",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "CXL Sample Alpine Team Clinic",
+    "spots_remaining": "12",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00126"
+   },
+   "Id": "a1Wsample00126",
+   "Name": "Appt-900126",
+   "Start_Date__c": "2026-12-24T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00127"
+   },
+   "Id": "a1Wsample00127",
+   "Name": "Appt-900127",
+   "Start_Date__c": "2026-12-24T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00128"
+   },
+   "Id": "a1Wsample00128",
+   "Name": "Appt-900128",
+   "Start_Date__c": "2026-12-24T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00129"
+   },
+   "Id": "a1Wsample00129",
+   "Name": "Appt-900129",
+   "Start_Date__c": "2026-12-24T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00130"
+   },
+   "Id": "a1Wsample00130",
+   "Name": "Appt-900130",
+   "Start_Date__c": "2026-12-24T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "6",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00131"
+   },
+   "Id": "a1Wsample00131",
+   "Name": "Appt-900131",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00132"
+   },
+   "Id": "a1Wsample00132",
+   "Name": "Appt-900132",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00133"
+   },
+   "Id": "a1Wsample00133",
+   "Name": "Appt-900133",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00134"
+   },
+   "Id": "a1Wsample00134",
+   "Name": "Appt-900134",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.8",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00135"
+   },
+   "Id": "a1Wsample00135",
+   "Name": "Appt-900135",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 6.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00136"
+   },
+   "Id": "a1Wsample00136",
+   "Name": "Appt-900136",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00137"
+   },
+   "Id": "a1Wsample00137",
+   "Name": "Appt-900137",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Snow Social Club",
+    "spots_remaining": "5",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00138"
+   },
+   "Id": "a1Wsample00138",
+   "Name": "Appt-900138",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "4",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00139"
+   },
+   "Id": "a1Wsample00139",
+   "Name": "Appt-900139",
+   "Start_Date__c": "2026-12-27T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00140"
+   },
+   "Id": "a1Wsample00140",
+   "Name": "Appt-900140",
+   "Start_Date__c": "2026-12-27T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00141"
+   },
+   "Id": "a1Wsample00141",
+   "Name": "Appt-900141",
+   "Start_Date__c": "2026-12-27T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00142"
+   },
+   "Id": "a1Wsample00142",
+   "Name": "Appt-900142",
+   "Start_Date__c": "2026-12-27T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.7",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00143"
+   },
+   "Id": "a1Wsample00143",
+   "Name": "Appt-900143",
+   "Start_Date__c": "2026-12-27T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00144"
+   },
+   "Id": "a1Wsample00144",
+   "Name": "Appt-900144",
+   "Start_Date__c": "2026-12-27T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00145"
+   },
+   "Id": "a1Wsample00145",
+   "Name": "Appt-900145",
+   "Start_Date__c": "2026-12-28T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00146"
+   },
+   "Id": "a1Wsample00146",
+   "Name": "Appt-900146",
+   "Start_Date__c": "2026-12-28T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00147"
+   },
+   "Id": "a1Wsample00147",
+   "Name": "Appt-900147",
+   "Start_Date__c": "2026-12-28T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00148"
+   },
+   "Id": "a1Wsample00148",
+   "Name": "Appt-900148",
+   "Start_Date__c": "2026-12-28T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00149"
+   },
+   "Id": "a1Wsample00149",
+   "Name": "Appt-900149",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.8",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00150"
+   },
+   "Id": "a1Wsample00150",
+   "Name": "Appt-900150",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00151"
+   },
+   "Id": "a1Wsample00151",
+   "Name": "Appt-900151",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 1.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00152"
+   },
+   "Id": "a1Wsample00152",
+   "Name": "Appt-900152",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00153"
+   },
+   "Id": "a1Wsample00153",
+   "Name": "Appt-900153",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "4",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00154"
+   },
+   "Id": "a1Wsample00154",
+   "Name": "Appt-900154",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.25",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00155"
+   },
+   "Id": "a1Wsample00155",
+   "Name": "Appt-900155",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00156"
+   },
+   "Id": "a1Wsample00156",
+   "Name": "Appt-900156",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "3",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00157"
+   },
+   "Id": "a1Wsample00157",
+   "Name": "Appt-900157",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00158"
+   },
+   "Id": "a1Wsample00158",
+   "Name": "Appt-900158",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "CXL Sample Alpine Team Clinic",
+    "spots_remaining": "12",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00159"
+   },
+   "Id": "a1Wsample00159",
+   "Name": "Appt-900159",
+   "Start_Date__c": "2026-12-31T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00160"
+   },
+   "Id": "a1Wsample00160",
+   "Name": "Appt-900160",
+   "Start_Date__c": "2026-12-31T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 1.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00161"
+   },
+   "Id": "a1Wsample00161",
+   "Name": "Appt-900161",
+   "Start_Date__c": "2026-12-31T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00162"
+   },
+   "Id": "a1Wsample00162",
+   "Name": "Appt-900162",
+   "Start_Date__c": "2026-12-31T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00163"
+   },
+   "Id": "a1Wsample00163",
+   "Name": "Appt-900163",
+   "Start_Date__c": "2026-12-31T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "3",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00164"
+   },
+   "Id": "a1Wsample00164",
+   "Name": "Appt-900164",
+   "Start_Date__c": "2027-01-01T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00165"
+   },
+   "Id": "a1Wsample00165",
+   "Name": "Appt-900165",
+   "Start_Date__c": "2027-01-01T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00166"
+   },
+   "Id": "a1Wsample00166",
+   "Name": "Appt-900166",
+   "Start_Date__c": "2027-01-01T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.6",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00167"
+   },
+   "Id": "a1Wsample00167",
+   "Name": "Appt-900167",
+   "Start_Date__c": "2027-01-01T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00168"
+   },
+   "Id": "a1Wsample00168",
+   "Name": "Appt-900168",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00169"
+   },
+   "Id": "a1Wsample00169",
+   "Name": "Appt-900169",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 1.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00170"
+   },
+   "Id": "a1Wsample00170",
+   "Name": "Appt-900170",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00171"
+   },
+   "Id": "a1Wsample00171",
+   "Name": "Appt-900171",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00172"
+   },
+   "Id": "a1Wsample00172",
+   "Name": "Appt-900172",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.6",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00173"
+   },
+   "Id": "a1Wsample00173",
+   "Name": "Appt-900173",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00174"
+   },
+   "Id": "a1Wsample00174",
+   "Name": "Appt-900174",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Snow Social Club",
+    "spots_remaining": "5",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00175"
+   },
+   "Id": "a1Wsample00175",
+   "Name": "Appt-900175",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 420.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Alpine Team Training",
+    "spots_remaining": "7",
+    "capacity_booked": "0.417",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00176"
+   },
+   "Id": "a1Wsample00176",
+   "Name": "Appt-900176",
+   "Start_Date__c": "2027-01-03T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 6.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.833",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00177"
+   },
+   "Id": "a1Wsample00177",
+   "Name": "Appt-900177",
+   "Start_Date__c": "2027-01-03T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00178"
+   },
+   "Id": "a1Wsample00178",
+   "Name": "Appt-900178",
+   "Start_Date__c": "2027-01-03T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00179"
+   },
+   "Id": "a1Wsample00179",
+   "Name": "Appt-900179",
+   "Start_Date__c": "2027-01-03T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00180"
+   },
+   "Id": "a1Wsample00180",
+   "Name": "Appt-900180",
+   "Start_Date__c": "2027-01-03T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00181"
+   },
+   "Id": "a1Wsample00181",
+   "Name": "Appt-900181",
+   "Start_Date__c": "2027-01-03T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Priority Booking Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00182"
+   },
+   "Id": "a1Wsample00182",
+   "Name": "Appt-900182",
+   "Start_Date__c": "2027-01-04T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 1.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00183"
+   },
+   "Id": "a1Wsample00183",
+   "Name": "Appt-900183",
+   "Start_Date__c": "2027-01-04T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 2.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00184"
+   },
+   "Id": "a1Wsample00184",
+   "Name": "Appt-900184",
+   "Start_Date__c": "2027-01-04T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 1.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Ski & Snowboard Single Lesson",
+    "spots_remaining": "2",
+    "capacity_booked": "0.333",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00185"
+   },
+   "Id": "a1Wsample00185",
+   "Name": "Appt-900185",
+   "Start_Date__c": "2027-01-04T00:00:00Z",
+   "Start_Time__c": "12:30:00.000Z",
+   "Duration_Mins__c": 150.0,
+   "Program__c": "Ski & Snowboard",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 3.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Equipment",
+    "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
+    "spots_remaining": "1",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00186"
+   },
+   "Id": "a1Wsample00186",
+   "Name": "Appt-900186",
+   "Start_Date__c": "2026-12-21T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 360.0,
+   "Program__c": "Camps",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Winter Break Camp",
+    "spots_remaining": "7",
+    "capacity_booked": "0.417",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00187"
+   },
+   "Id": "a1Wsample00187",
+   "Name": "Appt-900187",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 360.0,
+   "Program__c": "Camps",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Winter Break Camp",
+    "spots_remaining": "7",
+    "capacity_booked": "0.417",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00188"
+   },
+   "Id": "a1Wsample00188",
+   "Name": "Appt-900188",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 360.0,
+   "Program__c": "Camps",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Winter Break Camp",
+    "spots_remaining": "7",
+    "capacity_booked": "0.417",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00189"
+   },
+   "Id": "a1Wsample00189",
+   "Name": "Appt-900189",
+   "Start_Date__c": "2026-12-28T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 360.0,
+   "Program__c": "Camps",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 2.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Demo Teen Ski Camp",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00190"
+   },
+   "Id": "a1Wsample00190",
+   "Name": "Appt-900190",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 360.0,
+   "Program__c": "Camps",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 1.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Demo Teen Ski Camp",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00191"
+   },
+   "Id": "a1Wsample00191",
+   "Name": "Appt-900191",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 360.0,
+   "Program__c": "Camps",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 2.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "Park City Mountain Village",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Demo Teen Ski Camp",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00192"
+   },
+   "Id": "a1Wsample00192",
+   "Name": "Appt-900192",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 90.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Climbing Night",
+    "spots_remaining": "7",
+    "capacity_booked": "0.3",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00193"
+   },
+   "Id": "a1Wsample00193",
+   "Name": "Appt-900193",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 90.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Climbing Night",
+    "spots_remaining": "7",
+    "capacity_booked": "0.3",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00194"
+   },
+   "Id": "a1Wsample00194",
+   "Name": "Appt-900194",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 90.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Climbing Night",
+    "spots_remaining": "9",
+    "capacity_booked": "0.1",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00195"
+   },
+   "Id": "a1Wsample00195",
+   "Name": "Appt-900195",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 90.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Climbing Night",
+    "spots_remaining": "6",
+    "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  }
+ ],
+ "as_of": "2026-12-07T07:00-07:00"
+}

@@ -54,8 +54,34 @@ MASK_PARTICIPANT_NAMES = True
 MASK_NAME_CALENDARS = ("coachinterns", "equestrian")
 
 # Salesforce Lightning base URL for "open in Salesforce" links, e.g.
-# "https://<your-domain>.lightning.force.com". Blank = no link.
+# "https://<your-domain>.lightning.force.com". Blank = no link (always blank in sample mode).
 SALESFORCE_BASE_URL = os.environ.get("SALESFORCE_BASE_URL", "")
+
+# ---------------------------------------------------------------------------
+# Salesforce reader (roundup/salesforce/; CLAUDE.md rule 9)
+# ---------------------------------------------------------------------------
+# "sample" (invented Salesforce-shaped records), "snapshot" (the Metabase copy /refresh-data pulls)
+# or "live" (read-only REST, only on a host NAC approves). Blank = follow DATA_MODE: sample mode reads
+# sample records, real mode reads the snapshot. Live is never the default.
+SF_MODE = os.environ.get("SF_MODE", "").strip().lower()
+# "integration": one API-only user whose sensitive fields are hidden by field-level security.
+# "as_user": each signed-in scheduler's own Salesforce permissions (needs Entra sign-in; not built yet).
+SF_AUTH = os.environ.get("SF_AUTH", "integration").strip().lower()
+SF_API_VERSION = "v64.0"  # TO CONFIRM with the Salesforce admin
+SF_MAPPING_EXAMPLE = ROOT / "roundup" / "salesforce" / "mapping.example.toml"
+SF_MAPPING_PRIVATE = ROOT / "data_private" / "salesforce" / "mapping.toml"  # NAC's real mapping, never committed
+SF_SAMPLE_DIR = SAMPLE_DIR / "salesforce"
+SF_CACHE_DIR = RAW_DIR / "salesforce"  # live mode's last good copy of each object (allowlisted fields only)
+# NAC's daily API allowance is shared with every other integration. Slow down past the first share
+# of it and stop (keeping the last good copy) past the second. TO CONFIRM with the Salesforce admin.
+SF_LIMIT_SLOW_AT = 0.70
+SF_LIMIT_STOP_AT = 0.85
+SF_FULL_SYNC_HOURS = 24        # between incremental syncs (by SystemModstamp), re-read everything
+SF_LIVE_REFRESH_SECONDS = 300  # how often live mode looks again
+# GoMeddo resource types that are lodge rooms: lodge stays are GoMeddo reservations on these (TO CONFIRM).
+GOMEDDO_LODGE_RESOURCE_TYPES = ("Lodge Room",)
+# GoMeddo resource types the Equestrian pilot books (arenas and tracks), TO CONFIRM.
+GOMEDDO_EQ_RESOURCE_TYPES = ("Arena", "Track")
 
 # Sample data is generated around this date. When today falls outside the
 # loaded data, pages open on this date instead.

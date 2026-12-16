@@ -1,0 +1,1657 @@
+{
+ "totalSize": 54,
+ "done": true,
+ "records": [
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000001"
+   },
+   "Id": "a0RS00000000000001",
+   "Name": "R-S00001",
+   "B25__Start_Date__c": "2026-12-09T00:00:00Z",
+   "B25__End_Date__c": "2026-12-12T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 101 - 2 Twin (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000002"
+   },
+   "Id": "a0RS00000000000002",
+   "Name": "R-S00002",
+   "B25__Start_Date__c": "2026-12-09T00:00:00Z",
+   "B25__End_Date__c": "2026-12-12T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 102 - 2 Twin (Roll-in) (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000003"
+   },
+   "Id": "a0RS00000000000003",
+   "Name": "R-S00003",
+   "B25__Start_Date__c": "2026-12-09T00:00:00Z",
+   "B25__End_Date__c": "2026-12-12T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 103 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 1.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000004"
+   },
+   "Id": "a0RS00000000000004",
+   "Name": "R-S00004",
+   "B25__Start_Date__c": "2026-12-23T00:00:00Z",
+   "B25__End_Date__c": "2026-12-26T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Hold"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 104 - 2 Twin (Roll-in) (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000005"
+   },
+   "Id": "a0RS00000000000005",
+   "Name": "R-S00005",
+   "B25__Start_Date__c": "2026-12-02T00:00:00Z",
+   "B25__End_Date__c": "2027-01-16T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 201 - 2 Twin (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 1.0,
+   "Type__c": "Resident",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000006"
+   },
+   "Id": "a0RS00000000000006",
+   "Name": "R-S00006",
+   "B25__Start_Date__c": "2026-12-13T00:00:00Z",
+   "B25__End_Date__c": "2026-12-16T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Hold"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 202 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000007"
+   },
+   "Id": "a0RS00000000000007",
+   "Name": "R-S00007",
+   "B25__Start_Date__c": "2026-12-15T00:00:00Z",
+   "B25__End_Date__c": "2026-12-17T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 202 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 1.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000008"
+   },
+   "Id": "a0RS00000000000008",
+   "Name": "R-S00008",
+   "B25__Start_Date__c": "2026-12-27T00:00:00Z",
+   "B25__End_Date__c": "2026-12-30T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 105 - 2 Twin (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000001"
+   },
+   "Id": "a0RE00000000000001",
+   "Name": "R-E00001",
+   "B25__Title__c": "Private lesson · J.W.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-08T22:00:00.000+0000",
+   "B25__End__c": "2026-12-08T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-08T15:00:00",
+   "B25__EndLocal__c": "2026-12-08T15:50:00",
+   "B25__Start_Date__c": "2026-12-08",
+   "B25__End_Date__c": "2026-12-08",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Comet"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000002"
+   },
+   "Id": "a0RE00000000000002",
+   "Name": "R-E00002",
+   "B25__Title__c": "Private lesson · B.K.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-08T22:00:00.000+0000",
+   "B25__End__c": "2026-12-08T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-08T15:00:00",
+   "B25__EndLocal__c": "2026-12-08T15:50:00",
+   "B25__Start_Date__c": "2026-12-08",
+   "B25__End_Date__c": "2026-12-08",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000003"
+   },
+   "Id": "a0RE00000000000003",
+   "Name": "R-E00003",
+   "B25__Title__c": "Private lesson · R.E.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-08T23:00:00.000+0000",
+   "B25__End__c": "2026-12-08T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-08T16:00:00",
+   "B25__EndLocal__c": "2026-12-08T16:50:00",
+   "B25__Start_Date__c": "2026-12-08",
+   "B25__End_Date__c": "2026-12-08",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000004"
+   },
+   "Id": "a0RE00000000000004",
+   "Name": "R-E00004",
+   "B25__Title__c": "Private lesson · B.N.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-08T23:00:00.000+0000",
+   "B25__End__c": "2026-12-08T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-08T16:00:00",
+   "B25__EndLocal__c": "2026-12-08T16:50:00",
+   "B25__Start_Date__c": "2026-12-08",
+   "B25__End_Date__c": "2026-12-08",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000005"
+   },
+   "Id": "a0RE00000000000005",
+   "Name": "R-E00005",
+   "B25__Title__c": "Group lesson · 2 riders",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-09T00:00:00.000+0000",
+   "B25__End__c": "2026-12-09T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-08T17:00:00",
+   "B25__EndLocal__c": "2026-12-08T18:20:00",
+   "B25__Start_Date__c": "2026-12-08",
+   "B25__End_Date__c": "2026-12-08",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Bramble"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000006"
+   },
+   "Id": "a0RE00000000000006",
+   "Name": "R-E00006",
+   "B25__Title__c": "EAL · Sample Elementary School",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-08T20:15:00.000+0000",
+   "B25__End__c": "2026-12-08T21:15:00.000+0000",
+   "B25__StartLocal__c": "2026-12-08T13:15:00",
+   "B25__EndLocal__c": "2026-12-08T14:15:00",
+   "B25__Start_Date__c": "2026-12-08",
+   "B25__End_Date__c": "2026-12-08",
+   "B25__Status__r": {
+    "Name": "Needs work"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": null
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000007"
+   },
+   "Id": "a0RE00000000000007",
+   "Name": "R-E00007",
+   "B25__Title__c": "Private lesson · open",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-09T22:00:00.000+0000",
+   "B25__End__c": "2026-12-09T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-09T15:00:00",
+   "B25__EndLocal__c": "2026-12-09T15:50:00",
+   "B25__Start_Date__c": "2026-12-09",
+   "B25__End_Date__c": "2026-12-09",
+   "B25__Status__r": {
+    "Name": "Needs work"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": null
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000008"
+   },
+   "Id": "a0RE00000000000008",
+   "Name": "R-E00008",
+   "B25__Title__c": "Private lesson · J.J.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-09T22:00:00.000+0000",
+   "B25__End__c": "2026-12-09T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-09T15:00:00",
+   "B25__EndLocal__c": "2026-12-09T15:50:00",
+   "B25__Start_Date__c": "2026-12-09",
+   "B25__End_Date__c": "2026-12-09",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000009"
+   },
+   "Id": "a0RE00000000000009",
+   "Name": "R-E00009",
+   "B25__Title__c": "Private lesson · P.J.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-09T23:00:00.000+0000",
+   "B25__End__c": "2026-12-09T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-09T16:00:00",
+   "B25__EndLocal__c": "2026-12-09T16:50:00",
+   "B25__Start_Date__c": "2026-12-09",
+   "B25__End_Date__c": "2026-12-09",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000010"
+   },
+   "Id": "a0RE00000000000010",
+   "Name": "R-E00010",
+   "B25__Title__c": "Private lesson · F.K.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-09T23:00:00.000+0000",
+   "B25__End__c": "2026-12-09T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-09T16:00:00",
+   "B25__EndLocal__c": "2026-12-09T16:50:00",
+   "B25__Start_Date__c": "2026-12-09",
+   "B25__End_Date__c": "2026-12-09",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Bramble"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000011"
+   },
+   "Id": "a0RE00000000000011",
+   "Name": "R-E00011",
+   "B25__Title__c": "Group lesson · 3 riders",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-10T00:00:00.000+0000",
+   "B25__End__c": "2026-12-10T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-09T17:00:00",
+   "B25__EndLocal__c": "2026-12-09T18:20:00",
+   "B25__Start_Date__c": "2026-12-09",
+   "B25__End_Date__c": "2026-12-09",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Nugget"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000012"
+   },
+   "Id": "a0RE00000000000012",
+   "Name": "R-E00012",
+   "B25__Title__c": "Private lesson · R.W.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-10T22:00:00.000+0000",
+   "B25__End__c": "2026-12-10T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-10T15:00:00",
+   "B25__EndLocal__c": "2026-12-10T15:50:00",
+   "B25__Start_Date__c": "2026-12-10",
+   "B25__End_Date__c": "2026-12-10",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Biscuit"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000013"
+   },
+   "Id": "a0RE00000000000013",
+   "Name": "R-E00013",
+   "B25__Title__c": "Private lesson · C.K.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-10T22:00:00.000+0000",
+   "B25__End__c": "2026-12-10T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-10T15:00:00",
+   "B25__EndLocal__c": "2026-12-10T15:50:00",
+   "B25__Start_Date__c": "2026-12-10",
+   "B25__End_Date__c": "2026-12-10",
+   "B25__Status__r": {
+    "Name": "Needs work"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": null
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000014"
+   },
+   "Id": "a0RE00000000000014",
+   "Name": "R-E00014",
+   "B25__Title__c": "Private lesson · G.S.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-10T23:00:00.000+0000",
+   "B25__End__c": "2026-12-10T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-10T16:00:00",
+   "B25__EndLocal__c": "2026-12-10T16:50:00",
+   "B25__Start_Date__c": "2026-12-10",
+   "B25__End_Date__c": "2026-12-10",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000015"
+   },
+   "Id": "a0RE00000000000015",
+   "Name": "R-E00015",
+   "B25__Title__c": "Private lesson · L.N.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-10T23:00:00.000+0000",
+   "B25__End__c": "2026-12-10T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-10T16:00:00",
+   "B25__EndLocal__c": "2026-12-10T16:50:00",
+   "B25__Start_Date__c": "2026-12-10",
+   "B25__End_Date__c": "2026-12-10",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000016"
+   },
+   "Id": "a0RE00000000000016",
+   "Name": "R-E00016",
+   "B25__Title__c": "Group lesson · 3 riders",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-11T00:00:00.000+0000",
+   "B25__End__c": "2026-12-11T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-10T17:00:00",
+   "B25__EndLocal__c": "2026-12-10T18:20:00",
+   "B25__Start_Date__c": "2026-12-10",
+   "B25__End_Date__c": "2026-12-10",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000017"
+   },
+   "Id": "a0RE00000000000017",
+   "Name": "R-E00017",
+   "B25__Title__c": "Private lesson · F.H.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-11T22:00:00.000+0000",
+   "B25__End__c": "2026-12-11T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-11T15:00:00",
+   "B25__EndLocal__c": "2026-12-11T15:50:00",
+   "B25__Start_Date__c": "2026-12-11",
+   "B25__End_Date__c": "2026-12-11",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Comet"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000018"
+   },
+   "Id": "a0RE00000000000018",
+   "Name": "R-E00018",
+   "B25__Title__c": "Private lesson · T.C.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-11T22:00:00.000+0000",
+   "B25__End__c": "2026-12-11T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-11T15:00:00",
+   "B25__EndLocal__c": "2026-12-11T15:50:00",
+   "B25__Start_Date__c": "2026-12-11",
+   "B25__End_Date__c": "2026-12-11",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000019"
+   },
+   "Id": "a0RE00000000000019",
+   "Name": "R-E00019",
+   "B25__Title__c": "Private lesson · L.W.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-11T23:00:00.000+0000",
+   "B25__End__c": "2026-12-11T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-11T16:00:00",
+   "B25__EndLocal__c": "2026-12-11T16:50:00",
+   "B25__Start_Date__c": "2026-12-11",
+   "B25__End_Date__c": "2026-12-11",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000020"
+   },
+   "Id": "a0RE00000000000020",
+   "Name": "R-E00020",
+   "B25__Title__c": "Private lesson · R.N.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-11T23:00:00.000+0000",
+   "B25__End__c": "2026-12-11T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-11T16:00:00",
+   "B25__EndLocal__c": "2026-12-11T16:50:00",
+   "B25__Start_Date__c": "2026-12-11",
+   "B25__End_Date__c": "2026-12-11",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000021"
+   },
+   "Id": "a0RE00000000000021",
+   "Name": "R-E00021",
+   "B25__Title__c": "Group lesson · 2 riders",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-12T00:00:00.000+0000",
+   "B25__End__c": "2026-12-12T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-11T17:00:00",
+   "B25__EndLocal__c": "2026-12-11T18:20:00",
+   "B25__Start_Date__c": "2026-12-11",
+   "B25__End_Date__c": "2026-12-11",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Bramble"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000022"
+   },
+   "Id": "a0RE00000000000022",
+   "Name": "R-E00022",
+   "B25__Title__c": "Sample Recovery Center",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-11T17:30:00.000+0000",
+   "B25__End__c": "2026-12-11T19:00:00.000+0000",
+   "B25__StartLocal__c": "2026-12-11T10:30:00",
+   "B25__EndLocal__c": "2026-12-11T12:00:00",
+   "B25__Start_Date__c": "2026-12-11",
+   "B25__End_Date__c": "2026-12-11",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Comet"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000023"
+   },
+   "Id": "a0RE00000000000023",
+   "Name": "R-E00023",
+   "B25__Title__c": "Private lesson · E.M.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-12T17:00:00.000+0000",
+   "B25__End__c": "2026-12-12T17:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-12T10:00:00",
+   "B25__EndLocal__c": "2026-12-12T10:50:00",
+   "B25__Start_Date__c": "2026-12-12",
+   "B25__End_Date__c": "2026-12-12",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Juno"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000024"
+   },
+   "Id": "a0RE00000000000024",
+   "Name": "R-E00024",
+   "B25__Title__c": "Private lesson · C.L.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-12T18:00:00.000+0000",
+   "B25__End__c": "2026-12-12T18:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-12T11:00:00",
+   "B25__EndLocal__c": "2026-12-12T11:50:00",
+   "B25__Start_Date__c": "2026-12-12",
+   "B25__End_Date__c": "2026-12-12",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Juno"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000025"
+   },
+   "Id": "a0RE00000000000025",
+   "Name": "R-E00025",
+   "B25__Title__c": "Private lesson · M.S.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-15T22:00:00.000+0000",
+   "B25__End__c": "2026-12-15T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-15T15:00:00",
+   "B25__EndLocal__c": "2026-12-15T15:50:00",
+   "B25__Start_Date__c": "2026-12-15",
+   "B25__End_Date__c": "2026-12-15",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000026"
+   },
+   "Id": "a0RE00000000000026",
+   "Name": "R-E00026",
+   "B25__Title__c": "Private lesson · D.T.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-15T22:00:00.000+0000",
+   "B25__End__c": "2026-12-15T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-15T15:00:00",
+   "B25__EndLocal__c": "2026-12-15T15:50:00",
+   "B25__Start_Date__c": "2026-12-15",
+   "B25__End_Date__c": "2026-12-15",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000027"
+   },
+   "Id": "a0RE00000000000027",
+   "Name": "R-E00027",
+   "B25__Title__c": "Private lesson · B.H.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-15T23:00:00.000+0000",
+   "B25__End__c": "2026-12-15T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-15T16:00:00",
+   "B25__EndLocal__c": "2026-12-15T16:50:00",
+   "B25__Start_Date__c": "2026-12-15",
+   "B25__End_Date__c": "2026-12-15",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000028"
+   },
+   "Id": "a0RE00000000000028",
+   "Name": "R-E00028",
+   "B25__Title__c": "Private lesson · F.S.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-15T23:00:00.000+0000",
+   "B25__End__c": "2026-12-15T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-15T16:00:00",
+   "B25__EndLocal__c": "2026-12-15T16:50:00",
+   "B25__Start_Date__c": "2026-12-15",
+   "B25__End_Date__c": "2026-12-15",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Bramble"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000029"
+   },
+   "Id": "a0RE00000000000029",
+   "Name": "R-E00029",
+   "B25__Title__c": "Group lesson · 3 riders",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-16T00:00:00.000+0000",
+   "B25__End__c": "2026-12-16T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-15T17:00:00",
+   "B25__EndLocal__c": "2026-12-15T18:20:00",
+   "B25__Start_Date__c": "2026-12-15",
+   "B25__End_Date__c": "2026-12-15",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Nugget"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000030"
+   },
+   "Id": "a0RE00000000000030",
+   "Name": "R-E00030",
+   "B25__Title__c": "Private lesson · T.C.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-16T22:00:00.000+0000",
+   "B25__End__c": "2026-12-16T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-16T15:00:00",
+   "B25__EndLocal__c": "2026-12-16T15:50:00",
+   "B25__Start_Date__c": "2026-12-16",
+   "B25__End_Date__c": "2026-12-16",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Biscuit"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000031"
+   },
+   "Id": "a0RE00000000000031",
+   "Name": "R-E00031",
+   "B25__Title__c": "Private lesson · K.R.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-16T22:00:00.000+0000",
+   "B25__End__c": "2026-12-16T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-16T15:00:00",
+   "B25__EndLocal__c": "2026-12-16T15:50:00",
+   "B25__Start_Date__c": "2026-12-16",
+   "B25__End_Date__c": "2026-12-16",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Comet"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000032"
+   },
+   "Id": "a0RE00000000000032",
+   "Name": "R-E00032",
+   "B25__Title__c": "Private lesson · D.W.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-16T23:00:00.000+0000",
+   "B25__End__c": "2026-12-16T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-16T16:00:00",
+   "B25__EndLocal__c": "2026-12-16T16:50:00",
+   "B25__Start_Date__c": "2026-12-16",
+   "B25__End_Date__c": "2026-12-16",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000033"
+   },
+   "Id": "a0RE00000000000033",
+   "Name": "R-E00033",
+   "B25__Title__c": "Private lesson · F.D.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-16T23:00:00.000+0000",
+   "B25__End__c": "2026-12-16T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-16T16:00:00",
+   "B25__EndLocal__c": "2026-12-16T16:50:00",
+   "B25__Start_Date__c": "2026-12-16",
+   "B25__End_Date__c": "2026-12-16",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000034"
+   },
+   "Id": "a0RE00000000000034",
+   "Name": "R-E00034",
+   "B25__Title__c": "Group lesson · 2 riders",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-17T00:00:00.000+0000",
+   "B25__End__c": "2026-12-17T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-16T17:00:00",
+   "B25__EndLocal__c": "2026-12-16T18:20:00",
+   "B25__Start_Date__c": "2026-12-16",
+   "B25__End_Date__c": "2026-12-16",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000035"
+   },
+   "Id": "a0RE00000000000035",
+   "Name": "R-E00035",
+   "B25__Title__c": "Private lesson · D.D.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-17T22:00:00.000+0000",
+   "B25__End__c": "2026-12-17T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-17T15:00:00",
+   "B25__EndLocal__c": "2026-12-17T15:50:00",
+   "B25__Start_Date__c": "2026-12-17",
+   "B25__End_Date__c": "2026-12-17",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Comet"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000036"
+   },
+   "Id": "a0RE00000000000036",
+   "Name": "R-E00036",
+   "B25__Title__c": "Private lesson · C.E.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-17T22:00:00.000+0000",
+   "B25__End__c": "2026-12-17T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-17T15:00:00",
+   "B25__EndLocal__c": "2026-12-17T15:50:00",
+   "B25__Start_Date__c": "2026-12-17",
+   "B25__End_Date__c": "2026-12-17",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000037"
+   },
+   "Id": "a0RE00000000000037",
+   "Name": "R-E00037",
+   "B25__Title__c": "Private lesson · A.F.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-17T23:00:00.000+0000",
+   "B25__End__c": "2026-12-17T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-17T16:00:00",
+   "B25__EndLocal__c": "2026-12-17T16:50:00",
+   "B25__Start_Date__c": "2026-12-17",
+   "B25__End_Date__c": "2026-12-17",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000038"
+   },
+   "Id": "a0RE00000000000038",
+   "Name": "R-E00038",
+   "B25__Title__c": "Private lesson · B.H.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-17T23:00:00.000+0000",
+   "B25__End__c": "2026-12-17T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-17T16:00:00",
+   "B25__EndLocal__c": "2026-12-17T16:50:00",
+   "B25__Start_Date__c": "2026-12-17",
+   "B25__End_Date__c": "2026-12-17",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000039"
+   },
+   "Id": "a0RE00000000000039",
+   "Name": "R-E00039",
+   "B25__Title__c": "Group lesson · 2 riders",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-18T00:00:00.000+0000",
+   "B25__End__c": "2026-12-18T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-17T17:00:00",
+   "B25__EndLocal__c": "2026-12-17T18:20:00",
+   "B25__Start_Date__c": "2026-12-17",
+   "B25__End_Date__c": "2026-12-17",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Bramble"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000040"
+   },
+   "Id": "a0RE00000000000040",
+   "Name": "R-E00040",
+   "B25__Title__c": "Private lesson · H.S.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-18T22:00:00.000+0000",
+   "B25__End__c": "2026-12-18T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-18T15:00:00",
+   "B25__EndLocal__c": "2026-12-18T15:50:00",
+   "B25__Start_Date__c": "2026-12-18",
+   "B25__End_Date__c": "2026-12-18",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Pepper"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000041"
+   },
+   "Id": "a0RE00000000000041",
+   "Name": "R-E00041",
+   "B25__Title__c": "Private lesson · G.T.",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-18T22:00:00.000+0000",
+   "B25__End__c": "2026-12-18T22:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-18T15:00:00",
+   "B25__EndLocal__c": "2026-12-18T15:50:00",
+   "B25__Start_Date__c": "2026-12-18",
+   "B25__End_Date__c": "2026-12-18",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Dusty"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000042"
+   },
+   "Id": "a0RE00000000000042",
+   "Name": "R-E00042",
+   "B25__Title__c": "Private lesson · D.N.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-18T23:00:00.000+0000",
+   "B25__End__c": "2026-12-18T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-18T16:00:00",
+   "B25__EndLocal__c": "2026-12-18T16:50:00",
+   "B25__Start_Date__c": "2026-12-18",
+   "B25__End_Date__c": "2026-12-18",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Clover"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000043"
+   },
+   "Id": "a0RE00000000000043",
+   "Name": "R-E00043",
+   "B25__Title__c": "Private lesson · K.C.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-18T23:00:00.000+0000",
+   "B25__End__c": "2026-12-18T23:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-18T16:00:00",
+   "B25__EndLocal__c": "2026-12-18T16:50:00",
+   "B25__Start_Date__c": "2026-12-18",
+   "B25__End_Date__c": "2026-12-18",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Quinn"
+   },
+   "Horse__r": {
+    "Name": "Bramble"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000044"
+   },
+   "Id": "a0RE00000000000044",
+   "Name": "R-E00044",
+   "B25__Title__c": "Group lesson · 3 riders",
+   "B25__Resource__c": "a0QS00000000000010",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 2",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-19T00:00:00.000+0000",
+   "B25__End__c": "2026-12-19T01:20:00.000+0000",
+   "B25__StartLocal__c": "2026-12-18T17:00:00",
+   "B25__EndLocal__c": "2026-12-18T18:20:00",
+   "B25__Start_Date__c": "2026-12-18",
+   "B25__End_Date__c": "2026-12-18",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Bryce"
+   },
+   "Horse__r": {
+    "Name": "Nugget"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000045"
+   },
+   "Id": "a0RE00000000000045",
+   "Name": "R-E00045",
+   "B25__Title__c": "Private lesson · L.E.",
+   "B25__Resource__c": "a0QS00000000000011",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 3",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-19T17:00:00.000+0000",
+   "B25__End__c": "2026-12-19T17:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-19T10:00:00",
+   "B25__EndLocal__c": "2026-12-19T10:50:00",
+   "B25__Start_Date__c": "2026-12-19",
+   "B25__End_Date__c": "2026-12-19",
+   "B25__Status__r": {
+    "Name": "Ready"
+   },
+   "Instructor__r": {
+    "Name": "Juno"
+   },
+   "Horse__r": {
+    "Name": "Biscuit"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000046"
+   },
+   "Id": "a0RE00000000000046",
+   "Name": "R-E00046",
+   "B25__Title__c": "Private lesson · S.M.",
+   "B25__Resource__c": "a0QS00000000000009",
+   "B25__Resource__r": {
+    "Name": "Indoor Arena · Track 1",
+    "B25__Resource_Type__r": {
+     "Name": "Track"
+    }
+   },
+   "B25__Start__c": "2026-12-19T18:00:00.000+0000",
+   "B25__End__c": "2026-12-19T18:50:00.000+0000",
+   "B25__StartLocal__c": "2026-12-19T11:00:00",
+   "B25__EndLocal__c": "2026-12-19T11:50:00",
+   "B25__Start_Date__c": "2026-12-19",
+   "B25__End_Date__c": "2026-12-19",
+   "B25__Status__r": {
+    "Name": "Partly ready"
+   },
+   "Instructor__r": {
+    "Name": "Juno"
+   },
+   "Horse__r": {
+    "Name": "Comet"
+   }
+  }
+ ],
+ "as_of": "2026-12-07T07:00-07:00"
+}

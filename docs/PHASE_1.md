@@ -1,5 +1,19 @@
 # NAC Roundup: the demo and the plan
 
+> **Parked, December 2026.** This plan to rebuild Roundup inside Salesforce is on hold. NAC's
+> leadership asked on December 15 to configure Salesforce rather than customize it, and a custom app
+> inside Salesforce is customization.
+>
+> **What's proposed instead** (not yet agreed in writing):
+> - Roundup stays the Streamlit app.
+> - It reads Salesforce read-only, through an integration user that NAC's Salesforce admin creates
+>   and controls.
+> - Changes reach Salesforce only as files a person reviews and uploads.
+> - No AI tool holds Salesforce credentials or writes to Salesforce.
+>
+> The permissions list and technical notes below are kept for reference. Some still apply, such as
+> the Microsoft 365 app registration (B1, B2). The current design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Roundup puts every NAC schedule in one place and flags problems before they happen: a person, van,
 room or horse booked twice, a program outside its time block, a lesson that needs an instructor. This
 page goes with the demo. It covers:

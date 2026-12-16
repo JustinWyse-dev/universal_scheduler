@@ -13,9 +13,14 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    (reads `data/sample/`, invented names) or `auto`. If `data/raw/` has no snapshot the app falls
    back to sample mode and shows a "Sample data" banner. Sample mode is the only version that may be
    deployed publicly (Streamlit Community Cloud).
-3. **Read-only.** Never create, edit, accept, decline or delete anything in Outlook, Metabase or
-   Salesforce. Connector calls happen only inside `/refresh-data`; the Python app only reads files and
-   never calls a connector.
+3. **Writes nothing to any other system.** Roundup never creates, edits or deletes anything in
+   Outlook, Salesforce, GoMeddo, HandsOn Connect, Google or Metabase. It writes to two places only:
+   - its own store, `data/raw/roundup.db` (in sample mode, a throwaway in-memory copy seeded from
+     `data/sample/`)
+   - export files under `data/raw/exports/`, which a person checks and uploads themselves
+
+   Claude calls connectors only inside `/refresh-data`, and only to read. The Python app reads files,
+   except for the live Salesforce reader in rule 9.
 4. **Data minimization.** This hub needs schedules, not participant records (list below).
 5. **Metabase tables.** Don't use `aa.experiences` (participant-level and sensitive). Never use
    `aa.month_totals` or `aa.month_totals_v2`.
@@ -23,6 +28,15 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 7. The header always shows **Data as of <time>**.
 8. Tests use only invented data. No real names, addresses or events in `tests/`, `data/sample/`,
    `roundup/config.py` or any other committed file.
+9. **All Salesforce access goes through `roundup/salesforce/`.** No other module talks to Salesforce.
+   - `SF_MODE` is `sample`, `snapshot` or `live`. Live is off by default.
+   - Live mode refuses to start in sample mode, on `*.streamlit.app`, or without its secrets.
+   - It sends only GET requests, plus the one POST that asks for its sign-in token.
+   - It never uses `FIELDS(ALL)`. It queries only fields on the mapping's allowlist, and never a
+     sensitive field.
+   - It runs only on a host NAC approves, with secrets kept there. Claude never runs live mode, never
+     connects to live Salesforce and never sees a secret. "Roundup reads Salesforce" and "Claude
+     writes to Salesforce" are different things; only the first is allowed.
 
 ## Data minimization: never pull or store
 
@@ -58,6 +72,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
 - **Loading**: `roundup/data.py` is the only module pages call for data.
+- **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
+  backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
+  `roundup.sample_data`), `snapshot.py` (today's Metabase CSVs, renamed through the mapping) and
+  `live.py` (REST, GET only; see rule 9). `settings.get_reader` picks one and explains any refusal.
+  The mapping is a TOML allowlist: `mapping.example.toml` is committed and holds only public GoMeddo
+  names and placeholders; NAC's real one lives in `data_private/salesforce/mapping.toml`.
+  `sensitive.py` refuses any field whose name or label looks sensitive. `adapters.py` turns records
+  into the existing parsers' rows, so the rules see exactly what they saw before (check with
+  `python -m roundup.salesforce.golden check`). Tools: `propose_mapping`, `check_mapping`, `smoke`.
+  Tests: `tests/test_salesforce.py`, `tests/test_salesforce_live.py` (a fake transport; nothing
+  touches a network).
 - **Calendars**: `CALENDARS` in `roundup/config.py` (label, group, color family, tailored view);
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and

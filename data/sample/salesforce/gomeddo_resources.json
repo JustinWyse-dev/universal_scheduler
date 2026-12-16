@@ -1,0 +1,172 @@
+{
+ "totalSize": 11,
+ "done": true,
+ "records": [
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000001"
+   },
+   "Id": "a0QS00000000000001",
+   "Name": "Room 101 - 2 Twin (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000002"
+   },
+   "Id": "a0QS00000000000002",
+   "Name": "Room 102 - 2 Twin (Roll-in) (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000003"
+   },
+   "Id": "a0QS00000000000003",
+   "Name": "Room 103 - Queen (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000004"
+   },
+   "Id": "a0QS00000000000004",
+   "Name": "Room 104 - 2 Twin (Roll-in) (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000005"
+   },
+   "Id": "a0QS00000000000005",
+   "Name": "Room 105 - 2 Twin (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000006"
+   },
+   "Id": "a0QS00000000000006",
+   "Name": "Room 201 - 2 Twin (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000007"
+   },
+   "Id": "a0QS00000000000007",
+   "Name": "Room 202 - Queen (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000008"
+   },
+   "Id": "a0QS00000000000008",
+   "Name": "Indoor Arena",
+   "B25__Resource_Type__r": {
+    "Name": "Arena"
+   },
+   "B25__Parent__r": {
+    "Name": "Equestrian Center"
+   },
+   "B25__Capacity__c": 5.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000009"
+   },
+   "Id": "a0QS00000000000009",
+   "Name": "Indoor Arena · Track 1",
+   "B25__Resource_Type__r": {
+    "Name": "Track"
+   },
+   "B25__Parent__r": {
+    "Name": "Indoor Arena"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000010"
+   },
+   "Id": "a0QS00000000000010",
+   "Name": "Indoor Arena · Track 2",
+   "B25__Resource_Type__r": {
+    "Name": "Track"
+   },
+   "B25__Parent__r": {
+    "Name": "Indoor Arena"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000011"
+   },
+   "Id": "a0QS00000000000011",
+   "Name": "Indoor Arena · Track 3",
+   "B25__Resource_Type__r": {
+    "Name": "Track"
+   },
+   "B25__Parent__r": {
+    "Name": "Indoor Arena"
+   },
+   "B25__Capacity__c": 2.0
+  }
+ ],
+ "as_of": "2026-12-07T07:00-07:00"
+}

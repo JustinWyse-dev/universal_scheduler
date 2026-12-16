@@ -17,6 +17,8 @@ import pandas as pd
 from . import calendars, eqsync, skisync
 from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
+from .salesforce import adapters as sf_adapters
+from .salesforce import settings as sf_settings
 from .sources import equestrian, manual, metabase, outlook, school, ski
 from .sources.outlook import SNAPSHOT_FILE
 
@@ -51,6 +53,9 @@ class Snapshot:
     # When the Equestrian sheet was imported (real mode), and its cleaned rows (volunteer shifts).
     eq_imported_at: str = ""
     eq_rows: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # Salesforce: which backend read it ("sample", "snapshot" or "live") and each source's "as of".
+    sf_mode: str = ""
+    salesforce: dict = field(default_factory=dict)
 
 
 def resolve_mode(requested: str | None = None) -> str:
@@ -171,9 +176,12 @@ def build_resources(events: pd.DataFrame) -> pd.DataFrame:
 def load_snapshot(mode: str | None = None) -> Snapshot:
     mode = resolve_mode(mode)
     folder = C.RAW_DIR if mode == "real" else C.SAMPLE_DIR
-    frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), metabase.load(folder), ski.load(folder),
-              school.load(folder), equestrian.load(folder)]
-    messages: list[str] = []
+    refreshed, window = _read_refresh_info(folder)
+    # Salesforce bookings come through roundup/salesforce/ only (sample, snapshot or live backend).
+    reader, messages = sf_settings.get_reader(mode, folder, refreshed)
+    sf_window = sf_settings.live_window(mountain_today()) if reader.mode == "live" else (None, None)
+    frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), sf_adapters.load_events(reader, *sf_window),
+              ski.load(folder), school.load(folder), equestrian.load(folder)]
     if mode == "real":
         manual_df, messages = manual.load(C.MANUAL_DIR)
         frames.append(manual_df)
@@ -187,7 +195,6 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     no_time = events["start"].isna() | events["end"].isna()
     missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
     events = events[~no_time].sort_values("start").reset_index(drop=True)
-    refreshed, window = _read_refresh_info(folder)
     events, eq_sync = eqsync.merge(events, window)
     events = calendars.assign(events, staff)
     if mode == "sample":
@@ -195,7 +202,7 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
     return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing,
                     skisync.build(events, staff), _imported_at(folder / C.SKI_SCHEDULE_FILE) if mode == "real" else "",
                     eq_sync, _imported_at(folder / C.EQUESTRIAN_SCHEDULE_FILE) if mode == "real" else "",
-                    equestrian.read_rows(folder))
+                    equestrian.read_rows(folder), reader.mode, reader.status())
 
 
 def load_group_history(mode: str | None = None) -> pd.DataFrame:
@@ -215,7 +222,11 @@ def snapshot_stamp(mode: str | None = None) -> float:
     folder = C.RAW_DIR if resolve_mode(mode) == "real" else C.SAMPLE_DIR
     files = [p for p in folder.glob("*.csv")] + [folder / "refreshed_at.txt"]
     manual_files = list(C.MANUAL_DIR.glob("*")) if C.MANUAL_DIR.exists() else []
-    return max((p.stat().st_mtime for p in files + manual_files if p.exists()), default=0.0)
+    stamp = max((p.stat().st_mtime for p in files + manual_files if p.exists()), default=0.0)
+    if sf_settings.sf_mode(resolve_mode(mode)) == "live":  # live data has no file to watch: look again on a timer
+        step = C.SF_LIVE_REFRESH_SECONDS
+        stamp = max(stamp, (datetime.now().timestamp() // step) * step)
+    return stamp
 
 
 def mountain_now() -> datetime:

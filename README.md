@@ -4,19 +4,21 @@ Every National Ability Center schedule in one place: Outlook shared calendars, S
 offerings, Booker25 lodge stays, Salesforce group estimates and the Ski & Snowboard sheet, merged into
 one read-only hub that flags scheduling-rule conflicts before they happen.
 
-This is a **first draft**. It reads snapshot files only. It never creates, edits or deletes anything
-in Outlook, Metabase or Salesforce, and it has no login yet (a "View as" selector simulates roles).
+This is a **demo**. It never creates, edits or deletes anything in Outlook, Salesforce, GoMeddo,
+HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" selector simulates roles).
+Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Pages
 
-The sidebar groups the pages into **Schedules**, **Plan & check** and **Help**.
+The menu across the top groups the pages into **Schedules**, **Plan & check** and **Help**.
 
 | Page | What it's for |
 |---|---|
 | Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then a timeline with a row per calendar, who's on duty, vehicles and rooms, and links to each program's schedule |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
 | Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard daily board with what Salesforce has booked beside it, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
-| Find a time | Open time blocks for a program, group size and support level (open ones first), with the reason each closed block is closed |
+| Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
+| Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
 | Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; a meeting agenda |
 | Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
 | Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
@@ -291,19 +293,53 @@ The second command must print `data/raw/x`.
 
 ## Moving to live connections later
 
-The pages only ever call `roundup/data.py`, which reads through the source modules in
-`roundup/sources/`. To go live, replace a snapshot reader with a live one there; the pages and rules
-don't change.
+The pages only ever call `roundup/data.py`. Salesforce data comes through one reader in
+`roundup/salesforce/` with three backends, picked by `SF_MODE` (blank follows `DATA_MODE`):
+
+| `SF_MODE` | Reads |
+|---|---|
+| `sample` | Invented, Salesforce-shaped records in `data/sample/salesforce/` |
+| `snapshot` | Today's Metabase CSVs in `data/raw/`, renamed to Salesforce names through the mapping |
+| `live` | Salesforce's REST API, read-only. Off by default; see below |
+
+**Live mode refuses to start** in sample mode, on the public Streamlit copy, or without the secrets
+`SF_DOMAIN`, `SF_CLIENT_ID` and `SF_CLIENT_SECRET` (and the page says which). It sends only GET
+requests plus the one POST that asks for a sign-in token, reads only the fields on the mapping's
+allowlist, never a field that looks sensitive, and keeps each object's last good copy (marked ⚠) if a
+read fails. It runs only on a host NAC approves, never on the public demo, and Claude never runs it.
+
+**The mapping** says which Salesforce object and field each column comes from.
+`roundup/salesforce/mapping.example.toml` is committed and holds only GoMeddo's public names and
+placeholders. NAC's real one goes in `data_private/salesforce/mapping.toml` (git-ignored). Three tools
+help fill it in, none of which needs a password:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.salesforce.propose_mapping
+```
+
+proposes Salesforce names for today's Metabase columns (every guess marked unverified).
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.salesforce.check_mapping "C:\path\to\describe-files\*.json"
+```
+
+checks the mapping against describe files the Salesforce admin exports (missing fields, wrong types,
+anything that looks sensitive).
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.salesforce.golden check
+```
+
+confirms the app's results haven't changed after a change to the reader (it prints counts only).
+
+The step-by-step guide for the Salesforce admin and IT is `docs/SALESFORCE_CONNECT.md`.
 
 - **Outlook calendars**: Microsoft Graph `calendarView` on each shared mailbox with an Entra ID app
-  registration (`Calendars.Read`). A stub with the details is `load_live_graph()` in
-  `roundup/sources/outlook.py`.
-- **Salesforce offerings, lodge stays, group estimates**: query BigQuery (dataset `aa`) directly with a
-  read-only service account, or a saved Metabase question through its API. Keep the same column
-  whitelists as `roundup/sources/metabase.py`.
+  registration and Exchange's `Application Calendars.Read` role scoped to the shared calendar
+  mailboxes. A stub with the details is `load_live_graph()` in `roundup/sources/outlook.py`.
 - **Sign-in**: replace the "View as" selector with Entra ID sign-in and map each person to a role.
-- **Secrets**: keep keys in `.streamlit/secrets.toml` locally (git-ignored) or in the hosting
-  platform's secrets, never in the repository.
+- **Secrets**: keep keys in `.streamlit/secrets.toml` on the approved host (git-ignored) or in the
+  host's own secrets store, never in the repository.
 
 ## Where things live
 
@@ -312,6 +348,7 @@ don't change.
 | `app.py` | Entry point: page navigation, header, footer |
 | `roundup/config.py` | Everything you might want to change: brand, departments, locations, time blocks, program codes, rule limits |
 | `roundup/rules.py` | Every scheduling rule, each its own function, plus Find a time |
+| `roundup/salesforce/` | The one way in to Salesforce: the reader, its sample, snapshot and live backends, the mapping and its tools |
 | `roundup/data.py` | Loads the snapshot for the current mode |
 | `roundup/sources/` | One reader per source, plus shared cleaning |
 | `roundup/refresh.py` | Builds `data/raw/` from `/refresh-data` staging files |

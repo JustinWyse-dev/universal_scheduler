@@ -1,6 +1,7 @@
 # Next phase: live data and building schedules in Roundup
 
-> The current plan builds Roundup inside NAC's Salesforce instead: [PHASE_1.md](PHASE_1.md).
+> Both this plan and [PHASE_1.md](PHASE_1.md) are parked. The current proposal keeps Roundup as the
+> Streamlit app, reading Salesforce read-only: see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 A plan, not a build. Nothing here is decided until the questions at the end are answered.
 

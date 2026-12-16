@@ -1,0 +1,154 @@
+# Roundup's Salesforce mapping: the EXAMPLE (committed, so it's public).
+#
+# NAC's real mapping lives in data_private/salesforce/mapping.toml, which git never sees. To make it:
+#   1. Copy this file there.
+#   2. Replace each <placeholder> object with the real object, and fill in or correct each field,
+#      with NAC's Salesforce admin.
+#   3. Run  .\.venv\Scripts\python.exe -m roundup.salesforce.check_mapping <describe files>
+#      and set verified = true on what it confirms.
+#
+# How to read it
+# - Each [sources.<name>] is one thing Roundup reads. Its `fields` list is the allowlist: live mode can
+#   query those fields and nothing else (plus Id and SystemModstamp). No field may look sensitive
+#   (roundup/salesforce/sensitive.py); the loader refuses the whole file if one does.
+# - `metabase` is the column in today's BigQuery copy (read through Metabase) that the field matches, so
+#   snapshot mode and live mode feed the same code. A field with no `metabase` exists only in live and
+#   sample mode.
+# - api = "" means today's copy works the value out, or takes it from a related record, and the
+#   Salesforce field isn't known yet. Snapshot mode still has the value; live mode leaves it blank
+#   until someone fills the field in.
+# - GoMeddo's own names (B25__...) come from its public managed package. NAC's own objects stay
+#   placeholders here. Every field name below is a proposal (from propose_mapping) until verified.
+# - `connection` is "main" (NAC's org) or "handson" (HandsOn Connect, if it turns out to be its own org).
+# - `window_start` / `window_end` are the date fields live mode filters on.
+
+[sources.offerings]
+label = "Salesforce offerings"
+object = "<object behind aa.portal_offering>"
+metabase_table = "aa.portal_offering"
+connection = "main"
+window_start = "Start_Date__c"
+verified = false
+fields = [
+  { metabase = "id", api = "Id", type = "id" },
+  { metabase = "name", api = "Name", type = "string" },
+  { metabase = "start_date_c", api = "Start_Date__c", type = "date" },
+  { metabase = "start_time_c", api = "Start_Time__c", type = "time" },
+  { metabase = "am_pm", api = "", type = "string" },
+  { metabase = "duration_mins_c", api = "Duration_Mins__c", type = "double" },
+  { metabase = "program_c", api = "Program__c", type = "picklist" },
+  { metabase = "location_name", api = "", type = "string" },
+  { metabase = "lesson_type", api = "", type = "string" },
+  { metabase = "class_name", api = "", type = "string" },
+  { metabase = "custom_type_c", api = "Custom_Type__c", type = "picklist" },
+  { metabase = "total_spots_available_c", api = "Total_Spots_Available__c", type = "double" },
+  { metabase = "spots_remaining", api = "", type = "double" },
+  { metabase = "capacity_booked", api = "", type = "double" },
+  { metabase = "waitlisted_c", api = "Waitlisted__c", type = "double" },
+  { metabase = "expected_staff_c", api = "Expected_Staff__c", type = "double" },
+  { metabase = "staff_c", api = "Staff__c", type = "double" },
+  { metabase = "schedule_status_c", api = "Schedule_Status__c", type = "picklist" },
+  { metabase = "is_request", api = "", type = "boolean" },
+  { metabase = "is_waitlist", api = "", type = "boolean" },
+  { metabase = "cancelled_c", api = "Cancelled__c", type = "double" },
+]
+
+# GoMeddo reservations: lodge rooms (today's aa.lodge_reservations copy) and, from Winter 2, the
+# Equestrian arenas and tracks. One object, mapped once: lodge stays are the reservations on lodge-room
+# resources. Roundup only reads B25__Start_Date__c and friends; it never writes them (GoMeddo sets them).
+[sources.gomeddo_reservations]
+label = "GoMeddo reservations"
+object = "B25__Reservation__c"
+metabase_table = "aa.lodge_reservations"
+connection = "main"
+window_start = "B25__Start_Date__c"
+window_end = "B25__End_Date__c"
+resource_type_field = "B25__Resource__r.B25__Resource_Type__r.Name"
+verified = false
+fields = [
+  { metabase = "name", api = "Name", type = "string" },
+  { metabase = "b_25_start_date_c", api = "B25__Start_Date__c", type = "date" },
+  { metabase = "b_25_end_date_c", api = "B25__End_Date__c", type = "date" },
+  { metabase = "reservation_type", api = "B25__Reservation_Type__r.Name", type = "string" },
+  { metabase = "reservation_status", api = "B25__Status__r.Name", type = "string" },
+  { metabase = "resource_name", api = "B25__Resource__r.Name", type = "string" },
+  { metabase = "number_of_rooms", api = "", type = "double" },
+  { metabase = "number_of_guests_c", api = "Number_Of_Guests__c", type = "double" },
+  { metabase = "type_c", api = "Type__c", type = "picklist" },
+  { metabase = "last_modified_date", api = "LastModifiedDate", type = "datetime" },
+  { api = "B25__Title__c", type = "string" },
+  { api = "B25__Resource__c", type = "reference" },
+  { api = "B25__Start__c", type = "datetime" },
+  { api = "B25__End__c", type = "datetime" },
+  { api = "B25__StartLocal__c", type = "datetime" },
+  { api = "B25__EndLocal__c", type = "datetime" },
+  # Who teaches and which horse: how NAC's GoMeddo setup stores these is TO CONFIRM with the admin.
+  { api = "Instructor__r.Name", type = "string" },
+  { api = "Horse__r.Name", type = "string" },
+]
+
+[sources.gomeddo_resources]
+label = "GoMeddo resources"
+object = "B25__Resource__c"
+connection = "main"
+verified = false
+fields = [
+  { api = "Name", type = "string" },
+  { api = "B25__Resource_Type__r.Name", type = "string" },
+  { api = "B25__Parent__r.Name", type = "string" },
+  { api = "B25__Capacity__c", type = "double" },
+]
+
+[sources.group_estimates]
+label = "Salesforce group estimates"
+object = "<object behind aa.group_exp>"
+metabase_table = "aa.group_exp"
+connection = "main"
+window_start = ""
+verified = false
+fields = [
+  { metabase = "id", api = "Id", type = "id" },
+  { metabase = "service_date", api = "", type = "date" },
+  { metabase = "group_name", api = "", type = "string" },
+  { metabase = "opp_stage", api = "", type = "string" },
+  { metabase = "opp_type", api = "", type = "string" },
+  { metabase = "product_name", api = "", type = "string" },
+  { metabase = "product_program_c", api = "Product_Program__c", type = "picklist" },
+  { metabase = "program_bucket", api = "", type = "string" },
+  { metabase = "exp_people", api = "", type = "double" },
+  { metabase = "experiences", api = "", type = "double" },
+  { metabase = "opp_days", api = "", type = "double" },
+  { metabase = "last_modified_date", api = "LastModifiedDate", type = "datetime" },
+]
+
+# HandsOn Connect: where it lives (NAC's org or its own) and its object names are TO CONFIRM with the
+# Salesforce admin. Roundup reads occurrences (shifts) and sign-up COUNTS, never who signed up.
+[sources.volunteer_occurrences]
+label = "HandsOn Connect shifts"
+object = "<HandsOn Connect occurrence object>"
+connection = "handson"
+window_start = "Start_Date_Time__c"
+verified = false
+fields = [
+  { api = "Name", type = "string" },
+  { api = "Start_Date_Time__c", type = "datetime" },
+  { api = "End_Date_Time__c", type = "datetime" },
+  { api = "Volunteer_Opportunity__c", type = "reference" },
+  { api = "Volunteer_Opportunity__r.Name", type = "string" },
+  { api = "Location__c", type = "reference" },
+  { api = "Volunteer_Coordinator__c", type = "reference" },
+  { api = "Volunteers_Needed__c", type = "double" },
+  { api = "Status__c", type = "picklist" },
+]
+
+[sources.volunteer_signups]
+label = "HandsOn Connect sign-up counts"
+object = "<HandsOn Connect connection object>"
+connection = "handson"
+count_by = "Occurrence__c"
+count_statuses = ["Confirmed", "Attended"]
+verified = false
+fields = [
+  { api = "Occurrence__c", type = "reference" },
+  { api = "Status__c", type = "picklist" },
+]

@@ -1,0 +1,329 @@
+{
+ "totalSize": 46,
+ "done": true,
+ "records": [
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000001",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000002",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000003",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000004",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000005",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000006",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000007",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000008",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000009",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000010",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000011",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000012",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000013",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000014",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000015",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000016",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000017",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000018",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000019",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000020",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000021",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000022",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000023",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000024",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000025",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000026",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000027",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000028",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000029",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000030",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000031",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000032",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000033",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000034",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000035",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000036",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000037",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000038",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000039",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000040",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000041",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000042",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000043",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000044",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000045",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000046",
+   "n": 1
+  }
+ ],
+ "as_of": "2026-12-07T07:00-07:00"
+}

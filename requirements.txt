@@ -6,3 +6,5 @@ altair>=5.1,<7
 openpyxl>=3.1,<4
 # Time-zone database for zoneinfo (Windows has none built in)
 tzdata
+# The live Salesforce reader (roundup/salesforce/live.py); off unless SF_MODE=live
+requests>=2.31,<3
