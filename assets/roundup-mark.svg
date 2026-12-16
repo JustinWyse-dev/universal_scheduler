@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Roundup">
+  <title>Roundup</title>
+  <!-- The Roundup mark: a calendar in a cowboy hat riding a bucking bronco. NAC navy tile, white horse,
+       Moab-family orange hat, white calendar with today's dot in orange. An original drawing.
+       roundup/brand.py reads this file for the top bar, so there is one copy. The browser-tab icon
+       (assets/roundup-icon.png) is this mark drawn at 192 pixels. -->
+  <defs>
+    <linearGradient id="rbMarkBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B6098"/>
+      <stop offset="1" stop-color="#003C69"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 0C108.8 0 128 19.2 128 64S108.8 128 64 128 0 108.8 0 64 19.2 0 64 0Z" fill="url(#rbMarkBg)"/>
+  <ellipse cx="88" cy="113.5" rx="19" ry="3" fill="#00223D" opacity=".55"/>
+  <!-- The bronco: tail streaming back, hindquarters tipped up and kicking, front legs braced, head up. -->
+  <g fill="#FFFFFF" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M41 47C35 41 27 36.5 17 34.5C14.5 34 12 35 11.5 37C18 39 24 42 28 45.5C24 45.5 20.5 47 19 49.5C26 49 32 50.5 38 53.5Z" stroke="none"/>
+    <g transform="rotate(25 82 70)">
+      <ellipse cx="60" cy="72" rx="24" ry="12.5" stroke="none"/>
+      <circle cx="43" cy="69" r="13" stroke="none"/>
+      <path d="M48 80L36 88" stroke-width="8" fill="none"/>
+      <path d="M36 88L22 88" stroke-width="4.8" fill="none"/>
+      <circle cx="21" cy="88" r="3" fill="#A9C0D6" stroke="none"/>
+      <path d="M43 77L31 84" stroke-width="7" fill="none"/>
+      <path d="M31 84L17 83" stroke-width="4.6" fill="none"/>
+      <circle cx="16" cy="83" r="2.9" fill="#A9C0D6" stroke="none"/>
+    </g>
+    <ellipse cx="84" cy="70" rx="11" ry="12" stroke="none"/>
+    <path d="M88 78L92 93" stroke-width="7.2" fill="none"/>
+    <path d="M92 93L96 107" stroke-width="5" fill="none"/>
+    <rect x="92.6" y="106" width="7.4" height="4.6" rx="1.6" fill="#A9C0D6" stroke="none"/>
+    <path d="M80 80L81 95" stroke-width="6.8" fill="none"/>
+    <path d="M81 95L82.6 108" stroke-width="4.8" fill="none"/>
+    <rect x="79" y="107" width="7.4" height="4.6" rx="1.6" fill="#A9C0D6" stroke="none"/>
+    <path d="M73 59C79 46 87 37.5 96 32.5L107 41C101 50 97.5 60 95 71Z" stroke="none"/>
+    <path d="M95 30C100 27 106 30 110 36L116 47C117.5 50 116 53.5 112.5 53.5C109 53.5 106 51 104 48L97 41Z" stroke="none"/>
+    <path d="M95 31L93.5 21.5L99 28.5ZM98.5 29.5L99.5 20.5L102.5 29Z" stroke-width="1.2"/>
+    <path d="M77 53L70 50L79 49ZM82 46L76 41.5L85 42ZM88 39L84 33L91 35.5Z" stroke="none"/>
+  </g>
+  <circle cx="104.5" cy="37.5" r="1.4" fill="#003C69"/>
+  <path d="M70 43Q90 38 110 47" fill="none" stroke="#CFDDEA" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- The rider: a calendar leaning back, one boot down the horse's side, hat cocked. -->
+  <g transform="translate(-5 -1) rotate(-10 64 52)">
+    <path d="M60 52L59 61L64.5 62.5" fill="none" stroke="#003C69" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="51" y="30" width="26" height="24" rx="4.5" fill="#FFFFFF"/>
+    <path d="M51 34.5a4.5 4.5 0 0 1 4.5-4.5h17a4.5 4.5 0 0 1 4.5 4.5V40H51z" fill="#CFDDEA"/>
+    <rect x="51" y="30" width="26" height="24" rx="4.5" fill="none" stroke="#003C69" stroke-width="2"/>
+    <g fill="#5C7A96">
+      <circle cx="57.5" cy="45" r="1.9"/><circle cx="64" cy="45" r="1.9"/>
+      <circle cx="57.5" cy="50" r="1.9"/><circle cx="64" cy="50" r="1.9"/><circle cx="70.5" cy="50" r="1.9"/>
+    </g>
+    <circle cx="70.5" cy="45" r="1.9" fill="#E8782E"/>
+    <g transform="rotate(-8 64 28)">
+      <path d="M56.5 28.5C56 22 56.8 17.5 59.5 16.8C61.5 16.3 62.5 17.6 64 17.6C65.5 17.6 66.5 16.3 68.5 16.8C71.2 17.5 72 22 71.5 28.5Z" fill="#E8782E"/>
+      <path d="M56.6 25.6H71.4V28.5H56.6Z" fill="#8A3D0C"/>
+      <path d="M45 27C50 32 58 33 64 33C70 33 78 32 83 27C80 32.5 72 35.5 64 35.5C56 35.5 48 32.5 45 27Z" fill="#E8782E"/>
+    </g>
+  </g>
+</svg>

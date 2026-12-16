@@ -55,9 +55,13 @@ def show_done() -> None:
 
 
 def mode_note(ctx: ui.Context) -> str:
-    if ctx.snap.mode == "sample":
+    if ctx.snap.mode == "sample" and C.DEMO_STORE == "private":
         return ("Sample data: your changes last until you reload the page, and nobody else sees them. "
                 "Nothing here changes Outlook, Salesforce, GoMeddo or HandsOn Connect.")
+    if ctx.snap.mode == "sample":
+        return ("Sample data, shared: everyone using this demo sees your changes until someone chooses "
+                "Start the demo over in the sidebar. Nothing here changes Outlook, Salesforce, GoMeddo or "
+                "HandsOn Connect.")
     return ("Saved on this computer only (data/raw/roundup.db). Nothing here changes Outlook, Salesforce, "
             "GoMeddo or HandsOn Connect.")
 

@@ -1,6 +1,12 @@
-"""The Ski & Snowboard TV board: today's lessons for a screen instructors read from across the room.
+"""The TV boards: today's lessons for a screen people read from across the room.
 
-Pure (no Streamlit): `build()` turns the snapshot into a `Board`, `pages()` splits its rows into screens.
+Two boards, one look. `build()` is the Ski & Snowboard board from the ski sheet (the TV upstairs,
+`?board=ski-tv`). `board_for()` is every program on Roundup's schedule, or the ones asked for (the lobby,
+`?board=tv`, and "View as: Display"): the same merged schedule every page reads, published Roundup plans
+included, so an instructor assigned in Roundup is on the wall at the next refresh. Once the day's last
+lesson is over it shows the next day with lessons, so the wall is never blank.
+
+Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens.
 The page that draws it is `views/tv.py`; tests are in `tests/test_tv.py`.
 
 Privacy (the board hangs where anyone can read it): instructor names and rider initials only. Never notes,
@@ -12,11 +18,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
+from . import calendars, readiness, skisync
 from . import config as C
+from .theme import NEEDS, NO_INSTRUCTOR
 
 SOURCE = "ski_schedule"
 LESSON_TYPES = ("individual lesson", "session", "training")
@@ -37,6 +45,10 @@ class Row:
     offsite: bool
     needs: bool            # nobody to teach it yet
     state: str = "later"   # "now", "next" (starting soon), "later" or "done"
+    program: str = ""      # the calendar's word for the program: "Ski", "Equestrian", "Rec" (every-program board)
+    family: str = ""       # its color family (config.CALENDAR_FAMILIES), for the dot beside the word
+    short: str = ""        # what it is still short, in words: "Needs 2 vols", "Needs 1 horse"
+    horses: list[str] = field(default_factory=list)  # Equestrian: the horses on it
 
 
 @dataclass
@@ -50,6 +62,8 @@ class Board:
     total: int = 0                       # lessons today
     next_day: date | None = None         # when nothing is left today: the next day with lessons
     next_count: int = 0
+    ahead: bool = False                  # today is over: these rows are `day`, the next day with lessons
+    today_done: int = 0                  # with `ahead`: how many lessons today had
 
 
 def initials(text: str) -> str:
@@ -134,6 +148,121 @@ def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -
             board.next_day = later["start"].min().date()
             board.next_count = int((later["start"].dt.date == board.next_day).sum())
     return board
+
+
+# ---------------------------------------------------------------------------
+# Every program (the lobby board, ?board=tv, and "View as: Display")
+# ---------------------------------------------------------------------------
+BOARD_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")
+_COUNT_RE = re.compile(r"^\d+ [A-Za-z]+$")
+
+
+def _program_names(code) -> str:
+    names = [C.PROGRAMS[c]["name"] for c in re.split(r"[/,+ ]+", str(code or "")) if c in C.PROGRAMS]
+    return " / ".join(dict.fromkeys(names))
+
+
+def _people(n) -> str:
+    try:
+        n = int(float(n))
+    except (TypeError, ValueError):
+        return ""
+    return f"{n} {'person' if n == 1 else 'people'}" if n > 0 else ""
+
+
+def label(ev: dict) -> tuple[str, str]:
+    """(what, who) for any program on the wall. Never an organization's or a participant's name: riders
+    are initials, groups are a program and a head count. Sheet titles are '<kind> · <initials or a count>';
+    Outlook titles are '<CODE> - <the rest>'."""
+    title, etype = str(ev.get("title") or ""), ev.get("event_type")
+    prog = _program_names(ev.get("program_code"))
+    count = _people(ev.get("booked"))
+    if " · " in title:
+        kind, _, rest = title.rpartition(" · ")
+        return (kind or prog or "Lesson"), (rest if _COUNT_RE.match(rest) else initials(rest))
+    rest = title.split(" - ", 1)[1].strip() if " - " in title else ""
+    if etype == "individual lesson":
+        return (f"{prog} lesson" if prog else "Lesson"), (initials(rest) if rest else "")
+    if etype in ("day group", "overnight group"):
+        kind = ("school group" if ev.get("source") == "school_district"
+                else "overnight group" if etype == "overnight group" else "group")
+        return (f"{prog} · {kind}" if prog else kind.capitalize()), (count or "Group")
+    if etype == "camp":
+        return title.replace(" - ", " · "), count
+    if etype == "session" and rest:
+        return (f"{prog} · {rest}" if prog else rest), count
+    if etype == "training":
+        return title, count or "Staff training"
+    return title, count
+
+
+def _offering_twins(work: pd.DataFrame) -> set[str]:
+    """Salesforce offerings that Outlook or a sheet already has at the same time for the same program:
+    one session seen twice. The other copy says who teaches it, so it stays."""
+    offers = work[work["source"] == "portal"]
+    others = work[(work["source"] != "portal") & (work["program_code"] != "")]
+    if offers.empty or others.empty:
+        return set()
+    keys = {(r["program_code"], r["start"], r["end"]) for r in others.to_dict("records")}
+    return {r["event_id"] for r in offers.to_dict("records") if (r["program_code"], r["start"], r["end"]) in keys}
+
+
+def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime,
+              departments: list[str] | None = None) -> Board:
+    """Every program's lessons, sessions, groups, camps and trainings on `day` (or only `departments`),
+    each once, with its readiness (the same status every page shows) and its state at `now`."""
+    names = dict(zip(staff["staff_id"], staff["name"])) if not staff.empty else {}
+    vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if not staff.empty else set()
+    if events.empty:
+        return Board(day, [], [])
+    evs = events[(events["start"].dt.date == day) & (events["status"] != "cancelled")]
+    if departments:
+        evs = evs[evs["department"].isin(departments)]
+    work = evs[evs["event_type"].isin(BOARD_TYPES) & ~evs["all_day"]]
+    work = work[~work["event_id"].isin(skisync.duplicate_ids(events) | _offering_twins(work))]
+    # A Salesforce offering nobody has booked isn't happening.
+    booked = pd.to_numeric(work["booked"], errors="coerce").fillna(0)
+    work = work[(work["source"] != "portal") | (booked > 0)]
+    rows: list[Row] = []
+    for ev in work.sort_values(["start", "title"]).to_dict("records"):
+        status = readiness.status_of(ev, vols)
+        what, who = label(ev)
+        if ev["source"] == SOURCE:
+            where, offsite = _where(ev)
+        else:
+            where = readiness.place(ev) or C.PROGRAMS.get(ev["program_code"], {}).get("location", "")
+            offsite = where.startswith("Offsite")
+            where = where.removeprefix("Offsite · ") if offsite else where
+        cal = calendars.home_calendar(ev)
+        rows.append(Row(
+            ev["event_id"], ev["start"], ev["end"], what, who,
+            [names.get(s, s) for s in ev["staff"] if s not in vols], len([s for s in ev["staff"] if s in vols]),
+            where, offsite, status.key == NO_INSTRUCTOR, state_of(ev["start"], ev["end"], now),
+            program=calendars.tag(cal), family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
+            short=status.label if status.key == NEEDS else "",
+            horses=[str(h) for h in ev["equipment"]] if ev["department"] == "Equestrian" else []))
+    on_call = {s for ids in evs.loc[evs["event_type"] == "on call", "staff"] for s in ids}
+    flex = {s for ids in evs.loc[evs["event_type"] == "flex", "staff"] for s in ids} - on_call
+    left = [r for r in rows if r.state != "done"]
+    return Board(day, left, [r for r in left if r.needs],
+                 sorted(names.get(s, s) for s in flex), sorted(names.get(s, s) for s in on_call),
+                 done=len(rows) - len(left), total=len(rows))
+
+
+def board_for(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, departments: list[str] | None = None,
+              look_ahead: int = 7) -> Board:
+    """Today's board; once today's last lesson is over, the next day with lessons (within `look_ahead`
+    days), so the wall always says what comes next."""
+    today = build_day(events, staff, now.date(), now, departments)
+    if today.rows:
+        return today
+    for i in range(1, look_ahead + 1):
+        day = now.date() + timedelta(days=i)
+        ahead = build_day(events, staff, day, datetime.combine(day, time(0, 0)), departments)
+        if ahead.rows:
+            ahead.ahead, ahead.today_done = True, today.total
+            return ahead
+    return today
 
 
 def lesson_days(events: pd.DataFrame) -> list[date]:

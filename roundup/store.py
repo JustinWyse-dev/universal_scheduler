@@ -518,3 +518,32 @@ def shared_real_store(folder: Path | None = None) -> Store:
         if key not in _REAL:
             _REAL[key] = Store.open("real", folder)
         return _REAL[key]
+
+
+# The demo (sample data): one copy of the invented seed for everyone using this server, so a tester's
+# availability reaches the manager testing beside them, and a published plan reaches the TV board.
+# It is in memory only: it starts again from the seed when the server restarts (a push to the live copy
+# does that), each new day, or when a tester presses "Start the demo over".
+_DEMO: dict[str, tuple[str, Store]] = {}
+
+
+def shared_demo_store(day: str = "", seed: Path | None = None) -> Store:
+    key = str(seed or "")
+    with _REAL_LOCK:
+        held = _DEMO.get(key)
+        if held is None or (day and held[0] != day):
+            held = _DEMO[key] = (day, Store.open("sample", seed=seed))
+        return held[1]
+
+
+def reset_demo_store(day: str = "", seed: Path | None = None) -> Store:
+    """Throw away everyone's demo changes: back to the invented seed."""
+    with _REAL_LOCK:
+        _DEMO.pop(str(seed or ""), None)
+    return shared_demo_store(day, seed)
+
+
+def forget_demo_stores() -> None:
+    """Tests: every test starts from the seed."""
+    with _REAL_LOCK:
+        _DEMO.clear()

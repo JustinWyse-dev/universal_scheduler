@@ -85,11 +85,12 @@ def _title(view: str, first: date, last: date) -> str:
         return f"{first:%A, %B} {first.day}, {first.year}"
     if view == "Month":
         return f"{first:%B %Y}"
+    # As Outlook writes them: "December 14–18, 2026" (a closed en dash inside one month), spaced across months.
     if first.year != last.year:
-        return f"{first:%b} {first.day}, {first.year} – {last:%b} {last.day}, {last.year}"
+        return f"{first:%B} {first.day}, {first.year} – {last:%B} {last.day}, {last.year}"
     if first.month != last.month:
-        return f"{first:%b} {first.day} – {last:%b} {last.day}, {last.year}"
-    return f"{first:%B} {first.day} – {last.day}, {last.year}"
+        return f"{first:%B} {first.day} – {last:%B} {last.day}, {last.year}"
+    return f"{first:%B} {first.day}–{last.day}, {last.year}"
 
 
 def _go(step: int) -> None:
@@ -135,11 +136,18 @@ def _css(p: dict[str, str]) -> str:
   --fc-today-bg-color: {p['today']}; --fc-now-indicator-color: {C.ORANGE}; --fc-non-business-color: {p['surface']}88;
   --fc-list-event-hover-bg-color: {p['surface']}; --fc-highlight-color: {p['today']}; }}
 .fc-theme-standard .fc-scrollgrid {{ border: 1px solid {p['border']}; border-radius: 10px; overflow: hidden; }}
-.fc .fc-col-header-cell {{ padding: .35rem 0; background: {p['card']}; }}
-.fc .fc-col-header-cell-cushion {{ color: {p['muted']}; font-weight: 600; text-decoration: none; font-size: .82rem;
-  text-transform: uppercase; letter-spacing: .04em; }}
-.fc .fc-col-header-cell.fc-day-today {{ box-shadow: inset 0 -3px 0 {C.ORANGE}; }}
-.fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {{ color: {p['heading']}; }}
+.fc .fc-col-header-cell {{ padding: .45rem 0 .35rem; background: {p['card']}; text-align: left; }}
+.fc .fc-col-header-cell-cushion {{ color: {p['ink']}; font-weight: 600; text-decoration: none; font-size: .9rem;
+  padding-left: .55rem !important; }}
+/* Today, as in Outlook: a bar across the top of its column and its name in the heading color. */
+.fc .fc-col-header-cell.fc-day-today {{ box-shadow: inset 0 3px 0 {p['heading']}; }}
+.fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {{ color: {p['heading']}; font-weight: 800; }}
+.fc .fc-timegrid-now-indicator-line {{ border-color: {C.ORANGE}; border-width: 2px 0 0; border-style: dashed; }}
+.fc .fc-timegrid-now-indicator-arrow {{ border: none !important; width: 10px; height: 10px; border-radius: 50%;
+  background: {C.ORANGE}; margin-top: -5px !important; right: -5px; left: auto; }}
+.fc .fc-timegrid-axis-cushion {{ font-size: .72rem; }}
+.fc .fc-timegrid-all-day .fc-daygrid-day-frame, .fc .fc-daygrid-body .fc-timegrid-axis {{ min-height: 0; }}
+.fc .fc-timegrid .fc-daygrid-body .fc-daygrid-event {{ margin-top: 1px; margin-bottom: 1px; font-size: .74rem; }}
 .fc .fc-daygrid-day-number {{ color: {p['ink']}; text-decoration: none; font-weight: 600; font-size: .85rem; }}
 .fc .fc-day-today .fc-daygrid-day-number {{ background: {p['heading']}; color: {p['card']}; border-radius: 999px;
   min-width: 1.6em; text-align: center; margin: 2px; padding: 1px 6px; }}
@@ -147,8 +155,7 @@ def _css(p: dict[str, str]) -> str:
 .fc .fc-daygrid-day {{ cursor: pointer; }}
 .fc .fc-timegrid-slot {{ height: 1.75em; }}
 .fc .fc-timegrid-slot-minor {{ border-top-style: dotted; }}
-.fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion {{ color: {p['muted']}; font-size: .74rem;
-  text-transform: lowercase; }}
+.fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion {{ color: {p['muted']}; font-size: .74rem; }}
 .fc-event {{ border-width: 1px !important; border-left-width: 4px !important; border-radius: 5px !important;
   font-size: .78rem; box-shadow: none !important; cursor: pointer; }}
 .fc-event.rb-st-no_instructor, .fc-event.rb-st-needs, .fc-event.rb-daycount {{ border-width: 2px !important;
@@ -214,7 +221,8 @@ def _mini_css(p: dict[str, str]) -> str:
 .fc .fc-day-today .fc-daygrid-day-number {{ background: {p['heading']} !important; color: {p['card']}; font-weight: 700; }}
 .fc .fc-daygrid-day-events {{ display: none; }}
 .fc .fc-daygrid-day {{ cursor: pointer; }}
-.fc .fc-bg-event {{ background: {p['today']}; opacity: 1; }}
+.fc .fc-bg-event {{ background: {p['today']}; opacity: 1; border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px {p['heading']}; }}
 .fc .fc-bg-event.rb-problem {{ background: transparent !important; box-shadow: inset 0 -3px 0 {C.ORANGE}; }}
 """
 
@@ -245,6 +253,8 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str) -> dict
     bits = readiness.card_bits(ev, ui.who(ev, ctx), st_, vol_names=names)
     title, rest = bits[0], bits[1:]
     chip = rest.pop(0) if st_.applies and rest else ("– Cancelled" if status == "cancelled" else "")
+    if view in ("Week", "Work week") and st_.applies and st_.key == readiness.READY:
+        chip = ""  # a week is busy: a ready card says so with its green edge; only problems spend words
     flags = " · ".join(x for x in (chip, "\u26a0\ufe0e Conflict" if conflict else "", booking) if x)
     if view == "Agenda":
         text = " · ".join(x for x in (calendars.label(cal), flags, title, *rest) if x)
@@ -530,11 +540,15 @@ def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
         "height": "auto" if ui.is_phone() else "100vh",
         "slotMinTime": "06:00:00", "slotMaxTime": "22:00:00", "scrollTime": scroll, "scrollTimeReset": False,
         # Roomy keeps each half hour tall and scrolls; compact stretches the rows to fill the height.
-        "slotDuration": "00:30:00", "expandRows": not roomy, "allDaySlot": True, "allDayText": "all day",
-        "slotLabelFormat": {"hour": "numeric", "meridiem": "short"},
-        "eventTimeFormat": {"hour": "numeric", "minute": "2-digit", "meridiem": "short", "omitZeroMinute": True},
-        "dayHeaderFormat": {"weekday": "short"} if month else
-        {"weekday": "short", "month": "numeric", "day": "numeric", "omitCommas": True},
+        "slotDuration": "00:30:00", "expandRows": not roomy, "allDaySlot": True, "allDayText": "All day",
+        # "8 AM" and "9:30 AM", as Outlook writes them (the browser's own format, no FullCalendar "8a").
+        "slotLabelFormat": {"hour": "numeric"},
+        "eventTimeFormat": {"hour": "numeric", "minute": "2-digit"},
+        # "Mon 14": the weekday and the date, left-aligned, as in Outlook.
+        "dayHeaderFormat": {"weekday": "short"} if month else {"weekday": "short", "day": "numeric", "omitCommas": True},
+        # In a week a card's place in the grid already says when it is, so it carries no time (as in Outlook);
+        # Day and Agenda keep the times.
+        "displayEventTime": view in ("Day", "Agenda", "Month"),
         "businessHours": {"daysOfWeek": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "17:00"},
         "eventDisplay": "block", "dayMaxEvents": 4 if month else 3,
         # Problems first wherever events stack or share a day (rank: red, orange, then the rest).
