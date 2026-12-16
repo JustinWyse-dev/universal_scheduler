@@ -14,15 +14,16 @@ The menu across the top groups the pages into **Schedules**, **Plan & check** an
 
 | Page | What it's for |
 |---|---|
-| Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then a timeline with a row per calendar, who's on duty, vehicles and rooms, and links to each program's schedule |
+| Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then the day as a **Timeline** (a row per calendar), **Time blocks** (every program in each of Recreation's time blocks side by side, the whole day on one screen; what Leadership sees first) or a **List**, then who's on duty, vehicles and rooms, and links to each program's schedule |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
 | Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard daily board with what Salesforce has booked beside it, the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
+| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours; volunteers are counted, never named), and **Who's free** for any time block and program |
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
-| Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; a meeting agenda |
+| Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
 | Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
 | Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
-| About the data | What was loaded, what couldn't be read, and what still needs confirming |
+| About the data | When each source was last read (⚠ when it's old or a read failed), what was loaded, what couldn't be read, and what still needs confirming |
 
 Click any event for its details: when, where, staff and volunteers, roster or sign-up counts, any
 conflicts with a suggested fix, **Who needs to know**, and links to the source and to the program's own
@@ -30,6 +31,9 @@ schedule. Tables of events work the same way: tick a row to open it. Every filte
 downloaded as CSV or `.ics`.
 
 **Finding your way around**
+
+- **Needs attention** runs under the header on every page: conflicts and open needs (an instructor, staff, a
+  horse, volunteers) on the day you're looking at, with a link to each.
 
 - **View as** (sidebar) shows what each role looks at first. A program manager picks their program,
   and Program schedules opens on it.

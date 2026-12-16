@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
+from .. import data
 from .. import skisync, ui
 
 PAGE = "health"
@@ -50,6 +51,15 @@ def render(ctx: ui.Context) -> None:
     if snap.mode == "real":
         st.caption("Real data stays in data/raw/ on this machine (git-ignored). Run /refresh-data in Claude Code to "
                    "pull a new snapshot; the app reloads it automatically.")
+
+    ui.section("When each source was read")
+    st.caption("Roundup shows each source as of the last time it got a copy. ⚠ marks a copy older than "
+               f"{ui.plural(C.STALE_AFTER_HOURS, 'hour')}, or the last good copy kept after a read failed.")
+    st.markdown(ui.sources_html(data.source_times(snap)), unsafe_allow_html=True)
+    sf_label = {"sample": "invented sample records", "snapshot": "the Metabase copy (read-only)",
+                "live": "Salesforce itself, read-only"}.get(snap.sf_mode, snap.sf_mode)
+    st.caption(f"Salesforce is read from {sf_label}. Live reading runs only on a computer NAC approves; "
+               "see docs/ARCHITECTURE.md.")
 
     ui.section("Counts by source")
     by_source = ev.groupby("source").agg(Events=("event_id", "size"), First=("start", "min"), Last=("end", "max"))

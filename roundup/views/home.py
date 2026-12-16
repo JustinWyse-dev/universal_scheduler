@@ -21,7 +21,8 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import data, people, rules, ui
+from .. import data, overlay, people, rules, ui
+from .programs import _cell
 
 PAGE = "home"
 
@@ -107,8 +108,8 @@ def _attention(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame
     """Above the timeline: the most serious item, the rest one click away."""
     items = _items(ctx, conflicts, attention)
     if not items:
-        st.markdown("<div class='rb-ok'>✔ Nothing needs attention on this day.</div>",
-                    unsafe_allow_html=True)
+        st.markdown("<div class='rb-ok'>✔ No conflicts on this day: nothing double-booked or against a "
+                    "scheduling rule.</div>", unsafe_allow_html=True)
         return
     _item(items[0])
     rest = items[1:]
@@ -123,6 +124,60 @@ def _attention(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame
         if len(rest) > 12 and ui.PAGES.get("conflicts") is not None:
             st.page_link(ui.PAGES["conflicts"], label=f"See all {len(items)} on the Conflicts page",
                          icon=":material/arrow_forward:")
+
+
+VIEWS = ["Timeline", "Time blocks", "List"]
+
+
+def _view_choice() -> str:
+    """How the day is drawn. Leadership starts on the time blocks (the whole picture), phones and
+    "Show schedules as: Lists" on the list, everyone else on the timeline."""
+    if "home_view" not in st.session_state:
+        role = st.session_state.get("view_role", "Leadership")
+        st.session_state["home_view"] = "List" if ui.use_lists() else (
+            "Time blocks" if role == "Leadership" else "Timeline")
+    return st.segmented_control(
+        "Show the day as", VIEWS, key="home_view",
+        help="Timeline: a row per calendar across the day. Time blocks: every program in each of Recreation's "
+             "time blocks, side by side. List: every item as a button you can reach with the Tab key.") or "Timeline"
+
+
+def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
+    """Every program in each time block of the day, one row per calendar, no sideways scrolling."""
+    conflicts = ui.active_violations(ctx)
+    ids = {i for v in conflicts["event_ids"] for i in v} if not conflicts.empty else set()
+    o = overlay.build(events, day, ids)
+    if o["empty"]:
+        st.markdown("<div class='rb-ok'>No programs on the calendars shown for this day.</div>", unsafe_allow_html=True)
+        return
+    used = {b for _, row in o["rows"] for b in row}
+    daytime = {"b0", "b1", "b2", "b3", "b4", "b5"}
+    blocks = [b for b in o["blocks"] if b.key in used or b.key in daytime]
+    head = "".join(f"<th scope='col'>{html.escape(b.label)}</th>" for b in blocks)
+    body = []
+    for cal, row in o["rows"]:
+        cells = []
+        for b in blocks:
+            parts = []
+            for it in row.get(b.key, []):
+                text = ("⚠ " if it.conflict else "") + it.text
+                # A counted block already says how many need what; a single booking adds its needs in words.
+                small = it.small if it.counted else " · ".join(x for x in (it.small, *it.needs) if x)
+                cls = "rb-needs" if it.needs or it.conflict else ""
+                if it.status in ("hold", "request"):
+                    cls += " rb-open"
+                tip = " · ".join(x for x in (text, small, "conflict" if it.conflict else "") if x)
+                parts.append(_cell(text, cal, cls, small, tip, it.ids,
+                                   f"{calendars.label(cal)} · {b.label}" if it.counted else it.text))
+            cells.append("".join(parts))
+        body.append(f"<tr><th scope='row' class='rb-name'>{ui.cal_chip(cal)}</th>"
+                    + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    name = f"Programs by time block, {day:%A, %B} {day.day}"
+    st.markdown(f"<div class='rb-board-wrap rb-overlay' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
+                f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption>"
+                f"<thead><tr><th scope='col'>Calendar</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>",
+                unsafe_allow_html=True)
+    ui.board_clicks(PAGE)
 
 
 def _rows_html(rows: list[tuple[str, str, str]]) -> str:
@@ -266,10 +321,14 @@ def render(ctx: ui.Context) -> None:
     on = ui.calendar_picker_compact(day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)], key="home_cals")
     ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
                 "the same lessons are on the Ski & Snowboard schedule." if len(shown) < len(day_events) else "")
-    as_list = ui.use_lists() or st.toggle(
-        "Show this day as a list", key="home_as_list",
-        help="Every item becomes a button you can reach with the Tab key and open with Enter.")
-    if as_list:
+    view = _view_choice()
+    if view == "Time blocks":
+        _overlay(ctx, calendars.visible(shown, on), day)
+        st.caption("Each program sits in the time block its lesson starts in (staff set-up time left out), using "
+                   "Recreation's blocks; Early and Evening hold the rest. ⚠ and an orange edge = a conflict or "
+                   "something it still needs, said in words under it. A busy calendar shows one counted item per block. "
+                   "Select any item for details." + ski_note)
+    elif view == "List":
         ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
         st.caption(f"Who: {people.LEGEND}. Select any item for details. A busy calendar (a ski morning) shows one counted item per time "
                    "slot. Staff shifts, manager on duty, on call and time off are listed below." + ski_note)

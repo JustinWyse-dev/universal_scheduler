@@ -229,6 +229,57 @@ def snapshot_stamp(mode: str | None = None) -> float:
     return stamp
 
 
+@dataclass
+class SourceTime:
+    """One source's "as of": when Roundup last got a copy, and whether that copy is good."""
+    key: str
+    label: str
+    as_of: str          # ISO time, "" when never read
+    ok: bool = True     # False: the last read failed and this is the last good copy
+    note: str = ""      # plain words: what it holds, or why it's missing
+    stale: bool = False
+
+
+def _age_hours(as_of: str, now: datetime) -> float | None:
+    try:
+        ts = pd.Timestamp(as_of)
+    except (ValueError, TypeError):
+        return None
+    if ts.tzinfo is not None:
+        ts = ts.tz_convert(C.TIMEZONE).tz_localize(None)
+    return (pd.Timestamp(now) - ts).total_seconds() / 3600
+
+
+def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTime]:
+    """Every source's "as of", oldest problem first. Sample mode is never stale (its clock is invented)."""
+    now = now or mountain_now()
+    out = [SourceTime("outlook", "Outlook shared calendars", snap.refreshed_at, note="Copied by /refresh-data")]
+    for key, s in (snap.salesforce or {}).items():
+        if not s.ok and not s.as_of:
+            out.append(SourceTime(f"sf:{key}", s.label, "", False, s.message))
+        elif s.rows or s.ok:
+            note = s.message or f"{s.rows} record{'s' if s.rows != 1 else ''}"
+            out.append(SourceTime(f"sf:{key}", s.label, s.as_of, s.ok, note))
+        else:
+            out.append(SourceTime(f"sf:{key}", s.label, "", True, s.message or "Not read in this mode"))
+    sheet_time = snap.refreshed_at if snap.mode == "sample" else ""
+    for key, label, stamp, file in (("ski", "Ski & Snowboard sheet", snap.ski_imported_at, C.SKI_SCHEDULE_FILE),
+                                    ("equestrian", "Equestrian session sheet", snap.eq_imported_at,
+                                     C.EQUESTRIAN_SCHEDULE_FILE),
+                                    ("school", "SLC School District term", "", C.SCHOOL_DISTRICT_FILE)):
+        path = snap.folder / file
+        when = stamp or (sheet_time if path.exists() else "") or (_imported_at(path) if snap.mode == "real" else "")
+        out.append(SourceTime(key, label, when, True, "Imported from a file" if path.exists() else
+                              "No copy yet: import the sheet to add it"))
+    if snap.mode == "real":
+        for s in out:
+            if s.key == "school":  # a term calendar kept by hand: it changes once a term, so age says nothing
+                continue
+            age = _age_hours(s.as_of, now) if s.as_of else None
+            s.stale = age is not None and age > C.STALE_AFTER_HOURS
+    return out
+
+
 def mountain_now() -> datetime:
     """Wall-clock time in Utah (naive), whatever the machine's time zone."""
     try:

@@ -1,5 +1,5 @@
 {
- "totalSize": 195,
+ "totalSize": 224,
  "done": true,
  "records": [
   {
@@ -5653,6 +5653,847 @@
     "class_name": "Sample Climbing Night",
     "spots_remaining": "6",
     "capacity_booked": "0.4",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00196"
+   },
+   "Id": "a1Wsample00196",
+   "Name": "Appt-900196",
+   "Start_Date__c": "2026-11-30T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "2",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00197"
+   },
+   "Id": "a1Wsample00197",
+   "Name": "Appt-900197",
+   "Start_Date__c": "2026-12-01T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Archery - Winter Session 1",
+    "spots_remaining": "1",
+    "capacity_booked": "0.875",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00198"
+   },
+   "Id": "a1Wsample00198",
+   "Name": "Appt-900198",
+   "Start_Date__c": "2026-12-02T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Pickleball - Winter Session 1",
+    "spots_remaining": "4",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00199"
+   },
+   "Id": "a1Wsample00199",
+   "Name": "Appt-900199",
+   "Start_Date__c": "2026-12-03T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00200"
+   },
+   "Id": "a1Wsample00200",
+   "Name": "Appt-900200",
+   "Start_Date__c": "2026-12-04T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Snowshoeing - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00201"
+   },
+   "Id": "a1Wsample00201",
+   "Name": "Appt-900201",
+   "Start_Date__c": "2026-12-05T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sled Hockey - Winter Session 1",
+    "spots_remaining": "1",
+    "capacity_booked": "0.875",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00202"
+   },
+   "Id": "a1Wsample00202",
+   "Name": "Appt-900202",
+   "Start_Date__c": "2026-12-07T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "1",
+    "capacity_booked": "0.875",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00203"
+   },
+   "Id": "a1Wsample00203",
+   "Name": "Appt-900203",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Pickleball - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00204"
+   },
+   "Id": "a1Wsample00204",
+   "Name": "Appt-900204",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "1",
+    "capacity_booked": "0.875",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00205"
+   },
+   "Id": "a1Wsample00205",
+   "Name": "Appt-900205",
+   "Start_Date__c": "2026-12-11T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Snowshoeing - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00206"
+   },
+   "Id": "a1Wsample00206",
+   "Name": "Appt-900206",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sled Hockey - Winter Session 1",
+    "spots_remaining": "2",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00207"
+   },
+   "Id": "a1Wsample00207",
+   "Name": "Appt-900207",
+   "Start_Date__c": "2026-12-14T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "4",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00208"
+   },
+   "Id": "a1Wsample00208",
+   "Name": "Appt-900208",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Archery - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00209"
+   },
+   "Id": "a1Wsample00209",
+   "Name": "Appt-900209",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Pickleball - Winter Session 1",
+    "spots_remaining": "2",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00210"
+   },
+   "Id": "a1Wsample00210",
+   "Name": "Appt-900210",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00211"
+   },
+   "Id": "a1Wsample00211",
+   "Name": "Appt-900211",
+   "Start_Date__c": "2026-12-18T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Snowshoeing - Winter Session 1",
+    "spots_remaining": "1",
+    "capacity_booked": "0.875",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00212"
+   },
+   "Id": "a1Wsample00212",
+   "Name": "Appt-900212",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sled Hockey - Winter Session 1",
+    "spots_remaining": "4",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00213"
+   },
+   "Id": "a1Wsample00213",
+   "Name": "Appt-900213",
+   "Start_Date__c": "2026-12-21T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00214"
+   },
+   "Id": "a1Wsample00214",
+   "Name": "Appt-900214",
+   "Start_Date__c": "2026-12-22T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Archery - Winter Session 1",
+    "spots_remaining": "2",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00215"
+   },
+   "Id": "a1Wsample00215",
+   "Name": "Appt-900215",
+   "Start_Date__c": "2026-12-23T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Pickleball - Winter Session 1",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00216"
+   },
+   "Id": "a1Wsample00216",
+   "Name": "Appt-900216",
+   "Start_Date__c": "2026-12-24T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "2",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00217"
+   },
+   "Id": "a1Wsample00217",
+   "Name": "Appt-900217",
+   "Start_Date__c": "2026-12-26T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sled Hockey - Winter Session 1",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
+    "is_request": "false",
+    "is_waitlist": "true"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00218"
+   },
+   "Id": "a1Wsample00218",
+   "Name": "Appt-900218",
+   "Start_Date__c": "2026-12-28T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00219"
+   },
+   "Id": "a1Wsample00219",
+   "Name": "Appt-900219",
+   "Start_Date__c": "2026-12-29T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Archery - Winter Session 1",
+    "spots_remaining": "1",
+    "capacity_booked": "0.875",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00220"
+   },
+   "Id": "a1Wsample00220",
+   "Name": "Appt-900220",
+   "Start_Date__c": "2026-12-30T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Pickleball - Winter Session 1",
+    "spots_remaining": "5",
+    "capacity_booked": "0.375",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00221"
+   },
+   "Id": "a1Wsample00221",
+   "Name": "Appt-900221",
+   "Start_Date__c": "2026-12-31T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "2",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00222"
+   },
+   "Id": "a1Wsample00222",
+   "Name": "Appt-900222",
+   "Start_Date__c": "2027-01-02T00:00:00Z",
+   "Start_Time__c": "09:00:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sled Hockey - Winter Session 1",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00223"
+   },
+   "Id": "a1Wsample00223",
+   "Name": "Appt-900223",
+   "Start_Date__c": "2027-01-04T00:00:00Z",
+   "Start_Time__c": "15:45:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Indoor Climbing - Winter Session 1",
+    "spots_remaining": "3",
+    "capacity_booked": "0.625",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1Wsample00224"
+   },
+   "Id": "a1Wsample00224",
+   "Name": "Appt-900224",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "10:30:00.000Z",
+   "Duration_Mins__c": 75.0,
+   "Program__c": "Recreation",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 8.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Pickleball - Winter Session 1",
+    "spots_remaining": "4",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }

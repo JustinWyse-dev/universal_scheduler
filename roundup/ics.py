@@ -61,6 +61,11 @@ def to_ics(events: pd.DataFrame, cal_name: str = C.APP_NAME) -> str:
             lines += [f"DTSTART;TZID=America/Denver:{ev['start']:%Y%m%dT%H%M%S}",
                       f"DTEND;TZID=America/Denver:{ev['end']:%Y%m%dT%H%M%S}"]
         desc = [f"Status: {status_label}", f"Department: {ev['department']}", f"Type: {ev['event_type']}"]
+        for label, key in (("Vehicles", "vehicles"), ("Equipment", "equipment")):
+            items = ev.get(key) if isinstance(ev.get(key), list) else []
+            if items:
+                desc.append(f"{label if ev['source'] != 'equestrian_schedule' or key != 'equipment' else 'Horses'}: "
+                            + ", ".join(items))
         if ev["notes"]:
             desc.append(ev["notes"])
         if ev["web_link"]:

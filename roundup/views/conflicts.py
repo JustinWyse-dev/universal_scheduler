@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import rules, ui
+from .. import reconcile, rules, ui
 
 PAGE = "conflicts"
 
@@ -96,6 +96,36 @@ def agenda_markdown(ctx: ui.Context, hits: pd.DataFrame, pending: pd.DataFrame, 
     return "\n".join(lines)
 
 
+def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
+    """Recreation's classes in Salesforce against the Adventure Schedule, both ways."""
+    st.caption("Recreation sells classes in Salesforce and staffs them on the Adventure Schedule. Each class "
+               "should be in both, at the same time. Ski lessons are matched on the Ski & Snowboard schedule, "
+               "by half day. Day groups and individual lessons are booked other ways and aren't expected in "
+               "Salesforce.")
+    if found.empty:
+        st.markdown("<div class='rb-ok'>✔ Every Recreation class in Salesforce is on the Adventure Schedule, and "
+                    "every session on the calendar is in Salesforce, in this range.</div>", unsafe_allow_html=True)
+        return
+    s = reconcile.summary(found)
+    pills = [f'<span class="rb-stat rb-stat-alert"><b>{s["sf_only_booked"]}</b> with sign-ups and no staff planned</span>'
+             if s["sf_only_booked"] else "",
+             f'<span class="rb-stat"><b>{s["sf_only"]}</b> in Salesforce only</span>',
+             f'<span class="rb-stat"><b>{s["cal_only"]}</b> on the calendar only</span>']
+    st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
+    for i, r in enumerate(found.to_dict("records")):
+        urgent = r["kind"] == reconcile.SF_ONLY and r["booked"]
+        icon, cls = ("⚠", "rb-attn") if urgent else ("ⓘ", "rb-attn rb-attn-check")
+        when = f"{r['start']:%a %b} {r['start'].day}, {rules.fmt_time(r['start'])}"
+        c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
+        c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {html.escape(r['kind'])}:</span> "
+                    f"{html.escape(r['title'])} · {html.escape(when)}. {html.escape(r['message'])}"
+                    f"<span class='rb-fix'>Suggested fix: {html.escape(r['fix'])}</span></div>", unsafe_allow_html=True)
+        key = ui.wkey("sfcal", r["event_id"], i)
+        c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
+                  on_click=ui.open_details, args=([r["event_id"]], PAGE, r["title"]))
+        ui.name_button(key, f"Details: {r['title']}")
+
+
 def render(ctx: ui.Context) -> None:
     st.title("Conflicts", anchor=False)
     st.caption("Rule breaks to fix and softer checks, each with a suggested fix. Dismissing only hides an item in "
@@ -137,7 +167,11 @@ def render(ctx: ui.Context) -> None:
     m[2].metric("Pending holds & requests", len(pending))
     m[3].metric("Dismissed this session", len(hidden))
 
-    tabs = st.tabs(["Conflicts & checks", "Pending holds & requests", "Needs attention", "Meeting agenda"])
+    found = reconcile.build(ctx.snap.events, (first, last))
+    if not found.empty and ctx.view.role != "Leadership":
+        found = found[found["event_id"].isin(ctx.events["event_id"])]
+    sf_tab = f"Salesforce vs calendar ({len(found)})" if len(found) else "Salesforce vs calendar"
+    tabs = st.tabs(["Conflicts & checks", "Pending holds & requests", "Needs attention", sf_tab, "Meeting agenda"])
     with tabs[0]:
         if live.empty:
             st.success("✔ Nothing to resolve in this range and view.")
@@ -187,6 +221,8 @@ def render(ctx: ui.Context) -> None:
                     if ev is not None:
                         ui.event_detail(ev, ctx, key="attn")
     with tabs[3]:
+        _reconcile(ctx, found)
+    with tabs[4]:
         include_checks = st.checkbox("Include checks in the agenda", key="agenda_checks")
         md = agenda_markdown(ctx, live, pending, attention, first, last, include_checks)
         st.download_button("Download agenda (.md)", md.encode("utf-8"),

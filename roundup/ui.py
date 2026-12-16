@@ -266,7 +266,8 @@ def _vars(p: dict[str, str], dark: bool, high_contrast: bool = False) -> str:
 # the icon's name, "chevron_left"). Keys are widget keys; tests/test_access.py checks that every
 # icon-only button in the views has one.
 BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev": "Previous", "cal_next": "Next",
-                "prog_prev": "Previous week", "prog_next": "Next week"}
+                "prog_prev": "Previous week", "prog_next": "Next week", "needs_prev": "Previous day",
+                "needs_next": "Next day"}
 
 
 def _theme_marker() -> str:
@@ -566,15 +567,41 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {{ white-space:normal !important;
   overflow:visible !important; text-overflow:clip !important; }}
 [data-testid="stButtonGroup"] > div {{ flex-wrap:wrap !important; row-gap:.35rem; overflow:visible !important; }}
-.st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p,
-.st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1 {{ font-family:{C.HEADING_FONT_STACK};
+.st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-needs_title p,
+.st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1 {{ font-family:{C.HEADING_FONT_STACK};
   font-weight:700; font-size:1.3rem !important; color:var(--rb-heading); margin:.2rem 0 0 0 !important;
   padding:0 !important; line-height:1.3 !important; white-space:nowrap; letter-spacing:.01em; }}
 /* The title keeps its full width; the row wraps (the date box moves down) before the title is cut off. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
-[data-testid="stLayoutWrapper"]:has(> .st-key-prog_title) {{ min-width: fit-content; }}
+[data-testid="stLayoutWrapper"]:has(> .st-key-prog_title),
+[data-testid="stLayoutWrapper"]:has(> .st-key-needs_title) {{ min-width: fit-content; }}
 .rb-h2 {{ font-size:1.2rem !important; margin:1.1rem 0 .35rem 0 !important; padding:0 !important; }}
 .rb-board-wrap:focus-visible {{ outline: 3px solid var(--rb-link); outline-offset: 2px; }}
+/* "Needs attention" under the header on every page: one line of counts for the day being looked at. */
+.rb-strip {{ display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .5rem; padding:.4rem .7rem;
+  margin:-.35rem 0 .7rem 0; border-radius:8px; background:var(--rb-surface); border:1px solid var(--rb-border);
+  border-left:6px solid var(--rb-accent); color:var(--rb-ink); font-size:.9rem; line-height:1.4; }}
+.rb-strip.rb-strip-ok {{ border-left-color:{C.GREEN}; }}
+.rb-strip .rb-strip-day {{ font-weight:700; color:var(--rb-heading); margin-right:.2rem; }}
+.rb-strip .rb-strip-item {{ display:inline-flex; gap:.3rem; align-items:baseline; white-space:nowrap; }}
+.rb-strip .rb-strip-item + .rb-strip-item::before {{ content:"·"; color:var(--rb-muted); margin-right:.2rem; }}
+.rb-strip b {{ color:var(--rb-heading); }}
+.st-key-rb_strip_links {{ margin:-.55rem 0 .55rem 0; }}
+.st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
+/* Each source's "as of" */
+.rb-sources {{ list-style:none; margin:.2rem 0; padding:0; }}
+.rb-sources li {{ display:flex; gap:.6rem; justify-content:space-between; padding:.3rem 0;
+  border-bottom:1px solid var(--rb-border); font-size:.88rem; }}
+.rb-sources li span:last-child {{ text-align:right; color:var(--rb-muted); }}
+.rb-sources li.rb-stale span:last-child {{ color:var(--rb-ink); font-weight:700; }}
+/* The time-block overlay on Home: every block of the day across, every calendar down, no sideways scroll
+   on a computer. */
+.rb-overlay .rb-board {{ table-layout:fixed; }}
+.rb-overlay .rb-board thead th {{ white-space:normal; font-size:.72rem; }}
+.rb-overlay .rb-board .rb-name {{ white-space:normal; width:9.5rem; }}
+.rb-overlay .rb-cell {{ font-size:.82rem; }}
+.rb-cell.rb-needs {{ border-left:4px solid var(--rb-accent); }}
+.rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>
@@ -588,8 +615,8 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 # ---------------------------------------------------------------------------
 # Streamlit remembers the chosen theme per page address in localStorage; this
 # sets it for every page, then reloads so the new theme applies everywhere.
-PAGE_PATHS = ["/", "/calendar", "/programs", "/availability", "/sales", "/conflicts", "/staff", "/resources",
-              "/health"]
+PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/availability", "/sales", "/conflicts", "/staff",
+              "/resources", "/health"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -796,6 +823,74 @@ def header(ctx: Context) -> None:
         st.markdown(
             '<div class="rb-banner" role="note"><strong>ⓘ Sample data.</strong> Invented names and bookings shaped '
             "like the real snapshot. Nothing here is a real person or reservation.</div>", unsafe_allow_html=True)
+    times = data.source_times(snap)
+    problems = [s for s in times if s.stale or not s.ok]
+    if problems:
+        names = ", ".join(s.label for s in problems[:3]) + (" and more" if len(problems) > 3 else "")
+        st.markdown(f'<div class="rb-banner" role="note"><strong>⚠ Some data may be out of date:</strong> '
+                    f'{html.escape(names)}. Each source\'s time is on About the data.</div>', unsafe_allow_html=True)
+
+
+def sources_html(times: list) -> str:
+    """Each source's "as of" as a list (About the data, and the header's pop-over)."""
+    rows = []
+    for s in times:
+        if not s.as_of:
+            when = s.note or "Not read yet"
+        else:
+            when = ("⚠ " if (s.stale or not s.ok) else "") + fmt_stamp(s.as_of)
+            if not s.ok:
+                when += " (the last good copy: " + s.note + ")"
+            elif s.stale:
+                when += " (older than " + plural(C.STALE_AFTER_HOURS, "hour") + ")"
+        cls = " class='rb-stale'" if (s.stale or not s.ok) else ""
+        rows.append(f"<li{cls}><span>{html.escape(s.label)}</span><span>{html.escape(when)}</span></li>")
+    return f"<ul class='rb-sources'>{''.join(rows)}</ul>"
+
+
+# ---------------------------------------------------------------------------
+# What still needs people, on every page (under the header)
+# ---------------------------------------------------------------------------
+def day_needs(ctx: "Context", day: date) -> pd.DataFrame:
+    """Open needs on one day in this view, each ski lesson once."""
+    from . import needs as needs_mod
+    return needs_mod.open_needs(ctx.fold_ski(on_day(ctx.events, day)), day, day)
+
+
+def attention_strip(ctx: "Context", page: str = "") -> None:
+    """One line under the header: conflicts and open needs on the day being looked at, with a way to each."""
+    from . import needs as needs_mod
+    day = current_day(ctx)
+    found = day_needs(ctx, day)
+    counts = needs_mod.counts(found)
+    v = active_violations(ctx)
+    n_conf = int((v["date"] == day).sum()) if not v.empty else 0
+    items = []
+    if n_conf:
+        items.append(f"<span class='rb-strip-item'>⚠ <b>{n_conf}</b> conflict{'s' if n_conf != 1 else ''}</span>")
+    for kind, n in counts.items():
+        if n:
+            k = needs_mod.KINDS[kind]
+            items.append(f"<span class='rb-strip-item'><span aria-hidden='true'>{k['icon']}</span> <b>{n}</b> "
+                         f"{html.escape(k['one'] if n == 1 else k['many'])}</span>")
+    label = f"{day:%a %b} {day.day}" + (" (today)" if day == today(ctx) else "")
+    if not items:
+        st.markdown(f"<div class='rb-strip rb-strip-ok' role='region' aria-label='Needs attention'>"
+                    f"<span class='rb-strip-day'>{html.escape(label)}</span> ✔ Every program is staffed and "
+                    "nothing is double-booked.</div>", unsafe_allow_html=True)
+        return
+    st.markdown(f"<div class='rb-strip' role='region' aria-label='Needs attention'>"
+                f"<span class='rb-strip-day'>Needs attention {html.escape(label)}:</span>{''.join(items)}</div>",
+                unsafe_allow_html=True)
+    links = []
+    if any(counts.values()) and PAGES.get("needs") is not None and page != "needs":
+        links.append((PAGES["needs"], "See open needs and who's free", ":material/person_search:"))
+    if n_conf and PAGES.get("conflicts") is not None and page != "conflicts":
+        links.append((PAGES["conflicts"], "See conflicts", ":material/report:"))
+    if links:
+        with st.container(key="rb_strip_links", horizontal=True, gap="small"):
+            for target, text, icon in links:
+                st.page_link(target, label=text, icon=icon)
 
 
 def footer() -> None:
@@ -804,7 +899,7 @@ def footer() -> None:
         st.markdown(f'<div id="rb-btn-names" hidden data-names="{html.escape(json.dumps(names))}"></div>',
                     unsafe_allow_html=True)
     st.markdown(f'<div class="rb-footer">{html.escape(C.ORG_NAME)} · {html.escape(C.FOOTER_LINE)}<br>'
-                f'{html.escape(C.APP_NAME)} is a read-only draft: it never changes Outlook, Metabase or Salesforce.</div>',
+                f'{html.escape(C.APP_NAME)} never changes Outlook, Salesforce, GoMeddo, HandsOn Connect or Metabase: changes go back as files a person checks and uploads.</div>',
                 unsafe_allow_html=True)
 
 

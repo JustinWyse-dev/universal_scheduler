@@ -1,0 +1,192 @@
+"""Open needs: everything that still needs an instructor, staff, volunteers or a horse, and who's free.
+
+Staff asked to spot unstaffed programs and offer help, and managers to re-staff fast when someone
+calls out. Each need has one button that opens it and, for staffing, one that lists who could cover
+it: people already at work and free first, then people who'd be adding hours, each with what they
+have just before and after. Nothing is assigned here: the change is made in the calendar or system
+that owns it.
+"""
+from __future__ import annotations
+
+import html
+from datetime import date, datetime, time, timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .. import calendars
+from .. import config as C
+from .. import needs as needs_mod
+from .. import rules, ui
+
+PAGE = "needs"
+RANGES = {"The day": 0, "Next 7 days": 6, "Next 14 days": 13}
+STAFFING = ("instructor", "staff")
+
+
+def _cover(need: dict) -> None:
+    st.session_state["needs_cover"] = need
+
+
+def _close_cover() -> None:
+    st.session_state.pop("needs_cover", None)
+
+
+@st.dialog("Who could cover", width="large", on_dismiss=_close_cover)
+def _cover_dialog(ctx: ui.Context, need: dict) -> None:
+    start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
+    ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
+    code = need.get("program_code") or ""
+    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code)
+    _free_table(free, f"cover-{need['event_id']}", code)
+
+
+def _free_table(free: pd.DataFrame, key: str, code: str = "") -> None:
+    who = f"who can teach {C.PROGRAMS[code]['name']}" if code in C.PROGRAMS else "on staff"
+    if free.empty:
+        st.markdown(f"<div class='rb-attn'>No one {html.escape(who)} is free then without breaking a staff rule "
+                    "(hours, days off, or another booking).</div>", unsafe_allow_html=True)
+        return
+    at_work = int((free["status"] == needs_mod.AT_WORK).sum())
+    st.caption(f"{ui.plural(len(free), 'person', 'people')} {who} {'is' if len(free) == 1 else 'are'} free "
+               f"then; {at_work} already at work. Ask them first: it adds no hours. Volunteers aren't listed: the "
+               "volunteer team finds volunteer cover in HandsOn Connect. Nothing is assigned here: make the change "
+               "in the calendar or system that owns the booking.")
+    table = free.rename(columns={"name": "Name", "role": "Role", "department": "Department", "status": "Status",
+                                 "hours_this_week": "Hours this week", "before": "Just before",
+                                 "after": "Just after"}).drop(columns=["staff_id"])
+    st.dataframe(table, hide_index=True, key=key, column_config={
+        "Hours this week": st.column_config.NumberColumn(format="%.1f h"),
+        "Just before": st.column_config.TextColumn(width="medium"),
+        "Just after": st.column_config.TextColumn(width="medium")})
+
+
+def _need_row(ctx: ui.Context, need: dict, i: int) -> None:
+    k = needs_mod.KINDS[need["kind"]]
+    start, end = need["start"], need["end"]
+    when = "all day" if (end - start) >= pd.Timedelta(hours=14) else rules.fmt_range(start, end)
+    cal = ctx.event(need["event_id"])
+    chip = ui.cal_chip(cal["cal"]) if cal is not None and cal.get("cal") else ""
+    c1, c2, c3 = st.columns([6, 1.3, 1.6], vertical_alignment="center", gap="small")
+    c1.markdown(f"<div class='rb-attn{'' if need['kind'] in STAFFING else ' rb-attn-check'}'>"
+                f"<span class='rb-kind'><span aria-hidden='true'>{k['icon']}</span> {html.escape(k['head'])}:</span> "
+                f"{html.escape(need['title'])} · {html.escape(when)} {chip}"
+                f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)
+    key = ui.wkey("need-d", need["event_id"], need["kind"], i)
+    c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
+              on_click=ui.open_details, args=([need["event_id"]], PAGE, need["title"]))
+    ui.name_button(key, f"Details: {need['title']}")
+    if need["kind"] in STAFFING:
+        key = ui.wkey("need-c", need["event_id"], i)
+        c3.button("Who could cover", key=key, type="tertiary", icon=":material/person_search:",
+                  on_click=_cover, args=({k2: need[k2] for k2 in ("event_id", "title", "start", "end", "program_code")},))
+        ui.name_button(key, f"Who could cover: {need['title']}")
+
+
+def _needs_tab(ctx: ui.Context, day: date) -> None:
+    with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_filters"):
+        span = st.segmented_control("Show", list(RANGES), default="Next 7 days", key="needs_span",
+                                    help="Starting from the day picked at the top.") or "Next 7 days"
+        kinds = st.pills("Kinds of need", [needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
+                         selection_mode="multi", default=[needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
+                         key="needs_kinds")
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+    dept = st.selectbox("Program", ["All programs", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
+                        key="needs_dept", help="Staff looking for somewhere to help can see every program.",
+                        width=round(320 * ui.text_scale()))
+    last = day + timedelta(days=RANGES[span])
+    events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
+    if dept != "All programs":
+        events = events[events["department"] == dept]
+    found = needs_mod.open_needs(events, day, last)
+    want = {k for k, v in needs_mod.KINDS.items() if v["head"] in (kinds or [])}
+    found = found[found["kind"].isin(want)] if not found.empty else found
+    counts = needs_mod.counts(found)
+    pills = [f'<span class="rb-stat{" rb-stat-alert" if n and k in STAFFING else ""}"><span aria-hidden="true">'
+             f'{needs_mod.KINDS[k]["icon"]}</span><b>{n}</b> {html.escape(needs_mod.KINDS[k]["one" if n == 1 else "many"])}'
+             f'</span>' for k, n in counts.items() if k in want]
+    st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
+    if found.empty:
+        st.markdown("<div class='rb-ok'>✔ Nothing open in this range: every program has its instructor, staff, "
+                    "volunteers and horses.</div>", unsafe_allow_html=True)
+        return
+    today = ui.today(ctx)
+    for d, grp in found.groupby("date", sort=True):
+        n = grp["event_id"].nunique()
+        is_today = " rb-is-today" if d == today else ""
+        st.markdown(f"<div class='rb-agenda-day{is_today}'>{d:%A, %B} {d.day}"
+                    f"{' · today' if d == today else ''} <span class='rb-muted'>· {ui.plural(n, 'booking')}</span></div>",
+                    unsafe_allow_html=True)
+        for i, need in enumerate(grp.to_dict("records")):
+            _need_row(ctx, need, i)
+
+
+def _default_time(ctx: ui.Context, day: date) -> time:
+    if day == ui.today(ctx) and ctx.snap.mode == "real":
+        from .. import data
+        now = data.mountain_now()
+        for b in C.BLOCK_SETS["rec"]:
+            if b["kind"] == "program" and b["start"] >= now.time():
+                return b["start"]
+    return C.BLOCK_SETS["rec"][0]["start"]
+
+
+def _free_tab(ctx: ui.Context, day: date) -> None:
+    st.caption("Someone called out? Pick the time and the program: Roundup lists who could take it without "
+               "breaking a staff rule (hours, days off, or another booking).")
+    blocks = [b for b in C.BLOCK_SETS["rec"] if b["kind"] != "lunch"]
+    labels = [b["label"] for b in blocks] + ["Another time"]
+    default = _default_time(ctx, day)
+    idx = next((i for i, b in enumerate(blocks) if b["start"] == default), 0)
+    with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="free_filters"):
+        pick = st.selectbox("Time block", labels, index=idx, key="free_block")
+        codes = ["Any program", *C.PROGRAMS]
+        code = st.selectbox("Program", codes, key="free_code",
+                            format_func=lambda c: c if c == "Any program" else f"{C.PROGRAMS[c]['name']} ({c})")
+    if pick == "Another time":
+        c1, c2 = st.columns(2)
+        t1 = c1.time_input("From", value=time(9, 0), key="free_from", step=900)
+        t2 = c2.time_input("To", value=time(11, 0), key="free_to", step=900)
+    else:
+        b = blocks[labels.index(pick)]
+        t1, t2 = b["start"], b["end"]
+    if t2 <= t1:
+        st.warning("The end time is before the start time.")
+        return
+    start, end = pd.Timestamp(datetime.combine(day, t1)), pd.Timestamp(datetime.combine(day, t2))
+    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, "" if code == "Any program" else code)
+    ui.subsection(f"Free {day:%a %b} {day.day}, {rules.fmt_range(start, end)}")
+    _free_table(free, "free-now", "" if code == "Any program" else code)
+
+
+def _picked() -> None:
+    if st.session_state.get("needs_pick"):
+        ui.set_day(st.session_state["needs_pick"])
+
+
+def render(ctx: ui.Context) -> None:
+    day = ui.current_day(ctx)
+    today = ui.today(ctx)
+    if st.session_state.get("needs_pick") != day:
+        st.session_state["needs_pick"] = day
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="needs_toolbar"):
+        st.button("Today", key="needs_today", on_click=ui.set_day, args=(today,), help=f"Go to {today:%A, %B} {today.day}")
+        st.button("", key="needs_prev", on_click=ui.shift_day, args=(-1,), icon=":material/chevron_left:",
+                  help="Previous day")
+        st.button("", key="needs_next", on_click=ui.shift_day, args=(1,), icon=":material/chevron_right:",
+                  help="Next day")
+        with st.container(key="needs_title", width="stretch"):
+            st.markdown(f"<h1>Open needs · {day:%A, %B} {day.day}</h1>", unsafe_allow_html=True, anchors=False)
+        st.date_input("Go to a day", value=None, key="needs_pick", on_change=_picked, format="MM/DD/YYYY",
+                      label_visibility="collapsed", width=round(180 * ui.text_scale()))
+    need_tab, free_tab = st.tabs(["What needs people", "Who's free"])
+    with need_tab:
+        _needs_tab(ctx, day)
+    with free_tab:
+        _free_tab(ctx, day)
+    ui.keep_day_in_address(day)
+    need = st.session_state.get("needs_cover")
+    if need:
+        _cover_dialog(ctx, need)
+    ui.show_details(ctx, PAGE)

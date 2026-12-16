@@ -78,6 +78,10 @@ SF_LIMIT_SLOW_AT = 0.70
 SF_LIMIT_STOP_AT = 0.85
 SF_FULL_SYNC_HOURS = 24        # between incremental syncs (by SystemModstamp), re-read everything
 SF_LIVE_REFRESH_SECONDS = 300  # how often live mode looks again
+# How old a source may be before Roundup marks it stale (⚠ on its "as of"), in hours. TO CONFIRM.
+STALE_AFTER_HOURS = 30
+# Exports (Phase 5) refuse to build from a source older than this, in hours. TO CONFIRM.
+EXPORT_MAX_AGE_HOURS = 24
 # GoMeddo resource types that are lodge rooms: lodge stays are GoMeddo reservations on these (TO CONFIRM).
 GOMEDDO_LODGE_RESOURCE_TYPES = ("Lodge Room",)
 # GoMeddo resource types the Equestrian pilot books (arenas and tracks), TO CONFIRM.

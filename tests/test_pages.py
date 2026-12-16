@@ -14,7 +14,8 @@ from roundup import config as C
 
 RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
 # url_path -> the words its one h1 starts with
-PAGES = {"home": "Home", "calendar": "Calendar", "programs": "Program schedules", "availability": "Booking",
+PAGES = {"home": "Home", "calendar": "Calendar", "programs": "Program schedules", "needs": "Open needs",
+         "availability": "Booking",
          "sales": "Sales", "conflicts": "Conflicts", "staff": "Staff & hours", "resources": "Vehicles & rooms",
          "health": "About the data"}
 
@@ -59,6 +60,6 @@ def test_every_page_opens(monkeypatch, page):
 
 
 @pytest.mark.parametrize("role", C.VIEW_ROLES)
-@pytest.mark.parametrize("page", ["home", "programs", "conflicts"])
+@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     assert errors(run_page(monkeypatch, page, role)) == []

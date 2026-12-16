@@ -14,6 +14,7 @@ Conflicts page has something to show.
 from __future__ import annotations
 
 import json
+import re
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -513,6 +514,28 @@ class Generator:
         for offset in range(2, C.REFRESH_DAYS_AHEAD, 7):
             offering(self.anchor + timedelta(days=offset), "17:30:00.000Z", "PM", "Sample Climbing Night",
                      "Non-Equipment", C.ORG_NAME, "Recreation", 10, crng.randint(1, 4), minutes=90)
+        # Recreation's Winter Session 1 classes, sold in Salesforce and staffed on the Adventure
+        # Schedule (reconcile.py compares the two). Planted: the first session after the anchor day
+        # is on the calendar with no offering, and a Pickleball class two days after the anchor has
+        # sign-ups but nothing on the calendar.
+        srng = random.Random(C.SAMPLE_SEED + 17)
+        skipped = False
+        for r in sorted(self.rows, key=lambda x: x["start"]):
+            m = re.match(r"^([A-Z]+) - Winter Session 1$", r["subject"])
+            if r["calendar"] != "adventureschedule" or not m or r["all_day"]:
+                continue
+            prog = C.PROGRAMS[m.group(1)]
+            start = datetime.fromisoformat(r["start"]) + timedelta(minutes=prog["before"])
+            end = datetime.fromisoformat(r["end"]) - timedelta(minutes=prog["after"])
+            if not skipped and start.date() > self.anchor:
+                skipped = True
+                continue
+            offering(start.date().isoformat(), f"{start:%H:%M}:00.000Z", "AM" if start.hour < 12 else "PM",
+                     f"{prog['name']} - Winter Session 1", "Non-Equipment", C.ORG_NAME, "Recreation", 8,
+                     srng.randint(3, 8), minutes=int((end - start).total_seconds() // 60))
+        extra_day = self.anchor + timedelta(days=2)
+        offering(extra_day.isoformat(), "10:30:00.000Z", "AM", "Pickleball - Winter Session 1", "Non-Equipment",
+                 C.ORG_NAME, "Recreation", 8, 4, minutes=75)
         return pd.DataFrame(rows, columns=metabase.PORTAL_COLUMNS)
 
     def lodge(self) -> pd.DataFrame:

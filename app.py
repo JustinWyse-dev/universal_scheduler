@@ -8,7 +8,7 @@ import streamlit as st
 
 from roundup import config as C
 from roundup import ui
-from roundup.views import availability, calendar_view, conflicts, health, home, programs, resources, sales, staff
+from roundup.views import availability, calendar_view, conflicts, health, home, needs, programs, resources, sales, staff
 
 # The pages are a menu across the top, so schedules get the whole width. The sidebar keeps only
 # "View as", Accessibility & display and the data source, folded away until opened (» at the top left).
@@ -30,6 +30,10 @@ def page_calendar():
 
 def page_programs():
     programs.render(ctx)
+
+
+def page_needs():
+    needs.render(ctx)
 
 
 def page_availability():
@@ -63,6 +67,7 @@ pages = {
     "calendar": st.Page(page_calendar, title="Calendar", icon=":material/calendar_month:", url_path="calendar"),
     "programs": st.Page(page_programs, title="Program schedules", icon=":material/view_timeline:",
                         url_path="programs"),
+    "needs": st.Page(page_needs, title="Open needs", icon=":material/person_search:", url_path="needs"),
     "availability": st.Page(page_availability, title="Booking", icon=":material/event_available:",
                             url_path="availability"),
     "sales": st.Page(page_sales, title="Sales", icon=":material/storefront:", url_path="sales"),
@@ -75,10 +80,11 @@ pages = {
 }
 ui.PAGES.update(pages)
 nav = st.navigation({
-    "Schedules": [pages["home"], pages["calendar"], pages["programs"]],
+    "Schedules": [pages["home"], pages["calendar"], pages["programs"], pages["needs"]],
     "Plan & check": [pages["availability"], pages["sales"], pages["conflicts"], pages["staff"], pages["resources"]],
     "Help": [pages["health"]],
 }, position="top")
 ui.header(ctx)
+ui.attention_strip(ctx, nav.url_path)
 nav.run()
 ui.footer()

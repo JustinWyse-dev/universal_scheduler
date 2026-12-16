@@ -83,6 +83,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `python -m roundup.salesforce.golden check`). Tools: `propose_mapping`, `check_mapping`, `smoke`.
   Tests: `tests/test_salesforce.py`, `tests/test_salesforce_live.py` (a fake transport; nothing
   touches a network).
+- **Needs, who's free, overlay, reconciliation**: `roundup/needs.py` (open needs per event: an instructor,
+  staff, volunteers or a horse; `who_is_free` reuses `rules.free_staff` and never lists volunteers),
+  `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
+  against the Adventure Schedule, both ways). The "Needs attention" strip under the header on every page
+  is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
 - **Calendars**: `CALENDARS` in `roundup/config.py` (label, group, color family, tailored view);
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
