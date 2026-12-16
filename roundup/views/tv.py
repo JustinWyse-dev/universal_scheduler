@@ -292,7 +292,7 @@ def _reduce() -> bool:
 @st.fragment(run_every=C.TV_REFRESH_SECONDS)
 def _live_board(mode: str, reduce: bool) -> None:
     """Reloads the latest files every few minutes (only this part of the page reruns)."""
-    snap, _, _ = ui.load(mode)
+    snap = ui.load_planned(mode, C.DISPLAY_ROLE)[0]  # published Roundup plans in; drafts never on the TV
     sample_day = tv.demo_day(snap.events, _asked_day() or data.app_today(snap.events, snap.mode, snap.window))
     now = board_now(snap.mode, sample_day)
     board = tv.build(snap.events, snap.staff, now.date(), now)

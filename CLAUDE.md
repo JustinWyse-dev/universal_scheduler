@@ -24,7 +24,8 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 4. **Data minimization.** This hub needs schedules, not participant records (list below).
 5. **Metabase tables.** Don't use `aa.experiences` (participant-level and sensitive). Never use
    `aa.month_totals` or `aa.month_totals_v2`.
-6. **No login in this draft.** The sidebar "View as" selector simulates roles.
+6. **No login in this draft.** The sidebar "View as" selector simulates roles (`?as=manager` in the
+   address picks one). It decides what a role may change in Roundup's own store, nothing more.
 7. The header always shows **Data as of <time>**.
 8. Tests use only invented data. No real names, addresses or events in `tests/`, `data/sample/`,
    `roundup/config.py` or any other committed file.
@@ -115,6 +116,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Display (TV board)") is `roundup/tv.py` (what it shows) and `views/tv.py` (drawing, clock, paging,
   refresh); `app.py` sends both there before the page menu. Settings `TV_*` in `config.py`. Only
   instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
+- **Roundup's own store and plans**: `roundup/store.py` (SQLite tables shaped like future Salesforce
+  objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
+  `audit_log`). `ui.open_store()` gives real mode the one file in `data/raw/` and each sample visitor a
+  copy of `data/sample/store_seed.json` (built by `roundup/sample_store.py`; regenerate it with
+  `sample_data`). `roundup/planning.py` lays assignments and duties over the events (drafts tagged
+  `draft`, seen only by roles that can publish), works out weekly hours and time off, and `preview()`s
+  what a new assignment would break. `rules.run_all_checks(..., plans=)` adds the availability and
+  horse checks. Pages: `views/assign.py` (Assignments) and `views/my_schedule.py` (My schedule). Time
+  off never has a reason, anywhere. Tests: `tests/test_store.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. The page menu runs across
   the top (`st.navigation(position="top")`); the sidebar holds only "View as", accessibility and the

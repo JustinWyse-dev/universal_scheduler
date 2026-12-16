@@ -1,0 +1,1746 @@
+{
+ "availability_patterns": [
+  {
+   "staff_id": "alpine-powder",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "alpine-powder",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "alpine-powder",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "alpine-powder",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "alpine-powder",
+   "weekday": 6,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 0,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 1,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 2,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 4,
+   "start_time": "15:00",
+   "end_time": "16:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 5,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "avery-cedar",
+   "weekday": 0,
+   "start_time": "07:30",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "avery-cedar",
+   "weekday": 2,
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "avery-cedar",
+   "weekday": 4,
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "banks-corduroy",
+   "weekday": 1,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "banks-corduroy",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "banks-corduroy",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "banks-corduroy",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "banks-corduroy",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 0,
+   "start_time": "08:00",
+   "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 1,
+   "start_time": "08:00",
+   "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 2,
+   "start_time": "08:00",
+   "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 3,
+   "start_time": "08:00",
+   "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 4,
+   "start_time": "08:00",
+   "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 5,
+   "start_time": "08:00",
+   "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bryce-aspen",
+   "weekday": 0,
+   "start_time": "07:30",
+   "end_time": "10:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bryce-aspen",
+   "weekday": 1,
+   "start_time": "13:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bryce-aspen",
+   "weekday": 2,
+   "start_time": "13:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bryce-aspen",
+   "weekday": 3,
+   "start_time": "07:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bryce-aspen",
+   "weekday": 4,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "carver-mogul",
+   "weekday": 0,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "carver-mogul",
+   "weekday": 1,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "carver-mogul",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "carver-mogul",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "carver-mogul",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "casey-bristlecone",
+   "weekday": 0,
+   "start_time": "13:00",
+   "end_time": "14:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "dakota-alder",
+   "weekday": 0,
+   "start_time": "13:00",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "darby-lupine",
+   "weekday": 1,
+   "start_time": "10:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "darby-lupine",
+   "weekday": 2,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "darby-lupine",
+   "weekday": 3,
+   "start_time": "10:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "darby-lupine",
+   "weekday": 4,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "dune-gondola",
+   "weekday": 0,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "dune-gondola",
+   "weekday": 1,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "dune-gondola",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "dune-gondola",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "dune-gondola",
+   "weekday": 6,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "edge-traverse",
+   "weekday": 0,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "edge-traverse",
+   "weekday": 1,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "edge-traverse",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "edge-traverse",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "edge-traverse",
+   "weekday": 6,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "ellis-heron",
+   "weekday": 2,
+   "start_time": "07:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "ellis-heron",
+   "weekday": 3,
+   "start_time": "07:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "ellis-heron",
+   "weekday": 4,
+   "start_time": "07:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 0,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 1,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 2,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 3,
+   "start_time": "12:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "fern-cornice",
+   "weekday": 0,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "fern-cornice",
+   "weekday": 1,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "fern-cornice",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "fern-cornice",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "fern-cornice",
+   "weekday": 6,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "glen-glissade",
+   "weekday": 0,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "glen-glissade",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "glen-glissade",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "glen-glissade",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "glen-glissade",
+   "weekday": 6,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "harper-cirque",
+   "weekday": 2,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "harper-cirque",
+   "weekday": 3,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "harper-cirque",
+   "weekday": 4,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "harper-cirque",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "haven-telemark",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "haven-telemark",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "haven-telemark",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "haven-telemark",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "haven-telemark",
+   "weekday": 6,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "hollis-granite",
+   "weekday": 0,
+   "start_time": "09:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "hollis-granite",
+   "weekday": 3,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "hollis-granite",
+   "weekday": 4,
+   "start_time": "09:00",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "hollis-granite",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "indy-talus",
+   "weekday": 0,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "indy-talus",
+   "weekday": 1,
+   "start_time": "09:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "indy-talus",
+   "weekday": 2,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "indy-talus",
+   "weekday": 3,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "indy-talus",
+   "weekday": 5,
+   "start_time": "12:30",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "isle-sitzmark",
+   "weekday": 1,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "isle-sitzmark",
+   "weekday": 2,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "isle-sitzmark",
+   "weekday": 3,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "isle-sitzmark",
+   "weekday": 4,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "isle-sitzmark",
+   "weekday": 5,
+   "start_time": "08:30",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "juno",
+   "weekday": 1,
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "juno",
+   "weekday": 4,
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "juno",
+   "weekday": 5,
+   "start_time": "10:00",
+   "end_time": "12:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "lane-canyon",
+   "weekday": 0,
+   "start_time": "07:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "lane-canyon",
+   "weekday": 1,
+   "start_time": "07:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "lane-canyon",
+   "weekday": 2,
+   "start_time": "07:30",
+   "end_time": "21:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "lane-canyon",
+   "weekday": 3,
+   "start_time": "07:30",
+   "end_time": "16:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "lane-canyon",
+   "weekday": 4,
+   "start_time": "07:30",
+   "end_time": "21:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "morgan-shale",
+   "weekday": 0,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "morgan-shale",
+   "weekday": 1,
+   "start_time": "10:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "morgan-shale",
+   "weekday": 2,
+   "start_time": "09:00",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "morgan-shale",
+   "weekday": 4,
+   "start_time": "10:30",
+   "end_time": "12:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "morgan-shale",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "oakley-butte",
+   "weekday": 0,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "oakley-butte",
+   "weekday": 1,
+   "start_time": "08:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "oakley-butte",
+   "weekday": 2,
+   "start_time": "08:00",
+   "end_time": "14:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "oakley-butte",
+   "weekday": 3,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "oakley-butte",
+   "weekday": 4,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "oakley-butte",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "parker-arroyo",
+   "weekday": 3,
+   "start_time": "13:00",
+   "end_time": "21:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "quinn-kestrel",
+   "weekday": 0,
+   "start_time": "09:00",
+   "end_time": "10:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "quinn-kestrel",
+   "weekday": 1,
+   "start_time": "13:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "quinn-kestrel",
+   "weekday": 2,
+   "start_time": "07:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "quinn-kestrel",
+   "weekday": 3,
+   "start_time": "13:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "quinn-kestrel",
+   "weekday": 4,
+   "start_time": "10:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "remy-marten",
+   "weekday": 0,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "remy-marten",
+   "weekday": 2,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "rowan-drift",
+   "weekday": 1,
+   "start_time": "10:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "rowan-drift",
+   "weekday": 2,
+   "start_time": "10:30",
+   "end_time": "20:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "rowan-drift",
+   "weekday": 3,
+   "start_time": "10:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "rowan-drift",
+   "weekday": 4,
+   "start_time": "12:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sage-moraine",
+   "weekday": 0,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sage-moraine",
+   "weekday": 1,
+   "start_time": "09:00",
+   "end_time": "13:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sage-moraine",
+   "weekday": 3,
+   "start_time": "09:00",
+   "end_time": "13:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sawyer-tamarack",
+   "weekday": 1,
+   "start_time": "10:30",
+   "end_time": "13:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sawyer-tamarack",
+   "weekday": 2,
+   "start_time": "09:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sawyer-tamarack",
+   "weekday": 3,
+   "start_time": "10:30",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sawyer-tamarack",
+   "weekday": 4,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sawyer-tamarack",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "shiloh-ridgeway",
+   "weekday": 0,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "shiloh-ridgeway",
+   "weekday": 2,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "tatum-summit",
+   "weekday": 0,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "tatum-summit",
+   "weekday": 1,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "tatum-summit",
+   "weekday": 2,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "tatum-summit",
+   "weekday": 3,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "tatum-summit",
+   "weekday": 4,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "tatum-summit",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "teagan-willow",
+   "weekday": 0,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "teagan-willow",
+   "weekday": 1,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "teagan-willow",
+   "weekday": 3,
+   "start_time": "15:30",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "teagan-willow",
+   "weekday": 4,
+   "start_time": "09:00",
+   "end_time": "17:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "teagan-willow",
+   "weekday": 5,
+   "start_time": "09:00",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "wren-glade",
+   "weekday": 0,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "wren-glade",
+   "weekday": 1,
+   "start_time": "10:30",
+   "end_time": "14:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "wren-glade",
+   "weekday": 2,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "wren-glade",
+   "weekday": 3,
+   "start_time": "10:30",
+   "end_time": "18:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "wren-glade",
+   "weekday": 4,
+   "start_time": "10:30",
+   "end_time": "12:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "avery-cedar",
+   "weekday": 1,
+   "start_time": "10:00",
+   "end_time": "18:00",
+   "effective_from": "2027-01-04",
+   "effective_to": null,
+   "status": "proposed",
+   "proposed_by_role": "Staff member"
+  }
+ ],
+ "availability_exceptions": [
+  {
+   "staff_id": "darby-lupine",
+   "day": "2026-12-16",
+   "start_time": null,
+   "end_time": null,
+   "kind": "off",
+   "status": "approved",
+   "proposed_by_role": "Staff member"
+  },
+  {
+   "staff_id": "arden-birch",
+   "day": "2026-12-21",
+   "start_time": null,
+   "end_time": null,
+   "kind": "off",
+   "status": "proposed",
+   "proposed_by_role": "Staff member"
+  }
+ ],
+ "duties": [
+  {
+   "title": "Barn chores",
+   "kind": "barn",
+   "department": "Equestrian",
+   "day": "2026-12-14",
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "staff_id": "bryce-aspen",
+   "location": "Equestrian Center",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Barn chores",
+   "kind": "barn",
+   "department": "Equestrian",
+   "day": "2026-12-15",
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "staff_id": "juno",
+   "location": "Equestrian Center",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Barn chores",
+   "kind": "barn",
+   "department": "Equestrian",
+   "day": "2026-12-16",
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "staff_id": "quinn-kestrel",
+   "location": "Equestrian Center",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Barn chores",
+   "kind": "barn",
+   "department": "Equestrian",
+   "day": "2026-12-17",
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "staff_id": "bryce-aspen",
+   "location": "Equestrian Center",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Barn chores",
+   "kind": "barn",
+   "department": "Equestrian",
+   "day": "2026-12-18",
+   "start_time": "07:30",
+   "end_time": "08:30",
+   "staff_id": "juno",
+   "location": "Equestrian Center",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Open the building",
+   "kind": "opening",
+   "department": "Recreation",
+   "day": "2026-12-14",
+   "start_time": "07:45",
+   "end_time": "08:15",
+   "staff_id": "avery-cedar",
+   "location": "The Ranch",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Open the building",
+   "kind": "opening",
+   "department": "Recreation",
+   "day": "2026-12-16",
+   "start_time": "07:45",
+   "end_time": "08:15",
+   "staff_id": "avery-cedar",
+   "location": "The Ranch",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Open the building",
+   "kind": "opening",
+   "department": "Recreation",
+   "day": "2026-12-18",
+   "start_time": "07:45",
+   "end_time": "08:15",
+   "staff_id": "avery-cedar",
+   "location": "The Ranch",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Intern administrivia",
+   "kind": "admin",
+   "department": "Recreation",
+   "day": "2026-12-18",
+   "start_time": "15:00",
+   "end_time": "16:00",
+   "staff_id": "arden-birch",
+   "location": "The Hub",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "Horse schooling",
+   "kind": "schooling",
+   "department": "Equestrian",
+   "day": "2026-12-17",
+   "start_time": "09:00",
+   "end_time": "10:00",
+   "staff_id": "",
+   "location": "Indoor arena",
+   "status": "draft",
+   "created_by_role": "Program manager"
+  }
+ ],
+ "assignments": [
+  {
+   "event_id": "outlook:adventureschedule:84628271180cf57a",
+   "kind": "staff",
+   "value": "tatum-summit",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "event_id": "outlook:adventureschedule:bf946fcd8aded383",
+   "kind": "vehicle",
+   "value": "V12",
+   "status": "draft",
+   "created_by_role": "Program manager"
+  }
+ ],
+ "horses": [
+  {
+   "name": "Juniper",
+   "status": "active",
+   "daily_limit": null,
+   "weekly_limit": null
+  },
+  {
+   "name": "Sparrow",
+   "status": "active",
+   "daily_limit": 2,
+   "weekly_limit": 8
+  }
+ ],
+ "horse_unavailable": [
+  {
+   "horse": "Dusty",
+   "first_day": "2026-12-15",
+   "last_day": "2026-12-15",
+   "reason": "Vet or farrier",
+   "created_by_role": "Program manager"
+  }
+ ],
+ "change_requests": [
+  {
+   "type": "staff swap",
+   "target_object": "Event",
+   "target_record_id": "outlook:customschedule:451e28df2b96b004",
+   "field": "Staff",
+   "current_value": "Oakley Butte",
+   "proposed_value": "Someone else",
+   "reason": "Swap requested by the instructor",
+   "requested_by_role": "Staff member",
+   "requested_at": "2026-12-13T09:00:00",
+   "status": "Proposed",
+   "source_as_of": "2026-12-07T07:00"
+  }
+ ],
+ "volunteer_needs": [],
+ "audit_log": [
+  {
+   "at": "2026-11-30T09:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "availability_patterns",
+   "summary": "Entered weekly hours for 35 people"
+  },
+  {
+   "at": "2026-12-10T14:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "horses",
+   "summary": "Added Juniper to the horse roster"
+  },
+  {
+   "at": "2026-12-11T16:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "duties",
+   "summary": "Added 9 duties for the week of Dec 14"
+  },
+  {
+   "at": "2026-12-12T10:00:00",
+   "role": "Program manager",
+   "action": "approved",
+   "table_name": "availability_exceptions",
+   "summary": "Approved time off for Darby Lupine on Wed Dec 16"
+  },
+  {
+   "at": "2026-12-13T15:00:00",
+   "role": "Program manager",
+   "action": "published",
+   "table_name": "assignments",
+   "summary": "Put Tatum Summit on TB - Sample Rehab Partners"
+  },
+  {
+   "at": "2026-12-14T08:05:00",
+   "role": "Staff member",
+   "action": "proposed",
+   "table_name": "availability_exceptions",
+   "summary": "Arden Birch asked for time off on Mon Dec 21"
+  },
+  {
+   "at": "2026-12-14T08:20:00",
+   "role": "Staff member",
+   "action": "proposed",
+   "table_name": "availability_patterns",
+   "summary": "Avery Cedar proposed new Tuesday hours from Jan 4"
+  },
+  {
+   "at": "2026-12-14T11:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "assignments",
+   "summary": "Draft: V12 on SS - Demo Transition Program"
+  },
+  {
+   "at": "2026-12-14T17:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "horse_unavailable",
+   "summary": "Dusty out on Tue Dec 15 (vet or farrier)"
+  }
+ ]
+}

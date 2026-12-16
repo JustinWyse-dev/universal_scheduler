@@ -8,8 +8,8 @@ import streamlit as st
 
 from roundup import config as C
 from roundup import ui
-from roundup.views import (availability, calendar_view, conflicts, health, home, needs, programs, resources,
-                          sales, staff, tv)
+from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_schedule, needs,
+                          programs, resources, sales, staff, tv)
 
 # The pages are a menu across the top, so schedules get the whole width. The sidebar keeps only
 # "View as", Accessibility & display and the data source, folded away until opened (» at the top left).
@@ -32,6 +32,14 @@ def page_programs():
 
 def page_needs():
     needs.render(ctx)
+
+
+def page_my():
+    my_schedule.render(ctx)
+
+
+def page_assign():
+    assign.render(ctx)
 
 
 def page_availability():
@@ -66,6 +74,8 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
         "programs": st.Page(page_programs, title="Program schedules", icon=":material/view_timeline:",
                             url_path="programs"),
         "needs": st.Page(page_needs, title="Open needs", icon=":material/person_search:", url_path="needs"),
+        "my": st.Page(page_my, title="My schedule", icon=":material/person:", url_path="my"),
+        "assign": st.Page(page_assign, title="Assignments", icon=":material/assignment_ind:", url_path="assign"),
         "availability": st.Page(page_availability, title="Booking", icon=":material/event_available:",
                                 url_path="availability"),
         "sales": st.Page(page_sales, title="Sales", icon=":material/storefront:", url_path="sales"),
@@ -95,8 +105,9 @@ if ctx.view.role == C.DISPLAY_ROLE:
     tv.render(ctx.snap.mode, kiosk=False)
     st.stop()
 nav = st.navigation({
-    "Schedules": [pages["home"], pages["calendar"], pages["programs"], pages["needs"]],
-    "Plan & check": [pages["availability"], pages["sales"], pages["conflicts"], pages["staff"], pages["resources"]],
+    "Schedules": [pages["home"], pages["calendar"], pages["programs"], pages["my"], pages["needs"]],
+    "Plan & check": [pages["assign"], pages["availability"], pages["sales"], pages["conflicts"], pages["staff"],
+                     pages["resources"]],
     "Help": [pages["health"]],
 }, position="top")
 ui.header(ctx)

@@ -264,6 +264,8 @@ SOURCES = {
     "manual": "Manual drops",
     "ski_schedule": "Ski & Snowboard sheet (imported file)",
     "school_district": "SLC School District schedule",
+    "equestrian_schedule": "Equestrian session sheet (imported file)",
+    "roundup": "Planned in Roundup (duties)",
 }
 
 # ---------------------------------------------------------------------------
@@ -297,6 +299,13 @@ TV_REFRESH_SECONDS = 300    # reload the latest data every 5 minutes
 TV_STALE_MINUTES = 90       # older data gets a "may be out of date" banner (real data only)
 TV_NEXT_MINUTES = 75        # lessons starting within this many minutes are highlighted
 TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so a day is always ahead
+
+# ---------------------------------------------------------------------------
+# Roundup's own store (roundup/store.py): availability, duties, assignments, horses
+# ---------------------------------------------------------------------------
+MY_SCHEDULE_DAYS = 14        # "My schedule" looks this far ahead (staff asked for 2+ weeks)
+HORSE_DAILY_LIMIT = 3        # lessons a horse may work in a day, TO CONFIRM with Equestrian
+HORSE_WEEKLY_LIMIT = 12      # and in a week, TO CONFIRM
 
 # ---------------------------------------------------------------------------
 # Equestrian session sheet (one tab per week, downloaded from Google Sheets)
@@ -704,6 +713,7 @@ SALES_LEAD_YEARS = 2            # how far back past group bookings go
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)
 # ---------------------------------------------------------------------------
-VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Group reservations", "Display (TV board)"]
+VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Volunteer team", "Lodge & operations",
+              "Group reservations", "Display (TV board)"]
 # The display role sees only the TV board: no menus, nothing to click.
 DISPLAY_ROLE = "Display (TV board)"

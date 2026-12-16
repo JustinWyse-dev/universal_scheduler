@@ -15,7 +15,7 @@ from roundup import config as C
 RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
 # url_path -> the words its one h1 starts with
 PAGES = {"home": "Home", "calendar": "Calendar", "programs": "Program schedules", "needs": "Open needs",
-         "availability": "Booking",
+         "my": "My schedule", "assign": "Assignments", "availability": "Booking",
          "sales": "Sales", "conflicts": "Conflicts", "staff": "Staff & hours", "resources": "Vehicles & rooms",
          "health": "About the data"}
 
@@ -60,7 +60,7 @@ def test_every_page_opens(monkeypatch, page):
 
 
 @pytest.mark.parametrize("role", C.VIEW_ROLES)
-@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts"])
+@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts", "my", "assign"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     assert errors(run_page(monkeypatch, page, role)) == []
 
@@ -85,3 +85,66 @@ def test_display_role_sees_only_the_board(monkeypatch, page):
     assert errors(at) == []
     assert "Ski sheet as of" in _html(at)
     assert h1s(at) == []  # no page of the app, only the board
+
+
+def _texts(at: AppTest) -> str:
+    return " ".join([m.value for m in at.markdown] + [c.value for c in at.caption] + [b.label for b in at.button]
+                    + [i.value for i in at.info])
+
+
+def test_assignments_lets_a_program_manager_plan_and_others_only_look(monkeypatch):
+    at = run_page(monkeypatch, "assign", "Program manager")
+    assert errors(at) == []
+    labels = [b.label for b in at.button]
+    assert any(x.startswith("Publish the") for x in labels)  # the seed's clean drafts, one click
+    assert "Approve" in labels and "Decline" in labels  # the seed's proposals
+    assert "draft" in _texts(at) and "waiting for approval" in _texts(at)
+    at = run_page(monkeypatch, "assign", "Leadership")
+    assert errors(at) == []
+    assert "can see published plans here but not change them" in _texts(at)
+    labels = [b.label for b in at.button]
+    assert "Approve" not in labels and not any(x.startswith("Publish") for x in labels)
+
+
+def test_my_schedule_shows_a_staff_member_their_own_and_asks_no_reason(monkeypatch):
+    at = run_page(monkeypatch, "my", "Staff member")
+    assert errors(at) == []
+    assert h1s(at) == ["My schedule: My schedule"] or h1s(at)[0].startswith("My schedule")
+    text = _texts(at)
+    assert "Ask for time off" in " ".join(e.label for e in at.expander)
+    assert "No reason is asked for" in text
+    assert any(b.label.startswith("Add these to my calendar") for b in at.get("download_button")) or \
+        "Nothing on the shared calendars" in text
+
+
+def test_the_address_can_pick_the_view_as_role(monkeypatch):
+    at = run_page(monkeypatch, "assign", query={"as": "manager"})
+    assert errors(at) == []
+    assert at.session_state["view_role"] == "Program manager"
+    assert any(b.label.startswith("Publish the") for b in at.button)
+    at = run_page(monkeypatch, "home", query={"as": "not-a-role"})
+    assert errors(at) == [] and at.session_state["view_role"] == "Leadership"
+
+
+def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch):
+    at = run_page(monkeypatch, "my", "Staff member")
+    who = at.session_state["view_person"]
+    [ask] = [b for b in at.button if b.label == "Ask for time off"]
+    ask.click().run()
+    assert errors(at) == []
+    db = at.session_state["_rb_store_sample"]
+    mine = db.rows("availability_exceptions", staff_id=who)
+    assert list(mine["status"]) == ["proposed"] and mine.iloc[0]["kind"] == "off"
+    assert db.rows("audit_log").iloc[-1]["role"] == "Staff member"
+    # The manager sees it waiting on Assignments and approves it.
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "assign")
+    at.session_state["view_role"] = "Program manager"
+    at.run()
+    assert errors(at) == []
+    approve = [b for b in at.button if b.label == "Approve"]
+    assert approve
+    rid = int(mine.iloc[0]["id"])
+    approve[-1].click().run()  # waiting items are listed oldest first: theirs is the last
+    assert errors(at) == []
+    assert db.get("availability_exceptions", rid)["status"] == "approved"
+    assert db.rows("audit_log").iloc[-1]["action"] == "approved"

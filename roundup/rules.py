@@ -58,13 +58,21 @@ RULE_NAMES = {
     "vehicle_double_booked": "Vehicle double-booked",
     "room_double_booked": "Room double-booked",
     "horse_double_booked": "Horse double-booked",
+    # These read Roundup's own plans (availability, the horse roster): roundup/planning.py
+    "on_time_off": "Scheduled on time off",
+    "outside_availability": "Outside the person's weekly hours",
+    "horse_unavailable": "Horse not available",
+    "horse_work_limit": "Horse over its work limit",
 }
 # Most urgent first: two things in one place at once, then capacity and timing, then hours.
 RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_booked", "horse_double_booked",
-                "double_booked_program", "block_capacity", "program_vs_session", "bike_sharing", "time_blocks",
-                "weekdays_only", "oc_groups_by_request", "weekly_hours", "specialist_hours", "days_off")
-RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing")
-STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours")
+                "on_time_off", "horse_unavailable", "double_booked_program", "block_capacity", "program_vs_session",
+                "bike_sharing", "time_blocks", "weekdays_only", "oc_groups_by_request", "weekly_hours",
+                "specialist_hours", "days_off", "horse_work_limit", "outside_availability")
+RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing",
+                  "horse_unavailable", "horse_work_limit")
+STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours", "on_time_off",
+               "outside_availability")
 # Rules that judge a whole week. Their hits are dated on the Monday of that week.
 WEEKLY_RULES = ("weekly_hours", "days_off", "specialist_hours")
 VIOLATION_COLUMNS = ["key", "rule_id", "rule", "date", "event_ids", "subject", "message",
@@ -808,6 +816,95 @@ def check_horse_double_booking(events: pd.DataFrame, resources: pd.DataFrame) ->
 
 
 # ---------------------------------------------------------------------------
+# Checks that read Roundup's own plans (roundup/planning.py): availability and the horse roster
+# ---------------------------------------------------------------------------
+def check_availability(events: pd.DataFrame, staff: pd.DataFrame, plans) -> list[Violation]:
+    """Someone scheduled on approved time off (a conflict), or outside the weekly hours on file (a check).
+    People with no weekly hours on file aren't judged; volunteers never are."""
+    from . import planning
+    if plans is None or (plans.availability_patterns.empty and plans.availability_exceptions.empty):
+        return []
+    names = _staff_names(staff)
+    vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if staff is not None and not staff.empty else set()
+    found: list[Violation] = []
+    work = _work(events)
+    for ev in work.to_dict("records"):
+        sid = ev["staff_id"]
+        if sid in vols:
+            continue
+        who = names.get(sid, sid)
+        d = ev["start"].date()
+        if planning.time_off(plans, sid, d):
+            spans = planning.hours_on(plans, sid, d)
+            if spans == [] or not planning.available(plans, sid, ev["start"], ev["end"]):
+                found.append(Violation(
+                    "on_time_off", RULE_NAMES["on_time_off"], d, (ev["event_id"],), who,
+                    f"{who} has time off on {_day(ev['start'])} but is on {describe(ev)}.",
+                    f"Give {ev['title']} to someone else, or check the time off with {who}."))
+                continue
+        if ev["event_type"] in C.SHIFT_LIKE_TYPES:
+            continue  # a shift is the working time itself
+        ok = planning.available(plans, sid, ev["start"], ev["end"])
+        if ok is False:
+            hours = planning.hours_on(plans, sid, d)
+            when = ", ".join(fmt_range(pd.Timestamp.combine(d, a), pd.Timestamp.combine(d, b)) for a, b in hours) \
+                if hours else "not a working day"
+            found.append(Violation(
+                "outside_availability", RULE_NAMES["outside_availability"], d, (ev["event_id"],), who,
+                f"{describe(ev)} is outside {who}'s weekly hours on {ev['start']:%A}s ({when}).",
+                f"Check with {who} before counting on them, or update their weekly hours.", severity="check"))
+    return found
+
+
+def _horse_rows(events: pd.DataFrame, resources: pd.DataFrame) -> list[tuple[dict, str]]:
+    horses = set(resources.loc[resources["resource_type"] == "horse", "name"]) if not resources.empty else set()
+    out = []
+    for ev in active(events).to_dict("records"):
+        if ev["all_day"]:
+            continue
+        for h in ev["equipment"]:
+            if h in horses:
+                out.append((ev, h))
+    return out
+
+
+def check_horses(events: pd.DataFrame, resources: pd.DataFrame, plans) -> list[Violation]:
+    """A horse booked while it's resting, with the vet or farrier, or retired (a conflict), and a horse
+    over its daily or weekly lesson limit (a check: the limits are TO CONFIRM)."""
+    from . import planning
+    if plans is None:
+        return []
+    found: list[Violation] = []
+    per_day: dict[tuple[str, date], list[dict]] = {}
+    per_week: dict[tuple[str, date], list[dict]] = {}
+    for ev, h in _horse_rows(events, resources):
+        d = ev["start"].date()
+        why = planning.horse_out(plans, h, d)
+        if why:
+            found.append(Violation(
+                "horse_unavailable", RULE_NAMES["horse_unavailable"], d, (ev["event_id"],), h,
+                f"{h} is out on {_day(ev['start'])} ({why.lower()}) but is booked for {describe(ev)}.",
+                f"Swap {h} for another horse on {ev['title']}."))
+        per_day.setdefault((h, d), []).append(ev)
+        per_week.setdefault((h, week_start(d)), []).append(ev)
+    for (h, d), evs in per_day.items():
+        daily, _ = planning.horse_limits(plans, h)
+        if daily and len(evs) > daily:
+            found.append(Violation(
+                "horse_work_limit", RULE_NAMES["horse_work_limit"], d, tuple(e["event_id"] for e in evs), h,
+                f"{h} has {len(evs)} lessons on {_day(evs[0]['start'])}; the limit is {daily} a day.",
+                f"Give one of {h}'s lessons another horse.", severity="check"))
+    for (h, wk), evs in per_week.items():
+        _, weekly = planning.horse_limits(plans, h)
+        if weekly and len(evs) > weekly:
+            found.append(Violation(
+                "horse_work_limit", RULE_NAMES["horse_work_limit"], wk, tuple(e["event_id"] for e in evs), h,
+                f"{h} has {len(evs)} lessons the week of {wk:%b} {wk.day}; the limit is {weekly} a week.",
+                f"Spread {h}'s lessons over other horses.", severity="check"))
+    return found
+
+
+# ---------------------------------------------------------------------------
 # All checks
 # ---------------------------------------------------------------------------
 
@@ -819,8 +916,9 @@ def violations_frame(found: list[Violation]) -> pd.DataFrame:
 
 
 def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
-                   window: tuple | None = None) -> pd.DataFrame:
-    """Every rule over the snapshot. `window` = (first day, last day) of the snapshot."""
+                   window: tuple | None = None, plans=None) -> pd.DataFrame:
+    """Every rule over the snapshot. `window` = (first day, last day) of the snapshot. `plans`
+    (planning.Plans) adds the checks that read Roundup's own availability and horse roster."""
     summary = staff_week_summary(events, staff, snapshot_weeks(events, window))
     found: list[Violation] = []
     for check in (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,
@@ -833,6 +931,9 @@ def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.Data
     found += check_vehicle_double_booking(events, resources)
     found += check_room_double_booking(events, resources)
     found += check_horse_double_booking(events, resources)
+    if plans is not None:
+        found += check_availability(events, staff, plans)
+        found += check_horses(events, resources, plans)
     return violations_frame(found)
 
 

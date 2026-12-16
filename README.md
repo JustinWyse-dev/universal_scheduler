@@ -2,10 +2,13 @@
 
 Every National Ability Center schedule in one place: Outlook shared calendars, Salesforce
 offerings, Booker25 lodge stays, Salesforce group estimates and the Ski & Snowboard sheet, merged into
-one read-only hub that flags scheduling-rule conflicts before they happen.
+one hub that flags scheduling-rule conflicts before they happen, and a place to plan the few things
+Roundup keeps itself (who's assigned, duties, weekly hours and time off, the horse roster).
 
 This is a **demo**. It never creates, edits or deletes anything in Outlook, Salesforce, GoMeddo,
 HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" selector simulates roles).
+Its own plans live in one file on this computer (`data/raw/roundup.db`; in sample mode, a copy that
+lasts until the page is reloaded).
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Pages
@@ -17,7 +20,9 @@ The menu across the top groups the pages into **Schedules**, **Plan & check** an
 | Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then the day as a **Timeline** (a row per calendar), **Time blocks** (every program in each of Recreation's time blocks side by side, the whole day on one screen; what Leadership sees first) or a **List**, then who's on duty, vehicles and rooms, and links to each program's schedule |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
 | Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (Today's board with what Salesforce has booked beside it, Week at a glance, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
-| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours; volunteers are counted, never named), and **Who's free** for any time block and program |
+| My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details; their weekly hours; **Propose new weekly hours** and **Ask for time off** (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person |
+| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours, those within their weekly hours first; volunteers are counted, never named), and **Who's free** for any time block and program. A program manager can assign someone from there |
+| Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating), **Availability** (everyone's weekly hours, time off, and requests to approve), **Horses** (the roster, lesson limits, a horse out for rest or the vet), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
 | Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
@@ -35,8 +40,12 @@ downloaded as CSV or `.ics`.
 - **Needs attention** runs under the header on every page: conflicts and open needs (an instructor, staff, a
   horse, volunteers) on the day you're looking at, with a link to each.
 
-- **View as** (sidebar) shows what each role looks at first. A program manager picks their program,
-  and Program schedules opens on it.
+- **View as** (sidebar) shows what each role looks at first and may change. A program manager picks
+  their program, and Program schedules opens on it. A link can pick the role: add `?as=manager` (or
+  `staff`, `volunteers`, `lodge`, `groups`, `leadership`, `display`) to the address.
+- **Drafts and publishing.** A plan made on Assignments starts as a draft (✎) that only program managers
+  see, with its conflicts shown on Assignments and Conflicts. Publishing shows it to everyone in Roundup:
+  Home, Calendar, My schedule and the TV board. It never changes Outlook or Salesforce.
 - Home, Calendar and Program schedules share one day. It's kept in the address bar (`?day=2026-12-12`),
   so Back, refresh and a copied link all return to the same day.
 - Colors group related calendars into seven families (Ski & Snowboard and Competition are both navy;
@@ -398,6 +407,9 @@ The step-by-step guide for the Salesforce admin and IT is `docs/SALESFORCE_CONNE
 | `roundup/skiseason.py` | The ski season week by week, and the volunteer and CE sheets in numbers |
 | `roundup/tv.py` | What the ski TV board shows (`views/tv.py` draws it) |
 | `roundup/eqsync.py` | Lines the Equestrian sheet's groups up with the NAC Equestrian Outlook calendar |
+| `roundup/store.py` | Roundup's own store (SQLite at `data/raw/roundup.db`; in memory per visitor in sample mode): tables shaped like future Salesforce objects, who may change what (`RIGHTS`), and the change log |
+| `roundup/planning.py` | Lays the store's assignments and duties over the schedule, works out weekly hours and time off, and previews what a new assignment would break |
+| `roundup/sample_store.py` | Builds `data/sample/store_seed.json`, the sample's starting plans (with planted conflicts) |
 | `roundup/ui.py` | Shared layout, branding, the shared day, event details and downloads, the Accessibility & display panel |
 | `roundup/access.py` | The display settings, the cookie that keeps them, phone detection, and the CSS for each setting and for small screens |
 | `docs/BRANDING.md` | Brand notes taken from the NAC website |

@@ -875,6 +875,10 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
     # Equestrian bookings and HandsOn Connect shifts.
     counts.update(write_fixtures(folder, folder / "salesforce", load_mapping(prefer_private=False),
                                  f"{gen.anchor}T07:00-07:00"))
+    if folder == C.SAMPLE_DIR:
+        # Roundup's own store for the demo (availability, duties, drafts), built from the files above.
+        from .sample_store import write_seed
+        counts.update(write_seed(folder))
     return counts
 
 

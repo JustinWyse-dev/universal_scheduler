@@ -1,0 +1,356 @@
+"""Roundup's own plans laid over the snapshot (pure; no Streamlit, no database).
+
+- `merge()` adds assignments (a person, horse, room, vehicle or equipment on an event) and duties to
+  the schedule. Drafts go in too, tagged "draft", so the rules flag a double-booked van or a person in
+  two places before anything is published.
+- Weekly availability: `hours_on()` says when someone works on a day (their approved weekly pattern,
+  minus approved time off, plus approved extra days). None means "no pattern on file": nothing is judged.
+- `draft_violations()` picks out the conflicts a draft would cause.
+
+The frames come from `store.Store.rows(...)`; tests build them by hand.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, time
+
+import pandas as pd
+
+from . import calendars
+from . import config as C
+from .schema import normalize_events
+
+DRAFT_TAG = "draft"
+DUTY_TAG = "duty"
+SOURCE = "roundup"
+KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
+               "equipment": "equipment"}
+FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
+          "horse_unavailable", "change_requests")
+
+
+@dataclass
+class Plans:
+    """Everything Roundup keeps that the schedule reads (one frame per store table)."""
+    assignments: pd.DataFrame = field(default_factory=pd.DataFrame)
+    duties: pd.DataFrame = field(default_factory=pd.DataFrame)
+    availability_patterns: pd.DataFrame = field(default_factory=pd.DataFrame)
+    availability_exceptions: pd.DataFrame = field(default_factory=pd.DataFrame)
+    horses: pd.DataFrame = field(default_factory=pd.DataFrame)
+    horse_unavailable: pd.DataFrame = field(default_factory=pd.DataFrame)
+    change_requests: pd.DataFrame = field(default_factory=pd.DataFrame)
+
+    @classmethod
+    def from_store(cls, store) -> "Plans":
+        return cls(**{name: store.rows(name) for name in FRAMES})
+
+    @property
+    def empty(self) -> bool:
+        return all(getattr(self, n).empty for n in FRAMES)
+
+    def published_only(self) -> "Plans":
+        """Without drafts: what a role that can't publish sees."""
+        def pub(df: pd.DataFrame) -> pd.DataFrame:
+            return df[df["status"] == "published"] if not df.empty else df
+        return replace(self, assignments=pub(self.assignments), duties=pub(self.duties))
+
+
+def _t(text) -> time | None:
+    if text is None or (isinstance(text, float) and pd.isna(text)) or not str(text).strip():
+        return None
+    return datetime.strptime(str(text).strip()[:5], "%H:%M").time()
+
+
+def _d(text) -> date:
+    return text if isinstance(text, date) else date.fromisoformat(str(text)[:10])
+
+
+# ---------------------------------------------------------------------------
+# Assignments and duties into the schedule
+# ---------------------------------------------------------------------------
+def duty_events(duties: pd.DataFrame) -> pd.DataFrame:
+    """Each duty as an event. A duty with nobody on it says NOT STAFFED, so it shows as a need."""
+    if duties is None or duties.empty:
+        return pd.DataFrame()
+    from .store import DUTY_KINDS
+    rows = []
+    for d in duties.to_dict("records"):
+        day = _d(d["day"])
+        staff = [d["staff_id"]] if d.get("staff_id") else []
+        tags = [DUTY_TAG] + ([DRAFT_TAG] if d["status"] != "published" else [])
+        rows.append({
+            "event_id": f"duty-{int(d['id'])}", "source": SOURCE, "source_id": f"duty {int(d['id'])}",
+            "title": d["title"] or DUTY_KINDS.get(d["kind"], "Duty"), "department": d.get("department") or "",
+            "event_type": "duty", "program": DUTY_KINDS.get(d["kind"], "Duty"),
+            "start": datetime.combine(day, _t(d["start_time"])), "end": datetime.combine(day, _t(d["end_time"])),
+            "location": d.get("location") or "", "staff": staff,
+            "status": "confirmed" if d["status"] == "published" else "draft",
+            "notes": "" if staff else "NOT STAFFED: needs someone", "calendar": "Roundup duties", "tags": tags,
+        })
+    return normalize_events(pd.DataFrame(rows))
+
+
+def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The schedule with Roundup's assignments and duties in it. Events changed by a draft carry the
+    "draft" tag; `drafts_on(ev)` says what the drafts on an event are."""
+    out = events.copy()
+    if not plans.assignments.empty and not out.empty:
+        index = {eid: i for i, eid in enumerate(out["event_id"])}
+        for col in ("staff", "equipment", "rooms", "vehicles", "tags"):
+            out[col] = out[col].apply(list)
+        for a in plans.assignments.to_dict("records"):
+            i = index.get(a["event_id"])
+            col = KIND_COLUMN.get(a["kind"])
+            if i is None or col is None or a["status"] not in ("draft", "published"):
+                continue
+            pos = out.index[i]
+            if a["value"] not in out.at[pos, col]:
+                out.at[pos, col] = [*out.at[pos, col], a["value"]]
+            if a["kind"] == "staff":
+                notes = str(out.at[pos, "notes"])
+                if "NOT STAFFED" in notes:
+                    out.at[pos, "notes"] = notes.replace("NOT STAFFED", "Staffed in Roundup", 1)
+                if pd.notna(out.at[pos, "staff_assigned"]):
+                    out.at[pos, "staff_assigned"] = out.at[pos, "staff_assigned"] + 1
+            if a["status"] == "draft":
+                out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{DRAFT_TAG}:{a['kind']}:{a['value']}"]
+                if DRAFT_TAG not in out.at[pos, "tags"]:
+                    out.at[pos, "tags"] = [*out.at[pos, "tags"], DRAFT_TAG]
+    duties = duty_events(plans.duties)
+    if not duties.empty:
+        duties = calendars.assign(duties, staff)
+        home = duties["department"].map(lambda d: C.DEPARTMENT_CALENDARS.get(d, "staff"))
+        duties["cal"] = home
+        duties["cals"] = [[h, "staff"] if h != "staff" else ["staff"] for h in home]
+        out = pd.concat([out, duties], ignore_index=True).sort_values("start").reset_index(drop=True)
+    return out
+
+
+def is_draft(ev) -> bool:
+    return DRAFT_TAG in (ev.get("tags") if isinstance(ev, dict) else ev["tags"])
+
+
+def drafts_on(ev) -> list[tuple[str, str]]:
+    """[(kind, value)] for each draft assignment on an event."""
+    tags = ev.get("tags") if isinstance(ev, dict) else ev["tags"]
+    out = []
+    for t in tags:
+        if t.startswith(DRAFT_TAG + ":"):
+            _, kind, value = t.split(":", 2)
+            out.append((kind, value))
+    return out
+
+
+def draft_ids(events: pd.DataFrame) -> set[str]:
+    if events.empty:
+        return set()
+    return set(events.loc[events["tags"].apply(lambda t: DRAFT_TAG in t), "event_id"])
+
+
+def draft_violations(violations: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
+    """Conflicts that involve a draft (they show before anything is published)."""
+    ids = draft_ids(events)
+    if violations.empty or not ids:
+        return violations.iloc[0:0]
+    return violations[violations["event_ids"].apply(lambda e: bool(ids & set(e)))]
+
+
+def caused_by(violations: pd.DataFrame, event_id: str, kind: str = "", value: str = "",
+              names: dict | None = None) -> pd.DataFrame:
+    """The conflicts one draft brings: on its event and about what it adds (the person, horse, room or
+    vehicle), so a conflict the event had anyway isn't pinned on the draft. A duty is new in itself:
+    everything on it counts (pass kind="duty")."""
+    if violations.empty:
+        return violations
+    on = violations[violations["event_ids"].apply(lambda e: event_id in e)]
+    if kind == "duty" or on.empty:
+        return on
+    about = {value, (names or {}).get(value, value)}
+    return on[on["subject"].isin(about)]
+
+
+# ---------------------------------------------------------------------------
+# Availability
+# ---------------------------------------------------------------------------
+def _approved(df: pd.DataFrame) -> pd.DataFrame:
+    return df[df["status"] == "approved"] if not df.empty else df
+
+
+def has_pattern(plans: Plans, staff_id: str) -> bool:
+    p = _approved(plans.availability_patterns)
+    return not p.empty and bool((p["staff_id"] == staff_id).any())
+
+
+def hours_on(plans: Plans, staff_id: str, day: date) -> list[tuple[time, time]] | None:
+    """When the person works on `day`: [] = not working (a day off, or time off), None = nothing on file."""
+    pats = _approved(plans.availability_patterns)
+    if pats.empty or not (pats["staff_id"] == staff_id).any():
+        return None
+    mine = pats[(pats["staff_id"] == staff_id) & (pats["weekday"].astype(int) == day.weekday())]
+    spans = []
+    for p in mine.to_dict("records"):
+        if _d(p["effective_from"]) <= day and (not p.get("effective_to") or pd.isna(p["effective_to"])
+                                               or day <= _d(p["effective_to"])):
+            spans.append((_t(p["start_time"]), _t(p["end_time"])))
+    exc = _approved(plans.availability_exceptions)
+    if not exc.empty:
+        today = exc[(exc["staff_id"] == staff_id) & (exc["day"].astype(str).str[:10] == day.isoformat())]
+        for e in today.to_dict("records"):
+            start, end = _t(e.get("start_time")), _t(e.get("end_time"))
+            if e["kind"] == "off":
+                if start is None:
+                    return []
+                spans = _cut(spans, start, end)
+            elif e["kind"] == "extra":
+                spans.append((start or time(8, 0), end or time(17, 0)))
+    return sorted(spans)
+
+
+def _cut(spans, start: time, end: time):
+    out = []
+    for a, b in spans:
+        if end <= a or start >= b:
+            out.append((a, b))
+            continue
+        if a < start:
+            out.append((a, start))
+        if end < b:
+            out.append((end, b))
+    return out
+
+
+def time_off(plans: Plans, staff_id: str, day: date) -> bool:
+    exc = _approved(plans.availability_exceptions)
+    if exc.empty:
+        return False
+    hit = exc[(exc["staff_id"] == staff_id) & (exc["day"].astype(str).str[:10] == day.isoformat())
+              & (exc["kind"] == "off")]
+    return not hit.empty
+
+
+def available(plans: Plans, staff_id: str, start: pd.Timestamp, end: pd.Timestamp) -> bool | None:
+    """True / False against the person's availability; None when they have none on file."""
+    spans = hours_on(plans, staff_id, start.date())
+    if spans is None:
+        return None
+    return any(a <= start.time() and end.time() <= b for a, b in spans if a and b)
+
+
+def pattern_text(plans: Plans, staff_id: str, on: date | None = None) -> dict[int, str]:
+    """{weekday: "8:00 AM–4:00 PM"} for the person's approved weekly hours in effect on `on` (default
+    today; if they only start later, the first ones that will be)."""
+    from .rules import fmt_range
+    on = on or date.today()
+    pats = _approved(plans.availability_patterns)
+    if pats.empty:
+        return {}
+    mine = pats[pats["staff_id"] == staff_id]
+    if mine.empty:
+        return {}
+    ended = mine["effective_to"].apply(lambda x: bool(x) and not pd.isna(x) and _d(x) < on).astype(bool)
+    mine = mine[~ended]
+    if mine.empty:
+        return {}
+    started = mine[mine["effective_from"].apply(_d) <= on]
+    if started.empty and not mine.empty:
+        first = min(mine["effective_from"].apply(_d))
+        started = mine[mine["effective_from"].apply(_d) == first]
+    out: dict[int, str] = {}
+    for p in started.sort_values("start_time").to_dict("records"):
+        text = fmt_range(datetime.combine(on, _t(p["start_time"])), datetime.combine(on, _t(p["end_time"])))
+        wd = int(p["weekday"])
+        out[wd] = f"{out[wd]}, {text}" if wd in out else text
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Horses
+# ---------------------------------------------------------------------------
+def horse_out(plans: Plans, horse: str, day: date) -> str:
+    """Why a horse can't work on `day` ("" when it can): retired, or an unavailable block."""
+    roster = plans.horses
+    if not roster.empty:
+        r = roster[roster["name"] == horse]
+        if not r.empty and r.iloc[0]["status"] == "retired":
+            return "Retired"
+    blocks = plans.horse_unavailable
+    if blocks.empty:
+        return ""
+    for b in blocks[blocks["horse"] == horse].to_dict("records"):
+        if _d(b["first_day"]) <= day <= _d(b["last_day"]):
+            return b["reason"]
+    return ""
+
+
+def horse_limits(plans: Plans, horse: str) -> tuple[int | None, int | None]:
+    roster = plans.horses
+    daily, weekly = C.HORSE_DAILY_LIMIT, C.HORSE_WEEKLY_LIMIT
+    if not roster.empty:
+        r = roster[roster["name"] == horse]
+        if not r.empty:
+            row = r.iloc[0]
+            daily = int(row["daily_limit"]) if pd.notna(row["daily_limit"]) else daily
+            weekly = int(row["weekly_limit"]) if pd.notna(row["weekly_limit"]) else weekly
+    return daily, weekly
+
+
+def resources_with(resources: pd.DataFrame, merged: pd.DataFrame, plans: Plans) -> pd.DataFrame:
+    """The snapshot's resources plus rooms and vehicles that only Roundup assignments name, and horses
+    added to the roster in Roundup (so the horse checks know them)."""
+    from .data import build_resources
+    from .schema import normalize_resources
+    extra = build_resources(merged) if not merged.empty else resources.iloc[0:0]
+    out = pd.concat([resources, extra[~extra["resource_id"].isin(resources["resource_id"])]], ignore_index=True)
+    if not plans.horses.empty:
+        known = set(out.loc[out["resource_type"] == "horse", "name"])
+        new = [{"resource_id": h, "name": h, "resource_type": "horse", "location": "", "source": SOURCE}
+               for h in plans.horses["name"] if h not in known]
+        if new:
+            out = pd.concat([out, pd.DataFrame(new)], ignore_index=True)
+    return normalize_resources(out)
+
+
+def roster(plans: Plans, resources: pd.DataFrame) -> pd.DataFrame:
+    """Every horse: the ones on the session sheet plus any added in Roundup, with status and limits."""
+    names = set(resources.loc[resources["resource_type"] == "horse", "name"]) if not resources.empty else set()
+    if not plans.horses.empty:
+        names |= set(plans.horses["name"])
+    rows = []
+    for name in sorted(names):
+        daily, weekly = horse_limits(plans, name)
+        rec = plans.horses[plans.horses["name"] == name] if not plans.horses.empty else pd.DataFrame()
+        rows.append({"name": name, "status": rec.iloc[0]["status"] if not rec.empty else "active",
+                     "daily_limit": daily, "weekly_limit": weekly,
+                     "id": int(rec.iloc[0]["id"]) if not rec.empty else None})
+    return pd.DataFrame(rows, columns=["name", "status", "daily_limit", "weekly_limit", "id"])
+
+
+# ---------------------------------------------------------------------------
+# What a new assignment or duty would cause (shown before it is added)
+# ---------------------------------------------------------------------------
+def preview(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans: Plans, *,
+            assignment: dict | None = None, duty: dict | None = None) -> pd.DataFrame:
+    """The conflicts and checks that adding `assignment` ({event_id, kind, value}) or `duty` (a duties
+    row) to the schedule would add. `events` is the schedule with the current plans already in it. The
+    rules run over that week only, so it is quick enough to show while someone is choosing."""
+    from . import rules
+    if assignment is not None:
+        hit = events[events["event_id"] == assignment["event_id"]]
+        if hit.empty:
+            return rules.violations_frame([])
+        day = hit.iloc[0]["start"].date()
+        extra = Plans(assignments=pd.DataFrame([{"id": -1, "status": DRAFT_TAG, **assignment}]))
+    elif duty is not None:
+        day = _d(duty["day"])
+        extra = Plans(duties=pd.DataFrame([{"id": -1, "status": DRAFT_TAG, "location": "", "department": "",
+                                            "staff_id": "", **duty}]))
+    else:
+        return rules.violations_frame([])
+    first = rules.week_start(day)
+    last = date.fromordinal(first.toordinal() + 6)
+    week = events[(events["start"].dt.date <= last) & (events["end"].dt.date >= first)]
+    before = rules.run_all_checks(week, staff, resources, None, plans)
+    after_events = merge(week, extra, staff)
+    after = rules.run_all_checks(after_events, staff, resources_with(resources, after_events, plans), None, plans)
+    new = after[~after["key"].isin(set(before["key"]))] if not after.empty else after
+    return new.reset_index(drop=True)

@@ -10,7 +10,7 @@ import hashlib
 import html
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from functools import cached_property
 
@@ -18,7 +18,8 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, calendars, data, people, rules, skisync
+from . import access, calendars, data, people, planning, rules, skisync
+from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
 
@@ -47,6 +48,44 @@ def load(mode: str):
 def default_mode() -> str:
     """The data mode without the sidebar's choice (the TV board has no sidebar)."""
     return data.resolve_mode() if has_real_data() else "sample"
+
+
+# ---------------------------------------------------------------------------
+# Roundup's own store (roundup/store.py) and its plans laid over the snapshot
+# ---------------------------------------------------------------------------
+def open_store(mode: str) -> rstore.Store:
+    """Real: the one SQLite file in data/raw. Sample: a copy of the seed for this browser session only,
+    so the public demo starts fresh for every visitor and nobody sees anyone else's edits."""
+    if mode == "real":
+        return rstore.shared_real_store()
+    key = "_rb_store_sample"
+    if key not in st.session_state:
+        st.session_state[key] = rstore.Store.open("sample")
+    return st.session_state[key]
+
+
+@st.cache_resource(show_spinner="Adding Roundup's plans…", max_entries=24)
+def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plans):
+    snap, _, _ = _load(mode, stamp)
+    merged = planning.merge(snap.events, _plans, snap.staff)
+    resources = planning.resources_with(snap.resources, merged, _plans)
+    violations = rules.run_all_checks(merged, snap.staff, resources, snap.window, plans=_plans)
+    attention = rules.needs_attention(merged, snap.ski_sync)
+    return replace(snap, events=merged, resources=resources), violations, attention
+
+
+def load_planned(mode: str, role: str, db: rstore.Store | None = None):
+    """The snapshot with Roundup's plans in it, as `role` sees them: drafts only for a role that can
+    publish them (as in shift-scheduling tools, everyone else sees a plan once it's published)."""
+    stamp = data.snapshot_stamp(mode)
+    db = db or open_store(mode)
+    plans = planning.Plans.from_store(db)
+    if not rstore.can(role, "publish"):
+        plans = plans.published_only()
+    if plans.empty:
+        return (*_load(mode, stamp), plans)
+    key = f"{db.fingerprint()}-{'all' if rstore.can(role, 'publish') else 'pub'}"
+    return (*_with_plans(mode, stamp, key, plans), plans)
 
 
 # ---------------------------------------------------------------------------
@@ -80,6 +119,18 @@ class View:
                     | events["source"].isin(["group_estimates", "lodge"])
                     | (events["department"] == "Groups & Military"))
             return events[mask]
+        if self.role == "Volunteer team":
+            vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if not staff.empty else set()
+            cals = events["cals"] if "cals" in events.columns else events.get("cal", pd.Series("", index=events.index))
+            mask = (cals.apply(lambda c: bool({"volunteers", "equestrian"} & set(c if isinstance(c, list) else [c])))
+                    | events["staff"].apply(lambda s: bool(vols & set(s)))
+                    | events["source"].isin(["equestrian_schedule"]))
+            return events[mask]
+        if self.role == "Lodge & operations":
+            mask = (events["event_type"].isin(["lodge stay", "vehicle", "room booking", "overnight group"])
+                    | events["source"].isin(["lodge"])
+                    | events["vehicles"].apply(bool) | events["rooms"].apply(bool))
+            return events[mask]
         return events
 
     def scope_violations(self, violations: pd.DataFrame, scoped_events: pd.DataFrame,
@@ -104,6 +155,12 @@ class Context:
     attention: pd.DataFrame
     view: View
     default_day: date
+    store: rstore.Store | None = None
+    plans: planning.Plans = field(default_factory=planning.Plans)
+
+    def can(self, right: str) -> bool:
+        """May the current "View as" role make this kind of change? (store.RIGHTS)"""
+        return rstore.can(self.view.role, right)
 
     @cached_property
     def events(self) -> pd.DataFrame:
@@ -157,6 +214,19 @@ class Context:
         return self._names.get(staff_id, staff_id)
 
     @cached_property
+    def draft_ids(self) -> set[str]:
+        """Events a Roundup draft changes (only planners see drafts)."""
+        return planning.draft_ids(self.snap.events)
+
+    def resource_name(self, resource_id: str) -> str:
+        """"Van 12" for V12; a room or horse is its own name."""
+        return self._resource_names.get(resource_id, resource_id)
+
+    @cached_property
+    def _resource_names(self) -> dict[str, str]:
+        return dict(zip(self.snap.resources["resource_id"], self.snap.resources["name"]))
+
+    @cached_property
     def _names(self) -> dict[str, str]:
         return dict(zip(self.snap.staff["staff_id"], self.snap.staff["name"]))
 
@@ -178,9 +248,38 @@ def _sidebar_mode() -> str:
     return "real" if choice == "Real snapshot" else "sample"
 
 
+# "View as" in the address (?as=manager), so a link opens the app as that role: handy for a demo or a
+# review. It only picks the simulated role; there is no login in this draft.
+ROLE_SLUGS = {"leadership": "Leadership", "manager": "Program manager", "staff": "Staff member",
+              "volunteers": "Volunteer team", "lodge": "Lodge & operations", "groups": "Group reservations",
+              "display": C.DISPLAY_ROLE}
+
+
+def role_slug(role: str) -> str:
+    return next((k for k, v in ROLE_SLUGS.items() if v == role), "")
+
+
+def _role_from_address() -> None:
+    asked = (st.query_params.get("as") or "").lower()
+    if asked and asked != st.session_state.get("_rb_as_qp"):
+        st.session_state["_rb_as_qp"] = asked
+        if asked in ROLE_SLUGS:
+            st.session_state["view_role"] = ROLE_SLUGS[asked]
+
+
+def _role_to_address() -> None:
+    slug = role_slug(st.session_state.get("view_role", ""))
+    st.session_state["_rb_as_qp"] = slug
+    if slug:
+        st.query_params["as"] = slug
+
+
 def _sidebar_view(staff: pd.DataFrame) -> View:
-    role = st.selectbox("View as", C.VIEW_ROLES, key="view_role",
-                        help="Shows what each role looks at first. There is no login in this draft.")
+    _role_from_address()
+    role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=_role_to_address,
+                        help="Shows what each role looks at first and may change. There is no login in this draft. "
+                             "To share a role, add ?as=manager (or staff, volunteers, lodge, groups, leadership) "
+                             "to the address.")
     view = View(role=role)
     if role == "Program manager":
         depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
@@ -218,12 +317,14 @@ def context() -> Context:
         _apply_theme_choice()
         if st.session_state.pop("_rb_save_access", False):
             st.html(access.cookie_script(settings()), unsafe_allow_javascript=True)
-    snap, violations, attention = _load(mode, data.snapshot_stamp(mode))
+    base, _, _ = _load(mode, data.snapshot_stamp(mode))
     with view_box:
-        view = _sidebar_view(snap.staff)
+        view = _sidebar_view(base.staff)
+    db = open_store(mode)
+    snap, violations, attention, plans = load_planned(mode, view.role, db)
     if st.session_state.get("_rb_access_open"):
         _access_dialog()
-    return Context(snap, violations, attention, view, data.app_today(snap.events, snap.mode, snap.window))
+    return Context(snap, violations, attention, view, data.app_today(base.events, base.mode, base.window), db, plans)
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +381,8 @@ def _vars(p: dict[str, str], dark: bool, high_contrast: bool = False) -> str:
 # icon-only button in the views has one.
 BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev": "Previous", "cal_next": "Next",
                 "prog_prev": "Previous week", "prog_next": "Next week", "needs_prev": "Previous day",
-                "needs_next": "Next day"}
+                "needs_next": "Next day", "asg_prev": "Previous week", "asg_next": "Next week",
+                "my_prev": "Previous two weeks", "my_next": "Next two weeks"}
 
 
 def _theme_marker() -> str:
@@ -455,6 +557,11 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-kv dd {{ margin:0; color:var(--rb-ink); line-height:1.5; }}
 .rb-fix {{ display:block; color:var(--rb-muted); margin-top:.15rem; }}
 .rb-ok {{ border-left:5px solid {C.GREEN}; padding:.25rem .7rem; margin:.1rem 0 .6rem 0; color:var(--rb-ink); }}
+.rb-plans {{ border-left:4px dotted var(--rb-heading); padding:.3rem .8rem; margin:.2rem 0 .7rem 0;
+  color:var(--rb-ink); }}
+.rb-plans ul {{ margin:.2rem 0 0 0; padding-left:1.1rem; }}
+.rb-plans li {{ margin:.15rem 0; }}
+.rb-plans .rb-status {{ margin-right:.4rem; }}
 .rb-attn {{ border-left:5px solid var(--rb-accent); background:var(--rb-card); padding:.4rem .8rem;
   margin:.1rem 0 .3rem 0; border-radius:0 6px 6px 0; color:var(--rb-ink); line-height:1.45; }}
 .rb-attn.rb-attn-check {{ border-left-style:dashed; border-left-color:var(--rb-muted); }}
@@ -632,7 +739,7 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 # ---------------------------------------------------------------------------
 # Streamlit remembers the chosen theme per page address in localStorage; this
 # sets it for every page, then reloads so the new theme applies everywhere.
-PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/availability", "/sales", "/conflicts", "/staff",
+PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/assign", "/availability", "/sales", "/conflicts", "/staff",
               "/resources", "/health"]
 
 
@@ -1004,7 +1111,8 @@ def source_label(ev) -> str:
             "ski_schedule": "Ski & Snowboard sheet (imported file)",
             "equestrian_schedule": "Equestrian session sheet (imported file)"
                                    + (" and Outlook · NAC Equestrian" if " + " in str(ev["calendar"]) else ""),
-            "school_district": f"{C.SCHOOL_DISTRICT_LABEL} schedule (manual import)"}.get(ev["source"], ev["source"])
+            "school_district": f"{C.SCHOOL_DISTRICT_LABEL} schedule (manual import)",
+            "roundup": "Planned in Roundup (a duty)"}.get(ev["source"], ev["source"])
 
 
 # A suggested next step for each kind of "needs attention" item.
@@ -1136,6 +1244,14 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     v, a = problems_for(ctx, ev["event_id"])
     if not v.empty or not a.empty:
         st.markdown(_problems_html(v, a), unsafe_allow_html=True)
+    planned = plan_lines(ev, ctx)
+    if planned:
+        items = "".join(f"<li>{status_badge(s) if s != 'published' else ''}{html.escape(t)}</li>" for s, t in planned)
+        st.markdown(f"<div class='rb-plans'><strong>Planned in Roundup</strong><ul>{items}</ul></div>",
+                    unsafe_allow_html=True)
+    if ctx.can("assignments") and PAGES.get("assign") is not None and ev["source"] != planning.SOURCE:
+        st.page_link(PAGES["assign"], label="Assign someone or something to this", icon=":material/person_add:",
+                     query_params={"event": str(ev["event_id"])})
     teams = rules.who_needs_to_know(ev, ctx.snap.staff)
     st.markdown(f"<span class='rb-muted'><strong>Who needs to know:</strong> {html.escape(' · '.join(teams))}</span>",
                 unsafe_allow_html=True)
@@ -1152,6 +1268,32 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     else:
         note = f" · record {ev['source_id']}" if ev["source_id"] and not ev["web_link"] else ""
     links[2].caption(f"Source: {source_label(ev)}{note}")
+
+
+def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
+    """What Roundup's own plans say about an event, as (status, words): assignments (drafts only for a
+    role that can publish them), the duty itself, and change requests waiting on Salesforce's admin."""
+    out: list[tuple[str, str]] = []
+    plans = ctx.plans
+    eid = str(ev["event_id"])
+    if ev["source"] == planning.SOURCE:
+        status = "draft" if planning.is_draft(ev) else "published"
+        out.append((status, "A Roundup duty" + (", not published yet" if status == "draft" else ", published")
+                    + ("" if ev["staff"] else " · still needs someone")))
+    if not plans.assignments.empty:
+        for a in plans.assignments[plans.assignments["event_id"] == eid].to_dict("records"):
+            what = ctx.staff_name(a["value"]) if a["kind"] == "staff" else ctx.resource_name(a["value"])
+            kind = {"staff": "", "horse": "horse ", "room": "room ", "vehicle": "vehicle ",
+                    "equipment": "equipment "}.get(a["kind"], "")
+            out.append((a["status"], f"{kind}{what} assigned" + (" (draft, not published)" if a["status"] == "draft"
+                                                                 else " (published)")))
+    if not plans.change_requests.empty:
+        cr = plans.change_requests
+        hits = cr[(cr["target_record_id"].astype(str).isin([eid, str(ev["source_id"])]))
+                  & ~cr["status"].isin(["Rejected", "Withdrawn", "Done"])]
+        for r in hits.to_dict("records"):
+            out.append(("request", f"Change request: {r['type']} ({r['status'].lower()})"))
+    return out
 
 
 def wkey(*parts) -> str:

@@ -46,6 +46,9 @@ def needs_of(ev) -> list[tuple[str, int, str]]:
     if "NOT STAFFED" in notes:
         if ev["source"] == "ski_schedule":
             out.append(("instructor", 1, "No instructor on the ski sheet"))
+        elif ev["source"] == "roundup":
+            draft = "draft" in (ev.get("tags") or [])
+            out.append(("staff", 1, "A duty planned in Roundup with nobody on it yet" + (" (draft)" if draft else "")))
         else:
             out.append(("staff", 1, "In the red “Not Staffed” category on the calendar"))
     elif (ev["source"] == "portal" and pd.notna(ev.get("staff_expected")) and pd.notna(ev.get("staff_assigned"))
@@ -103,11 +106,15 @@ def phrase(kind: str, n: int) -> str:
 # ---------------------------------------------------------------------------
 # Who's free
 # ---------------------------------------------------------------------------
-FREE_COLUMNS = ["staff_id", "name", "role", "department", "status", "hours_this_week", "before", "after"]
+FREE_COLUMNS = ["staff_id", "name", "role", "department", "status", "usual", "hours_this_week", "before", "after"]
 AT_WORK = "At work and free"
 BETWEEN = "Working today, free then (adds hours)"
 OFF_SHIFT = "Not working today (adds hours)"
 STATUS_ORDER = {AT_WORK: 0, BETWEEN: 1, OFF_SHIFT: 2}
+# Against the weekly hours kept in Roundup (planning.py); blank when the person has none on file.
+USUAL_YES = "Usually works then"
+USUAL_NO = "Outside their weekly hours"
+USUAL_ORDER = {USUAL_YES: 0, "": 1, USUAL_NO: 2}
 
 
 def _pool(staff: pd.DataFrame, code: str = "") -> pd.DataFrame:
@@ -118,12 +125,15 @@ def _pool(staff: pd.DataFrame, code: str = "") -> pd.DataFrame:
 
 
 def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp,
-                code: str = "") -> pd.DataFrame:
+                code: str = "", plans=None) -> pd.DataFrame:
     """Qualified people who could take start–end without breaking a staff rule.
 
     People already at work (on a shift that covers the time) come first: asking them costs no extra
     hours. Then people who aren't scheduled, if the hours and days-off rules allow it. Each row says
     what the person has just before and just after, so the call is easy to make.
+
+    With Roundup's `plans` (planning.Plans), people on approved time off are left out, and the weekly
+    hours on file say who usually works then (they come first within each group).
     """
     if staff is None or staff.empty:
         return pd.DataFrame(columns=FREE_COLUMNS)
@@ -149,17 +159,24 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
     free = set(rules.free_staff(cand, by_person, pool, hours, days))
     rows = []
     for p in pool[pool["staff_id"].isin(free)].to_dict("records"):
+        usual = ""
+        if plans is not None:
+            from . import planning
+            ok = planning.available(plans, p["staff_id"], start, end)
+            if planning.time_off(plans, p["staff_id"], d) and not ok:
+                continue
+            usual = USUAL_YES if ok else (USUAL_NO if ok is False else "")
         evs = sorted((e for e in by_person.get(p["staff_id"], []) if not e["all_day"]), key=lambda e: e["start"])
         on_shift = any(e["event_type"] in C.SHIFT_EVENT_TYPES and e["start"] <= start and e["end"] >= end for e in evs)
         before = [e for e in evs if e["end"] <= start and e["event_type"] not in C.SHIFT_EVENT_TYPES]
         after = [e for e in evs if e["start"] >= end and e["event_type"] not in C.SHIFT_EVENT_TYPES]
         rows.append({"staff_id": p["staff_id"], "name": p["name"], "role": p["role"], "department": p["department"],
-                     "status": AT_WORK if on_shift else (BETWEEN if evs else OFF_SHIFT),
+                     "status": AT_WORK if on_shift else (BETWEEN if evs else OFF_SHIFT), "usual": usual,
                      "hours_this_week": round(hours.get(p["staff_id"], 0.0), 1),
                      "before": (f"{before[-1]['title']} until {rules.fmt_time(before[-1]['end'])}" if before else ""),
                      "after": (f"{after[0]['title']} at {rules.fmt_time(after[0]['start'])}" if after else "")})
     out = pd.DataFrame(rows, columns=FREE_COLUMNS)
     if out.empty:
         return out
-    return (out.assign(_s=out["status"].map(STATUS_ORDER))
-            .sort_values(["_s", "hours_this_week", "name"]).drop(columns="_s").reset_index(drop=True))
+    return (out.assign(_s=out["status"].map(STATUS_ORDER), _u=out["usual"].map(USUAL_ORDER))
+            .sort_values(["_s", "_u", "hours_this_week", "name"]).drop(columns=["_s", "_u"]).reset_index(drop=True))

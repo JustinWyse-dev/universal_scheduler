@@ -43,10 +43,15 @@ def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
     tag = "⚠ Conflict" if v["severity"] == "conflict" else "ⓘ Check"
     if v["request_only"]:
         tag = "? Needs a request"
+    draft = bool(ctx.draft_ids & set(v["event_ids"]))
     with st.container(border=True):
         st.markdown(f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong> "
-                    f"<span class='rb-muted'>· {_when(v)}</span><br>"
-                    f"{html.escape(v['message'])}</div>", unsafe_allow_html=True)
+                    f"<span class='rb-muted'>· {_when(v)}</span>"
+                    + (f" {ui.status_badge('draft')}<span class='rb-muted'> a Roundup draft is involved</span>"
+                       if draft else "")
+                    + f"<br>{html.escape(v['message'])}</div>", unsafe_allow_html=True)
+        if draft and ui.PAGES.get("assign") is not None:
+            st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:")
         if v["recommendation"]:
             st.markdown(f"**Suggested fix:** {ui._md(v['recommendation'])}")
         if v["event_ids"]:

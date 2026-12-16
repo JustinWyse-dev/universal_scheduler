@@ -1,0 +1,806 @@
+"""Assignments: plan who and what goes where, in Roundup only.
+
+The planning loop from shift-scheduling tools: see what needs someone, pick from who's free (people
+already at work first), see what the choice would break before adding it, keep it as a draft only
+planners see, then publish. Every change lands in the change log with the role that made it.
+
+Roundup never writes to Outlook, Salesforce, GoMeddo or HandsOn Connect: "Publish" shows a plan to
+everyone in Roundup; getting it into another system is an import file a person reviews (Phase 5).
+Who may change what is `store.RIGHTS`; the "View as" role stands in for a login in this draft.
+"""
+from __future__ import annotations
+
+import html
+from datetime import date, datetime, time, timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .. import config as C
+from .. import needs as needs_mod
+from .. import planning, rules, ui
+from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, NotAllowed
+
+PAGE = "assign"
+KIND_WORDS = {"staff": "A person", "horse": "A horse", "room": "A room", "vehicle": "A vehicle",
+              "equipment": "Equipment"}
+NOUNS = {"staff": "Person", "horse": "Horse", "room": "Room", "vehicle": "Vehicle", "equipment": "Equipment"}
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+TABLE_WORDS = {"assignments": "assignment", "duties": "duty", "availability_patterns": "weekly hours",
+               "availability_exceptions": "time off or extra day", "horses": "horse", "horse_unavailable": "horse out",
+               "volunteer_needs": "volunteer need", "change_requests": "change request",
+               "export_batches": "import file"}
+
+
+# ---------------------------------------------------------------------------
+# Small shared pieces (Open needs and My schedule use some of these too)
+# ---------------------------------------------------------------------------
+def when(ev) -> str:
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    return f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
+
+
+def done(message: str) -> None:
+    """Say what happened (it survives the rerun) and redraw with the change in the schedule."""
+    st.session_state["_rb_assign_done"] = message
+    st.rerun()
+
+
+def show_done() -> None:
+    msg = st.session_state.pop("_rb_assign_done", None)
+    if msg:
+        st.toast(msg, icon=":material/check_circle:")
+
+
+def mode_note(ctx: ui.Context) -> str:
+    if ctx.snap.mode == "sample":
+        return ("Sample data: your changes last until you reload the page, and nobody else sees them. "
+                "Nothing here changes Outlook, Salesforce, GoMeddo or HandsOn Connect.")
+    return ("Saved on this computer only (data/raw/roundup.db). Nothing here changes Outlook, Salesforce, "
+            "GoMeddo or HandsOn Connect.")
+
+
+def problems_html(found: pd.DataFrame, none_text: str) -> str:
+    """What a choice would break, in words, each with its severity spelled out (not just a color)."""
+    if found.empty:
+        return f"<div class='rb-ok'>✔ {html.escape(none_text)}</div>"
+    items = []
+    for v in found.to_dict("records"):
+        conflict = v["severity"] == "conflict"
+        items.append(f"<div class='rb-attn{'' if conflict else ' rb-attn-check'}'><span class='rb-kind'>"
+                     f"{'⚠ Conflict' if conflict else 'ⓘ To check'}: {html.escape(v['rule'])}.</span> "
+                     f"{html.escape(v['message'])}<span class='rb-fix'>{html.escape(v['recommendation'])}</span></div>")
+    return "".join(items)
+
+
+def _staff_options(ctx: ui.Context, ev, show_all: bool) -> tuple[list[str], dict[str, str]]:
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, ev.get("program_code") or "", ctx.plans)
+    free = free[~free["staff_id"].isin(ev["staff"])]
+    labels = {r["staff_id"]: " · ".join(x for x in (r["name"], r["status"], r["usual"]) if x)
+              for r in free.to_dict("records")}
+    ids = list(labels)
+    if show_all:
+        rest = ctx.snap.staff[(ctx.snap.staff["role"] != "volunteer") & ~ctx.snap.staff["staff_id"].isin(ids)
+                              & ~ctx.snap.staff["staff_id"].isin(ev["staff"])].sort_values("name")
+        for r in rest.to_dict("records"):
+            labels[r["staff_id"]] = f"{r['name']} · busy then, or over a staff rule"
+            ids.append(r["staff_id"])
+    return ids, labels
+
+
+def _busy(ctx: ui.Context, ev, column: str) -> set[str]:
+    """Names already on `column` (vehicles, rooms, equipment) at the event's time."""
+    act = rules.active(ctx.snap.events)
+    hit = act[(act["start"] < ev["end"]) & (act["end"] > ev["start"]) & (act["event_id"] != ev["event_id"])]
+    return {x for xs in hit[column] for x in xs}
+
+
+def _resource_options(ctx: ui.Context, ev, kind: str) -> tuple[list[str], dict[str, str]]:
+    day = pd.Timestamp(ev["start"]).date()
+    res = ctx.snap.resources
+    if kind == "horse":
+        roster = planning.roster(ctx.plans, res)
+        busy = _busy(ctx, ev, "equipment")
+        labels = {}
+        for r in roster.to_dict("records"):
+            if r["name"] in ev["equipment"]:
+                continue
+            out = planning.horse_out(ctx.plans, r["name"], day)
+            note = f"out: {out.lower()}" if out else ("booked then" if r["name"] in busy else "free")
+            labels[r["name"]] = f"{r['name']} · {note}"
+        order = sorted(labels, key=lambda n: (labels[n].endswith("free") is False, n))
+        return order, labels
+    column, types = {"room": ("rooms", ("room", "lodge room", "area")), "vehicle": ("vehicles", ("vehicle",))}[kind]
+    busy = _busy(ctx, ev, column)
+    pool = res[res["resource_type"].isin(types) & ~res["resource_id"].isin(ev[column])]
+    labels = {r["resource_id"]: f"{r['name']} · {'booked then' if r['resource_id'] in busy else 'free'}"
+              for r in pool.to_dict("records")}
+    order = sorted(labels, key=lambda n: (n in busy, labels[n]))
+    return order, labels
+
+
+def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg") -> None:
+    """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft."""
+    ev = ctx.event(event_id)
+    if ev is None:
+        st.info("This event isn't in the current snapshot any more.")
+        return
+    ui.subsection(f"{ev['title']} · {when(ev)}")
+    named = ui.who(ev, ctx, short=False)
+    have = [f"Staff: {', '.join(named['teach'])}" if named["teach"] else "No staff yet",
+            f"Vehicles: {', '.join(ev['vehicles'])}" if ev["vehicles"] else "",
+            f"Horses and equipment: {', '.join(ev['equipment'])}" if ev["equipment"] else ""]
+    st.caption(" · ".join(x for x in have if x))
+    if not ctx.can("assignments"):
+        st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers assign here.")
+        return
+    duty = ev["source"] == planning.SOURCE  # a Roundup duty: the person goes on the duty itself
+    kinds = ["staff"] if duty else list(ASSIGN_KINDS)
+    if len(kinds) > 1:
+        kind = st.segmented_control("Assign", kinds, default=kind if kind in kinds else "staff", key=f"{key}-kind",
+                                    format_func=KIND_WORDS.get) or "staff"
+    else:
+        kind = kinds[0]
+    value = None
+    if kind == "staff":
+        show_all = st.toggle("Show everyone, not only who's free", key=f"{key}-all",
+                             help="Free = no other booking then, and within the hours and days-off rules.")
+        ids, labels = _staff_options(ctx, ev, show_all)
+        if not ids:
+            st.markdown("<div class='rb-attn'>No one on staff is free then without breaking a staff rule. Switch on "
+                        "“Show everyone” to see the rest.</div>", unsafe_allow_html=True)
+        else:
+            value = st.selectbox("Person", ids, format_func=labels.get, key=f"{key}-who", index=None,
+                                 placeholder="Pick someone (free people first, at work first)")
+        st.caption("Volunteers aren't listed by name: the volunteer team finds volunteers in HandsOn Connect.")
+    elif kind == "equipment":
+        value = st.text_input("Equipment", key=f"{key}-eq", max_chars=60,
+                              placeholder="For example: Bi-ski 3, Adaptive bike 2").strip() or None
+    else:
+        ids, labels = _resource_options(ctx, ev, kind)
+        if not ids:
+            st.info(f"No {kind}s known yet. They appear here once a booking or the roster names them.")
+        else:
+            value = st.selectbox(KIND_WORDS[kind].replace("A ", "").title(), ids, format_func=labels.get,
+                                 key=f"{key}-{kind}", index=None, placeholder="Pick one (free first)")
+    if not value:
+        return
+    asg = {"event_id": str(ev["event_id"]), "kind": kind, "value": value}
+    if duty:
+        row = ctx.store.get("duties", int(str(ev["event_id"]).split("-", 1)[1]))
+        others = planning.Plans(**{**ctx.plans.__dict__, "duties": ctx.plans.duties[ctx.plans.duties["id"] != row["id"]]})
+        base = ctx.snap.events[ctx.snap.events["event_id"] != ev["event_id"]]
+        found = planning.preview(base, ctx.snap.staff, ctx.snap.resources, others, duty={**row, "staff_id": value})
+    else:
+        found = planning.preview(ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, assignment=asg)
+    st.markdown(problems_html(found, "No conflicts with the rules Roundup checks."), unsafe_allow_html=True)
+    conflicts = int((found["severity"] == "conflict").sum()) if not found.empty else 0
+    what = ctx.staff_name(value) if kind == "staff" else ctx.resource_name(value)
+    label = "Add as a draft anyway" if conflicts else "Add as a draft"
+    if st.button(label, key=f"{key}-add", type="secondary" if conflicts else "primary", icon=":material/add:",
+                 help="Drafts show only to people who plan; publish them on Assignments → Drafts."):
+        try:
+            if duty:
+                ctx.store.update("duties", int(row["id"]), ctx.view.role, f"Draft: {what} on {ev['title']} ({when(ev)})",
+                                 staff_id=value, status="draft")
+            else:
+                ctx.store.add("assignments", ctx.view.role, f"Draft: {what} on {ev['title']} ({when(ev)})",
+                              created_by_role=ctx.view.role, status="draft", **asg)
+        except NotAllowed as e:
+            st.error(str(e))
+            return
+        st.session_state.pop("_rb_assign", None)
+        done(f"Draft added: {what} on {ev['title']}. Publish it from the Drafts tab.")
+
+
+def _open_assign(event_id: str, kind: str) -> None:
+    st.session_state["_rb_assign"] = {"event_id": event_id, "kind": kind}
+
+
+def _close_assign() -> None:
+    st.session_state.pop("_rb_assign", None)
+
+
+@st.dialog("Assign", width="large", on_dismiss=_close_assign)
+def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
+    assign_form(ctx, asked["event_id"], asked.get("kind", "staff"), key=f"dlg-{asked['event_id']}")
+
+
+def assign_dialog_if_asked(ctx: ui.Context) -> None:
+    """Open the Assign pop-up if a button on this run asked for it (or the address names an event)."""
+    asked = st.query_params.get("event")
+    if asked and asked != st.session_state.get("_rb_assign_qp"):
+        st.session_state["_rb_assign_qp"] = asked
+        _open_assign(asked, "staff")
+    a = st.session_state.get("_rb_assign")
+    if a:
+        _assign_dialog(ctx, a)
+
+
+# ---------------------------------------------------------------------------
+# Tab: Needs someone
+# ---------------------------------------------------------------------------
+def _needs_tab(ctx: ui.Context, day: date) -> None:
+    c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
+    span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span") \
+        or "Next 14 days"
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+    dept = c2.selectbox("Program", ["All programs", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
+                        key="asg_dept")
+    last = day + timedelta(days=6 if span == "Next 7 days" else 13)
+    events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
+    if dept != "All programs":
+        events = events[events["department"] == dept]
+    found = needs_mod.open_needs(events, day, last)
+    found = found[found["kind"].isin(["instructor", "staff", "horse"])]
+    if found.empty:
+        st.markdown(f"<div class='rb-ok'>✔ Nothing needs a person or a horse {day:%b} {day.day} – {last:%b} "
+                    f"{last.day}.</div>", unsafe_allow_html=True)
+        return
+    st.caption(f"{ui.plural(int(found['event_id'].nunique()), 'booking')} still need someone. Volunteer needs "
+               "are on Open needs: the volunteer team fills them in HandsOn Connect.")
+    for d, rows in found.groupby("date", sort=True):
+        ui.subsection(f"{d:%A, %B} {d.day}")
+        for i, need in enumerate(rows.to_dict("records")):
+            k = needs_mod.KINDS[need["kind"]]
+            c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
+            c1.markdown(f"<div class='rb-attn'><span class='rb-kind'><span aria-hidden='true'>{k['icon']}</span> "
+                        f"{html.escape(k['head'])}:</span> {html.escape(need['title'])} · "
+                        f"{html.escape(rules.fmt_range(need['start'], need['end']))}"
+                        f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)
+            key = ui.wkey("asg-n", need["event_id"], need["kind"], i)
+            if ctx.can("assignments"):
+                c2.button("Assign", key=key, icon=":material/person_add:", type="tertiary",
+                          on_click=_open_assign, args=(need["event_id"], "horse" if need["kind"] == "horse" else "staff"))
+                ui.name_button(key, f"Assign: {need['title']}")
+            key = ui.wkey("asg-d", need["event_id"], need["kind"], i)
+            c3.button("Details", key=key, icon=":material/open_in_new:", type="tertiary",
+                      on_click=ui.open_details, args=([need["event_id"]], PAGE, need["title"]))
+            ui.name_button(key, f"Details: {need['title']}")
+
+
+# ---------------------------------------------------------------------------
+# Tab: Duties
+# ---------------------------------------------------------------------------
+def _repeat_days(first: date, how: str, until: date) -> list[date]:
+    if how == "Once" or until <= first:
+        return [first]
+    out, d = [], first
+    while d <= until and len(out) < 60:
+        if how == "Every weekday" and d.weekday() < 5 or how == "Every day" or \
+                how == "Every week" and d.weekday() == first.weekday():
+            out.append(d)
+        d += timedelta(days=1)
+    return out
+
+
+def _duty_form(ctx: ui.Context, day: date) -> None:
+    kinds = list(DUTY_KINDS)
+    c1, c2 = st.columns(2)
+    kind = c1.selectbox("Kind of duty", kinds, format_func=DUTY_KINDS.get, key="duty_kind")
+    title = c2.text_input("Name on the schedule", key="duty_title", max_chars=60,
+                          placeholder=DUTY_KINDS[kind]).strip() or DUTY_KINDS[kind]
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = ctx.view.department if ctx.view.department in depts else ("Equestrian" if "Equestrian" in depts else depts[0])
+    c1, c2, c3 = st.columns([1.3, 1, 1])
+    dept = c1.selectbox("Program", depts, index=depts.index(mine), key="duty_dept")
+    first = c2.date_input("Day", value=day, key="duty_day", format="MM/DD/YYYY")
+    c4, c5 = c3.columns(2)
+    t1 = c4.time_input("From", value=time(8, 0), key="duty_from", step=900)
+    t2 = c5.time_input("To", value=time(9, 0), key="duty_to", step=900)
+    if t2 <= t1:
+        st.warning("The end time is before the start time.")
+        return
+    c1, c2 = st.columns([1.3, 2])
+    how = c1.segmented_control("Repeat", ["Once", "Every weekday", "Every day", "Every week"], default="Once",
+                               key="duty_repeat") or "Once"
+    until = first
+    if how != "Once":
+        until = c2.date_input("Until", value=first + timedelta(days=13), min_value=first,
+                              max_value=first + timedelta(days=90), key="duty_until", format="MM/DD/YYYY")
+    days = _repeat_days(first, how, until)
+    start, end = pd.Timestamp(datetime.combine(first, t1)), pd.Timestamp(datetime.combine(first, t2))
+    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, "", ctx.plans)
+    labels = {"": "Nobody yet (shows on Open needs)"}
+    labels |= {r["staff_id"]: " · ".join(x for x in (r["name"], r["status"], r["usual"]) if x)
+               for r in free.to_dict("records")}
+    rest = ctx.snap.staff[(ctx.snap.staff["role"] != "volunteer") & ~ctx.snap.staff["staff_id"].isin(labels)]
+    labels |= {r["staff_id"]: f"{r['name']} · busy then, or over a staff rule"
+               for r in rest.sort_values("name").to_dict("records")}
+    c1, c2 = st.columns([2, 1.3])
+    who = c1.selectbox("Who", list(labels), format_func=labels.get, key="duty_who",
+                       help=f"Free on {first:%a %b} {first.day} at that time come first.")
+    where = c2.text_input("Where (optional)", key="duty_where", max_chars=60)
+    row = {"title": title, "kind": kind, "department": dept, "day": first.isoformat(),
+           "start_time": t1.strftime("%H:%M"), "end_time": t2.strftime("%H:%M"), "staff_id": who, "location": where}
+    if who:
+        found = planning.preview(ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, duty=row)
+        st.markdown(problems_html(found, f"No conflicts for {ctx.staff_name(who)} on {first:%a %b} {first.day}."),
+                    unsafe_allow_html=True)
+    n = len(days)
+    if st.button(f"Add {ui.plural(n, 'duty', 'duties')} as drafts" if n > 1 else "Add as a draft",
+                 key="duty_add", type="primary", icon=":material/add:"):
+        for d in days:
+            ctx.store.add("duties", ctx.view.role, f"Draft duty: {title}, {d:%a %b} {d.day}"
+                          + (f", {ctx.staff_name(who)}" if who else ", nobody yet"),
+                          **{**row, "day": d.isoformat()}, status="draft", created_by_role=ctx.view.role)
+        done(f"Added {ui.plural(n, 'draft duty', 'draft duties')}. Publish them from the Drafts tab.")
+
+
+def _duty_table(ctx: ui.Context, duties: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for d in duties.to_dict("records"):
+        day = date.fromisoformat(str(d["day"])[:10])
+        start = datetime.combine(day, planning._t(d["start_time"]))
+        end = datetime.combine(day, planning._t(d["end_time"]))
+        rows.append({"Day": f"{day:%a %b} {day.day}", "Time": rules.fmt_range(start, end), "Duty": d["title"],
+                     "Who": ctx.staff_name(d["staff_id"]) if d["staff_id"] else "⚠ Needs someone",
+                     "Program": d["department"], "Where": d["location"] or "",
+                     "Status": "✎ Draft" if d["status"] == "draft" else "✔ Published"})
+    return pd.DataFrame(rows, columns=["Day", "Time", "Duty", "Who", "Program", "Where", "Status"])
+
+
+def _duties_tab(ctx: ui.Context, day: date) -> None:
+    duties = ctx.plans.duties
+    last = day + timedelta(days=13)
+    if not duties.empty:
+        d = duties["day"].astype(str).str[:10]
+        duties = duties[(d >= day.isoformat()) & (d <= last.isoformat())].sort_values(["day", "start_time"])
+    if ctx.can("duties"):
+        with st.expander("Add a duty", icon=":material/add_task:", expanded=duties.empty):
+            _duty_form(ctx, day)
+    if duties.empty:
+        st.info(f"No duties planned {day:%b} {day.day} – {last:%b} {last.day}.")
+        return
+    st.caption(f"{ui.plural(len(duties), 'duty', 'duties')} {day:%b} {day.day} – {last:%b} {last.day}: barn chores, "
+               "opening and closing, schooling, trainings and the rest of the work that isn't a booking.")
+    table = _duty_table(ctx, duties)
+    if not ctx.can("duties"):
+        ui.event_table(table, [f"duty-{int(i)}" for i in duties["id"]], "duty_tbl", PAGE, headings=table["Duty"])
+        return
+    state = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="multi-row",
+                         key=f"duty_pick-{ui.nonce('duty_pick')}")
+    picked = [int(duties.iloc[i]["id"]) for i in (state.selection.rows if state and state.selection else [])]
+    st.caption("Tick duties to publish, open or remove them.")
+    if not picked:
+        return
+    c1, c2, c3 = st.columns(3)
+    drafts = [i for i in picked if ctx.store.get("duties", i)["status"] == "draft"]
+    if c1.button(f"Publish {ui.plural(len(drafts), 'draft')}", key="duty_pub", disabled=not drafts or not ctx.can("publish"),
+                 icon=":material/publish:", type="primary"):
+        ctx.store.publish(ctx.view.role, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
+        ui.bump("duty_pick")
+        done(f"Published {ui.plural(len(drafts), 'duty', 'duties')}: everyone in Roundup sees them now.")
+    if c2.button("Open", key="duty_open", icon=":material/open_in_new:"):
+        ui.open_details([f"duty-{i}" for i in picked], PAGE, "Duties")
+    if c3.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:"):
+        for i in picked:
+            row = ctx.store.get("duties", i)
+            ctx.store.remove("duties", i, ctx.view.role, f"Removed duty: {row['title']}, {row['day']}")
+        ui.bump("duty_pick")
+        done(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.")
+
+
+# ---------------------------------------------------------------------------
+# Tab: Availability
+# ---------------------------------------------------------------------------
+def _t12(text) -> str:
+    t = planning._t(text)
+    return rules.fmt_time(t) if t else ""
+
+
+def proposal_text(ctx: ui.Context, row: dict, table: str) -> str:
+    who = ctx.staff_name(row["staff_id"])
+    if table == "availability_patterns":
+        start = date.fromisoformat(str(row["effective_from"])[:10])
+        return (f"{who}: {WEEKDAYS[int(row['weekday'])]}s, {_t12(row['start_time'])}–{_t12(row['end_time'])}, "
+                f"from {start:%a %b} {start.day}")
+    d = date.fromisoformat(str(row["day"])[:10])
+    span = f"{_t12(row['start_time'])}–{_t12(row['end_time'])}" if row.get("start_time") else "all day"
+    what = "Time off" if row["kind"] == "off" else "An extra working day"
+    return f"{who}: {what}, {d:%a %b} {d.day}, {span}"
+
+
+def _pending(ctx: ui.Context, staff_ids: set[str] | None = None) -> list[tuple[str, dict]]:
+    out = []
+    for table in ("availability_patterns", "availability_exceptions"):
+        df = ctx.store.rows(table, status="proposed")
+        if staff_ids is not None and not df.empty:
+            df = df[df["staff_id"].isin(staff_ids)]
+        out += [(table, r) for r in df.to_dict("records")]
+    return out
+
+
+def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = "pend") -> None:
+    items = _pending(ctx, staff_ids)
+    if not items:
+        st.caption("Nothing waiting for approval.")
+        return
+    for n, (table, row) in enumerate(items):
+        c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
+        c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
+                    f"{html.escape(proposal_text(ctx, row, table))}</div>", unsafe_allow_html=True)
+        if not ctx.can("approve"):
+            c2.caption("Waiting for a program manager")
+            continue
+        text = proposal_text(ctx, row, table)
+        k = ui.wkey(key, "ok", table, row["id"], n)
+        if c2.button("Approve", key=k, icon=":material/check:", type="tertiary"):
+            ctx.store.decide(table, int(row["id"]), ctx.view.role, True, f"Approved: {text}")
+            done(f"Approved: {text}")
+        ui.name_button(k, f"Approve: {text}")
+        k = ui.wkey(key, "no", table, row["id"], n)
+        if c3.button("Decline", key=k, icon=":material/close:", type="tertiary"):
+            ctx.store.decide(table, int(row["id"]), ctx.view.role, False, f"Declined: {text}")
+            done(f"Declined: {text}")
+        ui.name_button(k, f"Decline: {text}")
+
+
+def _people(ctx: ui.Context, dept: str) -> pd.DataFrame:
+    staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"]
+    if dept != "Everyone":
+        staff = staff[staff["department"] == dept]
+    return staff.sort_values("name")
+
+
+def weekly_grid(ctx: ui.Context, people: pd.DataFrame, on: date) -> pd.DataFrame:
+    rows = []
+    for p in people.to_dict("records"):
+        pat = planning.pattern_text(ctx.plans, p["staff_id"], on)
+        row = {"Name": p["name"], "Role": p["role"]}
+        for i, wd in enumerate(WEEKDAYS):
+            row[wd[:3]] = pat.get(i, "Off" if pat else "")
+        row["On file"] = "Yes" if pat else "Not yet"
+        rows.append(row)
+    return pd.DataFrame(rows, columns=["Name", "Role", *[w[:3] for w in WEEKDAYS], "On file"])
+
+
+def time_off_table(ctx: ui.Context, first: date, last: date, staff_ids: set[str] | None = None) -> pd.DataFrame:
+    exc = ctx.plans.availability_exceptions
+    rows = []
+    if not exc.empty:
+        d = exc["day"].astype(str).str[:10]
+        exc = exc[(d >= first.isoformat()) & (d <= last.isoformat()) & (exc["status"] == "approved")]
+        if staff_ids is not None:
+            exc = exc[exc["staff_id"].isin(staff_ids)]
+        for r in exc.sort_values("day").to_dict("records"):
+            day = date.fromisoformat(str(r["day"])[:10])
+            rows.append({"Name": ctx.staff_name(r["staff_id"]), "Day": f"{day:%a %b} {day.day}",
+                         "What": "Time off" if r["kind"] == "off" else "Extra working day",
+                         "Time": f"{_t12(r['start_time'])}–{_t12(r['end_time'])}" if r.get("start_time") else "All day"})
+    return pd.DataFrame(rows, columns=["Name", "Day", "What", "Time"])
+
+
+def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
+    """Weekly hours for someone: a manager's change applies at once; a staff member's own is a proposal."""
+    if staff_id is None:
+        people = _people(ctx, "Everyone")
+        staff_id = st.selectbox("Person", list(people["staff_id"]),
+                                format_func=dict(zip(people["staff_id"], people["name"])).get, key=f"{key}-who")
+    days = st.pills("Days", WEEKDAYS, selection_mode="multi", default=WEEKDAYS[:5], key=f"{key}-days")
+    c1, c2, c3 = st.columns(3)
+    t1 = c1.time_input("From", value=time(8, 0), key=f"{key}-from", step=900)
+    t2 = c2.time_input("To", value=time(16, 30), key=f"{key}-to", step=900)
+    start = c3.date_input("Starting", value=on, key=f"{key}-start", format="MM/DD/YYYY")
+    if t2 <= t1:
+        st.warning("The end time is before the start time.")
+        return
+    manager = ctx.can("availability")
+    label = "Save weekly hours" if manager else "Send for approval"
+    if st.button(label, key=f"{key}-save", type="primary", disabled=not days, icon=":material/schedule:"):
+        who = ctx.staff_name(staff_id)
+        for wd in days:
+            text = f"{who}: {wd}s, {rules.fmt_time(t1)}–{rules.fmt_time(t2)}, from {start:%a %b} {start.day}"
+            new_id = ctx.store.propose_availability(
+                ctx.view.role, ctx.view.staff_id, staff_id, ("Set " if manager else "Proposed ") + text,
+                "availability_patterns", weekday=WEEKDAYS.index(wd), start_time=t1.strftime("%H:%M"),
+                end_time=t2.strftime("%H:%M"), effective_from=start.isoformat(),
+                status="proposed")
+            if manager:
+                ctx.store.decide("availability_patterns", new_id, ctx.view.role, True, f"Approved: {text}")
+        done("Weekly hours saved." if manager else "Sent: a program manager will approve or decline it.")
+
+
+def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
+    """Time off: never asks why (it shows as "Time off")."""
+    if staff_id is None:
+        people = _people(ctx, "Everyone")
+        staff_id = st.selectbox("Person", list(people["staff_id"]),
+                                format_func=dict(zip(people["staff_id"], people["name"])).get, key=f"{key}-who")
+    c1, c2 = st.columns([1.2, 2])
+    first = c1.date_input("Day", value=on, key=f"{key}-day", format="MM/DD/YYYY")
+    whole = c2.toggle("All day", value=True, key=f"{key}-all")
+    t1 = t2 = None
+    if not whole:
+        c3, c4 = st.columns(2)
+        t1 = c3.time_input("From", value=time(8, 0), key=f"{key}-from", step=900)
+        t2 = c4.time_input("To", value=time(12, 0), key=f"{key}-to", step=900)
+        if t2 <= t1:
+            st.warning("The end time is before the start time.")
+            return
+    st.caption("No reason is asked for or kept: it shows as “Time off”.")
+    manager = ctx.can("availability")
+    if st.button("Add time off" if manager else "Ask for time off", key=f"{key}-save", type="primary",
+                 icon=":material/event_busy:"):
+        who = ctx.staff_name(staff_id)
+        span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
+        text = f"{who}: time off, {first:%a %b} {first.day}, {span}"
+        ctx.store.propose_availability(
+            ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if manager else "Asked for ") + text,
+            "availability_exceptions", day=first.isoformat(), kind="off",
+            start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
+        done("Time off added." if manager else "Asked: a program manager will approve or decline it.")
+
+
+def _availability_tab(ctx: ui.Context, day: date) -> None:
+    ui.section("Waiting for approval")
+    pending_list(ctx, key="asg-pend")
+    ui.section("Weekly hours")
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+    dept = st.selectbox("Team", ["Everyone", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
+                        key="avail_dept", width=round(320 * ui.text_scale()))
+    people = _people(ctx, dept)
+    grid = weekly_grid(ctx, people, day)
+    st.dataframe(grid, hide_index=True, key="avail_grid")
+    missing = int((grid["On file"] == "Not yet").sum()) if not grid.empty else 0
+    st.caption(f"Hours in effect on {day:%a %b} {day.day}. "
+               + (f"{ui.plural(missing, 'person', 'people')} {'has' if missing == 1 else 'have'} no weekly hours on "
+                  "file yet: Roundup doesn't judge their availability. " if missing else "")
+               + "Someone booked outside their hours shows as “to check”; on time off, as a conflict.")
+    if ctx.can("availability"):
+        with st.expander("Set someone's weekly hours", icon=":material/schedule:"):
+            hours_form(ctx, None, "avail-h", day)
+    ui.section("Time off, next 30 days")
+    off = time_off_table(ctx, day, day + timedelta(days=30), set(people["staff_id"]))
+    if off.empty:
+        st.caption("No time off on file for this team in the next 30 days.")
+    else:
+        st.dataframe(off, hide_index=True, key="avail_off")
+    if ctx.can("availability"):
+        with st.expander("Add time off for someone", icon=":material/event_busy:"):
+            time_off_form(ctx, None, "avail-o", day)
+
+
+# ---------------------------------------------------------------------------
+# Tab: Horses
+# ---------------------------------------------------------------------------
+def _horses_tab(ctx: ui.Context, day: date) -> None:
+    roster = planning.roster(ctx.plans, ctx.snap.resources)
+    if roster.empty:
+        st.info("No horses yet: they come from the Equestrian session sheet, or add one below.")
+    else:
+        week = rules.week_start(day)
+        act = rules.active(ctx.snap.events)
+        wk = act[(act["start"].dt.date >= week) & (act["start"].dt.date <= week + timedelta(days=6))]
+        rows = []
+        for r in roster.to_dict("records"):
+            lessons = int(wk["equipment"].apply(lambda e: r["name"] in e).sum())
+            today = int(wk[wk["start"].dt.date == day]["equipment"].apply(lambda e: r["name"] in e).sum())
+            out = planning.horse_out(ctx.plans, r["name"], day)
+            nxt = ""
+            for d in range(1, 15):
+                why = planning.horse_out(ctx.plans, r["name"], day + timedelta(days=d))
+                if why and why != "Retired":
+                    nd = day + timedelta(days=d)
+                    nxt = f"{nd:%a %b} {nd.day} ({why.lower()})"
+                    break
+            rows.append({"Horse": r["name"],
+                         f"{day:%a %b} {day.day}": ("✖ Retired" if r["status"] == "retired" else
+                                                    f"⚠ Out ({out.lower()})" if out else f"✔ {ui.plural(today, 'lesson')}"),
+                         "This week": f"{lessons} of {r['weekly_limit']}" if r["weekly_limit"] else str(lessons),
+                         "Daily limit": r["daily_limit"], "Next time out": nxt})
+        st.dataframe(pd.DataFrame(rows), hide_index=True, key="horse_tbl")
+        st.caption("Limits are lessons a day and a week (TO CONFIRM with the Equestrian team). Over a limit shows as "
+                   "“to check” on Conflicts; a horse booked while out, as a conflict.")
+    blocks = ctx.plans.horse_unavailable
+    if not blocks.empty:
+        blocks = blocks[blocks["last_day"].astype(str).str[:10] >= day.isoformat()].sort_values("first_day")
+    ui.section("Out of work")
+    if blocks.empty:
+        st.caption("No horse is marked out from today on.")
+    for n, b in enumerate(blocks.to_dict("records")):
+        first, last = date.fromisoformat(b["first_day"][:10]), date.fromisoformat(b["last_day"][:10])
+        span = f"{first:%a %b} {first.day}" + (f" – {last:%a %b} {last.day}" if last != first else "")
+        c1, c2 = st.columns([6, 1.4], vertical_alignment="center")
+        c1.markdown(f"**{ui._md(b['horse'])}** · {span} · {ui._md(b['reason'])}")
+        if ctx.can("horses"):
+            k = ui.wkey("horse-rm", b["id"], n)
+            if c2.button("Back to work", key=k, type="tertiary", icon=":material/undo:"):
+                ctx.store.remove("horse_unavailable", int(b["id"]), ctx.view.role, f"{b['horse']} back to work ({span})")
+                done(f"{b['horse']} is back to work.")
+            ui.name_button(k, f"Back to work: {b['horse']}, {span}")
+    if not ctx.can("horses"):
+        return
+    names = list(roster["name"]) if not roster.empty else []
+    with st.expander("Mark a horse out", icon=":material/block:"):
+        if not names:
+            st.caption("Add a horse first.")
+        else:
+            c1, c2, c3, c4 = st.columns([1.3, 1, 1, 1.3])
+            horse = c1.selectbox("Horse", names, key="hout_h")
+            first = c2.date_input("From", value=day, key="hout_1", format="MM/DD/YYYY")
+            last = c3.date_input("To", value=day, min_value=first, key="hout_2", format="MM/DD/YYYY")
+            why = c4.selectbox("Why", HORSE_REASONS, key="hout_r")
+            if st.button("Mark out", key="hout_go", type="primary", icon=":material/block:"):
+                ctx.store.add("horse_unavailable", ctx.view.role, f"{horse} out {first} – {last} ({why})",
+                              horse=horse, first_day=first, last_day=last, reason=why, created_by_role=ctx.view.role)
+                done(f"{horse} marked out. Any lesson booked on {horse} then shows as a conflict.")
+    with st.expander("Add a horse, or change limits", icon=":material/edit:"):
+        c1, c2, c3, c4 = st.columns([1.5, 1, 1, 1])
+        pick = c1.selectbox("Horse", ["A new horse", *names], key="hedit_pick")
+        name = pick
+        if pick == "A new horse":
+            name = c1.text_input("Name", key="hedit_name", max_chars=40).strip()
+        daily0, weekly0 = planning.horse_limits(ctx.plans, pick) if pick != "A new horse" else \
+            (C.HORSE_DAILY_LIMIT, C.HORSE_WEEKLY_LIMIT)
+        daily = c2.number_input("Lessons a day", 1, 8, int(daily0 or C.HORSE_DAILY_LIMIT), key=f"hedit_d-{pick}")
+        weekly = c3.number_input("Lessons a week", 1, 40, int(weekly0 or C.HORSE_WEEKLY_LIMIT), key=f"hedit_w-{pick}")
+        rec = ctx.plans.horses[ctx.plans.horses["name"] == pick] if not ctx.plans.horses.empty else pd.DataFrame()
+        retired = c4.toggle("Retired", value=bool(not rec.empty and rec.iloc[0]["status"] == "retired"),
+                            key=f"hedit_r-{pick}", disabled=pick == "A new horse")
+        if st.button("Save", key="hedit_go", type="primary", disabled=not name):
+            status = "retired" if retired else "active"
+            if rec.empty:
+                ctx.store.add("horses", ctx.view.role, f"Horse {name}: {daily} a day, {weekly} a week, {status}",
+                              name=name, status=status, daily_limit=int(daily), weekly_limit=int(weekly))
+            else:
+                ctx.store.update("horses", int(rec.iloc[0]["id"]), ctx.view.role,
+                                 f"Horse {name}: {daily} a day, {weekly} a week, {status}",
+                                 status=status, daily_limit=int(daily), weekly_limit=int(weekly))
+            done(f"Saved {name}.")
+
+
+# ---------------------------------------------------------------------------
+# Tab: Drafts
+# ---------------------------------------------------------------------------
+def draft_items(ctx: ui.Context) -> list[dict]:
+    """Every draft with the conflicts it would bring, soonest first."""
+    items = []
+    a = ctx.plans.assignments
+    if not a.empty:
+        for r in a[a["status"] == "draft"].to_dict("records"):
+            ev = ctx.event(r["event_id"])
+            if ev is None:
+                continue
+            what = ctx.staff_name(r["value"]) if r["kind"] == "staff" else ctx.resource_name(r["value"])
+            items.append({"table": "assignments", "id": int(r["id"]), "event_id": r["event_id"], "start": ev["start"],
+                          "text": f"{what} on {ev['title']}", "when": when(ev), "what": r["kind"], "value": r["value"],
+                          "kind": NOUNS.get(r["kind"], r["kind"])})
+    d = ctx.plans.duties
+    if not d.empty:
+        for r in d[d["status"] == "draft"].to_dict("records"):
+            ev = ctx.event(f"duty-{int(r['id'])}")
+            if ev is None:
+                continue
+            who = ctx.staff_name(r["staff_id"]) if r["staff_id"] else "nobody yet"
+            items.append({"table": "duties", "id": int(r["id"]), "event_id": ev["event_id"], "start": ev["start"],
+                          "text": f"{r['title']} ({who})", "when": when(ev), "kind": "Duty", "what": "duty",
+                          "value": ""})
+    names = {**dict(zip(ctx.snap.staff["staff_id"], ctx.snap.staff["name"])),
+             **dict(zip(ctx.snap.resources["resource_id"], ctx.snap.resources["name"]))}
+    for it in items:
+        mine = planning.caused_by(ctx.violations, it["event_id"], it["what"], it["value"], names)
+        it["problems"] = mine
+        it["conflicts"] = int((mine["severity"] == "conflict").sum()) if not mine.empty else 0
+    return sorted(items, key=lambda x: (x["start"], x["text"]))
+
+
+def _drafts_tab(ctx: ui.Context, items: list[dict]) -> None:
+    if not items:
+        st.markdown("<div class='rb-ok'>✔ No drafts. Everything planned in Roundup is published.</div>",
+                    unsafe_allow_html=True)
+        return
+    clean = [it for it in items if not it["conflicts"]]
+    st.caption("Drafts show only to people who plan. Publishing shows them to everyone in Roundup (Home, Calendar, "
+               "My schedule, the TV board). A draft with a conflict needs a tick before it can be published.")
+    if ctx.can("publish") and clean:
+        if st.button(f"Publish the {ui.plural(len(clean), 'draft')} with no conflicts", key="pub_clean",
+                     type="primary", icon=":material/publish:"):
+            for t in ("assignments", "duties"):
+                ids = [it["id"] for it in clean if it["table"] == t]
+                if ids:
+                    ctx.store.publish(ctx.view.role, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
+            done(f"Published {ui.plural(len(clean), 'draft')}.")
+    for n, it in enumerate(items):
+        with st.container(border=True, key=f"draft-{it['table']}-{it['id']}"):
+            st.markdown(f"{ui.status_badge('draft')} **{ui._md(it['kind'])}:** {ui._md(it['text'])} · "
+                        f"{ui._md(it['when'])}", unsafe_allow_html=True)
+            if it["problems"].empty:
+                st.markdown("<div class='rb-ok'>✔ No conflicts.</div>", unsafe_allow_html=True)
+            else:
+                st.markdown(problems_html(it["problems"], ""), unsafe_allow_html=True)
+            c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.2, 3], vertical_alignment="center")
+            anyway = True
+            if it["conflicts"] and ctx.can("publish"):
+                anyway = c4.checkbox("Publish anyway: I've checked the conflict", key=f"anyway-{it['table']}-{it['id']}")
+            k = ui.wkey("pub", it["table"], it["id"])
+            if c1.button("Publish", key=k, icon=":material/publish:", disabled=not (anyway and ctx.can("publish")),
+                         type="primary" if not it["conflicts"] else "secondary"):
+                ctx.store.publish(ctx.view.role, it["table"], [it["id"]], f"Published: {it['text']} ({it['when']})"
+                                  + (" despite a conflict" if it["conflicts"] else ""))
+                done(f"Published: {it['text']}.")
+            ui.name_button(k, f"Publish: {it['text']}")
+            k = ui.wkey("discard", it["table"], it["id"])
+            if c2.button("Discard", key=k, icon=":material/delete:", disabled=not ctx.can(planning_right(it["table"]))):
+                ctx.store.remove(it["table"], it["id"], ctx.view.role, f"Discarded draft: {it['text']} ({it['when']})")
+                done(f"Discarded: {it['text']}.")
+            ui.name_button(k, f"Discard: {it['text']}")
+            k = ui.wkey("open", it["table"], it["id"])
+            c3.button("Details", key=k, icon=":material/open_in_new:", type="tertiary",
+                      on_click=ui.open_details, args=([it["event_id"]], PAGE, it["text"]))
+            ui.name_button(k, f"Details: {it['text']}")
+
+
+def planning_right(table: str) -> str:
+    return {"assignments": "assignments", "duties": "duties"}.get(table, table)
+
+
+# ---------------------------------------------------------------------------
+# Tab: Change log
+# ---------------------------------------------------------------------------
+def _log_tab(ctx: ui.Context) -> None:
+    log = ctx.store.rows("audit_log")
+    if log.empty:
+        st.caption("No changes yet.")
+        return
+    log = log.sort_values("id", ascending=False).head(300)
+    table = pd.DataFrame({
+        "When": pd.to_datetime(log["at"]).apply(lambda t: f"{t:%a %b} {t.day}, {rules.fmt_time(t)}"),
+        "Role": log["role"], "Did": log["action"].str.capitalize(),
+        "What": log["table_name"].map(lambda t: TABLE_WORDS.get(t, t.replace("_", " "))), "Details": log["summary"]})
+    st.dataframe(table, hide_index=True, key="log_tbl", column_config={"Details": st.column_config.TextColumn(width="large")})
+    st.caption("Every change made in Roundup, newest first, with the “View as” role that made it (there is no "
+               "login in this draft, so it can't say who). Reasons for time off are never kept.")
+
+
+# ---------------------------------------------------------------------------
+# The page
+# ---------------------------------------------------------------------------
+def render(ctx: ui.Context) -> None:
+    show_done()
+    day = ui.current_day(ctx)
+    ui.show_title("Assignments", "Assignments")
+    can_any = any(ctx.can(r) for r in ("assignments", "duties", "availability", "horses"))
+    if can_any:
+        st.caption("Plan who and what goes where. New plans start as drafts that only planners see; publish them "
+                   "when they're right. " + mode_note(ctx))
+    else:
+        st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
+                    "</strong>: you can see published plans here but not change them. Program managers plan here; "
+                    "staff propose their own hours and time off on <em>My schedule</em>.</div>", unsafe_allow_html=True)
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asg_toolbar"):
+        st.button("Today", key="asg_today", on_click=ui.set_day, args=(ui.today(ctx),))
+        st.button("", key="asg_prev", on_click=ui.shift_day, args=(-7,), icon=":material/chevron_left:")
+        st.button("", key="asg_next", on_click=ui.shift_day, args=(7,), icon=":material/chevron_right:")
+        st.markdown(f"**From {day:%A, %B} {day.day}**")
+    items = draft_items(ctx) if ctx.can("publish") else []
+    n_pending = len(_pending(ctx))
+    waiting = [ui.plural(len(items), "draft") + " to publish" if items else "",
+               f"{ui.plural(n_pending, 'request')} for hours or time off waiting for approval" if n_pending else ""]
+    if any(waiting):
+        st.markdown(f"<div class='rb-attn rb-attn-check'>{html.escape(' · '.join(w for w in waiting if w))}</div>",
+                    unsafe_allow_html=True)
+    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
+    tabs = ["Needs someone", "Duties", "Availability", "Horses"]
+    if ctx.can("publish"):
+        tabs.append("Drafts")
+    tabs.append("Change log")
+    shown = st.tabs(tabs, key="asg_tabs")
+    with shown[0]:
+        _needs_tab(ctx, day)
+    with shown[1]:
+        _duties_tab(ctx, day)
+    with shown[2]:
+        _availability_tab(ctx, day)
+    with shown[3]:
+        _horses_tab(ctx, day)
+    if ctx.can("publish"):
+        with shown[4]:
+            _drafts_tab(ctx, items)
+    with shown[-1]:
+        _log_tab(ctx)
+    assign_dialog_if_asked(ctx)
+    ui.show_details(ctx, PAGE)

@@ -3,8 +3,8 @@
 Staff asked to spot unstaffed programs and offer help, and managers to re-staff fast when someone
 calls out. Each need has one button that opens it and, for staffing, one that lists who could cover
 it: people already at work and free first, then people who'd be adding hours, each with what they
-have just before and after. Nothing is assigned here: the change is made in the calendar or system
-that owns it.
+have just before and after. A program manager can assign someone from there: it becomes a draft
+in Roundup (Assignments page), never a change to the calendar or system that owns the booking.
 """
 from __future__ import annotations
 
@@ -37,11 +37,15 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
     code = need.get("program_code") or ""
-    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code)
-    _free_table(free, f"cover-{need['event_id']}", code)
+    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
+    _free_table(free, f"cover-{need['event_id']}", code, ctx.can("assignments"))
+    if ctx.can("assignments"):
+        from . import assign
+        ui.section("Assign someone")
+        assign.assign_form(ctx, need["event_id"], "staff", key=f"cover-asg-{need['event_id']}")
 
 
-def _free_table(free: pd.DataFrame, key: str, code: str = "") -> None:
+def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False) -> None:
     who = f"who can teach {C.PROGRAMS[code]['name']}" if code in C.PROGRAMS else "on staff"
     if free.empty:
         st.markdown(f"<div class='rb-attn'>No one {html.escape(who)} is free then without breaking a staff rule "
@@ -50,9 +54,14 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "") -> None:
     at_work = int((free["status"] == needs_mod.AT_WORK).sum())
     st.caption(f"{ui.plural(len(free), 'person', 'people')} {who} {'is' if len(free) == 1 else 'are'} free "
                f"then; {at_work} already at work. Ask them first: it adds no hours. Volunteers aren't listed: the "
-               "volunteer team finds volunteer cover in HandsOn Connect. Nothing is assigned here: make the change "
-               "in the calendar or system that owns the booking.")
+               "volunteer team finds volunteer cover in HandsOn Connect. "
+               + ("Assigning someone below adds a draft in Roundup; it doesn't change Outlook or Salesforce."
+                  if can_assign else "Program managers can assign someone in Roundup; Outlook and Salesforce "
+                                     "change only in those systems."))
+    if not free["usual"].astype(bool).any():
+        free = free.drop(columns=["usual"])
     table = free.rename(columns={"name": "Name", "role": "Role", "department": "Department", "status": "Status",
+                                 "usual": "Weekly hours",
                                  "hours_this_week": "Hours this week", "before": "Just before",
                                  "after": "Just after"}).drop(columns=["staff_id"])
     st.dataframe(table, hide_index=True, key=key, column_config={
@@ -155,7 +164,8 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
         st.warning("The end time is before the start time.")
         return
     start, end = pd.Timestamp(datetime.combine(day, t1)), pd.Timestamp(datetime.combine(day, t2))
-    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, "" if code == "Any program" else code)
+    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, "" if code == "Any program" else code,
+                                 ctx.plans)
     ui.subsection(f"Free {day:%a %b} {day.day}, {rules.fmt_range(start, end)}")
     _free_table(free, "free-now", "" if code == "Any program" else code)
 

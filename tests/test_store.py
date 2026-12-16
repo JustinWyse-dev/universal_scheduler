@@ -1,0 +1,270 @@
+"""Phase 4: Roundup's own store, its plans laid over the schedule, and the checks that read them.
+Invented data only; the real-mode store is opened in a temporary folder, never data/raw/."""
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+import pytest
+
+from roundup import config as C
+from roundup import needs, planning, rules, sample_store, store
+from roundup.store import NotAllowed, Store
+
+from .conftest import WED, ev, events, person, resources_df, staff_df
+
+PM, STAFF, LEAD = "Program manager", "Staff member", "Leadership"
+
+
+def fresh() -> Store:
+    """An empty in-memory store (no seed)."""
+    return Store.open("sample", seed=C.ROOT / "does-not-exist.json")
+
+
+# ---------------------------------------------------------------------------
+# The store: rights, audit log, version
+# ---------------------------------------------------------------------------
+def test_every_write_checks_the_role_and_lands_in_the_audit_log():
+    db = fresh()
+    v0 = db.version()
+    new = db.add("assignments", PM, "Draft: Pat on a lesson", event_id="e1", kind="staff", value="pat",
+                 status="draft", created_by_role=PM)
+    assert db.version() == v0 + 1
+    log = db.rows("audit_log")
+    assert list(log["action"]) == ["added"] and log.iloc[0]["role"] == PM and log.iloc[0]["record_id"] == new
+    with pytest.raises(NotAllowed):
+        db.add("assignments", STAFF, "nope", event_id="e1", kind="staff", value="pat")
+    with pytest.raises(NotAllowed):
+        db.remove("assignments", new, LEAD, "nope")
+    assert len(db.rows("assignments")) == 1 and len(db.rows("audit_log")) == 1
+    db.publish(PM, "assignments", [new], "Published")
+    assert db.get("assignments", new)["status"] == "published"
+    with pytest.raises(NotAllowed):
+        db.publish("Volunteer team", "assignments", [new], "nope")
+
+
+def test_rights_follow_the_brief():
+    assert store.can(PM, "publish") and store.can(PM, "approve") and store.can(PM, "horses")
+    assert store.can(STAFF, "own_availability") and not store.can(STAFF, "assignments")
+    assert store.can("Volunteer team", "volunteer_needs") and not store.can("Volunteer team", "publish")
+    for role in (LEAD, "Lodge & operations", "Group reservations", C.DISPLAY_ROLE):
+        assert not store.can_edit_anything(role)
+    assert set(store.RIGHTS) == set(C.VIEW_ROLES)
+
+
+def test_every_table_names_its_salesforce_object_and_fields():
+    for table, (sf_object, cols) in store.TABLES.items():
+        assert sf_object.endswith("__c")
+        assert all(field for _, _, field in cols)
+    assert store.TABLES["change_requests"][0] == "Roundup_Change_Request__c"
+
+
+def test_real_mode_keeps_one_file_in_the_folder_given(tmp_path):
+    db = Store.open("real", tmp_path)
+    db.add("horses", PM, "Horse Comet", name="Comet", status="active", daily_limit=3, weekly_limit=12)
+    again = Store.open("real", tmp_path)
+    assert list(again.rows("horses")["name"]) == ["Comet"]
+    assert (tmp_path / store.DB_FILE).exists()
+
+
+def test_fingerprint_changes_with_the_plans():
+    db = fresh()
+    before = db.fingerprint()
+    db.add("duties", PM, "Barn", title="Barn chores", kind="barn", day=WED, start_time="07:30", end_time="09:00",
+           status="draft")
+    assert db.fingerprint() != before
+
+
+# ---------------------------------------------------------------------------
+# Availability: proposals, approval, time off (never a reason)
+# ---------------------------------------------------------------------------
+def test_a_staff_member_proposes_only_their_own_availability():
+    db = fresh()
+    rid = db.propose_availability(STAFF, "pat", "pat", "Asked for time off", "availability_exceptions",
+                                  day=WED, kind="off")
+    assert db.get("availability_exceptions", rid)["status"] == "proposed"
+    with pytest.raises(NotAllowed):
+        db.propose_availability(STAFF, "pat", "sam", "nope", "availability_exceptions", day=WED, kind="off")
+    with pytest.raises(NotAllowed):
+        db.decide("availability_exceptions", rid, STAFF, True, "nope")
+    db.decide("availability_exceptions", rid, PM, True, "Approved")
+    assert db.get("availability_exceptions", rid)["status"] == "approved"
+    mgr = db.propose_availability(PM, "", "sam", "Added", "availability_exceptions", day=WED, kind="off")
+    assert db.get("availability_exceptions", mgr)["status"] == "approved"
+    assert "reason" not in store.columns("availability_exceptions")
+
+
+def test_approving_new_weekly_hours_ends_the_old_ones_the_day_before():
+    db = fresh()
+    old = db.propose_availability(PM, "", "pat", "Set", "availability_patterns", weekday=1, start_time="08:00",
+                                  end_time="16:00", effective_from="2026-11-01")
+    new = db.propose_availability(STAFF, "pat", "pat", "Proposed", "availability_patterns", weekday=1,
+                                  start_time="10:00", end_time="18:00", effective_from="2027-01-05")
+    db.decide("availability_patterns", new, PM, True, "Approved")
+    assert db.get("availability_patterns", old)["effective_to"] == "2027-01-04"
+    plans = planning.Plans.from_store(db)
+    assert planning.hours_on(plans, "pat", date(2026, 12, 29))[0][0].hour == 8   # a Tuesday before
+    assert planning.hours_on(plans, "pat", date(2027, 1, 5))[0][0].hour == 10    # the first Tuesday after
+    assert planning.hours_on(plans, "pat", date(2027, 1, 6)) == []               # Wednesdays: not working
+    assert planning.hours_on(plans, "sam", date(2027, 1, 5)) is None             # nothing on file
+    assert planning.pattern_text(plans, "pat", date(2026, 12, 1)) == {1: "8:00 AM–4:00 PM"}
+
+
+def test_time_off_cuts_the_day_and_extra_days_add_one():
+    pats = pd.DataFrame([{"id": 1, "staff_id": "pat", "weekday": 2, "start_time": "08:00", "end_time": "17:00",
+                          "effective_from": "2026-01-01", "effective_to": None, "status": "approved"}])
+    exc = pd.DataFrame([
+        {"id": 1, "staff_id": "pat", "day": WED, "start_time": "12:00", "end_time": "13:00", "kind": "off",
+         "status": "approved"},
+        {"id": 2, "staff_id": "pat", "day": "2026-12-12", "start_time": None, "end_time": None, "kind": "extra",
+         "status": "approved"},
+        {"id": 3, "staff_id": "pat", "day": "2026-12-16", "start_time": None, "end_time": None, "kind": "off",
+         "status": "proposed"}])
+    plans = planning.Plans(availability_patterns=pats, availability_exceptions=exc)
+    spans = planning.hours_on(plans, "pat", date(2026, 12, 9))
+    assert [(a.hour, b.hour) for a, b in spans] == [(8, 12), (13, 17)]
+    assert planning.hours_on(plans, "pat", date(2026, 12, 12))  # a Saturday, but an extra day
+    assert planning.hours_on(plans, "pat", date(2026, 12, 16)) != []  # time off only asked for: still working
+    assert planning.available(plans, "pat", pd.Timestamp(f"{WED} 09:00"), pd.Timestamp(f"{WED} 11:00")) is True
+    assert planning.available(plans, "pat", pd.Timestamp(f"{WED} 11:30"), pd.Timestamp(f"{WED} 12:30")) is False
+
+
+# ---------------------------------------------------------------------------
+# Plans in the schedule
+# ---------------------------------------------------------------------------
+def _plans(**frames) -> planning.Plans:
+    return planning.Plans(**{k: pd.DataFrame(v) for k, v in frames.items()})
+
+
+def test_merge_adds_assignments_and_duties_and_marks_drafts():
+    df = events(ev("Ski lesson · A.B.", source="ski_schedule", notes="NOT STAFFED: needs an instructor",
+                   event_id="ski", staff_assigned=0),
+                ev("AR - Demo Group", event_id="grp"))
+    plans = _plans(
+        assignments=[{"id": 1, "event_id": "ski", "kind": "staff", "value": "pat", "status": "published"},
+                     {"id": 2, "event_id": "grp", "kind": "vehicle", "value": "V12", "status": "draft"},
+                     {"id": 3, "event_id": "grp", "kind": "staff", "value": "sam", "status": "declined"}],
+        duties=[{"id": 7, "title": "Barn chores", "kind": "barn", "department": "Equestrian", "day": WED,
+                 "start_time": "07:30", "end_time": "09:00", "staff_id": "", "location": "Barn", "status": "draft"}])
+    out = planning.merge(df, plans, staff_df(person("pat"), person("sam")))
+    ski = out[out["event_id"] == "ski"].iloc[0]
+    assert ski["staff"] == ["pat"] and "NOT STAFFED" not in ski["notes"] and ski["staff_assigned"] == 1
+    assert not planning.is_draft(ski)
+    grp = out[out["event_id"] == "grp"].iloc[0]
+    assert grp["vehicles"] == ["V12"] and grp["staff"] == [] and planning.drafts_on(grp) == [("vehicle", "V12")]
+    duty = out[out["event_id"] == "duty-7"].iloc[0]
+    assert duty["source"] == "roundup" and planning.is_draft(duty) and "NOT STAFFED" in duty["notes"]
+    assert duty["cals"][-1] == "staff"
+    assert planning.draft_ids(out) == {"grp", "duty-7"}
+    assert needs.open_needs(out).set_index("event_id").loc["duty-7", "kind"] == "staff"
+    # A role that can't publish sees only what's published.
+    pub = planning.merge(df, plans.published_only(), staff_df(person("pat")))
+    assert "duty-7" not in set(pub["event_id"]) and pub.set_index("event_id").loc["grp", "vehicles"] == []
+
+
+def test_a_draft_that_double_books_a_van_is_a_conflict_before_it_is_published():
+    df = events(ev("AR - One", event_id="a", vehicles=["V12"]), ev("CY - Two", event_id="b"))
+    plans = _plans(assignments=[{"id": 1, "event_id": "b", "kind": "vehicle", "value": "V12", "status": "draft"}])
+    merged = planning.merge(df, plans)
+    res = planning.resources_with(resources_df(("V12", "Van 12", "vehicle")), merged, plans)
+    found = rules.run_all_checks(merged, staff_df(), res, plans=plans)
+    hits = planning.draft_violations(found, merged)
+    assert "vehicle_double_booked" in set(hits["rule_id"])
+    mine = planning.caused_by(found, "b", "vehicle", "V12", {"V12": "Van 12"})
+    assert list(mine["rule_id"]) == ["vehicle_double_booked"]
+    assert planning.caused_by(found, "b", "staff", "pat").empty
+
+
+def test_preview_says_what_an_assignment_would_break():
+    df = events(ev("AR - Morning", event_id="a", staff=["pat"]), ev("AR - Other", event_id="b"))
+    staff = staff_df(person("pat", name="Pat Example"))
+    res = resources_df()
+    clash = planning.preview(df, staff, res, planning.Plans(),
+                             assignment={"event_id": "b", "kind": "staff", "value": "pat"})
+    assert list(clash["rule_id"]) == ["staff_double_booked"]
+    ok = planning.preview(df, staff, res, planning.Plans(),
+                          assignment={"event_id": "b", "kind": "equipment", "value": "Bi-ski 3"})
+    assert ok.empty
+
+
+# ---------------------------------------------------------------------------
+# The checks that read the plans
+# ---------------------------------------------------------------------------
+def test_time_off_is_a_conflict_and_outside_hours_a_check():
+    df = events(ev("AR - Morning", start=f"{WED} 09:00", end=f"{WED} 10:00", staff=["pat"], event_id="a"),
+                ev("AR - Evening", start=f"{WED} 18:00", end=f"{WED} 19:00", staff=["sam"], event_id="b"),
+                ev("AR - Helper", start=f"{WED} 18:00", end=f"{WED} 19:00", staff=["vic"], event_id="c"))
+    staff = staff_df(person("pat", name="Pat Example"), person("sam", name="Sam Example"),
+                     person("vic", role="volunteer", name="Vic Example"))
+    pats = [{"id": i, "staff_id": s, "weekday": 2, "start_time": "08:00", "end_time": "17:00",
+             "effective_from": "2026-01-01", "effective_to": None, "status": "approved"}
+            for i, s in enumerate(["pat", "sam", "vic"])]
+    plans = _plans(availability_patterns=pats, availability_exceptions=[
+        {"id": 1, "staff_id": "pat", "day": WED, "start_time": None, "end_time": None, "kind": "off",
+         "status": "approved"}])
+    found = {(v.rule_id, v.severity, v.subject) for v in rules.check_availability(df, staff, plans)}
+    assert found == {("on_time_off", "conflict", "Pat Example"), ("outside_availability", "check", "Sam Example")}
+    # Who's free leaves out people on time off and says who usually works then.
+    free = needs.who_is_free(df, staff, pd.Timestamp(f"{WED} 13:00"), pd.Timestamp(f"{WED} 14:00"), plans=plans)
+    assert "pat" not in set(free["staff_id"])
+    assert free.set_index("staff_id").loc["sam", "usual"] == needs.USUAL_YES
+
+
+def test_a_horse_out_or_over_its_limits_is_flagged():
+    lessons = [ev(f"Lesson {i}", source="equestrian_schedule", event_type="session", equipment=["Comet"],
+                  start=f"{WED} {9 + i:02d}:00", end=f"{WED} {9 + i:02d}:45", event_id=f"l{i}") for i in range(3)]
+    df = events(*lessons, ev("Lesson out", source="equestrian_schedule", event_type="session",
+                             equipment=["Dusty"], event_id="out"))
+    res = resources_df(("Comet", "Comet", "horse"), ("Dusty", "Dusty", "horse"))
+    plans = _plans(horses=[{"id": 1, "name": "Comet", "status": "active", "daily_limit": 2, "weekly_limit": 10}],
+                   horse_unavailable=[{"id": 1, "horse": "Dusty", "first_day": WED, "last_day": WED,
+                                       "reason": "Vet or farrier"}])
+    found = rules.check_horses(df, res, plans)
+    got = {(v.rule_id, v.severity, v.subject) for v in found}
+    assert got == {("horse_work_limit", "check", "Comet"), ("horse_unavailable", "conflict", "Dusty")}
+    assert planning.horse_out(plans, "Dusty", date(2026, 12, 9)) == "Vet or farrier"
+    assert planning.horse_limits(plans, "Pepper") == (C.HORSE_DAILY_LIMIT, C.HORSE_WEEKLY_LIMIT)
+
+
+def test_no_plans_means_no_new_checks(sample_snapshot):
+    s = sample_snapshot
+    base = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
+    again = rules.run_all_checks(s.events, s.staff, s.resources, s.window, plans=planning.Plans())
+    assert len(base) == len(again)
+
+
+# ---------------------------------------------------------------------------
+# The sample seed
+# ---------------------------------------------------------------------------
+def test_the_sample_seed_plants_exactly_three_conflicts(sample_snapshot):
+    s = sample_snapshot
+    db = Store.open("sample")
+    plans = planning.Plans.from_store(db)
+    assert not plans.empty and len(db.rows("audit_log")) > 0
+    merged = planning.merge(s.events, plans, s.staff)
+    res = planning.resources_with(s.resources, merged, plans)
+    base = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
+    found = rules.run_all_checks(merged, s.staff, res, s.window, plans=plans)
+    new = found[~found["key"].isin(set(base["key"])) & (found["severity"] == "conflict")]
+    assert sorted(new["rule_id"]) == ["horse_unavailable", "on_time_off", "vehicle_double_booked"]
+    drafts = db.rows("assignments")
+    van = drafts[drafts["status"] == "draft"].iloc[0]
+    names = dict(zip(res["resource_id"], res["name"]))
+    assert list(planning.caused_by(new, van["event_id"], van["kind"], van["value"], names)["rule_id"]) == \
+        ["vehicle_double_booked"]
+    # Proposals waiting for a manager, and a draft duty that still needs someone.
+    assert (db.rows("availability_patterns")["status"] == "proposed").sum() == 1
+    assert (db.rows("availability_exceptions")["status"] == "proposed").sum() == 1
+    duties = db.rows("duties")
+    assert ((duties["status"] == "draft") & (duties["staff_id"].fillna("") == "")).any()
+
+
+def test_the_seed_file_is_what_build_seed_makes(sample_snapshot, tmp_path):
+    s = sample_snapshot
+    built = sample_store.build_seed(s.events, s.staff, s.window)
+    import json
+    committed = json.loads((C.SAMPLE_DIR / store.SEED_FILE).read_text(encoding="utf-8"))
+    assert {k: len(v) for k, v in built.items()} == {k: len(v) for k, v in committed.items()}
+    # Never a reason for time off, never contact details.
+    text = json.dumps(committed).lower()
+    assert "@" not in text and "reason" not in json.dumps(committed["availability_exceptions"])
