@@ -22,8 +22,8 @@ WORKDIR /app
 RUN groupadd --system roundup \
  && useradd --system --gid roundup --create-home --home-dir /home/roundup --shell /usr/sbin/nologin roundup
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 # The app stays owned by root (read-only to the app); only data/raw/ is writable, for a host that
 # mounts real data there instead of setting ROUNDUP_DATA_DIR.
