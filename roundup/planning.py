@@ -2,7 +2,10 @@
 
 - `merge()` adds assignments (a person, horse, room, vehicle or equipment on an event) and duties to
   the schedule. Drafts go in too, tagged "draft", so the rules flag a double-booked van or a person in
-  two places before anything is published.
+  two places before anything is published. Someone who said they can't make a shift is taken off it
+  (tagged "declined:<id>"), and an event left with nobody to teach it needs someone ("uncovered"). A
+  volunteer put on an event in Roundup (they picked up a spot offered to them) fills one of its volunteer
+  spots ("vol-added:<id>"); they never count as its instructor.
 - Weekly availability: `hours_on()` says when someone works on a day (their approved weekly pattern,
   minus approved time off, plus approved extra days). None means "no pattern on file": nothing is judged.
 - `draft_violations()` picks out the conflicts a draft would cause.
@@ -22,12 +25,22 @@ from .schema import normalize_events
 
 DRAFT_TAG = "draft"
 DUTY_TAG = "duty"
+# Someone said in Roundup they can't make it: "declined:<staff id>" (a volunteer: "declined-vol:<id>").
+# They are taken off the event; when nobody else is left to teach or work it, it is also "uncovered",
+# which needs.needs_of counts as needing someone.
+DECLINED_TAG = "declined"
+DECLINED_VOL_TAG = "declined-vol"
+UNCOVERED_TAG = "uncovered"
+# A volunteer put on an event in Roundup: "vol-added:<staff id>" (needs.needs_of counts one spot filled).
+VOL_ADDED_TAG = "vol-added"
+# What a person confirms (a shift, lesson, program, duty or training; not a meeting, time off or a booking).
+CONFIRM_TYPES = (*C.PROGRAM_EVENT_TYPES, "training", "duty", *C.SHIFT_LIKE_TYPES, "MOD", "on call")
 SOURCE = "roundup"
 KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
                "equipment": "equipment"}
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
           "horse_unavailable", "change_requests", "overrides", "staff_levels", "availability_requests",
-          "availability_responses")
+          "availability_responses", "confirmations", "shift_offers")
 
 
 @dataclass
@@ -44,6 +57,8 @@ class Plans:
     staff_levels: pd.DataFrame = field(default_factory=pd.DataFrame)
     availability_requests: pd.DataFrame = field(default_factory=pd.DataFrame)
     availability_responses: pd.DataFrame = field(default_factory=pd.DataFrame)
+    confirmations: pd.DataFrame = field(default_factory=pd.DataFrame)
+    shift_offers: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     @classmethod
     def from_store(cls, store) -> "Plans":
@@ -101,6 +116,8 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
     out = events.copy()
     if not plans.assignments.empty and not out.empty:
         index = {eid: i for i, eid in enumerate(out["event_id"])}
+        vols = (set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+                if staff is not None and not staff.empty else set())
         for col in ("staff", "equipment", "rooms", "vehicles", "tags"):
             out[col] = out[col].apply(list)
         for a in plans.assignments.to_dict("records"):
@@ -111,7 +128,10 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
             pos = out.index[i]
             if a["value"] not in out.at[pos, col]:
                 out.at[pos, col] = [*out.at[pos, col], a["value"]]
-            if a["kind"] == "staff":
+            if a["kind"] == "staff" and a["value"] in vols:
+                # A volunteer fills a volunteer spot; they don't staff or teach it.
+                out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{VOL_ADDED_TAG}:{a['value']}"]
+            elif a["kind"] == "staff":
                 notes = str(out.at[pos, "notes"])
                 if "NOT STAFFED" in notes:
                     out.at[pos, "notes"] = notes.replace("NOT STAFFED", "Staffed in Roundup", 1)
@@ -128,6 +148,83 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
         duties["cal"] = home
         duties["cals"] = [[h, "staff"] if h != "staff" else ["staff"] for h in home]
         out = pd.concat([out, duties], ignore_index=True).sort_values("start").reset_index(drop=True)
+    return _apply_declines(out, plans, staff)
+
+
+# ---------------------------------------------------------------------------
+# Shift answers: "I'll be there" or "I can't make it"
+# ---------------------------------------------------------------------------
+def _active_answers(plans: Plans) -> pd.DataFrame:
+    c = plans.confirmations
+    if c is None or c.empty or "state" not in c.columns:
+        return pd.DataFrame(columns=["id", "event_id", "staff_id", "state", "note", "by_role", "status", "created_at"])
+    return c[c["status"].fillna("active") == "active"]
+
+
+def answers(plans: Plans) -> dict[tuple[str, str], dict]:
+    """(event_id, staff_id) -> the newest answer still standing (a confirmations row)."""
+    found = plans.__dict__.get("_answers")
+    if found is None:
+        found = {}
+        act = _active_answers(plans)
+        for r in (act.sort_values("id").to_dict("records") if not act.empty else []):
+            found[(str(r["event_id"]), str(r["staff_id"]))] = r
+        plans.__dict__["_answers"] = found
+    return found
+
+
+def answer_for(plans: Plans, event_id: str, staff_id: str) -> str:
+    """'confirmed', 'declined' or '' (no answer yet)."""
+    row = answers(plans).get((str(event_id), str(staff_id)))
+    return str(row["state"]) if row else ""
+
+
+def answers_on(plans: Plans, event_id: str) -> list[dict]:
+    """Every answer still standing for one event, oldest first."""
+    return sorted((r for (eid, _), r in answers(plans).items() if eid == str(event_id)), key=lambda r: r["id"])
+
+
+def declines(plans: Plans) -> pd.DataFrame:
+    """Every "can't make it" still standing, oldest first."""
+    act = _active_answers(plans)
+    return act[act["state"] == "declined"].sort_values("id") if not act.empty else act
+
+
+def declined_by(ev) -> list[str]:
+    """Staff ids of the people who said they can't make this event (volunteers too)."""
+    tags = ev.get("tags") if isinstance(ev, dict) else ev["tags"]
+    return [t.split(":", 1)[1] for t in (tags or []) if t.startswith((DECLINED_TAG + ":", DECLINED_VOL_TAG + ":"))]
+
+
+def _apply_declines(out: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None) -> pd.DataFrame:
+    """Take each person who can't make it off the event. If nobody else is left to teach or work it (a
+    volunteer doesn't count), the event is "uncovered": it shows as needing someone everywhere."""
+    found = declines(plans)
+    if found.empty or out.empty:
+        return out
+    vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if staff is not None and not staff.empty else set()
+    index = {eid: i for i, eid in enumerate(out["event_id"])}
+    out = out.copy()
+    for col in ("staff", "tags"):
+        out[col] = out[col].apply(list)
+    for r in found.to_dict("records"):
+        i = index.get(str(r["event_id"]))
+        sid = str(r["staff_id"])
+        if i is None:
+            continue
+        pos = out.index[i]
+        if sid not in out.at[pos, "staff"]:
+            continue  # not on it (any more): nothing to take off
+        out.at[pos, "staff"] = [s for s in out.at[pos, "staff"] if s != sid]
+        volunteer = sid in vols
+        tags = [*out.at[pos, "tags"], f"{DECLINED_VOL_TAG if volunteer else DECLINED_TAG}:{sid}"]
+        if not volunteer:
+            if pd.notna(out.at[pos, "staff_assigned"]):
+                out.at[pos, "staff_assigned"] = max(0, out.at[pos, "staff_assigned"] - 1)
+            left = [s for s in out.at[pos, "staff"] if s not in vols]
+            if not left and out.at[pos, "event_type"] in CONFIRM_TYPES and UNCOVERED_TAG not in tags:
+                tags.append(UNCOVERED_TAG)
+        out.at[pos, "tags"] = tags
     return out
 
 

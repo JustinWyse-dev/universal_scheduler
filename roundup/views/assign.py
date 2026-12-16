@@ -832,7 +832,9 @@ def render(ctx: ui.Context) -> None:
     if ctx.can("publish"):
         tabs.append("Drafts")
     tabs.append("Change log")
-    shown = st.tabs(tabs, key="asg_tabs")
+    # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts).
+    first = "Drafts" if st.query_params.get("tab") == "drafts" and "Drafts" in tabs else None
+    shown = st.tabs(tabs, key="asg_tabs", default=first)
     with shown[0]:
         _needs_tab(ctx, day)
     with shown[1]:

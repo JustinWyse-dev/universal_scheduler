@@ -1,9 +1,12 @@
 """My schedule: one person's next two weeks, their weekly hours and time off.
 
-What a staff member opens on their phone: everything they're on (lessons, groups, shifts, duties,
-meetings), day by day, each one a tap away from its details; a calendar file to add to Outlook or a
-phone; a link to My availability (where weekly hours are sent) and "Ask for time off", which a program
-manager approves on Team availability. Time off never asks why.
+What a staff member or volunteer opens on their phone: everything they're on (lessons, groups, shifts,
+duties, meetings), day by day, each one a tap away from its details, and under each shift whether
+they've confirmed it, with Confirm and Can't make it (views/answer.py; a program manager can answer
+for someone who phoned in). Something they can't make stays listed, marked so, with "I can make it after
+all". Then a calendar file to add to Outlook or a phone; a link to My availability (where weekly hours
+are sent) and "Ask for time off", which a program manager approves on Team availability. Neither time off
+nor Can't make it asks why.
 
 Other roles pick a person (a manager checking someone's week). Drafts show only to people who plan.
 """
@@ -18,13 +21,14 @@ import streamlit as st
 from .. import config as C
 from .. import planning, rules, ui
 from ..ics import to_ics
-from . import assign
+from . import answer, assign
 
 PAGE = "my"
+PERSONAL = ("Staff member", "Volunteer")
 
 
 def _person(ctx: ui.Context) -> tuple[str, str] | None:
-    if ctx.view.role == "Staff member" and ctx.view.staff_id:
+    if ctx.view.role in PERSONAL and ctx.view.staff_id:
         return ctx.view.staff_id, ctx.view.staff_name
     staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"].sort_values("name")
     if staff.empty:
@@ -42,6 +46,17 @@ def mine(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd.DataFram
     if ev.empty:
         return ev
     ev = ev[ev["staff"].apply(lambda s: staff_id in s) & (ev["status"] != "cancelled")]
+    return ev.sort_values(["start", "title"])
+
+
+def given_up(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd.DataFrame:
+    """What the person said they can't make, from `first` to `last`. They're off it now (no hours, not in
+    the calendar file), but it stays listed so they can take it back."""
+    ev = ui.in_range(ctx.snap.events, first, last)
+    if ev.empty or "tags" not in ev.columns:
+        return ev.iloc[0:0]
+    ev = ev[ev["tags"].apply(lambda t: staff_id in planning.declined_by({"tags": t})).astype(bool)
+            & (ev["status"] != "cancelled")]
     return ev.sort_values(["start", "title"])
 
 
@@ -84,12 +99,29 @@ def _hours(ev) -> float:
     return 0.0 if ev["all_day"] else (ev["end"] - ev["start"]).total_seconds() / 3600
 
 
-def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date) -> None:
+def _answer_row(ctx: ui.Context, ev: dict, staff_id: str, key: str, now, state: str) -> None:
+    """Under a shift: whether it's confirmed (words and an icon, never color alone), then Confirm and
+    Can't make it, or "I can make it after all" for one they gave up."""
+    may = answer.can_answer(ctx, staff_id) and answer.answerable(ev, now)
+    if not (may or state):
+        return
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_myans_{key}"):
+        st.markdown(answer.state_chip(state), unsafe_allow_html=True, width="content")
+        if may:
+            answer.buttons(ctx, ev, staff_id, key, state=state, name=answer.words(ev))
+
+
+def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date,
+            gone: pd.DataFrame | None = None) -> None:
     off = _time_off_days(ctx, staff_id, first, last)
-    days = sorted({d for d in events["start"].dt.date} | set(off)) if not events.empty else sorted(off)
+    gone = gone if gone is not None and not gone.empty else events.iloc[0:0]
+    both = pd.concat([events, gone]) if not gone.empty else events
+    days = sorted({d for d in both["start"].dt.date} | set(off)) if not both.empty else sorted(off)
     if not days:
         st.info(f"Nothing on the shared calendars for {first:%b} {first.day} – {last:%b} {last.day}.")
         return
+    now = answer.now(ctx)
+    gone_ids = set(gone["event_id"])
     for d in days:
         today = d == ui.today(ctx)
         ui.subsection(f"{d:%A, %B} {d.day}" + (" · today" if today else ""))
@@ -99,18 +131,24 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
                                                    for a, b in hours))
         if d in off:
             st.markdown(f"<div class='rb-cell rb-off'>{html.escape(off[d])}</div>", unsafe_allow_html=True)
-        todays = events[events["start"].dt.date == d] if not events.empty else events
+        todays = both[both["start"].dt.date == d].sort_values(["start", "title"]) if not both.empty else both
         for n, ev in enumerate(todays.to_dict("records")):
             when = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
             draft = planning.is_draft(ev)
-            status = "✎ Draft · " if draft else ("" if ev["status"] == "confirmed" else f"{ui.status_text(ev['status'])} · ")
+            dropped = ev["event_id"] in gone_ids
+            status = ("Can't make it · " if dropped else "✎ Draft · " if draft else
+                      ("" if ev["status"] == "confirmed" else f"{ui.status_text(ev['status'])} · "))
             where = ", ".join(x for x in [ev["location"], *ev["rooms"]] if x)
             label = (f"**{ui._md(when)}** · {status}{ui._md(ev['title'])}"
                      + (f" · {ui._md(where)}" if where else "") + f" · {ui._md(ui.type_label(ev))}")
             cal = ev.get("cal") or "other"
-            st.button(label, key=f"evb-{cal}-{ui.card_flag('draft' if draft else ev['status'])}-"
-                                 f"{ui.wkey('my', d, n, ev['event_id'])}",
+            key = ui.wkey("my", d, n, ev["event_id"])
+            # Given up: struck through (as a cancelled one is), and the words say so too.
+            flag = ui.card_flag("cancelled" if dropped else "draft" if draft else ev["status"])
+            st.button(label, key=f"evb-{cal}-{flag}-{key}",
                       on_click=ui.open_details, args=([ev["event_id"]], PAGE, ev["title"]), width="stretch")
+            state = "declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
+            _answer_row(ctx, ev, staff_id, f"my-a-{key}", now, state)
     if days[-1] < last:
         st.caption(f"Nothing else on the shared calendars through {last:%a %b} {last.day}.")
 
@@ -154,6 +192,7 @@ def _weekly_hours(ctx: ui.Context, staff_id: str, on: date) -> None:
 
 def render(ctx: ui.Context) -> None:
     assign.show_done()
+    answer.show_done()
     head = st.container()  # the page's h1 goes first, above the person picker
     picked = _person(ctx)
     if picked is None:
@@ -165,7 +204,7 @@ def render(ctx: ui.Context) -> None:
     first = ui.current_day(ctx)
     last = first + timedelta(days=C.MY_SCHEDULE_DAYS - 1)
     with head:
-        ui.show_title("My schedule", f"{name}'s schedule" if ctx.view.role != "Staff member" else "My schedule")
+        ui.show_title("My schedule", f"{name}'s schedule" if ctx.view.role not in PERSONAL else "My schedule")
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="my_toolbar"):
         st.button("Today", key="my_today", on_click=ui.set_day, args=(ui.today(ctx),))
         st.button("", key="my_prev", on_click=ui.shift_day, args=(-C.MY_SCHEDULE_DAYS,), icon=":material/chevron_left:")
@@ -177,7 +216,12 @@ def render(ctx: ui.Context) -> None:
     main, side = (st.container(), st.container()) if phone else st.columns([2.1, 1], gap="large")
     with main:
         ui.section("Day by day")
-        _agenda(ctx, events, staff_id, first, last)
+        if answer.can_answer(ctx, staff_id):
+            planner = "the volunteer team" if staff_id in ctx.volunteer_ids else "your program manager"
+            st.caption(f"Confirm each shift so {planner} knows you'll be there. Can't make one? Say so here, "
+                       "no need to say why." if ctx.view.staff_id == staff_id else
+                       "Mark a shift confirmed, or can't make it, for someone who phoned in.")
+        _agenda(ctx, events, staff_id, first, last, gone=given_up(ctx, staff_id, first, last))
         if not events.empty:
             st.download_button(
                 "Add these to my calendar (.ics)", to_ics(events, f"{C.APP_NAME} – {name}").encode("utf-8"),
@@ -188,7 +232,7 @@ def render(ctx: ui.Context) -> None:
     with side:
         ui.section("Weekly hours")
         _weekly_hours(ctx, staff_id, first)
-        own = ctx.view.role in ("Staff member", "Volunteer") and ctx.view.staff_id == staff_id
+        own = ctx.view.role in PERSONAL and ctx.view.staff_id == staff_id
         if own and ui.PAGES.get("my-availability") is not None:
             st.page_link(ui.PAGES["my-availability"], label="Send my availability", icon=":material/event_available:")
         elif ctx.can("availability"):

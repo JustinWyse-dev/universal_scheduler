@@ -253,8 +253,10 @@ def render(ctx: ui.Context) -> None:
     if n_wait and ctx.can("approve"):
         st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(n_wait, 'answer')}</strong> "
                     "waiting for your approval: see <em>To approve</em>.</span></div>", unsafe_allow_html=True)
-    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
-    tabs = st.tabs(["Requests", "To approve", "Coverage", "Weekly hours"], key="team_tabs")
+    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab. Home's
+    # To do ("Approve 3 availability answers") opens on To approve (?tab=approve).
+    tabs = st.tabs(["Requests", "To approve", "Coverage", "Weekly hours"], key="team_tabs",
+                   default="To approve" if st.query_params.get("tab") == "approve" else None)
     with tabs[0]:
         _requests_tab(ctx, who, dept, today)
     with tabs[1]:

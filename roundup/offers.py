@@ -1,0 +1,151 @@
+"""Open shifts offered to people (pure; no Streamlit, nothing written).
+
+A program manager offers an open shift (a lesson or program with no instructor, a duty with nobody on it,
+or a volunteer spot still open; the volunteer team can offer volunteer spots too) to the people who could
+take it: everyone qualified and free then, or people they pick. Each person asked sees it near the top of
+Home's To do with one "Pick it up" button and a confirm step. The first to confirm gets it: they're put
+on it with a published assignment, as the Assign page would, so Calendar, Open needs, the TV board and the
+manager's Home all show it filled, and everyone else asked sees it as taken.
+
+Who qualifies is the "Who could cover" check (needs.who_is_free: the right program, free then, within the
+hours and days-off rules, not on time off). Volunteers are never listed by name to others where the rules
+say so (ui.Context.volunteer_names_ok); a volunteer spot can always be offered to every volunteer free then.
+
+Writes go through store.Store: offer_shift, take_offer, pass_offer, withdraw_offer.
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+from . import needs as needs_mod
+from . import planning, rules
+from .store import OFFER_GONE, OFFER_KINDS, OFFER_OPEN, OFFER_PASSED, OFFER_TAKEN, OFFER_WITHDRAWN
+
+# What the person asked reads: "needs an instructor".
+NEED_WORDS = {"instructor": "needs an instructor", "staff": "needs someone on it", "volunteers": "needs a volunteer"}
+COLUMNS = ["id", "batch", "event_id", "kind", "spots", "staff_id", "status", "offered_by_role", "created_at"]
+
+
+def offerable(ev) -> list[tuple[str, int]]:
+    """[(kind, how many)] of an event's open needs that can be offered (no horses), staffing first."""
+    found = {kind: n for kind, n, _ in needs_mod.needs_of(ev) if kind in OFFER_KINDS}
+    return [(k, found[k]) for k in OFFER_KINDS if found.get(k)]
+
+
+def still_needed(ev, kind: str) -> int:
+    """How many more of `kind` the event needs right now (0: filled)."""
+    return dict(offerable(ev)).get(kind, 0)
+
+
+def code_of(ev) -> str:
+    """The program code used to find who can teach it ('' = anyone on staff)."""
+    return str(ev.get("program_code") or "").split("/")[0]
+
+
+def free_volunteers(events: pd.DataFrame, staff: pd.DataFrame, start, end, plans: planning.Plans | None = None,
+                    ) -> list[str]:
+    """Volunteers with nothing else on then and no time off that day, by name."""
+    if staff is None or staff.empty:
+        return []
+    vols = staff[staff["role"] == "volunteer"].sort_values("name")
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    act = rules.active(events) if events is not None and not events.empty else pd.DataFrame(columns=["staff"])
+    busy: set[str] = set()
+    if not act.empty:
+        over = act[(act["start"] < end) & (act["end"] > start) & (act["event_type"] != "banner")]
+        busy = {s for ids in over["staff"] for s in ids}
+    out = []
+    for sid in vols["staff_id"]:
+        if sid in busy or (plans is not None and planning.time_off(plans, sid, start.date())):
+            continue
+        out.append(sid)
+    return out
+
+
+def who_could_take(events: pd.DataFrame, staff: pd.DataFrame, ev, kind: str,
+                   plans: planning.Plans | None = None) -> pd.DataFrame:
+    """The people this shift can be offered to: the "Who could cover" list for staffing (qualified, free,
+    within the staff rules), or the volunteers free then. Columns staff_id and name, best first."""
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    if kind == "volunteers":
+        ids = free_volunteers(events, staff, start, end, plans)
+        names = dict(zip(staff["staff_id"], staff["name"]))
+        return pd.DataFrame({"staff_id": ids, "name": [names.get(i, i) for i in ids]}, columns=["staff_id", "name"])
+    free = needs_mod.who_is_free(events, staff, start, end, code_of(ev), plans)
+    return free[["staff_id", "name"]].reset_index(drop=True) if not free.empty else pd.DataFrame(
+        columns=["staff_id", "name"])
+
+
+def rows(plans: planning.Plans) -> pd.DataFrame:
+    df = plans.shift_offers
+    if df is None or df.empty or "batch" not in df.columns:
+        return pd.DataFrame(columns=COLUMNS)
+    return df
+
+
+def for_person(plans: planning.Plans, staff_id: str) -> pd.DataFrame:
+    """Offers made to this person that are still open or were taken by someone else, oldest first."""
+    df = rows(plans)
+    return df[(df["staff_id"] == staff_id) & df["status"].isin([OFFER_OPEN, OFFER_GONE])].sort_values("id")
+
+
+def asked(plans: planning.Plans, event_id: str, kind: str) -> list[str]:
+    """Who has an open offer for this shift (asked, no answer yet)."""
+    df = rows(plans)
+    hit = df[(df["event_id"] == str(event_id)) & (df["kind"] == kind) & (df["status"] == OFFER_OPEN)]
+    return list(hit["staff_id"])
+
+
+def batches(plans: planning.Plans) -> list[dict]:
+    """One entry per offer: the shift, who was asked, who took it, who said not now, and where it stands
+    ("taken", "open", "nobody", "withdrawn"), newest first."""
+    df = rows(plans)
+    if df.empty:
+        return []
+    out = []
+    for batch, grp in df.sort_values("id").groupby("batch", sort=False):
+        first = grp.iloc[0]
+        by = {s: list(grp.loc[grp["status"] == s, "staff_id"]) for s in
+              (OFFER_OPEN, OFFER_TAKEN, OFFER_PASSED, OFFER_GONE, OFFER_WITHDRAWN)}
+        spots = int(grp["spots"].max() or 1)
+        if len(by[OFFER_TAKEN]) >= spots:
+            state = "taken"
+        elif by[OFFER_OPEN]:
+            state = "open"
+        elif len(by[OFFER_WITHDRAWN]) == len(grp):
+            state = "withdrawn"
+        else:
+            state = "nobody" if not by[OFFER_TAKEN] else "part"
+        out.append({"batch": batch, "event_id": str(first["event_id"]), "kind": first["kind"], "spots": spots,
+                    "asked": list(grp["staff_id"]), "open": by[OFFER_OPEN], "taken": by[OFFER_TAKEN],
+                    "passed": by[OFFER_PASSED], "state": state, "offered_by_role": first["offered_by_role"],
+                    "created_at": str(first["created_at"]), "first_id": int(grp["id"].min())})
+    return sorted(out, key=lambda b: b["first_id"], reverse=True)
+
+
+def status_words(b: dict, name_of) -> str:
+    """'Taken by Pat E.', 'Offered to 3 people · waiting · 1 said not now', 'Nobody took it: 2 said not now'.
+    `name_of(staff_id)` says how to call someone (a volunteer may be 'a volunteer')."""
+    asked_n = len(b["asked"])
+    took = [name_of(s) for s in b["taken"]]
+    no = len(b["passed"])
+    said = f"{no} said not now" if no else ""
+    if b["state"] == "taken":
+        return "Taken by " + _join(took)
+    if b["state"] == "withdrawn":
+        return "Withdrawn"
+    if b["state"] == "nobody":
+        return "Nobody took it" + (f": {said}" if said else "")
+    bits = [f"Offered to {asked_n} {'person' if asked_n == 1 else 'people'}"]
+    if took:
+        left = b["spots"] - len(took)
+        bits.append(f"taken by {_join(took)}, {left} more {'place' if left == 1 else 'places'} to fill")
+    if b["state"] == "open":
+        bits.append("waiting")
+    return " · ".join([*bits, said] if said else bits)
+
+
+def _join(names: list[str]) -> str:
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]

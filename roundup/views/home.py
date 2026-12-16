@@ -1,13 +1,16 @@
 """Home: the day at a glance, calm and in order of importance.
 
-For the people who plan (Leadership, program managers, the volunteer team, lodge and groups): a row of
-numbers for the day (tiles), filters (calendars, how to show the day, only what needs attention, and for
+Every role starts with "To do" (roundup/todo.py): what's waiting on them, most urgent first, each with
+where to do it (Confirm and Can't make it right here for a shift; "Pick it up" for a shift a manager
+offered them, views/offer.py). A manager then sees the shifts they offered and who took them.
+
+For the people who plan (Leadership, program managers, the volunteer team, lodge and groups): then a row
+of numbers for the day (tiles), filters (calendars, how to show the day, only what needs attention, and for
 a program manager their own program or the whole center), then the schedule with a narrow rail beside it:
 the few things that need attention first, who is on duty, and availability answers waiting. Everything
 else (tomorrow, who's working, vehicles and rooms) is one tab away under the schedule.
 
-For a staff member or a volunteer: their own day ("My day"), what's coming up, and any availability
-they've been asked for, with a button to send it.
+For a staff member or a volunteer: then their own day ("My day") and what's coming up.
 
 The day is shared with Calendar and Program schedules and kept in the address. Ski lessons show once:
 from the ski sheet (with the instructor) on days it covers, from Salesforce on days it doesn't yet
@@ -23,11 +26,96 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import avail, icons, overlay, people, readiness, rules, ui
+from .. import avail, icons, overlay, people, readiness, rules, todo, ui
 from .. import needs as needs_mod
+from . import answer, offer
 from .programs import _cell
 
 PAGE = "home"
+
+
+# ---------------------------------------------------------------------------
+# To do: the first thing on Home for every role (roundup/todo.py says what's on it)
+# ---------------------------------------------------------------------------
+TODO_ALL = "home_todo_all"
+_PAGE_ICONS = {"my-availability": ":material/event_available:", "team": ":material/groups:",
+               "assign": ":material/assignment_ind:", "needs": ":material/person_search:",
+               "conflicts": ":material/warning:", "prepare": ":material/upload_file:", "my": ":material/person:",
+               "programs": ":material/view_timeline:"}
+
+
+def _toggle_all() -> None:
+    st.session_state[TODO_ALL] = not st.session_state.get(TODO_ALL, False)
+
+
+def _todo_text(t: todo.Todo) -> str:
+    """The words of one row: icon, what to do, and when it's due with one line of detail. HTML."""
+    when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{html.escape(t.when)}</span>" if t.when else "")
+    info = "<span class='rb-todo-when'>For your information</span>" if t.info else ""
+    meta = " · ".join(x for x in (info, when, html.escape(t.detail)) if x)
+    return (f"<div class='rb-todo'>{icons.icon(t.icon)}<div class='rb-todo-text'>"
+            f"<div class='rb-todo-title'>{html.escape(t.title)}</div>"
+            + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + "</div></div>")
+
+
+def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
+    """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it."""
+    if t.action == "offer":
+        offer.pick_up(ctx, t, k)
+        return
+    if t.action == "confirm" and t.event_ids and t.event_ids[0] in ctx.by_id:
+        answer.buttons(ctx, ctx.by_id[t.event_ids[0]], t.staff_id, k, name=t.title)
+    elif t.action == "confirm_all":
+        answer.confirm_all(ctx, t.event_ids, t.staff_id, f"{k}-all")
+        ui.name_button(f"{k}-all", f"Confirm all: {t.title}")
+    if t.action == "details" or (t.action in ("confirm", "assign") and t.event_ids):
+        label = t.label if t.action == "details" else "Details"
+        heading = t.title if len(t.event_ids) > 1 else ""
+        st.button(label, key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
+                  on_click=ui.open_details, args=(list(t.event_ids), PAGE, heading))
+        ui.name_button(f"{k}-see", f"{label}: {t.title}")
+    if t.page and ui.PAGES.get(t.page) is not None and t.action != "details":
+        st.page_link(ui.PAGES[t.page], label=t.label or "Open", icon=_PAGE_ICONS.get(t.page, ":material/arrow_forward:"),
+                     query_params=t.params or None)
+
+
+def _todo_row(ctx: ui.Context, t: todo.Todo, i: int) -> None:
+    """One thing to do, at least 2.5rem tall: the words, then the buttons (beside them on a wide screen,
+    under them on a phone)."""
+    k = ui.wkey("todo", t.key, i)
+    with st.container(key=f"rb_todo_u{t.urgency}{'i' if t.info else ''}_{k}", border=True):
+        if ui.is_phone():
+            st.markdown(_todo_text(t), unsafe_allow_html=True)
+            with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_todo_act_{k}"):
+                _todo_actions(ctx, t, k)
+            return
+        words_col, act_col = st.columns([3, 2], vertical_alignment="center", gap="small")
+        with words_col:
+            st.markdown(_todo_text(t), unsafe_allow_html=True)
+        with act_col, st.container(horizontal=True, gap="small", vertical_alignment="center",
+                                   horizontal_alignment="right", key=f"rb_todo_act_{k}"):
+            _todo_actions(ctx, t, k)
+
+
+def _todo_panel(ctx: ui.Context) -> None:
+    """What this person has to do, most urgent first: the bottom line, then up to five rows ("Show all")."""
+    found = todo.items(ctx, dismissed=ui.dismissed())
+    ui.section("To do")
+    answer.show_done()
+    if not found:
+        nxt = todo.next_up(ctx)
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing to do. You're all set."
+                    + (f"<br><span class='rb-muted'>{html.escape(nxt)}</span>" if nxt else "") + "</span></div>",
+                    unsafe_allow_html=True)
+        return
+    st.markdown(f"<p class='rb-todo-sum'>{html.escape(todo.headline(found))}</p>", unsafe_allow_html=True)
+    show_all = bool(st.session_state.get(TODO_ALL)) or len(found) <= todo.SHOWN + 1
+    for i, t in enumerate(found if show_all else found[:todo.SHOWN]):
+        _todo_row(ctx, t, i)
+    if len(found) > todo.SHOWN + 1:
+        st.button("Show fewer" if st.session_state.get(TODO_ALL) else f"Show all {len(found)}",
+                  key="home_todo_more", on_click=_toggle_all, type="tertiary",
+                  icon=":material/expand_less:" if st.session_state.get(TODO_ALL) else ":material/expand_more:")
 
 
 # ---------------------------------------------------------------------------
@@ -461,20 +549,8 @@ def _personal(ctx: ui.Context) -> None:
     if not ctx.view.staff_id:
         st.info("Choose who you are under “View as” in the menu.")
         return
-    # Availability they've been asked for comes first: it's the one thing waiting on them.
-    if not person.empty and ui.PAGES.get("my-availability") is not None:
-        for req in avail.requests_for(ctx.plans, person.iloc[0].to_dict(), today)[:2]:
-            resp = avail.latest_response(ctx.plans, ctx.view.staff_id, int(req["id"]))
-            status = resp["status"] if resp else "missing"
-            if status == "approved":
-                continue
-            word = avail.STATUS_WORDS.get(status, status)
-            st.markdown(f"<div class='rb-card rb-card-alert'><div class='rb-card-head'><span>{icons.icon('requests')}"
-                        f"{html.escape(req['title'])}</span><span class='rb-chip-status rb-chip-{status}'>"
-                        f"{html.escape(word)}</span></div><span class='rb-muted'>{html.escape(avail.period_text(req))} · "
-                        f"{html.escape(avail.due_text(req, today))}</span></div>", unsafe_allow_html=True)
-            st.page_link(ui.PAGES["my-availability"], label="Send my availability" if status == "missing"
-                         else "Open My availability", icon=":material/event_available:")
+    # What's waiting on them comes first: availability they've been asked for, shifts to confirm.
+    _todo_panel(ctx)
     mine = rules.active(ui.on_day(ctx.events, day))
     mine = mine[mine["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)]
     ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
@@ -512,6 +588,8 @@ def render(ctx: ui.Context) -> None:
     if not (ctx.first_day <= day <= ctx.last_day):
         st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                    f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
+    _todo_panel(ctx)
+    offer.offered(ctx, PAGE)  # a manager's offered shifts: where each stands, who took it
     whole = _whole_center(ctx)
     events = ctx.snap.events if whole else ctx.events
     day_events = ui.on_day(events, day)

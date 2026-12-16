@@ -838,6 +838,19 @@ html, body {{ font-variant-emoji: text; }}
   .rb-meta {{ gap:.25rem .6rem; }} }}
 .rb-rail-head {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1rem;
   margin:.1rem 0 .35rem 0; display:flex; align-items:center; gap:.2rem; }}
+/* To do (Home): the bottom line, then one row per thing to do, each at least 2.5rem tall. Today's and late
+   ones get an accent edge; the words ("due today", "2 days late") say it too. */
+.rb-todo-sum {{ color:var(--rb-ink); font-weight:600; margin:.1rem 0 .55rem 0; line-height:1.45; }}
+[class*="st-key-rb_todo_u"] {{ min-height:2.5rem; padding:.55rem .85rem !important; gap:.45rem !important; }}
+[class*="st-key-rb_todo_u0"] {{ border-left:5px solid var(--rb-accent) !important; }}
+.rb-todo {{ display:flex; gap:.6rem; align-items:flex-start; line-height:1.4; min-width:0; }}
+.rb-todo > .rb-ms {{ color:var(--rb-heading); font-size:1.35rem; margin:.05rem 0 0 0; }}
+.rb-todo-text {{ min-width:0; overflow-wrap:anywhere; }}
+.rb-todo-title {{ font-weight:700; color:var(--rb-ink); }}
+.rb-todo-meta {{ color:var(--rb-muted); font-size:.88rem; }}
+.rb-todo-when {{ font-weight:700; color:var(--rb-ink); }}
+[class*="st-key-rb_todo_act_"] {{ row-gap:.35rem; }}
+[class*="st-key-rb_todo_act_"] [data-testid="stPageLink"] a {{ min-height:2.5rem; }}
 /* The top bar: navy, NAC's white logo, white capitals, as on nationalabilitycenter.org. Navy in every
    mode (white on navy is about 11:1), with an orange rule under it like the page header's. Sized in
    pixels (--rb-bar, smaller on phones) so larger text doesn't make the bar eat the screen; the menu
@@ -1908,7 +1921,23 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
                   & ~cr["status"].isin(["Rejected", "Withdrawn", "Done"])]
         for r in hits.to_dict("records"):
             out.append(("request", f"Change request: {r['type']} ({r['status'].lower()})"))
+    for r in planning.answers_on(plans, eid):
+        out.append(("published", answer_line(ctx, r)))
     return out
+
+
+def answer_line(ctx: Context, row: dict) -> str:
+    """'Pat E. can't make it · note: “…”' or 'Pat E. confirmed'. A volunteer is named only where the
+    rules allow it (ctx.volunteer_names_ok)."""
+    sid = str(row["staff_id"])
+    if sid in ctx.volunteer_ids and not ctx.volunteer_names_ok:
+        who_ = "A volunteer"
+    else:
+        who_ = people.short_name(ctx.staff_name(sid))
+    if row["state"] != "declined":
+        return f"{who_} confirmed"
+    note = "" if row.get("note") is None or pd.isna(row.get("note")) else str(row["note"]).strip()
+    return f"{who_} can't make it (said so in Roundup)" + (f" · note: “{note}”" if note else "")
 
 
 def wkey(*parts) -> str:
