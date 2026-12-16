@@ -98,6 +98,16 @@ def test_every_program_board_follows_the_address(monkeypatch):
     assert not at.sidebar.selectbox  # nothing to click on the wall
 
 
+def test_the_assignments_note_says_the_demo_is_shared(monkeypatch):
+    from types import SimpleNamespace
+
+    from roundup.views import assign
+    ctx = SimpleNamespace(snap=SimpleNamespace(mode="sample"))
+    assert "everyone using this demo sees your changes" in assign.mode_note(ctx)
+    monkeypatch.setattr(C, "DEMO_STORE", "private")
+    assert "nobody else sees them" in assign.mode_note(ctx)
+
+
 def test_the_demo_is_shared_so_a_published_plan_reaches_the_board(monkeypatch):
     """Two testers on one server share the demo: what one saves is in the other's store."""
     from roundup import store
