@@ -77,14 +77,15 @@ def _staff_options(ctx: ui.Context, ev, show_all: bool) -> tuple[list[str], dict
     start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, ev.get("program_code") or "", ctx.plans)
     free = free[~free["staff_id"].isin(ev["staff"])]
-    labels = {r["staff_id"]: " · ".join(x for x in (r["name"], r["status"], r["usual"]) if x)
+    labels = {r["staff_id"]: " · ".join(x for x in (r["name"], ctx.levels.get(r["staff_id"], ""), r["status"],
+                                                    r["usual"]) if x)
               for r in free.to_dict("records")}
     ids = list(labels)
     if show_all:
         rest = ctx.snap.staff[(ctx.snap.staff["role"] != "volunteer") & ~ctx.snap.staff["staff_id"].isin(ids)
                               & ~ctx.snap.staff["staff_id"].isin(ev["staff"])].sort_values("name")
         for r in rest.to_dict("records"):
-            labels[r["staff_id"]] = f"{r['name']} · busy then, or over a staff rule"
+            labels[r["staff_id"]] = f"{ctx.with_level(r['staff_id'])} · busy then, or over a staff rule"
             ids.append(r["staff_id"])
     return ids, labels
 
@@ -562,6 +563,48 @@ def _availability_tab(ctx: ui.Context, day: date) -> None:
     if ctx.can("availability"):
         with st.expander("Add time off for someone", icon=":material/event_busy:"):
             time_off_form(ctx, None, "avail-o", day)
+    _levels_section(ctx, people)
+
+
+def _set_level(ctx: ui.Context, staff_id: str, level: str) -> None:
+    """One level per person: change the row on file, or add one."""
+    who = ctx.staff_name(staff_id)
+    have = ctx.plans.staff_levels
+    mine = have[have["staff_id"] == staff_id] if not have.empty else have
+    dept = str(ctx.snap.staff.loc[ctx.snap.staff["staff_id"] == staff_id, "department"].iloc[0])
+    if not mine.empty:
+        ctx.store.update("staff_levels", int(mine["id"].iloc[-1]), ctx.view.role, f"{who}: level set to {level}",
+                         level=level, set_by_role=ctx.view.role)
+    else:
+        ctx.store.add("staff_levels", ctx.view.role, f"{who}: level set to {level}", staff_id=staff_id,
+                      department=dept, level=level, set_by_role=ctx.view.role)
+    done(f"{who} is now {level}.")
+
+
+def _levels_section(ctx: ui.Context, people: pd.DataFrame) -> None:
+    """Instructor levels: shown next to names wherever staff are chosen (TO CONFIRM: each team's own words)."""
+    teach = people[people["role"].isin(["instructor", "program specialist", "group facilitator"])]
+    ui.section("Instructor levels")
+    if teach.empty:
+        st.caption("No instructors on this team.")
+        return
+    rows = [{"Name": r["name"], "Role": r["role"], "Department": r["department"],
+             "Level": ctx.levels.get(r["staff_id"], "") or "Not set"} for r in teach.to_dict("records")]
+    st.dataframe(pd.DataFrame(rows), hide_index=True, key="avail_levels")
+    st.caption("Levels show next to names when choosing who to assign and on Staff & hours. The names of the "
+               "levels are TO CONFIRM with each team.")
+    if not ctx.can("levels"):
+        st.caption(f"Viewing as {ctx.view.role}: program managers set levels.")
+        return
+    with st.expander("Set someone's level", icon=":material/military_tech:"):
+        c1, c2 = st.columns([2, 1.3])
+        sid = c1.selectbox("Person", list(teach["staff_id"]), key="lvl-who",
+                           format_func=dict(zip(teach["staff_id"], teach["name"])).get)
+        now = ctx.levels.get(sid, "")
+        level = c2.selectbox("Level", C.INSTRUCTOR_LEVELS, key=f"lvl-level-{sid}",
+                             index=C.INSTRUCTOR_LEVELS.index(now) if now in C.INSTRUCTOR_LEVELS else 0)
+        if st.button("Save level", key="lvl-save", type="primary", icon=":material/save:", disabled=level == now):
+            _set_level(ctx, sid, level)
 
 
 # ---------------------------------------------------------------------------

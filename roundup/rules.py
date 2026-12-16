@@ -15,6 +15,7 @@ from typing import Callable, Iterable
 
 import pandas as pd
 
+from . import catalog
 from . import config as C
 from . import skisync
 
@@ -36,48 +37,35 @@ class Violation:
     request_only: bool = False
     # "conflict" = a rule is broken; "check" = worth a look (times not confirmed,
     # tight turnaround, custom group times). Checks are hidden unless asked for.
+    # "approved" = an allowed exception (the catalog's list, or approved on Conflicts): still shown,
+    # never counted as a conflict.
     severity: str = "conflict"
+    approved_by: str = ""   # the role that approved it, for "approved"
 
     @property
     def key(self) -> str:
         return f"{self.rule_id}|{self.date}|{'+'.join(sorted(self.event_ids))}|{self.subject}"
 
 
-RULE_NAMES = {
-    "double_booked_program": "Program double-booked",
-    "bike_sharing": "Cycling and mountain biking share bikes",
-    "program_vs_session": "Program in the same block as its session",
-    "block_capacity": "Too many programs in one time block",
-    "time_blocks": "Outside the program's time blocks",
-    "weekdays_only": "Not offered on this day",
-    "oc_groups_by_request": "Outdoor Climbing for groups is by request",
-    "staff_double_booked": "Staff member double-booked",
-    "weekly_hours": "Over weekly hour limit",
-    "days_off": "Fewer than 2 days off",
-    "specialist_hours": "Program specialist outside 30–40 hours",
-    "vehicle_double_booked": "Vehicle double-booked",
-    "room_double_booked": "Room double-booked",
-    "horse_double_booked": "Horse double-booked",
-    # These read Roundup's own plans (availability, the horse roster): roundup/planning.py
-    "on_time_off": "Scheduled on time off",
-    "outside_availability": "Outside the person's weekly hours",
-    "horse_unavailable": "Horse not available",
-    "horse_work_limit": "Horse over its work limit",
-}
+# Every check's name comes from the rules catalog (roundup/rules_catalog.toml), with its source document
+# and the role that may approve an exception. export_stale is enforced on Prepare files, not here.
+RULE_NAMES = {r.id: r.name for r in catalog.rules().values() if r.id != "export_stale"}
 # Most urgent first: two things in one place at once, then capacity and timing, then hours.
 RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_booked", "horse_double_booked",
                 "on_time_off", "horse_unavailable", "double_booked_program", "block_capacity", "program_vs_session",
                 "bike_sharing", "time_blocks", "weekdays_only", "oc_groups_by_request", "weekly_hours",
-                "specialist_hours", "days_off", "horse_work_limit", "outside_availability")
+                "arena_horse_limit", "equipment_pool", "specialist_hours", "days_off", "horse_work_limit",
+                "staffable_capacity", "volunteer_unfilled", "lodge_turnover", "outside_availability",
+                "two_departments")
 RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing",
-                  "horse_unavailable", "horse_work_limit")
+                  "horse_unavailable", "horse_work_limit", "arena_horse_limit", "equipment_pool", "lodge_turnover")
 STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours", "on_time_off",
-               "outside_availability")
+               "outside_availability", "two_departments", "staffable_capacity")
 # Rules that judge a whole week. Their hits are dated on the Monday of that week.
 WEEKLY_RULES = ("weekly_hours", "days_off", "specialist_hours")
 VIOLATION_COLUMNS = ["key", "rule_id", "rule", "date", "event_ids", "subject", "message",
-                     "recommendation", "request_only", "severity"]
-SEVERITY_LABELS = {"conflict": "Conflict", "check": "Check"}
+                     "recommendation", "request_only", "severity", "approved_by"]
+SEVERITY_LABELS = {"conflict": "Conflict", "check": "Check", "approved": "Approved"}
 
 # ---------------------------------------------------------------------------
 # Small helpers
@@ -905,6 +893,281 @@ def check_horses(events: pd.DataFrame, resources: pd.DataFrame, plans) -> list[V
 
 
 # ---------------------------------------------------------------------------
+# Department checks (Phase 6): arena, volunteers, staffable capacity, lodge turnovers, equipment pools,
+# one person in two departments. Their numbers are in the rules catalog.
+# ---------------------------------------------------------------------------
+def _sweep(recs: list[dict]) -> list[tuple[pd.Timestamp, list[dict]]]:
+    """At each start time, what's going on (half-open: something ending at 3:00 isn't on at 3:00)."""
+    return [(t, [r for r in recs if r["start"] <= t < r["end"]]) for t in sorted({r["start"] for r in recs})]
+
+
+def _maximal(groups: list[tuple[pd.Timestamp, list[dict]]]) -> list[tuple[pd.Timestamp, list[dict]]]:
+    """Drop a moment whose bookings are all part of a bigger moment already listed (one hit per clash)."""
+    out: list[tuple[pd.Timestamp, list[dict]]] = []
+    for t, on in sorted(groups, key=lambda g: -len(g[1])):
+        ids = {r["event_id"] for r in on}
+        if any(ids <= {r["event_id"] for r in o} for _, o in out):
+            continue
+        out.append((t, on))
+    return sorted(out, key=lambda g: g[0])
+
+
+def check_arena_horse_limit(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
+    """More horses working in the indoor arena at once than its limit (GoMeddo's setup says 5)."""
+    from .sources import equestrian
+    limit = int(catalog.setting("arena_horse_limit", "limit", 5))
+    arena = catalog.setting("arena_horse_limit", "arena", "Indoor Arena")
+    seasons = set(catalog.setting("arena_horse_limit", "indoor_seasons", ["Winter"]))
+    horses = set(resources.loc[resources["resource_type"] == "horse", "name"]) if not resources.empty else set()
+    df = timed(active(events))
+    df = df[(df["location"] == equestrian.LOCATION) & df["equipment"].apply(lambda e: bool(set(e) & horses))]
+    out = []
+    for day, grp in df.groupby(df["start"].dt.date):
+        if season_for(day) not in seasons:
+            continue
+        hits = []
+        for t, on in _sweep(grp.to_dict("records")):
+            working = sorted({h for r in on for h in r["equipment"] if h in horses})
+            if len(working) > limit:
+                hits.append((t, on))
+        for t, on in _maximal(hits):
+            working = sorted({h for r in on for h in r["equipment"] if h in horses})
+            out.append(Violation(
+                "arena_horse_limit", RULE_NAMES["arena_horse_limit"], day, tuple(r["event_id"] for r in on), arena,
+                f"{len(working)} horses would be working in the {arena} at {fmt_time(t)} on {_day(t)} "
+                f"({', '.join(working)}); it holds {limit}.",
+                "Move a lesson to another time, or hold it in the outdoor arena if the weather allows."))
+    return out
+
+
+def _days_away(d: date, today: date) -> str:
+    n = (d - today).days
+    return "today" if n == 0 else "tomorrow" if n == 1 else f"in {n} days"
+
+
+def check_volunteer_unfilled(events: pd.DataFrame, today: date | None) -> list[Violation]:
+    """A lesson that still needs volunteers within the catalog's days_out (a check)."""
+    if today is None:
+        return []
+    from . import needs
+    days = int(catalog.setting("volunteer_unfilled", "days_out", 3))
+    act = timed(active(events))
+    act = act[(act["start"].dt.date >= today) & (act["start"].dt.date <= today + timedelta(days=days))]
+    out = []
+    for ev in act.to_dict("records"):
+        for kind, n, _ in needs.needs_of(ev):
+            if kind != "volunteers":
+                continue
+            out.append(Violation(
+                "volunteer_unfilled", RULE_NAMES["volunteer_unfilled"], ev["start"].date(), (ev["event_id"],),
+                ev["title"], f"{describe(ev)} still needs {n} volunteer{'s' if n != 1 else ''}, "
+                             f"{_days_away(ev['start'].date(), today)}.",
+                "Ask the volunteer team to post it, or make the HandsOn Connect file on Prepare files.",
+                severity="check"))
+    return out
+
+
+def check_staffable_capacity(events: pd.DataFrame, staff: pd.DataFrame, plans) -> list[Violation]:
+    """More lessons at once than the department's instructors free then (a check): people on time off or
+    outside their weekly hours don't count. Departments with nobody's hours on file aren't judged."""
+    from . import planning
+    if plans is None or plans.availability_patterns.empty or staff is None or staff.empty:
+        return []
+    depts = catalog.setting("staffable_capacity", "departments", [])
+    types = catalog.setting("staffable_capacity", "event_types", list(C.PROGRAM_EVENT_TYPES))
+    with_hours = set(plans.availability_patterns["staff_id"])
+    out = []
+    for dept in depts:
+        team = staff[(staff["department"] == dept) & staff["role"].isin(("instructor", "program specialist"))]
+        if not set(team["staff_id"]) & with_hours:
+            continue  # nobody's hours on file: nothing to judge by
+        lessons = timed(active(events))
+        lessons = lessons[(lessons["department"] == dept) & lessons["event_type"].isin(types)]
+        for day, grp in lessons.groupby(lessons["start"].dt.date):
+            hits = []
+            for t, on in _sweep(grp.to_dict("records")):
+                end = min(r["end"] for r in on)
+                free = [p for p in team["staff_id"]  # no hours on file: can't say they're not free
+                        if not planning.time_off(plans, p, day) and planning.available(plans, p, t, end) is not False]
+                if len(on) > len(free):
+                    hits.append((t, on))
+            for t, on in _maximal(hits):
+                end = min(r["end"] for r in on)
+                free = [p for p in team["staff_id"]  # no hours on file: can't say they're not free
+                        if not planning.time_off(plans, p, day) and planning.available(plans, p, t, end) is not False]
+                out.append(Violation(
+                    "staffable_capacity", RULE_NAMES["staffable_capacity"], day, tuple(r["event_id"] for r in on),
+                    dept, f"{len(on)} {dept} lessons at {fmt_time(t)} on {_day(t)}, but only "
+                          f"{len(free)} instructor{'s' if len(free) != 1 else ''} usually work then.",
+                    "Close the extra spot in booking, or add an instructor's hours for that day.", severity="check"))
+    return out
+
+
+def check_lodge_turnover(events: pd.DataFrame) -> list[Violation]:
+    """More lodge rooms checking out on one day than housekeeping can turn before check-in (a check)."""
+    cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
+    stays = active(events)
+    stays = stays[stays["event_type"] == "lodge stay"]
+    out_by_day: dict[date, list[dict]] = {}
+    for ev in stays.to_dict("records"):
+        for room in ev["rooms"] or [ev["title"]]:
+            out_by_day.setdefault(ev["end"].date(), []).append({**ev, "_room": room})
+    found = []
+    for d, rows in sorted(out_by_day.items()):
+        rooms = sorted({r["_room"] for r in rows})
+        if len(rooms) > cap:
+            found.append(Violation(
+                "lodge_turnover", RULE_NAMES["lodge_turnover"], d, tuple(dict.fromkeys(r["event_id"] for r in rows)),
+                "Lodge", f"{len(rooms)} lodge rooms check out on {d:%a %b} {d.day}; housekeeping can turn {cap} "
+                         "before the 4 PM check-in.",
+                "Stagger a group's arrival or departure by a day, or line up extra housekeeping help.",
+                severity="check"))
+    return found
+
+
+def _pool_draw(ev, pool) -> int:
+    if isinstance(pool.draw, int):
+        return pool.draw
+    n = ev.get("booked")
+    if n is not None and pd.notna(n) and n > 0:
+        return int(n)
+    cap = ev.get("capacity")
+    return int(cap) if cap is not None and pd.notna(cap) and cap > 0 else pool.default_draw
+
+
+def check_equipment_pools(events: pd.DataFrame) -> list[Violation]:
+    """Programs at the same time drawing more from a shared pool than it holds. Sessions come first."""
+    out = []
+    rows = program_rows(events)
+    for pool in catalog.pools():
+        df = rows[rows["code"].isin(pool.programs)].drop_duplicates("event_id")
+        for day, grp in df.groupby(df["start"].dt.date):
+            hits = []
+            for t, on in _sweep(grp.to_dict("records")):
+                if sum(_pool_draw(r, pool) for r in on) > pool.count and len(on) > 1:
+                    hits.append((t, on))
+            for t, on in _maximal(hits):
+                used = sum(_pool_draw(r, pool) for r in on)
+                last = sorted(on, key=_keep_order)[-1]
+                out.append(Violation(
+                    "equipment_pool", RULE_NAMES["equipment_pool"], day, tuple(r["event_id"] for r in on), pool.name,
+                    f"{pool.name}: {used} needed at {fmt_time(t)} on {_day(t)} ({len(on)} programs), "
+                    f"and there are {pool.count}.",
+                    f"Sessions come first: move “{last['title']}”, or book it for fewer people."))
+    return out
+
+
+
+POOL_USE_COLUMNS = ["date", "pool", "at", "needed", "count", "programs", "event_ids"]
+
+
+def pool_use(events: pd.DataFrame) -> pd.DataFrame:
+    """Each shared pool's busiest moment each day: how many the programs on then need, against how many there
+    are (Vehicles & rooms, "Shared equipment"). The same sums as check_equipment_pools."""
+    rows = []
+    prog = program_rows(events)
+    for pool in catalog.pools():
+        df = prog[prog["code"].isin(pool.programs)].drop_duplicates("event_id")
+        for day, grp in df.groupby(df["start"].dt.date):
+            best = None
+            for t, on in _sweep(grp.to_dict("records")):
+                used = sum(_pool_draw(r, pool) for r in on)
+                if best is None or used > best[1]:
+                    best = (t, used, on)
+            if best:
+                t, used, on = best
+                on = sorted(on, key=_keep_order)
+                rows.append({"date": day, "pool": pool.name, "at": t, "needed": used, "count": pool.count,
+                             "programs": [r["title"] for r in on], "event_ids": [r["event_id"] for r in on]})
+    return pd.DataFrame(rows, columns=POOL_USE_COLUMNS)
+
+def check_two_departments(events: pd.DataFrame, staff: pd.DataFrame) -> list[Violation]:
+    """A first name on a program sheet that matches exactly one person in another department may be one
+    person counted twice, with their hours split (a check)."""
+    if staff is None or staff.empty:
+        return []
+    people = staff[staff["role"] != "volunteer"]
+    full = people[people["name"].str.split().str.len() >= 2]
+    first_names = full["name"].str.split().str[0].str.lower()
+    work = explode_staff(active(events))
+    out = []
+    for p in people[people["name"].str.split().str.len() == 1].to_dict("records"):
+        match = full[(first_names == p["name"].lower()) & (full["department"] != p["department"])]
+        if len(match) != 1:
+            continue
+        m = match.iloc[0]
+        mine = work[work["staff_id"] == p["staff_id"]]
+        d = mine["start"].min().date() if not mine.empty else date.today()
+        out.append(Violation(
+            "two_departments", RULE_NAMES["two_departments"], d, (), p["name"],
+            f"“{p['name']}” ({p['department']}) may be {m['name']} ({m['department']}). If so, their hours are "
+            "split across two departments, and the weekly hour and days-off checks see each half.",
+            "If it's the same person, list them once in staff_overrides.csv (or ask for full names on the sheet).",
+            severity="check"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Allowed exceptions: the catalog's standing list, and ones a role approved on Conflicts
+# ---------------------------------------------------------------------------
+def check_allowed_overlaps(events: pd.DataFrame, staff: pd.DataFrame | None = None) -> list[Violation]:
+    """Double-bookings the catalog allows (a facilitator's whole day with a group, helping with a program
+    during it): shown as approved, so everyone still sees them."""
+    names = _staff_names(staff)
+    work = _work(events)
+    out = []
+    for rule_ok in catalog.allowed():
+        if rule_ok.rule != "staff_double_booked":
+            continue
+        for sid, grp in work.groupby("staff_id"):
+            recs = grp.to_dict("records")
+            for a in recs:
+                if a["event_type"] not in rule_ok.first_types:
+                    continue
+                for b in recs:
+                    if (b["event_type"] not in rule_ok.second_types or not raw_overlap(a, b)
+                            or same_booking(a, b) or same_activity(a, b)
+                            or (a["group_name"] and a["group_name"] == b["group_name"])):
+                        continue
+                    who = names.get(sid, sid)
+                    out.append(Violation(
+                        rule_ok.rule, RULE_NAMES[rule_ok.rule], b["start"].date(), (a["event_id"], b["event_id"]),
+                        who, f"{who} is on {describe(a)} and helps with {describe(b)}: allowed "
+                             f"({rule_ok.description[0].lower() + rule_ok.description[1:].rstrip('.')}).",
+                        "Nothing to do. It's on the allowed list in the rules catalog.", severity="approved",
+                        approved_by=rule_ok.approver))
+    return out
+
+
+def apply_approvals(found: pd.DataFrame, overrides: pd.DataFrame | None) -> pd.DataFrame:
+    """Hits a role approved on Conflicts (store table `overrides`) become "approved": still listed."""
+    if found.empty or overrides is None or overrides.empty:
+        return found
+    ok = overrides[overrides["status"] == "active"]
+    by_key = dict(zip(ok["violation_key"], ok["approved_by_role"]))
+    hit = found["key"].isin(by_key)
+    if not hit.any():
+        return found
+    found = found.copy()
+    found.loc[hit, "severity"] = "approved"
+    found.loc[hit, "approved_by"] = found.loc[hit, "key"].map(by_key)
+    return found
+
+
+def drop_pilot_checks(found: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
+    """A department's mini-pilot can turn checks off for its own bookings (catalog: [[pilot]] checks_off)."""
+    off = catalog.checks_off()
+    if found.empty or not off:
+        return found
+    dept = dict(zip(events["event_id"], events["department"]))
+
+    def keep(r) -> bool:
+        depts = {dept.get(e, "") for e in r["event_ids"]}
+        return not depts or not all(r["rule_id"] in off.get(d, set()) for d in depts)
+    return found[found.apply(keep, axis=1)].reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------
 # All checks
 # ---------------------------------------------------------------------------
 
@@ -916,9 +1179,10 @@ def violations_frame(found: list[Violation]) -> pd.DataFrame:
 
 
 def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
-                   window: tuple | None = None, plans=None) -> pd.DataFrame:
+                   window: tuple | None = None, plans=None, today: date | None = None) -> pd.DataFrame:
     """Every rule over the snapshot. `window` = (first day, last day) of the snapshot. `plans`
-    (planning.Plans) adds the checks that read Roundup's own availability and horse roster."""
+    (planning.Plans) adds the checks that read Roundup's own availability, horse roster and approved
+    exceptions. `today` adds "volunteers still needed soon"."""
     summary = staff_week_summary(events, staff, snapshot_weeks(events, window))
     found: list[Violation] = []
     for check in (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,
@@ -931,10 +1195,18 @@ def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.Data
     found += check_vehicle_double_booking(events, resources)
     found += check_room_double_booking(events, resources)
     found += check_horse_double_booking(events, resources)
+    found += check_arena_horse_limit(events, resources)
+    found += check_equipment_pools(events)
+    found += check_lodge_turnover(events)
+    found += check_two_departments(events, staff)
+    found += check_volunteer_unfilled(events, today)
+    found += check_allowed_overlaps(events, staff)
     if plans is not None:
         found += check_availability(events, staff, plans)
         found += check_horses(events, resources, plans)
-    return violations_frame(found)
+        found += check_staffable_capacity(events, staff, plans)
+    out = drop_pilot_checks(violations_frame(found), events)
+    return apply_approvals(out, getattr(plans, "overrides", None))
 
 
 def _spots(n: int) -> str:

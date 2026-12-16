@@ -352,6 +352,8 @@ def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
                 notes.append(f"Volunteers: {len(roles) - filled} needed")
         if r["kind"] in ("private", "group lesson") and r.get("riders") in ("0", "") and roles:
             notes.append(NO_RIDER_NOTE)
+        if r["kind"] in ("private", "group lesson") and not teachers and r.get("riders") not in ("0", ""):
+            notes.insert(0, "NOT STAFFED")  # booked, and nobody to teach it yet
         if horses:
             notes.append("Horse" + ("s" if len(horses) > 1 else "") + ": " + ", ".join(horses))
         kind = r["kind"]

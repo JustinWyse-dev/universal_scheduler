@@ -1,4 +1,5 @@
-"""Vehicles & rooms: a timeline of vehicles and rooms, with anything double-booked highlighted."""
+"""Vehicles & rooms: a timeline of vehicles and rooms, with anything double-booked highlighted, and the shared
+equipment pools (adaptive bikes, fat tire bikes) against what the programs on at once need."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -7,8 +8,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from .. import catalog, rules, ui
 from .. import config as C
-from .. import rules, ui
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
@@ -102,6 +103,8 @@ def render(ctx: ui.Context) -> None:
                         st.link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}",
                                        ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
 
+    _pools(ctx, events, first, last)
+
     with st.expander("Every vehicle and room Roundup knows about"):
         st.dataframe(ctx.snap.resources.assign(resource_type=ctx.snap.resources["resource_type"].map(
             lambda t: _TYPE_LABELS.get(t, t))).rename(columns={"resource_id": "ID", "name": "Name",
@@ -134,3 +137,32 @@ def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int
                     alt=f"Timeline: {len(book)} booking{'s' if len(book) != 1 else ''} on {n_res} vehicle"
                         f"{'s' if n_res != 1 else ''} and rooms, {n_double} double-booked. The table under the "
                         "chart lists every booking.")
+
+
+def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
+    """Shared equipment: each pool's busiest moment each day against how many there are."""
+    pools = catalog.pools()
+    if not pools:
+        return
+    ui.section("Shared equipment")
+    use = rules.pool_use(events)
+    use = use[(use["date"] >= first) & (use["date"] <= last)] if not use.empty else use
+    held = " · ".join(f"{p.name}: {p.count} ({', '.join(p.programs)})" for p in pools)
+    st.caption(f"Programs that share a pool of equipment. {held}. Each program needs one for each person booked "
+               "(or its capacity, before anyone books). Counts are TO CONFIRM in the rules catalog.")
+    if use.empty:
+        st.info("No program in this range uses a shared pool.")
+        return
+    short = use[use["needed"] > use["count"]]
+    if short.empty:
+        st.success("✔ Every pool covers the programs on at once in this range.")
+    table = pd.DataFrame({
+        "Day": [f"{d:%a %b} {d.day}" for d in use["date"]],
+        "Pool": use["pool"],
+        "Busiest at": [rules.fmt_time(t) for t in use["at"]],
+        "Needed": use["needed"], "Have": use["count"],
+        "Status": ["⚠ Short by " + str(n - c) if n > c else "✔ Enough" for n, c in zip(use["needed"], use["count"])],
+        "Programs on then": [", ".join(p) for p in use["programs"]]})
+    ui.event_table(table, list(use["event_ids"]), "res-pool", PAGE, width="stretch",
+                   hint="Tick a row to open the programs on at that moment. Sessions come first when a pool runs "
+                        "short; it also shows on Conflicts.")

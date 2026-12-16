@@ -202,6 +202,26 @@ def write_fixtures(csv_folder: Path, out_folder: Path, mapping: Mapping, as_of: 
                             mapping.source("volunteer_signups").count_by: oid,
                             "n": int(float(row.get("volunteers_filled") or 0))})
 
+    # What GoMeddo knows that the sheet doesn't, so "Sheet and GoMeddo" has something to show: a lesson that
+    # runs 15 minutes longer in GoMeddo, an open slot with no rider and an hour the arena is blocked.
+    if len(eq) > 4:
+        moved = eq[4]
+        end = pd.Timestamp(moved["B25__EndLocal__c"]) + pd.Timedelta(minutes=15)
+        moved["B25__EndLocal__c"] = _local(f"{end:%Y-%m-%d}", f"{end:%H:%M}")
+        moved["B25__End__c"] = _utc(f"{end:%Y-%m-%d}", f"{end:%H:%M}")
+        first_day = str(moved["B25__Start_Date__c"])
+        for title, clock, until, status in (("Open lesson slot", "18:00", "18:50", "Open"),
+                                            ("Blocked · arena footing", "07:00", "08:00", "Unavailable")):
+            rid = _sf_id("a0RE", len(eq) + 1)
+            eq.append(make_record("B25__Reservation__c", rid, {
+                "Name": f"R-E{len(eq) + 1:05d}", "B25__Title__c": title,
+                "B25__Resource__c": track_ids[tracks[0]], "B25__Resource__r.Name": tracks[0],
+                "B25__Resource__r.B25__Resource_Type__r.Name": "Track",
+                "B25__Start__c": _utc(first_day, clock), "B25__End__c": _utc(first_day, until),
+                "B25__StartLocal__c": _local(first_day, clock), "B25__EndLocal__c": _local(first_day, until),
+                "B25__Start_Date__c": first_day, "B25__End_Date__c": first_day,
+                "B25__Status__r.Name": status, "Instructor__r.Name": None, "Horse__r.Name": None}))
+
     bodies = {
         "offerings": offerings, "gomeddo_reservations": lodge + eq, "gomeddo_resources": resources,
         "group_estimates": groups, "volunteer_occurrences": occurrences, "volunteer_signups": signups,

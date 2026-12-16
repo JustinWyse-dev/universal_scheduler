@@ -26,7 +26,7 @@ from . import config as C
 from . import skisync
 from .salesforce.mapping import load_mapping
 from .salesforce.sample import write_fixtures
-from .sources import equestrian, metabase, outlook, school, ski
+from .sources import bigpicture, equestrian, metabase, outlook, school, ski
 
 DOMAIN = "example.org"
 B = {b["label"].split(" ")[0]: b for b in C.REC_BLOCKS}  # "9:00–10:15" -> block
@@ -253,6 +253,7 @@ class Generator:
             d += timedelta(days=1)
         self._overnight_groups()
         self._time_off_and_misc()
+        self._banners_and_admin()
         self._plant_violations()
         self._volunteer_and_coach()
         self._equestrian_calendar()
@@ -326,6 +327,11 @@ class Generator:
                          datetime.combine(day, time(21, 0)), people=[pm], categories=[pm.first])
                 self.program("customschedule", "TB" if day == first_day else "PB", day, EVE, name,
                              people=[pm], check=True, lesson_time=True)
+                if day == first_day and name == OVERNIGHT[0]:
+                    # Planted: the morning facilitator also helps a climbing group (on the allowed list).
+                    for blk in (B2, B1, B4):
+                        if self.program("adventureschedule", "IC", day, blk, "Sample Scout Troop", people=[am]):
+                            break
                 day += timedelta(days=1)
             self.add("vehicleschedule", f"B05- Groups transport {name}", datetime.combine(first_day, time(9, 0)),
                      datetime.combine(first_day, time(12, 0)), vehicles=["B05"])
@@ -365,6 +371,25 @@ class Generator:
         self.add("adventureschedule", "HOLD - CC - Demo School District", datetime(2027, 6, 16, 8, 0),
                  datetime(2027, 6, 16, 13, 0), categories=["Challenge Course/TB"],
                  notes="Lesson Time: 9:00am – 12:00pm")
+
+    def _banners_and_admin(self):
+        """Week-long all-day banners on the camps and intern calendars (containers, not events), and the
+        interns' weekly administrivia hour."""
+        monday = self.anchor - timedelta(days=self.anchor.weekday())
+        for wk in range(4):
+            first = monday + timedelta(weeks=wk)
+            self.add("internschedule", f"Winter Internship Week {wk + 1}", datetime.combine(first, time()),
+                     datetime.combine(first + timedelta(days=7), time()), all_day=True)
+        camp = monday + timedelta(weeks=2)
+        self.add("camps", "Winter Break Camp Week", datetime.combine(camp, time()),
+                 datetime.combine(camp + timedelta(days=5), time()), all_day=True, categories=["Camps"])
+        d = self.start
+        while d <= self.end:
+            if d.weekday() == 2 and d not in (date(2026, 12, 25), date(2027, 1, 1)):
+                for p in self.interns[:2]:
+                    self.add("internschedule", "Administrivia", datetime.combine(d, time(16, 30)),
+                             datetime.combine(d, time(17, 15)), people=[p])
+            d += timedelta(days=1)
 
     def _weekday(self, offset: int, want: int) -> date:
         d = self.anchor + timedelta(days=offset)
@@ -549,6 +574,9 @@ class Generator:
             ("Room 202 - Queen", 6, 9, "Hold", "Non-Program", 2),
             ("Room 202 - Queen", 8, 10, "Confirmed", "Non-Program", 1),   # planted overlap
             ("Room 105 - 2 Twin", 20, 23, "Confirmed", "Program", 2),
+            # Planted: two more rooms for the first overnight group, so five rooms turn the day it leaves.
+            ("Room 203 - Queen", 2, 5, "Confirmed", "Program", 2),
+            ("Room 204 - 2 Twin", 2, 5, "Confirmed", "Program", 2),
         ]):
             rows.append({
                 "name": f"R-S{i + 1:05d}", "b_25_start_date_c": f"{self.anchor + timedelta(days=s)}T00:00:00Z",
@@ -578,6 +606,28 @@ class Generator:
                 "last_modified_date": f"{self.anchor - timedelta(days=self.rng.randint(1, 30))}T12:00:00Z",
             })
         return pd.DataFrame(rows, columns=metabase.GROUP_COLUMNS)
+
+    def big_picture(self, estimates: pd.DataFrame) -> pd.DataFrame:
+        """The Big Picture plan, cleaned as the importer writes it: groups, days, people, lodge rooms.
+
+        Planted for "plan vs reserved": the first overnight group matches GoMeddo (five rooms), the second
+        needs three more rooms than GoMeddo holds, a third isn't booked anywhere yet, a day group is
+        booked on the calendar, and another's head count differs from its Salesforce estimate."""
+        a = self.anchor
+        rows = [(a + timedelta(days=2), a + timedelta(days=5), OVERNIGHT[0], 10, 5, "Groups"),
+                (a + timedelta(days=16), a + timedelta(days=19), OVERNIGHT[1], 8, 4, "Groups"),
+                (a + timedelta(days=26), a + timedelta(days=28), OVERNIGHT[2], 14, 3, "Groups"),
+                (a + timedelta(days=2), a + timedelta(days=2), "Sample Scout Troop", 8, None, "Day groups")]
+        est = estimates[~estimates["opp_stage"].str.startswith("Cancelled")].copy()
+        est["day"] = pd.to_datetime(est["service_date"]).dt.date
+        est = est[est["day"] >= a + timedelta(days=5)].sort_values("day")
+        if not est.empty:
+            e = est.iloc[0]
+            rows.append((e["day"], e["day"], e["group_name"], int(e["exp_people"]) + 4, None, "Day groups"))
+        out = [{"first_day": f.isoformat(), "last_day": l.isoformat(), "group": g,
+                "kind": "overnight" if l > f or rooms else "day", "people": str(n), "lodge_rooms": str(rooms or ""),
+                "sheet": sheet, "row": i + 2} for i, (f, l, g, n, rooms, sheet) in enumerate(rows)]
+        return pd.DataFrame(out, columns=bigpicture.COLUMNS)
 
     def group_history(self) -> pd.DataFrame:
         """Past group bookings over two years, for the Sales page's leads. Every group is invented.
@@ -696,6 +746,8 @@ class Generator:
                 row(day, "PM", "lesson", "Ski lesson · Q.Z.", crew[0], status="cancelled")
             if offset == 5:  # the same instructor on two lessons at once
                 row(day, "AM", "lesson", "Ski lesson · X.Y.", crew[0])
+                # Planted: a Recreation specialist on the ski sheet by first name only (two departments).
+                row(day, "PM", "lesson", "Ski lesson · R.V.", "Rowan")
         return pd.DataFrame(rows, columns=ski.SNAPSHOT_COLUMNS)
 
     # ----- equestrian session sheet (the Excel import's cleaned rows) -------
@@ -809,6 +861,13 @@ class Generator:
                 n = rng.choice((2, 3))
                 row(day, time(17, 0), time(18, 20), "group lesson", f"Group lesson · {n} riders", teach=[team[wd % 2]],
                     horses=horses[4:4 + n], riders=n, roles=["Leader"] * n + ["Sidewalker"], filled=n - 1)
+            if offset == 8:
+                # Planted: a busy 5 PM. A second group lesson and a private booked with nobody to teach it:
+                # more horses than the indoor arena holds, and more lessons than instructors.
+                row(day, time(17, 0), time(18, 20), "group lesson", "Group lesson · 3 riders",
+                    teach=[team[(wd + 1) % 2]], horses=horses[1:4], riders=3, roles=["Leader"] * 3, filled=3)
+                row(day, time(17, 0), time(17, 50), "private", f"Private lesson · {rider()}", horses=[horses[7]],
+                    riders=1, roles=["Leader"], filled=1)
             if day == copy_day:
                 # The same EAL group Outlook has, starting 15 minutes later on the sheet.
                 grp = copy["subject"].split(" - ", 1)[1]
@@ -866,6 +925,7 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         C.SKI_VOLUNTEERS_FILE: gen.ski_volunteers(),
         C.SKI_CE_FILE: gen.ski_ce(),
     }
+    files[C.BIG_PICTURE_FILE] = gen.big_picture(files[metabase.GROUP_FILE])
     for name, df in files.items():
         df.to_csv(folder / name, index=False, encoding="utf-8")
     (folder / "refreshed_at.txt").write_text(

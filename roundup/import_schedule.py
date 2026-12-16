@@ -27,6 +27,11 @@ dropped before anything is written (roundup/sources/ski_extra.py). Importing the
 replaces the rows for the dates it covers and keeps the others, so the front-of-house and
 back-of-house files can be imported one after the other.
 
+    .\\.venv\\Scripts\\python.exe -m roundup.import_schedule bigpicture "C:\\path\\Big Picture Scheduling - 2027 Calendar.xlsx"
+
+The Big Picture workbook (Groups & Military and Adventure's plan) is kept as groups, days, head counts
+and lodge rooms only (roundup/sources/bigpicture.py), in data/raw/big_picture.csv.
+
 The SLC School District schedule is a hand-maintained CSV, so it needs no
 import: edit data/raw/school_district.csv directly (columns in README).
 """
@@ -40,12 +45,12 @@ import pandas as pd
 
 from . import config as C
 from .refresh import ensure_ignored
-from .sources import equestrian, ski, ski_extra
+from .sources import bigpicture, equestrian, ski, ski_extra
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=["ski", "equestrian", "ski-volunteers", "ski-ce"],
+    ap.add_argument("kind", choices=["ski", "equestrian", "ski-volunteers", "ski-ce", "bigpicture"],
                     help="which program's schedule this is")
     ap.add_argument("path", help="the schedule file")
     ap.add_argument("--raw-dir", default=str(C.RAW_DIR))
@@ -62,6 +67,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.kind in ("ski-volunteers", "ski-ce"):
         import_ski_extra(args.kind, src, raw)
+        return
+    if args.kind == "bigpicture":
+        import_big_picture(src, raw)
         return
 
     rows = ski.parse_workbook(src, C.MASK_PARTICIPANT_NAMES)
@@ -103,6 +111,19 @@ def import_equestrian(src: Path, raw: Path) -> None:
         print(f"  {no_time} line{' has' if no_time == 1 else 's have'} no time and won't show on the calendar.")
     if raw.resolve() == C.RAW_DIR.resolve():
         print("  " + outlook_check())
+
+
+def import_big_picture(src: Path, raw: Path) -> None:
+    rows = bigpicture.parse_workbook(src)
+    if rows.empty:
+        sys.exit("Found no groups. A sheet needs either a heading row with Group and Date (or Arrive), or a row "
+                 "of dates across the top with group names under them. Send a copy to adjust the reader.")
+    out = raw / C.BIG_PICTURE_FILE
+    rows.to_csv(out, index=False, encoding="utf-8")
+    over = rows[rows["kind"] == "overnight"]
+    print(f"Wrote {out} ({len(rows)} group stays: {len(over)} overnight, {len(rows) - len(over)} day; "
+          f"{rows['first_day'].min()} to {rows['last_day'].max()}).")
+    print("  Kept: group names, days, head counts and lodge rooms. Nothing else from the workbook.")
 
 
 def import_ski_extra(kind: str, src: Path, raw: Path) -> None:

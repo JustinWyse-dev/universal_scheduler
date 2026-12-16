@@ -268,3 +268,49 @@ def test_the_seed_file_is_what_build_seed_makes(sample_snapshot, tmp_path):
     # Never a reason for time off, never contact details.
     text = json.dumps(committed).lower()
     assert "@" not in text and "reason" not in json.dumps(committed["availability_exceptions"])
+
+
+def test_exception_approvals_and_levels_are_program_manager_rights():
+    assert store.can(PM, "overrides") and store.can(PM, "levels")
+    for role in (LEAD, STAFF, "Volunteer team", "Lodge & operations", "Group reservations", C.DISPLAY_ROLE):
+        assert not store.can(role, "overrides") and not store.can(role, "levels"), role
+    assert store.TABLES["overrides"][0] == "Roundup_Exception_Approval__c"
+    assert store.TABLES["staff_levels"][0] == "Roundup_Staff_Level__c"
+
+
+def test_an_approval_and_a_level_round_trip(tmp_path):
+    db = Store.open("real", tmp_path)
+    rid = db.add("overrides", PM, "Approved an exception", violation_key="k1", rule_id="staff_double_booked",
+                 details="x", approved_by_role=PM, status="active")
+    db.update("overrides", rid, PM, "Withdrew it", action="withdrawn", status="withdrawn")
+    assert db.get("overrides", rid)["status"] == "withdrawn"
+    db.add("staff_levels", PM, "Level set", staff_id="ann", department="Equestrian", level="Level 2",
+           set_by_role=PM)
+    assert list(db.rows("staff_levels")["level"]) == ["Level 2"]
+    with pytest.raises(NotAllowed):
+        db.add("overrides", LEAD, "No", violation_key="k2", rule_id="x", approved_by_role=LEAD, status="active")
+
+
+def test_an_older_store_gets_new_columns(tmp_path):
+    import sqlite3
+    old = sqlite3.connect(tmp_path / store.DB_FILE)
+    old.execute("CREATE TABLE overrides (id INTEGER PRIMARY KEY, violation_key TEXT NOT NULL, rule_id TEXT NOT NULL, "
+                "summary TEXT, approved_by_role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at TEXT)")
+    old.commit()
+    old.close()
+    db = Store.open("real", tmp_path)
+    assert "details" in store.columns("overrides")
+    db.add("overrides", PM, "Approved", violation_key="k", rule_id="x", details="y", approved_by_role=PM,
+           status="active")
+    assert db.rows("overrides").iloc[0]["details"] == "y"
+
+
+def test_the_fingerprint_covers_every_table_the_schedule_reads(tmp_path):
+    db = Store.open("real", tmp_path)
+    for table in planning.FRAMES:
+        before = db.fingerprint()
+        cols = {c for c in store.columns(table) if c not in ("id", "created_at")}
+        row = {c: "x" for c in cols}
+        row.update({k: 1 for k in ("weekday", "daily_limit", "weekly_limit") if k in cols})
+        db.add(table, PM, f"a {table} row", check=False, **row)
+        assert db.fingerprint() != before, table

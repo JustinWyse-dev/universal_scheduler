@@ -118,6 +118,19 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("file", "TEXT", "File_Name__c"),
         ("sources", "TEXT", "Source_As_Of__c"),                # JSON: each source's "as of"
     ]),
+    "overrides": ("Roundup_Exception_Approval__c", [           # a rule hit a role approved: still shown
+        ("violation_key", "TEXT NOT NULL", "Violation_Key__c"),
+        ("rule_id", "TEXT NOT NULL", "Rule__c"),
+        ("details", "TEXT", "Details__c"),                     # plain words: what was approved
+        ("approved_by_role", "TEXT NOT NULL", "Approved_By_Role__c"),
+        ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | withdrawn
+    ]),
+    "staff_levels": ("Roundup_Staff_Level__c", [
+        ("staff_id", "TEXT NOT NULL", "Staff__c"),
+        ("department", "TEXT NOT NULL", "Department__c"),
+        ("level", "TEXT NOT NULL", "Level__c"),                # config.INSTRUCTOR_LEVELS
+        ("set_by_role", "TEXT", "Set_By_Role__c"),
+    ]),
     "audit_log": ("Roundup_Audit__c", [
         ("at", "TEXT NOT NULL", "CreatedDate"),
         ("role", "TEXT NOT NULL", "Role__c"),                  # the "View as" role (no login in this draft)
@@ -138,7 +151,7 @@ DRAFT, PUBLISHED = "draft", "published"
 RIGHTS: dict[str, set[str]] = {
     "Leadership": set(),
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
-                        "change_requests", "exports", "export_gomeddo", "publish"},
+                        "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels"},
     "Staff member": {"own_availability"},
     "Volunteer team": {"volunteer_needs", "exports"},
     "Lodge & operations": set(),
@@ -149,7 +162,8 @@ RIGHTS: dict[str, set[str]] = {
 TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions": "availability",
                "duties": "duties", "assignments": "assignments", "horses": "horses",
                "horse_unavailable": "horses", "volunteer_needs": "volunteer_needs",
-               "change_requests": "change_requests", "export_batches": "exports"}
+               "change_requests": "change_requests", "export_batches": "exports", "overrides": "overrides",
+               "staff_levels": "levels"}
 
 
 def can(role: str, right: str) -> bool:
@@ -217,8 +231,19 @@ class Store:
     def _create(self) -> None:
         with self._lock:
             self.conn.executescript(schema_sql())
+            self._add_new_columns()
             self.conn.execute("INSERT OR IGNORE INTO meta VALUES ('version', '0')")
             self.conn.commit()
+
+    def _add_new_columns(self) -> None:
+        """A store made by an older Roundup gets the columns added since (never removes or renames one)."""
+        for table, (_, cols) in TABLES.items():
+            have = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind, _ in cols:
+                if name not in have:
+                    # SQLite can't add a NOT NULL column without a default; the app always fills it.
+                    kind = kind.replace(" NOT NULL", "") if "DEFAULT" not in kind else kind
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def load_seed(self, seed: dict) -> None:
         """Rows straight in (no audit, no rights check): the sample's starting point."""
@@ -257,7 +282,7 @@ class Store:
         """Changes whenever anything the schedule reads changes (for caching the merged schedule)."""
         h = hashlib.sha256()
         for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
-                      "horse_unavailable", "horses", "change_requests"):
+                      "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels"):
             h.update(self.rows(table).to_csv(index=False).encode())
         return h.hexdigest()[:16]
 

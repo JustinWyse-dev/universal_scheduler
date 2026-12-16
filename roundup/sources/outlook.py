@@ -233,6 +233,10 @@ def parse_row(row: dict, mask_participants: bool = True) -> dict:
         event_type = "meeting"
         confidence = "medium"
         codes = []
+    elif (all_day and not codes and cal in C.BANNER_CALENDARS and start is not None and end is not None
+          and (end - start).days >= C.BANNER_MIN_DAYS):
+        # A camp week or intern week spanning the days under it: a container, not an event.
+        event_type = "banner"
     elif all_day and "sessions" in cats:
         event_type = "session"
         confidence = "medium"

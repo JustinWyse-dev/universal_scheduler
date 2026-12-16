@@ -19,15 +19,15 @@ The menu across the top groups the pages into **Schedules**, **Plan & check** an
 |---|---|
 | Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then the day as a **Timeline** (a row per calendar), **Time blocks** (every program in each of Recreation's time blocks side by side, the whole day on one screen; what Leadership sees first) or a **List**, then who's on duty, vehicles and rooms, and links to each program's schedule |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
-| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (Today's board with what Salesforce has booked beside it, Week at a glance, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the SLC School District term, lodge rooms by night, vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
+| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (Today's board with what Salesforce has booked beside it, Week at a glance, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the Equestrian session sheet (each day as the sheet lays it out with GoMeddo's readiness, horses, volunteer spots, and the sheet against Outlook and against GoMeddo), the SLC School District term, Groups & Military (the Big Picture plan against what's reserved, by group and by night), the Lodge (rooms by night, the day's turnovers against what housekeeping can turn, the plan by night), Interns (each intern's shifts and duties by day, with hours against their limit), vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
 | My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details; their weekly hours; **Propose new weekly hours** and **Ask for time off** (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person |
-| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours, those within their weekly hours first; volunteers are counted, never named), and **Who's free** for any time block and program. A program manager can assign someone from there |
-| Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating), **Availability** (everyone's weekly hours, time off, and requests to approve), **Horses** (the roster, lesson limits, a horse out for rest or the vet), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
+| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours, those within their weekly hours first; volunteers are counted, never named), and **Who's free** for any time block and program (with each person's instructor level). A program manager can assign someone from there. **Volunteers** (the volunteer team's first tab): every lesson and program that still needs volunteers in the next two weeks, how many spots and how soon, with a link to make the HandsOn Connect file |
+| Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating), **Availability** (everyone's weekly hours, time off, requests to approve, and instructor levels), **Horses** (the roster, lesson limits, a horse out for rest or the vet), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
 | Prepare files | Import files a person checks and uploads; Roundup never sends anything itself. **Volunteer occurrences** (a pilot: HandsOn Connect occurrences for Equestrian lessons that need volunteers, in the volunteer team's own import template), **GoMeddo schedule** (set up a season of blocks, or clone a week, with blackout days) and **Change requests** (capacity drops, staff and horse swaps, attendance, for the Salesforce admin to apply). Each file is previewed, then checked (sources under a day old, no conflicts in its rows, every row fits the template), then made as a CSV with a manifest (SHA-256, sources, an upload-by time). IDs and initials only; delete each after upload, never email it. **Files made** lists them |
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
-| Conflicts | Every rule hit with its evidence, a suggested fix and source links; dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
-| Staff & hours | Weekly hours scheduled on the shared calendars, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
+| Conflicts | Every rule hit with its evidence, a suggested fix, the rule's source and source links. Show conflicts, checks or **approved exceptions** (the role the rules catalog names can approve an exception: it stays listed, marked Approved, and can be withdrawn); dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
+| Staff & hours | Weekly hours scheduled on the shared calendars, each person's instructor level, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
 | Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
 | About the data | When each source was last read (⚠ when it's old or a read failed), what was loaded, what couldn't be read, and what still needs confirming |
 
@@ -281,6 +281,25 @@ shows once, as the sheet's line with the Outlook link and, when Outlook has othe
 Equestrian page's **Sheet and Outlook** tab lists every pair and what is only on one side, for the days
 the Outlook pull covers. Meetings, barn chores and closures on the Outlook calendar aren't compared.
 
+The **Sheet and GoMeddo** tab lines the sheet's lessons up with GoMeddo's (same day and title): the
+same, times differ, or on one side only, with GoMeddo's readiness and a check when GoMeddo names another
+instructor. GoMeddo colors lessons by readiness; Roundup says each in words with its own icon (✓ Ready,
+◐ Partly ready, ⚠ Needs work, ○ Open, ■ Unavailable), so nothing depends on color.
+
+**Big Picture plan** (Groups & Military and Adventure's planning workbook). Download it as Excel and
+import it with:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule bigpicture "C:\path\to\Big Picture.xlsx"
+```
+
+Only group (organization) names, dates, head counts and lodge room counts are kept, never a person, a
+contact or a note; they go to `data/raw/big_picture.csv`. The workbook's layout is TO CONFIRM, so the
+reader takes either a table (Group, Arrive, Depart, People, Rooms) or a calendar grid (dates across the
+top, a group's name in each day's cell). `roundup/groupsplan.py` compares it with what's reserved: each
+group as booked, a Salesforce estimate only, or not booked yet (with a note when the head counts
+differ), and lodge rooms each night against Program rooms reserved in GoMeddo.
+
 **SLC School District term** is a hand-kept CSV, `data/raw/school_district.csv`, one row per visit or
 room closure, with the columns `date, start, end, school, level, programs, status, rooms, note` (see
 `data/sample/school_district.csv`). Dates are `YYYY-MM-DD`, times like `10:30am`; leave `school` empty
@@ -407,7 +426,9 @@ The step-by-step guide for the Salesforce admin and IT is `docs/SALESFORCE_CONNE
 | `roundup/skisync.py` | Lines the Salesforce ski bookings up with the ski sheet, by day and half day |
 | `roundup/skiseason.py` | The ski season week by week, and the volunteer and CE sheets in numbers |
 | `roundup/tv.py` | What the ski TV board shows (`views/tv.py` draws it) |
-| `roundup/eqsync.py` | Lines the Equestrian sheet's groups up with the NAC Equestrian Outlook calendar |
+| `roundup/eqsync.py` | Lines the Equestrian sheet up with the NAC Equestrian Outlook calendar (groups) and with GoMeddo (lessons and their readiness) |
+| `roundup/rules_catalog.toml` | Every rule's name, source, numbers, status (confirmed or TO CONFIRM) and the role that may approve an exception; plus allowed overlaps, shared equipment pools and pilots. `roundup/catalog.py` reads and checks it |
+| `roundup/groupsplan.py` | The Big Picture plan against what's reserved (by group and by night), and lodge turnovers |
 | `roundup/store.py` | Roundup's own store (SQLite at `data/raw/roundup.db`; in memory per visitor in sample mode): tables shaped like future Salesforce objects, who may change what (`RIGHTS`), and the change log |
 | `roundup/planning.py` | Lays the store's assignments and duties over the schedule, works out weekly hours and time off, and previews what a new assignment would break |
 | `roundup/sample_store.py` | Builds `data/sample/store_seed.json`, the sample's starting plans (with planted conflicts) |
@@ -419,7 +440,10 @@ The step-by-step guide for the Salesforce admin and IT is `docs/SALESFORCE_CONNE
 
 ## Still to confirm with NAC staff
 
-Values marked **TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
+Rules marked **TO CONFIRM** in `roundup/rules_catalog.toml` (listed on About the data): which document
+each HR rule comes from, the arena's horse limit, housekeeping's turns a day, the bike pool sizes, how
+many days out an unfilled volunteer spot is flagged, and the instructor level names. Values marked
+**TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
 season, support-level staffing ratios, whether individual lessons count toward the per-block program
 limit, whether "Park City Mountain Village" means McGrath Mountain Center, ski lesson and shift times
 per half day, and the school-schedule codes SSH (read as SS) and EQ (read as EAL). Also: that a

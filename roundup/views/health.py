@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from .. import catalog
 from .. import config as C
 from .. import data
 from .. import skisync, ui
@@ -144,6 +145,8 @@ def render(ctx: ui.Context) -> None:
         for msg in snap.messages:
             st.markdown(f"- {ui._md(msg)}")
 
+    _rules_catalog()
+
     ui.section("Still to confirm")
     st.markdown(
         "- **Season boundaries** (max programs per block): Winter Nov 25 – Apr 15, Spring to May 31, Summer to "
@@ -159,3 +162,45 @@ def render(ctx: ui.Context) -> None:
         "- **HandsOn Connect** (volunteer shifts) isn't in Metabase; drop an export in data/raw/manual/ to include it.\n"
         "- **Logo:** add the full-color logo as assets/nac_logo.png (the site only has a white version).")
     ui.show_details(ctx, PAGE)
+
+
+def _rules_catalog() -> None:
+    """Every rule Roundup checks, where it comes from and who may approve an exception (rules_catalog.toml)."""
+    ui.section("Rules Roundup checks")
+    rules_ = catalog.rules()
+    st.caption(f"{ui.plural(len(rules_), 'rule')} from roundup/rules_catalog.toml: each one's source, whether it is "
+               "a conflict or something to check, and the role that may approve an exception on Conflicts. "
+               "“TO CONFIRM” means NAC hasn't signed off on the numbers yet.")
+    sev = {"conflict": "⚠ Conflict", "check": "ⓘ To check"}
+    table = pd.DataFrame([{
+        "Rule": r.name, "What it checks": r.description, "Kind": sev.get(r.severity, r.severity),
+        "Programs": ", ".join(r.programs) or "All",
+        "Numbers": ", ".join(f"{k.replace('_', ' ')} {_fmt(v)}" for k, v in r.settings.items()),
+        "Source": r.source, "Exception approved by": r.exception_approver or "—",
+        "Status": ("✔ " if r.status == "confirmed" else "⚠ ") + r.status} for r in rules_.values()])
+    st.dataframe(table, hide_index=True, width="stretch", key="health_rules",
+                 column_config={"What it checks": st.column_config.TextColumn(width="large"),
+                                "Source": st.column_config.TextColumn(width="medium")})
+    allowed = catalog.allowed()
+    pools = catalog.pools()
+    pilots = catalog.pilots()
+    if allowed:
+        ui.subsection("Allowed overlaps")
+        st.markdown("\n".join(f"- **{ui._md(a.description)}** Shown as an approved exception, never a conflict "
+                               f"(approved by {a.approver}; {a.status})." for a in allowed))
+    if pools:
+        ui.subsection("Shared equipment")
+        st.markdown("\n".join(f"- **{ui._md(p.name)}**: {p.count}, shared by {', '.join(p.programs)} ({p.status})."
+                               for p in pools))
+    if pilots:
+        ui.subsection("Pilot programs")
+        st.markdown("\n".join(f"- **{ui._md(p.department)}**: {ui._md(p.goal)}"
+                               + (f" Checks off while piloting: {', '.join(p.checks_off)}." if p.checks_off
+                                  else " Every check is on.") for p in pilots))
+
+
+def _fmt(v) -> str:
+    if isinstance(v, (list, tuple)):
+        return "–".join(str(x) for x in v) if len(v) == 2 and all(isinstance(x, (int, float)) for x in v) \
+            else ", ".join(str(x) for x in v)
+    return str(v)

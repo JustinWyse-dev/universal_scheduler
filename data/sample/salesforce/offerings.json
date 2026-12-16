@@ -1870,7 +1870,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 6.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1882,7 +1882,7 @@
     "lesson_type": "Equipment",
     "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
     "spots_remaining": "2",
-    "capacity_booked": "0.667",
+    "capacity_booked": "0.714",
     "is_request": "false",
     "is_waitlist": "false"
    }

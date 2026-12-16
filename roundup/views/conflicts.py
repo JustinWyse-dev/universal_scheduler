@@ -7,8 +7,10 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
+from .. import catalog
 from .. import config as C
 from .. import reconcile, rules, ui
+from . import assign
 
 PAGE = "conflicts"
 
@@ -38,9 +40,56 @@ def _when(v: dict) -> str:
     return f"Week of {day}" if v.get("rule_id") in rules.WEEKLY_RULES else day
 
 
+def _approval_id(ctx: ui.Context, key: str) -> int | None:
+    ok = ctx.plans.overrides if ctx.plans is not None else pd.DataFrame()
+    if ok.empty:
+        return None
+    hit = ok[(ok["violation_key"] == key) & (ok["status"] == "active")]
+    return int(hit.iloc[0]["id"]) if not hit.empty else None
+
+
+def _approve(ctx: ui.Context, v: dict) -> None:
+    ctx.store.add("overrides", ctx.view.role, f"Approved an exception: {v['rule']} ({_when(v)})",
+                  violation_key=v["key"], rule_id=v["rule_id"], details=v["message"][:300],
+                  approved_by_role=ctx.view.role, status="active")
+    assign.done(f"Approved as an exception: {v['rule']}. It stays listed under Approved.")
+
+
+def _withdraw(ctx: ui.Context, rid: int, v: dict) -> None:
+    ctx.store.update("overrides", rid, ctx.view.role, f"Withdrew the exception: {v['rule']} ({_when(v)})",
+                     action="withdrawn", status="withdrawn")
+    assign.done(f"Withdrawn: {v['rule']} counts as a conflict again.")
+
+
+def _approval_controls(v: dict, ctx: ui.Context) -> None:
+    """Who may approve an exception to this rule (the rules catalog says), and the button for that role."""
+    r = catalog.rule(v["rule_id"])
+    approver = r.exception_approver if r else ""
+    if v["severity"] == "approved":
+        rid = _approval_id(ctx, v["key"])
+        if rid is not None and ctx.can("overrides"):
+            k = ui.wkey("unapprove", v["key"])
+            if st.button("Withdraw the approval", key=k, icon=":material/undo:", type="tertiary"):
+                _withdraw(ctx, rid, v)
+            ui.name_button(k, f"Withdraw the approval: {v['rule']}, {_when(v)}")
+        return
+    if v["severity"] != "conflict" or not approver:
+        return
+    if ctx.can("overrides") and approver == ctx.view.role:
+        k = ui.wkey("approve", v["key"])
+        if st.button("Approve as an exception", key=k, icon=":material/verified:",
+                     help="It stays listed, marked Approved, and stops counting as a conflict. The change log keeps "
+                          "who approved it. Nothing changes in Outlook or Salesforce."):
+            _approve(ctx, v)
+        ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
+    else:
+        st.caption(f"An exception to this rule is approved by: {approver}.")
+
+
 def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
-    cls = "rb-alert" if v["severity"] == "conflict" else "rb-check"
-    tag = "⚠ Conflict" if v["severity"] == "conflict" else "ⓘ Check"
+    cls = {"conflict": "rb-alert", "approved": "rb-ok"}.get(v["severity"], "rb-check")
+    tag = {"conflict": "⚠ Conflict", "approved": f"✔ Approved exception ({v.get('approved_by') or 'allowed'})"}.get(
+        v["severity"], "ⓘ Check")
     if v["request_only"]:
         tag = "? Needs a request"
     draft = bool(ctx.draft_ids & set(v["event_ids"]))
@@ -54,8 +103,14 @@ def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
             st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:")
         if v["recommendation"]:
             st.markdown(f"**Suggested fix:** {ui._md(v['recommendation'])}")
+        r = catalog.rule(v["rule_id"])
+        if r is not None:
+            st.markdown(f"<div class='rb-muted' style='font-size:.82rem'>Rule from: {html.escape(r.source)}"
+                        + (" · numbers TO CONFIRM" if r.status != "confirmed" else "") + "</div>",
+                        unsafe_allow_html=True)
         if v["event_ids"]:
             _evidence(v["event_ids"], ctx, key=v["key"])
+        _approval_controls(v, ctx)
         if dismissed:
             st.button("Restore", key=ui.wkey("restore", v["key"]), on_click=ui.restore, args=(v["key"],))
         else:
@@ -138,13 +193,15 @@ def render(ctx: ui.Context) -> None:
     c = st.columns([2, 2, 2])
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=28, key="conf_dates")
-    show = c[1].segmented_control("Show", ["Conflicts", "Checks"], selection_mode="multi", default=["Conflicts"],
-                                  key="conf_show", help="Checks are softer: unconfirmed times, tight turnarounds, "
-                                  "custom group times.") or ["Conflicts"]
+    show = c[1].segmented_control("Show", ["Conflicts", "Checks", "Approved"], selection_mode="multi",
+                                  default=["Conflicts"], key="conf_show",
+                                  help="Checks are softer: unconfirmed times, tight turnarounds, custom group times. "
+                                       "Approved: exceptions a role approved, or ones the rules catalog allows "
+                                       "(still listed, never counted as conflicts).") or ["Conflicts"]
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
     picked = c[2].multiselect("Rules", rule_names, key="conf_rules")
-    show_dismissed = st.toggle("Show items I dismissed", key="conf_dismissed",
+    show_dismissed = st.toggle(f"Show items I dismissed ({len(ui.dismissed())})", key="conf_dismissed",
                                help="Dismissed items stay hidden in this browser tab until you show them again")
 
     v = all_v.copy()
@@ -154,7 +211,7 @@ def render(ctx: ui.Context) -> None:
         weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
         reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
         v = v[(reach >= first) & (v["date"] <= last)]
-        wanted = {"Conflicts": "conflict", "Checks": "check"}
+        wanted = {"Conflicts": "conflict", "Checks": "check", "Approved": "approved"}
         v = v[v["severity"].isin([wanted[s] for s in show])]
         if picked:
             v = v[v["rule"].isin(picked)]
@@ -166,11 +223,19 @@ def render(ctx: ui.Context) -> None:
     attention = ctx.attention[(ctx.attention["date"] >= first) & (ctx.attention["date"] <= last)]
     attention = attention[attention["event_id"].isin(ctx.events["event_id"])]
 
+    in_range = all_v.copy()
+    if not in_range.empty:
+        in_range = in_range[(in_range["date"] >= first) & (in_range["date"] <= last)]
+        in_range = in_range[~in_range["key"].isin(gone)]
+
+    def n(sev: str) -> int:
+        return int((in_range["severity"] == sev).sum()) if not in_range.empty else 0
     m = st.columns(4)
-    m[0].metric("Conflicts", int((live["severity"] == "conflict").sum()) if not live.empty else 0)
-    m[1].metric("Checks", int((live["severity"] == "check").sum()) if not live.empty else 0)
-    m[2].metric("Pending holds & requests", len(pending))
-    m[3].metric("Dismissed this session", len(hidden))
+    m[0].metric("Conflicts", n("conflict"))
+    m[1].metric("Checks", n("check"))
+    m[2].metric("Approved exceptions", n("approved"), help="Still listed under Show → Approved; not counted as "
+                                                           "conflicts anywhere.")
+    m[3].metric("Pending holds & requests", len(pending))
 
     found = reconcile.build(ctx.snap.events, (first, last))
     if not found.empty and ctx.view.role != "Leadership":
@@ -178,6 +243,7 @@ def render(ctx: ui.Context) -> None:
     sf_tab = f"Salesforce vs calendar ({len(found)})" if len(found) else "Salesforce vs calendar"
     tabs = st.tabs(["Conflicts & checks", "Pending holds & requests", "Needs attention", sf_tab, "Meeting agenda"])
     with tabs[0]:
+        assign.show_done()
         if live.empty:
             st.success("✔ Nothing to resolve in this range and view.")
         by_rule = live.groupby("rule").size().sort_values(ascending=False) if not live.empty else pd.Series(dtype=int)

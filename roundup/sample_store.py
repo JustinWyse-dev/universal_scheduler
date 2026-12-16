@@ -49,7 +49,8 @@ def _work(events: pd.DataFrame) -> pd.DataFrame:
 def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str]) -> dict:
     seed: dict[str, list[dict]] = {k: [] for k in ("availability_patterns", "availability_exceptions", "duties",
                                                    "assignments", "horses", "horse_unavailable",
-                                                   "change_requests", "volunteer_needs", "audit_log")}
+                                                   "change_requests", "volunteer_needs", "staff_levels",
+                                                   "audit_log")}
     log = seed["audit_log"]
     names = dict(zip(staff["staff_id"], staff["name"]))
     vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"])
@@ -250,6 +251,15 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
             log.append({"at": at(WEEK - timedelta(days=1), 9), "role": "Program manager", "action": "added",
                         "table_name": "change_requests",
                         "summary": f"Asked for a {kind.lower()} on {ev['title']} ({ev['start']:%a %b} {ev['start'].day})"})
+    # -- instructor levels: a few per program team, so pick lists show them (the rest are "Not set") ----------
+    teach = staff[staff["role"].isin(["instructor", "program specialist"])].sort_values(["department", "name"])
+    for dept, grp in teach.groupby("department"):
+        for i, sid in enumerate(list(grp["staff_id"])[:3]):
+            level = C.INSTRUCTOR_LEVELS[(i + 2) % len(C.INSTRUCTOR_LEVELS)]
+            seed["staff_levels"].append({"staff_id": sid, "department": dept, "level": level,
+                                         "set_by_role": "Program manager"})
+    log.append({"at": at(WEEK - timedelta(days=3), 8), "role": "Program manager", "action": "added",
+                "table_name": "staff_levels", "summary": f"Set levels for {len(seed['staff_levels'])} instructors"})
     log.sort(key=lambda r: r["at"])
     return seed
 

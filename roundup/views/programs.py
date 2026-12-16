@@ -5,10 +5,13 @@ Every calendar in config.CALENDARS names a "view". Tailored views:
               booked beside it), the week at a glance, the season by week, volunteer shifts (front and
               back of house, counts only), CE trainings, the team's Outlook calendar and the Salesforce
               match. Links to the TV board (?board=ski-tv).
-  equestrian  the session sheet: each day as the sheet lays it out, the week, horses x days,
-              volunteer spots, and the sheet's groups against the NAC Equestrian Outlook calendar
+  equestrian  the session sheet: each day as the sheet lays it out (with GoMeddo's readiness), the week,
+              horses x days, volunteer spots, the sheet's groups against the NAC Equestrian Outlook
+              calendar, and the sheet's lessons against GoMeddo
   school      the school district term: visits, the monthly rotation, room notes
-  lodge       lodge rooms x nights
+  groups      the week, and the Big Picture plan against what's reserved (by group and by night)
+  lodge       lodge rooms x nights, the day's turnovers against housekeeping, and the plan by night
+  interns     interns x days (shifts and duties, hours against each intern's limit), and the week
   vehicles    vehicles x days
   volunteers  volunteers x days
 Everything else uses "week": seven day columns of colored cards, one per
@@ -18,6 +21,7 @@ config.CALENDARS. The week follows the day shared with Home and Calendar.
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, time, timedelta
 
 import pandas as pd
@@ -25,8 +29,9 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import data, people, rules, skiseason, skisync, ui
+from .. import catalog, data, eqsync, groupsplan, people, rules, skiseason, skisync, ui
 from ..sources import equestrian, ski
+from .prepare import reader as sf_reader
 
 PAGE = "programs"
 NOON, HALF_PAST = time(12, 0), time(12, 30)
@@ -561,10 +566,11 @@ def _picked_ski_day() -> None:
         ui.set_day(st.session_state["ski_day"])
 
 
-def _needs_export(what: str, kind: str, ask: str) -> None:
+def _needs_export(what: str, kind: str, ask: str,
+                  kept: str = "names are dropped on the way in; only counts are kept") -> None:
     """A tab whose export hasn't come in yet: say so, who has it, and the one command that brings it in."""
     st.markdown(f"<div class='rb-banner' role='note'><strong>ⓘ No {html.escape(what)} yet.</strong> "
-                f"{html.escape(ask)} Then bring it in (names are dropped on the way in; only counts are kept):"
+                f"{html.escape(ask)} Then bring it in ({html.escape(kept)}):"
                 "</div>", unsafe_allow_html=True)
     st.code(f'.\\.venv\\Scripts\\python.exe -m roundup.import_schedule {kind} "<the downloaded file>.xlsx"',
             language="powershell")
@@ -883,6 +889,8 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
         st.info(f"Nothing on the session sheet for {day:%A, %B} {day.day}.")
         return
     rows = _eq_rows(ctx, day, day).set_index("event_id")
+    gm = _eq_gomeddo(ctx)
+    ready = dict(zip(gm["sheet_event_id"], gm["readiness"])) if not gm.empty else {}
     table = []
     for ev in lessons.to_dict("records"):
         r = rows.loc[ev["event_id"]] if ev["event_id"] in rows.index else None
@@ -897,15 +905,18 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
             "Instructor": ", ".join(people.short_name(ctx.staff_name(s)) for s in ev["staff"]) or "—",
             "Horses": ", ".join(ev["equipment"]) or "—",
             "Volunteers": f"{filled} of {len(roles)} filled · {equestrian.role_summary(roles)}" if roles else "—",
+            **({"GoMeddo": eqsync.readiness_label(ready.get(ev["event_id"], "")) or "Not in GoMeddo"} if ready else {}),
             "Notes": " · ".join(notes)})
     ui.event_table(pd.DataFrame(table), lessons["event_id"], f"eq-day-{day:%Y%m%d}", PAGE, width="stretch",
-                   hint="Tick a row to open the lesson. Riders show as initials; volunteers are counted, never named.",
+                   hint="Tick a row to open the lesson. Riders show as initials; volunteers are counted, never named."
+                        + (" GoMeddo: how ready GoMeddo says the lesson is (see Sheet and GoMeddo)." if ready else ""),
                    # Every width set (they fit a laptop screen); larger text scrolls sideways.
                    column_config={"Time": st.column_config.TextColumn(width=_px(120)),
                                   "Lesson": st.column_config.TextColumn(width=_px(220)),
                                   "Instructor": st.column_config.TextColumn(width=_px(95)),
                                   "Horses": st.column_config.TextColumn(width=_px(125)),
                                   "Volunteers": st.column_config.TextColumn(width=_px(215)),
+                                  "GoMeddo": st.column_config.TextColumn(width=_px(130)),
                                   "Notes": st.column_config.TextColumn(width=_px(165))})
 
 
@@ -1033,6 +1044,70 @@ def _eq_outlook(ctx: ui.Context) -> None:
                         "with Outlook's time in its notes. Meetings, barn chores and closures aren't compared.")
 
 
+def _eq_gomeddo(ctx: ui.Context) -> pd.DataFrame:
+    """The session sheet's lessons against GoMeddo's (empty when GoMeddo has no Equestrian lessons in this mode)."""
+    try:
+        records = sf_reader(ctx).gomeddo_reservations(resource_types=C.GOMEDDO_EQ_RESOURCE_TYPES)
+    except Exception:  # a reader that can't answer (live mode not set up): the sheet still shows
+        records = []
+    lessons = eqsync.gomeddo_lessons(records)
+    if lessons.empty:
+        return pd.DataFrame(columns=eqsync.GOMEDDO_COLUMNS)
+    return eqsync.compare_gomeddo(ctx.snap.eq_rows, lessons)
+
+
+_GM_STATUS = {"times differ": "⚠ Times differ", "only in GoMeddo": "ⓘ Only in GoMeddo",
+              "only on the sheet": "⚠ Only on the sheet", "same": "✔ Same"}
+
+
+def _readiness_key() -> None:
+    """GoMeddo's colors, in words: each status has its own icon, so color is never the only signal."""
+    items = "".join(f"<li><span aria-hidden='true'>{icon}</span> <strong>{html.escape(name)}</strong> "
+                    f"<span class='rb-muted'>(GoMeddo shows it {color})</span>: {html.escape(meaning)}</li>"
+                    for name, (icon, color, meaning) in eqsync.READINESS.items())
+    with st.expander("What GoMeddo's readiness means", icon=":material/help:"):
+        st.markdown(f"<ul class='rb-key'>{items}</ul>", unsafe_allow_html=True)
+
+
+def _eq_gomeddo_tab(ctx: ui.Context) -> None:
+    """The sheet's lessons against GoMeddo's, for every day on the sheet."""
+    gm = _eq_gomeddo(ctx)
+    if gm.empty:
+        st.info("GoMeddo has no Equestrian lessons in this mode yet. They come from Salesforce once the "
+                "connection is set up (see About the data); until then the session sheet is the schedule.")
+        return
+    counts = gm["status"].value_counts().to_dict()
+    ready = gm["readiness"].value_counts().to_dict()
+    st.markdown("<div class='rb-stats'>"
+                + _pill(counts.get("only on the sheet", 0), "only on the sheet", alert=True)
+                + _pill(counts.get("times differ", 0), "with different times", alert=True)
+                + _pill(counts.get("only in GoMeddo", 0), "only in GoMeddo")
+                + _pill(counts.get("same", 0), "the same")
+                + _pill(ready.get("Needs work", 0), "need work in GoMeddo", alert=True, one="needs work in GoMeddo")
+                + "</div>", unsafe_allow_html=True)
+    _readiness_key()
+    table = pd.DataFrame({
+        "Date": [f"{d:%a %b} {d.day}" for d in gm["date"]],
+        "Status": gm["status"].map(_GM_STATUS),
+        "On the sheet": [f"{rules.fmt_range(s, e)} {_eq_who(t)}" if t else "—"
+                         for s, e, t in zip(gm["sheet_start"], gm["sheet_end"], gm["sheet_title"])],
+        "In GoMeddo": [f"{rules.fmt_range(s, e)} {_eq_who(t)}" if t else "—"
+                       for s, e, t in zip(gm["gomeddo_start"], gm["gomeddo_end"], gm["gomeddo_title"])],
+        "Readiness": gm["readiness"].map(eqsync.readiness_label),
+        "Check": ["⚠ " + c if c else "" for c in gm["check"]]})
+    ids = [[i] if i else [] for i in gm["sheet_event_id"]]
+    ui.event_table(table, ids, "eq-gm", PAGE, width="stretch",
+                   hint="Tick a sheet row to open the lesson. Lessons are matched by day and title; GoMeddo's "
+                        "instructor is checked against the sheet's. Roundup only reads GoMeddo: fix a difference "
+                        "in GoMeddo or on the sheet.",
+                   column_config={"Date": st.column_config.TextColumn(width=_px(90)),
+                                  "Status": st.column_config.TextColumn(width=_px(140)),
+                                  "On the sheet": st.column_config.TextColumn(width=_px(230)),
+                                  "In GoMeddo": st.column_config.TextColumn(width=_px(230)),
+                                  "Readiness": st.column_config.TextColumn(width=_px(125)),
+                                  "Check": st.column_config.TextColumn(width=_px(190))})
+
+
 def _picked_eq_day() -> None:
     if st.session_state.get("eq_day"):
         ui.set_day(st.session_state["eq_day"])
@@ -1052,8 +1127,8 @@ def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) ->
     stamp = _eq_stamp(ctx)
     if stamp:
         st.caption(stamp)
-    tab_day, tab_week, tab_horses, tab_vol, tab_sync = st.tabs(
-        ["Day sheet", "Week", "Horses", "Volunteer spots", "Sheet and Outlook"])
+    tab_day, tab_week, tab_horses, tab_vol, tab_sync, tab_gm = st.tabs(
+        ["Day sheet", "Week", "Horses", "Volunteer spots", "Sheet and Outlook", "Sheet and GoMeddo"])
     with tab_day:
         st.segmented_control("Day", days, key="eq_day", required=True, label_visibility="collapsed",
                              on_change=_picked_eq_day, format_func=lambda d: _day_head(d, today))
@@ -1066,6 +1141,8 @@ def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) ->
         _eq_volunteers(ctx, days, today)
     with tab_sync:
         _eq_outlook(ctx)
+    with tab_gm:
+        _eq_gomeddo_tab(ctx)
 
 
 # ---------------------------------------------------------------------------
@@ -1075,7 +1152,7 @@ def _overlaps_day(ev, d: date) -> bool:
     return ev["start"] < pd.Timestamp(d) + pd.Timedelta(days=1) and ev["end"] > pd.Timestamp(d)
 
 
-def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
     evs = rules.active(ui.in_range(ctx.snap.events, days[0], days[-1]))
     evs = evs[evs["cals"].apply(lambda cs: "lodge" in cs).astype(bool)]
     rooms = sorted(set(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "lodge room", "name"])
@@ -1104,6 +1181,223 @@ def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None
     _board("Lodge room", [f"{_day_head(d, today)} night" for d in days], rows)
     st.caption("One cell per room per night (who is in the room at 8 PM). From Booker25 via Metabase; guest "
                "names are never pulled.")
+
+
+def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
+    """Rooms checking out, checking in and turning the same day, against what housekeeping can turn."""
+    turns = groupsplan.turnovers(ctx.snap.events, days[0], days[-1])
+    cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
+    check_in = catalog.setting("lodge_turnover", "check_in", "16:00")
+    over = turns[turns["over"]]
+    st.markdown("<div class='rb-stats'>"
+                + _pill(int(turns["out"].sum()), "rooms checking out this week", one="room checking out this week")
+                + _pill(int(turns["same_day"].sum()), "same-day turns", one="same-day turn")
+                + _pill(len(over), "days over what housekeeping can turn", alert=True,
+                        one="day over what housekeeping can turn") + "</div>", unsafe_allow_html=True)
+    stays = groupsplan.lodge_stays(ctx.snap.events, program_only=False)
+
+    def ids_for(d, col):
+        if stays.empty:
+            return []
+        on = stays[stays[col].dt.date == d]
+        return list(on["event_id"])
+
+    rows_out, rows_in, rows_same, rows_cap = [], [], [], []
+    for r in turns.to_dict("records"):
+        d = r["day"]
+        label = f"{d:%a %b} {d.day}"
+        if r["out"]:
+            text = f"⚠ {r['out']}" if r["over"] else str(r["out"])
+            said = ui.plural(r["out"], "room") + " checking out" + (f"; housekeeping can turn {cap}" if r["over"] else "")
+            rows_out.append(_cell(text, "lodge", "rb-unstaffed" if r["over"] else "",
+                                  f"{r['out'] - cap} over" if r["over"] else "", said,
+                                  ids=ids_for(d, "end"), heading=f"Checking out · {label}"))
+        else:
+            rows_out.append("<span class='rb-muted'>—</span>")
+        rows_in.append(_cell(str(r["in"]), "lodge", tip=ui.plural(r["in"], "room") + " checking in",
+                             ids=ids_for(d, "start"), heading=f"Checking in · {label}")
+                       if r["in"] else "<span class='rb-muted'>—</span>")
+        rows_same.append(f"<strong>{r['same_day']}</strong>" if r["same_day"] else "<span class='rb-muted'>—</span>")
+        rows_cap.append(f"<span class='rb-muted'>{cap}</span>")
+    _board("Lodge turnovers", [_day_head(d, today) for d in days],
+           [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same),
+            ("Housekeeping can turn", rows_cap, "rb-total")])
+    st.caption(f"A room that checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a "
+               f"room checking out and in on one day. Housekeeping can turn {cap} rooms a day (rules catalog, "
+               "TO CONFIRM). Click a count to see the stays. Lodge & operations approves an exception on Conflicts.")
+
+
+def _clock(hhmm: str) -> str:
+    try:
+        return rules.fmt_time(pd.Timestamp(f"2000-01-01 {hhmm}"))
+    except ValueError:
+        return str(hhmm)
+
+
+def _plan_missing() -> None:
+    _needs_export("Big Picture plan", "bigpicture",
+                  "Ask Groups & Military for the Big Picture sheet, downloaded from Google Sheets as Excel.",
+                  kept="group names, days, head counts and room counts are kept; people are never read")
+
+
+def _plan_by_night(ctx: ui.Context, days: list[date], today: date) -> None:
+    """Lodge rooms the Big Picture plan needs each night, against Program rooms reserved in GoMeddo."""
+    plan = ctx.snap.big_picture
+    if plan is None or plan.empty:
+        _plan_missing()
+        return
+    p = groupsplan.plan_frame(plan)
+    last = max([days[-1], *[d for d in p["last_day"] if pd.notna(d)]])
+    nights = groupsplan.by_night(plan, ctx.snap.events, days[0], last)
+    if nights.empty:
+        st.info("The plan needs no lodge rooms from this week on, and none are reserved for programs.")
+        return
+    counts = nights["status"].value_counts().to_dict()
+    st.markdown("<div class='rb-stats'>"
+                + _pill(counts.get(groupsplan.MORE_PLANNED, 0), "nights the plan needs more rooms", alert=True,
+                        one="night the plan needs more rooms")
+                + _pill(counts.get(groupsplan.MORE_RESERVED, 0), "nights with more reserved than planned",
+                        one="night with more reserved than planned")
+                + _pill(counts.get(groupsplan.MATCHES, 0), "nights that match", one="night that matches")
+                + "</div>", unsafe_allow_html=True)
+    icon = {groupsplan.MATCHES: "✔", groupsplan.MORE_PLANNED: "⚠", groupsplan.MORE_RESERVED: "ⓘ"}
+    table = pd.DataFrame({
+        "Night": [f"{d:%a %b} {d.day}" + (" · tonight" if d == today else "") for d in nights["night"]],
+        "Groups on the plan": [", ".join(g) or "—" for g in nights["planned_groups"]],
+        "Rooms planned": nights["planned_rooms"], "Program rooms reserved": nights["reserved_rooms"],
+        "Status": [f"{icon[s]} {s}" for s in nights["status"]]})
+    st.dataframe(table, hide_index=True, width="stretch")
+    st.caption("GoMeddo's lodge stays don't name the group, so nights are compared as totals: Program rooms "
+               "reserved against rooms the plan needs. " + _imported(ctx, "big_picture"))
+
+
+def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+    tab_rooms, tab_turns, tab_plan = st.tabs(["Rooms by night", "Turnovers", "Plan vs reserved"])
+    with tab_rooms:
+        _lodge_rooms(ctx, days, today)
+    with tab_turns:
+        _lodge_turnovers(ctx, days, today)
+    with tab_plan:
+        _plan_by_night(ctx, days, today)
+
+
+# ---------------------------------------------------------------------------
+# Groups & Military: the week, and the Big Picture plan against what's reserved
+# ---------------------------------------------------------------------------
+_GROUP_ICON = {groupsplan.BOOKED: "✔", groupsplan.ESTIMATE: "ⓘ", groupsplan.NOT_YET: "⚠"}
+
+
+def _span(first: date, last: date) -> str:
+    if first == last:
+        return f"{first:%a %b} {first.day}"
+    if first.month == last.month:
+        return f"{first:%b} {first.day} – {last.day}"
+    return f"{first:%b} {first.day} – {last:%b} {last.day}"
+
+
+def _plan_by_group(ctx: ui.Context, today: date) -> None:
+    plan = ctx.snap.big_picture
+    if plan is None or plan.empty:
+        _plan_missing()
+        return
+    groups = groupsplan.by_group(plan, ctx.snap.events)
+    groups = groups[groups["last_day"] >= today - timedelta(days=7)].sort_values(["first_day", "group"])
+    if groups.empty:
+        st.info("Nothing on the Big Picture plan from last week on.")
+        return
+    counts = groups["status"].value_counts().to_dict()
+    st.markdown("<div class='rb-stats'>"
+                + _pill(counts.get(groupsplan.NOT_YET, 0), "groups not booked yet", alert=True, one="group not booked yet")
+                + _pill(counts.get(groupsplan.ESTIMATE, 0), "only a Salesforce estimate",
+                        one="only a Salesforce estimate")
+                + _pill(counts.get(groupsplan.BOOKED, 0), "booked") + "</div>", unsafe_allow_html=True)
+    table = pd.DataFrame({
+        "Dates": [_span(a, b) for a, b in zip(groups["first_day"], groups["last_day"])],
+        "Group": groups["group"],
+        "Kind": groups["kind"].map(lambda k: {"overnight": "Overnight", "day": "Day group"}.get(k, str(k).title())),
+        "People (plan)": [str(int(n)) if pd.notna(n) else "—" for n in groups["planned_people"]],
+        "Status": [f"{_GROUP_ICON.get(s, '')} {s}" for s in groups["status"]],
+        "Check": ["⚠ " + n if n else "" for n in groups["people_note"]]})
+    ui.event_table(table, list(groups["event_ids"]), "grp-plan", PAGE, width="stretch",
+                   hint="Tick a booked row to open its bookings. Groups are matched to the calendar and to "
+                        "Salesforce's estimates by name and dates; head counts are compared, people never named. "
+                        + _imported(ctx, "big_picture"),
+                   column_config={"Dates": st.column_config.TextColumn(width=_px(120)),
+                                  "Group": st.column_config.TextColumn(width=_px(220)),
+                                  "Kind": st.column_config.TextColumn(width=_px(95)),
+                                  "People (plan)": st.column_config.TextColumn(width=_px(95)),
+                                  "Status": st.column_config.TextColumn(width=_px(190)),
+                                  "Check": st.column_config.TextColumn(width=_px(260))})
+
+
+def view_groups(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+    tab_week, tab_plan, tab_nights = st.tabs(["Week", "Plan vs reserved", "Lodge rooms by night"])
+    with tab_week:
+        view_week(ctx, cal, days, today)
+    with tab_plan:
+        _plan_by_group(ctx, today)
+    with tab_nights:
+        _plan_by_night(ctx, days, today)
+
+
+# ---------------------------------------------------------------------------
+# Interns: who is where each day, and hours against each intern's limit
+# ---------------------------------------------------------------------------
+_DUTY = re.compile(r"\b(administrivia|meeting|huddle|training|orientation|check-?in)\b", re.I)
+
+
+def _intern_ids(ctx: ui.Context, evs: pd.DataFrame) -> list[str]:
+    on_cal = {s for ids in evs[evs["cals"].apply(lambda cs: "interns" in cs).astype(bool)]["staff"] for s in ids}
+    roles = dict(zip(ctx.snap.staff["staff_id"], ctx.snap.staff["role"]))
+    named = {sid for sid, r in roles.items() if r == "intern"}
+    return sorted((on_cal | named) & set(roles), key=ctx.staff_name)
+
+
+def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
+    tab_board, tab_week = st.tabs(["Board", "Week"])
+    with tab_week:
+        view_week(ctx, cal, days, today)
+    with tab_board:
+        week = ui.in_range(ctx.snap.events, days[0], days[-1])
+        banners = week[(week["event_type"] == "banner") & week["cals"].apply(lambda cs: "interns" in cs).astype(bool)]
+        if not banners.empty:
+            ui.banner_line(banners, max(days[0], min(banners["start"]).date()), PAGE)
+        evs = rules.active(week)
+        evs = evs[evs["event_type"] != "banner"]
+        interns = _intern_ids(ctx, evs)
+        if not interns:
+            st.info("No interns scheduled this week.")
+            return
+        summary = rules.staff_week_summary(evs, ctx.snap.staff[ctx.snap.staff["staff_id"].isin(interns)],
+                                           weeks=[days[0]])
+        hours = {r["staff_id"]: r for r in summary.to_dict("records")}
+        recs = evs.to_dict("records")
+        rows, duties = [], 0
+        for sid in interns:
+            cells = []
+            for d in days:
+                hits = sorted((e for e in recs if sid in e["staff"] and _overlaps_day(e, d)), key=lambda e: e["start"])
+                out = []
+                for e in hits:
+                    if e["event_type"] == "time off":
+                        out.append(_cell("Time off", "staff", "rb-open", ids=[e["event_id"]]))
+                        continue
+                    duty = bool(_DUTY.search(str(e["title"])))
+                    duties += duty
+                    when = "all day" if e["all_day"] else rules.fmt_range(e["start"], e["end"])
+                    out.append(_cell(e["title"], e["cal"], "rb-open" if duty else "",
+                                     f"duty · {when}" if duty else when, ids=[e["event_id"]]))
+                cells.append("".join(out))
+            h = hours.get(sid, {})
+            limit, worked = h.get("limit"), h.get("hours", 0)
+            flag = limit is not None and pd.notna(limit) and worked > limit
+            total = (f"<strong>{'⚠ ' if flag else ''}{worked:g} h</strong>"
+                     + (f" <span class='rb-muted'>of {limit:g}</span>" if limit is not None and pd.notna(limit) else ""))
+            rows.append((ctx.staff_name(sid), [*cells, total]))
+        _board("Intern", [_day_head(d, today) for d in days], rows, totals="Hours")
+        st.caption("Every shift, program and duty each intern is on this week, from any calendar; click one to "
+                   "open it. Duties (administrivia, meetings, trainings) have a dotted edge and say \"duty\". "
+                   "Hours count toward each intern's weekly limit; days off and limits are checked on Conflicts.")
 
 
 def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
@@ -1238,7 +1532,8 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources:
 
 
 VIEWS = {"ski": view_ski, "equestrian": view_equestrian, "school": view_school, "lodge": view_lodge,
-         "vehicles": view_vehicles, "volunteers": view_volunteers, "week": view_week}
+         "groups": view_groups, "interns": view_interns, "vehicles": view_vehicles,
+         "volunteers": view_volunteers, "week": view_week}
 
 
 def render(ctx: ui.Context) -> None:

@@ -259,7 +259,7 @@ def _group_schedule(ctx: ui.Context) -> None:
 
     wanted = sum(n[1] for n in needs)
     conflicts = problems[problems["severity"] == "conflict"] if not problems.empty else problems
-    checks = problems[problems["severity"] != "conflict"] if not problems.empty else problems
+    checks = problems[problems["severity"] == "check"] if not problems.empty else problems
     m = st.columns(4)
     m[0].metric("Placed", f"{len(placed)} of {wanted}")
     m[1].metric("Request only", int((placed["status"] == "Request only").sum()) if not placed.empty else 0)

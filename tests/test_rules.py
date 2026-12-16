@@ -392,3 +392,129 @@ def test_days_off_text_reads_plainly():
     assert rules.days_off_text(0) == "No days off"
     assert rules.days_off_text(1) == "Only 1 day off"
     assert rules.days_off_text(2) == "Only 2 days off"
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: department checks from the rules catalog
+# ---------------------------------------------------------------------------
+def _horses(*names) -> pd.DataFrame:
+    return resources_df(*[(f"horse:{n}", n, "horse") for n in names])
+
+
+def test_arena_horse_limit_counts_horses_at_once():
+    herd = ["Ash", "Birch", "Cedar", "Dune", "Elm", "Fern"]
+    a = ev("Group lesson · 3 riders", start=f"{WED} 15:00", end=f"{WED} 16:00", location="The Ranch",
+           equipment=herd[:3], department="Equestrian")
+    b = ev("Group lesson · 3 riders", start=f"{WED} 15:30", end=f"{WED} 16:30", location="The Ranch",
+           equipment=herd[3:], department="Equestrian")
+    hits = rules.check_arena_horse_limit(events(a, b), _horses(*herd))
+    assert len(hits) == 1 and "6 horses" in hits[0].message and hits[0].severity == "conflict"
+    later = {**b, "start": f"{WED} 16:00", "end": f"{WED} 17:00"}  # back to back: never more than 3 at once
+    assert rules.check_arena_horse_limit(events(a, later), _horses(*herd)) == []
+
+
+def test_arena_horse_limit_only_in_indoor_seasons():
+    herd = ["Ash", "Birch", "Cedar", "Dune", "Elm", "Fern"]
+    summer = "2027-07-07"
+    a = ev("Lesson", start=f"{summer} 15:00", end=f"{summer} 16:00", location="The Ranch", equipment=herd[:3])
+    b = ev("Lesson", start=f"{summer} 15:00", end=f"{summer} 16:00", location="The Ranch", equipment=herd[3:])
+    assert rules.check_arena_horse_limit(events(a, b), _horses(*herd)) == []
+
+
+def test_volunteer_unfilled_is_a_check_within_days_out():
+    notes = "Interns/Volunteer: 2 needed"
+    soon = ev("IC - Group One", notes=notes)
+    later = ev("IC - Group Two", start="2026-12-20 12:45", end="2026-12-20 14:00", notes=notes)
+    hits = rules.check_volunteer_unfilled(events(soon, later), date(2026, 12, 8))
+    assert len(hits) == 1 and hits[0].severity == "check" and "tomorrow" in hits[0].message
+    assert rules.check_volunteer_unfilled(events(soon), None) == []
+
+
+def test_staffable_capacity_needs_hours_on_file():
+    from roundup import planning
+    team = staff_df(person("ann", department="Equestrian"), person("bo", department="Equestrian"))
+    lessons = events(*[ev(f"Private lesson · {i}", department="Equestrian", event_type="individual lesson",
+                          start=f"{WED} 15:00", end=f"{WED} 15:50") for i in "ABC"])
+    assert rules.check_staffable_capacity(lessons, team, planning.Plans()) == []  # nobody's hours: not judged
+    pats = pd.DataFrame([{"id": i, "staff_id": sid, "weekday": 2, "start_time": "09:00", "end_time": "17:00",
+                          "effective_from": "2026-01-01", "effective_to": None, "status": "approved"}
+                         for i, sid in enumerate(["ann", "bo"], 1)])
+    plans = planning.Plans(availability_patterns=pats)
+    hits = rules.check_staffable_capacity(lessons, team, plans)
+    assert len(hits) == 1 and "3 Equestrian lessons" in hits[0].message and "only 2" in hits[0].message
+    assert hits[0].severity == "check"
+
+
+def test_lodge_turnover_over_housekeeping():
+    stays = [ev(f"Lodge Room {n} – Program", event_type="lodge stay", rooms=[f"Lodge Room {n}"],
+                start=f"{MON} 16:00", end=f"{WED} 11:00", department="Lodge") for n in range(101, 106)]
+    hits = rules.check_lodge_turnover(events(*stays))
+    assert len(hits) == 1 and "5 lodge rooms" in hits[0].message and hits[0].severity == "check"
+    assert rules.check_lodge_turnover(events(*stays[:4])) == []
+
+
+def test_equipment_pool_keeps_sessions_first():
+    from roundup import catalog
+    fat = next(p for p in catalog.pools() if "FTB" in p.programs)
+    a = ev("FTB - Group One", booked=fat.count - 1, department="Adventure")
+    b = ev("FTB - Winter Session", booked=3, event_type="session", department="Adventure")
+    hits = rules.check_equipment_pools(events(a, b))
+    assert len(hits) == 1 and fat.name in hits[0].message
+    assert "move “FTB - Group One”" in hits[0].recommendation
+    assert rules.check_equipment_pools(events(a)) == []  # one program alone is never flagged
+    use = rules.pool_use(events(a, b))
+    assert int(use.loc[use["pool"] == fat.name, "needed"].iloc[0]) == fat.count + 2
+
+
+def test_two_departments_first_name_matches_one_other_person():
+    staff = staff_df(person("ski-rowan", name="Rowan", department="Ski & Snowboard"),
+                     person("rowan-drift", name="Rowan Drift", department="Recreation"),
+                     person("sam-oak", name="Sam Oak", department="Recreation"))
+    work = events(ev("Ski lesson", staff=["ski-rowan"]))
+    hits = rules.check_two_departments(work, staff)
+    assert len(hits) == 1 and "Rowan Drift" in hits[0].message and hits[0].severity == "check"
+    twin = staff_df(person("ski-rowan", name="Rowan", department="Ski & Snowboard"),
+                    person("rowan-drift", name="Rowan Drift", department="Recreation"),
+                    person("rowan-pine", name="Rowan Pine", department="Adventure"))
+    assert rules.check_two_departments(work, twin) == []  # two possible matches: can't say
+
+
+def test_allowed_overlap_is_listed_as_approved():
+    gf = ev("GF - Sample Troop", event_type="GF shift", start=f"{WED} 8:00", end=f"{WED} 16:00", staff=["fac"],
+            group_name="Sample Troop", department="Groups & Military")
+    prog = ev("IC - Other Group", staff=["fac"])
+    hits = rules.check_allowed_overlaps(events(gf, prog), staff_df(person("fac", role="group facilitator")))
+    assert len(hits) == 1 and hits[0].severity == "approved" and hits[0].approved_by == "Program manager"
+    same = {**prog, "group_name": "Sample Troop", "title": "IC - Sample Troop"}
+    assert rules.check_allowed_overlaps(events(gf, same), staff_df(person("fac"))) == []
+
+
+def test_apply_approvals_marks_hits_approved_and_skips_withdrawn():
+    found = rules.violations_frame(rules.check_no_double_booked_programs(
+        events(ev("AR - Group One"), ev("AR - Group Two"))))
+    key = found["key"].iloc[0]
+    ok = pd.DataFrame([{"violation_key": key, "approved_by_role": "Program manager", "status": "active"}])
+    out = rules.apply_approvals(found.copy(), ok)
+    assert out["severity"].iloc[0] == "approved" and out["approved_by"].iloc[0] == "Program manager"
+    gone = ok.assign(status="withdrawn")
+    assert rules.apply_approvals(found.copy(), gone)["severity"].iloc[0] == "conflict"
+
+
+def test_pilot_can_turn_a_check_off_for_its_own_bookings(monkeypatch):
+    from roundup import catalog
+    df = events(ev("AR - Group One", department="Equestrian"), ev("AR - Group Two", department="Equestrian"))
+    found = rules.violations_frame(rules.check_no_double_booked_programs(df))
+    monkeypatch.setattr(catalog, "checks_off", lambda: {"Equestrian": {"double_booked_program"}})
+    assert rules.drop_pilot_checks(found, df).empty
+    monkeypatch.setattr(catalog, "checks_off", lambda: {"Recreation": {"double_booked_program"}})
+    assert len(rules.drop_pilot_checks(found, df)) == 1
+
+
+def test_sample_plants_each_department_check(sample_snapshot):
+    s = sample_snapshot
+    v = rules.run_all_checks(s.events, s.staff, s.resources, s.window, today=date(2026, 12, 15))
+    found = set(v["rule_id"])
+    for rule_id in ("arena_horse_limit", "equipment_pool", "lodge_turnover", "two_departments",
+                    "volunteer_unfilled"):
+        assert rule_id in found, rule_id
+    assert "approved" in set(v["severity"])

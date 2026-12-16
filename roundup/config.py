@@ -5,6 +5,10 @@ brand colors, departments and how sources map to them, locations, time
 blocks, program codes and the NAC scheduling rules. Values marked
 "TO CONFIRM" are placeholders that NAC staff still need to check.
 
+The numbers each rule checks against live in roundup/rules_catalog.toml (with the
+document each comes from and who may approve an exception); this file reads them
+from there, so change them in the catalog.
+
 No real people belong in this file: it is committed and the sample version of
 the app is public. Per-person settings (roles, hour limits) for real data go
 in data/raw/staff_overrides.csv, which is never committed.
@@ -14,6 +18,8 @@ from __future__ import annotations
 import os
 from datetime import date, time
 from pathlib import Path
+
+from .catalog import setting as _rule_setting
 
 # ---------------------------------------------------------------------------
 # App identity
@@ -80,8 +86,8 @@ SF_FULL_SYNC_HOURS = 24        # between incremental syncs (by SystemModstamp), 
 SF_LIVE_REFRESH_SECONDS = 300  # how often live mode looks again
 # How old a source may be before Roundup marks it stale (⚠ on its "as of"), in hours. TO CONFIRM.
 STALE_AFTER_HOURS = 30
-# Exports (Phase 5) refuse to build from a source older than this, in hours. TO CONFIRM.
-EXPORT_MAX_AGE_HOURS = 24
+# Exports (Phase 5) refuse to build from a source older than this, in hours (catalog: export_stale).
+EXPORT_MAX_AGE_HOURS = int(_rule_setting("export_stale", "max_age_hours", 24))
 # A prepared file should be uploaded, then deleted, within this many hours (its manifest says when). TO CONFIRM.
 EXPORT_EXPIRES_HOURS = 24
 # GoMeddo schedule import: "a" = GoMeddo's own schedule CSV (preferred; columns TO CONFIRM), "b" = a raw
@@ -317,8 +323,9 @@ TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so
 # Roundup's own store (roundup/store.py): availability, duties, assignments, horses
 # ---------------------------------------------------------------------------
 MY_SCHEDULE_DAYS = 14        # "My schedule" looks this far ahead (staff asked for 2+ weeks)
-HORSE_DAILY_LIMIT = 3        # lessons a horse may work in a day, TO CONFIRM with Equestrian
-HORSE_WEEKLY_LIMIT = 12      # and in a week, TO CONFIRM
+# Lessons a horse may work in a day and in a week (catalog: horse_work_limit), TO CONFIRM with Equestrian.
+HORSE_DAILY_LIMIT = int(_rule_setting("horse_work_limit", "daily", 3))
+HORSE_WEEKLY_LIMIT = int(_rule_setting("horse_work_limit", "weekly", 12))
 
 # ---------------------------------------------------------------------------
 # Equestrian session sheet (one tab per week, downloaded from Google Sheets)
@@ -339,6 +346,14 @@ EQUESTRIAN_SCHEDULE_FILE = "equestrian_schedule.csv"
 # the time-block rules (TO CONFIRM).
 SCHOOL_DISTRICT_FILE = "school_district.csv"
 SCHOOL_DISTRICT_LABEL = "SLC School District"
+
+# ---------------------------------------------------------------------------
+# Big Picture (Groups & Military and Adventure's planning workbook): groups, days, people and lodge
+# rooms only (roundup/sources/bigpicture.py). Its exact layout is TO CONFIRM.
+# ---------------------------------------------------------------------------
+BIG_PICTURE_FILE = "big_picture.csv"
+# Instructor levels, shown next to names when choosing staff (TO CONFIRM: each department's own words).
+INSTRUCTOR_LEVELS = ["In training", "Level 1", "Level 2", "Level 3", "Lead"]
 # Codes used in school schedules that aren't NAC program codes (TO CONFIRM).
 PROGRAM_CODE_ALIASES = {"SSH": "SS", "EQ": "EAL"}
 # Sources whose events set their own times (skip the time-block rules).
@@ -385,14 +400,14 @@ CALENDARS: dict[str, dict] = {
     "slcsd": {"label": SCHOOL_DISTRICT_LABEL, "group": "Community & groups", "family": "community",
               "view": "school"},
     "groups": {"label": "Groups & Military", "group": "Community & groups", "family": "community",
-               "view": "week"},
+               "view": "groups"},
     # Off by default: estimated future group days, not bookings.
     "estimates": {"label": "Group estimates (not booked)", "group": "Community & groups",
                   "family": "community", "view": "week", "default": False},
     "lodge": {"label": "Lodge", "group": "Operations", "family": "operations", "view": "lodge"},
     "vehicles": {"label": "Vehicles", "group": "Operations", "family": "operations", "view": "vehicles"},
     "volunteers": {"label": "Volunteers", "group": "Operations", "family": "operations", "view": "volunteers"},
-    "interns": {"label": "Interns", "group": "Operations", "family": "operations", "view": "week"},
+    "interns": {"label": "Interns", "group": "Operations", "family": "operations", "view": "interns"},
     # Off by default: people's time off and duty, not programs (Home lists them under "On duty").
     "staff": {"label": "On duty & time off", "group": "Operations", "family": "operations", "view": "week",
               "default": False},
@@ -528,8 +543,12 @@ MANUAL_SOURCES = {
 EVENT_TYPES = [
     "session", "individual lesson", "offering", "day group", "overnight group", "camp",
     "staff shift", "GF shift", "flex", "MOD", "on call", "time off", "vehicle", "room booking",
-    "lodge stay", "training", "meeting",
+    "lodge stay", "training", "meeting", "banner",
 ]
+# Week-long all-day entries on these calendars ("Winter Internship Week 4", "President's Day Camp")
+# are banners: containers over the days under them, shown above the day, never counted as work.
+BANNER_CALENDARS = ("camps", "internschedule", "coachinterns")
+BANNER_MIN_DAYS = 3
 # Programs (count toward rules about program blocks).
 PROGRAM_EVENT_TYPES = ("session", "individual lesson", "offering", "day group", "overnight group", "camp")
 GROUP_EVENT_TYPES = ("day group", "overnight group", "camp")
@@ -576,7 +595,8 @@ SEASONS = [
     ("Summer", (6, 1), (8, 31)),
     ("Fall", (9, 1), (11, 24)),
 ]
-MAX_PROGRAMS_PER_BLOCK = {"Summer": 6, "Fall": 6, "Winter": 2, "Spring": 2}
+MAX_PROGRAMS_PER_BLOCK = dict(_rule_setting("block_capacity", "max_per_block",
+                                            {"Summer": 6, "Fall": 6, "Winter": 2, "Spring": 2}))
 SKI_SEASON = (date(2026, 11, 25), date(2027, 4, 15))
 
 # ---------------------------------------------------------------------------
@@ -624,9 +644,9 @@ PROGRAMS: dict[str, dict] = {
 # Programs counted against "max programs per time block" (the Recreation /
 # Adventure schedule). TO CONFIRM: whether individual lessons count.
 BLOCK_CAP_CODES = ("AR", "CY", "MTB", "IC", "OC", "CC", "PS", "WS", "PB", "TB", "NS", "SS", "FTB", "SH")
-BIKE_SHARING_CODES = ("CY", "MTB")
+BIKE_SHARING_CODES = tuple(_rule_setting("bike_sharing", "codes", ["CY", "MTB"]))
 # Programs whose day limit is a hard rule (others' day limits are the usual schedule only).
-WEEKDAYS_ONLY_CODES = ("PS", "WS")
+WEEKDAYS_ONLY_CODES = tuple(_rule_setting("weekdays_only", "codes", ["PS", "WS"]))
 
 # ---------------------------------------------------------------------------
 # Booking priority (1 = highest)
@@ -646,9 +666,10 @@ PRIORITY_LABELS = {
 # Staff rules
 # ---------------------------------------------------------------------------
 STAFF_ROLES = ["instructor", "group facilitator", "program specialist", "manager", "intern", "volunteer"]
-HOURLY_MAX_WEEKLY_HOURS = 41
-MIN_DAYS_OFF_PER_WEEK = 2
-SPECIALIST_HOURS_RANGE = (30, 40)
+# The three below come from the rules catalog (weekly_hours, days_off, specialist_hours).
+HOURLY_MAX_WEEKLY_HOURS = int(_rule_setting("weekly_hours", "hourly_max", 41))
+MIN_DAYS_OFF_PER_WEEK = int(_rule_setting("days_off", "min_per_week", 2))
+SPECIALIST_HOURS_RANGE = tuple(_rule_setting("specialist_hours", "range", [30, 40]))
 OPEN_HOURS_THRESHOLD = 6  # "has open hours another department could use"
 # Roles assumed salaried (no hourly cap) unless staff_overrides.csv says otherwise.
 SALARIED_ROLES = ("manager",)

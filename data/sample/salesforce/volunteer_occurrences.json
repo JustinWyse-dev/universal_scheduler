@@ -1,5 +1,5 @@
 {
- "totalSize": 46,
+ "totalSize": 48,
  "done": true,
  "records": [
   {
@@ -530,9 +530,27 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000030"
    },
    "Id": "a0OS00000000000030",
+   "Name": "Leader; Leader; Leader · Group lesson · 3 riders",
+   "Start_Date_Time__c": "2026-12-15T23:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-16T01:30:00.000+0000",
+   "Volunteer_Opportunity__c": "a0VS00000000000001",
+   "Volunteer_Opportunity__r": {
+    "Name": "Equestrian private lesson volunteers"
+   },
+   "Location__c": "a0LS00000000000001",
+   "Volunteer_Coordinator__c": "003S00000000000001",
+   "Volunteers_Needed__c": 3.0,
+   "Status__c": "Open"
+  },
+  {
+   "attributes": {
+    "type": "<HandsOn Connect occurrence object>",
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000031"
+   },
+   "Id": "a0OS00000000000031",
    "Name": "Leader · Private lesson · T.C.",
-   "Start_Date_Time__c": "2026-12-16T21:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-16T23:00:00.000+0000",
+   "Start_Date_Time__c": "2026-12-15T23:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-16T01:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -545,30 +563,12 @@
   {
    "attributes": {
     "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000031"
-   },
-   "Id": "a0OS00000000000031",
-   "Name": "Leader; Sidewalker · Private lesson · K.R.",
-   "Start_Date_Time__c": "2026-12-16T21:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-16T23:00:00.000+0000",
-   "Volunteer_Opportunity__c": "a0VS00000000000001",
-   "Volunteer_Opportunity__r": {
-    "Name": "Equestrian private lesson volunteers"
-   },
-   "Location__c": "a0LS00000000000001",
-   "Volunteer_Coordinator__c": "003S00000000000001",
-   "Volunteers_Needed__c": 2.0,
-   "Status__c": "Open"
-  },
-  {
-   "attributes": {
-    "type": "<HandsOn Connect occurrence object>",
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000032"
    },
    "Id": "a0OS00000000000032",
-   "Name": "Leader · Private lesson · D.W.",
-   "Start_Date_Time__c": "2026-12-16T22:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-17T00:00:00.000+0000",
+   "Name": "Leader · Private lesson · K.R.",
+   "Start_Date_Time__c": "2026-12-16T21:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-16T23:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -584,9 +584,9 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000033"
    },
    "Id": "a0OS00000000000033",
-   "Name": "Leader; Sidewalker · Private lesson · F.D.",
-   "Start_Date_Time__c": "2026-12-16T22:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-17T00:00:00.000+0000",
+   "Name": "Leader; Sidewalker · Private lesson · D.W.",
+   "Start_Date_Time__c": "2026-12-16T21:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-16T23:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -602,6 +602,42 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000034"
    },
    "Id": "a0OS00000000000034",
+   "Name": "Leader · Private lesson · F.D.",
+   "Start_Date_Time__c": "2026-12-16T22:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-17T00:00:00.000+0000",
+   "Volunteer_Opportunity__c": "a0VS00000000000001",
+   "Volunteer_Opportunity__r": {
+    "Name": "Equestrian private lesson volunteers"
+   },
+   "Location__c": "a0LS00000000000001",
+   "Volunteer_Coordinator__c": "003S00000000000001",
+   "Volunteers_Needed__c": 1.0,
+   "Status__c": "Open"
+  },
+  {
+   "attributes": {
+    "type": "<HandsOn Connect occurrence object>",
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000035"
+   },
+   "Id": "a0OS00000000000035",
+   "Name": "Leader; Sidewalker · Private lesson · G.D.",
+   "Start_Date_Time__c": "2026-12-16T22:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-17T00:00:00.000+0000",
+   "Volunteer_Opportunity__c": "a0VS00000000000001",
+   "Volunteer_Opportunity__r": {
+    "Name": "Equestrian private lesson volunteers"
+   },
+   "Location__c": "a0LS00000000000001",
+   "Volunteer_Coordinator__c": "003S00000000000001",
+   "Volunteers_Needed__c": 2.0,
+   "Status__c": "Open"
+  },
+  {
+   "attributes": {
+    "type": "<HandsOn Connect occurrence object>",
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000036"
+   },
+   "Id": "a0OS00000000000036",
    "Name": "Leader; Leader; Sidewalker · Group lesson · 2 riders",
    "Start_Date_Time__c": "2026-12-16T23:45:00.000+0000",
    "End_Date_Time__c": "2026-12-17T01:30:00.000+0000",
@@ -617,48 +653,12 @@
   {
    "attributes": {
     "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000035"
-   },
-   "Id": "a0OS00000000000035",
-   "Name": "Leader · Private lesson · D.D.",
-   "Start_Date_Time__c": "2026-12-17T21:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-17T23:00:00.000+0000",
-   "Volunteer_Opportunity__c": "a0VS00000000000001",
-   "Volunteer_Opportunity__r": {
-    "Name": "Equestrian private lesson volunteers"
-   },
-   "Location__c": "a0LS00000000000001",
-   "Volunteer_Coordinator__c": "003S00000000000001",
-   "Volunteers_Needed__c": 1.0,
-   "Status__c": "Open"
-  },
-  {
-   "attributes": {
-    "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000036"
-   },
-   "Id": "a0OS00000000000036",
-   "Name": "Leader; Sidewalker · Private lesson · C.E.",
-   "Start_Date_Time__c": "2026-12-17T21:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-17T23:00:00.000+0000",
-   "Volunteer_Opportunity__c": "a0VS00000000000001",
-   "Volunteer_Opportunity__r": {
-    "Name": "Equestrian private lesson volunteers"
-   },
-   "Location__c": "a0LS00000000000001",
-   "Volunteer_Coordinator__c": "003S00000000000001",
-   "Volunteers_Needed__c": 2.0,
-   "Status__c": "Open"
-  },
-  {
-   "attributes": {
-    "type": "<HandsOn Connect occurrence object>",
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000037"
    },
    "Id": "a0OS00000000000037",
-   "Name": "Leader · Private lesson · A.F.",
-   "Start_Date_Time__c": "2026-12-17T22:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-18T00:00:00.000+0000",
+   "Name": "Leader · Private lesson · C.E.",
+   "Start_Date_Time__c": "2026-12-17T21:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-17T23:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -674,9 +674,9 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000038"
    },
    "Id": "a0OS00000000000038",
-   "Name": "Leader; Sidewalker · Private lesson · B.H.",
-   "Start_Date_Time__c": "2026-12-17T22:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-18T00:00:00.000+0000",
+   "Name": "Leader; Sidewalker · Private lesson · A.F.",
+   "Start_Date_Time__c": "2026-12-17T21:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-17T23:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -692,27 +692,9 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000039"
    },
    "Id": "a0OS00000000000039",
-   "Name": "Leader; Leader; Sidewalker · Group lesson · 2 riders",
-   "Start_Date_Time__c": "2026-12-17T23:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-18T01:30:00.000+0000",
-   "Volunteer_Opportunity__c": "a0VS00000000000001",
-   "Volunteer_Opportunity__r": {
-    "Name": "Equestrian private lesson volunteers"
-   },
-   "Location__c": "a0LS00000000000001",
-   "Volunteer_Coordinator__c": "003S00000000000001",
-   "Volunteers_Needed__c": 3.0,
-   "Status__c": "Open"
-  },
-  {
-   "attributes": {
-    "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000040"
-   },
-   "Id": "a0OS00000000000040",
-   "Name": "Leader · Private lesson · H.S.",
-   "Start_Date_Time__c": "2026-12-18T21:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-18T23:00:00.000+0000",
+   "Name": "Leader · Private lesson · B.H.",
+   "Start_Date_Time__c": "2026-12-17T22:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-18T00:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -725,12 +707,12 @@
   {
    "attributes": {
     "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000041"
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000040"
    },
-   "Id": "a0OS00000000000041",
-   "Name": "Leader; Sidewalker · Private lesson · G.T.",
-   "Start_Date_Time__c": "2026-12-18T21:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-18T23:00:00.000+0000",
+   "Id": "a0OS00000000000040",
+   "Name": "Leader; Sidewalker · Private lesson · G.H.",
+   "Start_Date_Time__c": "2026-12-17T22:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-18T00:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -743,12 +725,30 @@
   {
    "attributes": {
     "type": "<HandsOn Connect occurrence object>",
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000041"
+   },
+   "Id": "a0OS00000000000041",
+   "Name": "Leader; Leader; Leader; Sidewalker · Group lesson · 3 riders",
+   "Start_Date_Time__c": "2026-12-17T23:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-18T01:30:00.000+0000",
+   "Volunteer_Opportunity__c": "a0VS00000000000001",
+   "Volunteer_Opportunity__r": {
+    "Name": "Equestrian private lesson volunteers"
+   },
+   "Location__c": "a0LS00000000000001",
+   "Volunteer_Coordinator__c": "003S00000000000001",
+   "Volunteers_Needed__c": 4.0,
+   "Status__c": "Open"
+  },
+  {
+   "attributes": {
+    "type": "<HandsOn Connect occurrence object>",
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000042"
    },
    "Id": "a0OS00000000000042",
-   "Name": "Leader · Private lesson · D.N.",
-   "Start_Date_Time__c": "2026-12-18T22:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-19T00:00:00.000+0000",
+   "Name": "Leader · Private lesson · G.T.",
+   "Start_Date_Time__c": "2026-12-18T21:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-18T23:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -764,9 +764,9 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000043"
    },
    "Id": "a0OS00000000000043",
-   "Name": "Leader; Sidewalker · Private lesson · K.C.",
-   "Start_Date_Time__c": "2026-12-18T22:45:00.000+0000",
-   "End_Date_Time__c": "2026-12-19T00:00:00.000+0000",
+   "Name": "Leader; Sidewalker · Private lesson · D.N.",
+   "Start_Date_Time__c": "2026-12-18T21:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-18T23:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
    "Volunteer_Opportunity__r": {
     "Name": "Equestrian private lesson volunteers"
@@ -782,6 +782,42 @@
     "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000044"
    },
    "Id": "a0OS00000000000044",
+   "Name": "Leader · Private lesson · K.C.",
+   "Start_Date_Time__c": "2026-12-18T22:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-19T00:00:00.000+0000",
+   "Volunteer_Opportunity__c": "a0VS00000000000001",
+   "Volunteer_Opportunity__r": {
+    "Name": "Equestrian private lesson volunteers"
+   },
+   "Location__c": "a0LS00000000000001",
+   "Volunteer_Coordinator__c": "003S00000000000001",
+   "Volunteers_Needed__c": 1.0,
+   "Status__c": "Open"
+  },
+  {
+   "attributes": {
+    "type": "<HandsOn Connect occurrence object>",
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000045"
+   },
+   "Id": "a0OS00000000000045",
+   "Name": "Leader; Sidewalker · Private lesson · W.R.",
+   "Start_Date_Time__c": "2026-12-18T22:45:00.000+0000",
+   "End_Date_Time__c": "2026-12-19T00:00:00.000+0000",
+   "Volunteer_Opportunity__c": "a0VS00000000000001",
+   "Volunteer_Opportunity__r": {
+    "Name": "Equestrian private lesson volunteers"
+   },
+   "Location__c": "a0LS00000000000001",
+   "Volunteer_Coordinator__c": "003S00000000000001",
+   "Volunteers_Needed__c": 2.0,
+   "Status__c": "Open"
+  },
+  {
+   "attributes": {
+    "type": "<HandsOn Connect occurrence object>",
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000046"
+   },
+   "Id": "a0OS00000000000046",
    "Name": "Leader; Leader; Leader; Sidewalker · Group lesson · 3 riders",
    "Start_Date_Time__c": "2026-12-18T23:45:00.000+0000",
    "End_Date_Time__c": "2026-12-19T01:30:00.000+0000",
@@ -797,10 +833,10 @@
   {
    "attributes": {
     "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000045"
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000047"
    },
-   "Id": "a0OS00000000000045",
-   "Name": "Leader · Private lesson · L.E.",
+   "Id": "a0OS00000000000047",
+   "Name": "Leader · Private lesson · E.S.",
    "Start_Date_Time__c": "2026-12-19T16:45:00.000+0000",
    "End_Date_Time__c": "2026-12-19T18:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",
@@ -815,10 +851,10 @@
   {
    "attributes": {
     "type": "<HandsOn Connect occurrence object>",
-    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000046"
+    "url": "/services/data/v64.0/sobjects/<HandsOn Connect occurrence object>/a0OS00000000000048"
    },
-   "Id": "a0OS00000000000046",
-   "Name": "Leader; Sidewalker · Private lesson · S.M.",
+   "Id": "a0OS00000000000048",
+   "Name": "Leader; Sidewalker · Private lesson · M.R.",
    "Start_Date_Time__c": "2026-12-19T17:45:00.000+0000",
    "End_Date_Time__c": "2026-12-19T19:00:00.000+0000",
    "Volunteer_Opportunity__c": "a0VS00000000000001",

@@ -1,5 +1,5 @@
 {
- "totalSize": 11,
+ "totalSize": 13,
  "done": true,
  "records": [
   {
@@ -113,6 +113,36 @@
     "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000008"
    },
    "Id": "a0QS00000000000008",
+   "Name": "Room 203 - Queen (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000009"
+   },
+   "Id": "a0QS00000000000009",
+   "Name": "Room 204 - 2 Twin (Lodge, National Ability Center)",
+   "B25__Resource_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Parent__r": {
+    "Name": "Lodge"
+   },
+   "B25__Capacity__c": 2.0
+  },
+  {
+   "attributes": {
+    "type": "B25__Resource__c",
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000010"
+   },
+   "Id": "a0QS00000000000010",
    "Name": "Indoor Arena",
    "B25__Resource_Type__r": {
     "Name": "Arena"
@@ -125,9 +155,9 @@
   {
    "attributes": {
     "type": "B25__Resource__c",
-    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000009"
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000011"
    },
-   "Id": "a0QS00000000000009",
+   "Id": "a0QS00000000000011",
    "Name": "Indoor Arena · Track 1",
    "B25__Resource_Type__r": {
     "Name": "Track"
@@ -140,9 +170,9 @@
   {
    "attributes": {
     "type": "B25__Resource__c",
-    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000010"
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000012"
    },
-   "Id": "a0QS00000000000010",
+   "Id": "a0QS00000000000012",
    "Name": "Indoor Arena · Track 2",
    "B25__Resource_Type__r": {
     "Name": "Track"
@@ -155,9 +185,9 @@
   {
    "attributes": {
     "type": "B25__Resource__c",
-    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000011"
+    "url": "/services/data/v64.0/sobjects/B25__Resource__c/a0QS00000000000013"
    },
-   "Id": "a0QS00000000000011",
+   "Id": "a0QS00000000000013",
    "Name": "Indoor Arena · Track 3",
    "B25__Resource_Type__r": {
     "Name": "Track"

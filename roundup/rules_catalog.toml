@@ -1,0 +1,360 @@
+# Roundup rules catalog: every check Roundup runs, where its numbers come from, and which role may
+# approve an exception. Read by roundup/catalog.py (tomllib); shown on "About the data".
+#
+# - Roles only, never names. Values with status = "TO CONFIRM" still need NAC sign-off.
+# - severity: "conflict" (a rule is broken) or "check" (worth a look).
+# - settings: the numbers the check uses. roundup/config.py reads them from here, so change them here.
+# - settings_in_config: structured settings that stay in roundup/config.py (time blocks, programs).
+# - Change a value, then run the tests: tests/test_catalog.py checks every entry.
+
+# ---------------------------------------------------------------------------
+# Programs and time blocks (Recreation Scheduling Guidelines)
+# ---------------------------------------------------------------------------
+[[rule]]
+id = "double_booked_program"
+name = "Program double-booked"
+description = "A program that can only run once at a time (archery, climbing outdoors, the challenge course, paddle and water sports, pickleball, sled hockey) is booked twice at once."
+programs = ["AR", "OC", "CC", "PS", "WS", "PB", "SH"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+settings_in_config = ["PROGRAMS (no_double_book)"]
+
+[[rule]]
+id = "bike_sharing"
+name = "Cycling and mountain biking share bikes"
+description = "Cycling and mountain biking draw on the same adaptive bikes, so they don't run at once unless a manager approves."
+programs = ["CY", "MTB"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+[rule.settings]
+codes = ["CY", "MTB"]
+
+[[rule]]
+id = "program_vs_session"
+name = "Program in the same block as its session"
+description = "A program isn't booked in the same time block as a session of that same program."
+programs = ["*"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+settings_in_config = ["REC_BLOCKS", "CC_BLOCKS"]
+
+[[rule]]
+id = "block_capacity"
+name = "Too many programs in one time block"
+description = "No more programs in a Recreation time block than the season allows."
+programs = ["AR", "CY", "MTB", "IC", "OC", "CC", "PS", "WS", "PB", "TB", "NS", "SS", "FTB", "SH"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+settings_in_config = ["SEASONS", "BLOCK_CAP_CODES"]
+[rule.settings]
+max_per_block = { Summer = 6, Fall = 6, Winter = 2, Spring = 2 }
+
+[[rule]]
+id = "time_blocks"
+name = "Outside the program's time blocks"
+description = "A program starts and ends inside one of its time blocks, never in the 12:00 to 12:30 staff lunch."
+programs = ["*"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+settings_in_config = ["REC_BLOCKS", "CC_BLOCKS", "SKI_BLOCKS", "EAL_BLOCKS", "TIME_BLOCK_EXEMPT_SOURCES"]
+
+[[rule]]
+id = "weekdays_only"
+name = "Not offered on this day"
+description = "Paddle and water sports run on weekdays only."
+programs = ["PS", "WS"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+[rule.settings]
+codes = ["PS", "WS"]
+
+[[rule]]
+id = "oc_groups_by_request"
+name = "Outdoor Climbing for groups is by request"
+description = "Outdoor climbing for a group is booked only by request."
+programs = ["OC"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+
+# ---------------------------------------------------------------------------
+# People
+# ---------------------------------------------------------------------------
+[[rule]]
+id = "staff_double_booked"
+name = "Staff member double-booked"
+description = "Nobody is on two things at once (setup and takedown time count), or scheduled during their time off."
+programs = ["*"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "weekly_hours"
+name = "Over weekly hour limit"
+description = "Hourly staff stay at or under their weekly limit."
+programs = ["*"]
+severity = "conflict"
+source = "NAC staffing rules (which document: TO CONFIRM)"
+exception_approver = "Leadership"
+status = "TO CONFIRM"
+[rule.settings]
+hourly_max = 41
+
+[[rule]]
+id = "days_off"
+name = "Fewer than 2 days off"
+description = "Everyone but volunteers gets at least two days off a week."
+programs = ["*"]
+severity = "conflict"
+source = "NAC staffing rules (which document: TO CONFIRM)"
+exception_approver = "Leadership"
+status = "TO CONFIRM"
+[rule.settings]
+min_per_week = 2
+
+[[rule]]
+id = "specialist_hours"
+name = "Program specialist outside 30–40 hours"
+description = "Program specialists work between 30 and 40 hours a week."
+programs = ["*"]
+severity = "conflict"
+source = "NAC staffing rules (which document: TO CONFIRM)"
+exception_approver = "Leadership"
+status = "TO CONFIRM"
+[rule.settings]
+range = [30, 40]
+
+[[rule]]
+id = "on_time_off"
+name = "Scheduled on time off"
+description = "Nobody is assigned in Roundup during approved time off."
+programs = ["*"]
+severity = "conflict"
+source = "Roundup availability (staff and their managers)"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "outside_availability"
+name = "Outside the person's weekly hours"
+description = "An assignment falls outside the weekly hours someone usually works."
+programs = ["*"]
+severity = "check"
+source = "Roundup availability (staff and their managers)"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "two_departments"
+name = "One person counted in two departments"
+description = "Winter program specialists work Ski & Snowboard too. A first name on a program sheet that matches one person in another department may be that person counted twice, so their hours split."
+programs = ["*"]
+severity = "check"
+source = "Build brief (Ski & Snowboard): count each person once across departments"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "staffable_capacity"
+name = "More lessons than staff to teach them"
+description = "More lessons at once than instructors who usually work then: booking has sold a slot staff can't cover."
+programs = ["*"]
+severity = "check"
+source = "Equestrian (GoMeddo pilot)"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+departments = ["Equestrian"]
+event_types = ["individual lesson", "session", "offering", "day group"]
+
+# ---------------------------------------------------------------------------
+# Rooms, vehicles, horses, equipment
+# ---------------------------------------------------------------------------
+[[rule]]
+id = "vehicle_double_booked"
+name = "Vehicle double-booked"
+description = "A vehicle has two bookings at once."
+programs = ["*"]
+severity = "conflict"
+source = "Vehicle Schedule"
+exception_approver = "Lodge & operations"
+status = "confirmed"
+
+[[rule]]
+id = "room_double_booked"
+name = "Room double-booked"
+description = "A bookable room (or lodge room) has two bookings at once."
+programs = ["*"]
+severity = "conflict"
+source = "Room mailboxes and GoMeddo"
+exception_approver = "Lodge & operations"
+status = "confirmed"
+
+[[rule]]
+id = "horse_double_booked"
+name = "Horse double-booked"
+description = "A horse is in two lessons at once."
+programs = ["EAL"]
+severity = "conflict"
+source = "Equestrian session sheet"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "horse_unavailable"
+name = "Horse not available"
+description = "A horse is in a lesson on a day it's out (rest, vet or farrier)."
+programs = ["EAL"]
+severity = "conflict"
+source = "Roundup horse roster"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "horse_work_limit"
+name = "Horse over its work limit"
+description = "A horse works more lessons in a day or a week than its limit."
+programs = ["EAL"]
+severity = "check"
+source = "EQ manual (Sept 2025)"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+daily = 3
+weekly = 12
+
+[[rule]]
+id = "arena_horse_limit"
+name = "Arena over its horse limit"
+description = "More horses working in an arena at once than it holds."
+programs = ["EAL"]
+severity = "conflict"
+source = "GoMeddo setup (Equestrian)"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+# Lessons at the Equestrian Center are counted against the indoor arena in these seasons.
+arena = "Indoor Arena"
+limit = 5
+indoor_seasons = ["Winter"]
+
+[[rule]]
+id = "equipment_pool"
+name = "Not enough equipment in a block"
+description = "Programs at the same time draw more from a shared pool (adaptive bikes) than it holds. Sessions come first, by booking priority."
+programs = ["CY", "MTB", "FTB"]
+severity = "conflict"
+source = "Recreation Scheduling Guidelines (bike sharing)"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "lodge_turnover"
+name = "Too many lodge rooms turning in one day"
+description = "More lodge rooms check out on one day than housekeeping can turn before the 4 PM check-in."
+programs = ["*"]
+severity = "check"
+source = "Groups & Military and the lodge team"
+exception_approver = "Lodge & operations"
+status = "TO CONFIRM"
+[rule.settings]
+rooms_per_day = 4
+check_in = "16:00"
+
+# ---------------------------------------------------------------------------
+# Volunteers and files
+# ---------------------------------------------------------------------------
+[[rule]]
+id = "volunteer_unfilled"
+name = "Volunteers still needed soon"
+description = "A lesson still needs volunteers this close to the day."
+programs = ["*"]
+severity = "check"
+source = "Volunteer team"
+exception_approver = "Volunteer team"
+status = "TO CONFIRM"
+[rule.settings]
+days_out = 3
+
+[[rule]]
+id = "export_stale"
+name = "Import file from old data"
+description = "An import file isn't made when any source it reads is older than this (Prepare files refuses it)."
+programs = ["*"]
+severity = "conflict"
+source = "Build brief (Prepare layer)"
+exception_approver = "Program manager"
+status = "confirmed"
+[rule.settings]
+max_age_hours = 24
+
+# ---------------------------------------------------------------------------
+# Allowed double-bookings: still shown (as "Approved"), never counted as a conflict.
+# A program manager can also approve a single double-booking on the Conflicts page.
+# ---------------------------------------------------------------------------
+[[allowed]]
+id = "facilitator_day_and_program"
+rule = "staff_double_booked"
+description = "A group facilitator booked for a group's whole day who also helps with a program during it."
+first_types = ["GF shift"]
+second_types = ["session", "individual lesson", "offering", "day group", "camp"]
+approver = "Program manager"
+source = "Groups & Military"
+status = "TO CONFIRM"
+
+# ---------------------------------------------------------------------------
+# Equipment pools: counts per block (equipment team to confirm the numbers).
+# draw = "booked": each person booked takes one; a number: each booking takes that many.
+# ---------------------------------------------------------------------------
+[[pool]]
+name = "Adaptive bikes"
+count = 8
+programs = ["CY", "MTB"]
+draw = "booked"
+default_draw = 4
+status = "TO CONFIRM"
+
+[[pool]]
+name = "Fat tire bikes"
+count = 6
+programs = ["FTB"]
+draw = "booked"
+default_draw = 4
+status = "TO CONFIRM"
+
+# ---------------------------------------------------------------------------
+# Mini-pilots: one department at a time (the Dec 15 demo, need 18). checks_off turns a check off
+# for that department's bookings during its pilot.
+# ---------------------------------------------------------------------------
+[[pilot]]
+department = "Equestrian"
+goal = "Plan one session in Roundup: lessons, horses, duties and volunteer occurrences, checked before they're published."
+checks_off = []
+status = "TO CONFIRM"
+
+[[pilot]]
+department = "Recreation"
+goal = "Re-staff a call-out from Open needs in under five minutes, with every block on one screen."
+checks_off = []
+status = "TO CONFIRM"
+
+[[pilot]]
+department = "Ski & Snowboard"
+goal = "Run the TV board upstairs for two weeks alongside the sheet."
+checks_off = []
+status = "TO CONFIRM"

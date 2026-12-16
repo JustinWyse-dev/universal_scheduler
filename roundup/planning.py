@@ -26,7 +26,7 @@ SOURCE = "roundup"
 KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
                "equipment": "equipment"}
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
-          "horse_unavailable", "change_requests")
+          "horse_unavailable", "change_requests", "overrides", "staff_levels")
 
 
 @dataclass
@@ -39,6 +39,8 @@ class Plans:
     horses: pd.DataFrame = field(default_factory=pd.DataFrame)
     horse_unavailable: pd.DataFrame = field(default_factory=pd.DataFrame)
     change_requests: pd.DataFrame = field(default_factory=pd.DataFrame)
+    overrides: pd.DataFrame = field(default_factory=pd.DataFrame)
+    staff_levels: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     @classmethod
     def from_store(cls, store) -> "Plans":
@@ -179,6 +181,15 @@ def _approved(df: pd.DataFrame) -> pd.DataFrame:
 def has_pattern(plans: Plans, staff_id: str) -> bool:
     p = _approved(plans.availability_patterns)
     return not p.empty and bool((p["staff_id"] == staff_id).any())
+
+
+def levels(plans: Plans) -> dict[str, str]:
+    """staff_id -> instructor level, the latest one set (Assignments, "Instructor levels")."""
+    lv = plans.staff_levels
+    if lv is None or lv.empty:
+        return {}
+    lv = lv.sort_values("id") if "id" in lv.columns else lv
+    return dict(zip(lv["staff_id"], lv["level"]))
 
 
 def hours_on(plans: Plans, staff_id: str, day: date) -> list[tuple[time, time]] | None:

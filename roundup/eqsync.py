@@ -152,3 +152,100 @@ def _row(day, status: str, s: dict | None, o: dict | None) -> dict:
             "outlook_title": o["title"] if o else "", "outlook_start": o["start"] if o else pd.NaT,
             "outlook_end": o["end"] if o else pd.NaT,
             "sheet_event_id": s["event_id"] if s else "", "outlook_event_id": o["event_id"] if o else ""}
+
+
+# ---------------------------------------------------------------------------
+# The session sheet against GoMeddo (Equestrian lessons as GoMeddo holds them)
+# ---------------------------------------------------------------------------
+# GoMeddo colors each lesson by how ready it is. Roundup says the same thing in words with an icon,
+# so nothing depends on color alone (and none of them is drawn in Moab Orange).
+READINESS = {
+    "Ready": ("✓", "green", "Instructor, horse and every volunteer spot are in place."),
+    "Partly ready": ("◐", "blue", "Instructor and horse are in place; some volunteer spots are open."),
+    "Needs work": ("⚠", "orange", "No instructor or no horse yet."),
+    "Open": ("○", "gray", "An open slot with no rider yet."),
+    "Unavailable": ("■", "black", "Blocked: the arena or horse can't be booked."),
+}
+READINESS_ORDER = tuple(READINESS)
+GOMEDDO_COLUMNS = ["date", "status", "readiness", "sheet_title", "sheet_start", "sheet_end", "gomeddo_title",
+                   "gomeddo_start", "gomeddo_end", "check", "sheet_event_id"]
+GOMEDDO_ORDER = ("only on the sheet", "only in GoMeddo", "times differ", "same")
+
+
+def readiness_label(status: str) -> str:
+    """'Partly ready' -> '◐ Partly ready' (an unknown status is shown as GoMeddo spells it)."""
+    status = str(status or "").strip()
+    if not status:
+        return ""
+    icon = READINESS.get(status, ("•",))[0]
+    return f"{icon} {status}"
+
+
+def gomeddo_lessons(records: list[dict], lodge_types=()) -> pd.DataFrame:
+    """GoMeddo reservations that aren't lodge rooms, local time: title, start, end, readiness, instructor."""
+    rows = []
+    for r in records or []:
+        res = r.get("B25__Resource__r") or {}
+        if (res.get("B25__Resource_Type__r") or {}).get("Name") in lodge_types:
+            continue
+        start, end = r.get("B25__StartLocal__c"), r.get("B25__EndLocal__c")
+        if not start or not end:
+            continue
+        rows.append({"id": r.get("Id", ""), "title": str(r.get("B25__Title__c") or ""),
+                     "start": pd.Timestamp(start), "end": pd.Timestamp(end),
+                     "readiness": (r.get("B25__Status__r") or {}).get("Name", "") or "",
+                     "instructor": (r.get("Instructor__r") or {}).get("Name", "") or ""})
+    return pd.DataFrame(rows, columns=["id", "title", "start", "end", "readiness", "instructor"])
+
+
+def _first(name: str) -> str:
+    return str(name).strip().split(" ")[0].lower() if str(name).strip() else ""
+
+
+def compare_gomeddo(sheet_rows: pd.DataFrame, lessons: pd.DataFrame) -> pd.DataFrame:
+    """Each sheet lesson against GoMeddo's lesson on the same day with the same title: the same, times differ,
+    or on one side only; with GoMeddo's readiness and a check when GoMeddo names another instructor or none.
+    Only days on the sheet are compared (GoMeddo runs further ahead)."""
+    if sheet_rows is None or sheet_rows.empty:
+        return pd.DataFrame(columns=GOMEDDO_COLUMNS)
+    rows = sheet_rows[sheet_rows["kind"] != "mod"].copy()
+    rows["day"] = pd.to_datetime(rows["date"]).dt.date
+    days = set(rows["day"])
+    gm = lessons.copy() if lessons is not None else pd.DataFrame(columns=["id", "title", "start", "end"])
+    gm = gm[gm["start"].dt.date.isin(days)] if not gm.empty else gm
+    used: set[str] = set()
+    out = []
+    for r in rows.sort_values(["day", "start"]).to_dict("records"):
+        s_start, s_end = pd.Timestamp(f"{r['day']} {r['start']}"), pd.Timestamp(f"{r['day']} {r['end']}")
+        same_day = gm[(gm["start"].dt.date == r["day"]) & (gm["title"] == r["title"]) & ~gm["id"].isin(used)] \
+            if not gm.empty else gm
+        if not same_day.empty:
+            same_day = same_day.assign(_gap=(same_day["start"] - s_start).abs()).sort_values("_gap")
+        g = same_day.iloc[0].to_dict() if not same_day.empty else None
+        sid = equestrian.row_event_id(r)
+        if g is None:
+            out.append({"date": r["day"], "status": "only on the sheet", "readiness": "", "sheet_title": r["title"],
+                        "sheet_start": s_start, "sheet_end": s_end, "gomeddo_title": "", "gomeddo_start": pd.NaT,
+                        "gomeddo_end": pd.NaT, "check": "", "sheet_event_id": sid})
+            continue
+        used.add(g["id"])
+        status = "same" if (g["start"], g["end"]) == (s_start, s_end) else "times differ"
+        teachers = [t.strip() for t in str(r.get("instructors", "")).split(";") if t.strip()]
+        check = ""
+        if teachers and not g["instructor"]:
+            check = "GoMeddo has no instructor"
+        elif g["instructor"] and _first(g["instructor"]) not in {_first(t) for t in teachers}:
+            check = f"GoMeddo says {g['instructor']}" if teachers else "The sheet has no instructor"
+        out.append({"date": r["day"], "status": status, "readiness": g["readiness"], "sheet_title": r["title"],
+                    "sheet_start": s_start, "sheet_end": s_end, "gomeddo_title": g["title"],
+                    "gomeddo_start": g["start"], "gomeddo_end": g["end"], "check": check, "sheet_event_id": sid})
+    for g in (gm[~gm["id"].isin(used)].to_dict("records") if not gm.empty else []):
+        out.append({"date": g["start"].date(), "status": "only in GoMeddo", "readiness": g["readiness"],
+                    "sheet_title": "", "sheet_start": pd.NaT, "sheet_end": pd.NaT, "gomeddo_title": g["title"],
+                    "gomeddo_start": g["start"], "gomeddo_end": g["end"], "check": "", "sheet_event_id": ""})
+    res = pd.DataFrame(out, columns=GOMEDDO_COLUMNS)
+    if not res.empty:
+        res["_o"] = res["status"].map({s: i for i, s in enumerate(GOMEDDO_ORDER)})
+        res["_t"] = res["sheet_start"].fillna(res["gomeddo_start"])
+        res = res.sort_values(["date", "_o", "_t"]).drop(columns=["_o", "_t"]).reset_index(drop=True)
+    return res

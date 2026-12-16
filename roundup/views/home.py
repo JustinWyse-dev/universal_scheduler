@@ -313,6 +313,7 @@ def render(ctx: ui.Context) -> None:
     if not attention.empty:
         attention = attention[(attention["date"] == day) & attention["event_id"].isin(set(day_events["event_id"]))]
     _attention(ctx, conflicts, attention)
+    ui.banner_line(day_events, day, PAGE)
     # From here on each ski lesson counts once (the sheet's row, not its Salesforce copy).
     shown = ctx.fold_ski(day_events)
     day_live = rules.active(shown)

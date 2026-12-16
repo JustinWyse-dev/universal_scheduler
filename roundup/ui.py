@@ -28,10 +28,16 @@ from .schema import events_for_csv
 # ---------------------------------------------------------------------------
 
 
+def _today_key() -> str:
+    """Today in Utah: part of the cache key, since "volunteers still needed soon" counts from today."""
+    return data.mountain_today().isoformat()
+
+
 @st.cache_resource(show_spinner="Loading the schedule snapshot…", max_entries=4)
-def _load(mode: str, stamp: float):
+def _load(mode: str, stamp: float, today: str = ""):
     snap = data.load_snapshot(mode)
-    violations = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window)
+    violations = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window,
+                                      today=date.fromisoformat(today) if today else None)
     attention = rules.needs_attention(snap.events, snap.ski_sync)
     return snap, violations, attention
 
@@ -42,7 +48,7 @@ def has_real_data() -> bool:
 
 def load(mode: str):
     """The snapshot, its rule results and what needs attention (cached until new files arrive)."""
-    return _load(mode, data.snapshot_stamp(mode))
+    return _load(mode, data.snapshot_stamp(mode), _today_key())
 
 
 def default_mode() -> str:
@@ -65,11 +71,12 @@ def open_store(mode: str) -> rstore.Store:
 
 
 @st.cache_resource(show_spinner="Adding Roundup's plans…", max_entries=24)
-def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plans):
-    snap, _, _ = _load(mode, stamp)
+def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plans, today: str = ""):
+    snap, _, _ = _load(mode, stamp, today)
     merged = planning.merge(snap.events, _plans, snap.staff)
     resources = planning.resources_with(snap.resources, merged, _plans)
-    violations = rules.run_all_checks(merged, snap.staff, resources, snap.window, plans=_plans)
+    violations = rules.run_all_checks(merged, snap.staff, resources, snap.window, plans=_plans,
+                                      today=date.fromisoformat(today) if today else None)
     attention = rules.needs_attention(merged, snap.ski_sync)
     return replace(snap, events=merged, resources=resources), violations, attention
 
@@ -83,9 +90,9 @@ def load_planned(mode: str, role: str, db: rstore.Store | None = None):
     if not rstore.can(role, "publish"):
         plans = plans.published_only()
     if plans.empty:
-        return (*_load(mode, stamp), plans)
+        return (*_load(mode, stamp, _today_key()), plans)
     key = f"{db.fingerprint()}-{'all' if rstore.can(role, 'publish') else 'pub'}"
-    return (*_with_plans(mode, stamp, key, plans), plans)
+    return (*_with_plans(mode, stamp, key, plans, _today_key()), plans)
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +182,16 @@ class Context:
     def volunteer_ids(self) -> set[str]:
         staff = self.snap.staff
         return set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+
+    @cached_property
+    def levels(self) -> dict[str, str]:
+        """staff_id -> instructor level (shown next to names wherever staff are chosen)."""
+        return planning.levels(self.plans)
+
+    def with_level(self, staff_id: str) -> str:
+        """'Rowan Drift · Level 2' (the name alone when no level is on file)."""
+        level = self.levels.get(staff_id, "")
+        return f"{self.staff_name(staff_id)} · {level}" if level else self.staff_name(staff_id)
 
     @cached_property
     def roster(self) -> people.Roster:
@@ -317,7 +334,7 @@ def context() -> Context:
         _apply_theme_choice()
         if st.session_state.pop("_rb_save_access", False):
             st.html(access.cookie_script(settings()), unsafe_allow_javascript=True)
-    base, _, _ = _load(mode, data.snapshot_stamp(mode))
+    base, _, _ = _load(mode, data.snapshot_stamp(mode), _today_key())
     with view_box:
         view = _sidebar_view(base.staff)
     db = open_store(mode)
@@ -556,6 +573,7 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   padding-top:.15rem; }}
 .rb-kv dd {{ margin:0; color:var(--rb-ink); line-height:1.5; }}
 .rb-fix {{ display:block; color:var(--rb-muted); margin-top:.15rem; }}
+.rb-key {{ list-style:none; padding-left:0; margin:.2rem 0; }} .rb-key li {{ margin:.25rem 0; }}
 .rb-ok {{ border-left:5px solid {C.GREEN}; padding:.25rem .7rem; margin:.1rem 0 .6rem 0; color:var(--rb-ink); }}
 .rb-srcs {{ margin:.2rem 0 .6rem 0; padding-left:1.2rem; color:var(--rb-ink); }}
 .rb-plans {{ border-left:4px dotted var(--rb-heading); padding:.3rem .8rem; margin:.2rem 0 .7rem 0;
@@ -1509,7 +1527,7 @@ def active_violations(ctx: Context, include_checks: bool = False) -> pd.DataFram
     v = ctx.scoped_violations
     if v.empty:
         return v
-    v = v[~v["key"].isin(dismissed())]
+    v = v[~v["key"].isin(dismissed()) & (v["severity"] != "approved")]  # approved: listed on Conflicts only
     return v if include_checks else v[v["severity"] == "conflict"]
 
 
@@ -1745,8 +1763,8 @@ def event_table(table: pd.DataFrame, event_ids, key: str, page: str, headings=No
                          key=f"{key}-{nonce(key)}", **kwargs)
     st.caption(hint)
     picked = state.selection.rows if state and state.selection else []
-    if picked and picked[0] < len(ids):
-        chosen = ids[picked[0]]
+    chosen = ids[picked[0]] if picked and picked[0] < len(ids) else None
+    if chosen is not None and len(chosen):  # a row with no event behind it (a plan not booked yet) opens nothing
         open_details(list(chosen) if isinstance(chosen, (list, tuple)) else [chosen], page,
                      list(headings)[picked[0]] if headings is not None else "")
         bump(key)
@@ -1765,7 +1783,7 @@ def show_details(ctx: Context, page: str) -> None:
 # ---------------------------------------------------------------------------
 # Day timeline: one row per calendar, like a resource view in Outlook
 # ---------------------------------------------------------------------------
-TIMELINE_HIDE = (*C.SHIFT_LIKE_TYPES, "MOD", "on call", "time off")
+TIMELINE_HIDE = (*C.SHIFT_LIKE_TYPES, "MOD", "on call", "time off", "banner")
 _PLURAL = {"individual lesson": "lessons", "session": "sessions", "training": "trainings", "offering": "offerings",
            "day group": "groups", "overnight group": "groups", "camp": "camp sessions", "room booking": "room bookings",
            "vehicle": "vehicle trips", "lodge stay": "lodge stays", "meeting": "meetings"}
@@ -1891,6 +1909,28 @@ def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None
             st.button(_md(c["text"]), help=c["tip"], width="content",
                       key=f"evb-{c['cal']}-{card_flag(c['status'])}-{wkey('ad', page, day, n, c['ids'][0])}",
                       on_click=open_details, args=(c["ids"], page, heading))
+
+
+def banners_on(events: pd.DataFrame, day: date) -> pd.DataFrame:
+    """Camp weeks and intern weeks over this day (outlook.parse_row marks them "banner")."""
+    b = events[(events["event_type"] == "banner") & (events["status"] != "cancelled")]
+    return on_day(b, day).sort_values("start") if not b.empty else b
+
+
+def banner_line(events: pd.DataFrame, day: date, page: str = "") -> None:
+    """The weeks this day sits in ("Winter Internship Week 2", "Winter Break Camp Week"), as buttons
+    that open them: containers over the day, not events in it."""
+    rows = banners_on(events, day)
+    if rows.empty:
+        return
+    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+        st.markdown('<span class="rb-allday-label">This week</span>', unsafe_allow_html=True)
+        for n, e in enumerate(rows.to_dict("records")):
+            last = (e["end"] - pd.Timedelta(seconds=1)).date()
+            span = f"{e['start']:%b} {e['start'].day} – {last:%b} {last.day}"
+            st.button(_md(e["title"]), help=f"{calendars.label(e['cal'])} · {span}", width="content",
+                      key=f"evb-{e['cal']}-c-{wkey('bn', page, day, n, e['event_id'])}",
+                      on_click=open_details, args=([e["event_id"]], page, f"{e['title']} · {span}"))
 
 
 def day_list_entries(events: pd.DataFrame, day: date, ctx: Context | None = None) -> list[dict]:

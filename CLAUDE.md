@@ -63,12 +63,19 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 ## Where things live
 
 - **Rules**: `roundup/rules.py`. Each rule is its own `check_*` function returning `Violation`s
-  (severity `"conflict"` or `"check"`, the event ids involved, a message and a recommendation).
-  `run_all_checks()` runs them all; `find_availability()` reuses the same checks on candidate blocks.
-  Tests: `tests/test_rules.py`.
-- **Rule settings**: `roundup/config.py` (time blocks, seasons, per-block limits, bike sharing,
-  weekdays-only programs, hour limits, days off, support ratios, booking priority). Values marked
-  `TO CONFIRM` still need NAC sign-off.
+  (severity `"conflict"`, `"check"` or `"approved"`, the event ids involved, a message and a
+  recommendation). `run_all_checks()` runs them all, drops checks a pilot turned off
+  (`drop_pilot_checks`) and marks exceptions a role approved (`apply_approvals`, store table
+  `overrides`); `find_availability()` reuses the same checks on candidate blocks. "Approved" is still
+  listed and never counted as a conflict. Tests: `tests/test_rules.py`.
+- **Rules catalog**: `roundup/rules_catalog.toml`, read by `roundup/catalog.py`. Every rule id in
+  `rules.RULE_NAMES` has an entry (name, description, programs, severity, source document, the role
+  that may approve an exception, status, settings); `[[allowed]]` overlaps, `[[pool]]` shared equipment
+  and `[[pilot]]` departments live there too. A new rule needs a catalog entry: `tests/test_catalog.py`
+  fails otherwise. Rule names and numbers come from the catalog; `config.py` reads its numbers from it.
+- **Rule settings**: `roundup/config.py` (time blocks, seasons, per-block limits, weekdays-only
+  programs, support ratios, booking priority) and the catalog (hour limits, days off, bike sharing,
+  horse limits, arena, pools, turnovers). Values marked `TO CONFIRM` still need NAC sign-off.
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
@@ -125,6 +132,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   what a new assignment would break. `rules.run_all_checks(..., plans=)` adds the availability and
   horse checks. Pages: `views/assign.py` (Assignments) and `views/my_schedule.py` (My schedule). Time
   off never has a reason, anywhere. Tests: `tests/test_store.py`.
+- **Planning depth**: banners (an all-day entry of 3+ days on the camps or intern calendars, e.g.
+  "Winter Internship Week 2", is `event_type="banner"`: a container shown above the day, never on a
+  timeline); the Big Picture plan (`roundup/sources/bigpicture.py`, imported with
+  `.\.venv\Scripts\python.exe -m roundup.import_schedule bigpicture "<xlsx>"`, keeps group names, days,
+  head counts and room counts only) compared in `roundup/groupsplan.py`; Equestrian lessons against
+  GoMeddo with readiness in words and an icon (`eqsync.compare_gomeddo`, `eqsync.READINESS`); shared
+  equipment (`rules.pool_use`, Vehicles & rooms); instructor levels (store table `staff_levels`,
+  `planning.levels`, `ctx.levels`). Tests: `tests/test_groups.py`.
 - **Import files (Prepare files page)**: `roundup/exports/` builds them and `views/prepare.py` shows the four
   steps (choose, preview, check, make). `common.py` holds the checks every file passes before it can be
   made: `stale_problems` (no source older than `EXPORT_MAX_AGE_HOURS`), `conflict_problems` (no row on an

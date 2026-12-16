@@ -46,6 +46,8 @@ def needs_of(ev) -> list[tuple[str, int, str]]:
     if "NOT STAFFED" in notes:
         if ev["source"] == "ski_schedule":
             out.append(("instructor", 1, "No instructor on the ski sheet"))
+        elif ev["source"] == "equestrian_schedule":
+            out.append(("instructor", 1, "Booked, with no instructor on the session sheet"))
         elif ev["source"] == "roundup":
             draft = "draft" in (ev.get("tags") or [])
             out.append(("staff", 1, "A duty planned in Roundup with nobody on it yet" + (" (draft)" if draft else "")))

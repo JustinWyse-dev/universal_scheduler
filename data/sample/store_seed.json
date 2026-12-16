@@ -74,7 +74,7 @@
    "staff_id": "arden-birch",
    "weekday": 2,
    "start_time": "12:30",
-   "end_time": "16:30",
+   "end_time": "17:30",
    "effective_from": "2026-11-30",
    "effective_to": null,
    "status": "approved",
@@ -254,7 +254,7 @@
    "staff_id": "bryce-aspen",
    "weekday": 1,
    "start_time": "13:00",
-   "end_time": "17:00",
+   "end_time": "18:30",
    "effective_from": "2026-11-30",
    "effective_to": null,
    "status": "approved",
@@ -554,7 +554,7 @@
    "staff_id": "emery-pinyon",
    "weekday": 2,
    "start_time": "12:30",
-   "end_time": "16:30",
+   "end_time": "17:30",
    "effective_from": "2026-11-30",
    "effective_to": null,
    "status": "approved",
@@ -1171,6 +1171,16 @@
    "proposed_by_role": "Program manager"
   },
   {
+   "staff_id": "rowan",
+   "weekday": 5,
+   "start_time": "12:30",
+   "end_time": "15:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
    "staff_id": "rowan-drift",
    "weekday": 1,
    "start_time": "10:30",
@@ -1655,7 +1665,7 @@
  ],
  "horse_unavailable": [
   {
-   "horse": "Dusty",
+   "horse": "Pepper",
    "first_day": "2026-12-15",
    "last_day": "2026-12-15",
    "reason": "Vet or farrier",
@@ -1691,13 +1701,105 @@
   }
  ],
  "volunteer_needs": [],
+ "staff_levels": [
+  {
+   "staff_id": "darby-lupine",
+   "department": "Adventure",
+   "level": "Level 2",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sawyer-tamarack",
+   "department": "Adventure",
+   "level": "Level 3",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "wren-glade",
+   "department": "Adventure",
+   "level": "Lead",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "remy-marten",
+   "department": "Camps/Community/Education",
+   "level": "Level 2",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "sage-moraine",
+   "department": "Camps/Community/Education",
+   "level": "Level 3",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "shiloh-ridgeway",
+   "department": "Camps/Community/Education",
+   "level": "Lead",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bryce-aspen",
+   "department": "Equestrian",
+   "level": "Level 2",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "juno",
+   "department": "Equestrian",
+   "level": "Level 3",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "quinn-kestrel",
+   "department": "Equestrian",
+   "level": "Lead",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "harper-cirque",
+   "department": "Recreation",
+   "level": "Level 2",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "hollis-granite",
+   "department": "Recreation",
+   "level": "Level 3",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "indy-talus",
+   "department": "Recreation",
+   "level": "Lead",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "alpine-powder",
+   "department": "Ski & Snowboard",
+   "level": "Level 2",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "banks-corduroy",
+   "department": "Ski & Snowboard",
+   "level": "Level 3",
+   "set_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bluebird-hardpack",
+   "department": "Ski & Snowboard",
+   "level": "Lead",
+   "set_by_role": "Program manager"
+  }
+ ],
  "audit_log": [
   {
    "at": "2026-11-30T09:00:00",
    "role": "Program manager",
    "action": "added",
    "table_name": "availability_patterns",
-   "summary": "Entered weekly hours for 35 people"
+   "summary": "Entered weekly hours for 36 people"
   },
   {
    "at": "2026-12-10T14:00:00",
@@ -1705,6 +1807,13 @@
    "action": "added",
    "table_name": "horses",
    "summary": "Added Juniper to the horse roster"
+  },
+  {
+   "at": "2026-12-11T08:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "staff_levels",
+   "summary": "Set levels for 15 instructors"
   },
   {
    "at": "2026-12-11T16:00:00",
@@ -1767,7 +1876,7 @@
    "role": "Program manager",
    "action": "added",
    "table_name": "horse_unavailable",
-   "summary": "Dusty out on Tue Dec 15 (vet or farrier)"
+   "summary": "Pepper out on Tue Dec 15 (vet or farrier)"
   }
  ]
 }

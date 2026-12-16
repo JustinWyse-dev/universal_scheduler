@@ -1,5 +1,5 @@
 {
- "totalSize": 46,
+ "totalSize": 48,
  "done": true,
  "records": [
   {
@@ -210,7 +210,7 @@
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000030",
-   "n": 1
+   "n": 3
   },
   {
    "attributes": {
@@ -224,28 +224,28 @@
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000032",
-   "n": 0
+   "n": 1
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000033",
-   "n": 2
+   "n": 1
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000034",
-   "n": 1
+   "n": 0
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000035",
-   "n": 1
+   "n": 2
   },
   {
    "attributes": {
@@ -259,69 +259,83 @@
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000037",
-   "n": 0
+   "n": 1
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000038",
-   "n": 2
+   "n": 1
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
    "Occurrence__c": "a0OS00000000000039",
-   "n": 1
-  },
-  {
-   "attributes": {
-    "type": "AggregateResult"
-   },
-   "Occurrence__c": "a0OS00000000000040",
-   "n": 1
-  },
-  {
-   "attributes": {
-    "type": "AggregateResult"
-   },
-   "Occurrence__c": "a0OS00000000000041",
-   "n": 1
-  },
-  {
-   "attributes": {
-    "type": "AggregateResult"
-   },
-   "Occurrence__c": "a0OS00000000000042",
    "n": 0
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
-   "Occurrence__c": "a0OS00000000000043",
+   "Occurrence__c": "a0OS00000000000040",
    "n": 2
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
-   "Occurrence__c": "a0OS00000000000044",
+   "Occurrence__c": "a0OS00000000000041",
    "n": 2
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
-   "Occurrence__c": "a0OS00000000000045",
+   "Occurrence__c": "a0OS00000000000042",
    "n": 1
   },
   {
    "attributes": {
     "type": "AggregateResult"
    },
+   "Occurrence__c": "a0OS00000000000043",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000044",
+   "n": 0
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000045",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
    "Occurrence__c": "a0OS00000000000046",
+   "n": 2
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000047",
+   "n": 1
+  },
+  {
+   "attributes": {
+    "type": "AggregateResult"
+   },
+   "Occurrence__c": "a0OS00000000000048",
    "n": 1
   }
  ],

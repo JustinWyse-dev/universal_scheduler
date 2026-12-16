@@ -179,3 +179,47 @@ def test_only_the_right_roles_can_make_files(monkeypatch):
     assert errors(at) == []
     keys = {b.key for b in at.button}
     assert "hoc-make" in keys and "cr-make" not in keys
+
+
+def test_a_program_manager_approves_and_withdraws_an_exception(monkeypatch):
+    at = run_page(monkeypatch, "conflicts", "Program manager")
+    assert errors(at) == []
+    approve = [b for b in at.button if b.label == "Approve as an exception"]
+    assert approve
+    approve[0].click().run()
+    assert errors(at) == []
+    db = at.session_state["_rb_store_sample"]
+    made = db.rows("overrides")
+    assert len(made) == 1 and made.iloc[0]["status"] == "active"
+    assert made.iloc[0]["approved_by_role"] == "Program manager"
+    assert db.rows("audit_log").iloc[-1]["table_name"] == "overrides"
+    # Still listed, under Approved, with a way to take it back.
+    at.segmented_control(key="conf_show").set_value(["Approved"]).run()
+    assert errors(at) == []
+    withdraw = [b for b in at.button if b.label == "Withdraw the approval"]
+    assert len(withdraw) == 1
+    withdraw[0].click().run()
+    assert errors(at) == []
+    assert db.get("overrides", int(made.iloc[0]["id"]))["status"] == "withdrawn"
+
+
+def test_only_the_named_approver_sees_the_approve_button(monkeypatch):
+    for role in ("Leadership", "Staff member", C.DISPLAY_ROLE):
+        at = run_page(monkeypatch, "conflicts", role)
+        assert errors(at) == []
+        assert not [b for b in at.button if b.label == "Approve as an exception"], role
+
+
+def test_the_volunteer_team_opens_on_its_own_tab(monkeypatch):
+    at = run_page(monkeypatch, "needs", "Volunteer team")
+    assert errors(at) == []
+    assert "Spots to fill" in _texts(at) or any("Spots to fill" in list(df.value.columns) for df in at.dataframe)
+
+
+@pytest.mark.parametrize("cal", ["groups", "lodge", "interns", "equestrian"])
+def test_tailored_program_views_open(monkeypatch, cal):
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": cal})
+    assert errors(at) == []
+    tabs = [t.label for t in at.tabs]
+    want = {"groups": "Plan vs reserved", "lodge": "Turnovers", "interns": "Board", "equestrian": "Sheet and GoMeddo"}
+    assert want[cal] in tabs, tabs

@@ -5,6 +5,9 @@ calls out. Each need has one button that opens it and, for staffing, one that li
 it: people already at work and free first, then people who'd be adding hours, each with what they
 have just before and after. A program manager can assign someone from there: it becomes a draft
 in Roundup (Assignments page), never a change to the calendar or system that owns the booking.
+
+The Volunteers tab is the volunteer team's view (it opens first for them): every lesson and program that
+still needs volunteers in the next two weeks, how short each is and how soon, counted and never named.
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import calendars
+from .. import calendars, catalog
 from .. import config as C
 from .. import needs as needs_mod
 from .. import rules, ui
@@ -38,14 +41,15 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
     code = need.get("program_code") or ""
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
-    _free_table(free, f"cover-{need['event_id']}", code, ctx.can("assignments"))
+    _free_table(free, f"cover-{need['event_id']}", code, ctx.can("assignments"), ctx.levels)
     if ctx.can("assignments"):
         from . import assign
         ui.section("Assign someone")
         assign.assign_form(ctx, need["event_id"], "staff", key=f"cover-asg-{need['event_id']}")
 
 
-def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False) -> None:
+def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False,
+                levels: dict | None = None) -> None:
     who = f"who can teach {C.PROGRAMS[code]['name']}" if code in C.PROGRAMS else "on staff"
     if free.empty:
         st.markdown(f"<div class='rb-attn'>No one {html.escape(who)} is free then without breaking a staff rule "
@@ -60,8 +64,10 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
                                      "change only in those systems."))
     if not free["usual"].astype(bool).any():
         free = free.drop(columns=["usual"])
+    if levels:
+        free = free.assign(level=free["staff_id"].map(lambda sid: levels.get(sid, "")))
     table = free.rename(columns={"name": "Name", "role": "Role", "department": "Department", "status": "Status",
-                                 "usual": "Weekly hours",
+                                 "usual": "Weekly hours", "level": "Level",
                                  "hours_this_week": "Hours this week", "before": "Just before",
                                  "after": "Just after"}).drop(columns=["staff_id"])
     st.dataframe(table, hide_index=True, key=key, column_config={
@@ -167,7 +173,48 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, "" if code == "Any program" else code,
                                  ctx.plans)
     ui.subsection(f"Free {day:%a %b} {day.day}, {rules.fmt_range(start, end)}")
-    _free_table(free, "free-now", "" if code == "Any program" else code)
+    _free_table(free, "free-now", "" if code == "Any program" else code, levels=ctx.levels)
+
+
+def _days_out(d: date, today: date) -> str:
+    n = (d - today).days
+    return "today" if n == 0 else "tomorrow" if n == 1 else f"in {n} days" if n > 1 else f"{-n} days ago"
+
+
+def _volunteers_tab(ctx: ui.Context, day: date) -> None:
+    """Every lesson and program that still needs volunteers in the next two weeks, soonest first."""
+    today = ui.today(ctx)
+    first = max(day, today)
+    last = first + timedelta(days=13)
+    soon = int(catalog.setting("volunteer_unfilled", "days_out", 3))
+    found = needs_mod.open_needs(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)), first, last)
+    found = found[found["kind"] == "volunteers"] if not found.empty else found
+    if found.empty:
+        st.markdown(f"<div class='rb-ok'>✔ No lesson or program needs volunteers from {first:%a %b} {first.day} "
+                    f"to {last:%a %b} {last.day}.</div>", unsafe_allow_html=True)
+        return
+    found = found.sort_values(["date", "start"])
+    near = found[found["date"] <= today + timedelta(days=soon)]
+    st.markdown("<div class='rb-stats'>"
+                + f"<span class='rb-stat'><b>{found['event_id'].nunique()}</b> "
+                  f"{'booking needs' if found['event_id'].nunique() == 1 else 'bookings need'} volunteers</span>"
+                + f"<span class='rb-stat'><b>{int(found['count'].sum())}</b> "
+                  f"{'spot' if int(found['count'].sum()) == 1 else 'spots'} to fill</span>"
+                + f"<span class='rb-stat{' rb-stat-alert' if len(near) else ''}'><b>{len(near)}</b> within "
+                  f"{soon} days</span></div>", unsafe_allow_html=True)
+    table = pd.DataFrame({
+        "Day": [f"{d:%a %b} {d.day}" for d in found["date"]],
+        "Time": [rules.fmt_range(s, e) for s, e in zip(found["start"], found["end"])],
+        "What": found["title"],
+        "Program": found["department"],
+        "Spots to fill": found["count"],
+        "How soon": [("⚠ " if d <= today + timedelta(days=soon) else "") + _days_out(d, today) for d in found["date"]]})
+    ui.event_table(table, list(found["event_id"]), "needs-vol", PAGE, width="stretch",
+                   hint=f"Tick a row to open it. Within {soon} days it also shows as a check on Conflicts. Volunteers "
+                        "are counted from the program's notes, the session sheet and HandsOn Connect; never named.")
+    if ui.PAGES.get("prepare") is not None:
+        st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for these (Prepare files)",
+                     icon=":material/upload_file:")
 
 
 def _picked() -> None:
@@ -190,11 +237,17 @@ def render(ctx: ui.Context) -> None:
             st.markdown(f"<h1>Open needs · {day:%A, %B} {day.day}</h1>", unsafe_allow_html=True, anchors=False)
         st.date_input("Go to a day", value=None, key="needs_pick", on_change=_picked, format="MM/DD/YYYY",
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
-    need_tab, free_tab = st.tabs(["What needs people", "Who's free"])
+    tabs = ["What needs people", "Who's free", "Volunteers"]
+    # The volunteer team's own view opens first for them; the labels never change, so a tab is always found
+    # where it was.
+    first = "Volunteers" if ctx.view.role == "Volunteer team" else tabs[0]
+    need_tab, free_tab, vol_tab = st.tabs(tabs, default=first)
     with need_tab:
         _needs_tab(ctx, day)
     with free_tab:
         _free_tab(ctx, day)
+    with vol_tab:
+        _volunteers_tab(ctx, day)
     ui.keep_day_in_address(day)
     need = st.session_state.get("needs_cover")
     if need:

@@ -72,7 +72,9 @@ def render(ctx: ui.Context) -> None:
                 help="Hours left before each hourly person's weekly limit")
 
     table = pd.DataFrame({
-        "Name": summary["name"], "Role": summary["role"], "Department": summary["department"],
+        "Name": summary["name"], "Role": summary["role"],
+        **({"Level": summary["staff_id"].map(lambda sid: ctx.levels.get(sid, ""))} if ctx.levels else {}),
+        "Department": summary["department"],
         "Pay": summary["hourly"].map({True: "Hourly", False: "Salaried / volunteer"}),
         "Hours": summary["hours"], "Limit": summary["limit"], "Open hours": summary["open_hours"],
         "Days worked": summary["days_worked"], "Days off": summary["days_off"],
