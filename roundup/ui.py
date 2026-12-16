@@ -1419,7 +1419,10 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
             if not n:
                 continue
             ids = list(dict.fromkeys(found.loc[found["kind"] == kind, "event_id"]))
-            loud = "r" if kind == "instructor" else "o"  # short of staff with someone teaching: orange
+            # The same color as the cards: red when any of them has nobody teaching, orange when they are
+            # only short (volunteers, a horse, or more staff with an instructor already on it).
+            worst, _ = ctx.worst(ids)
+            loud = "r" if worst is not None and worst.key == readiness.NO_INSTRUCTOR else "o"
             icon = "\u2715" if loud == "r" else "!"
             st.button(f"{icon} {needs_mod.phrase(kind, n)}", key=f"rb_strip_{loud}_{kind}",
                       on_click=open_details, args=(ids, page, f"{needs_mod.KINDS[kind]['head']} · {label}"),

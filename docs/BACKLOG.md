@@ -4,8 +4,6 @@ What the Dec 16 review and audits found but did not reach. Highest value first. 
 need writes to other systems and the owner's approval before any work starts.
 
 ## Next (read-only, no approvals needed)
-1. **Needs strip by status:** color its counts by each event's status (red when nobody is teaching),
-   not by the kind of need. (REVIEW #5)
 2. **CE roster importer:** read the Continuing Ed Sign Up workbook into `ski_ce_trainings.csv` (date,
    time, place, how many signed up; counts only) and the Training Schedule workbook into training
    events with their leads. (WORKFLOW step 5)
