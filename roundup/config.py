@@ -82,6 +82,19 @@ SF_LIVE_REFRESH_SECONDS = 300  # how often live mode looks again
 STALE_AFTER_HOURS = 30
 # Exports (Phase 5) refuse to build from a source older than this, in hours. TO CONFIRM.
 EXPORT_MAX_AGE_HOURS = 24
+# A prepared file should be uploaded, then deleted, within this many hours (its manifest says when). TO CONFIRM.
+EXPORT_EXPIRES_HOURS = 24
+# GoMeddo schedule import: "a" = GoMeddo's own schedule CSV (preferred; columns TO CONFIRM), "b" = a raw
+# B25__Reservation__c import.
+GOMEDDO_IMPORT_FORMAT = "a"
+# Equestrian lesson kind (session sheet) -> the HandsOn Connect opportunity its volunteers sign up on.
+# These are the sample's opportunities; NAC's own go in data_private/salesforce/hoc_opportunities.json
+# (same shape, never committed). TO CONFIRM with the volunteer team.
+HOC_OPPORTUNITIES = {"private": "Equestrian private lesson volunteers",
+                     "group lesson": "Equestrian group lesson volunteers",
+                     "group": "Equestrian group lesson volunteers",
+                     "eal": "Equine assisted learning volunteers"}
+HOC_OPPORTUNITIES_PRIVATE = ROOT / "data_private" / "salesforce" / "hoc_opportunities.json"
 # GoMeddo resource types that are lodge rooms: lodge stays are GoMeddo reservations on these (TO CONFIRM).
 GOMEDDO_LODGE_RESOURCE_TYPES = ("Lodge Room",)
 # GoMeddo resource types the Equestrian pilot books (arenas and tracks), TO CONFIRM.

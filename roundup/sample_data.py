@@ -460,7 +460,7 @@ class Generator:
             nonlocal n
             n += 1
             rows.append({
-                "id": f"a1Wsample{n:05d}", "name": f"Appt-9{n:05d}", "start_date_c": f"{d}T00:00:00Z",
+                "id": f"a1WS{n:014d}", "name": f"Appt-9{n:05d}", "start_date_c": f"{d}T00:00:00Z",
                 "start_time_c": clock, "am_pm": ampm, "duration_mins_c": minutes, "program_c": program,
                 "location_name": place, "lesson_type": ltype, "class_name": cls, "custom_type_c": "Indv/Session",
                 "total_spots_available_c": cap, "spots_remaining": cap - booked,

@@ -9,7 +9,7 @@ import streamlit as st
 from roundup import config as C
 from roundup import ui
 from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_schedule, needs,
-                          programs, resources, sales, staff, tv)
+                          prepare, programs, resources, sales, staff, tv)
 
 # The pages are a menu across the top, so schedules get the whole width. The sidebar keeps only
 # "View as", Accessibility & display and the data source, folded away until opened (» at the top left).
@@ -40,6 +40,10 @@ def page_my():
 
 def page_assign():
     assign.render(ctx)
+
+
+def page_prepare():
+    prepare.render(ctx)
 
 
 def page_availability():
@@ -76,6 +80,7 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
         "needs": st.Page(page_needs, title="Open needs", icon=":material/person_search:", url_path="needs"),
         "my": st.Page(page_my, title="My schedule", icon=":material/person:", url_path="my"),
         "assign": st.Page(page_assign, title="Assignments", icon=":material/assignment_ind:", url_path="assign"),
+        "prepare": st.Page(page_prepare, title="Prepare files", icon=":material/upload_file:", url_path="prepare"),
         "availability": st.Page(page_availability, title="Booking", icon=":material/event_available:",
                                 url_path="availability"),
         "sales": st.Page(page_sales, title="Sales", icon=":material/storefront:", url_path="sales"),
@@ -107,7 +112,7 @@ if ctx.view.role == C.DISPLAY_ROLE:
 nav = st.navigation({
     "Schedules": [pages["home"], pages["calendar"], pages["programs"], pages["my"], pages["needs"]],
     "Plan & check": [pages["assign"], pages["availability"], pages["sales"], pages["conflicts"], pages["staff"],
-                     pages["resources"]],
+                     pages["resources"], pages["prepare"]],
     "Help": [pages["health"]],
 }, position="top")
 ui.header(ctx)

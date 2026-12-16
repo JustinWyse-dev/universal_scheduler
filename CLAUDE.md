@@ -125,6 +125,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   what a new assignment would break. `rules.run_all_checks(..., plans=)` adds the availability and
   horse checks. Pages: `views/assign.py` (Assignments) and `views/my_schedule.py` (My schedule). Time
   off never has a reason, anywhere. Tests: `tests/test_store.py`.
+- **Import files (Prepare files page)**: `roundup/exports/` builds them and `views/prepare.py` shows the four
+  steps (choose, preview, check, make). `common.py` holds the checks every file passes before it can be
+  made: `stale_problems` (no source older than `EXPORT_MAX_AGE_HOURS`), `conflict_problems` (no row on an
+  event with a conflict), `template_problems`; plus `manifest()` (SHA-256, sources, `expires_at`) and
+  `save()` (real mode only, into `data/raw/exports/`). `hoc.py` fills the volunteer team's HandsOn Connect
+  template (real one: `data_private/salesforce/hoc_import_template.csv`, never committed; sample:
+  `data/sample/hoc_import_template.csv`); it's a draft-only pilot and never imports sign-ups. `gomeddo.py`
+  never writes the four `B25__` date and time fields GoMeddo sets itself. `change_requests.py` follows the
+  proposed `Roundup_Change_Request__c` object; reasons come from a pick list and staff swaps carry
+  initials. Roundup never applies a change, and no file holds a volunteer's name, a contact or a
+  rider's full name. Tests: `tests/test_exports.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. The page menu runs across
   the top (`st.navigation(position="top")`); the sidebar holds only "View as", accessibility and the

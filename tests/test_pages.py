@@ -15,7 +15,7 @@ from roundup import config as C
 RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
 # url_path -> the words its one h1 starts with
 PAGES = {"home": "Home", "calendar": "Calendar", "programs": "Program schedules", "needs": "Open needs",
-         "my": "My schedule", "assign": "Assignments", "availability": "Booking",
+         "my": "My schedule", "assign": "Assignments", "prepare": "Prepare files", "availability": "Booking",
          "sales": "Sales", "conflicts": "Conflicts", "staff": "Staff & hours", "resources": "Vehicles & rooms",
          "health": "About the data"}
 
@@ -60,7 +60,7 @@ def test_every_page_opens(monkeypatch, page):
 
 
 @pytest.mark.parametrize("role", C.VIEW_ROLES)
-@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts", "my", "assign"])
+@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts", "my", "assign", "prepare"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     assert errors(run_page(monkeypatch, page, role)) == []
 
@@ -148,3 +148,34 @@ def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch)
     assert errors(at) == []
     assert db.get("availability_exceptions", rid)["status"] == "approved"
     assert db.rows("audit_log").iloc[-1]["action"] == "approved"
+
+
+def test_a_program_manager_makes_a_file_and_old_data_is_refused(monkeypatch):
+    at = run_page(monkeypatch, "prepare", "Program manager")
+    assert errors(at) == []
+    make = at.button(key="cr-make")
+    assert not make.disabled
+    make.click().run()
+    assert errors(at) == []
+    made = at.session_state["_rb_store_sample"].rows("export_batches")
+    assert list(made["kind"]) == ["change_requests"] and made.iloc[0]["built_by_role"] == "Program manager"
+    assert len(made.iloc[0]["sha256"]) == 64 and made.iloc[0]["expires_at"] > made.iloc[0]["built_at"]
+    assert any(b.label.startswith("Download RU-") or b.label.startswith("Download ")
+               for b in at.get("download_button"))
+    assert "never email" in _texts(at).lower() or "Never email" in _texts(at)
+    # A day later the same file is refused until the data is refreshed.
+    at.toggle(key="prep_pretend").set_value(True).run()
+    assert errors(at) == []
+    assert at.button(key="cr-make").disabled and at.button(key="hoc-make").disabled
+    assert "Can't make this file yet" in _texts(at)
+
+
+def test_only_the_right_roles_can_make_files(monkeypatch):
+    at = run_page(monkeypatch, "prepare", "Leadership")
+    assert errors(at) == []
+    keys = {b.key for b in at.button}
+    assert not {"cr-make", "hoc-make"} & keys and "you can look" in _texts(at)
+    at = run_page(monkeypatch, "prepare", "Volunteer team")
+    assert errors(at) == []
+    keys = {b.key for b in at.button}
+    assert "hoc-make" in keys and "cr-make" not in keys

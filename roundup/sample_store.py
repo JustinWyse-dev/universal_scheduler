@@ -9,7 +9,7 @@ Run by `python -m roundup.sample_data`. Everything is invented and fits the samp
 - **Planted, so the demo has something to show:** one person scheduled on approved time off, a horse
   booked while it's with the vet or farrier, a draft that double-books a van, a draft duty nobody has
   yet, a draft horse for a lesson short a horse, a proposed time off and a proposed change of hours
-  waiting for a manager, and a proposed staff swap.
+  waiting for a manager, and two change requests (a capacity drop and a staff swap) to send.
 """
 from __future__ import annotations
 
@@ -226,16 +226,30 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
                     "table_name": "horse_unavailable",
                     "summary": f"{horse} out on {d:%a %b} {d.day} (vet or farrier)"})
 
-    # -- a proposed staff swap ----------------------------------------------------------
-    for ev in week_ev[(week_ev["source"] == "outlook") & (week_ev["staff"].apply(len) > 0)].sort_values(
-            "start").to_dict("records"):
-        seed["change_requests"].append({
-            "type": "staff swap", "target_object": "Event", "target_record_id": ev["event_id"], "field": "Staff",
-            "current_value": names.get(ev["staff"][0], ev["staff"][0]), "proposed_value": "Someone else",
-            "reason": "Swap requested by the instructor", "requested_by_role": "Staff member",
-            "requested_at": at(WEEK - timedelta(days=1), 9), "status": "Proposed",
-            "source_as_of": f"{C.SAMPLE_ANCHOR_DATE}T07:00"})
-        break
+    # -- change requests waiting to go to Salesforce: a capacity drop and a staff swap on offerings --------
+    offers = week_ev[(week_ev["source"] == "portal") & week_ev["capacity"].notna()
+                     & (week_ev["status"] != "cancelled")].sort_values("start")
+    if not offers.empty:
+        booked_of = offers["booked"].fillna(0).astype(int)
+        # Drop a class that still has room for everyone already booked.
+        roomy = offers[(offers["capacity"] >= 4) & (offers["capacity"].astype(int) - booked_of >= 2)]
+        drop = (roomy if not roomy.empty else offers).iloc[0]
+        swap = offers[offers["event_id"] != drop["event_id"]].iloc[min(3, len(offers) - 2)] if len(offers) > 1 \
+            else drop
+        cap, booked = int(drop["capacity"]), int(drop["booked"]) if pd.notna(drop["booked"]) else 0
+        teachers = sorted(staff.loc[staff["role"] != "volunteer", "name"])
+        initials = "".join(f"{p[0].upper()}." for p in (teachers[0] if teachers else "A B").split())
+        asks = [("Capacity drop", drop, "Capacity__c", str(cap), str(max(booked, cap - 2)), "Weather"),
+                ("Staff swap", swap, "Instructor__c", "", initials, "Staffing")]
+        for kind, ev, field, cur, new_value, reason in asks:
+            seed["change_requests"].append({
+                "type": kind, "target_object": "Offering", "target_record_id": ev["source_id"], "field": field,
+                "current_value": cur, "proposed_value": new_value, "reason": reason,
+                "requested_by_role": "Program manager", "requested_at": at(WEEK - timedelta(days=1), 9),
+                "status": "Proposed", "source_as_of": f"{C.SAMPLE_ANCHOR_DATE}T07:00"})
+            log.append({"at": at(WEEK - timedelta(days=1), 9), "role": "Program manager", "action": "added",
+                        "table_name": "change_requests",
+                        "summary": f"Asked for a {kind.lower()} on {ev['title']} ({ev['start']:%a %b} {ev['start'].day})"})
     log.sort(key=lambda r: r["at"])
     return seed
 

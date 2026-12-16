@@ -1664,14 +1664,27 @@
  ],
  "change_requests": [
   {
-   "type": "staff swap",
-   "target_object": "Event",
-   "target_record_id": "outlook:customschedule:451e28df2b96b004",
-   "field": "Staff",
-   "current_value": "Oakley Butte",
-   "proposed_value": "Someone else",
-   "reason": "Swap requested by the instructor",
-   "requested_by_role": "Staff member",
+   "type": "Capacity drop",
+   "target_object": "Offering",
+   "target_record_id": "a1WS00000000000075",
+   "field": "Capacity__c",
+   "current_value": "5",
+   "proposed_value": "3",
+   "reason": "Weather",
+   "requested_by_role": "Program manager",
+   "requested_at": "2026-12-13T09:00:00",
+   "status": "Proposed",
+   "source_as_of": "2026-12-07T07:00"
+  },
+  {
+   "type": "Staff swap",
+   "target_object": "Offering",
+   "target_record_id": "a1WS00000000000207",
+   "field": "Instructor__c",
+   "current_value": "",
+   "proposed_value": "A.P.",
+   "reason": "Staffing",
+   "requested_by_role": "Program manager",
    "requested_at": "2026-12-13T09:00:00",
    "status": "Proposed",
    "source_as_of": "2026-12-07T07:00"
@@ -1706,6 +1719,20 @@
    "action": "approved",
    "table_name": "availability_exceptions",
    "summary": "Approved time off for Darby Lupine on Wed Dec 16"
+  },
+  {
+   "at": "2026-12-13T09:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "change_requests",
+   "summary": "Asked for a capacity drop on Ski & Snowboard Single Lesson (Mon Dec 14)"
+  },
+  {
+   "at": "2026-12-13T09:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "change_requests",
+   "summary": "Asked for a staff swap on Indoor Climbing - Winter Session 1 (Mon Dec 14)"
   },
   {
    "at": "2026-12-13T15:00:00",

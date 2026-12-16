@@ -557,6 +557,7 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-kv dd {{ margin:0; color:var(--rb-ink); line-height:1.5; }}
 .rb-fix {{ display:block; color:var(--rb-muted); margin-top:.15rem; }}
 .rb-ok {{ border-left:5px solid {C.GREEN}; padding:.25rem .7rem; margin:.1rem 0 .6rem 0; color:var(--rb-ink); }}
+.rb-srcs {{ margin:.2rem 0 .6rem 0; padding-left:1.2rem; color:var(--rb-ink); }}
 .rb-plans {{ border-left:4px dotted var(--rb-heading); padding:.3rem .8rem; margin:.2rem 0 .7rem 0;
   color:var(--rb-ink); }}
 .rb-plans ul {{ margin:.2rem 0 0 0; padding-left:1.1rem; }}
@@ -739,8 +740,8 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 # ---------------------------------------------------------------------------
 # Streamlit remembers the chosen theme per page address in localStorage; this
 # sets it for every page, then reloads so the new theme applies everywhere.
-PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/assign", "/availability", "/sales", "/conflicts", "/staff",
-              "/resources", "/health"]
+PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/assign", "/prepare", "/availability", "/sales",
+              "/conflicts", "/staff", "/resources", "/health"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -1252,6 +1253,11 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     if ctx.can("assignments") and PAGES.get("assign") is not None and ev["source"] != planning.SOURCE:
         st.page_link(PAGES["assign"], label="Assign someone or something to this", icon=":material/person_add:",
                      query_params={"event": str(ev["event_id"])})
+    if ctx.can("change_requests") and PAGES.get("prepare") is not None:
+        from .exports.change_requests import target_of
+        if target_of(ev) is not None:
+            st.page_link(PAGES["prepare"], label="Ask Salesforce for a change to this", icon=":material/edit_note:",
+                         query_params={"cr": str(ev["event_id"])})
     teams = rules.who_needs_to_know(ev, ctx.snap.staff)
     st.markdown(f"<span class='rb-muted'><strong>Who needs to know:</strong> {html.escape(' · '.join(teams))}</span>",
                 unsafe_allow_html=True)

@@ -138,7 +138,7 @@ DRAFT, PUBLISHED = "draft", "published"
 RIGHTS: dict[str, set[str]] = {
     "Leadership": set(),
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
-                        "change_requests", "exports", "publish"},
+                        "change_requests", "exports", "export_gomeddo", "publish"},
     "Staff member": {"own_availability"},
     "Volunteer team": {"volunteer_needs", "exports"},
     "Lodge & operations": set(),
