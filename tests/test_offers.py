@@ -105,6 +105,14 @@ def test_only_planners_offer_shifts_and_the_volunteer_team_only_volunteer_spots(
     assert db.rows("shift_offers").iloc[0]["kind"] == "volunteers"
 
 
+def test_a_draft_duty_is_published_before_it_can_be_offered():
+    # People only see what's published, so a draft would never reach the people asked.
+    duty = ev("Barn chores", start="2026-12-18 07:00", end="2026-12-18 09:00", source="roundup", event_type="duty",
+              notes="NOT STAFFED: needs someone", status="draft", event_id="duty-1")
+    assert offers.offerable(events(duty).iloc[0].to_dict()) == []
+    assert offers.offerable(events({**duty, "status": "confirmed"}).iloc[0].to_dict()) == [("staff", 1)]
+
+
 # ---------------------------------------------------------------------------
 # Picking it up: first come, first served
 # ---------------------------------------------------------------------------
@@ -339,20 +347,46 @@ def test_who_could_cover_offers_the_need_as_its_own_kind(monkeypatch):
     at = run_page(monkeypatch, "needs", PM)
     at.selectbox(key="needs_dept").set_value("All programs").run()
     assert errors(at) == []
-    cover = [b for b in at.button if b.label == "Who could cover"]
-    if not cover:
-        pytest.skip("No staffing need in the sample this week")
-    cover[0].click().run()
-    assert errors(at) == []
-    need = at.session_state["needs_cover"]
-    assert need["kind"] in ("instructor", "staff") and int(need["count"]) >= 1
-    go = _button(at, "-go")
-    if go is None:
-        pytest.skip("No one free to offer it to in the sample")
-    go.click().run()
+    n = len([b for b in at.button if b.label == "Who could cover"])
+    for i in range(n):  # the first that can be offered (a draft can't; nor one nobody is free for)
+        [b for b in at.button if b.label == "Who could cover"][i].click().run()
+        assert errors(at) == []
+        need = at.session_state["needs_cover"]
+        assert need["kind"] in ("instructor", "staff") and int(need["count"]) >= 1
+        if _button(at, "-go") is not None:
+            break
+    else:
+        pytest.skip("No staffing need in the sample this week that someone is free for")
+    _button(at, "-go").click().run()
     assert errors(at) == []
     row = _store(at).rows("shift_offers").iloc[-1]
     assert (row["event_id"], row["kind"], row["offered_by_role"]) == (need["event_id"], need["kind"], PM)
+
+
+def test_what_one_tester_offers_the_next_one_sees(monkeypatch):
+    """The demo is one shared store (store.shared_demo_store): a manager's offer, made on Open needs, is at
+    the top of Home for a staff member testing in another browser."""
+    pm = run_page(monkeypatch, "needs", PM)
+    db = _store(pm)
+    e, kind = _free_need(db, "", pd.Timestamp.now() + pd.Timedelta(hours=2), drafts=True)
+    if e is None:
+        pytest.skip("No open shift in the sample")
+    pm.query_params["offer"] = e["event_id"]
+    pm.run()
+    go = _button(pm, "-go")
+    if go is None:
+        pytest.skip("No one free to offer it to in the sample")
+    go.click().run()
+    assert errors(pm) == []
+    asked = list(db.rows("shift_offers")["staff_id"])
+    assert asked and set(db.rows("shift_offers")["kind"]) == {kind}
+    staff = run_page(monkeypatch, "home", STAFF)
+    assert _store(staff) is db
+    staff.session_state["view_person"] = asked[0]
+    staff.run()
+    if _button(staff, "-pick") is None and _button(staff, "home_todo_more") is not None:
+        _button(staff, "home_todo_more").click().run()
+    assert errors(staff) == [] and _button(staff, "-pick") is not None
 
 
 def test_the_offer_link_in_details_opens_the_offer_on_open_needs(monkeypatch):

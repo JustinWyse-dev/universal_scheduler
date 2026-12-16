@@ -173,7 +173,8 @@ def test_the_board_lists_shifts_to_pick_up_without_names():
     page = tv_view.board_html(board, as_of="", now=now, shifts=tv.open_shifts(_week(), now))
     band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
     for words in ("Shifts to pick up", "Today 1:00 PM", "Mon Dec 14 7:00 AM", "Barn chores", "Archery · group",
-                  "Needs an instructor", "2 volunteer spots", "1 volunteer spot", "Tell a program manager"):
+                  "Needs an instructor", "2 volunteer spots", "1 volunteer spot",
+                  "Can you help? Pick it up on your Roundup Home page, or tell a program manager."):
         assert words in band, words
     # What it is and what it needs: never who it's for, a note, or a volunteer's name
     for words in ("Rocky Ridge", "Rotary", "C.D.", "NOT STAFFED", "Volunteers:", "Ana", "Ben"):
@@ -185,6 +186,42 @@ def test_the_board_lists_shifts_to_pick_up_without_names():
     assert f"8 shifts in the next {C.TV_SHIFT_DAYS} days · {C.TV_SHIFTS_SHOWN} soonest shown" in page
     band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
     assert band.count("<li>") == C.TV_SHIFTS_SHOWN
+    assert "Offered on Home" not in band  # nothing offered in Roundup yet
+
+
+def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
+    """What a program manager offers in Roundup (roundup/offers.py) shows on the wall as "Offered on Home";
+    once someone picks it up it's filled, so the next reload (every C.TV_REFRESH_SECONDS) drops it."""
+    from roundup import offers, planning
+    from roundup.store import Store
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    db = Store.open("sample", seed=C.ROOT / "does-not-exist.json")
+    db.offer_shift("Program manager", "duty-1", "staff", ["flo"])
+    db.offer_shift("Program manager", "grp", "volunteers", ["vic"])
+
+    def wall():
+        # What views/tv.py _live_board reads: the published plans and the offers still open.
+        plans = planning.Plans.from_store(db).published_only()
+        shifts = tv.open_shifts(planning.merge(_week(), plans, _crew()), now, offered=offers.open_event_ids(plans))
+        page = tv_view.board_html(tv.build(_day(), _crew(), DAY, now), as_of="", now=now, shifts=shifts)
+        return shifts, re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
+
+    shifts, band = wall()
+    assert [(s.event_id, s.offered) for s in shifts] == [("pm", False), ("duty-1", True), ("grp", True),
+                                                         ("eq", False)]
+    assert band.count("<span class='tv-offered'>Offered on Home</span>") == 2
+    for words in ("Flo", "Flurry", "Vic"):  # never who was asked
+        assert words not in band, words
+    # Flo picks up the barn chores on Home: filled, so they leave the band; Vic hasn't answered yet.
+    assert db.take_offer("Staff member", "flo", int(db.rows("shift_offers", staff_id="flo").iloc[0]["id"]))
+    shifts, band = wall()
+    assert [(s.event_id, s.offered) for s in shifts] == [("pm", False), ("grp", True), ("eq", False)]
+    assert band.count("Offered on Home") == 1 and "Barn chores" not in band and "Flo" not in band
+    # Vic says not now: still open to anyone walking past, but no longer offered in Roundup.
+    db.pass_offer("Volunteer", "vic", int(db.rows("shift_offers", staff_id="vic").iloc[0]["id"]))
+    shifts, band = wall()
+    assert [(s.event_id, s.offered) for s in shifts] == [("pm", False), ("grp", False), ("eq", False)]
+    assert "Offered on Home" not in band
 
 
 # ---------------------------------------------------------------------------

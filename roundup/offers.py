@@ -29,8 +29,16 @@ NEED_WORDS = {"instructor": "needs an instructor", "staff": "needs someone on it
 COLUMNS = ["id", "batch", "event_id", "kind", "spots", "staff_id", "status", "offered_by_role", "created_at"]
 
 
+def is_draft(ev) -> bool:
+    """A duty planned in Roundup and not published yet: only planners see it, so it can't be offered."""
+    return ev.get("status") == "draft"
+
+
 def offerable(ev) -> list[tuple[str, int]]:
-    """[(kind, how many)] of an event's open needs that can be offered (no horses), staffing first."""
+    """[(kind, how many)] of an event's open needs that can be offered (no horses), staffing first. None for
+    a draft: the people asked only see what's published."""
+    if is_draft(ev):
+        return []
     found = {kind: n for kind, n, _ in needs_mod.needs_of(ev) if kind in OFFER_KINDS}
     return [(k, found[k]) for k in OFFER_KINDS if found.get(k)]
 
@@ -129,6 +137,13 @@ def for_person(plans: planning.Plans, staff_id: str) -> pd.DataFrame:
     """Offers made to this person that are still open or were taken by someone else, oldest first."""
     df = rows(plans)
     return df[(df["staff_id"] == staff_id) & df["status"].isin([OFFER_OPEN, OFFER_GONE])].sort_values("id")
+
+
+def open_event_ids(plans: planning.Plans) -> set[str]:
+    """The events with an offer still open (someone asked, nobody has answered yet): the TV board marks
+    them "Offered on Home". Event ids only, never who was asked."""
+    df = rows(plans)
+    return set(df.loc[df["status"] == OFFER_OPEN, "event_id"].astype(str)) if not df.empty else set()
 
 
 def asked(plans: planning.Plans, event_id: str, kind: str) -> list[str]:

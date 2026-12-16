@@ -79,6 +79,10 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     people the manager picks. Shows who has already been asked."""
     if ctx.store is None or not rstore.can_offer(ctx.view.role, kind):
         return
+    if offers.is_draft(ev):
+        st.caption("This is still a draft, and people only see what's published. Publish it on Assignments "
+                   "first, then offer it.")
+        return
     answer.show_done()
     words = f"{ev['title']}, {_when(ev)}"
     volunteers = kind == "volunteers"
