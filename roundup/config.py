@@ -335,10 +335,12 @@ SKI_CALENDAR_SHARED = False
 # Ski & Snowboard team: the TV's browser and resolution, and how long each page should stay up.
 TV_PAGE_SECONDS = 12        # each page of the day stays up this long
 TV_ROWS_PER_PAGE = 9        # lessons per page at 32px+ text on a 1080-pixel-tall screen
-TV_REFRESH_SECONDS = 30     # reload the schedule (and Roundup's published plans) every 30 seconds
+TV_REFRESH_SECONDS = 15     # reload the schedule (and Roundup's published plans) every 15 seconds
 TV_STALE_MINUTES = 90       # older data gets a "may be out of date" banner (real data only)
 TV_NEXT_MINUTES = 75        # lessons starting within this many minutes are highlighted
 TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so a day is always ahead
+TV_SHIFT_DAYS = 7           # "Shifts to pick up" along the bottom looks this many days ahead (today included)
+TV_SHIFTS_SHOWN = 4         # and lists this many, soonest first, then "+ 3 more"
 
 # ---------------------------------------------------------------------------
 # Roundup's own store (roundup/store.py): availability, duties, assignments, horses

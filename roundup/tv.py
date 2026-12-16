@@ -24,6 +24,7 @@ import pandas as pd
 
 from . import calendars, readiness, skisync
 from . import config as C
+from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
 
 SOURCE = "ski_schedule"
@@ -263,6 +264,76 @@ def board_for(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, departme
             ahead.ahead, ahead.today_done = True, today.total
             return ahead
     return today
+
+
+# ---------------------------------------------------------------------------
+# Shifts to pick up (a band along the bottom of the board)
+# ---------------------------------------------------------------------------
+SHIFT_KINDS = ("instructor", "staff", "volunteers")
+SHIFT_TYPES = (*BOARD_TYPES, "duty")
+_URGENT = ("instructor", "staff")
+
+
+@dataclass
+class Shift:
+    """A booking in the coming days that still needs someone, as the wall may show it: what it is (never
+    an organization's or a participant's name) and what it still needs, counted."""
+    event_id: str
+    start: pd.Timestamp
+    end: pd.Timestamp
+    what: str                                   # "Adaptive Ski lesson", "Equestrian · group", "Barn chores"
+    needs: list[tuple[str, str]]                # (kind, words): ("instructor", "Needs an instructor")
+    program: str = ""
+    family: str = ""
+
+    @property
+    def urgent(self) -> bool:
+        """Nobody to teach or run it yet (red), rather than short of volunteers (orange)."""
+        return any(kind in _URGENT for kind, _ in self.needs)
+
+
+def need_words(kind: str, n: int) -> str:
+    """'Needs an instructor', 'Needs staff', 'Needs 2 staff', '1 volunteer spot', '3 volunteer spots'."""
+    if kind == "volunteers":
+        return f"{n} volunteer {'spot' if n == 1 else 'spots'}"
+    if kind == "staff" and n > 1:
+        return f"Needs {n} staff"
+    return needs_mod.KINDS[kind]["head"]
+
+
+def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
+                departments: list[str] | None = None, skip=()) -> list[Shift]:
+    """What still needs an instructor, staff or volunteers from `now` through the next `days` days
+    (C.TV_SHIFT_DAYS, today included), soonest first, each booking once: the board's own kinds of booking
+    (lessons, sessions, groups, camps, trainings) and duties planned in Roundup with nobody on them. A booking
+    already under way, an offering nobody has booked, and the ids in `skip` (the red band shows them) are
+    left out. The same open needs the Open needs page lists, so the two always agree."""
+    if events.empty:
+        return []
+    last = now.date() + timedelta(days=(days or C.TV_SHIFT_DAYS) - 1)
+    evs = events[(events["status"] != "cancelled") & ~events["all_day"].astype(bool)
+                 & events["event_type"].isin(SHIFT_TYPES)
+                 & (events["start"] > pd.Timestamp(now)) & (events["start"].dt.date <= last)]
+    if departments:
+        evs = evs[evs["department"].isin(departments)]
+    evs = evs[~evs["event_id"].isin(skisync.duplicate_ids(events) | _offering_twins(evs) | set(skip))]
+    booked = pd.to_numeric(evs["booked"], errors="coerce").fillna(0)
+    evs = evs[(evs["source"] != "portal") | (booked > 0)]
+    found = needs_mod.open_needs(evs)
+    if found.empty:
+        return []
+    found = found[found["kind"].isin(SHIFT_KINDS)]
+    by_id = {ev["event_id"]: ev for ev in evs.to_dict("records")}
+    shifts = []
+    for eid, grp in found.groupby("event_id", sort=False):
+        ev = by_id[eid]
+        what = (ev.get("program") or "Duty") if ev["event_type"] == "duty" else label(ev)[0]
+        cal = calendars.home_calendar(ev)
+        shifts.append(Shift(eid, ev["start"], ev["end"], what,
+                            [(k, need_words(k, int(n))) for k, n in zip(grp["kind"], grp["count"])],
+                            program=calendars.tag(cal),
+                            family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"]))
+    return sorted(shifts, key=lambda s: (s.start, s.what))
 
 
 def lesson_days(events: pd.DataFrame) -> list[date]:

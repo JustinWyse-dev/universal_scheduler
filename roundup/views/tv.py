@@ -7,9 +7,12 @@ pages through the day on a timer (C.TV_PAGE_SECONDS); with reduce motion on (the
 `&motion=reduce` in the address, or the device's own setting) it steps from page to page instead of
 scrolling. It is live: the clock is Utah time, and the schedule (with Roundup's published plans) reloads
 every C.TV_REFRESH_SECONDS without reloading the page, so a change made in Roundup reaches the wall within
-the minute. A banner says when the data behind it is older than C.TV_STALE_MINUTES (real data only).
+seconds; "Live · refreshed 4:25:30 PM" under the clock changes at every reload. A banner says when the data
+behind it is older than C.TV_STALE_MINUTES (real data only). Along the bottom, "Shifts to pick up": what
+still needs an instructor, staff or volunteers in the coming days (roundup/tv.open_shifts).
 
-What may appear (see roundup/tv.py): instructor names, rider initials, head counts and horse names only.
+What may appear (see roundup/tv.py): instructor names, rider initials, head counts and horse names only;
+in the shifts band, only what a booking is and what it still needs, counted.
 """
 from __future__ import annotations
 
@@ -49,6 +52,10 @@ RED = theme.STATUS_COLORS["light"][theme.NO_INSTRUCTOR]["fill"]
 NEEDS_MARK = theme.STATUS_COLORS["dark"][theme.NEEDS]["mark"]
 NEEDS_EDGE = theme.STATUS_COLORS["dark"][theme.NEEDS]["border"]
 NEEDS_INK = theme.STATUS_COLORS["light"][theme.NEEDS]["text"]
+NEEDS_FILL = theme.STATUS_COLORS["light"][theme.NEEDS]["fill"]
+NEEDS_LINE = theme.STATUS_COLORS["light"][theme.NEEDS]["border"]
+# What the "Shifts to pick up" band asks people to do.
+SHIFTS_HOW = "Can you help? Tell a program manager."
 
 
 def _e(text) -> str:
@@ -57,6 +64,11 @@ def _e(text) -> str:
 
 def _clock(ts) -> str:
     return rules.fmt_time(ts)
+
+
+def _seconds(ts) -> str:
+    """'4:25:30 PM': when the board last reloaded, to the second, so a glance shows it is live."""
+    return ts.strftime("%I:%M:%S %p").lstrip("0")
 
 
 def _program(r: tv.Row) -> str:
@@ -106,6 +118,36 @@ def _needs_band(needs: list[tv.Row]) -> str:
             f"{n} {'lesson has' if n == 1 else 'lessons have'} no instructor</h2><ul>{items}{more}</ul></section>")
 
 
+def _when(start, now: datetime | None) -> str:
+    """'Today 1:00 PM', 'Tomorrow 9:00 AM', 'Fri Dec 18 9:00 AM'."""
+    d = start.date()
+    gap = (d - now.date()).days if now is not None else None
+    day = "Today" if gap == 0 else "Tomorrow" if gap == 1 else f"{start:%a %b} {start.day}"
+    return f"{day} {_clock(start)}"
+
+
+def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS_HOW) -> str:
+    """Bookings in the coming days that still need someone, so anyone walking past can offer to help.
+    What it is and what it needs, counted: never who it's for, never a volunteer's name."""
+    if not shifts:
+        return ""
+    shown = shifts[:C.TV_SHIFTS_SHOWN]
+
+    def want(kind: str, words: str) -> str:
+        urgent = kind in ("instructor", "staff")
+        return (f"<span class='tv-want{' is-red' if urgent else ''}'><span aria-hidden='true'>"
+                f"{'✕' if urgent else '!'} </span>{_e(words)}</span>")
+
+    items = "".join(f"<li><b>{_e(_when(s.start, now))}</b> {_e(s.what)}"
+                    + "".join(want(k, w) for k, w in s.needs) + "</li>" for s in shown)
+    days, n = C.TV_SHIFT_DAYS, len(shifts)
+    count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
+             + (f" · {len(shown)} soonest shown" if n > len(shown) else ""))
+    return (f"<section class='tv-shifts' aria-label='Shifts to pick up'><div class='tv-shifts-head'>"
+            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p><p class='tv-how'>{_e(how)}</p></div>"
+            f"<ul>{items}</ul></section>")
+
+
 def _people(label: str, names: list[str]) -> str:
     return f"<span><b>{_e(label)}:</b> {_e(', '.join(names))}</span>" if names else ""
 
@@ -136,7 +178,7 @@ def _day_line(board: tv.Board, now: datetime | None) -> str:
 def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool = False, sample: bool = False,
                stale_minutes: float | None = None, per_page: int | None = None,
                page_seconds: int | None = None, now: datetime | None = None, title: str = TITLE,
-               source: str = "Ski sheet", demo_clock: bool = True) -> str:
+               source: str = "Ski sheet", demo_clock: bool = True, shifts: list[tv.Shift] | None = None) -> str:
     """The whole board. Pure, so tests can read exactly what goes on the wall."""
     screens = tv.pages(board.rows, per_page)
     n = len(screens)
@@ -178,10 +220,12 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
     <div class="tv-title"><h1>{_e(title)} <span>· {which}</span></h1>
       <p>{_day_line(board, now)} {sample_pill}</p></div>
     <div class="tv-clockbox"><time id="tv-clock">{_e(_clock(now or datetime.now()))}</time>
+      <small class="tv-live"><i aria-hidden="true"></i>Live · refreshed {_e(_seconds(now or datetime.now()))}</small>
       <small>{_e(source)} as of {_e(as_of)}</small></div>
   </header>
   {stale}{_needs_band(board.needs)}
   {table}
+  {_shifts_band(shifts or [], now)}
   <footer class="tv-foot"><div>{left}</div><div class="tv-crew">{crew}</div>{pager}</footer>
 </div></div>
 <script>{_SCRIPT}</script>"""
@@ -255,7 +299,15 @@ def page_css(kiosk: bool) -> str:
 .tv-clockbox {{ text-align: right; }}
 .tv-clockbox time {{ display: block; font-size: 1.9em; font-weight: 700; font-variant-numeric: tabular-nums;
   line-height: 1; }}
-.tv-clockbox small {{ font-size: .6em; color: var(--muted); }}
+.tv-clockbox small {{ display: block; font-size: .6em; color: var(--muted); }}
+/* "Live · refreshed 4:25:30 PM": the time changes at every reload, and a soft pulse says it is on. */
+.tv-clockbox .tv-live {{ color: #FFFFFF; font-variant-numeric: tabular-nums; margin: .15em 0 .05em; }}
+.tv-live i {{ display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #8FC46A;
+  margin-right: .4em; vertical-align: .05em; animation: tv-pulse 2.4s ease-in-out infinite; }}
+@keyframes tv-pulse {{ 0%, 100% {{ box-shadow: 0 0 0 0 rgba(143,196,106,.7); }}
+  60% {{ box-shadow: 0 0 0 .45em rgba(143,196,106,0); }} }}
+.tv-reduce .tv-live i {{ animation: none; }}
+@media (prefers-reduced-motion: reduce) {{ .tv-live i {{ animation: none; }} }}
 .tv-stale {{ background: #FFFFFF; color: #00213A; font-weight: 700; padding: .3em 1em; font-size: .8em;
   border-left: .45em solid var(--accent); }}
 /* No instructor: the one red on the wall (roundup/theme.py), pinned above the list. White on red is 6.5:1. */
@@ -264,6 +316,22 @@ def page_css(kiosk: bool) -> str:
 .tv-needs h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap; }}
 .tv-needs ul {{ display: flex; flex-wrap: wrap; gap: .25em 1.2em; margin: 0; padding: 0; list-style: none; font-size: .85em; }}
 .tv-needs li b {{ font-variant-numeric: tabular-nums; }}
+/* Shifts to pick up, along the bottom: white so it reads as an ask, a green edge (an offer to help, not an
+   alarm); each need says itself in words, red with "✕" for nobody to teach or run it, orange with "!" for
+   volunteer spots. */
+.tv-shifts {{ background: #FFFFFF; color: #00213A; padding: .4em 1em; border-left: .45em solid var(--green);
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .2em 1.6em; align-items: center; }}
+.tv-shifts h2 {{ font-size: .85em; margin: 0; padding: 0; color: #00213A; font-weight: 800; white-space: nowrap; }}
+.tv-shifts-head p {{ margin: .1em 0 0; font-size: .6em; color: #3D4450; white-space: nowrap; }}
+.tv-shifts-head .tv-how {{ color: #00213A; font-weight: 700; }}
+/* The soonest few, two to a line, so the band stays short and the lessons keep their room. */
+.tv-shifts ul {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25em 1.6em; margin: 0;
+  padding: 0; list-style: none; font-size: .74em; }}
+.tv-shifts li {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.tv-shifts li b {{ font-variant-numeric: tabular-nums; margin-right: .25em; }}
+.tv-want {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 700;
+  font-size: .86em; background: {NEEDS_FILL}; color: {NEEDS_INK}; border: 2px solid {NEEDS_LINE}; }}
+.tv-want.is-red {{ background: var(--red); color: #FFFFFF; border-color: var(--red); }}
 .tv-table {{ flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 1em; }}
 .tv-head, .tv-row {{ display: grid; grid-template-columns: 13% 31% 27% 9% 20%; align-items: center; }}
 .tv-head {{ font-size: .62em; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
@@ -333,6 +401,8 @@ def page_css(kiosk: bool) -> str:
   .tv-time {{ grid-area: time; align-self: start; }} .tv-lesson {{ grid-area: lesson; }} .tv-inst {{ grid-area: inst; }}
   .tv-who {{ grid-area: who; }} .tv-where {{ grid-area: where; }}
   .tv-pager {{ display: none; }}
+  .tv-shifts, .tv-shifts ul {{ grid-template-columns: minmax(0, 1fr); }}
+  .tv-shifts li {{ white-space: normal; }}
 }}
 </style>"""
 
@@ -379,14 +449,19 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
         if not board.rows:
             board = tv.board_for(snap.events, snap.staff, now, [TITLE])
         stamp, source, stale_from = snap.ski_imported_at or snap.refreshed_at, "Ski sheet", snap.ski_imported_at
+        programs = [TITLE]
     else:
         board = tv.board_for(snap.events, snap.staff, now, list(departments or []) or None)
         stamp, source, stale_from = snap.refreshed_at, "Schedule", snap.refreshed_at
+        programs = list(departments or []) or None
+    # The board's own rows already say what each still needs ("! Needs 1 vol", "No instructor"), so the band
+    # lists the rest: duties planned in Roundup and the coming days.
+    shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows})
     offset = int((now - data.mountain_now()).total_seconds() * 1000)
     st.html(board_html(board, as_of=ui.fmt_stamp(stamp), offset_ms=offset, reduce=reduce,
                        sample=snap.mode == "sample", stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
                        title=TITLE if ski else board_title(list(departments or [])), source=source,
-                       demo_clock=asked is not None),
+                       demo_clock=asked is not None, shifts=shifts),
             unsafe_allow_javascript=True)
 
 
