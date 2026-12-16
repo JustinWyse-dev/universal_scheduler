@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, auth, calendars, data, icons, people, planning, rules, skisync
+from . import access, auth, calendars, data, icons, people, planning, readiness, rules, skisync, theme
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -260,6 +260,40 @@ class Context:
         hit = self.snap.events[self.snap.events["event_id"] == event_id]
         return None if hit.empty else hit.iloc[0]
 
+    @cached_property
+    def by_id(self) -> dict[str, dict]:
+        """event_id -> the event as a dict (fast lookups for lists of cards)."""
+        return {e["event_id"]: e for e in self.snap.events.to_dict("records")} if not self.snap.events.empty else {}
+
+    def worst(self, ids) -> tuple[readiness.Status | None, bool]:
+        """The loudest status among some events (a counted block) and whether any is in a conflict."""
+        sts = [self.status(self.by_id[i]) for i in ids if i in self.by_id]
+        sts = [x for x in sts if x.applies]
+        worst = min(sts, key=lambda x: readiness.RANK[x.key]) if sts else None
+        return worst, any(i in self.conflict_ids for i in ids)
+
+    @cached_property
+    def statuses(self) -> dict[str, readiness.Status]:
+        """event_id -> readiness status (roundup/readiness.py), the same on every page."""
+        return readiness.statuses(self.snap.events, self.volunteer_ids)
+
+    def status(self, ev) -> readiness.Status:
+        hit = self.statuses.get(ev["event_id"])
+        return hit if hit is not None else readiness.status_of(ev, self.volunteer_ids)
+
+    @cached_property
+    def conflict_ids(self) -> set[str]:
+        """Events in a conflict that is still open (the ⚠ badge on any card)."""
+        v = active_violations(self)
+        return {i for ids in v["event_ids"] for i in ids} if not v.empty else set()
+
+    @property
+    def volunteer_names_ok(self) -> bool:
+        """Confirmed volunteers may be named (first name, last initial) in Day, Agenda and details:
+        always with the invented sample names, and with real data only when SHOW_VOLUNTEER_NAMES is on
+        (approved Dec 16, 2026). Never on the TV board or in exports."""
+        return self.snap.mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
+
 
 def _sidebar_mode() -> str:
     """Pick real or sample data. Without data/raw/ only sample mode exists."""
@@ -459,6 +493,7 @@ def _vars(p: dict[str, str], dark: bool, high_contrast: bool = False) -> str:
     for key in C.CALENDARS:
         sw = calendars.swatch(key, dark, high_contrast)
         out += [f"--cal-{key}-bar:{sw['bar']};", f"--cal-{key}-fill:{sw['fill']};", f"--cal-{key}-text:{sw['text']};"]
+    out.append(theme.css_vars(dark, high_contrast, p["card"], p["ink"]))
     return "".join(out)
 
 
@@ -524,8 +559,20 @@ def _theme_marker() -> str:
       if (close) close.click();
     }, 50);
   }, true);
+  // The Calendar fills the window below the header: measure where its frame starts, and let CSS size it
+  // (--rb-cal-top). The time grid scrolls inside the calendar; the page itself doesn't.
+  function fit() {
+    var f = document.querySelector('.st-key-cal_frame iframe');
+    if (!f) return;
+    var sc = document.querySelector('[data-testid="stMain"]');
+    var top = Math.round(f.getBoundingClientRect().top + (sc ? sc.scrollTop : 0) + window.scrollY);
+    var cur = document.documentElement.style.getPropertyValue('--rb-cal-top');
+    if (cur !== top + 'px') document.documentElement.style.setProperty('--rb-cal-top', top + 'px');
+  }
+  window.addEventListener('resize', fit);
   apply();
-  setInterval(apply, 800);
+  fit();
+  setInterval(function () { apply(); fit(); }, 400);
 })();
 </script>""" % (names, json.dumps(C.LOGO_ALT))
 
@@ -756,6 +803,13 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-cell.rb-open {{ border-left:4px dotted var(--rb-border); background:transparent; color:var(--rb-muted); }}
 .rb-cell.rb-cancelled {{ text-decoration: line-through; opacity:.75; }}
 .rb-cell.rb-unstaffed {{ border-left:4px solid var(--rb-accent); }}
+.rb-cell.rb-st-no_instructor {{ background:var(--st-no_instructor-fill) !important; color:var(--st-no_instructor-text) !important;
+  border:2px solid var(--st-no_instructor-border) !important; border-left-width:6px !important; font-weight:600; }}
+.rb-cell.rb-st-needs {{ background:var(--st-needs-fill) !important; color:var(--st-needs-text) !important;
+  border:2px solid var(--st-needs-border) !important; border-left-width:6px !important; }}
+.rb-cell.rb-st-ready {{ box-shadow: inset 0 0 0 1px var(--st-ready-border); }}
+.rb-cell.rb-st-unknown {{ box-shadow: inset 0 0 0 1px var(--st-unknown-border); }}
+.rb-cell.rb-conflict {{ outline:2px dashed var(--st-conflict-border); outline-offset:1px; }}
 .rb-cell.rb-sync {{ border-left:4px solid var(--rb-muted); background:transparent; color:var(--rb-ink);
   font-weight:700; }}
 .rb-cell.rb-sync small {{ font-weight:400; opacity:1; color:var(--rb-muted); }}
@@ -850,6 +904,48 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 [class*="st-key-evb-"][class*="-p-"] button {{ border-style:dashed !important; background-image:
   repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.14) 6px 12px) !important; }}
 [class*="st-key-evb-"][class*="-x-"] button p {{ text-decoration: line-through; opacity:.75; }}
+/* Readiness (roundup/readiness.py; colors in roundup/theme.py). Red and orange take the whole card;
+   ready and unknown stay quiet on the page's card color and keep the calendar's bar on the left. */
+[class*="st-key-evb-"][class*="-sr-"] button, [class*="st-key-evb-"][class*="-srk-"] button {{
+  background:var(--st-no_instructor-fill) !important; color:var(--st-no_instructor-text) !important;
+  border:2px solid var(--st-no_instructor-border) !important;
+  border-left:6px solid var(--st-no_instructor-border) !important; }}
+[class*="st-key-evb-"][class*="-sr-"] button p, [class*="st-key-evb-"][class*="-srk-"] button p {{ font-weight:600; }}
+[class*="st-key-evb-"][class*="-so-"] button, [class*="st-key-evb-"][class*="-sok-"] button {{
+  background:var(--st-needs-fill) !important; color:var(--st-needs-text) !important;
+  border:2px solid var(--st-needs-border) !important; border-left:6px solid var(--st-needs-border) !important; }}
+[class*="st-key-evb-"][class*="-sg-"] button, [class*="st-key-evb-"][class*="-sgk-"] button {{
+  background:var(--rb-card) !important; color:var(--rb-ink) !important;
+  border-top:1px solid var(--st-ready-border) !important; border-right:1px solid var(--st-ready-border) !important;
+  border-bottom:1px solid var(--st-ready-border) !important; }}
+[class*="st-key-evb-"][class*="-su-"] button, [class*="st-key-evb-"][class*="-suk-"] button {{
+  background:var(--rb-card) !important; color:var(--rb-ink) !important;
+  border-top:1px dashed var(--st-unknown-border) !important; border-right:1px dashed var(--st-unknown-border) !important;
+  border-bottom:1px dashed var(--st-unknown-border) !important; }}
+[class*="st-key-evb-"][class*="-sx-"] button {{ background:var(--st-cancelled-fill) !important;
+  color:var(--st-cancelled-text) !important; border-color:var(--st-cancelled-border) !important; }}
+[class*="st-key-evb-"][class*="-srk-"] button, [class*="st-key-evb-"][class*="-sok-"] button,
+[class*="st-key-evb-"][class*="-sgk-"] button, [class*="st-key-evb-"][class*="-suk-"] button,
+[class*="st-key-evb-"][class*="-snk-"] button, [class*="st-key-evb-"][class*="-sxk-"] button {{
+  outline:2px dashed var(--st-conflict-border); outline-offset:1px; }}
+.rb-st {{ display:inline-flex; align-items:center; gap:.25rem; border-radius:999px; padding:.05rem .5rem;
+  font-size:.78rem; font-weight:700; line-height:1.4; white-space:nowrap; border:1.5px solid transparent; }}
+.rb-st-no_instructor {{ background:var(--st-no_instructor-fill); color:var(--st-no_instructor-text);
+  border-color:var(--st-no_instructor-border); }}
+.rb-st-needs {{ background:var(--st-needs-fill); color:var(--st-needs-text); border-color:var(--st-needs-border); }}
+.rb-st-ready {{ background:transparent; color:var(--st-ready-mark); border-color:var(--st-ready-border);
+  font-weight:600; }}
+.rb-st-unknown {{ background:transparent; color:var(--rb-muted); border:1.5px dashed var(--st-unknown-border); font-weight:600; }}
+.rb-st-cancelled {{ background:var(--st-cancelled-fill); color:var(--st-cancelled-text);
+  border-color:var(--st-cancelled-border); text-decoration:line-through; }}
+.rb-st-conflict {{ background:var(--st-conflict-fill); color:var(--st-conflict-text);
+  border-color:var(--st-conflict-border); }}
+.rb-fix {{ border:1px solid var(--rb-border); border-left:6px solid var(--st-unknown-border); border-radius:8px;
+  padding:.5rem .75rem; margin:.4rem 0 .6rem; display:flex; flex-direction:column; gap:.25rem; }}
+.rb-fix.rb-fix-no_instructor {{ border-left-color:var(--st-no_instructor-border); }}
+.rb-fix.rb-fix-needs {{ border-left-color:var(--st-needs-border); }}
+.rb-fix.rb-fix-ready {{ border-left-color:var(--st-ready-border); }}
+.rb-fix-head {{ display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }}
 .rb-dayhead {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-muted); text-transform:uppercase;
   font-size:.8rem; letter-spacing:.05em; border-bottom:2px solid var(--rb-border); padding:.2rem 0 .25rem 0;
   margin-bottom:.4rem; display:flex; gap:.35rem; align-items:baseline; }}
@@ -892,7 +988,26 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 .rb-strip .rb-strip-item {{ display:inline-flex; gap:.3rem; align-items:baseline; white-space:nowrap; }}
 .rb-strip .rb-strip-item + .rb-strip-item::before {{ content:"·"; color:var(--rb-muted); margin-right:.2rem; }}
 .rb-strip b {{ color:var(--rb-heading); }}
+.st-key-rb_strip {{ padding:.3rem .6rem; margin:-.35rem 0 .5rem 0; border-radius:8px; background:var(--rb-surface);
+  border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); }}
+.st-key-rb_strip [data-testid="stMarkdownContainer"] p {{ margin:0; }}
+.st-key-rb_strip button {{ min-height:2.25rem !important; padding:.15rem .7rem !important; border-radius:999px !important;
+  font-weight:700 !important; }}
+[class*="st-key-rb_strip_r_"] button {{ background:var(--st-no_instructor-fill) !important;
+  color:var(--st-no_instructor-text) !important; border:2px solid var(--st-no_instructor-border) !important; }}
+[class*="st-key-rb_strip_o_"] button {{ background:var(--st-needs-fill) !important; color:var(--st-needs-text) !important;
+  border:2px solid var(--st-needs-border) !important; }}
+.st-key-rb_strip_conflict button {{ background:var(--st-conflict-fill) !important; color:var(--st-conflict-text) !important;
+  border:2px dashed var(--st-conflict-border) !important; }}
 .st-key-rb_strip_links {{ margin:-.55rem 0 .55rem 0; }}
+/* The Calendar page fills the window: the calendar's frame runs from where it starts to the bottom of the
+   window (the page script measures --rb-cal-top), its time grid scrolls inside, and nothing below it
+   makes the page scroll. Phones get the plain flowing list instead. */
+@media (min-width: 768px) {{
+  .st-key-cal_frame iframe {{ height: calc(100dvh - var(--rb-cal-top, 300px) - 14px) !important; min-height: 420px; }}
+  body:has(.st-key-cal_frame) .rb-footer {{ display:none; }}
+  body:has(.st-key-cal_frame) [data-testid="stMainBlockContainer"] {{ padding-bottom: 0 !important; }}
+}}
 .st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
 /* Each source's "as of" */
 .rb-sources {{ list-style:none; margin:.2rem 0; padding:0; }}
@@ -1262,9 +1377,24 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
                     f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('ok')}Every program is staffed and "
                     "nothing is double-booked.</div>", unsafe_allow_html=True)
         return
-    st.markdown(f"<div class='rb-strip' role='region' aria-label='Needs attention'>"
-                f"<span class='rb-strip-day'>Needs attention {html.escape(label)}:</span>{''.join(items)}</div>",
-                unsafe_allow_html=True)
+    # Every count is a button that opens the list of what it counts (no number is a dead end); each
+    # event in the list opens with what's wrong and how to fix it.
+    with st.container(key="rb_strip", horizontal=True, gap="small", vertical_alignment="center"):
+        st.markdown(f"<span class='rb-strip-day'>Needs attention {html.escape(label)}:</span>", unsafe_allow_html=True)
+        if n_conf:
+            ids = list(dict.fromkeys(i for ids_ in v.loc[v["date"] == day, "event_ids"] for i in ids_))
+            st.button(f"\u26a0\ufe0e {n_conf} conflict{'s' if n_conf != 1 else ''}", key="rb_strip_conflict",
+                      on_click=open_details, args=(ids, page, f"Conflicts · {label}"),
+                      help="Open the events in a conflict on this day, each with the rule and how to fix it.")
+        for kind, n in counts.items():
+            if not n:
+                continue
+            ids = list(dict.fromkeys(found.loc[found["kind"] == kind, "event_id"]))
+            loud = "r" if kind in ("instructor", "staff") else "o"
+            icon = "\u2715" if loud == "r" else "!"
+            st.button(f"{icon} {needs_mod.phrase(kind, n)}", key=f"rb_strip_{loud}_{kind}",
+                      on_click=open_details, args=(ids, page, f"{needs_mod.KINDS[kind]['head']} · {label}"),
+                      help="Open the list: each one says what's missing and who could fill it.")
     links = []
     if any(counts.values()) and PAGES.get("needs") is not None and page != "needs":
         links.append((PAGES["needs"], "See open needs and who's free", ":material/person_search:"))
@@ -1467,17 +1597,89 @@ def _staff_rows(ev, ctx: Context, crew: list[str]) -> tuple[list[tuple[str, str]
     return [("Staff", "Not listed in Salesforce. This program's own calendar shows who is on it.")], total
 
 
+SOURCE_KEYS = {"outlook": "outlook", "ski_schedule": "ski", "equestrian_schedule": "equestrian",
+               "school_district": "school"}
+
+
+def source_as_of(ctx: Context, ev) -> str:
+    """When Roundup last got a copy of the source this event came from, in words."""
+    key = SOURCE_KEYS.get(ev["source"])
+    for s in data.source_times(ctx.snap):
+        if (key and s.key == key) or (not key and s.key.startswith("sf:") and ev["source"] in ("portal", "lodge",
+                                                                                               "group_estimates")):
+            return fmt_stamp(s.as_of) if s.as_of else "not imported yet"
+    return fmt_stamp(ctx.snap.refreshed_at)
+
+
+def sheet_link(ev) -> tuple[str, str]:
+    """('Open the ski sheet', url) for events from an imported sheet, when its link is set on this machine."""
+    key = {"ski_schedule": "ski", "equestrian_schedule": "equestrian"}.get(ev["source"])
+    url = C.SHEET_LINKS.get(key, "") if key else ""
+    return (f"Open the {'ski' if key == 'ski' else 'Equestrian'} sheet", url) if url else ("", "")
+
+
+def status_panel(ev, ctx: Context, key: str = "") -> None:
+    """What's wrong with an event and how to fix it: the status, the rule behind it (its id and plain
+    words), who and what is involved, who could fill a missing instructor (the same checks as Find a
+    time), how many volunteers are still needed, and where the information came from and when."""
+    st_ = ctx.status(ev)
+    conflict = ev["event_id"] in ctx.conflict_ids
+    if not st_.applies and not conflict:
+        return
+    lines = [f"<div class='rb-fix-head'>{status_chip(st_, conflict)}"
+             f"<span class='rb-muted'> {html.escape(st_.detail)}</span></div>"]
+    if st_.problem:
+        lines.append(f"<div><strong>Rule:</strong> <code>{html.escape(st_.rule_id)}</code> · "
+                     f"{html.escape(readiness.NEED_RULES.get(st_.rule_id, ''))}</div>")
+        lines.append(f"<div><strong>Source:</strong> {html.escape(source_label(ev))} · as of "
+                     f"{html.escape(source_as_of(ctx, ev))}</div>")
+    st.markdown(f"<div class='rb-fix rb-fix-{st_.key}' role='group' aria-label='What needs fixing'>"
+                + "".join(lines) + "</div>", unsafe_allow_html=True)
+    if st_.rule_id in ("need_instructor", "need_staff"):
+        from . import needs as needs_mod
+        free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
+                                     str(ev.get("program_code") or "").split("/")[0], ctx.plans)
+        if free.empty:
+            st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
+                       "(double-booking, weekly hours, days off). Ask a flex or on-call instructor, or move the lesson.")
+        else:
+            st.markdown("<strong>How to fix:</strong> these people are free for the whole block, with no conflict "
+                        "(the same checks as Find a time):", unsafe_allow_html=True)
+            table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(columns={
+                "name": "Who", "status": "Where they are", "usual": "Weekly hours", "hours_this_week": "Hours this week",
+                "before": "Just before", "after": "Just after"})
+            st.dataframe(table, hide_index=True, width="stretch", key=wkey("free", key, ev["event_id"]))
+    elif st_.rule_id == "need_volunteers":
+        helpers = people.note_value(ev.get("notes") or "", people._HELPERS_HEAD_RE)
+        role = "Interns or volunteers" if "intern" in str(ev.get("notes") or "").lower() else "Volunteers"
+        st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role.lower()} needed"
+                    + (f" (the entry says: {html.escape(helpers)})" if helpers else "")
+                    + ". Volunteer sign-ups live in HandsOn Connect: the volunteer team fills them, and Roundup "
+                      "shows the count once it's back in the source.", unsafe_allow_html=True)
+    elif st_.rule_id == "need_horse":
+        st.markdown(f"<strong>How to fix:</strong> {st_.count} more horse{'s' if st_.count != 1 else ''} needed. "
+                    "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
+    label, url = sheet_link(ev)
+    if url:
+        st.link_button(label, url, icon=":material/open_in_new:", key=wkey("sheet", key, ev["event_id"]))
+
+
 def event_detail(ev, ctx: Context, key: str = "") -> None:
     """Full details for one event: what, when, where, who, any problems with a fix, and links."""
     chips = "".join(cal_chip(k) for k in (ev.get("cals") or [ev.get("cal", "other")]))
     badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
     st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(ev['department'])} · "
                 f"{html.escape(type_label(ev))}</span>", unsafe_allow_html=True)
+    status_panel(ev, ctx, key)
     named = who(ev, ctx, short=False)
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
     staffing, total = _staff_rows(ev, ctx, named["teach"])
     rows += staffing
-    rows.append((people.WORDS["vol"], ", ".join(named["vol"])))
+    vols = named["vol"] if ctx.volunteer_names_ok else (
+        [f"{len([v for v in named['vol'] if not v.endswith('needed')])} confirmed"]
+        + [v for v in named["vol"] if v.endswith("needed")] if named["vol"] else [])
+    rows.append((people.WORDS["vol"], ", ".join(people.short_name(v) if not v.endswith(("needed", "confirmed")) else v
+                                                for v in vols)))
     if ev["event_type"] == "individual lesson" and named["part"]:
         initials = "." in "".join(named["part"])
         rows.append((people.WORDS["part"], ", ".join(named["part"]) + (" (initials only)" if initials else "")))
@@ -1611,6 +1813,38 @@ def subsection(text: str) -> None:
 def card_flag(status: str) -> str:
     """The letter in an event card's widget key that sets its outline (see the evb- CSS rules)."""
     return "x" if status == "cancelled" else ("p" if status in C.PENDING_STATUSES else "c")
+
+
+STATUS_FLAGS = {readiness.NO_INSTRUCTOR: "sr", readiness.NEEDS: "so", readiness.READY: "sg",
+                readiness.UNKNOWN: "su", readiness.CANCELLED: "sx"}
+
+
+def status_flag(st_: readiness.Status | None, conflict: bool = False) -> str:
+    """The status part of an event card's widget key ('sr' red … 'sn' no chip), plus 'k' for a conflict.
+    The evb- CSS rules color the card from it, so every page shows a status the same way."""
+    flag = STATUS_FLAGS.get(st_.key, "su") if st_ is not None and st_.applies else "sn"
+    return flag + ("k" if conflict else "")
+
+
+def status_chip(st_: readiness.Status | None, conflict: bool = False) -> str:
+    """The status as a pill (icon and words, never color alone), plus a conflict pill. HTML."""
+    out = ""
+    if st_ is not None and st_.applies:
+        out += (f"<span class='rb-st rb-st-{st_.key}'><span aria-hidden='true'>{html.escape(st_.icon)}</span>"
+                f"{html.escape(st_.label)}</span>")
+    if conflict:
+        out += " <span class='rb-st rb-st-conflict'><span aria-hidden='true'>\u26a0\ufe0e</span>Conflict</span>"
+    return out
+
+
+def card_text(ev, ctx: Context, *, when: str = "", names: bool = False, sep: str = " · ") -> str:
+    """time · program · status · instructor · participants · volunteers · place, plus "⚠ Conflict".
+    `names`: list confirmed volunteers by name where the rules allow it (Day, Agenda, details)."""
+    st_ = ctx.status(ev)
+    bits = readiness.card_bits(ev, who(ev, ctx), st_, vol_names=names and ctx.volunteer_names_ok, when=when)
+    if ev["event_id"] in ctx.conflict_ids:
+        bits.insert(min(len(bits), (2 if when else 1) + int(st_.applies)), "⚠︎ Conflict")
+    return sep.join(bits)
 
 
 def style_chart(chart):
@@ -2138,7 +2372,16 @@ def allday_chips(all_day: pd.DataFrame, group_over: int = 2) -> list[dict]:
     return chips
 
 
-def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None) -> None:
+def _chip_flag(ids, ctx: Context | None) -> str:
+    """Status flag for an all-day chip (no context, no status)."""
+    if ctx is None:
+        return "sn"
+    worst, conflict = ctx.worst(ids)
+    return status_flag(worst, conflict)
+
+
+def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None,
+                  ctx: Context | None = None) -> None:
     """All-day events above the timeline. Each chip is a button that opens its events (a counted chip
     opens the list), so nothing on the day is a dead end."""
     chips = allday_chips(all_day)
@@ -2149,7 +2392,8 @@ def _allday_strip(all_day: pd.DataFrame, page: str = "", day: date | None = None
         for n, c in enumerate(chips):
             heading = f"{calendars.label(c['cal'])} · {c['text']} · all day"
             st.button(_md(c["text"]), help=c["tip"], width="content",
-                      key=f"evb-{c['cal']}-{card_flag(c['status'])}-{wkey('ad', page, day, n, c['ids'][0])}",
+                      key=f"evb-{c['cal']}-{card_flag(c['status'])}-{_chip_flag(c['ids'], ctx)}-"
+                          f"{wkey('ad', page, day, n, c['ids'][0])}",
                       on_click=open_details, args=(c["ids"], page, heading))
 
 
@@ -2206,11 +2450,22 @@ def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
         st.info("Nothing on the calendars that are switched on.")
         return
     for n, e in enumerate(entries):
-        status = "" if e["status"] == "confirmed" else f"{status_text(e['status'])} · "
-        label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {status}{_md(e['what'])}"
-                 + (f" · {_md(e['more'])}" if e["more"] else ""))
+        booking = "" if e["status"] in ("confirmed", "cancelled") else f"{status_text(e['status'])} · "
+        worst, conflict = ctx.worst(e["ids"])
+        if len(e["ids"]) == 1 and e["ids"][0] in ctx.by_id:
+            # One event: the card in the order asked for, volunteers named where the rules allow it.
+            text = card_text(ctx.by_id[e["ids"][0]], ctx, names=True)
+            label = f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(text)}"
+        else:
+            probs = ""
+            if worst is not None and worst.problem:
+                n_bad = sum(1 for i in e["ids"] if i in ctx.by_id and ctx.status(ctx.by_id[i]).problem)
+                probs = f" · {worst.icon} {n_bad} to fix"
+            label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(e['what'])}{probs}"
+                     + (" · \u26a0\ufe0e Conflict" if conflict else ""))
         heading = f"{calendars.label(e['cal'])} · {e['what']} · {e['when']}"
-        st.button(label, key=f"evb-{e['cal']}-{card_flag(e['status'])}-{wkey('dl', page, day, n, e['ids'][0])}",
+        st.button(label, key=f"evb-{e['cal']}-{card_flag(e['status'])}-{status_flag(worst, conflict)}-"
+                            f"{wkey('dl', page, day, n, e['ids'][0])}",
                   on_click=open_details, args=(e["ids"], page, heading), width="stretch")
 
 
@@ -2220,7 +2475,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     import altair as alt
 
     items, all_day = timeline_items(events, day, ctx, max_lanes)
-    _allday_strip(all_day, page, day)
+    _allday_strip(all_day, page, day, ctx)
     if not items:
         st.info("Nothing with a start and end time on the calendars that are switched on.")
         return

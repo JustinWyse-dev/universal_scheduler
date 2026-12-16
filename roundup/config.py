@@ -66,10 +66,19 @@ MASK_PARTICIPANT_NAMES = True
 # "Name on Campus", "Name Out of Town", "... with Name"). With MASK_PARTICIPANT_NAMES on, those
 # first names become initials unless they belong to an NAC person invited to the event.
 MASK_NAME_CALENDARS = ("coachinterns", "equestrian")
+# Confirmed volunteers by first name and last initial in Day and Agenda views and the details pop-up
+# (approved Dec 16, 2026: Roundup is an inward-facing tool). Sample mode always shows its invented
+# names; real data shows names only when this is on. Off by default. Never on the TV board, in
+# exports or in screenshots. Set ROUNDUP_SHOW_VOLUNTEER_NAMES=1 to turn it on.
+SHOW_VOLUNTEER_NAMES = os.environ.get("ROUNDUP_SHOW_VOLUNTEER_NAMES", "").strip().lower() in ("1", "true", "yes", "on")
 
 # Salesforce Lightning base URL for "open in Salesforce" links, e.g.
 # "https://<your-domain>.lightning.force.com". Blank = no link (always blank in sample mode).
 SALESFORCE_BASE_URL = os.environ.get("SALESFORCE_BASE_URL", "")
+# "Open the sheet" links for the sheets Roundup imports. Set them on the machine that runs Roundup
+# (never in a committed file: the sheets hold names). Blank = no link.
+SHEET_LINKS = {"ski": os.environ.get("ROUNDUP_SKI_SHEET_URL", "").strip(),
+               "equestrian": os.environ.get("ROUNDUP_EQ_SHEET_URL", "").strip()}
 
 # ---------------------------------------------------------------------------
 # Salesforce reader (roundup/salesforce/; CLAUDE.md rule 9)

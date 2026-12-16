@@ -29,7 +29,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
 
-from .. import access, calendars
+from .. import access, calendars, readiness, theme
 from .. import config as C
 from .. import data, rules, ui
 
@@ -115,7 +115,20 @@ def _scaled(css: str) -> str:
     return _REM_SIZE.sub(r"font-size: calc(\1rem * var(--rb-text, 1))", css)
 
 
+def status_pal(p: dict[str, str], dark: bool) -> dict[str, str]:
+    """The page palette plus the status colors the calendar's own frame needs (roundup/theme.py)."""
+    hc = ui.settings().contrast
+    red = theme.status_colors(readiness.NO_INSTRUCTOR, dark, hc, p["card"], p["ink"])
+    needs = theme.status_colors(readiness.NEEDS, dark, hc, p["card"], p["ink"])
+    return {**p, "st_ready": theme.status_colors(readiness.READY, dark, hc)["border"],
+            "st_unknown": theme.status_colors(readiness.UNKNOWN, dark, hc)["border"],
+            "st_conflict": theme.conflict_colors(dark, hc)["border"], "st_red_fill": red["fill"],
+            "st_red_text": red["text"], "st_needs_fill": needs["fill"], "st_needs_text": needs["text"]}
+
+
 def _css(p: dict[str, str]) -> str:
+    if "st_ready" not in p:  # a plain page palette: add the status colors
+        p = status_pal(p, ui.is_dark())
     return f"""
 .fc {{ font-family: {C.BODY_FONT_STACK}; color: {p['ink']}; background: {p['card']};
   --fc-border-color: {p['grid']}; --fc-page-bg-color: {p['card']}; --fc-neutral-bg-color: {p['surface']};
@@ -138,6 +151,20 @@ def _css(p: dict[str, str]) -> str:
   text-transform: lowercase; }}
 .fc-event {{ border-width: 1px !important; border-left-width: 4px !important; border-radius: 5px !important;
   font-size: .78rem; box-shadow: none !important; cursor: pointer; }}
+.fc-event.rb-st-no_instructor, .fc-event.rb-st-needs, .fc-event.rb-daycount {{ border-width: 2px !important;
+  border-left-width: 6px !important; }}
+.fc-event.rb-st-no_instructor .fc-event-title, .fc-event.rb-daycount .fc-event-title {{ font-weight: 700; }}
+.fc-event.rb-st-ready {{ border-top-color: {p['st_ready']} !important; border-right-color: {p['st_ready']} !important;
+  border-bottom-color: {p['st_ready']} !important; }}
+.fc-event.rb-st-unknown {{ border-top: 1px dashed {p['st_unknown']} !important; border-right: 1px dashed {p['st_unknown']} !important;
+  border-bottom: 1px dashed {p['st_unknown']} !important; }}
+.fc-event.rb-st-ready .fc-event-title, .fc-event.rb-st-unknown .fc-event-title, .fc-event.rb-st-none .fc-event-title {{
+  font-weight: 500; }}
+.fc-event.rb-st-cancelled .fc-event-title {{ text-decoration: line-through; }}
+.fc-event.rb-conflict {{ outline: 2px dashed {p['st_conflict']}; outline-offset: 1px; }}
+.fc .fc-list-event.rb-st-no_instructor td {{ background: {p['st_red_fill']}; color: {p['st_red_text']}; font-weight: 700; }}
+.fc .fc-list-event.rb-st-needs td {{ background: {p['st_needs_fill']}; color: {p['st_needs_text']}; }}
+.fc .fc-list-event.rb-st-no_instructor:hover td, .fc .fc-list-event.rb-st-needs:hover td {{ filter: brightness(.97); }}
 .fc-event .fc-event-main {{ padding: 1px 4px; }}
 .fc-event:hover {{ filter: brightness(0.96); }}
 .fc-timegrid-event .fc-event-time {{ font-weight: 600; font-size: .72rem; opacity: .9; }}
@@ -146,7 +173,7 @@ def _css(p: dict[str, str]) -> str:
 .fc-event.rb-hold, .fc-event.rb-request {{ border-style: dashed !important;
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(127,127,127,.14) 6px 12px); }}
 .fc-event.rb-draft, .fc-event.rb-estimate {{ border-style: dotted !important; }}
-.fc-event.rb-cancelled {{ opacity: .6; }}
+.fc-event.rb-cancelled {{ opacity: .7; }}
 .fc-event.rb-cancelled .fc-event-title {{ text-decoration: line-through; }}
 .fc-event.rb-group {{ border-width: 2px !important; border-left-width: 4px !important; }}
 .fc-timegrid-event-harness-inset .fc-timegrid-event {{ box-shadow: 0 0 0 1.5px {p['card']} !important; }}
@@ -192,29 +219,47 @@ def _mini_css(p: dict[str, str]) -> str:
 """
 
 
-def _fc_event(ev: dict, dark: bool, card: str, name_calendar: bool = False, who: str = "") -> dict:
-    """One event for FullCalendar. In Agenda (a list with only a colored dot) the calendar's name
-    leads the title, so the calendar is never told by color alone. `who` (teaching, volunteering,
-    taking part) goes on its own line under the title (after it in Agenda)."""
+def _look(ev_status: readiness.Status, cal: str, dark: bool, p: dict) -> dict:
+    """Colors for one card: red and orange take the whole card; everything else stays quiet on the
+    page's card color with the calendar's bar on the left (roundup/theme.py)."""
+    contrast = ui.settings().contrast
+    sw = calendars.swatch(cal, dark, contrast)
+    if ev_status.applies and ev_status.key in (readiness.NO_INSTRUCTOR, readiness.NEEDS, readiness.CANCELLED):
+        c = theme.status_colors(ev_status.key, dark, contrast, p["card"], p["ink"])
+        return {"backgroundColor": c["fill"], "borderColor": c["border"], "textColor": c["text"]}
+    return {"backgroundColor": p["card"], "borderColor": sw["bar"], "textColor": p["ink"]}
+
+
+def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str) -> dict:
+    """One event for FullCalendar, in the order program managers asked for: status, program,
+    instructor (or NO INSTRUCTOR), participants, volunteers, place. Day and Agenda name confirmed
+    volunteers where the rules allow it; Week counts them; Month shows a short colored chip. In Agenda
+    (a list with only a colored dot) the calendar's name leads, so nothing is told by color alone."""
     cal = ev.get("cal", "other")
-    sw = calendars.swatch(cal, dark, ui.settings().contrast)
     status = ev["status"]
+    st_ = ctx.status(ev)
+    conflict = ev["event_id"] in ctx.conflict_ids
     info = C.STATUSES.get(status, {"icon": "•", "label": status})
-    prefix = "" if status == "confirmed" else f"{info['icon']} {info['label']} · "
-    if name_calendar:
-        prefix = f"{calendars.label(cal)} · {prefix}"
+    booking = "" if status in ("confirmed", "cancelled") else f"{info['icon']} {info['label']}"
+    names = view in ("Day", "Agenda") and ctx.volunteer_names_ok
+    bits = readiness.card_bits(ev, ui.who(ev, ctx), st_, vol_names=names)
+    title, rest = bits[0], bits[1:]
+    chip = rest.pop(0) if st_.applies and rest else ("– Cancelled" if status == "cancelled" else "")
+    flags = " · ".join(x for x in (chip, "\u26a0\ufe0e Conflict" if conflict else "", booking) if x)
+    if view == "Agenda":
+        text = " · ".join(x for x in (calendars.label(cal), flags, title, *rest) if x)
+    elif view == "Month":
+        text = (f"{st_.icon} " if st_.applies else "") + ("\u26a0\ufe0e " if conflict else "") + title
+    else:
+        text = LINE_BREAK.join(x for x in (flags, title, " · ".join(rest)) if x)
     fmt = "%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"
-    return {
-        "id": ev["event_id"],
-        "title": f"{prefix}{ev['title']}" + ((" · " if name_calendar else LINE_BREAK) + who if who else ""),
-        "start": ev["start"].strftime(fmt),
-        "end": ev["end"].strftime(fmt),
-        "allDay": bool(ev["all_day"]),
-        "backgroundColor": card if status in C.PENDING_STATUSES else sw["fill"],
-        "borderColor": sw["bar"],
-        "textColor": sw["text"],
-        "classNames": [f"rb-{status}", f"rb-cal-{cal}"],
-    }
+    classes = [f"rb-{status}", f"rb-cal-{cal}", f"rb-st-{st_.key}" if st_.applies else "rb-st-none"]
+    if conflict:
+        classes.append("rb-conflict")
+    return {"id": ev["event_id"], "title": text, "start": ev["start"].strftime(fmt), "end": ev["end"].strftime(fmt),
+            "allDay": bool(ev["all_day"]), **_look(st_, cal, dark, p), "classNames": classes,
+            # Problems first wherever events stack or share a day.
+            "rank": readiness.RANK[st_.key] - (0.5 if conflict else 0) if st_.applies else 2.5 - (0.5 if conflict else 0)}
 
 
 def grouped_events(records: list[dict], need: int | None, first: date | None = None,
@@ -268,17 +313,55 @@ def _block_label(block: dict) -> str:
     return block.get("label") or ui.cluster_label(block["events"])
 
 
-def _fc_block(block: dict, dark: bool, name_calendar: bool = False) -> dict:
-    sw = calendars.swatch(block["cal"], dark, ui.settings().contrast)
+def _block_status(block: dict, ctx: ui.Context) -> tuple[readiness.Status, dict[str, int], bool]:
+    sts = [ctx.status(e) for e in block["events"]]
+    worst = min((x for x in sts if x.applies), key=lambda x: readiness.RANK[x.key], default=None)
+    counts = {k: sum(1 for x in sts if x.applies and x.key == k) for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS)}
+    conflict = any(e["event_id"] in ctx.conflict_ids for e in block["events"])
+    return worst or readiness.Status(readiness.UNKNOWN, "", applies=False), counts, conflict
+
+
+def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: bool = False) -> dict:
+    worst, counts, conflict = _block_status(block, ctx)
     pending = sum(1 for e in block["events"] if e["status"] in C.PENDING_STATUSES)
-    title = f"▦ {_block_label(block)}" + (f" · {pending} not confirmed" if pending else "")
+    problems = [f"✕ {counts[readiness.NO_INSTRUCTOR]} no instructor" if counts[readiness.NO_INSTRUCTOR] else "",
+                f"! {counts[readiness.NEEDS]} need people" if counts[readiness.NEEDS] else "",
+                "\u26a0\ufe0e Conflict" if conflict else ""]
+    title = " · ".join(x for x in [f"▦ {_block_label(block)}", *problems,
+                                   f"{pending} not confirmed" if pending else ""] if x)
     if name_calendar:
         title = f"{calendars.label(block['cal'])} · {title}"
     fmt = "%Y-%m-%d" if block.get("all_day") else "%Y-%m-%dT%H:%M:%S"
+    loud = worst.applies and worst.problem
+    classes = ["rb-confirmed", f"rb-cal-{block['cal']}", "rb-group", f"rb-st-{worst.key}" if loud else "rb-st-none"]
+    if conflict:
+        classes.append("rb-conflict")
     return {"id": block["id"], "title": title, "start": block["start"].strftime(fmt),
-            "end": block["end"].strftime(fmt), "allDay": bool(block.get("all_day")), "backgroundColor": sw["fill"],
-            "borderColor": sw["bar"], "textColor": sw["text"],
-            "classNames": ["rb-confirmed", f"rb-cal-{block['cal']}", "rb-group"]}
+            "end": block["end"].strftime(fmt), "allDay": bool(block.get("all_day")),
+            **_look(worst, block["cal"], dark, p), "classNames": classes,
+            "rank": readiness.RANK[worst.key] if loud else 2.5}
+
+
+def _day_counts(records: list[dict], ctx: ui.Context, dark: bool, p: dict) -> tuple[list[dict], dict[str, dict]]:
+    """Month: one chip per day that has problems ("3 to fix"), red when an instructor is missing. Each
+    opens the list of that day's problems, like a counted block."""
+    by_day: dict[date, list[dict]] = {}
+    for ev in records:
+        st_ = ctx.status(ev)
+        if (st_.applies and st_.problem) or ev["event_id"] in ctx.conflict_ids:
+            by_day.setdefault(ev["start"].date(), []).append(ev)
+    out, blocks = [], {}
+    for d, evs in sorted(by_day.items()):
+        red = any(ctx.status(e).key == readiness.NO_INSTRUCTOR for e in evs)
+        c = theme.status_colors(readiness.NO_INSTRUCTOR if red else readiness.NEEDS, dark, ui.settings().contrast,
+                                p["card"], p["ink"])
+        bid = f"day-{d:%Y%m%d}"
+        blocks[bid] = {"id": bid, "cal": "other", "start": pd.Timestamp(d), "end": pd.Timestamp(d) + pd.Timedelta(days=1),
+                       "events": evs, "all_day": True, "label": f"{len(evs)} to fix"}
+        out.append({"id": bid, "title": f"{'✕' if red else '!'} {len(evs)} to fix", "start": d.isoformat(),
+                    "end": (d + timedelta(days=1)).isoformat(), "allDay": True, "backgroundColor": c["fill"],
+                    "borderColor": c["border"], "textColor": c["text"], "classNames": ["rb-daycount"], "rank": -1})
+    return out, blocks
 
 
 def _block_heading(block: dict) -> str:
@@ -291,7 +374,7 @@ def _block_heading(block: dict) -> str:
 # ---------------------------------------------------------------------------
 # Pieces of the page
 # ---------------------------------------------------------------------------
-def _toolbar(ctx: ui.Context, view: str, first: date, last: date) -> None:
+def _toolbar(ctx: ui.Context, view: str, first: date, last: date):
     today = today_for(ctx)
     if st.session_state.get("cal_view_w") != view:
         st.session_state["cal_view_w"] = view  # e.g. a click on a day in Month opened Day
@@ -307,6 +390,9 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date) -> None:
         views = [v for v in VIEWS if v != "Work week" or view == v] if ui.is_phone() else list(VIEWS)
         st.segmented_control("View", views, key="cal_view_w", on_change=_set_view, required=True,
                              label_visibility="collapsed")
+        st.toggle("Problems only", key="cal_problems",
+                  help="Only what needs fixing: no instructor, volunteers or a horse still needed, or a conflict.")
+        return st.empty()  # the Key popover goes here once the calendar knows what it shows
 
 
 def _problem_days(ctx: ui.Context) -> set[date]:
@@ -377,6 +463,10 @@ def _roomy() -> bool:
     return ui.settings().calendar == "roomy"
 
 
+# Inside the calendar's frame the calendar is "100vh" tall: the frame's own height, which the page's CSS sets
+# (the component scopes custom CSS to its wrapper, so html and body can't be styled from here).
+FILL_CSS = "\n.fc { overflow: hidden; }"
+
 # Roomy: the narrowest a day may get in the time grid, and the height of half an hour (both grow with
 # the text size). Past that the grid scrolls instead of squeezing.
 DAY_MIN_REM = {"Week": 10, "Work week": 10, "Day": 0}
@@ -409,11 +499,19 @@ def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
     month = view == "Month"
     roomy = _roomy()
     tall = min(ui.text_scale(), 1.3)  # bigger text needs a taller calendar
+    first, last = _range(view, anchor)
+    # Open at the current time when today is in view (an hour before it), else at the start of the day.
+    here = first <= pd.Timestamp(now).date() <= last
+    scroll = (pd.Timestamp(now) - pd.Timedelta(hours=1)).strftime("%H:00:00") if here else "07:30:00"
+    scroll = max(scroll, "06:00:00")
     return {
         "initialView": VIEWS[view], "initialDate": (_monday(anchor) if view == "Work week" else anchor).isoformat(),
         "headerToolbar": False, "timeZone": "UTC", "now": pd.Timestamp(now).strftime("%Y-%m-%dT%H:%M:%S"),
-        "nowIndicator": True, "firstDay": 1, "height": round((820 if month else 780) * tall),
-        "slotMinTime": "06:00:00", "slotMaxTime": "22:00:00", "scrollTime": "07:30:00",
+        # On a computer the calendar fills the window below the header (its frame is sized by the page's CSS);
+        # on a phone it is a list as tall as it needs.
+        "nowIndicator": True, "firstDay": 1,
+        "height": "auto" if ui.is_phone() else "100vh",
+        "slotMinTime": "06:00:00", "slotMaxTime": "22:00:00", "scrollTime": scroll, "scrollTimeReset": False,
         # Roomy keeps each half hour tall and scrolls; compact stretches the rows to fill the height.
         "slotDuration": "00:30:00", "expandRows": not roomy, "allDaySlot": True, "allDayText": "all day",
         "slotLabelFormat": {"hour": "numeric", "meridiem": "short"},
@@ -422,6 +520,8 @@ def _options(ctx: ui.Context, view: str, anchor: date) -> dict:
         {"weekday": "short", "month": "numeric", "day": "numeric", "omitCommas": True},
         "businessHours": {"daysOfWeek": [1, 2, 3, 4, 5], "startTime": "08:00", "endTime": "17:00"},
         "eventDisplay": "block", "dayMaxEvents": 4 if month else 3,
+        # Problems first wherever events stack or share a day (rank: red, orange, then the rest).
+        "eventOrder": "rank,start,-duration,title",
         # Day has room for several events side by side, a week for two. Past that, the rest are behind a
         # small "+2 more" at the top (a list that opens in place).
         "eventMaxStack": (4 if roomy else 5) if view == "Day" else 2, "slotEventOverlap": False,
@@ -470,7 +570,7 @@ def _picked() -> None:
 def render(ctx: ui.Context) -> None:
     anchor, view = _anchor(ctx), _view()
     first, last = _range(view, anchor)
-    _toolbar(ctx, view, first, last)
+    key_slot = _toolbar(ctx, view, first, last)
     dark, p = ui.is_dark(), ui.pal()
     phone = ui.is_phone()
     side = not phone and st.session_state.get("cal_side", False)
@@ -526,29 +626,44 @@ def render(ctx: ui.Context) -> None:
                                "Off: they fold into a panel above it, and the calendar gets the whole width.")
 
     shown = calendars.visible(events, on)
+    if st.session_state.get("cal_problems", False) and not shown.empty:
+        keep = [(ctx.status(e).applies and ctx.status(e).problem) or e["event_id"] in ctx.conflict_ids
+                for e in shown.to_dict("records")]
+        shown = shown[pd.Series(keep, index=shown.index, dtype=bool)]
+    p = status_pal(p, dark)
     with main:
         if last < ctx.first_day - timedelta(days=1) or first > ctx.last_day + timedelta(days=1):
             st.info(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                     f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
         singles, blocks = grouped_events(shown.to_dict("records"), GROUP_AT.get(view), first - pad, last + pad)
         named = view == "Agenda"
-        fc_events = ([_fc_event(ev, dark, p["card"], named, ui.glance(ev, ctx) if view != "Month" else "")
-                      for ev in singles]
-                     + [_fc_block(b, dark, named) for b in blocks])
+        fc_events = ([_fc_event(ev, ctx, dark, p, view) for ev in singles]
+                     + [_fc_block(b, ctx, dark, p, named) for b in blocks])
+        clickable = {b["id"]: b for b in blocks}
+        if view == "Month":
+            chips, day_blocks = _day_counts(shown.to_dict("records"), ctx, dark, p)
+            fc_events += chips
+            clickable.update(day_blocks)
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
-        look = access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view))
-        state = calendar(events=fc_events, options=_options(ctx, view, anchor), custom_css=look, callbacks=callbacks,
-                         key=f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.wkey(look)}-{ui.nonce('cal')}")
-        _handle_click(state, {b["id"]: b for b in blocks})
+        look = access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view)) + FILL_CSS
+        with st.container(key="cal_frame"):
+            state = calendar(events=fc_events, options=_options(ctx, view, anchor), custom_css=look,
+                             callbacks=callbacks,
+                             key=f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.wkey(look)}-{ui.nonce('cal')}")
+        _handle_click(state, clickable)
 
         in_view = ui.in_range(shown, first, last)
         n_cals = len({c for cs in in_view["cals"] for c in cs} & on) if not in_view.empty else 0
+    # The key and the download sit in the toolbar, so nothing under the calendar makes the page scroll.
+    with key_slot.container(), st.popover("Key", icon=":material/info:", help="What the colors and marks mean, "
+                                          "and a download of this view"):
         st.caption(f"{ui.plural(len(in_view), 'event')} on {ui.plural(n_cals, 'calendar')} · "
-                   "Who: the instructor first, “Vol:” before volunteers, then the group · solid = confirmed · "
-                   "striped with a dashed "
-                   "outline = on hold or requested · dotted = draft or estimate · struck through = cancelled. "
+                   "Red ✕ = no instructor · orange ! = needs volunteers or a horse · quiet with ✓ = ready · "
+                   "dashed ? = staffing unknown · ⚠\ufe0e Conflict = a rule is broken · struck through = cancelled. "
+                   "Each card: status, program, instructor, participants, volunteers (Vols filled/needed), place. "
+                   "Dashed outline = on hold or requested · dotted = draft or estimate. "
                    + ("▦ = several at the same time on one calendar (or a night of lodge rooms): click to "
                       "list them. " if blocks else "")
                    + "Click an event for details" + ("; click a day to open it." if view == "Month" else ".")
@@ -557,7 +672,7 @@ def render(ctx: ui.Context) -> None:
                       "calendar spacing under Accessibility & display." if _roomy() and DAY_MIN_REM.get(view)
                       else "")
                    + ("" if phone else " In the small month, an orange underline marks a day with a conflict."))
-        with st.expander("Download this view", icon=":material/download:"):
-            ui.downloads(in_view.sort_values("start"), ctx, f"calendar-{first:%Y%m%d}", key="cal")
+        st.markdown("**Download this view**")
+        ui.downloads(in_view.sort_values("start"), ctx, f"calendar-{first:%Y%m%d}", key="cal")
     ui.keep_day_in_address(anchor)
     ui.show_details(ctx, PAGE)

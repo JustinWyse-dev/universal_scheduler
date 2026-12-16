@@ -143,11 +143,26 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str) -> list[date]:
 # ---------------------------------------------------------------------------
 # Shared bits
 # ---------------------------------------------------------------------------
+_CTX: ui.Context | None = None  # set by render(): every board cell with events shows their status
+
+
 def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "", ids=(),
           heading: str = "") -> str:
     """One booking in a board. The hover tip is also written out for screen readers (hover alone
     can't be reached by keyboard or touch). With event ids it is a button that opens them in the
-    Details pop-up (several ids open as a list under `heading`)."""
+    Details pop-up (several ids open as a list under `heading`), colored by the loudest status among
+    them (roundup/readiness.py), with the status's icon and words: never color alone."""
+    if ids and _CTX is not None:
+        worst, conflict = _CTX.worst(list(ids))
+        if worst is not None:
+            cls += f" rb-st-{worst.key}"
+            if worst.problem:
+                text = f"{worst.icon} {text}"
+                label = worst.label if len(ids) == 1 else f"{worst.label} (and more)"
+                small = " · ".join(x for x in (label, small) if x)
+        if conflict:
+            cls += " rb-conflict"
+            small = " · ".join(x for x in ("\u26a0\ufe0e Conflict", small) if x)
     sub = f"<small>{html.escape(small)}</small>" if small else ""
     title = f' title="{html.escape(tip)}"' if tip else ""
     extra = tip[len(text):].lstrip(" ·") if tip.startswith(text) else tip
@@ -1556,6 +1571,8 @@ VIEWS = {"ski": view_ski, "equestrian": view_equestrian, "school": view_school, 
 
 
 def render(ctx: ui.Context) -> None:
+    global _CTX
+    _CTX = ctx
     cal = _current_cal(ctx)
     phone = ui.is_phone()
     ui.board_clicks(PAGE)

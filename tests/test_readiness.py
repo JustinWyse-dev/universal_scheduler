@@ -1,0 +1,137 @@
+"""The one status system (roundup/readiness.py) and its colors (roundup/theme.py). Invented data only."""
+import pandas as pd
+import pytest
+
+from roundup import readiness, theme
+from roundup.readiness import CANCELLED, NEEDS, NO_INSTRUCTOR, READY, UNKNOWN
+
+
+def ev(**kw):
+    base = {"event_id": "e1", "source": "ski_schedule", "event_type": "individual lesson", "status": "confirmed",
+            "title": "Ski lesson · J.Q.", "notes": "", "staff": ["s-sawyer"], "staff_roles": ["instructor"],
+            "location": "McGrath Mountain Center", "all_day": False, "program_code": "SKI", "booked": None}
+    base.update(kw)
+    return base
+
+
+def test_ready_needs_proof_of_an_instructor():
+    assert readiness.status_of(ev()).key == READY
+    assert readiness.status_of(ev(staff=[], staff_roles=[])).key == UNKNOWN  # nobody, and no "not staffed" note
+
+
+def test_no_instructor_beats_needing_volunteers():
+    st = readiness.status_of(ev(staff=[], staff_roles=[],
+                                notes="NOT STAFFED: needs an instructor | Volunteers: 2 needed"))
+    assert st.key == NO_INSTRUCTOR and st.label == "No instructor" and st.rule_id == "need_instructor"
+
+
+def test_cancelled_needs_nothing_even_without_an_instructor():
+    st = readiness.status_of(ev(status="cancelled", staff=[], staff_roles=[], notes="NOT STAFFED"))
+    assert st.key == CANCELLED and st.chip == "– Cancelled"
+
+
+def test_needing_volunteers_is_orange_with_a_count():
+    st = readiness.status_of(ev(notes="Volunteers: 2 needed"))
+    assert st.key == NEEDS and st.label == "Needs 2 vols" and st.count == 2 and st.problem
+    one = readiness.status_of(ev(notes="Volunteers: 1 more needed"))
+    assert one.label == "Needs 1 vol"
+
+
+def test_a_horse_short_is_orange():
+    st = readiness.status_of(ev(source="equestrian_schedule", program_code="EQ", booked=3, equipment=["h1", "h2"]))
+    assert st.key == NEEDS and st.label == "Needs 1 horse" and st.rule_id == "need_horse"
+
+
+def test_volunteers_alone_are_not_an_instructor():
+    st = readiness.status_of(ev(staff=["v-1"], staff_roles=["volunteer"]))
+    assert st.key == UNKNOWN
+    assert readiness.status_of(ev(staff=["v-1"], staff_roles=[]), volunteer_ids={"v-1"}).key == UNKNOWN
+
+
+def test_salesforce_ski_offerings_are_unknown_not_green():
+    st = readiness.status_of(ev(source="portal", event_type="offering", staff=[], staff_roles=[], title="Ski AM"))
+    assert st.key == UNKNOWN and "ski sheet" in st.detail
+
+
+def test_shifts_vehicles_and_rooms_get_no_chip():
+    for kind in ("staff shift", "vehicle", "room booking", "lodge stay", "time off", "meeting"):
+        st = readiness.status_of(ev(event_type=kind))
+        assert not st.applies and st.chip == ""
+
+
+def test_the_highest_status_wins_in_rank_order():
+    assert [readiness.RANK[k] for k in (NO_INSTRUCTOR, NEEDS, READY, UNKNOWN, CANCELLED)] == [0, 1, 2, 3, 4]
+
+
+def test_card_bits_follow_the_asked_order_and_mark_offsite():
+    w = {"teach": ["Sawyer T."], "vol": ["Robin Example", "Kit Sample"], "part": ["J.Q."]}
+    e = ev(notes="At Deer Valley | Volunteers: 1 more needed", location="Offsite")
+    st = readiness.status_of(e)
+    bits = readiness.card_bits(e, w, st, when="9:00–12:00")
+    assert bits == ["9:00–12:00", "Ski lesson", "! Needs 1 vol", "Sawyer T.", "J.Q.", "Vols 2/3", "Offsite · DV"]
+
+
+def test_volunteer_names_only_when_allowed():
+    w = {"teach": ["Sawyer T."], "vol": ["Robin Example"], "part": []}
+    e = ev()
+    st = readiness.status_of(e)
+    assert "Vols 1" in readiness.card_bits(e, w, st)
+    assert "Robin" not in " ".join(readiness.card_bits(e, w, st))
+    assert "Vols 1: Robin E." in readiness.card_bits(e, w, st, vol_names=True)
+
+
+def test_no_instructor_card_says_it_once():
+    e = ev(staff=[], staff_roles=[], notes="NOT STAFFED: needs an instructor")
+    bits = readiness.card_bits(e, {"teach": [], "vol": [], "part": ["J.Q."]}, readiness.status_of(e))
+    assert bits[:3] == ["Ski lesson", "✕ NO INSTRUCTOR", "J.Q."]
+
+
+def test_counts_skip_events_without_a_chip():
+    frame = pd.DataFrame([ev(event_id="a"), ev(event_id="b", event_type="vehicle"),
+                          ev(event_id="c", staff=[], staff_roles=[], notes="NOT STAFFED")])
+    counts = readiness.counts(readiness.statuses(frame))
+    assert counts[READY] == 1 and counts[NO_INSTRUCTOR] == 1 and sum(counts.values()) == 2
+
+
+# ---------------------------------------------------------------------------
+# Colors: readable in every theme, and never only color
+# ---------------------------------------------------------------------------
+def _lum(hex_color: str) -> float:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+PAGES = {"light": ("#FFFFFF", "#1B1B1B"), "dark": ("#151A24", "#F2F4F7"),
+         "light_hc": ("#FFFFFF", "#000000"), "dark_hc": ("#000000", "#FFFFFF")}
+
+
+@pytest.mark.parametrize("name", list(PAGES))
+@pytest.mark.parametrize("key", theme.KEYS)
+def test_status_text_is_readable_in_every_theme(name, key):
+    card, ink = PAGES[name]
+    c = theme.status_colors(key, dark=name.startswith("dark"), high_contrast=name.endswith("hc"), card=card, ink=ink)
+    need = 7 if name.endswith("hc") and key != CANCELLED else 4.5
+    assert contrast(c["text"], c["fill"]) >= need, (name, key)
+    assert contrast(c["mark"], c["fill"]) >= 3, (name, key)
+    if key in (READY, UNKNOWN, NEEDS):  # the outline is what marks a quiet card: it must show
+        assert contrast(c["border"], card) >= 3, (name, key)
+
+
+@pytest.mark.parametrize("name", list(PAGES))
+def test_red_is_the_loudest_card(name):
+    card, _ = PAGES[name]
+    red = theme.STATUS_COLORS[name][NO_INSTRUCTOR]
+    # A filled red card stands out from the page in every theme (on black, its white outline does).
+    assert max(contrast(red["fill"], card), contrast(red["border"], card)) >= 3
+
+
+def test_every_status_has_an_icon_and_words():
+    for key in theme.KEYS:
+        assert readiness.ICONS[key] and readiness.WORDS[key]

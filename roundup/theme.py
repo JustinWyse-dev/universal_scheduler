@@ -1,0 +1,84 @@
+"""Status colors: the one place they are set (light, dark and both high-contrast themes).
+
+Every page shows an event's readiness the same way (roundup/readiness.py decides which):
+
+- No instructor: red, filled. The loudest thing on any page.
+- Needs people (volunteers or a horse): orange tint with a strong orange border.
+- Ready: quiet. The page's own card color with a thin green accent, so problems stand out.
+- Staffing unknown: neutral, a dashed outline. Never green unless the data proves it.
+- Cancelled: grey, struck through.
+
+Color is never the only cue: each status also has an icon and a word (readiness.Status).
+Red isn't an NAC brand color; Justin approved it on Dec 16, 2026 for "No instructor" only.
+tests/test_readiness.py checks the text contrast of every status in every theme.
+"""
+from __future__ import annotations
+
+NO_INSTRUCTOR, NEEDS, READY, UNKNOWN, CANCELLED = "no_instructor", "needs", "ready", "unknown", "cancelled"
+KEYS = (NO_INSTRUCTOR, NEEDS, READY, UNKNOWN, CANCELLED)
+
+# fill: card background ("" = the page's own card color); text: words on the card; border: outline and
+# the thick left edge; mark: the icon's color on a quiet card.
+STATUS_COLORS: dict[str, dict[str, dict[str, str]]] = {
+    "light": {
+        NO_INSTRUCTOR: {"fill": "#B42318", "text": "#FFFFFF", "border": "#7A1A12", "mark": "#FFFFFF"},
+        NEEDS: {"fill": "#FFEDD5", "text": "#7C2D12", "border": "#C2410C", "mark": "#9A3412"},
+        READY: {"fill": "", "text": "", "border": "#3F7D20", "mark": "#3F7D20"},
+        UNKNOWN: {"fill": "", "text": "", "border": "#7D828B", "mark": "#5F6063"},
+        CANCELLED: {"fill": "#EFEFEF", "text": "#5F6063", "border": "#B0B3B8", "mark": "#5F6063"},
+    },
+    "dark": {
+        NO_INSTRUCTOR: {"fill": "#C8281E", "text": "#FFFFFF", "border": "#FF8A80", "mark": "#FFFFFF"},
+        NEEDS: {"fill": "#3B2511", "text": "#FFD8A8", "border": "#FB923C", "mark": "#FDBA74"},
+        READY: {"fill": "", "text": "", "border": "#8FC46A", "mark": "#8FC46A"},
+        UNKNOWN: {"fill": "", "text": "", "border": "#6B7280", "mark": "#A9AFB8"},
+        CANCELLED: {"fill": "#232833", "text": "#A9AFB8", "border": "#4A5160", "mark": "#A9AFB8"},
+    },
+    "light_hc": {
+        NO_INSTRUCTOR: {"fill": "#9B1C1C", "text": "#FFFFFF", "border": "#000000", "mark": "#FFFFFF"},
+        NEEDS: {"fill": "#FFE4C4", "text": "#4A1800", "border": "#9A3412", "mark": "#4A1800"},
+        READY: {"fill": "", "text": "", "border": "#1F5F0A", "mark": "#1F5F0A"},
+        UNKNOWN: {"fill": "", "text": "", "border": "#000000", "mark": "#000000"},
+        CANCELLED: {"fill": "#E6E6E6", "text": "#2E2E2E", "border": "#4A4A4A", "mark": "#2E2E2E"},
+    },
+    "dark_hc": {
+        NO_INSTRUCTOR: {"fill": "#A51D1D", "text": "#FFFFFF", "border": "#FFFFFF", "mark": "#FFFFFF"},
+        NEEDS: {"fill": "#000000", "text": "#FFC27A", "border": "#FF9F43", "mark": "#FFC27A"},
+        READY: {"fill": "", "text": "", "border": "#A3E07B", "mark": "#A3E07B"},
+        UNKNOWN: {"fill": "", "text": "", "border": "#FFFFFF", "mark": "#FFFFFF"},
+        CANCELLED: {"fill": "#1A1A1A", "text": "#DADDE2", "border": "#8A8A8A", "mark": "#DADDE2"},
+    },
+}
+# The conflict badge sits on a card of any status, so it uses neither red nor orange.
+CONFLICT = {"light": {"fill": "#FFF7D6", "text": "#3D2E00", "border": "#3D2E00"},
+            "dark": {"fill": "#FFE58A", "text": "#2A1F00", "border": "#FFE58A"},
+            "light_hc": {"fill": "#FFF2B3", "text": "#000000", "border": "#000000"},
+            "dark_hc": {"fill": "#FFE58A", "text": "#000000", "border": "#FFFFFF"}}
+
+
+def theme_name(dark: bool, high_contrast: bool = False) -> str:
+    return ("dark" if dark else "light") + ("_hc" if high_contrast else "")
+
+
+def status_colors(key: str, dark: bool = False, high_contrast: bool = False, card: str = "",
+                  ink: str = "") -> dict[str, str]:
+    """A status's colors in this theme. Quiet statuses take the page's own card and ink colors."""
+    c = dict(STATUS_COLORS[theme_name(dark, high_contrast)].get(key, STATUS_COLORS["light"][UNKNOWN]))
+    c["fill"] = c["fill"] or card or ("#151A24" if dark else "#FFFFFF")
+    c["text"] = c["text"] or ink or ("#F2F4F7" if dark else "#1B1B1B")
+    return c
+
+
+def conflict_colors(dark: bool = False, high_contrast: bool = False) -> dict[str, str]:
+    return CONFLICT[theme_name(dark, high_contrast)]
+
+
+def css_vars(dark: bool, high_contrast: bool, card: str, ink: str) -> str:
+    """--st-<key>-fill/-text/-border/-mark and --st-conflict-* for the page's CSS."""
+    out = []
+    for key in KEYS:
+        c = status_colors(key, dark, high_contrast, card, ink)
+        out += [f"--st-{key}-{part}:{c[part]};" for part in ("fill", "text", "border", "mark")]
+    cc = conflict_colors(dark, high_contrast)
+    out += [f"--st-conflict-{part}:{cc[part]};" for part in ("fill", "text", "border")]
+    return "".join(out)

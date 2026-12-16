@@ -405,14 +405,15 @@ def _whole_center(ctx: ui.Context) -> bool:
 # ---------------------------------------------------------------------------
 # A staff member's or volunteer's own day
 # ---------------------------------------------------------------------------
-def _my_items(evs: pd.DataFrame, day: date) -> None:
-    """Everything a person is on this day (shifts too), each a button that opens its details."""
+def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date) -> None:
+    """Everything a person is on this day (shifts too), each a button that opens its details. Each card
+    shows its status the same way as the Calendar (roundup/readiness.py)."""
     for n, e in enumerate(evs.to_dict("records")):
-        status = "" if e["status"] == "confirmed" else f"{ui.status_text(e['status'])} · "
-        where = f" · {ui._md(e['location'])}" if e.get("location") else ""
-        label = f"**{ui._md(_time_or_days(e, day))}** · {status}{ui._md(e['title'])}{where}"
+        status = "" if e["status"] in ("confirmed", "cancelled") else f"{ui.status_text(e['status'])} · "
+        label = f"**{ui._md(_time_or_days(e, day))}** · {status}{ui._md(ui.card_text(e, ctx, names=True))}"
         cal = e.get("cal") or "other"
-        st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{ui.wkey('my', day, n, e['event_id'])}",
+        flag = ui.status_flag(ctx.status(e), e["event_id"] in ctx.conflict_ids)
+        st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{ui.wkey('my', day, n, e['event_id'])}",
                   on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")
 
 
@@ -447,7 +448,7 @@ def _personal(ctx: ui.Context) -> None:
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
                     "</span></div>", unsafe_allow_html=True)
     else:
-        _my_items(mine.sort_values(["start", "title"]), day)
+        _my_items(ctx, mine.sort_values(["start", "title"]), day)
     ui.section("Coming up")
     soon = rules.active(ui.in_range(ctx.events, day + timedelta(days=1), day + timedelta(days=7)))
     soon = soon[soon["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)].sort_values("start")
