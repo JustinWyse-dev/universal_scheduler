@@ -1,8 +1,9 @@
 """Roundup's own mark and the top bar that carries it beside NAC's logo.
 
-The mark (assets/roundup-mark.svg, and assets/roundup-icon.png for the browser tab): one calendar with a
-loop thrown around it, every program's schedule rounded up in one place. NAC navy tile, an orange loop,
-a white calendar with today's dot in orange. Keep MARK_SVG and the file the same.
+The mark (assets/roundup-mark.svg, and assets/roundup-icon.png for the browser tab): a calendar in a
+cowboy hat riding a bucking bronco, every program's schedule rounded up in one place. NAC navy tile, a
+white horse, an orange hat, today's dot in orange. MARK_SVG is read from the file, so there is one copy;
+redraw the PNG from the SVG when the mark changes.
 
 The top bar (`bar_script`): one bar across the whole window, above the sidebar. At its left, always in the
 same place, the menu button and the lockup "NAC logo | mark Roundup". The sidebar glides in under the bar
@@ -12,21 +13,22 @@ Streamlit's own open and close buttons, which stay in the page out of sight.
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
-MARK_SVG = (
-    '<svg class="rb-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">'
-    '<defs><linearGradient id="rbMarkBg" x1="0" y1="0" x2="0" y2="1">'
-    '<stop offset="0" stop-color="#1B6098"/><stop offset="1" stop-color="#003C69"/></linearGradient></defs>'
-    '<path d="M32 0C54.4 0 64 9.6 64 32S54.4 64 32 64 0 54.4 0 32 9.6 0 32 0Z" fill="url(#rbMarkBg)"/>'
-    '<path d="M8.5 33A23.5 9.5 0 0 1 55.5 33" transform="rotate(-18 32 33)" fill="none" stroke="#E8782E" '
-    'stroke-width="3.4" stroke-linecap="round"/>'
-    '<rect x="19.5" y="17.5" width="25" height="25" rx="5" fill="#FFFFFF"/>'
-    '<path d="M19.5 22.5a5 5 0 0 1 5-5h15a5 5 0 0 1 5 5v3h-25z" fill="#CFDDEA"/>'
-    '<circle cx="26.25" cy="30.5" r="1.6" fill="#5C7A96"/><circle cx="32" cy="30.5" r="1.6" fill="#5C7A96"/>'
-    '<circle cx="37.75" cy="30.5" r="1.6" fill="#E8782E"/><circle cx="26.25" cy="36.75" r="1.6" fill="#5C7A96"/>'
-    '<circle cx="32" cy="36.75" r="1.6" fill="#5C7A96"/><circle cx="37.75" cy="36.75" r="1.6" fill="#5C7A96"/>'
-    '<path d="M55.5 33A23.5 9.5 0 0 1 8.5 33" transform="rotate(-18 32 33)" fill="none" stroke="#E8782E" '
-    'stroke-width="3.4" stroke-linecap="round"/></svg>')
+MARK_FILE = Path(__file__).resolve().parent.parent / "assets" / "roundup-mark.svg"
+
+
+def _inline_mark(svg: str) -> str:
+    """The file's mark for use beside the word "Roundup": decorative (the word says it), so no title,
+    comments or label, and one line."""
+    svg = re.sub(r"<!--.*?-->|<title>.*?</title>", "", svg, flags=re.S)
+    svg = re.sub(r"<svg\b[^>]*>", '<svg class="rb-mark" viewBox="0 0 128 128" aria-hidden="true" '
+                                   'focusable="false">', svg, count=1)
+    return re.sub(r">\s+<", "><", svg).strip()
+
+
+MARK_SVG = _inline_mark(MARK_FILE.read_text(encoding="utf-8"))
 
 # A sidebar glyph (a window with its left pane), as on a Mac or an iPad: the pane fills in while the menu is open.
 MENU_SVG = (

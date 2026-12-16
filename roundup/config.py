@@ -30,9 +30,10 @@ TAGLINE = "Every NAC schedule in one place"
 FOOTER_LINE = "Empowering individuals with disabilities for over 40 years."
 TIMEZONE = "America/Denver"
 # From nationalabilitycenter.org (Dec 8, 2026): the site's white logo, rendered
-# to PNG at three times display size; and the site's browser-tab icon.
+# to PNG at three times display size. The browser tab shows Roundup's own mark
+# (assets/roundup-mark.svg drawn at 192 pixels; roundup/brand.py).
 LOGO_ON_DARK_PATH = "assets/nac-logo-white.png"  # in the navy top bar (every mode)
-ICON_PATH = "assets/nac-icon.png"
+ICON_PATH = "assets/roundup-icon.png"
 LOGO_ALT = "National Ability Center logo"
 
 # ---------------------------------------------------------------------------

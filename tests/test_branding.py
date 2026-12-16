@@ -69,6 +69,20 @@ def test_top_bar_logo_and_icon_are_in_the_repo():
         assert (C.ROOT / rel).read_bytes().startswith(bytes([0x89]) + b"PNG"), rel
 
 
+def test_roundup_mark_has_one_source_and_a_tab_icon():
+    # The top bar's mark is read from the SVG file (one copy), shown as decoration beside the word,
+    # and the browser tab uses the same mark drawn at 192 pixels.
+    from PIL import Image
+
+    from roundup import brand
+    assert brand.MARK_FILE.name == "roundup-mark.svg"
+    assert brand.MARK_SVG.startswith('<svg class="rb-mark"') and 'aria-hidden="true"' in brand.MARK_SVG
+    assert "<title>" not in brand.MARK_SVG and "<!--" not in brand.MARK_SVG
+    assert brand.MARK_SVG.count("<svg") == 1 and 'id="rbMarkBg"' in brand.MARK_SVG
+    assert C.ICON_PATH == "assets/roundup-icon.png"
+    assert Image.open(C.ROOT / C.ICON_PATH).size == (192, 192)
+
+
 def test_page_scripts_survive_st_html_cleaning():
     # st.html cleans its body with DOMPurify, which deletes a whole <script> whose text looks like
     # markup ("<" then a letter, "/" or "!"). The script then never runs: no menu button, no skip link.

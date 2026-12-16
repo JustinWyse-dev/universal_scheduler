@@ -940,7 +940,7 @@ header[data-testid="stHeader"] {{ position: fixed !important; left: 0 !important
 .rb-lockup {{ display: flex; align-items: center; gap: .8rem; user-select: none; }}
 .rb-lockup .rb-nac {{ height: var(--rb-logo); width: auto; display: block; }}
 .rb-lockup .rb-rule {{ width: 1px; height: calc(var(--rb-logo) * .62); background: rgba(255, 255, 255, .38); }}
-.rb-lockup .rb-mark {{ width: calc(var(--rb-logo) * .7); height: calc(var(--rb-logo) * .7); display: block;
+.rb-lockup .rb-mark {{ width: calc(var(--rb-logo) * .82); height: calc(var(--rb-logo) * .82); display: block;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .28)); margin-right: -.2rem; }}
 .rb-lockup .rb-word {{ font-family: {C.HEADING_FONT_STACK}; font-weight: 600; color: #FFFFFF; line-height: 1;
   font-size: calc(var(--rb-logo) * .5); letter-spacing: .005em; }}
