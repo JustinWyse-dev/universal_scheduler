@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Roundup">
+  <title>Roundup</title>
+  <!-- The Roundup mark: one calendar with a loop thrown around it (every program's schedule, rounded up
+       in one place). NAC navy tile, Moab-family orange loop, white calendar with today's dot in orange.
+       roundup/brand.py draws the same mark inline; keep the two the same. -->
+  <defs>
+    <linearGradient id="rbMarkBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B6098"/>
+      <stop offset="1" stop-color="#003C69"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 0C54.4 0 64 9.6 64 32S54.4 64 32 64 0 54.4 0 32 9.6 0 32 0Z" fill="url(#rbMarkBg)"/>
+  <path d="M8.5 33A23.5 9.5 0 0 1 55.5 33" transform="rotate(-18 32 33)" fill="none" stroke="#E8782E"
+        stroke-width="3.4" stroke-linecap="round"/>
+  <rect x="19.5" y="17.5" width="25" height="25" rx="5" fill="#FFFFFF"/>
+  <path d="M19.5 22.5a5 5 0 0 1 5-5h15a5 5 0 0 1 5 5v3h-25z" fill="#CFDDEA"/>
+  <circle cx="26.25" cy="30.5" r="1.6" fill="#5C7A96"/>
+  <circle cx="32" cy="30.5" r="1.6" fill="#5C7A96"/>
+  <circle cx="37.75" cy="30.5" r="1.6" fill="#E8782E"/>
+  <circle cx="26.25" cy="36.75" r="1.6" fill="#5C7A96"/>
+  <circle cx="32" cy="36.75" r="1.6" fill="#5C7A96"/>
+  <circle cx="37.75" cy="36.75" r="1.6" fill="#5C7A96"/>
+  <path d="M55.5 33A23.5 9.5 0 0 1 8.5 33" transform="rotate(-18 32 33)" fill="none" stroke="#E8782E"
+        stroke-width="3.4" stroke-linecap="round"/>
+</svg>

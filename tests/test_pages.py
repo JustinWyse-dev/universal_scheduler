@@ -85,8 +85,28 @@ def test_tv_board_opens_on_its_own_address(monkeypatch):
 def test_display_role_sees_only_the_board(monkeypatch, page):
     at = run_page(monkeypatch, page, C.DISPLAY_ROLE)
     assert errors(at) == []
-    assert "Ski sheet as of" in _html(at)
+    page_html = _html(at)
+    assert "Schedule as of" in page_html and "Every program" in page_html  # the whole schedule, live
     assert h1s(at) == []  # no page of the app, only the board
+
+
+def test_every_program_board_follows_the_address(monkeypatch):
+    at = run_page(monkeypatch, "home", query={"board": "tv", "programs": "equestrian"})
+    assert errors(at) == []
+    page_html = _html(at)
+    assert 'id=\\"rb-tv\\"' in page_html and "Equestrian" in page_html
+    assert not at.sidebar.selectbox  # nothing to click on the wall
+
+
+def test_the_demo_is_shared_so_a_published_plan_reaches_the_board(monkeypatch):
+    """Two testers on one server share the demo: what one saves is in the other's store."""
+    from roundup import store
+    first = store.shared_demo_store(day="2026-12-16")
+    second = store.shared_demo_store(day="2026-12-16")
+    assert first is second
+    assert store.shared_demo_store(day="2026-12-17") is not first  # a new day starts over
+    fresh = store.reset_demo_store(day="2026-12-17")
+    assert fresh is store.shared_demo_store(day="2026-12-17")
 
 
 def _texts(at: AppTest) -> str:

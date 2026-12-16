@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, auth, calendars, data, icons, people, planning, readiness, rules, skisync, theme
+from . import access, auth, brand, calendars, data, icons, people, planning, readiness, rules, skisync, theme
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -60,11 +60,16 @@ def default_mode() -> str:
 # Roundup's own store (roundup/store.py) and its plans laid over the snapshot
 # ---------------------------------------------------------------------------
 def open_store(mode: str) -> rstore.Store:
-    """Real: the one SQLite file in data/raw. Sample: a copy of the seed for this browser session only,
-    so the public demo starts fresh for every visitor and nobody sees anyone else's edits."""
+    """Real: the one SQLite file in data/raw. Sample: one copy of the invented seed shared by everyone
+    testing on this server (C.DEMO_STORE "shared", the default), so what a staff member sends reaches the
+    manager testing next to them and the TV board; it starts over each day and on every restart. With
+    ROUNDUP_DEMO_STORE=private each browser session gets its own copy instead."""
     if mode == "real":
         return rstore.shared_real_store()
     key = "_rb_store_sample"
+    if C.DEMO_STORE == "shared":
+        st.session_state[key] = rstore.shared_demo_store(day=data.mountain_today().isoformat())
+        return st.session_state[key]
     # Not a Store of this code: the app reloaded new code (roundup/code_reload.py), so start a fresh copy.
     if not isinstance(st.session_state.get(key), rstore.Store):
         st.session_state[key] = rstore.Store.open("sample")
@@ -316,6 +321,24 @@ class Context:
         return self.snap.mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
 
 
+def _start_demo_over() -> None:
+    rstore.reset_demo_store(day=data.mountain_today().isoformat())
+    st.toast("The demo is back to its starting schedule.", icon=":material/restart_alt:")
+
+
+def _demo_box(mode: str) -> None:
+    """Sample mode: say that testers share one demo, and let anyone start it over."""
+    if mode != "sample" or C.DEMO_STORE != "shared":
+        return
+    with st.expander("Demo data", icon=":material/science:"):
+        st.caption("Everyone trying this demo shares one invented schedule, so what you send (availability, "
+                   "an assignment, an approval) reaches the next person and the TV board. It starts over "
+                   "each night.")
+        with st.popover("Start the demo over", icon=":material/restart_alt:", width="stretch"):
+            st.markdown("This clears every tester's changes, not just yours.")
+            st.button("Clear everyone's changes", key="demo_reset", type="primary", on_click=_start_demo_over)
+
+
 def _sidebar_mode() -> str:
     """Pick real or sample data. Without data/raw/ only sample mode exists."""
     if not has_real_data():
@@ -542,6 +565,7 @@ def context() -> Context:
                   help="Text size, contrast, dark mode, an easier-to-read font, bigger buttons, lists instead of "
                        "charts. Saved in this browser.")
         mode = _sidebar_mode()
+        _demo_box(mode)
         _apply_theme_choice()
         if st.session_state.pop("_rb_save_access", False):
             st.html(access.cookie_script(settings()), unsafe_allow_javascript=True)
@@ -623,7 +647,7 @@ BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev"
 
 def _theme_marker() -> str:
     names = ",".join(f"'{k}':'{v}'" for k, v in BUTTON_NAMES.items())
-    return """
+    return ("""
 <script>
 (function () {
   if (window.__rbThemeMarker) return;
@@ -665,6 +689,7 @@ def _theme_marker() -> str:
       document.body.insertBefore(a, document.body.firstChild);
     }
   }
+  /*RB_BAR*/
   // On a phone the menu covers the page: picking a page from it folds it away, as an app's menu does.
   document.addEventListener('click', function (e) {
     var link = e.target.closest && e.target.closest('[data-testid="stSidebar"] [data-testid="stPageLink"] a');
@@ -686,10 +711,11 @@ def _theme_marker() -> str:
   }
   window.addEventListener('resize', fit);
   apply();
+  rbBar();
   fit();
-  setInterval(function () { apply(); fit(); }, 400);
+  setInterval(function () { apply(); rbBar(); fit(); }, 400);
 })();
-</script>""" % (names, json.dumps(C.LOGO_ALT))
+</script>""" % (names, json.dumps(C.LOGO_ALT))).replace("/*RB_BAR*/", brand.bar_script(C.LOGO_ALT))
 
 
 def inject_css() -> None:
@@ -866,23 +892,68 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 [data-testid="stSidebarHeader"] button:hover {{ background: rgba(255, 255, 255, .14) !important; }}
 [data-testid="stHeader"] :focus-visible, [data-testid="stSidebarHeader"] :focus-visible {{
   outline: 3px solid #FFFFFF !important; outline-offset: 2px !important; }}
-/* The top bar is border-box: its 3px orange line is the bar's last 3px. The sidebar's line sits at
-   exactly the same height, so the two read as one line when the sidebar is open. */
-[data-testid="stSidebarContent"] {{ background: linear-gradient(to bottom, {C.NAVY} 0, {C.NAVY} calc(var(--rb-bar) - 3px),
-  {C.ORANGE} calc(var(--rb-bar) - 3px), {C.ORANGE} var(--rb-bar), transparent var(--rb-bar))
-  no-repeat local; scrollbar-gutter: auto !important; }}
-[data-testid="stSidebarHeader"] {{ height: var(--rb-bar) !important; min-height: 0 !important; align-items: center;
-  margin-bottom: 1.25rem !important; box-sizing: border-box; padding-bottom: 3px !important; }}
-/* The logo never moves. Streamlit draws it in the top bar while the sidebar is closed and in the sidebar
-   while it's open: both copies sit at the same spot (--rb-logo-x, centered above the orange line), and the
-   sidebar opens and closes at once instead of sliding, so opening the menu doesn't carry the logo along. */
-:root {{ --rb-logo-x: 20px; }}
-[data-testid="stHeaderLogoContainer"] {{ margin-left: var(--rb-logo-x) !important; }}
-[data-testid="stSidebarContent"] {{ position: relative; }}
-[data-testid="stSidebarHeader"] [data-testid="stLogoLink"] {{ position: absolute !important; left: var(--rb-logo-x);
-  top: calc((var(--rb-bar) - 3px - var(--rb-logo)) / 2); margin: 0 !important; }}
-[data-testid="stSidebar"], [data-testid="stSidebar"] > div, [data-testid="stSidebarContent"],
-[data-testid="stMain"], [data-testid="stAppViewContainer"], [data-testid="stHeader"] {{ transition: none !important; }}
+/* One top bar across the whole window, above the sidebar (brand.py). At its left, always in the same
+   place: the menu button and "NAC logo | Roundup". Nothing in the bar moves when the menu opens or closes:
+   the sidebar glides in under the bar on the same curve as a sheet on an iPhone (fast out, soft landing),
+   and the page eases over to make room. Streamlit's own logo copies and sidebar buttons stay in the page,
+   out of sight: the menu button works them. */
+:root {{ --rb-ease: cubic-bezier(.32, .72, 0, 1); --rb-glide: 460ms; }}
+header[data-testid="stHeader"] {{ position: fixed !important; left: 0 !important; right: 0 !important;
+  width: auto !important; z-index: 999993 !important; }}
+[data-testid="stHeaderLogoContainer"], [data-testid="stSidebarHeader"] {{ display: none !important; }}
+[data-testid="stExpandSidebarButton"] {{ position: absolute !important; width: 1px !important; height: 1px !important;
+  overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; }}
+/* The sidebar keeps one width and only slides; on a computer the page's left edge moves with the sidebar's
+   right edge, on the same curve and clock, so there is never a gap or a jump between them. (Streamlit's
+   own way squeezes the width to nothing, which runs ahead of the slide.) */
+:root {{ --rb-side: 300px; }}
+[data-testid="stSidebar"] {{ position: fixed !important; top: var(--rb-bar) !important; left: 0 !important;
+  bottom: 0 !important; height: auto !important; margin-top: 0 !important; min-height: 0 !important;
+  width: var(--rb-side) !important; min-width: var(--rb-side) !important; max-width: var(--rb-side) !important;
+  border-right: 1px solid var(--rb-border); transform: translateX(0) !important;
+  transition: transform var(--rb-glide) var(--rb-ease), box-shadow var(--rb-glide) var(--rb-ease) !important; }}
+[data-testid="stSidebar"][data-collapsed="true"] {{ transform: translateX(-100%) !important; box-shadow: none !important; }}
+[data-testid="stSidebarResizeHandle"] {{ display: none !important; }}
+[data-testid="stSidebar"] ~ div {{ transition: margin-left var(--rb-glide) var(--rb-ease); }}
+@media (min-width: 768px) {{
+  [data-testid="stSidebar"][data-collapsed="false"] ~ div {{ margin-left: var(--rb-side); }} }}
+[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ height: 100% !important; min-height: 0 !important; }}
+[data-testid="stSidebarContent"] {{ padding-top: .85rem; scrollbar-gutter: auto !important; }}
+/* Inside, the menu settles in a beat behind the panel: a soft fade and a short slide, never a bounce. */
+[data-testid="stSidebarUserContent"] {{ transition: opacity calc(var(--rb-glide) * .8) var(--rb-ease),
+  transform var(--rb-glide) var(--rb-ease); }}
+[data-testid="stSidebar"][data-collapsed="true"] [data-testid="stSidebarUserContent"] {{ opacity: 0;
+  transform: translateX(-14px); }}
+#rb-brand {{ position: fixed; top: 0; left: 0; z-index: 999994; height: calc(var(--rb-bar) - 3px);
+  display: flex; align-items: center; gap: .55rem; padding: 0 .6rem 0 .55rem; pointer-events: none; }}
+#rb-brand > * {{ pointer-events: auto; }}
+#rb-menu {{ width: 44px; height: 44px; border-radius: 12px; border: 0; padding: 0; background: transparent;
+  color: #FFFFFF; display: grid; place-items: center; cursor: pointer;
+  transition: background-color 180ms ease, transform 180ms var(--rb-ease); }}
+#rb-menu:hover {{ background: rgba(255, 255, 255, .14); }}
+#rb-menu:active {{ transform: scale(.92); background: rgba(255, 255, 255, .22); }}
+#rb-menu:focus-visible {{ outline: 3px solid #FFFFFF !important; outline-offset: 1px !important; }}
+#rb-menu .rb-pane {{ opacity: 0; transition: opacity 300ms var(--rb-ease); }}
+#rb-menu .rb-pane-lines {{ transition: opacity 300ms var(--rb-ease); }}
+#rb-menu[aria-expanded="true"] .rb-pane {{ opacity: .9; }}
+#rb-menu[aria-expanded="true"] .rb-pane-lines {{ opacity: 0; }}
+.rb-lockup {{ display: flex; align-items: center; gap: .8rem; user-select: none; }}
+.rb-lockup .rb-nac {{ height: var(--rb-logo); width: auto; display: block; }}
+.rb-lockup .rb-rule {{ width: 1px; height: calc(var(--rb-logo) * .62); background: rgba(255, 255, 255, .38); }}
+.rb-lockup .rb-mark {{ width: calc(var(--rb-logo) * .7); height: calc(var(--rb-logo) * .7); display: block;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .28)); margin-right: -.2rem; }}
+.rb-lockup .rb-word {{ font-family: {C.HEADING_FONT_STACK}; font-weight: 600; color: #FFFFFF; line-height: 1;
+  font-size: calc(var(--rb-logo) * .5); letter-spacing: .005em; }}
+@media (max-width: 767px) {{
+  /* A phone: the menu is a sheet over the page, and the page behind it dims. */
+  :root {{ --rb-side: min(320px, 86vw); }}
+  [data-testid="stSidebar"][data-collapsed="false"] {{ box-shadow: 0 0 0 100vmax rgba(0, 20, 40, .32),
+    10px 0 30px rgba(0, 0, 0, .18); }}
+  .rb-lockup {{ gap: .55rem; }}
+}}
+@media (max-width: 380px) {{ .rb-lockup .rb-rule, .rb-lockup .rb-nac {{ display: none; }} }}
+@media (prefers-reduced-motion: reduce) {{ [data-testid="stSidebar"], [data-testid="stSidebarUserContent"],
+  [data-testid="stSidebar"] ~ div {{ transition: none !important; }} }}
 @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation: none !important;
   transition: none !important; scroll-behavior: auto !important; }} }}
 a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,

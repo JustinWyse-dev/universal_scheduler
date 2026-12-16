@@ -71,6 +71,9 @@ MASK_NAME_CALENDARS = ("coachinterns", "equestrian")
 # names; real data shows names only when this is on. Off by default. Never on the TV board, in
 # exports or in screenshots. Set ROUNDUP_SHOW_VOLUNTEER_NAMES=1 to turn it on.
 SHOW_VOLUNTEER_NAMES = os.environ.get("ROUNDUP_SHOW_VOLUNTEER_NAMES", "").strip().lower() in ("1", "true", "yes", "on")
+# The demo's own data (sample mode): "shared" = one copy for everyone testing on this server, so a
+# change one tester makes is there for the next (and on the TV board); "private" = a copy per browser.
+DEMO_STORE = "private" if os.environ.get("ROUNDUP_DEMO_STORE", "").strip().lower() == "private" else "shared"
 
 # Salesforce Lightning base URL for "open in Salesforce" links, e.g.
 # "https://<your-domain>.lightning.force.com". Blank = no link (always blank in sample mode).
@@ -331,7 +334,7 @@ SKI_CALENDAR_SHARED = False
 # Ski & Snowboard team: the TV's browser and resolution, and how long each page should stay up.
 TV_PAGE_SECONDS = 12        # each page of the day stays up this long
 TV_ROWS_PER_PAGE = 9        # lessons per page at 32px+ text on a 1080-pixel-tall screen
-TV_REFRESH_SECONDS = 300    # reload the latest data every 5 minutes
+TV_REFRESH_SECONDS = 30     # reload the schedule (and Roundup's published plans) every 30 seconds
 TV_STALE_MINUTES = 90       # older data gets a "may be out of date" banner (real data only)
 TV_NEXT_MINUTES = 75        # lessons starting within this many minutes are highlighted
 TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so a day is always ahead
