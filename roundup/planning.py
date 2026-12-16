@@ -211,11 +211,8 @@ def _bounded_subs(plans: Plans, staff_id: str | None = None) -> pd.DataFrame:
 
 def period_submission(plans: Plans, staff_id: str, day: date) -> str | None:
     """The submission whose period covers `day` (the latest sent), or None."""
-    r = _bounded_subs(plans, staff_id)
-    if r.empty:
-        return None
-    hit = r[(r["effective_from"].apply(_d) <= day) & (r["effective_to"].apply(_d) >= day)]
-    return None if hit.empty else str(hit.sort_values("id").iloc[-1]["submission_id"])
+    hits = [(rid, sub) for a, b, rid, sub in _index(plans).bounded.get(staff_id, ()) if a <= day <= b]
+    return max(hits)[1] if hits else None
 
 
 def _sub_col(df: pd.DataFrame) -> pd.Series:
@@ -228,38 +225,72 @@ def _regular(plans: Plans, pats: pd.DataFrame) -> pd.DataFrame:
     return pats[~_sub_col(pats).isin(bounded)] if bounded and not pats.empty else pats
 
 
+class _AvailIndex:
+    """Approved availability as plain dictionaries, built once per Plans: the rules ask hours_on()
+    hundreds of times per check, and filtering the frames each time took seconds."""
+
+    def __init__(self, plans: Plans):
+        r = plans.availability_responses
+        self.bounded: dict[str, list[tuple[date, date, int, str]]] = {}
+        if r is not None and not r.empty:
+            r = r[(r["status"] == "approved") & (r["kind"] == "week") & ~r["effective_to"].apply(_blank)]
+            for row in r.to_dict("records"):
+                self.bounded.setdefault(row["staff_id"], []).append(
+                    (_d(row["effective_from"]), _d(row["effective_to"]), int(row["id"]), str(row["submission_id"])))
+        subs = {sub for rows in self.bounded.values() for *_, sub in rows}
+        pats = _approved(plans.availability_patterns)
+        self.sub_spans: dict[tuple[str, int], list[tuple[time | None, time | None]]] = {}
+        self.regular: dict[str, list[tuple[int, date, date | None, time | None, time | None]]] = {}
+        if not pats.empty:
+            sub_col = _sub_col(pats)
+            for row, sub in zip(pats.to_dict("records"), sub_col):
+                span = (_t(row["start_time"]), _t(row["end_time"]))
+                if sub in subs:
+                    self.sub_spans.setdefault((sub, int(row["weekday"])), []).append(span)
+                else:
+                    to = None if _blank(row.get("effective_to")) else _d(row["effective_to"])
+                    self.regular.setdefault(row["staff_id"], []).append(
+                        (int(row["weekday"]), _d(row["effective_from"]), to, *span))
+        exc = _approved(plans.availability_exceptions)
+        self.exceptions: dict[tuple[str, str], list[tuple[str, time | None, time | None]]] = {}
+        if not exc.empty:
+            for row in exc.to_dict("records"):
+                key = (row["staff_id"], str(row["day"])[:10])
+                self.exceptions.setdefault(key, []).append(
+                    (row["kind"], _t(row.get("start_time")), _t(row.get("end_time"))))
+
+
+def _index(plans: Plans) -> _AvailIndex:
+    found = plans.__dict__.get("_avail_index")
+    if found is None:
+        found = _AvailIndex(plans)
+        plans.__dict__["_avail_index"] = found
+    return found
+
+
 def hours_on(plans: Plans, staff_id: str, day: date) -> list[tuple[time, time]] | None:
     """When the person works on `day`: [] = not working (a day off, or time off), None = nothing on file.
 
     A week sent for a set period (an availability request) decides the days it covers; otherwise their
     regular weekly hours do."""
-    pats = _approved(plans.availability_patterns)
+    ix = _index(plans)
     sub = period_submission(plans, staff_id, day)
-    spans = []
     if sub is not None:
-        mine = pats[(_sub_col(pats) == sub) & (pats["weekday"].astype(int) == day.weekday())] if not pats.empty \
-            else pats
-        spans = [(_t(p["start_time"]), _t(p["end_time"])) for p in mine.to_dict("records")]
+        spans = list(ix.sub_spans.get((sub, day.weekday()), ()))
     else:
-        pats = _regular(plans, pats)
-        if pats.empty or not (pats["staff_id"] == staff_id).any():
+        rows = ix.regular.get(staff_id)
+        if not rows:
             return None
-        mine = pats[(pats["staff_id"] == staff_id) & (pats["weekday"].astype(int) == day.weekday())]
-        for p in mine.to_dict("records"):
-            if _d(p["effective_from"]) <= day and (_blank(p.get("effective_to")) or day <= _d(p["effective_to"])):
-                spans.append((_t(p["start_time"]), _t(p["end_time"])))
-    exc = _approved(plans.availability_exceptions)
-    if not exc.empty:
-        today = exc[(exc["staff_id"] == staff_id) & (exc["day"].astype(str).str[:10] == day.isoformat())]
-        for e in today.to_dict("records"):
-            start, end = _t(e.get("start_time")), _t(e.get("end_time"))
-            if e["kind"] == "off":
-                if start is None:
-                    return []
-                spans = _cut(spans, start, end)
-            elif e["kind"] == "extra":
-                spans.append((start or time(8, 0), end or time(17, 0)))
-    return sorted(spans)
+        spans = [(a, b) for wd, first, last, a, b in rows
+                 if wd == day.weekday() and first <= day and (last is None or day <= last)]
+    for kind, start, end in ix.exceptions.get((staff_id, day.isoformat()), ()):
+        if kind == "off":
+            if start is None:
+                return []
+            spans = _cut(spans, start, end)
+        elif kind == "extra":
+            spans.append((start or time(8, 0), end or time(17, 0)))
+    return sorted(spans, key=lambda ab: (ab[0] or time(0), ab[1] or time(0)))
 
 
 def _cut(spans, start: time, end: time):
@@ -276,12 +307,7 @@ def _cut(spans, start: time, end: time):
 
 
 def time_off(plans: Plans, staff_id: str, day: date) -> bool:
-    exc = _approved(plans.availability_exceptions)
-    if exc.empty:
-        return False
-    hit = exc[(exc["staff_id"] == staff_id) & (exc["day"].astype(str).str[:10] == day.isoformat())
-              & (exc["kind"] == "off")]
-    return not hit.empty
+    return any(kind == "off" for kind, _, _ in _index(plans).exceptions.get((staff_id, day.isoformat()), ()))
 
 
 def available(plans: Plans, staff_id: str, start: pd.Timestamp, end: pd.Timestamp) -> bool | None:
