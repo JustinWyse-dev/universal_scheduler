@@ -2,7 +2,8 @@
 
 - `merge()` adds assignments (a person, horse, room, vehicle or equipment on an event) and duties to
   the schedule. Drafts go in too, tagged "draft", so the rules flag a double-booked van or a person in
-  two places before anything is published.
+  two places before anything is published. An assignment with `replaces` takes that person or resource's
+  place (a swap); kind "move" gives the event a new time (a fix from Conflicts).
 - Weekly availability: `hours_on()` says when someone works on a day (their approved weekly pattern,
   minus approved time off, plus approved extra days). None means "no pattern on file": nothing is judged.
 - `draft_violations()` picks out the conflicts a draft would cause.
@@ -16,18 +17,19 @@ from datetime import date, datetime, time
 
 import pandas as pd
 
-from . import calendars
+from . import calendars, catalog
 from . import config as C
 from .schema import normalize_events
 
 DRAFT_TAG = "draft"
 DUTY_TAG = "duty"
 SOURCE = "roundup"
+MOVE = "move"  # an assignment kind: the event at a new time (value "start/end")
 KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
                "equipment": "equipment"}
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
           "horse_unavailable", "change_requests", "overrides", "staff_levels", "availability_requests",
-          "availability_responses")
+          "availability_responses", "reviews", "rule_settings")
 
 
 @dataclass
@@ -44,6 +46,8 @@ class Plans:
     staff_levels: pd.DataFrame = field(default_factory=pd.DataFrame)
     availability_requests: pd.DataFrame = field(default_factory=pd.DataFrame)
     availability_responses: pd.DataFrame = field(default_factory=pd.DataFrame)
+    reviews: pd.DataFrame = field(default_factory=pd.DataFrame)         # conflicts reviewed on Conflicts
+    rule_settings: pd.DataFrame = field(default_factory=pd.DataFrame)   # rules changed on Conflicts > Rules
 
     @classmethod
     def from_store(cls, store) -> "Plans":
@@ -95,30 +99,69 @@ def duty_events(duties: pd.DataFrame) -> pd.DataFrame:
     return normalize_events(pd.DataFrame(rows))
 
 
+def blank(x) -> bool:
+    return x is None or (isinstance(x, float) and pd.isna(x)) or not str(x).strip()
+
+
+def span_text(start, end) -> str:
+    """A new time for kind "move": '2026-12-17T13:00/2026-12-17T14:15'."""
+    return f"{pd.Timestamp(start):%Y-%m-%dT%H:%M}/{pd.Timestamp(end):%Y-%m-%dT%H:%M}"
+
+
+def span_of(text) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+    """(start, end) from span_text, or None when it doesn't read as one."""
+    try:
+        a, b = str(text).split("/", 1)
+        start, end = pd.Timestamp(a), pd.Timestamp(b)
+    except (TypeError, ValueError):
+        return None
+    return (start, end) if end > start else None
+
+
 def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None) -> pd.DataFrame:
     """The schedule with Roundup's assignments and duties in it. Events changed by a draft carry the
-    "draft" tag; `drafts_on(ev)` says what the drafts on an event are."""
+    "draft" tag; `drafts_on(ev)` says what the drafts on an event are.
+
+    An assignment with `replaces` takes that person's or resource's place (a swap: the old one comes off
+    the event); kind "move" gives the event the new time in `value`."""
     out = events.copy()
+    moved = False
     if not plans.assignments.empty and not out.empty:
         index = {eid: i for i, eid in enumerate(out["event_id"])}
         for col in ("staff", "equipment", "rooms", "vehicles", "tags"):
             out[col] = out[col].apply(list)
         for a in plans.assignments.to_dict("records"):
             i = index.get(a["event_id"])
-            col = KIND_COLUMN.get(a["kind"])
-            if i is None or col is None or a["status"] not in ("draft", "published"):
+            if i is None or a["status"] not in ("draft", "published"):
                 continue
             pos = out.index[i]
-            if a["value"] not in out.at[pos, col]:
-                out.at[pos, col] = [*out.at[pos, col], a["value"]]
-            if a["kind"] == "staff":
-                notes = str(out.at[pos, "notes"])
-                if "NOT STAFFED" in notes:
-                    out.at[pos, "notes"] = notes.replace("NOT STAFFED", "Staffed in Roundup", 1)
-                if pd.notna(out.at[pos, "staff_assigned"]):
-                    out.at[pos, "staff_assigned"] = out.at[pos, "staff_assigned"] + 1
+            old = "" if blank(a.get("replaces")) else str(a["replaces"])
+            if a["kind"] == MOVE:
+                span = span_of(a["value"])
+                if span is None:
+                    continue
+                out.at[pos, "start"], out.at[pos, "end"] = span
+                moved, what = True, str(a["value"])
+            else:
+                col = KIND_COLUMN.get(a["kind"])
+                if col is None:
+                    continue
+                items = list(out.at[pos, col])
+                swapped = bool(old) and old in items
+                if swapped:
+                    items = [x for x in items if x != old]
+                if a["value"] not in items:
+                    items.append(a["value"])
+                out.at[pos, col] = items
+                if a["kind"] == "staff":
+                    notes = str(out.at[pos, "notes"])
+                    if "NOT STAFFED" in notes:
+                        out.at[pos, "notes"] = notes.replace("NOT STAFFED", "Staffed in Roundup", 1)
+                    if not swapped and pd.notna(out.at[pos, "staff_assigned"]):
+                        out.at[pos, "staff_assigned"] = out.at[pos, "staff_assigned"] + 1
+                what = f"{a['value']} instead of {old}" if swapped else str(a["value"])
             if a["status"] == "draft":
-                out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{DRAFT_TAG}:{a['kind']}:{a['value']}"]
+                out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{DRAFT_TAG}:{a['kind']}:{what}"]
                 if DRAFT_TAG not in out.at[pos, "tags"]:
                     out.at[pos, "tags"] = [*out.at[pos, "tags"], DRAFT_TAG]
     duties = duty_events(plans.duties)
@@ -127,8 +170,9 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
         home = duties["department"].map(lambda d: C.DEPARTMENT_CALENDARS.get(d, "staff"))
         duties["cal"] = home
         duties["cals"] = [[h, "staff"] if h != "staff" else ["staff"] for h in home]
-        out = pd.concat([out, duties], ignore_index=True).sort_values("start").reset_index(drop=True)
-    return out
+        out = pd.concat([out, duties], ignore_index=True)
+        moved = True
+    return out.sort_values("start", kind="stable").reset_index(drop=True) if moved else out
 
 
 def is_draft(ev) -> bool:
@@ -136,7 +180,8 @@ def is_draft(ev) -> bool:
 
 
 def drafts_on(ev) -> list[tuple[str, str]]:
-    """[(kind, value)] for each draft assignment on an event."""
+    """[(kind, value)] for each draft assignment on an event; a swap reads "new instead of old", a move
+    "start/end"."""
     tags = ev.get("tags") if isinstance(ev, dict) else ev["tags"]
     out = []
     for t in tags:
@@ -374,9 +419,16 @@ def horse_out(plans: Plans, horse: str, day: date) -> str:
     return ""
 
 
+def default_horse_limits() -> tuple[int, int]:
+    """Lessons a horse may work in a day and a week (horse_work_limit; Conflicts > Rules can change them)."""
+    return (int(catalog.setting("horse_work_limit", "daily", C.HORSE_DAILY_LIMIT)),
+            int(catalog.setting("horse_work_limit", "weekly", C.HORSE_WEEKLY_LIMIT)))
+
+
 def horse_limits(plans: Plans, horse: str) -> tuple[int | None, int | None]:
+    """A horse's own limits from the roster, else the rule's."""
     roster = plans.horses
-    daily, weekly = C.HORSE_DAILY_LIMIT, C.HORSE_WEEKLY_LIMIT
+    daily, weekly = default_horse_limits()
     if not roster.empty:
         r = roster[roster["name"] == horse]
         if not r.empty:
@@ -420,29 +472,58 @@ def roster(plans: Plans, resources: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # What a new assignment or duty would cause (shown before it is added)
 # ---------------------------------------------------------------------------
+def _weeks_of(events: pd.DataFrame, day: date, last_day: date | None = None) -> tuple[pd.DataFrame, date, date]:
+    from . import rules
+    first = rules.week_start(day)
+    last = date.fromordinal(rules.week_start(max(day, last_day or day)).toordinal() + 6)
+    return events[(events["start"].dt.date <= last) & (events["end"].dt.date >= first)], first, last
+
+
+class Trial:
+    """The rules over the week of `day` (through the week of `last_day`), before and after some draft rows
+    go in: what a choice would break, and whether it clears a hit. `before` is worked out once, so several
+    choices are quick to compare."""
+
+    def __init__(self, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans: Plans,
+                 day: date, last_day: date | None = None):
+        from . import rules
+        self.staff, self.resources, self.plans = staff, resources, plans
+        self.week, first, last = _weeks_of(events, day, last_day)
+        self.window = (first.isoformat(), last.isoformat())  # so the weekly hour and days-off rules judge it
+        self.before = rules.run_all_checks(self.week, staff, resources, self.window, plans)
+
+    def after(self, rows: list[dict] | None = None, duty: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """(the new hits, every hit) with `rows` (assignments) or `duty` in as drafts."""
+        from . import rules
+        if duty is not None:
+            extra = Plans(duties=pd.DataFrame([{"id": -1, "status": DRAFT_TAG, "location": "", "department": "",
+                                                "staff_id": "", **duty}]))
+        else:
+            extra = Plans(assignments=pd.DataFrame([{"id": -1 - i, "status": DRAFT_TAG, "replaces": "", **r}
+                                                    for i, r in enumerate(rows or [])]))
+        events = merge(self.week, extra, self.staff)
+        found = rules.run_all_checks(events, self.staff, resources_with(self.resources, events, self.plans),
+                                     self.window, self.plans)
+        new = found[~found["key"].isin(set(self.before["key"]))] if not found.empty else found
+        return new.reset_index(drop=True), found
+
+
 def preview(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans: Plans, *,
             assignment: dict | None = None, duty: dict | None = None) -> pd.DataFrame:
-    """The conflicts and checks that adding `assignment` ({event_id, kind, value}) or `duty` (a duties
-    row) to the schedule would add. `events` is the schedule with the current plans already in it. The
-    rules run over that week only, so it is quick enough to show while someone is choosing."""
+    """The conflicts and checks that adding `assignment` ({event_id, kind, value}, with `replaces` for a
+    swap) or `duty` (a duties row) to the schedule would add. `events` is the schedule with the current
+    plans already in it. The rules run over that week only, so it is quick enough to show while someone
+    is choosing."""
     from . import rules
     if assignment is not None:
         hit = events[events["event_id"] == assignment["event_id"]]
         if hit.empty:
             return rules.violations_frame([])
         day = hit.iloc[0]["start"].date()
-        extra = Plans(assignments=pd.DataFrame([{"id": -1, "status": DRAFT_TAG, **assignment}]))
     elif duty is not None:
         day = _d(duty["day"])
-        extra = Plans(duties=pd.DataFrame([{"id": -1, "status": DRAFT_TAG, "location": "", "department": "",
-                                            "staff_id": "", **duty}]))
     else:
         return rules.violations_frame([])
-    first = rules.week_start(day)
-    last = date.fromordinal(first.toordinal() + 6)
-    week = events[(events["start"].dt.date <= last) & (events["end"].dt.date >= first)]
-    before = rules.run_all_checks(week, staff, resources, None, plans)
-    after_events = merge(week, extra, staff)
-    after = rules.run_all_checks(after_events, staff, resources_with(resources, after_events, plans), None, plans)
-    new = after[~after["key"].isin(set(before["key"]))] if not after.empty else after
-    return new.reset_index(drop=True)
+    trial = Trial(events, staff, resources, plans, day)
+    new, _ = trial.after([assignment] if assignment is not None else None, duty)
+    return new

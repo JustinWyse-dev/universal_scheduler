@@ -24,7 +24,9 @@ from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, NotAllowed
 PAGE = "assign"
 KIND_WORDS = {"staff": "A person", "horse": "A horse", "room": "A room", "vehicle": "A vehicle",
               "equipment": "Equipment"}
-NOUNS = {"staff": "Person", "horse": "Horse", "room": "Room", "vehicle": "Vehicle", "equipment": "Equipment"}
+NOUNS = {"staff": "Person", "horse": "Horse", "room": "Room", "vehicle": "Vehicle", "equipment": "Equipment",
+         planning.MOVE: "New time"}
+NOBODY = ""  # "Instead of": nobody, so the choice is an addition
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 TABLE_WORDS = {"assignments": "assignment", "duties": "duty", "availability_patterns": "weekly hours",
                "availability_exceptions": "time off or extra day", "horses": "horse", "horse_unavailable": "horse out",
@@ -121,8 +123,24 @@ def _resource_options(ctx: ui.Context, ev, kind: str) -> tuple[list[str], dict[s
     return order, labels
 
 
-def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg") -> None:
-    """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft."""
+def on_event(ctx: ui.Context, ev, kind: str) -> list[tuple[str, str]]:
+    """(value, label) for who or what of this kind is on the event now: what a choice can take the place of.
+    Volunteers are never named."""
+    if kind == "staff":
+        return [(s, ctx.staff_name(s)) for s in ev["staff"] if s not in ctx.volunteer_ids]
+    horses = set(planning.roster(ctx.plans, ctx.snap.resources)["name"])
+    if kind == "horse":
+        return [(h, h) for h in ev["equipment"] if h in horses]
+    if kind == "equipment":
+        return [(e, e) for e in ev["equipment"] if e not in horses]
+    column = planning.KIND_COLUMN.get(kind)
+    return [(r, ctx.resource_name(r)) for r in ev[column]] if column else []
+
+
+def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "") -> None:
+    """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft.
+    "Instead of" makes it a swap: the choice takes that person's or resource's place (`replaces`); from
+    Conflicts it comes preset with the one in the conflict."""
     ev = ctx.event(event_id)
     if ev is None:
         st.info("This event isn't in the current snapshot any more.")
@@ -143,6 +161,15 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
                                     format_func=KIND_WORDS.get) or "staff"
     else:
         kind = kinds[0]
+    instead = NOBODY
+    current = [] if duty else on_event(ctx, ev, kind)
+    if current:
+        opts = [NOBODY, *[v for v, _ in current]]
+        names = {NOBODY: "Nobody: add to the booking", **dict(current)}
+        instead = st.selectbox("Instead of", opts, index=opts.index(replaces) if replaces in opts else 0,
+                               format_func=names.get, key=f"{key}-instead-{kind}",
+                               help="Pick who or what your choice replaces on this booking (a swap). "
+                                    "Nobody adds it alongside.") or NOBODY
     value = None
     if kind == "staff":
         show_all = st.toggle("Show everyone, not only who's free", key=f"{key}-all",
@@ -167,7 +194,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
                                  key=f"{key}-{kind}", index=None, placeholder="Pick one (free first)")
     if not value:
         return
-    asg = {"event_id": str(ev["event_id"]), "kind": kind, "value": value}
+    asg = {"event_id": str(ev["event_id"]), "kind": kind, "value": value, "replaces": instead}
     if duty:
         row = ctx.store.get("duties", int(str(ev["event_id"]).split("-", 1)[1]))
         others = planning.Plans(**{**ctx.plans.__dict__, "duties": ctx.plans.duties[ctx.plans.duties["id"] != row["id"]]})
@@ -178,6 +205,8 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     st.markdown(problems_html(found, "No conflicts with the rules Roundup checks."), unsafe_allow_html=True)
     conflicts = int((found["severity"] == "conflict").sum()) if not found.empty else 0
     what = ctx.staff_name(value) if kind == "staff" else ctx.resource_name(value)
+    if instead:
+        what += f" instead of {dict(current).get(instead, instead)}"
     label = "Add as a draft anyway" if conflicts else "Add as a draft"
     if st.button(label, key=f"{key}-add", type="secondary" if conflicts else "primary", icon=":material/add:",
                  help="Drafts show only to people who plan; publish them on Assignments → Drafts."):
@@ -195,8 +224,12 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         done(f"Draft added: {what} on {ev['title']}. Publish it from the Drafts tab.")
 
 
-def _open_assign(event_id: str, kind: str) -> None:
-    st.session_state["_rb_assign"] = {"event_id": event_id, "kind": kind}
+def _open_assign(event_id: str, kind: str, replaces: str = "") -> None:
+    """Open the Assign pop-up for one event on the kind given, with "Instead of" preset (Conflicts' Fix it)."""
+    st.session_state["_rb_assign"] = {"event_id": event_id, "kind": kind, "replaces": replaces or ""}
+    prefix = f"dlg-{event_id}-"
+    for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(prefix)]:
+        del st.session_state[k]  # earlier choices in this pop-up would override the preset
 
 
 def _close_assign() -> None:
@@ -205,7 +238,8 @@ def _close_assign() -> None:
 
 @st.dialog("Assign", width="large", on_dismiss=_close_assign)
 def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
-    assign_form(ctx, asked["event_id"], asked.get("kind", "staff"), key=f"dlg-{asked['event_id']}")
+    assign_form(ctx, asked["event_id"], asked.get("kind", "staff"), key=f"dlg-{asked['event_id']}",
+                replaces=asked.get("replaces", ""))
 
 
 def assign_dialog_if_asked(ctx: ui.Context) -> None:
@@ -675,10 +709,10 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
         name = pick
         if pick == "A new horse":
             name = c1.text_input("Name", key="hedit_name", max_chars=40).strip()
-        daily0, weekly0 = planning.horse_limits(ctx.plans, pick) if pick != "A new horse" else \
-            (C.HORSE_DAILY_LIMIT, C.HORSE_WEEKLY_LIMIT)
-        daily = c2.number_input("Lessons a day", 1, 8, int(daily0 or C.HORSE_DAILY_LIMIT), key=f"hedit_d-{pick}")
-        weekly = c3.number_input("Lessons a week", 1, 40, int(weekly0 or C.HORSE_WEEKLY_LIMIT), key=f"hedit_w-{pick}")
+        d_rule, w_rule = planning.default_horse_limits()  # the rule's (Conflicts > Rules can change them)
+        daily0, weekly0 = planning.horse_limits(ctx.plans, pick) if pick != "A new horse" else (d_rule, w_rule)
+        daily = c2.number_input("Lessons a day", 1, 8, int(daily0 or d_rule), key=f"hedit_d-{pick}")
+        weekly = c3.number_input("Lessons a week", 1, 40, int(weekly0 or w_rule), key=f"hedit_w-{pick}")
         rec = ctx.plans.horses[ctx.plans.horses["name"] == pick] if not ctx.plans.horses.empty else pd.DataFrame()
         retired = c4.toggle("Retired", value=bool(not rec.empty and rec.iloc[0]["status"] == "retired"),
                             key=f"hedit_r-{pick}", disabled=pick == "A new horse")
@@ -697,6 +731,18 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
 # ---------------------------------------------------------------------------
 # Tab: Drafts
 # ---------------------------------------------------------------------------
+def draft_text(ctx: ui.Context, r: dict, ev) -> str:
+    """'Sam Example on AR - Morning', 'Sam Example instead of Pat Example on …', '… moves to Thu Dec 17, …'."""
+    def name(value) -> str:
+        return ctx.staff_name(value) if r["kind"] == "staff" else ctx.resource_name(value)
+    old = "" if planning.blank(r.get("replaces")) else str(r["replaces"])
+    if r["kind"] == planning.MOVE:
+        span, was = planning.span_of(r["value"]), planning.span_of(old) if old else None
+        new = when({"start": span[0], "end": span[1]}) if span else str(r["value"])
+        return f"{ev['title']} moves to {new}" + (f" (from {when({'start': was[0], 'end': was[1]})})" if was else "")
+    return f"{name(r['value'])}{f' instead of {name(old)}' if old else ''} on {ev['title']}"
+
+
 def draft_items(ctx: ui.Context) -> list[dict]:
     """Every draft with the conflicts it would bring, soonest first."""
     items = []
@@ -706,9 +752,9 @@ def draft_items(ctx: ui.Context) -> list[dict]:
             ev = ctx.event(r["event_id"])
             if ev is None:
                 continue
-            what = ctx.staff_name(r["value"]) if r["kind"] == "staff" else ctx.resource_name(r["value"])
+            text = draft_text(ctx, r, ev)
             items.append({"table": "assignments", "id": int(r["id"]), "event_id": r["event_id"], "start": ev["start"],
-                          "text": f"{what} on {ev['title']}", "when": when(ev), "what": r["kind"], "value": r["value"],
+                          "text": text, "when": when(ev), "what": r["kind"], "value": r["value"],
                           "kind": NOUNS.get(r["kind"], r["kind"])})
     d = ctx.plans.duties
     if not d.empty:

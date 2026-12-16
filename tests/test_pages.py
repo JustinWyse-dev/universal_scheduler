@@ -197,8 +197,8 @@ def test_a_program_manager_approves_and_withdraws_an_exception(monkeypatch):
     assert len(made) == 1 and made.iloc[0]["status"] == "active"
     assert made.iloc[0]["approved_by_role"] == "Program manager"
     assert db.rows("audit_log").iloc[-1]["table_name"] == "overrides"
-    # Still listed, under Approved, with a way to take it back.
-    at.segmented_control(key="conf_show").set_value(["Approved"]).run()
+    # Still listed, under Allowed, with a way to take it back.
+    at.segmented_control(key="conf_show").set_value(["Allowed"]).run()
     assert errors(at) == []
     withdraw = [b for b in at.button if b.label == "Withdraw the approval"]
     assert len(withdraw) == 1
@@ -208,10 +208,23 @@ def test_a_program_manager_approves_and_withdraws_an_exception(monkeypatch):
 
 
 def test_only_the_named_approver_sees_the_approve_button(monkeypatch):
-    for role in ("Leadership", "Staff member", C.DISPLAY_ROLE):
+    # The rules catalog names who approves an exception to each rule: Leadership the hours and days-off
+    # rules, a program manager most of the rest. Each button's spoken name says which rule it is for.
+    from roundup import catalog, rules
+    approver = {r.name: r.exception_approver for r in catalog.rules().values()}
+    approver.update({rules.rule_name(rid): catalog.rule(rid).exception_approver for rid in rules.WEEKLY_RULES})
+    for role in ("Leadership", "Program manager", "Staff member", C.DISPLAY_ROLE):
         at = run_page(monkeypatch, "conflicts", role)
         assert errors(at) == []
-        assert not [b for b in at.button if b.label == "Approve as an exception"], role
+        approve = [b for b in at.button if b.label == "Approve as an exception"]
+        if role in ("Staff member", C.DISPLAY_ROLE):
+            assert not approve, role
+            continue
+        assert approve, role
+        spoken = at.session_state["_rb_btn_names"]
+        for b in approve:
+            rule = spoken[b.key].split(": ", 1)[1].rsplit(", ", 1)[0]
+            assert approver[rule] == role, (role, rule)
 
 
 def test_the_volunteer_team_opens_on_its_own_tab(monkeypatch):

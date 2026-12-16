@@ -10,6 +10,7 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
+from .. import catalog
 from .. import config as C
 from .. import data, rules, sales, ui
 from . import availability
@@ -216,7 +217,7 @@ def _group_times(ctx: ui.Context, today, days: int) -> None:
         st.info("The snapshot doesn't cover these days.")
         return
     found = availability._find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, code, int(size),
-                               support, "day group")
+                               support, "day group", catalog.overrides_key())
     if ctx.snap.mode == "real" and not found.empty:
         found = found[found["start"] >= pd.Timestamp(data.mountain_now())]
     if found.empty:

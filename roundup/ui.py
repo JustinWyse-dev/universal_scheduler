@@ -18,7 +18,8 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, auth, calendars, data, icons, people, planning, readiness, rules, skisync, theme
+from . import access, auth, calendars, catalog, data, icons, people, planning, readiness, rules, rulesettings, \
+    skisync, theme
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -36,8 +37,9 @@ def _today_key() -> str:
 @st.cache_resource(show_spinner="Loading the schedule snapshot…", max_entries=4)
 def _load(mode: str, stamp: float, today: str = ""):
     snap = data.load_snapshot(mode)
-    violations = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window,
-                                      today=date.fromisoformat(today) if today else None)
+    with catalog.using({}):  # shared by every session: NAC's rules as the catalog has them
+        violations = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window,
+                                          today=date.fromisoformat(today) if today else None)
     attention = rules.needs_attention(snap.events, snap.ski_sync)
     return snap, violations, attention
 
@@ -557,6 +559,9 @@ def context() -> Context:
     _calendars_follow_programs(view)
     db = open_store(mode)
     snap, violations, attention, plans = load_planned(mode, view.role, db)
+    # Rules as changed on Conflicts > Rules, for everything this run works out (hour limits on Staff,
+    # who's free, Find availability). A context variable: this session's script thread only.
+    catalog.activate(rulesettings.overrides(plans))
     if st.session_state.get("_rb_access_open"):
         _access_dialog()
     return Context(snap, violations, attention, view, data.app_today(base.events, base.mode, base.window), db, plans)
@@ -1167,6 +1172,25 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 .rb-overlay .rb-cell {{ font-size:.82rem; }}
 .rb-cell.rb-needs {{ border-left:4px solid var(--rb-accent); }}
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
+/* Conflicts: the bottom line first (how many need a decision, what to fix first), then a card per item that
+   leads with what to do. Words and marks carry the meaning; borders use the page's own colors. */
+.rb-bluf {{ border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); border-radius:8px;
+  background:var(--rb-surface); color:var(--rb-ink); padding:.6rem .95rem .65rem; margin:.1rem 0 .9rem 0; }}
+.rb-bluf.rb-bluf-ok {{ border-left-color:{C.GREEN}; }}
+.rb-bluf-line {{ font-weight:700; font-size:1.06rem; line-height:1.45; margin:0; }}
+.rb-bluf h2 {{ font-size:1rem !important; margin:.6rem 0 .15rem 0 !important; }}
+.rb-bluf ol {{ margin:.1rem 0 0 0; padding-left:1.4rem; }}
+.rb-bluf li {{ margin:.3rem 0; line-height:1.45; }}
+.rb-bluf a {{ color:var(--rb-link); font-weight:700; text-decoration:underline; text-underline-offset:2px; }}
+.rb-bluf .rb-bluf-more {{ margin:.3rem 0 0 0; font-size:.88rem; }}
+.rb-cc-title {{ margin:.1rem 0 .15rem 0 !important; scroll-margin-top:calc(var(--rb-bar) + 1rem); }}
+.rb-cc-meta {{ display:flex; flex-wrap:wrap; gap:.15rem 1rem; color:var(--rb-muted); font-size:.9rem;
+  margin:0 0 .45rem 0; }}
+.rb-cc-meta b {{ color:var(--rb-ink); }}
+.rb-way {{ border-left:4px solid var(--rb-border); padding:.1rem .75rem; margin:.15rem 0 .8rem 0;
+  color:var(--rb-ink); line-height:1.45; }}
+.rb-way.rb-way-best {{ border-left-color:{C.GREEN}; }}
+.rb-way .rb-way-breaks {{ display:block; color:var(--rb-muted); font-weight:600; margin-top:.1rem; }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>
@@ -1671,10 +1695,11 @@ def attention_fix(reason: str) -> str:
 
 
 def problems_for(ctx: Context, event_id: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Rule hits (not dismissed) and "needs attention" items that involve one event."""
+    """Rule hits (not dismissed, not marked "Not a problem") and "needs attention" items on one event."""
     v = ctx.violations
     if not v.empty:
-        v = v[v["event_ids"].apply(lambda ids: event_id in ids) & ~v["key"].isin(dismissed())]
+        v = v[v["event_ids"].apply(lambda ids: event_id in ids) & ~v["key"].isin(dismissed())
+              & (v["severity"] != "cleared")]
     a = ctx.attention
     if not a.empty:
         a = a[a["event_id"] == event_id]
@@ -1683,12 +1708,19 @@ def problems_for(ctx: Context, event_id: str) -> tuple[pd.DataFrame, pd.DataFram
 
 def _problems_html(v: pd.DataFrame, a: pd.DataFrame) -> str:
     out = []
-    for r in v.sort_values("severity", key=lambda s: s.map({"conflict": 0, "check": 1})).to_dict("records"):
-        kind = "Conflict" if r["severity"] == "conflict" else "Check"
-        icon = "⚠︎" if r["severity"] == "conflict" else "ⓘ"
-        cls = "rb-attn" if r["severity"] == "conflict" else "rb-attn rb-attn-check"
+    order = {"conflict": 0, "check": 1, "approved": 2}
+    for r in v.sort_values("severity", key=lambda s: s.map(order).fillna(3)).to_dict("records"):
+        sev = r["severity"]
+        if sev == "approved":
+            kind, icon, cls = f"Allowed ({r.get('approved_by') or 'approved'})", "✔︎", "rb-attn rb-attn-check"
+        else:
+            kind = "Conflict" if sev == "conflict" else "Check"
+            icon = "⚠︎" if sev == "conflict" else "ⓘ"
+            cls = "rb-attn" if sev == "conflict" else "rb-attn rb-attn-check"
+        if r.get("review_state") == "in_hand":
+            kind += f" · in hand ({r.get('reviewed_by') or ''})".replace(" ()", "")
         fix = f"<span class='rb-fix'>Suggested fix: {html.escape(r['recommendation'])}</span>" if r["recommendation"] else ""
-        out.append(f"<div class='{cls}'><span class='rb-kind'>{icon} {kind}: {html.escape(r['rule'])}.</span> "
+        out.append(f"<div class='{cls}'><span class='rb-kind'>{icon} {html.escape(kind)}: {html.escape(r['rule'])}.</span> "
                    f"{html.escape(r['message'])}{fix}</div>")
     for r in a.to_dict("records"):
         out.append(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>ⓘ To check:</span> "
@@ -1897,11 +1929,19 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
                     + ("" if ev["staff"] else " · still needs someone")))
     if not plans.assignments.empty:
         for a in plans.assignments[plans.assignments["event_id"] == eid].to_dict("records"):
-            what = ctx.staff_name(a["value"]) if a["kind"] == "staff" else ctx.resource_name(a["value"])
+            tail = " (draft, not published)" if a["status"] == "draft" else " (published)"
+            old = "" if planning.blank(a.get("replaces")) else str(a["replaces"])
+            if a["kind"] == planning.MOVE:  # a new time, from a fix on Conflicts
+                span = planning.span_of(a["value"])
+                new = (f"{span[0]:%a %b} {span[0].day} · {rules.fmt_range(span[0], span[1])}" if span
+                       else str(a["value"]))
+                out.append((a["status"], f"Moved to {new} in Roundup" + tail))
+                continue
+            name = ctx.staff_name if a["kind"] == "staff" else ctx.resource_name
+            what = name(a["value"]) + (f" instead of {name(old)}" if old else "")
             kind = {"staff": "", "horse": "horse ", "room": "room ", "vehicle": "vehicle ",
                     "equipment": "equipment "}.get(a["kind"], "")
-            out.append((a["status"], f"{kind}{what} assigned" + (" (draft, not published)" if a["status"] == "draft"
-                                                                 else " (published)")))
+            out.append((a["status"], f"{kind}{what} assigned" + tail))
     if not plans.change_requests.empty:
         cr = plans.change_requests
         hits = cr[(cr["target_record_id"].astype(str).isin([eid, str(ev["source_id"])]))
@@ -2153,10 +2193,12 @@ def restore(key: str) -> None:
 
 
 def active_violations(ctx: Context, include_checks: bool = False) -> pd.DataFrame:
+    """Conflicts (and checks) still open in the current view. Approved exceptions and hits marked "Not a
+    problem" are listed on Conflicts only; one someone has "in hand" still counts."""
     v = ctx.scoped_violations
     if v.empty:
         return v
-    v = v[~v["key"].isin(dismissed()) & (v["severity"] != "approved")]  # approved: listed on Conflicts only
+    v = v[~v["key"].isin(dismissed()) & ~v["severity"].isin(rules.QUIET)]
     return v if include_checks else v[v["severity"] == "conflict"]
 
 

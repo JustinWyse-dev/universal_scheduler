@@ -3,23 +3,33 @@
 Both tabs only suggest. Nothing is booked in Outlook or Salesforce."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import timedelta
 
 import pandas as pd
 import streamlit as st
 
-from .. import booking
+from .. import booking, catalog
 from .. import config as C
 from .. import data, rules, ui
 
 _STATUS_ICON = {"Open": "✔︎ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
 
 
+def _rules_in(rules_key: str):
+    """The rules as changed on Conflicts > Rules (catalog.overrides_key()), inside a cached function: the
+    cache is shared by every session, so the changes come in as part of its key."""
+    return catalog.using(json.loads(rules_key) if rules_key else {})
+
+
 @st.cache_data(show_spinner="Checking every time block…", max_entries=32)
-def _find(mode: str, stamp: float, first, last, code: str, size: int, support: str, btype: str) -> pd.DataFrame:
+def _find(mode: str, stamp: float, first, last, code: str, size: int, support: str, btype: str,
+          rules_key: str = "") -> pd.DataFrame:
     snap, _, _ = ui._load(mode, stamp)
-    return rules.find_availability(snap.events, snap.staff, snap.resources, first, last, code, size, support, btype)
+    with _rules_in(rules_key):
+        return rules.find_availability(snap.events, snap.staff, snap.resources, first, last, code, size, support,
+                                       btype)
 
 
 _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
@@ -64,7 +74,8 @@ def _find_a_time(ctx: ui.Context) -> None:
         st.warning("Showing the first 63 days of that range.")
         last = first + timedelta(days=62)
 
-    result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, code, int(size), support, btype)
+    result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, code, int(size), support, btype,
+                   catalog.overrides_key())
     if ctx.snap.mode == "real" and not result.empty:
         # Blocks that have already started today can't be booked.
         now = pd.Timestamp(data.mountain_now())
@@ -163,16 +174,17 @@ def _preset_changed() -> None:
 
 @st.cache_data(show_spinner="Placing every activity…", max_entries=16)
 def _plan(mode: str, stamp: float, first, last, days: tuple, btype: str, size: int, support: str,
-          needs: tuple, per_day: int, group: str, cutoff: str):
+          needs: tuple, per_day: int, group: str, cutoff: str, rules_key: str = ""):
     snap, _, _ = ui._load(mode, stamp)
 
     def availability(code: str) -> pd.DataFrame:
-        a = _find(mode, stamp, first, last, code, size, support, btype)
+        a = _find(mode, stamp, first, last, code, size, support, btype, rules_key)
         return a[a["start"] >= pd.Timestamp(cutoff)] if cutoff and not a.empty else a
 
-    placed, unplaced = booking.plan_group(availability, list(days), [booking.Need(*n) for n in needs], per_day)
-    drafts = booking.draft_events(placed, group, btype, size)
-    problems = booking.check_draft(snap.events, snap.staff, snap.resources, drafts)
+    with _rules_in(rules_key):
+        placed, unplaced = booking.plan_group(availability, list(days), [booking.Need(*n) for n in needs], per_day)
+        drafts = booking.draft_events(placed, group, btype, size)
+        problems = booking.check_draft(snap.events, snap.staff, snap.resources, drafts)
     return placed, unplaced, drafts, problems
 
 
@@ -261,7 +273,7 @@ def _group_schedule(ctx: ui.Context) -> None:
     name = group.strip() or "New group"
     placed, unplaced, drafts, problems = _plan(
         ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, tuple(days), btype, int(size), support,
-        needs, int(per_day), name, cutoff)
+        needs, int(per_day), name, cutoff, catalog.overrides_key())
 
     wanted = sum(n[1] for n in needs)
     conflicts = problems[problems["severity"] == "conflict"] if not problems.empty else problems

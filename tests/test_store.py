@@ -47,8 +47,12 @@ def test_rights_follow_the_brief():
     assert store.can(PM, "publish") and store.can(PM, "approve") and store.can(PM, "horses")
     assert store.can(STAFF, "own_availability") and not store.can(STAFF, "assignments")
     assert store.can("Volunteer team", "volunteer_needs") and not store.can("Volunteer team", "publish")
-    for role in (LEAD, "Lodge & operations", "Group reservations", C.DISPLAY_ROLE):
-        assert not store.can_edit_anything(role)
+    # Dec 16, 2026: the owner asked for conflicts to be reviewed and rules set on the Conflicts page by the
+    # role the rules catalog names. Leadership, Lodge & operations and Group reservations can now review
+    # conflicts, and nothing else on the schedule; the TV display still changes nothing.
+    for role in (LEAD, "Lodge & operations", "Group reservations"):
+        assert store.can(role, "review") and not store.can(role, "assignments") and not store.can(role, "publish")
+    assert not store.can_edit_anything(C.DISPLAY_ROLE)
     assert set(store.RIGHTS) == set(C.VIEW_ROLES)
 
 
@@ -275,9 +279,14 @@ def test_the_seed_file_is_what_build_seed_makes(sample_snapshot, tmp_path):
     assert "@" not in text and "reason" not in json.dumps(committed["availability_exceptions"])
 
 
-def test_exception_approvals_and_levels_are_program_manager_rights():
+def test_exception_approvals_follow_the_catalog_and_levels_are_program_manager_rights():
+    # Dec 16, 2026: the owner asked for conflicts to be reviewed and rules set on the Conflicts page by the
+    # role the rules catalog names, so the roles it names as approvers approve exceptions too. Levels stay
+    # with program managers.
     assert store.can(PM, "overrides") and store.can(PM, "levels")
-    for role in (LEAD, STAFF, "Volunteer team", "Lodge & operations", "Group reservations", C.DISPLAY_ROLE):
+    for role in (LEAD, "Volunteer team", "Lodge & operations"):
+        assert store.can(role, "overrides") and not store.can(role, "levels"), role
+    for role in (STAFF, "Group reservations", C.DISPLAY_ROLE):
         assert not store.can(role, "overrides") and not store.can(role, "levels"), role
     assert store.TABLES["overrides"][0] == "Roundup_Exception_Approval__c"
     assert store.TABLES["staff_levels"][0] == "Roundup_Staff_Level__c"
@@ -293,7 +302,7 @@ def test_an_approval_and_a_level_round_trip(tmp_path):
            set_by_role=PM)
     assert list(db.rows("staff_levels")["level"]) == ["Level 2"]
     with pytest.raises(NotAllowed):
-        db.add("overrides", LEAD, "No", violation_key="k2", rule_id="x", approved_by_role=LEAD, status="active")
+        db.add("overrides", STAFF, "No", violation_key="k2", rule_id="x", approved_by_role=STAFF, status="active")
 
 
 def test_an_older_store_gets_new_columns(tmp_path):

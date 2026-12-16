@@ -1,11 +1,19 @@
 """The rules catalog (`roundup/rules_catalog.toml`): every check, its settings, where they come from
 and which role may approve an exception; the allowed double-bookings; equipment pools; mini-pilots.
 
+The catalog holds NAC's defaults. A rule changed on the Conflicts page (store table `rule_settings`,
+turned into a dict by `roundup/rulesettings.py`) is laid over them with `using(...)` for one block of
+code, or `activate(...)` for the rest of one Streamlit run. Both live in a context variable, so one
+browser session's changes never leak into another's.
+
 This module imports nothing from Roundup, so `config.py` can read its numbers from here.
 """
 from __future__ import annotations
 
+import contextvars
+import json
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -13,6 +21,10 @@ from pathlib import Path
 PATH = Path(__file__).resolve().parent / "rules_catalog.toml"
 SEVERITIES = ("conflict", "check")
 STATUSES = ("confirmed", "TO CONFIRM")
+
+# rule id -> {"enabled": bool, "severity": "conflict" | "check" | "", "settings": {key: value}}; only rules
+# changed from the catalog are in it. Empty: the catalog as written.
+_OVERRIDES: contextvars.ContextVar[dict] = contextvars.ContextVar("roundup_rule_overrides", default={})
 
 
 @dataclass(frozen=True)
@@ -83,10 +95,59 @@ def rule(rule_id: str) -> Rule | None:
     return rules().get(rule_id)
 
 
-def setting(rule_id: str, key: str, default=None):
-    """One setting of one rule (the catalog is the place to change it)."""
+@contextmanager
+def using(overrides: dict | None):
+    """Rules as changed on the Conflicts page (`rulesettings.overrides(plans)`) for the code inside;
+    None or {} means NAC's defaults. Nested blocks restore the outer value on the way out."""
+    token = _OVERRIDES.set(dict(overrides or {}))
+    try:
+        yield
+    finally:
+        _OVERRIDES.reset(token)
+
+
+def activate(overrides: dict | None) -> None:
+    """The same for the rest of this run (ui.context() calls it once per Streamlit script run; each
+    session's script thread has its own context, so nothing carries over to another visitor)."""
+    _OVERRIDES.set(dict(overrides or {}))
+
+
+def overrides() -> dict:
+    """The changes in effect here ({} = NAC's defaults)."""
+    return _OVERRIDES.get()
+
+
+def overrides_key(found: dict | None = None) -> str:
+    """The changes in effect as stable text: part of a cache key for anything that runs the rules."""
+    found = overrides() if found is None else found
+    slim = {rid: {k: o.get(k) for k in ("enabled", "severity", "settings")} for rid, o in found.items()}
+    return json.dumps(slim, sort_keys=True, default=str) if slim else ""
+
+
+def default_setting(rule_id: str, key: str, default=None):
+    """One setting as the catalog has it (NAC's default), whatever was changed on the Conflicts page."""
     r = rule(rule_id)
     return r.settings.get(key, default) if r else default
+
+
+def setting(rule_id: str, key: str, default=None):
+    """One setting of one rule: a change saved on the Conflicts page first, else the catalog's."""
+    changed = (_OVERRIDES.get().get(rule_id) or {}).get("settings") or {}
+    if key in changed:
+        return changed[key]
+    return default_setting(rule_id, key, default)
+
+
+def state(rule_id: str) -> dict:
+    """The rule as it runs now: {"enabled", "severity", "settings", "changed"} ("changed" is True when
+    anything differs from the catalog)."""
+    r = rule(rule_id)
+    o = _OVERRIDES.get().get(rule_id) or {}
+    settings = dict(r.settings) if r else {}
+    settings.update(o.get("settings") or {})
+    severity = o.get("severity") or (r.severity if r else "conflict")
+    return {"enabled": bool(o.get("enabled", True)), "severity": severity, "settings": settings,
+            "changed": bool(o)}
 
 
 def allowed(path: Path | None = None) -> list[Allowed]:
