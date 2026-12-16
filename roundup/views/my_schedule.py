@@ -2,8 +2,8 @@
 
 What a staff member opens on their phone: everything they're on (lessons, groups, shifts, duties,
 meetings), day by day, each one a tap away from its details; a calendar file to add to Outlook or a
-phone; and two buttons, "Propose new weekly hours" and "Ask for time off", that a program manager
-approves on Assignments. Time off never asks why.
+phone; a link to My availability (where weekly hours are sent) and "Ask for time off", which a program
+manager approves on Team availability. Time off never asks why.
 
 Other roles pick a person (a manager checking someone's week). Drafts show only to people who plan.
 """
@@ -188,10 +188,11 @@ def render(ctx: ui.Context) -> None:
     with side:
         ui.section("Weekly hours")
         _weekly_hours(ctx, staff_id, first)
-        own = ctx.view.role == "Staff member" and ctx.view.staff_id == staff_id
-        if ctx.can("availability") or own:
-            with st.expander("Change weekly hours" if ctx.can("availability") else "Propose new weekly hours",
-                             icon=":material/schedule:"):
+        own = ctx.view.role in ("Staff member", "Volunteer") and ctx.view.staff_id == staff_id
+        if own and ui.PAGES.get("my-availability") is not None:
+            st.page_link(ui.PAGES["my-availability"], label="Send my availability", icon=":material/event_available:")
+        elif ctx.can("availability"):
+            with st.expander("Change weekly hours", icon=":material/schedule:"):
                 assign.hours_form(ctx, staff_id, "my-h", first)
         ui.section("Time off")
         off = time_off_list(ctx, staff_id, first, first + timedelta(days=60))
@@ -206,6 +207,6 @@ def render(ctx: ui.Context) -> None:
         ui.section("Waiting for approval")
         assign.pending_list(ctx, {staff_id}, key="my-pend")
         if not (ctx.can("availability") or own):
-            st.caption(f"Viewing as {ctx.view.role}: staff propose their own hours and time off here; program "
-                       "managers approve them on Assignments.")
+            st.caption(f"Viewing as {ctx.view.role}: staff send their own availability and ask for time off; "
+                       "program managers approve them on Team availability.")
     ui.show_details(ctx, PAGE)

@@ -45,6 +45,7 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("effective_to", "TEXT", "Effective_To__c"),           # blank = until changed
         ("status", "TEXT NOT NULL DEFAULT 'approved'", "Status__c"),  # approved | proposed | declined | replaced
         ("proposed_by_role", "TEXT", "Proposed_By_Role__c"),
+        ("submission_id", "TEXT", "Submission__c"),            # the availability_responses row it came with
     ]),
     "availability_exceptions": ("Roundup_Availability_Exception__c", [
         ("staff_id", "TEXT NOT NULL", "Staff__c"),
@@ -53,6 +54,28 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("end_time", "TEXT", "End_Time__c"),
         ("kind", "TEXT NOT NULL", "Type__c"),                  # off | extra. Never a reason: shown as "Time off"
         ("status", "TEXT NOT NULL DEFAULT 'approved'", "Status__c"),
+        ("proposed_by_role", "TEXT", "Proposed_By_Role__c"),
+        ("submission_id", "TEXT", "Submission__c"),
+    ]),
+    "availability_requests": ("Roundup_Availability_Request__c", [  # "Send us your availability for …"
+        ("title", "TEXT NOT NULL", "Name"),
+        ("audience", "TEXT NOT NULL", "Audience__c"),          # instructors | volunteers (config.REQUEST_AUDIENCES)
+        ("department", "TEXT", "Department__c"),               # blank = every program
+        ("first_day", "TEXT NOT NULL", "Start_Date__c"),
+        ("last_day", "TEXT NOT NULL", "End_Date__c"),
+        ("due_day", "TEXT NOT NULL", "Due_Date__c"),
+        ("status", "TEXT NOT NULL DEFAULT 'open'", "Status__c"),  # open | closed
+        ("created_by_role", "TEXT", "Created_By_Role__c"),
+    ]),
+    "availability_responses": ("Roundup_Availability_Response__c", [  # one person's whole week, sent at once
+        ("submission_id", "TEXT NOT NULL", "Submission_Key__c"),
+        ("staff_id", "TEXT NOT NULL", "Staff__c"),
+        ("request_id", "INTEGER", "Request__c"),               # blank = sent without being asked
+        ("kind", "TEXT NOT NULL", "Type__c"),                  # week | no_change
+        ("effective_from", "TEXT NOT NULL", "Effective_From__c"),
+        ("effective_to", "TEXT", "Effective_To__c"),           # blank = until changed
+        ("details", "TEXT", "Details__c"),                     # "Mon, Wed: mornings · 2 dates off". Never a reason
+        ("status", "TEXT NOT NULL DEFAULT 'proposed'", "Status__c"),  # proposed | approved | declined
         ("proposed_by_role", "TEXT", "Proposed_By_Role__c"),
     ]),
     "duties": ("Roundup_Duty__c", [
@@ -151,9 +174,11 @@ DRAFT, PUBLISHED = "draft", "published"
 RIGHTS: dict[str, set[str]] = {
     "Leadership": set(),
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
-                        "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels"},
+                        "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels",
+                        "requests"},
     "Staff member": {"own_availability"},
-    "Volunteer team": {"volunteer_needs", "exports"},
+    "Volunteer": {"own_availability"},
+    "Volunteer team": {"volunteer_needs", "exports", "requests"},
     "Lodge & operations": set(),
     "Group reservations": set(),
     C.DISPLAY_ROLE: set(),
@@ -163,7 +188,10 @@ TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions
                "duties": "duties", "assignments": "assignments", "horses": "horses",
                "horse_unavailable": "horses", "volunteer_needs": "volunteer_needs",
                "change_requests": "change_requests", "export_batches": "exports", "overrides": "overrides",
-               "staff_levels": "levels"}
+               "staff_levels": "levels", "availability_requests": "requests",
+               "availability_responses": "availability"}
+# Roles whose own availability needs no approval: a volunteer's is an offer, not working hours.
+SELF_APPROVED = {"Volunteer"}
 
 
 def can(role: str, right: str) -> bool:
@@ -282,7 +310,8 @@ class Store:
         """Changes whenever anything the schedule reads changes (for caching the merged schedule)."""
         h = hashlib.sha256()
         for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
-                      "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels"):
+                      "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
+                      "availability_requests", "availability_responses"):
             h.update(self.rows(table).to_csv(index=False).encode())
         return h.hexdigest()[:16]
 
@@ -372,6 +401,73 @@ class Store:
                     (*same[1], start.isoformat()))
         self.update(table, row_id, role, summary, action="approved" if approve else "declined", check=False,
                     status="approved" if approve else "declined")
+
+    def submit_availability(self, role: str, own_staff_id: str, staff_id: str, *, spans: list[tuple[int, str, str]],
+                            off_days: list[date], effective_from: date, effective_to: date | None = None,
+                            request_id: int | None = None, kind: str = "week", summary: str = "") -> int:
+        """One person's availability sent at once: their whole week from `effective_from` (to `effective_to`
+        when it's for a set period), and the days in it they can't make. Returns the response row's id.
+
+        A manager's entry, and a volunteer's own, take effect at once; a staff member's own waits for a
+        program manager (decide_submission). kind "no_change" just confirms what's on file."""
+        own = staff_id == own_staff_id and can(role, "own_availability")
+        if not (can(role, "availability") or own):
+            raise NotAllowed(f"{role} can only send their own availability")
+        at_once = can(role, "availability") or role in SELF_APPROVED or kind == "no_change"
+        import uuid
+        sub = uuid.uuid4().hex[:12]
+        values = dict(submission_id=sub, staff_id=staff_id, request_id=request_id, kind=kind,
+                      effective_from=effective_from, effective_to=effective_to, details=summary,
+                      status="proposed", proposed_by_role=role)
+        rid = self.add("availability_responses", role, f"Sent availability: {summary}" if summary else
+                       "Sent availability", check=False, **values)
+        if kind == "week":
+            for weekday, start, end in spans:
+                self.add("availability_patterns", role, f"Weekly availability ({summary})", check=False,
+                         staff_id=staff_id, weekday=int(weekday), start_time=start, end_time=end,
+                         effective_from=effective_from, effective_to=effective_to, status="proposed",
+                         proposed_by_role=role, submission_id=sub)
+            for d in off_days:
+                self.add("availability_exceptions", role, f"Time off, {d:%a %b} {d.day}", check=False,
+                         staff_id=staff_id, day=d, kind="off", status="proposed", proposed_by_role=role,
+                         submission_id=sub)
+        if at_once:
+            self.decide_submission(rid, role, True, "Saved availability" + (f": {summary}" if summary else ""),
+                                   check=False)
+        return rid
+
+    def decide_submission(self, response_id: int, role: str, approve: bool, summary: str,
+                          check: bool = True) -> None:
+        """Approve or decline a whole submission. Approved, it takes over the person's week from its start
+        date: an open-ended week ends their earlier open-ended hours the day before (and replaces any that
+        start later); a week for a set period overrides only those dates (planning.hours_on)."""
+        if check and not can(role, "approve"):
+            raise NotAllowed(f"{role} can't approve availability")
+        resp = self.get("availability_responses", response_id)
+        if resp is None:
+            return
+        sub, staff_id = resp["submission_id"], resp["staff_id"]
+        status = "approved" if approve else "declined"
+        if approve and resp["kind"] == "week":
+            start = str(resp["effective_from"])[:10]
+            bounded = bool(resp.get("effective_to")) and not pd.isna(resp.get("effective_to"))
+            if not bounded:
+                day_before = date.fromordinal(date.fromisoformat(start).toordinal() - 1).isoformat()
+                with self._lock:
+                    # earlier open-ended hours stop the day before; ones starting later are replaced
+                    self.conn.execute(
+                        "UPDATE availability_patterns SET effective_to = ? WHERE staff_id = ? AND status = 'approved' "
+                        "AND (effective_to IS NULL OR effective_to = '') AND effective_from < ? "
+                        "AND COALESCE(submission_id, '') != ?", (day_before, staff_id, start, sub))
+                    self.conn.execute(
+                        "UPDATE availability_patterns SET status = 'replaced' WHERE staff_id = ? AND status = 'approved' "
+                        "AND (effective_to IS NULL OR effective_to = '') AND effective_from >= ? "
+                        "AND COALESCE(submission_id, '') != ?", (staff_id, start, sub))
+        with self._lock:
+            for table in ("availability_patterns", "availability_exceptions"):
+                self.conn.execute(f"UPDATE {table} SET status = ? WHERE submission_id = ?", (status, sub))
+        self.update("availability_responses", response_id, role, summary,
+                    action="approved" if approve else "declined", check=False, status=status)
 
     def publish(self, role: str, table: str, ids: list[int], summary: str) -> None:
         if not can(role, "publish"):

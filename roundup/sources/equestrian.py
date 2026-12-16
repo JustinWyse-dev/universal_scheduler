@@ -340,7 +340,7 @@ def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
         roles = [x for x in r.get("volunteer_roles", "").split("; ") if x]
         filled = int(float(r["volunteers_filled"])) if r.get("volunteers_filled") else 0
         # Note lines in the app's usual "Head: value | Head: value" form. "Volunteers: 2 needed" is what
-        # Calendar and Home read for the 🤝 count; the roles line never names anyone.
+        # Calendar and Home read for the volunteer count; the roles line never names anyone.
         notes = []
         if roles:
             when = ""

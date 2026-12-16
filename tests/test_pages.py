@@ -15,7 +15,8 @@ from roundup import config as C
 RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
 # url_path -> the words its one h1 starts with
 PAGES = {"home": "Home", "calendar": "Calendar", "programs": "Program schedules", "needs": "Open needs",
-         "my": "My schedule", "assign": "Assignments", "prepare": "Prepare files", "availability": "Booking",
+         "my": "My schedule", "my-availability": "My availability", "team": "Team availability",
+         "assign": "Assignments", "prepare": "Prepare files", "availability": "Booking",
          "sales": "Sales", "conflicts": "Conflicts", "staff": "Staff & hours", "resources": "Vehicles & rooms",
          "health": "About the data"}
 
@@ -60,7 +61,8 @@ def test_every_page_opens(monkeypatch, page):
 
 
 @pytest.mark.parametrize("role", C.VIEW_ROLES)
-@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts", "my", "assign", "prepare"])
+@pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts", "my", "my-availability", "team",
+                                  "assign", "prepare"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     assert errors(run_page(monkeypatch, page, role)) == []
 
@@ -97,8 +99,9 @@ def test_assignments_lets_a_program_manager_plan_and_others_only_look(monkeypatc
     assert errors(at) == []
     labels = [b.label for b in at.button]
     assert any(x.startswith("Publish the") for x in labels)  # the seed's clean drafts, one click
-    assert "Approve" in labels and "Decline" in labels  # the seed's proposals
-    assert "draft" in _texts(at) and "waiting for approval" in _texts(at)
+    assert "draft" in _texts(at)
+    # Availability waiting for approval is on Team availability, linked from here.
+    assert any("waiting for approval" in str(pl.proto) for pl in at.get("page_link"))
     at = run_page(monkeypatch, "assign", "Leadership")
     assert errors(at) == []
     assert "can see published plans here but not change them" in _texts(at)
@@ -136,10 +139,11 @@ def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch)
     mine = db.rows("availability_exceptions", staff_id=who)
     assert list(mine["status"]) == ["proposed"] and mine.iloc[0]["kind"] == "off"
     assert db.rows("audit_log").iloc[-1]["role"] == "Staff member"
-    # The manager sees it waiting on Assignments and approves it.
-    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "assign")
+    # The manager sees it waiting on Team availability ("To approve") and approves it.
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "team")
     at.session_state["view_role"] = "Program manager"
     at.run()
+    at.selectbox(key="team_dept").set_value("Every program").run()
     assert errors(at) == []
     approve = [b for b in at.button if b.label == "Approve"]
     assert approve
@@ -232,3 +236,38 @@ def test_the_horse_board_says_when_a_booked_horse_is_out(monkeypatch):
     text = _texts(at)
     assert "Out · vet or farrier" in text
     assert "needs another horse" in text
+
+
+# ---------------------------------------------------------------------------
+# Sign-in on Azure (ROUNDUP_AUTH=azure): the role comes from Entra, never from "View as" or the address
+# ---------------------------------------------------------------------------
+def _principal(roles: list[str], email: str = "pat.example@example.org", name: str = "Pat Example") -> dict:
+    import base64
+    import json
+    claims = [{"typ": "name", "val": name}] + [{"typ": "roles", "val": r} for r in roles]
+    return {"X-MS-CLIENT-PRINCIPAL": base64.b64encode(json.dumps({"claims": claims}).encode()).decode(),
+            "X-MS-CLIENT-PRINCIPAL-NAME": email}
+
+
+def test_with_sign_in_on_nobody_gets_in_without_signing_in(monkeypatch):
+    from roundup import auth
+    monkeypatch.setenv("ROUNDUP_AUTH", "azure")
+    monkeypatch.setattr(auth, "request_headers", lambda: {})
+    at = run_page(monkeypatch, "home", query={"as": "leadership"})
+    assert errors(at) == []
+    assert any("sign in" in e.value.lower() for e in at.error)
+    assert not at.sidebar.selectbox  # no "View as" to pick a role with
+
+
+def test_with_sign_in_on_the_role_comes_from_entra(monkeypatch):
+    from roundup import auth
+    monkeypatch.setenv("ROUNDUP_AUTH", "azure")
+    monkeypatch.setattr(auth, "request_headers", lambda: _principal(["Roundup.ProgramManager"]))
+    at = run_page(monkeypatch, "home", query={"as": "leadership"})
+    assert errors(at) == []
+    assert "View as" not in [s.label for s in at.sidebar.selectbox]
+    assert "Viewing as Program manager" in " ".join(m.value for m in at.markdown)
+    monkeypatch.setattr(auth, "request_headers", lambda: _principal([]))
+    at = run_page(monkeypatch, "home")
+    assert errors(at) == []
+    assert any("doesn't have a Roundup role" in e.value for e in at.error)

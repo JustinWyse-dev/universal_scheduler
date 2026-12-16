@@ -51,6 +51,8 @@ CLEANERS = {"group_history": clean_group_history}
 
 def ensure_ignored(raw_dir: Path) -> None:
     """Refuse to write real data unless git ignores data/raw/."""
+    if not (raw_dir / "x").is_relative_to(C.ROOT):
+        return  # a folder outside the repo (ROUNDUP_DATA_DIR) can't be committed by accident
     probe = (raw_dir / "x").relative_to(C.ROOT).as_posix()
     try:
         res = subprocess.run(["git", "check-ignore", probe], cwd=C.ROOT, capture_output=True, text=True)

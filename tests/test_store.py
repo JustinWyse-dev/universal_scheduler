@@ -252,9 +252,14 @@ def test_the_sample_seed_plants_exactly_three_conflicts(sample_snapshot):
     names = dict(zip(res["resource_id"], res["name"]))
     assert list(planning.caused_by(new, van["event_id"], van["kind"], van["value"], names)["rule_id"]) == \
         ["vehicle_double_booked"]
-    # Proposals waiting for a manager, and a draft duty that still needs someone.
-    assert (db.rows("availability_patterns")["status"] == "proposed").sum() == 1
+    # Proposals waiting for a manager (one by itself, and one sent availability week), and a draft duty that
+    # still needs someone.
+    pats = db.rows("availability_patterns")
+    alone = pats["submission_id"].fillna("").astype(str) == ""
+    assert ((pats["status"] == "proposed") & alone).sum() == 1
     assert (db.rows("availability_exceptions")["status"] == "proposed").sum() == 1
+    answers = db.rows("availability_responses")
+    assert (answers["status"] == "proposed").sum() == 1
     duties = db.rows("duties")
     assert ((duties["status"] == "draft") & (duties["staff_id"].fillna("") == "")).any()
 

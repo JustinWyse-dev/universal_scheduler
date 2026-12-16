@@ -1,0 +1,271 @@
+"""Team availability: ask instructors or volunteers for their availability, see who has answered,
+approve it, and see how many are free when.
+
+Tabs, so only one thing is on screen at a time:
+- **Requests**: each open request with its progress ("9 of 14 sent · 2 waiting · 3 not yet"), who
+  hasn't answered (instructors by name; volunteers as a count, with a reminder list of HandsOn Connect
+  IDs for the volunteer team), and a form to ask for more.
+- **To approve**: instructors' weeks and time off waiting for a program manager.
+- **Coverage**: how many people are free in each part of each day, with gaps marked.
+- **Weekly hours**: the hours on file for a team, time off coming up, and instructor levels.
+
+Volunteers are never named here: counts only.
+"""
+from __future__ import annotations
+
+import html
+from datetime import date, timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .. import avail, icons, planning, ui
+from .. import config as C
+from . import assign
+
+PAGE = "team"
+
+
+# "Staff" covers instructors and everyone else on a program's team (approvals, hours, coverage); requests
+# to staff go to the instructor roles in config.REQUEST_AUDIENCES.
+AUDIENCE = {"Staff": "instructors", "Volunteers": "volunteers"}
+
+
+def _audience_default(ctx: ui.Context) -> str:
+    return "Volunteers" if ctx.view.role in ("Volunteer team",) else "Staff"
+
+
+def _filters(ctx: ui.Context) -> tuple[str, str]:
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+    with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="team_filters"):
+        who = st.segmented_control("Who", list(AUDIENCE), default=_audience_default(ctx),
+                                   key="team_who") or _audience_default(ctx)
+        dept = st.selectbox("Program", ["Every program", *depts],
+                            index=(depts.index(mine) + 1) if mine in depts else 0, key="team_dept",
+                            width=round(260 * ui.text_scale()), disabled=who == "Volunteers")
+    return who, ("" if dept == "Every program" or who == "Volunteers" else dept)
+
+
+def _people(ctx: ui.Context, who: str, dept: str) -> pd.DataFrame:
+    """Everyone on the team being looked at: volunteers, or every staff member in the program."""
+    staff = ctx.snap.staff
+    if who == "Volunteers":
+        return staff[staff["role"] == "volunteer"].sort_values("name")
+    team = staff[staff["role"] != "volunteer"]
+    return (team[team["department"] == dept] if dept else team).sort_values("name")
+
+
+# ---------------------------------------------------------------------------
+# Requests
+# ---------------------------------------------------------------------------
+def _progress_html(p: dict) -> str:
+    total = max(p["total"], 1)
+    sent, waiting = p["sent"] / total * 100, p["waiting"] / total * 100
+    return (f"<div class='rb-progress' role='img' aria-label='{p['sent']} of {p['total']} sent, {p['waiting']} "
+            f"waiting for approval, {p['missing']} not yet'><span class='rb-progress-sent' style='width:{sent:.1f}%'>"
+            f"</span><span class='rb-progress-wait' style='width:{waiting:.1f}%'></span></div>")
+
+
+def _request_card(ctx: ui.Context, req: dict, today: date) -> None:
+    volunteers = req["audience"] == "volunteers"
+    table = avail.status_table(ctx.plans, ctx.snap.staff, req, names=not volunteers)
+    p = avail.progress(table)
+    due = avail.due_text(req, today)
+    late = p["missing"] and planning._d(req["due_day"]) < today
+    soon = p["missing"] and 0 <= (planning._d(req["due_day"]) - today).days <= C.AVAILABILITY_REMIND_DAYS
+    where = "every volunteer" if volunteers else (f"{req['department']} instructors" if req.get("department")
+                                                  else "instructors in every program")
+    with st.container(border=True, key=ui.wkey("team_req", req["id"])):
+        st.markdown(
+            f"<div class='rb-card-head'><strong>{html.escape(req['title'])}</strong>"
+            f"<span class='rb-muted'>{html.escape(where)}</span></div>"
+            f"<div class='rb-muted'>{icons.icon('date')}{html.escape(avail.period_text(req))} · {icons.icon('time')}"
+            f"<span class='{'rb-late' if late or soon else ''}'>{html.escape(due)}</span></div>"
+            + _progress_html(p)
+            + f"<div class='rb-progress-key'><span><b>{p['sent']}</b> of {p['total']} sent</span>"
+              f"<span><b>{p['waiting']}</b> waiting for approval</span><span><b>{p['missing']}</b> not yet</span></div>",
+            unsafe_allow_html=True)
+        if volunteers:
+            missing = table[table["status"].isin(["missing", "declined"])]
+            if not missing.empty and ctx.can("requests"):
+                ids = pd.DataFrame({"Volunteer ID": missing["staff_id"]})
+                st.download_button(f"Reminder list: {ui.plural(len(missing), 'volunteer')} (IDs only)",
+                                   ids.to_csv(index=False).encode("utf-8"), file_name=f"availability-reminders-{req['id']}.csv",
+                                   mime="text/csv", key=ui.wkey("team_rem", req["id"]), on_click="ignore",
+                                   icon=":material/download:",
+                                   help="HandsOn Connect IDs of volunteers who haven't answered, to send a reminder "
+                                        "from HandsOn Connect. No names.")
+        else:
+            with st.expander("Who has answered", icon=":material/fact_check:"):
+                st.dataframe(table[["Person", "Role", "Status", "Sent", "Availability"]], hide_index=True,
+                             key=ui.wkey("team_tbl", req["id"]),
+                             column_config={"Availability": st.column_config.TextColumn(width="large")})
+        if ctx.can("requests"):
+            k = ui.wkey("team_close", req["id"])
+            if st.button("Close this request", key=k, type="tertiary", icon=":material/check_circle:"):
+                ctx.store.update("availability_requests", int(req["id"]), ctx.view.role, f"Closed: {req['title']}",
+                                 status="closed")
+                assign.done(f"Closed: {req['title']}")
+
+
+def _ask_form(ctx: ui.Context, today: date) -> None:
+    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+    options = ["Volunteers"] if ctx.view.role == "Volunteer team" else ["Instructors", "Volunteers"]
+    who = st.segmented_control("Ask", options, default=options[0], key="team_ask_who") or options[0]
+    dept = ""
+    if who == "Instructors":
+        dept = st.selectbox("In", ["Every program", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
+                            key="team_ask_dept")
+        dept = "" if dept == "Every program" else dept
+    c1, c2, c3 = st.columns(3)
+    start = c1.date_input("From", value=today + timedelta(days=14), key="team_ask_from", format="MM/DD/YYYY")
+    end = c2.date_input("To", value=today + timedelta(days=45), key="team_ask_to", format="MM/DD/YYYY")
+    due = c3.date_input("Answers due", value=today + timedelta(days=7), key="team_ask_due", format="MM/DD/YYYY")
+    default = f"{start:%B} availability" if start.month == end.month else f"Availability {start:%b} {start.day} – {end:%b} {end.day}"
+    title = st.text_input("Title", value=default, key="team_ask_title", max_chars=80)
+    n = len(avail.audience(ctx.snap.staff, {"audience": who.lower(), "department": dept}))
+    problem = ("The end date is before the start." if end < start else
+               "The due date is after the dates start." if due > start else "")
+    if problem:
+        st.warning(problem)
+    if st.button(f"Ask {ui.plural(n, 'person', 'people')}", type="primary", icon=":material/schedule_send:",
+                 key="team_ask_send", disabled=bool(problem) or not n or not title.strip()):
+        ctx.store.add("availability_requests", ctx.view.role,
+                      f"Asked {who.lower()}{' in ' + dept if dept else ''} for availability {start:%b} {start.day} – "
+                      f"{end:%b} {end.day}", title=title.strip(), audience=who.lower(), department=dept,
+                      first_day=start, last_day=end, due_day=due, status="open", created_by_role=ctx.view.role)
+        assign.done(f"Asked {ui.plural(n, 'person', 'people')}. They'll see it on My availability.")
+    st.caption("Roundup doesn't send email: people see the request when they open Roundup, and on Home. "
+               "Tell them it's there the way you usually do.")
+
+
+def _requests_tab(ctx: ui.Context, who: str, dept: str, today: date) -> None:
+    reqs = ctx.plans.availability_requests
+    reqs = reqs[reqs["status"] == "open"] if reqs is not None and not reqs.empty else pd.DataFrame()
+    if not reqs.empty:
+        reqs = reqs[reqs["audience"] == AUDIENCE[who]]
+        if dept and who == "Staff":
+            reqs = reqs[reqs["department"].fillna("").isin([dept, ""])]
+    if reqs.empty:
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('requests')}<span>No open requests to "
+                    f"{html.escape(AUDIENCE[who])}{' in ' + html.escape(dept) if dept else ''}.</span></div>",
+                    unsafe_allow_html=True)
+    for r in (reqs.sort_values("due_day").to_dict("records") if not reqs.empty else []):
+        _request_card(ctx, r, today)
+    if ctx.can("requests"):
+        with st.expander("Ask for availability", icon=":material/schedule_send:"):
+            _ask_form(ctx, today)
+
+
+# ---------------------------------------------------------------------------
+# Approvals
+# ---------------------------------------------------------------------------
+def waiting(ctx: ui.Context, staff_ids: set[str] | None = None) -> pd.DataFrame:
+    r = ctx.plans.availability_responses
+    if r is None or r.empty:
+        return pd.DataFrame()
+    r = r[r["status"] == "proposed"]
+    return r[r["staff_id"].isin(staff_ids)] if staff_ids is not None else r
+
+
+def _approve_tab(ctx: ui.Context, people: pd.DataFrame) -> None:
+    ids = set(people["staff_id"])
+    subs = waiting(ctx, ids)
+    if subs.empty:
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('approve')}<span>No weeks waiting for approval."
+                    "</span></div>", unsafe_allow_html=True)
+    for n, s in enumerate(subs.sort_values("id").to_dict("records") if not subs.empty else []):
+        a = planning._d(s["effective_from"])
+        to = "" if planning._blank(s.get("effective_to")) else planning._d(s["effective_to"])
+        when = f"{a:%b} {a.day} – {to:%b} {to.day}" if to else f"from {a:%b} {a.day}"
+        text = f"{ctx.staff_name(s['staff_id'])} · {when}: {s.get('details') or ''}"
+        c1, c2, c3 = st.columns([6, 1.3, 1.3], vertical_alignment="center", gap="small")
+        c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} {html.escape(text)}</div>",
+                    unsafe_allow_html=True)
+        if not ctx.can("approve"):
+            c2.caption("Waiting for a program manager")
+            continue
+        k = ui.wkey("team_ok", s["id"], n)
+        if c2.button("Approve", key=k, icon=":material/check:", type="tertiary"):
+            ctx.store.decide_submission(int(s["id"]), ctx.view.role, True, f"Approved: {text}")
+            assign.done(f"Approved: {text}")
+        ui.name_button(k, f"Approve: {text}")
+        k = ui.wkey("team_no", s["id"], n)
+        if c3.button("Decline", key=k, icon=":material/close:", type="tertiary"):
+            ctx.store.decide_submission(int(s["id"]), ctx.view.role, False, f"Declined: {text}")
+            assign.done(f"Declined: {text}")
+        ui.name_button(k, f"Decline: {text}")
+    ui.subsection("Hours and time off asked for one at a time")
+    assign.pending_list(ctx, ids, key="team-pend")
+
+
+# ---------------------------------------------------------------------------
+# Coverage
+# ---------------------------------------------------------------------------
+def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) -> None:
+    start = rules_week(ui.current_day(ctx))
+    weeks = st.segmented_control("Show", ["This week", "Next 2 weeks", "Next 4 weeks"], default="Next 2 weeks",
+                                 key="team_cov_span") or "Next 2 weeks"
+    n_days = {"This week": 7, "Next 2 weeks": 14, "Next 4 weeks": 28}[weeks]
+    ids = list(people["staff_id"])
+    if not ids:
+        st.info(f"No {who.lower()} in this program.")
+        return
+    cov = avail.coverage(ctx.plans, ids, start, start + timedelta(days=n_days - 1))
+    unknown = int(cov["unknown"].max()) if not cov.empty else 0
+    head = "".join(f"<th scope='col'>{html.escape(p)}</th>" for p in avail.PARTS)
+    body = []
+    for d, grp in cov.groupby("day", sort=True):
+        cells = []
+        for part in avail.PARTS:
+            r = grp[grp["part"] == part].iloc[0]
+            level = "rb-cov-none" if r["free"] == 0 else ("rb-cov-low" if r["free"] <= 2 else "rb-cov-ok")
+            word = "nobody free" if r["free"] == 0 else f"{r['free']} free"
+            cells.append(f"<td><span class='rb-cov-cell {level}'>{r['free']}</span><span class='rb-sr'> {word}</span></td>")
+        today_cls = " class='rb-is-today'" if d == today else ""
+        body.append(f"<tr{today_cls}><th scope='row' class='rb-name'>{d:%a %b} {d.day}</th>{''.join(cells)}</tr>")
+    name = f"{who} free by part of the day"
+    st.markdown(f"<div class='rb-board-wrap rb-cov' role='region' aria-label='{html.escape(name)}' tabindex='0'>"
+                f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption><thead><tr>"
+                f"<th scope='col'>Day</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>",
+                unsafe_allow_html=True)
+    st.caption(f"How many of {ui.plural(len(ids), 'person', 'people')} can work then, from the availability "
+               "on file (time off taken out). Bold outline = nobody free; dashed = 2 or fewer."
+               + (f" {ui.plural(unknown, 'person has', 'people have')} nothing on file and aren't counted."
+                  if unknown else ""))
+
+
+def rules_week(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+# ---------------------------------------------------------------------------
+# The page
+# ---------------------------------------------------------------------------
+def render(ctx: ui.Context) -> None:
+    assign.show_done()
+    ui.show_title("Team availability", "Team availability")
+    today = ui.today(ctx)
+    who, dept = _filters(ctx)
+    people = _people(ctx, who, dept)
+    n_wait = len(waiting(ctx, set(people["staff_id"]))) + len(assign._pending(ctx, set(people["staff_id"])))
+    if n_wait and ctx.can("approve"):
+        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(n_wait, 'answer')}</strong> "
+                    "waiting for your approval: see <em>To approve</em>.</span></div>", unsafe_allow_html=True)
+    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
+    tabs = st.tabs(["Requests", "To approve", "Coverage", "Weekly hours"], key="team_tabs")
+    with tabs[0]:
+        _requests_tab(ctx, who, dept, today)
+    with tabs[1]:
+        _approve_tab(ctx, people)
+    with tabs[2]:
+        _coverage_tab(ctx, people, who, today)
+    with tabs[3]:
+        if who == "Staff":
+            assign.availability_tab(ctx, ui.current_day(ctx), people)
+        else:
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('people')}<span>Volunteers are counted, not named: "
+                        "see <em>Coverage</em> for how many are free when.</span></div>", unsafe_allow_html=True)
+    ui.show_details(ctx, PAGE)

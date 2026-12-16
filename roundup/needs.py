@@ -23,11 +23,11 @@ from . import config as C
 from . import people, rules
 
 KINDS = {
-    "instructor": {"icon": "🧑‍🏫", "one": "needs an instructor", "many": "need an instructor",
+    "instructor": {"icon": "teach", "one": "needs an instructor", "many": "need an instructor",
                    "head": "Needs an instructor"},
-    "staff": {"icon": "🧑‍🏫", "one": "needs staff", "many": "need staff", "head": "Needs staff"},
-    "horse": {"icon": "🐴", "one": "needs a horse", "many": "need a horse", "head": "Needs a horse"},
-    "volunteers": {"icon": "🤝", "one": "needs volunteers", "many": "need volunteers", "head": "Needs volunteers"},
+    "staff": {"icon": "staff", "one": "needs staff", "many": "need staff", "head": "Needs staff"},
+    "horse": {"icon": "horse", "one": "needs a horse", "many": "need a horse", "head": "Needs a horse"},
+    "volunteers": {"icon": "volunteer", "one": "needs volunteers", "many": "need volunteers", "head": "Needs volunteers"},
 }
 COLUMNS = ["event_id", "date", "start", "end", "kind", "count", "title", "department", "calendar", "detail",
            "program_code"]

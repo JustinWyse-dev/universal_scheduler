@@ -260,8 +260,54 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
                                          "set_by_role": "Program manager"})
     log.append({"at": at(WEEK - timedelta(days=3), 8), "role": "Program manager", "action": "added",
                 "table_name": "staff_levels", "summary": f"Set levels for {len(seed['staff_levels'])} instructors"})
+    _seed_availability_requests(seed, staff, at)
     log.sort(key=lambda r: r["at"])
     return seed
+
+
+def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at) -> None:
+    """Planted: two requests for availability, half answered, so the tracking has something to show.
+    Recreation's instructors are asked for the winter session (some sent, one waiting for approval, the
+    rest not yet); every volunteer is asked for January (a few sent: those need no approval)."""
+    from . import avail
+    winter = (WEEK + timedelta(days=21), WEEK + timedelta(days=104))      # Jan 4 – Mar 28 in the sample
+    january = (WEEK + timedelta(days=21), WEEK + timedelta(days=48))     # Jan 4 – Jan 31
+    seed["availability_requests"] = [
+        {"title": "Winter session availability", "audience": "instructors", "department": "Recreation",
+         "first_day": winter[0].isoformat(), "last_day": winter[1].isoformat(),
+         "due_day": (WEEK + timedelta(days=4)).isoformat(), "status": "open", "created_by_role": MGR},
+        {"title": "January volunteer availability", "audience": "volunteers", "department": "",
+         "first_day": january[0].isoformat(), "last_day": january[1].isoformat(),
+         "due_day": (WEEK + timedelta(days=9)).isoformat(), "status": "open", "created_by_role": "Volunteer team"},
+    ]
+    seed["availability_responses"] = []
+    weeks = [{0: {"Morning", "Afternoon"}, 2: {"Morning", "Afternoon"}, 4: {"Morning"}},
+             {1: {"Afternoon", "Evening"}, 3: {"Afternoon", "Evening"}, 5: set(C.AVAILABILITY_PARTS)},
+             {0: {"Evening"}, 1: {"Evening"}, 2: {"Evening"}, 3: {"Evening"}}]
+
+    def answer(n: int, sid: str, req_id: int, period: tuple, status: str, role: str) -> None:
+        grid = weeks[n % len(weeks)]
+        sub = f"sample-{req_id}-{n}"
+        seed["availability_responses"].append({
+            "submission_id": sub, "staff_id": sid, "request_id": req_id, "kind": "week",
+            "effective_from": period[0].isoformat(), "effective_to": period[1].isoformat(),
+            "details": avail.summary(grid), "status": status, "proposed_by_role": role,
+            "created_at": at(WEEK - timedelta(days=2 - n % 2), 9 + n)})
+        for wd, start, end in avail.grid_to_spans(grid):
+            seed["availability_patterns"].append({
+                "staff_id": sid, "weekday": wd, "start_time": start, "end_time": end,
+                "effective_from": period[0].isoformat(), "effective_to": period[1].isoformat(),
+                "status": status, "proposed_by_role": role, "submission_id": sub})
+
+    rec = avail.audience(staff, {"audience": "instructors", "department": "Recreation"})
+    for n, sid in enumerate(list(rec["staff_id"])[:3]):
+        answer(n, sid, 1, winter, "proposed" if n == 2 else "approved", "Staff member")
+    vols = avail.audience(staff, {"audience": "volunteers", "department": ""})
+    for n, sid in enumerate(list(vols["staff_id"])[:3]):
+        answer(n, sid, 2, january, "approved", "Volunteer")
+    seed["audit_log"].append({"at": at(WEEK - timedelta(days=4), 10), "role": MGR, "action": "added",
+                              "table_name": "availability_requests",
+                              "summary": "Asked Recreation instructors for their winter session availability"})
 
 
 def write_seed(folder: Path | None = None) -> dict[str, int]:

@@ -17,7 +17,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import calendars, catalog
+from .. import calendars, catalog, icons
 from .. import config as C
 from .. import needs as needs_mod
 from .. import rules, ui
@@ -84,7 +84,7 @@ def _need_row(ctx: ui.Context, need: dict, i: int) -> None:
     chip = ui.cal_chip(cal["cal"]) if cal is not None and cal.get("cal") else ""
     c1, c2, c3 = st.columns([6, 1.3, 1.6], vertical_alignment="center", gap="small")
     c1.markdown(f"<div class='rb-attn{'' if need['kind'] in STAFFING else ' rb-attn-check'}'>"
-                f"<span class='rb-kind'><span aria-hidden='true'>{k['icon']}</span> {html.escape(k['head'])}:</span> "
+                f"<span class='rb-kind'>{icons.icon(k['icon'])} {html.escape(k['head'])}:</span> "
                 f"{html.escape(need['title'])} · {html.escape(when)} {chip}"
                 f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)
     key = ui.wkey("need-d", need["event_id"], need["kind"], i)
@@ -118,12 +118,12 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
     want = {k for k, v in needs_mod.KINDS.items() if v["head"] in (kinds or [])}
     found = found[found["kind"].isin(want)] if not found.empty else found
     counts = needs_mod.counts(found)
-    pills = [f'<span class="rb-stat{" rb-stat-alert" if n and k in STAFFING else ""}"><span aria-hidden="true">'
-             f'{needs_mod.KINDS[k]["icon"]}</span><b>{n}</b> {html.escape(needs_mod.KINDS[k]["one" if n == 1 else "many"])}'
+    pills = [f'<span class="rb-stat{" rb-stat-alert" if n and k in STAFFING else ""}">'
+             f'{icons.icon(needs_mod.KINDS[k]["icon"])}<b>{n}</b> {html.escape(needs_mod.KINDS[k]["one" if n == 1 else "many"])}'
              f'</span>' for k, n in counts.items() if k in want]
     st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
     if found.empty:
-        st.markdown("<div class='rb-ok'>✔ Nothing open in this range: every program has its instructor, staff, "
+        st.markdown("<div class='rb-ok'>✔︎ Nothing open in this range: every program has its instructor, staff, "
                     "volunteers and horses.</div>", unsafe_allow_html=True)
         return
     today = ui.today(ctx)
@@ -190,7 +190,7 @@ def _volunteers_tab(ctx: ui.Context, day: date) -> None:
     found = needs_mod.open_needs(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)), first, last)
     found = found[found["kind"] == "volunteers"] if not found.empty else found
     if found.empty:
-        st.markdown(f"<div class='rb-ok'>✔ No lesson or program needs volunteers from {first:%a %b} {first.day} "
+        st.markdown(f"<div class='rb-ok'>✔︎ No lesson or program needs volunteers from {first:%a %b} {first.day} "
                     f"to {last:%a %b} {last.day}.</div>", unsafe_allow_html=True)
         return
     found = found.sort_values(["date", "start"])
@@ -208,7 +208,7 @@ def _volunteers_tab(ctx: ui.Context, day: date) -> None:
         "What": found["title"],
         "Program": found["department"],
         "Spots to fill": found["count"],
-        "How soon": [("⚠ " if d <= today + timedelta(days=soon) else "") + _days_out(d, today) for d in found["date"]]})
+        "How soon": [("⚠︎ " if d <= today + timedelta(days=soon) else "") + _days_out(d, today) for d in found["date"]]})
     ui.event_table(table, list(found["event_id"]), "needs-vol", PAGE, width="stretch",
                    hint=f"Tick a row to open it. Within {soon} days it also shows as a check on Conflicts. Volunteers "
                         "are counted from the program's notes, the session sheet and HandsOn Connect; never named.")

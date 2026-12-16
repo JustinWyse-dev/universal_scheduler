@@ -13,7 +13,7 @@ from .. import config as C
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
-CLASH = "⚠ Double-booked"
+CLASH = "⚠︎ Double-booked"
 PAGE = "resources"
 
 
@@ -82,10 +82,10 @@ def render(ctx: ui.Context) -> None:
 
     ui.section("Double-booked")
     if res_v.empty:
-        st.success("✔ No vehicle, room or lodge room is double-booked in this range.")
+        st.success("✔︎ No vehicle, room or lodge room is double-booked in this range.")
     for row in res_v.to_dict("records"):
         with st.container(border=True):
-            st.markdown(f"<div class='rb-alert'><strong>⚠ {row['rule']}</strong> · {row['message']}</div>",
+            st.markdown(f"<div class='rb-alert'><strong>⚠︎ {row['rule']}</strong> · {row['message']}</div>",
                         unsafe_allow_html=True)
             if row["recommendation"]:
                 st.markdown(f"**Suggested:** {ui._md(row['recommendation'])}")
@@ -155,13 +155,13 @@ def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
         return
     short = use[use["needed"] > use["count"]]
     if short.empty:
-        st.success("✔ Every pool covers the programs on at once in this range.")
+        st.success("✔︎ Every pool covers the programs on at once in this range.")
     table = pd.DataFrame({
         "Day": [f"{d:%a %b} {d.day}" for d in use["date"]],
         "Pool": use["pool"],
         "Busiest at": [rules.fmt_time(t) for t in use["at"]],
         "Needed": use["needed"], "Have": use["count"],
-        "Status": ["⚠ Short by " + str(n - c) if n > c else "✔ Enough" for n, c in zip(use["needed"], use["count"])],
+        "Status": ["⚠︎ Short by " + str(n - c) if n > c else "✔︎ Enough" for n, c in zip(use["needed"], use["count"])],
         "Programs on then": [", ".join(p) for p in use["programs"]]})
     ui.event_table(table, list(use["event_ids"]), "res-pool", PAGE, width="stretch",
                    hint="Tick a row to open the programs on at that moment. Sessions come first when a pool runs "

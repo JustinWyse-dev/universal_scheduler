@@ -11,9 +11,14 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-MARKS = {"teach": "🧑‍🏫", "vol": "🤝", "part": "👥"}
+# The three marks are icons (roundup/icons.py), never emoji. In plain text (a calendar box, a chart's
+# tooltip) the volunteers get a short word instead and instructors and participants need none.
+MARKS = {"teach": "teach", "vol": "volunteer", "part": "group"}
 WORDS = {"teach": "Teaching", "vol": "Volunteering", "part": "Participating"}
-LEGEND = "🧑‍🏫 teaching · 🤝 volunteering · 👥 participating"
+TEXT_PREFIX = {"teach": "", "vol": "Vol: ", "part": ""}
+LEGEND = "teaching · volunteering · participating"
+# The legend in Streamlit markdown (captions): each word after its icon.
+LEGEND_MD = ":material/co_present: teaching · :material/volunteer_activism: volunteering · :material/groups: participating"
 
 # Events with participants. Staff shifts, meetings, time off, vans and rooms have none.
 PARTICIPANT_TYPES = ("individual lesson", "session", "offering", "day group", "overnight group", "camp", "GF shift")
@@ -124,9 +129,7 @@ def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
     return {"teach": teach, "vol": vol, "part": participants(ev)}
 
 
-def glance(w: dict[str, list[str]], title: str = "", limit: int = 2) -> str:
-    """"🧑‍🏫 Sawyer T. · 🤝 2 needed · 👥 12 of 15": short enough for a calendar box.
-    A group already named in the title isn't named twice."""
+def _glance_bits(w: dict[str, list[str]], title: str, limit: int) -> list[tuple[str, str]]:
     bits = []
     for kind in ("teach", "vol", "part"):
         items = list(w.get(kind) or [])
@@ -137,8 +140,25 @@ def glance(w: dict[str, list[str]], title: str = "", limit: int = 2) -> str:
         if not items:
             continue
         more = len(items) - limit
-        bits.append(f"{MARKS[kind]} {', '.join(items[:limit])}" + (f" +{more}" if more > 0 else ""))
-    return " · ".join(bits)
+        bits.append((kind, ", ".join(items[:limit]) + (f" +{more}" if more > 0 else "")))
+    return bits
+
+
+def glance(w: dict[str, list[str]], title: str = "", limit: int = 2, style: str = "text") -> str:
+    """Who, short enough for a calendar box. A group already named in the title isn't named twice.
+
+    style "text": "Sawyer T. · Vol: 2 needed · 12 of 15" (calendar boxes, chart tooltips);
+    "md": the same with Streamlit's :material/…: icons (button labels, captions);
+    "html": icons hidden from screen readers, with the words spoken instead."""
+    from . import icons
+    bits = _glance_bits(w, title, limit)
+    if style == "md":
+        return " · ".join(f"{icons.md(MARKS[k])} {v}" for k, v in bits)
+    if style == "html":
+        import html as _html
+        return " · ".join(f"<span class='rb-who'>{icons.icon(MARKS[k])}<span class='rb-sr'>{WORDS[k]}: </span>"
+                          f"{_html.escape(v)}</span>" for k, v in bits)
+    return " · ".join(f"{TEXT_PREFIX[k]}{v}" for k, v in bits)
 
 
 def worded(w: dict[str, list[str]]) -> list[tuple[str, str]]:

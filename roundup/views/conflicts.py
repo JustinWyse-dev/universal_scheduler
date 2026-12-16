@@ -88,7 +88,7 @@ def _approval_controls(v: dict, ctx: ui.Context) -> None:
 
 def _hit(v: dict, ctx: ui.Context, dismissed: bool) -> None:
     cls = {"conflict": "rb-alert", "approved": "rb-ok"}.get(v["severity"], "rb-check")
-    tag = {"conflict": "⚠ Conflict", "approved": f"✔ Approved exception ({v.get('approved_by') or 'allowed'})"}.get(
+    tag = {"conflict": "⚠︎ Conflict", "approved": f"✔︎ Approved exception ({v.get('approved_by') or 'allowed'})"}.get(
         v["severity"], "ⓘ Check")
     if v["request_only"]:
         tag = "? Needs a request"
@@ -163,7 +163,7 @@ def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
                "by half day. Day groups and individual lessons are booked other ways and aren't expected in "
                "Salesforce.")
     if found.empty:
-        st.markdown("<div class='rb-ok'>✔ Every Recreation class in Salesforce is on the Adventure Schedule, and "
+        st.markdown("<div class='rb-ok'>✔︎ Every Recreation class in Salesforce is on the Adventure Schedule, and "
                     "every session on the calendar is in Salesforce, in this range.</div>", unsafe_allow_html=True)
         return
     s = reconcile.summary(found)
@@ -174,7 +174,7 @@ def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
     st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
     for i, r in enumerate(found.to_dict("records")):
         urgent = r["kind"] == reconcile.SF_ONLY and r["booked"]
-        icon, cls = ("⚠", "rb-attn") if urgent else ("ⓘ", "rb-attn rb-attn-check")
+        icon, cls = ("⚠︎", "rb-attn") if urgent else ("ⓘ", "rb-attn rb-attn-check")
         when = f"{r['start']:%a %b} {r['start'].day}, {rules.fmt_time(r['start'])}"
         c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
         c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {html.escape(r['kind'])}:</span> "
@@ -245,7 +245,7 @@ def render(ctx: ui.Context) -> None:
     with tabs[0]:
         assign.show_done()
         if live.empty:
-            st.success("✔ Nothing to resolve in this range and view.")
+            st.success("✔︎ Nothing to resolve in this range and view.")
         by_rule = live.groupby("rule").size().sort_values(ascending=False) if not live.empty else pd.Series(dtype=int)
         if not by_rule.empty:
             st.caption(" · ".join(f"{r}: {n}" for r, n in by_rule.items()))

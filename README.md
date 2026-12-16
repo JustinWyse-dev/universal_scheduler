@@ -13,27 +13,33 @@ Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md]
 Running it day to day (start, refresh, change a rule, fix the usual problems) is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
 [docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md). A 15-minute walk-through of the sample data
-for showing it to a team is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+for showing it to a team is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Putting NAC's internal copy on
+Microsoft Azure (a container, a data share and Microsoft sign-in with roles) is in
+[docs/AZURE_DEPLOY.md](docs/AZURE_DEPLOY.md).
 
 ## Pages
 
-The menu across the top groups the pages into **Schedules**, **Plan & check** and **Help**.
+The menu is in the sidebar, beside the page on a computer and behind the menu button on a phone. Each role
+sees its own pages first, in short sections (a program manager: **Today**, **Plan**, **Check**; a staff
+member: **Me** and **Schedules**), and every other page under **More pages**.
 
 | Page | What it's for |
 |---|---|
-| Home | One day across every calendar: anything that needs attention first (each with a suggested fix), then the day as a **Timeline** (a row per calendar), **Time blocks** (every program in each of Recreation's time blocks side by side, the whole day on one screen; what Leadership sees first) or a **List**, then who's on duty, vehicles and rooms, and links to each program's schedule |
+| Home | The day at a glance. Four numbers for the day, chosen per role (programs, people working, what needs someone, conflicts; a program manager sees availability answers to approve; lodge, groups and the volunteer team their own). Filters: calendars, **Timeline** / **Time blocks** / **List**, **Only what needs attention**, and **Whole center** for a program manager (who starts on their own program). Beside the schedule, the three things that most need attention (each with a suggested fix), who's on duty and how availability requests are going. **Tomorrow**, **Who's working** and **Vehicles & rooms** are tabs under it. A staff member or volunteer gets **My day** instead: availability they've been asked for, their day and the next 7 days |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
 | Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (Today's board with what Salesforce has booked beside it, Week at a glance, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the Equestrian session sheet (each day as the sheet lays it out with GoMeddo's readiness, horses, volunteer spots, and the sheet against Outlook and against GoMeddo), the SLC School District term, Groups & Military (the Big Picture plan against what's reserved, by group and by night), the Lodge (rooms by night, the day's turnovers against what housekeeping can turn, the plan by night), Interns (each intern's shifts and duties by day, with hours against their limit), vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
-| My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details; their weekly hours; **Propose new weekly hours** and **Ask for time off** (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person |
+| My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details; their weekly hours; **Ask for time off** (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person |
+| My availability | Where an instructor or volunteer sends their availability: what they've been asked for (each with its dates, due date and status), a week of **Morning / Afternoon / Evening** boxes to tick for those dates or for their regular week, dates they can't make it, and **Nothing has changed** in one click. An instructor's answer waits for their program manager; a volunteer's counts straight away. Beside it: their regular week on file and what they've sent |
+| Team availability | For program managers and the volunteer team: **Requests** (ask instructors or volunteers for a set of dates with a due date, then follow each request's progress: sent, waiting for approval, not yet; instructors by name, volunteers as a count with a reminder list of HandsOn Connect IDs), **To approve**, **Coverage** (how many are free each morning, afternoon and evening, gaps marked) and **Weekly hours** (hours on file, time off coming up, instructor levels) |
 | Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours, those within their weekly hours first; volunteers are counted, never named), and **Who's free** for any time block and program (with each person's instructor level). A program manager can assign someone from there. **Volunteers** (the volunteer team's first tab): every lesson and program that still needs volunteers in the next two weeks, how many spots and how soon, with a link to make the HandsOn Connect file |
-| Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating), **Availability** (everyone's weekly hours, time off, requests to approve, and instructor levels), **Horses** (the roster, lesson limits, a horse out for rest or the vet), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
+| Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating), **Horses** (the roster, lesson limits, a horse out for rest or the vet), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
 | Prepare files | Import files a person checks and uploads; Roundup never sends anything itself. **Volunteer occurrences** (a pilot: HandsOn Connect occurrences for Equestrian lessons that need volunteers, in the volunteer team's own import template), **GoMeddo schedule** (set up a season of blocks, or clone a week, with blackout days) and **Change requests** (capacity drops, staff and horse swaps, attendance, for the Salesforce admin to apply). Each file is previewed, then checked (sources under a day old, no conflicts in its rows, every row fits the template), then made as a CSV with a manifest (SHA-256, sources, an upload-by time). IDs and initials only; delete each after upload, never email it. **Files made** lists them |
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
 | Conflicts | Every rule hit with its evidence, a suggested fix, the rule's source and source links. Show conflicts, checks or **approved exceptions** (the role the rules catalog names can approve an exception: it stays listed, marked Approved, and can be withdrawn); dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
 | Staff & hours | Weekly hours scheduled on the shared calendars, each person's instructor level, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
 | Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
-| About the data | When each source was last read (⚠ when it's old or a read failed), what was loaded, what couldn't be read, and what still needs confirming |
+| About the data | When each source was last read ("Out of date" when it's old or a read failed), what was loaded, what couldn't be read, and what still needs confirming |
 
 Click any event for its details: when, where, staff and volunteers, roster or sign-up counts, any
 conflicts with a suggested fix, **Who needs to know**, and links to the source and to the program's own
@@ -42,12 +48,15 @@ downloaded as CSV or `.ics`.
 
 **Finding your way around**
 
-- **Needs attention** runs under the header on every page: conflicts and open needs (an instructor, staff, a
-  horse, volunteers) on the day you're looking at, with a link to each.
+- **Needs attention** runs under the header on the planning pages (Calendar, Program schedules,
+  Assignments, Staff & hours, Vehicles & rooms) for the roles that plan: conflicts and open needs on the
+  day you're looking at, with a link to each. Home has its own.
 
 - **View as** (sidebar) shows what each role looks at first and may change. A program manager picks
   their program, and Program schedules opens on it. A link can pick the role: add `?as=manager` (or
-  `staff`, `volunteers`, `lodge`, `groups`, `leadership`, `display`) to the address.
+  `staff`, `volunteer`, `volunteers`, `lodge`, `groups`, `leadership`, `display`) to the address. On
+  NAC's Azure copy there is no "View as": each person signs in with their NAC Microsoft account and
+  their role comes from Microsoft Entra ([docs/AZURE_DEPLOY.md](docs/AZURE_DEPLOY.md)).
 - **Drafts and publishing.** A plan made on Assignments starts as a draft (✎) that only program managers
   see, with its conflicts shown on Assignments and Conflicts. Publishing shows it to everyone in Roundup:
   Home, Calendar, My schedule and the TV board. It never changes Outlook or Salesforce.
@@ -56,7 +65,7 @@ downloaded as CSV or `.ics`.
 - Colors group related calendars into seven families (Ski & Snowboard and Competition are both navy;
   camps, community, school district and groups are all violet). The calendar name is on every event, and
   the checkboxes under "My calendars" double as the color key. See `docs/BRANDING.md`.
-- **Accessibility & display** (top of Home, and a button in the sidebar on every page) holds every
+- **Accessibility & display** (a button in the sidebar on every page) holds every
   display setting; see below. The data source switch is tucked under **Data source** in the sidebar.
 
 **Accessibility & display**

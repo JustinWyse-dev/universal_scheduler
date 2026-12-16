@@ -8,14 +8,14 @@ import streamlit as st
 
 from roundup import config as C
 from roundup import ui
-from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_schedule, needs,
-                          prepare, programs, resources, sales, staff, tv)
+from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_availability,
+                          my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
 
-# The pages are a menu across the top, so schedules get the whole width. The sidebar keeps only
-# "View as", Accessibility & display and the data source, folded away until opened (» at the top left).
+# The page menu is in the sidebar, tailored to the role (ui.page_menu): open beside the page on a computer,
+# folded away behind the menu button on a phone. Under it: "View as", Accessibility & display, the data source.
 _icon = C.ROOT / C.ICON_PATH
 st.set_page_config(page_title=C.APP_NAME, page_icon=str(_icon) if _icon.exists() else ":material/calendar_month:",
-                   layout="wide", initial_sidebar_state="collapsed")
+                   layout="wide", initial_sidebar_state="auto")
 
 
 def page_home():
@@ -36,6 +36,14 @@ def page_needs():
 
 def page_my():
     my_schedule.render(ctx)
+
+
+def page_my_availability():
+    my_availability.render(ctx)
+
+
+def page_team():
+    team_availability.render(ctx)
 
 
 def page_assign():
@@ -79,9 +87,12 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
                             url_path="programs"),
         "needs": st.Page(page_needs, title="Open needs", icon=":material/person_search:", url_path="needs"),
         "my": st.Page(page_my, title="My schedule", icon=":material/person:", url_path="my"),
+        "my-availability": st.Page(page_my_availability, title="My availability", icon=":material/event_available:",
+                                   url_path="my-availability"),
+        "team": st.Page(page_team, title="Team availability", icon=":material/groups:", url_path="team"),
         "assign": st.Page(page_assign, title="Assignments", icon=":material/assignment_ind:", url_path="assign"),
         "prepare": st.Page(page_prepare, title="Prepare files", icon=":material/upload_file:", url_path="prepare"),
-        "availability": st.Page(page_availability, title="Booking", icon=":material/event_available:",
+        "availability": st.Page(page_availability, title="Booking", icon=":material/event_upcoming:",
                                 url_path="availability"),
         "sales": st.Page(page_sales, title="Sales", icon=":material/storefront:", url_path="sales"),
         "conflicts": st.Page(page_conflicts, title=f"Conflicts ({n_conflicts})" if n_conflicts else "Conflicts",
@@ -101,6 +112,7 @@ if st.query_params.get("board") == "ski-tv":
 
 ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalabilitycenter.org
 ui.inject_css()
+menu_box = st.sidebar.container()  # the page menu goes above "View as", once the role is known
 ctx = ui.context()
 pages = make_pages(len(ui.active_violations(ctx)))
 ui.PAGES.update(pages)
@@ -109,12 +121,10 @@ if ctx.view.role == C.DISPLAY_ROLE:
     st.navigation(list(pages.values()), position="hidden")
     tv.render(ctx.snap.mode, kiosk=False)
     st.stop()
-nav = st.navigation({
-    "Schedules": [pages["home"], pages["calendar"], pages["programs"], pages["my"], pages["needs"]],
-    "Plan & check": [pages["assign"], pages["availability"], pages["sales"], pages["conflicts"], pages["staff"],
-                     pages["resources"], pages["prepare"]],
-    "Help": [pages["health"]],
-}, position="top")
+# Every page is registered (a link or a shared address can open any of them); the menu in the sidebar
+# shows each role its own pages first and the rest under "More pages".
+nav = st.navigation(list(pages.values()), position="hidden")
+ui.page_menu(menu_box, ctx, pages, nav.url_path)
 # Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.
 st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
 ui.header(ctx)

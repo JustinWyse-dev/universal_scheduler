@@ -24,9 +24,9 @@ def _ski_sync(ctx: ui.Context) -> None:
     c = st.columns(4)
     c[0].metric("Half days compared", len(both), help="Mornings and afternoons that are on the ski sheet and in "
                 "Salesforce")
-    c[1].metric("✔ Match", levels.count("ok"))
+    c[1].metric("✔︎ Match", levels.count("ok"))
     c[2].metric("ⓘ Sheet has more", levels.count("note"), help="Make-ups and late bookings do this")
-    c[3].metric("⚠ Not on the sheet", levels.count("alert"), help="Salesforce has more people booked than the "
+    c[3].metric("⚠︎ Not on the sheet", levels.count("alert"), help="Salesforce has more people booked than the "
                 "sheet has in lessons. These are listed under Needs attention.")
     span = f"The ski sheet covers {days[0]:%b} {days[0].day} – {days[-1]:%b} {days[-1].day}" if days else \
         "No ski sheet has been imported"
@@ -34,6 +34,11 @@ def _ski_sync(ctx: ui.Context) -> None:
     st.caption(f"{span}{stamp}. Bookings come from Salesforce and instructors from the ski sheet. Nothing links one "
                "booking to one lesson, so the two are compared as totals per half day. The sheet is imported as a "
                "file: import it again after it changes (the README has the command).")
+
+
+def _folder(folder) -> str:
+    """The data folder, from the repo when it is inside it (on Azure it is a mounted share elsewhere)."""
+    return folder.relative_to(C.ROOT).as_posix() if folder.is_relative_to(C.ROOT) else folder.as_posix()
 
 
 def render(ctx: ui.Context) -> None:
@@ -48,13 +53,14 @@ def render(ctx: ui.Context) -> None:
     m[3].metric("Resources", len(snap.resources))
     window = f"{snap.window[0]} to {snap.window[1]}" if snap.window[0] else "unknown"
     st.markdown(f"**Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · **Window:** {window} · "
-                f"**Folder:** `{snap.folder.relative_to(C.ROOT).as_posix()}`")
+                f"**Folder:** `{_folder(snap.folder)}`")
     if snap.mode == "real":
-        st.caption("Real data stays in data/raw/ on this machine (git-ignored). Run /refresh-data in Claude Code to "
-                   "pull a new snapshot; the app reloads it automatically.")
+        st.caption("Real data stays in its own folder, never in the code (git-ignored on a computer, a private file "
+                   "share on Azure). Run /refresh-data in Claude Code to pull a new snapshot; the app reloads it "
+                   "automatically.")
 
     ui.section("When each source was read")
-    st.caption("Roundup shows each source as of the last time it got a copy. ⚠ marks a copy older than "
+    st.caption("Roundup shows each source as of the last time it got a copy. “Out of date” marks a copy older than "
                f"{ui.plural(C.STALE_AFTER_HOURS, 'hour')}, or the last good copy kept after a read failed.")
     st.markdown(ui.sources_html(data.source_times(snap)), unsafe_allow_html=True)
     sf_label = {"sample": "invented sample records", "snapshot": "the Metabase copy (read-only)",
@@ -171,13 +177,13 @@ def _rules_catalog() -> None:
     st.caption(f"{ui.plural(len(rules_), 'rule')} from roundup/rules_catalog.toml: each one's source, whether it is "
                "a conflict or something to check, and the role that may approve an exception on Conflicts. "
                "“TO CONFIRM” means NAC hasn't signed off on the numbers yet.")
-    sev = {"conflict": "⚠ Conflict", "check": "ⓘ To check"}
+    sev = {"conflict": "⚠︎ Conflict", "check": "ⓘ To check"}
     table = pd.DataFrame([{
         "Rule": r.name, "What it checks": r.description, "Kind": sev.get(r.severity, r.severity),
         "Programs": ", ".join(r.programs) or "All",
         "Numbers": ", ".join(f"{k.replace('_', ' ')} {_fmt(v)}" for k, v in r.settings.items()),
         "Source": r.source, "Exception approved by": r.exception_approver or "—",
-        "Status": ("✔ " if r.status == "confirmed" else "⚠ ") + r.status} for r in rules_.values()])
+        "Status": ("✔︎ " if r.status == "confirmed" else "⚠︎ ") + r.status} for r in rules_.values()])
     st.dataframe(table, hide_index=True, width="stretch", key="health_rules",
                  column_config={"What it checks": st.column_config.TextColumn(width="large"),
                                 "Source": st.column_config.TextColumn(width="medium")})

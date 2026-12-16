@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, calendars, data, people, planning, rules, skisync
+from . import access, auth, calendars, data, icons, people, planning, rules, skisync
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -111,6 +111,8 @@ class View:
             return f"Program manager · {self.department}"
         if self.role == "Staff member" and self.staff_name:
             return f"Staff member · {self.staff_name}"
+        if self.role == "Volunteer" and self.staff_name:
+            return f"Volunteer · {people.short_name(self.staff_name)}"
         return self.role
 
     def scope(self, events: pd.DataFrame, staff: pd.DataFrame) -> pd.DataFrame:
@@ -121,6 +123,10 @@ class View:
             return events[mask]
         if self.role == "Staff member" and self.staff_id:
             return events[events["staff"].apply(lambda s: self.staff_id in s) | (events["event_type"] == "MOD")]
+        if self.role == "Volunteer":
+            if not self.staff_id or events.empty:
+                return events.iloc[0:0]
+            return events[events["staff"].apply(lambda s: self.staff_id in s).astype(bool)]
         if self.role == "Group reservations":
             mask = (events["event_type"].isin([*C.GROUP_EVENT_TYPES, "lodge stay", "vehicle", "room booking"])
                     | events["source"].isin(["group_estimates", "lodge"])
@@ -149,6 +155,9 @@ class View:
         if self.role == "Staff member" and self.staff_name:
             # Their events' program/resource conflicts, plus staff rules about them (not colleagues).
             mask = (mask & ~violations["rule_id"].isin(rules.STAFF_RULES)) | (violations["subject"] == self.staff_name)
+        if self.role == "Volunteer":
+            # A volunteer isn't asked to fix the schedule: only what is about them.
+            mask = violations["subject"] == self.staff_name if self.staff_name else mask & False
         if self.role == "Program manager" and self.department:
             team = set(staff.loc[staff["department"] == self.department, "name"])
             mask |= violations["subject"].isin(team)
@@ -268,7 +277,7 @@ def _sidebar_mode() -> str:
 # "View as" in the address (?as=manager), so a link opens the app as that role: handy for a demo or a
 # review. It only picks the simulated role; there is no login in this draft.
 ROLE_SLUGS = {"leadership": "Leadership", "manager": "Program manager", "staff": "Staff member",
-              "volunteers": "Volunteer team", "lodge": "Lodge & operations", "groups": "Group reservations",
+              "volunteer": "Volunteer", "volunteers": "Volunteer team", "lodge": "Lodge & operations", "groups": "Group reservations",
               "display": C.DISPLAY_ROLE}
 
 
@@ -291,11 +300,57 @@ def _role_to_address() -> None:
         st.query_params["as"] = slug
 
 
+class NoAccess(Exception):
+    """Sign-in is on and this person may not see Roundup (no sign-in, or no Roundup role)."""
+
+
+def staff_for_email(staff: pd.DataFrame, email: str) -> pd.Series | None:
+    """The staff row whose email list holds this sign-in address (ignoring case), or None."""
+    email = (email or "").strip().lower()
+    if not email or staff.empty or "email" not in staff.columns:
+        return None
+    hit = staff[staff["email"].fillna("").str.lower().str.split(r"\s*;\s*").apply(lambda xs: email in xs)]
+    return None if hit.empty else hit.iloc[0]
+
+
+def _signed_in_view(staff: pd.DataFrame, user: auth.User) -> View:
+    """With sign-in on (ROUNDUP_AUTH=azure), the role comes from the person's Entra app role and can't be
+    changed here; a staff member or volunteer sees their own schedule. No role: no access."""
+    role = auth.roundup_role(user)
+    if role is None:
+        raise NoAccess(f"You're signed in as {user.name or user.email}, but your account doesn't have a Roundup "
+                       "role yet. Ask the Roundup administrator to add you to one of the Roundup roles in "
+                       "Microsoft Entra.")
+    view = View(role=role)
+    me = staff_for_email(staff, user.email)
+    st.markdown(f"<div class='rb-signed-in'>{icons.icon('person')}<span><strong>{html.escape(user.name or user.email)}"
+                f"</strong><br><span class='rb-muted'>{html.escape(role)}</span></span></div>", unsafe_allow_html=True)
+    if role == "Program manager":
+        depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
+        own = me["department"] if me is not None and me["department"] in depts else depts[0]
+        if "view_dept" not in st.session_state:
+            st.session_state["view_dept"] = own
+        view.department = st.selectbox("Program", depts, key="view_dept",
+                                       help="Opens on your own program; pick another to look at it.")
+    elif role in ("Staff member", "Volunteer"):
+        if me is None:
+            st.caption("Your sign-in address isn't on the shared calendars yet, so there's no schedule to show.")
+        else:
+            view.staff_id, view.staff_name = me["staff_id"], me["name"]
+    return view
+
+
 def _sidebar_view(staff: pd.DataFrame) -> View:
+    if auth.auth_mode() == auth.AZURE:
+        user = auth.current_user()
+        if user is None:
+            # Sign-in is on but App Service sent no signed-in person: never fall back to "View as".
+            raise NoAccess("Please sign in with your NAC account to use Roundup.")
+        return _signed_in_view(staff, user)
     _role_from_address()
     role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=_role_to_address,
                         help="Shows what each role looks at first and may change. There is no login in this draft. "
-                             "To share a role, add ?as=manager (or staff, volunteers, lodge, groups, leadership) "
+                             "To share a role, add ?as=manager (or staff, volunteer, volunteers, lodge, groups, leadership) "
                              "to the address.")
     view = View(role=role)
     if role == "Program manager":
@@ -303,13 +358,22 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
         view.department = st.selectbox("Your program", depts, key="view_dept",
                                        help="Program schedules opens on this program's calendar.")
     elif role == "Staff member":
-        people = staff.sort_values("name")
-        if people.empty:
+        team = staff[staff["role"] != "volunteer"].sort_values("name")
+        if team.empty:
             st.caption("No staff found on the shared calendars.")
         else:
-            labels = dict(zip(people["staff_id"], people["name"] + " · " + people["role"]))
+            labels = dict(zip(team["staff_id"], team["name"] + " · " + team["role"]))
             sid = st.selectbox("Person", list(labels), format_func=labels.get, key="view_person")
-            view.staff_id, view.staff_name = sid, dict(zip(people["staff_id"], people["name"]))[sid]
+            view.staff_id, view.staff_name = sid, dict(zip(team["staff_id"], team["name"]))[sid]
+    elif role == "Volunteer":
+        vols = staff[staff["role"] == "volunteer"].sort_values("name")
+        if vols.empty:
+            st.caption("No volunteers found on the shared calendars.")
+        else:
+            # Shown by first name and initial, as everywhere else a volunteer is named.
+            labels = dict(zip(vols["staff_id"], vols["name"].map(people.short_name)))
+            sid = st.selectbox("Volunteer", list(labels), format_func=labels.get, key="view_volunteer")
+            view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
     elif role == C.DISPLAY_ROLE:
         st.caption("Shows only the ski TV board, as the screen upstairs does. On the TV itself, add "
                    "`?board=ski-tv` to the address: no menus, nothing to click.")
@@ -335,8 +399,13 @@ def context() -> Context:
         if st.session_state.pop("_rb_save_access", False):
             st.html(access.cookie_script(settings()), unsafe_allow_javascript=True)
     base, _, _ = _load(mode, data.snapshot_stamp(mode), _today_key())
-    with view_box:
-        view = _sidebar_view(base.staff)
+    try:
+        with view_box:
+            view = _sidebar_view(base.staff)
+    except NoAccess as e:
+        st.title(C.APP_NAME, anchor=False)
+        st.error(str(e), icon=":material/lock:")
+        st.stop()
     db = open_store(mode)
     snap, violations, attention, plans = load_planned(mode, view.role, db)
     if st.session_state.get("_rb_access_open"):
@@ -446,6 +515,15 @@ def _theme_marker() -> str:
       document.body.insertBefore(a, document.body.firstChild);
     }
   }
+  // On a phone the menu covers the page: picking a page from it folds it away, as an app's menu does.
+  document.addEventListener('click', function (e) {
+    var link = e.target.closest && e.target.closest('[data-testid="stSidebar"] [data-testid="stPageLink"] a');
+    if (!link || window.innerWidth >= 768) return;
+    setTimeout(function () {
+      var close = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
+      if (close) close.click();
+    }, 50);
+  }, true);
   apply();
   setInterval(apply, 800);
 })();
@@ -484,6 +562,91 @@ h1, h2, h3, h4, h5, h6, .rb-heading {{ font-family: {C.HEADING_FONT_STACK} !impo
 h1 {{ font-size: 2.1rem !important; padding-top: .2rem !important; }}
 .stButton button, .stDownloadButton button, .stLinkButton a, .stFormSubmitButton button {{
   font-family: {C.HEADING_FONT_STACK}; font-weight: 700; letter-spacing: .03em; border-radius: 8px; }}
+/* Icons: Material Symbols (already loaded by Streamlit), never emoji. Typographic marks draw as text too. */
+html, body {{ font-variant-emoji: text; }}
+.rb-ms {{ font-family:'Material Symbols Rounded'; font-weight:normal; font-style:normal; font-size:1.15em; line-height:1;
+  display:inline-block; white-space:nowrap; font-feature-settings:'liga'; -webkit-font-smoothing:antialiased;
+  vertical-align:-0.2em; margin-right:.25em; user-select:none; letter-spacing:normal; text-transform:none;
+  word-wrap:normal; direction:ltr; }}
+/* The sidebar: Roundup's name, then the menu in sections, then "View as" and the settings. */
+.rb-side-brand {{ display:flex; flex-direction:column; gap:.1rem; margin:-.35rem 0 .5rem .15rem; }}
+.rb-side-app {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.05rem;
+  text-transform:uppercase; letter-spacing:.08em; }}
+.rb-side-sub {{ color:var(--rb-muted); font-size:.8rem; }}
+.rb-navhead {{ font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.1em; color:var(--rb-muted);
+  margin:.95rem 0 .45rem .6rem; }}
+.st-key-rb_menu [data-testid="stPageLink"] a {{ min-height:2.5rem; border-radius:8px; padding:.2rem .6rem;
+  border-left:3px solid transparent; }}
+.st-key-rb_menu [data-testid="stPageLink"] a:hover {{ background:var(--rb-surface); }}
+.st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] {{ background:var(--rb-surface);
+  border-left-color:var(--rb-accent); }}
+.st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] p,
+.st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] [data-testid="stIconMaterial"] {{
+  color:var(--rb-heading) !important; font-weight:700; }}
+.st-key-rb_menu [data-testid="stPageLink"] p {{ font-size:.95rem; white-space:normal !important;
+  overflow:visible !important; text-overflow:clip !important; line-height:1.25; }}
+.st-key-rb_menu [data-testid="stElementContainer"] {{ margin-bottom:-.65rem; }}
+.st-key-rb_menu .stExpander {{ margin-top:1.1rem; }}
+.st-key-rb_menu .stExpander summary p {{ font-size:.9rem; color:var(--rb-muted); }}
+.rb-signed-in {{ display:flex; gap:.4rem; align-items:flex-start; line-height:1.35; margin:.2rem 0 .6rem 0; }}
+.rb-side-rule {{ border:0; border-top:1px solid var(--rb-border); margin:.9rem 0 .6rem 0; }}
+/* The line above every page: sample or real data, the data's time, the role being viewed. */
+.rb-meta {{ display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .7rem; color:var(--rb-muted);
+  font-size:.84rem; margin:-.4rem 0 .8rem 0; }}
+.rb-meta strong {{ color:var(--rb-ink); font-weight:600; }}
+.rb-meta-dot {{ margin:0 .45rem; }}
+.rb-badge {{ display:inline-flex; align-items:center; gap:.1rem; padding:.08rem .55rem; border-radius:999px;
+  border:1px solid var(--rb-heading); color:var(--rb-heading); background:var(--rb-surface); font-weight:700;
+  font-size:.78rem; letter-spacing:.02em; white-space:nowrap; }}
+.rb-banner-warn {{ border-left-color:var(--rb-accent); }}
+/* Cards, status chips and progress (availability, Home) */
+.rb-card {{ border:1px solid var(--rb-border); border-radius:10px; background:var(--rb-card); padding:.75rem .95rem;
+  margin:.1rem 0 .7rem 0; color:var(--rb-ink); line-height:1.45; }}
+.rb-card-alert {{ border-left:5px solid var(--rb-accent); }}
+.rb-card-head {{ display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .7rem; justify-content:space-between;
+  font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.02rem; }}
+.rb-card small, .rb-card .rb-muted {{ color:var(--rb-muted); }}
+.rb-chip-status {{ display:inline-flex; align-items:center; padding:.05rem .55rem; border-radius:999px; font-size:.76rem;
+  font-weight:700; border:2px solid var(--rb-muted); color:var(--rb-ink); background:var(--rb-chip_bg);
+  white-space:nowrap; font-family:{C.BODY_FONT_STACK}; letter-spacing:0; }}
+.rb-chip-approved {{ border-color:{C.GREEN}; }}
+.rb-chip-proposed {{ border-style:dashed; border-color:var(--rb-heading); }}
+.rb-chip-declined, .rb-chip-missing {{ border-color:var(--rb-accent); }}
+.rb-chip-replaced {{ border-style:dotted; color:var(--rb-muted); }}
+.rb-summary {{ background:var(--rb-surface); border-radius:8px; padding:.5rem .8rem; margin:.3rem 0 .7rem 0;
+  color:var(--rb-ink); border:1px solid var(--rb-border); }}
+.rb-note {{ display:flex; gap:.45rem; align-items:flex-start; color:var(--rb-ink); background:var(--rb-surface);
+  border-radius:8px; padding:.45rem .75rem; margin:.1rem 0 .6rem 0; border:1px solid var(--rb-border); }}
+.rb-progress {{ display:flex; height:.6rem; border-radius:999px; overflow:hidden; background:var(--rb-grid);
+  margin:.45rem 0 .3rem 0; border:1px solid var(--rb-border); }}
+.rb-progress-sent {{ background:var(--rb-heading); }}
+.rb-progress-wait {{ background:repeating-linear-gradient(135deg, var(--rb-heading) 0 3px, transparent 3px 6px); }}
+.rb-progress-key {{ display:flex; flex-wrap:wrap; gap:.2rem 1rem; font-size:.82rem; color:var(--rb-muted); }}
+.rb-late {{ color:var(--rb-ink); font-weight:700; }}
+.rb-empty-state {{ text-align:center; color:var(--rb-muted); padding:1.4rem 1rem; border:1px dashed var(--rb-border);
+  border-radius:10px; margin:.3rem 0 .8rem 0; }}
+.rb-empty-state .rb-ms {{ display:block; font-size:2rem; margin:0 auto .3rem auto; color:var(--rb-heading); }}
+.rb-cov td {{ text-align:center !important; }}
+.rb-board tr.rb-is-today .rb-name {{ box-shadow: inset 4px 0 0 var(--rb-accent); }}
+.rb-cov-cell {{ display:inline-block; min-width:2.2rem; padding:.1rem .35rem; border-radius:6px; font-weight:700; }}
+.rb-cov-none {{ border:2px solid var(--rb-accent); color:var(--rb-ink); }}
+.rb-cov-low {{ border:2px dashed var(--rb-heading); color:var(--rb-ink); }}
+.rb-cov-ok {{ background:var(--rb-surface); color:var(--rb-heading); border:1px solid var(--rb-border); }}
+/* KPI tiles (Home) */
+.rb-kpis {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(10.5rem, 1fr)); gap:.6rem; margin:.2rem 0 .9rem 0; }}
+.rb-kpi {{ border:1px solid var(--rb-border); border-radius:10px; background:var(--rb-card); padding:.6rem .85rem;
+  display:flex; flex-direction:column; gap:.05rem; }}
+.rb-kpi-n {{ font-family:{C.HEADING_FONT_STACK}; font-size:1.65rem; font-weight:700; color:var(--rb-heading);
+  line-height:1.1; }}
+.rb-kpi-label {{ color:var(--rb-muted); font-size:.84rem; line-height:1.3; }}
+.rb-kpi-alert {{ border-left:5px solid var(--rb-accent); }}
+.rb-kpi-ok {{ border-left:5px solid {C.GREEN}; }}
+.rb-kpi .rb-ms {{ color:var(--rb-heading); font-size:1.05rem; }}
+@media (max-width: 640px) {{ .rb-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap:.45rem; }}
+  .rb-kpi {{ padding:.5rem .65rem; }} .rb-kpi-n {{ font-size:1.4rem; }} .rb-hide-phone {{ display:none; }}
+  .rb-meta {{ gap:.25rem .6rem; }} }}
+.rb-rail-head {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1rem;
+  margin:.1rem 0 .35rem 0; display:flex; align-items:center; gap:.2rem; }}
 /* The top bar: navy, NAC's white logo, white capitals, as on nationalabilitycenter.org. Navy in every
    mode (white on navy is about 11:1), with an orange rule under it like the page header's. Sized in
    pixels (--rb-bar, smaller on phones) so larger text doesn't make the bar eat the screen; the menu
@@ -758,7 +921,8 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 # ---------------------------------------------------------------------------
 # Streamlit remembers the chosen theme per page address in localStorage; this
 # sets it for every page, then reloads so the new theme applies everywhere.
-PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/assign", "/prepare", "/availability", "/sales",
+PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/my-availability", "/team", "/assign", "/prepare",
+              "/availability", "/sales",
               "/conflicts", "/staff", "/resources", "/health"]
 
 
@@ -933,13 +1097,6 @@ def brand_bar() -> None:
         st.logo(str(path), size="large")
 
 
-def _logo_html() -> str:
-    """The page header's mark: nothing when the top bar shows NAC's logo, else a text wordmark."""
-    if (C.ROOT / C.LOGO_ON_DARK_PATH).exists():
-        return ""
-    return f'<div class="rb-wordmark" role="img" aria-label="{html.escape(C.ORG_NAME)}">National<br>Ability Center</div>'
-
-
 def fmt_stamp(text: str) -> str:
     try:
         ts = pd.Timestamp(text)
@@ -948,30 +1105,96 @@ def fmt_stamp(text: str) -> str:
         return text or "unknown"
 
 
+# ---------------------------------------------------------------------------
+# The page menu (sidebar), tailored to each role
+# ---------------------------------------------------------------------------
+# Each role sees the few pages it uses most, in sections; every other page is one click away under
+# "More pages". Keys are app.make_pages() keys. Pages a role never needs are left out of its "More".
+MENUS: dict[str, list[tuple[str, list[str]]]] = {
+    "Leadership": [("Overview", ["home", "calendar", "programs"]),
+                   ("Check", ["conflicts", "staff", "sales"])],
+    "Program manager": [("Today", ["home", "programs", "calendar"]),
+                        ("Plan", ["assign", "needs", "team", "availability"]),
+                        ("Check", ["conflicts", "staff"])],
+    "Staff member": [("Me", ["home", "my", "my-availability"]),
+                     ("Schedules", ["calendar", "programs"])],
+    "Volunteer": [("Me", ["home", "my", "my-availability"]),
+                  ("Schedules", ["programs"])],
+    "Volunteer team": [("Volunteers", ["home", "needs", "team", "prepare"]),
+                       ("Schedules", ["programs", "calendar"])],
+    "Lodge & operations": [("Today", ["home", "resources", "programs", "calendar"]),
+                           ("Check", ["conflicts"])],
+    "Group reservations": [("Groups", ["home", "availability", "sales"]),
+                           ("Schedules", ["programs", "calendar"])],
+}
+# What "More pages" leaves out for a role (it has no use for them; a shared link still opens them).
+MENU_HIDE = {
+    "Staff member": {"assign", "prepare", "sales", "team", "staff", "availability"},
+    "Volunteer": {"assign", "prepare", "sales", "team", "staff", "availability", "needs", "conflicts", "resources",
+                  "calendar"},
+}
+MORE_ORDER = ["home", "calendar", "programs", "my", "my-availability", "needs", "assign", "team", "availability",
+              "sales", "conflicts", "staff", "resources", "prepare", "health"]
+
+
+def menu_for(role: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
+    """(sections, more): the role's own menu and the other pages, in a steady order."""
+    sections = MENUS.get(role, MENUS["Leadership"])
+    shown = {k for _, keys in sections for k in keys}
+    hide = MENU_HIDE.get(role, set())
+    return sections, [k for k in MORE_ORDER if k not in shown and k not in hide]
+
+
+def page_menu(box, ctx: Context, pages: dict, current: str) -> None:
+    """The sidebar menu: Roundup's name, the role's sections, then "More pages" (open when the page shown is
+    in it)."""
+    sections, more = menu_for(ctx.view.role)
+    with box:
+        st.markdown(f"<div class='rb-side-brand'><span class='rb-side-app'>{html.escape(C.APP_NAME)}</span>"
+                    f"<span class='rb-side-sub'>{html.escape(C.TAGLINE)}</span></div>", unsafe_allow_html=True)
+        with st.container(key="rb_menu"):
+            for title, keys in sections:
+                st.markdown(f"<div class='rb-navhead' role='heading' aria-level='2'>{html.escape(title)}</div>",
+                            unsafe_allow_html=True)
+                for k in keys:
+                    if k in pages:
+                        st.page_link(pages[k])
+            if more:
+                here = any(pages[k].url_path == current for k in more if k in pages)
+                with st.expander("More pages", expanded=here, key="rb_menu_more"):
+                    for k in more:
+                        if k in pages:
+                            st.page_link(pages[k])
+        st.markdown("<hr class='rb-side-rule'>", unsafe_allow_html=True)
+
+
 def header(ctx: Context) -> None:
+    """One quiet line above every page: sample or real data, when the data is from, and the role shown."""
     st.session_state["_rb_btn_names"] = {}  # filled by name_button() during this run
     snap = ctx.snap
     window = ""
     if snap.window[0]:
         a, b = pd.Timestamp(snap.window[0]), pd.Timestamp(snap.window[1])
-        window = f" · covers {a:%b} {a.day} – {b:%b} {b.day}, {b:%Y}"
-    st.markdown(f"""
-<div class="rb-header">
-  {_logo_html()}
-  <div><p class="rb-app">{html.escape(C.APP_NAME)}</p><div class="rb-sub">{html.escape(C.TAGLINE)}</div></div>
-  <div class="rb-asof"><strong>Data as of {html.escape(fmt_stamp(snap.refreshed_at))}</strong>{html.escape(window)}<br>
-  <span class="rb-muted">Viewing as {html.escape(ctx.view.label)}</span></div>
-</div>""", unsafe_allow_html=True)
+        window = f"covers {a:%b} {a.day} – {b:%b} {b.day}, {b:%Y}"
+    sample = ""
     if snap.mode == "sample":
-        st.markdown(
-            '<div class="rb-banner" role="note"><strong>ⓘ Sample data.</strong> Invented names and bookings shaped '
-            "like the real snapshot. Nothing here is a real person or reservation.</div>", unsafe_allow_html=True)
+        sample = (f"<span class='rb-badge' title='Invented names and bookings shaped like the real snapshot. Nothing "
+                  f"here is a real person or reservation.'>{icons.icon('info')}Sample data</span>"
+                  "<span class='rb-sr'>: invented names and bookings, not real people or reservations.</span>")
+    bits = [f"<strong>Data as of {html.escape(fmt_stamp(snap.refreshed_at))}</strong>"]
+    if window:
+        bits.append(html.escape(window))
+    bits.append(f"Viewing as {html.escape(ctx.view.label)}")
+    st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
+                + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
+                unsafe_allow_html=True)
     times = data.source_times(snap)
     problems = [s for s in times if s.stale or not s.ok]
     if problems:
         names = ", ".join(s.label for s in problems[:3]) + (" and more" if len(problems) > 3 else "")
-        st.markdown(f'<div class="rb-banner" role="note"><strong>⚠ Some data may be out of date:</strong> '
-                    f'{html.escape(names)}. Each source\'s time is on About the data.</div>', unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-banner rb-banner-warn' role='note'>{icons.icon('warning')}<strong>Some data may "
+                    f"be out of date:</strong> {html.escape(names)}. Each source's time is on About the data.</div>",
+                    unsafe_allow_html=True)
 
 
 def sources_html(times: list) -> str:
@@ -981,7 +1204,7 @@ def sources_html(times: list) -> str:
         if not s.as_of:
             when = s.note or "Not read yet"
         else:
-            when = ("⚠ " if (s.stale or not s.ok) else "") + fmt_stamp(s.as_of)
+            when = ("Out of date: " if (s.stale or not s.ok) else "") + fmt_stamp(s.as_of)
             if not s.ok:
                 when += " (the last good copy: " + s.note + ")"
             elif s.stale:
@@ -1000,9 +1223,17 @@ def day_needs(ctx: "Context", day: date) -> pd.DataFrame:
     return needs_mod.open_needs(ctx.fold_ski(on_day(ctx.events, day)), day, day)
 
 
+# The strip is for the people who plan, on the pages where they plan; Home, the personal pages and the
+# pages that are themselves lists of needs or conflicts have their own.
+STRIP_ROLES = {"Leadership", "Program manager", "Volunteer team", "Lodge & operations"}
+STRIP_PAGES = {"calendar", "programs", "assign", "staff", "resources"}
+
+
 def attention_strip(ctx: "Context", page: str = "") -> None:
     """One line under the header: conflicts and open needs on the day being looked at, with a way to each."""
     from . import needs as needs_mod
+    if ctx.view.role not in STRIP_ROLES or page not in STRIP_PAGES:
+        return
     day = current_day(ctx)
     found = day_needs(ctx, day)
     counts = needs_mod.counts(found)
@@ -1010,24 +1241,25 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
     n_conf = int((v["date"] == day).sum()) if not v.empty else 0
     items = []
     if n_conf:
-        items.append(f"<span class='rb-strip-item'>⚠ <b>{n_conf}</b> conflict{'s' if n_conf != 1 else ''}</span>")
+        items.append(f"<span class='rb-strip-item'>{icons.icon('warning')}<b>{n_conf}</b> "
+                     f"conflict{'s' if n_conf != 1 else ''}</span>")
     for kind, n in counts.items():
         if n:
             k = needs_mod.KINDS[kind]
-            items.append(f"<span class='rb-strip-item'><span aria-hidden='true'>{k['icon']}</span> <b>{n}</b> "
+            items.append(f"<span class='rb-strip-item'>{icons.icon(k['icon'])}<b>{n}</b> "
                          f"{html.escape(k['one'] if n == 1 else k['many'])}</span>")
     label = f"{day:%a %b} {day.day}" + (" (today)" if day == today(ctx) else "")
     lo, hi = covered_dates(ctx)
     if not items and not lo <= day <= hi:
         # Nothing is loaded for this day, so "all clear" would be a guess.
         st.markdown(f"<div class='rb-strip' role='region' aria-label='Needs attention'>"
-                    f"<span class='rb-strip-day'>{html.escape(label)}</span> ⓘ Outside the data: "
+                    f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('info')}Outside the data: "
                     f"{html.escape(covered_help(ctx))} Conflicts and open needs can't be checked for this day."
                     "</div>", unsafe_allow_html=True)
         return
     if not items:
         st.markdown(f"<div class='rb-strip rb-strip-ok' role='region' aria-label='Needs attention'>"
-                    f"<span class='rb-strip-day'>{html.escape(label)}</span> ✔ Every program is staffed and "
+                    f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('ok')}Every program is staffed and "
                     "nothing is double-booked.</div>", unsafe_allow_html=True)
         return
     st.markdown(f"<div class='rb-strip' role='region' aria-label='Needs attention'>"
@@ -1108,20 +1340,22 @@ def who(ev, ctx: Context, short: bool = True) -> dict[str, list[str]]:
     return people.who(ev, ctx.roster, short=short)
 
 
-def glance(ev, ctx: Context | None, limit: int = 2) -> str:
-    """"🧑‍🏫 Sawyer T. · 🤝 2 needed · 👥 12 of 15", or "" when nobody is known."""
-    return people.glance(who(ev, ctx), str(ev["title"]), limit) if ctx is not None else ""
+def glance(ev, ctx: Context | None, limit: int = 2, style: str = "text") -> str:
+    """Who teaches, volunteers and takes part ("Sawyer T. · Vol: 2 needed · 12 of 15"), or "" when nobody
+    is known. style "md" and "html" put icons in front (roundup/people.py)."""
+    return people.glance(who(ev, ctx), str(ev["title"]), limit, style) if ctx is not None else ""
 
 
 def who_legend() -> str:
-    return f"<span class='rb-muted'>Who: {html.escape(people.LEGEND)}</span>"
+    marks = " · ".join(f"{icons.icon(people.MARKS[k])} {people.WORDS[k].lower()}" for k in ("teach", "vol", "part"))
+    return f"<span class='rb-muted'>Who: {marks}</span>"
 
 
 def event_line(ev, ctx: Context | None = None, show_staff: bool = True) -> str:
     """One-line HTML summary: status, department, time, title, who."""
     time_part = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
-    seen = glance(ev, ctx, limit=3) if show_staff else ""
-    staff = f' <span class="rb-muted">· {html.escape(seen)}</span>' if seen else ""
+    seen = glance(ev, ctx, limit=3, style="html") if show_staff else ""
+    staff = f' <span class="rb-muted">· {seen}</span>' if seen else ""
     title = html.escape(ev["title"])
     if ev["status"] == "cancelled":
         title = f"<s>{title}</s>"
@@ -1174,7 +1408,7 @@ def _problems_html(v: pd.DataFrame, a: pd.DataFrame) -> str:
     out = []
     for r in v.sort_values("severity", key=lambda s: s.map({"conflict": 0, "check": 1})).to_dict("records"):
         kind = "Conflict" if r["severity"] == "conflict" else "Check"
-        icon = "⚠" if r["severity"] == "conflict" else "ⓘ"
+        icon = "⚠︎" if r["severity"] == "conflict" else "ⓘ"
         cls = "rb-attn" if r["severity"] == "conflict" else "rb-attn rb-attn-check"
         fix = f"<span class='rb-fix'>Suggested fix: {html.escape(r['recommendation'])}</span>" if r["recommendation"] else ""
         out.append(f"<div class='{cls}'><span class='rb-kind'>{icon} {kind}: {html.escape(r['rule'])}.</span> "

@@ -16,7 +16,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import data, rules, ui
+from .. import data, icons, rules, ui
 from ..exports import change_requests as crq
 from ..exports import common, gomeddo, hoc
 from ..salesforce import settings as sf_settings
@@ -67,7 +67,7 @@ def _sources_html(sources: dict[str, str], now: datetime) -> str:
         age = common.age_hours(when, now)
         old = age is None or age > C.EXPORT_MAX_AGE_HOURS
         stamp = ui.fmt_stamp(when) if when else "never"
-        items.append(f"<li>{'⚠ ' if old else '✔ '}{html.escape(label)}: as of {html.escape(stamp)}</li>")
+        items.append(f"<li>{'⚠︎ ' if old else '✔︎ '}{html.escape(label)}: as of {html.escape(stamp)}</li>")
     return f"<ul class='rb-srcs'>{''.join(items)}</ul>"
 
 
@@ -95,10 +95,10 @@ def review(ctx: ui.Context, key: str, make: Callable[[datetime], common.Built], 
         items = "".join(f"<li>{'Row ' + str(p.row) + ': ' if p.row else ''}{html.escape(p.message)}</li>"
                         for p in built.stops[:40])
         more = f"<li>…and {len(built.stops) - 40} more</li>" if len(built.stops) > 40 else ""
-        st.markdown(f"<div class='rb-attn'><strong>⛔ Can't make this file yet</strong> "
+        st.markdown(f"<div class='rb-attn'><strong>{icons.icon('block')} Can't make this file yet</strong> "
                     f"({ui.plural(len(built.stops), 'problem')})<ul>{items}{more}</ul></div>", unsafe_allow_html=True)
     else:
-        st.markdown("<div class='rb-ok'>✔ Every source is recent enough, no row has a conflict, and every row fits "
+        st.markdown("<div class='rb-ok'>✔︎ Every source is recent enough, no row has a conflict, and every row fits "
                     "the template.</div>", unsafe_allow_html=True)
     for p in built.warnings:
         st.markdown(f"<div class='rb-attn rb-attn-check'>ⓘ {'Row ' + str(p.row) + ': ' if p.row else ''}"

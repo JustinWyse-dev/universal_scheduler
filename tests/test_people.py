@@ -51,11 +51,21 @@ def test_participants_are_initials_groups_or_counts_never_names():
 def test_glance_is_short_and_never_repeats_the_group_in_the_title():
     ev = _ev(staff=["sawyer-tamarack", "remy-aspen"], group_name="Sample Charter Academy")
     text = people.glance(people.who(ev, ROSTER), ev["title"])
-    assert text == "🧑‍🏫 Sawyer T. · 🤝 Remy A. · 👥 group"
+    assert text == "Sawyer T. · Vol: Remy A. · group"
     lesson = _ev(title="PB - Q.M.", event_type="individual lesson", staff=["sawyer-tamarack"])
-    assert people.glance(people.who(lesson, ROSTER), lesson["title"]) == "🧑‍🏫 Sawyer T. · 👥 Q.M."
+    assert people.glance(people.who(lesson, ROSTER), lesson["title"]) == "Sawyer T. · Q.M."
     many = {"teach": ["A", "B", "C", "D"], "vol": [], "part": []}
-    assert people.glance(many) == "🧑‍🏫 A, B +2"
+    assert people.glance(many) == "A, B +2"
+
+
+def test_glance_draws_icons_never_emoji():
+    w = {"teach": ["Sawyer T."], "vol": ["2 needed"], "part": ["Q.M."]}
+    md = people.glance(w, style="md")
+    assert md == ":material/co_present: Sawyer T. · :material/volunteer_activism: 2 needed · :material/groups: Q.M."
+    html = people.glance(w, style="html")
+    assert "rb-ms" in html and "Teaching: " in html and "Volunteering: " in html and "Participating: " in html
+    for text in (people.glance(w), md, html, people.LEGEND, people.LEGEND_MD):
+        assert not any(ord(ch) >= 0x1F000 for ch in text), text
 
 
 def test_worded_names_each_mark():

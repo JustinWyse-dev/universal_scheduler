@@ -39,7 +39,15 @@ LOGO_ALT = "National Ability Center logo"
 # Data mode
 # ---------------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = ROOT / "data" / "raw"          # real snapshot, never committed
+# The real snapshot (and Roundup's own store, roundup.db) live in data/raw/, which git ignores. A host
+# can move it with ROUNDUP_DATA_DIR, e.g. an Azure Files share mounted at /mnt/roundup-data on NAC's
+# Azure copy (docs/AZURE_DEPLOY.md). A relative path is taken from this folder. Unset = data/raw/.
+_DATA_DIR_SETTING = os.environ.get("ROUNDUP_DATA_DIR", "").strip()
+if _DATA_DIR_SETTING:
+    RAW_DIR = Path(_DATA_DIR_SETTING).expanduser()
+    RAW_DIR = RAW_DIR if RAW_DIR.is_absolute() else ROOT / RAW_DIR
+else:
+    RAW_DIR = ROOT / "data" / "raw"      # real snapshot, never committed
 SAMPLE_DIR = ROOT / "data" / "sample"    # generated fake snapshot, committed
 MANUAL_DIR = RAW_DIR / "manual"          # optional manual drops (CSV/XLSX)
 
@@ -84,7 +92,7 @@ SF_LIMIT_SLOW_AT = 0.70
 SF_LIMIT_STOP_AT = 0.85
 SF_FULL_SYNC_HOURS = 24        # between incremental syncs (by SystemModstamp), re-read everything
 SF_LIVE_REFRESH_SECONDS = 300  # how often live mode looks again
-# How old a source may be before Roundup marks it stale (⚠ on its "as of"), in hours. TO CONFIRM.
+# How old a source may be before Roundup marks it stale (⚠︎ on its "as of"), in hours. TO CONFIRM.
 STALE_AFTER_HOURS = 30
 # Exports (Phase 5) refuse to build from a source older than this, in hours (catalog: export_stale).
 EXPORT_MAX_AGE_HOURS = int(_rule_setting("export_stale", "max_age_hours", 24))
@@ -153,7 +161,7 @@ DEPARTMENTS: dict[str, dict[str, str]] = {
 # Requests, holds, drafts and estimates differ from confirmed events by
 # outline style and a text label, not just color.
 STATUSES: dict[str, dict[str, str]] = {
-    "confirmed": {"label": "Confirmed", "icon": "✔", "border": "solid"},
+    "confirmed": {"label": "Confirmed", "icon": "✔︎", "border": "solid"},
     "hold": {"label": "Hold", "icon": "◐", "border": "dashed"},
     "request": {"label": "Request", "icon": "?", "border": "dashed"},
     "draft": {"label": "Draft", "icon": "✎", "border": "dotted"},
@@ -323,6 +331,14 @@ TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so
 # Roundup's own store (roundup/store.py): availability, duties, assignments, horses
 # ---------------------------------------------------------------------------
 MY_SCHEDULE_DAYS = 14        # "My schedule" looks this far ahead (staff asked for 2+ weeks)
+
+# Availability that instructors and volunteers send in (My availability), by part of the day. A part they
+# tick becomes those hours on that weekday. TO CONFIRM: the hours, and whether ski uses its own AM / PM.
+AVAILABILITY_PARTS = {"Morning": ("08:00", "12:00"), "Afternoon": ("12:00", "17:00"), "Evening": ("17:00", "20:00")}
+# Who an availability request can go to: staff roles in a program, or every volunteer.
+REQUEST_AUDIENCES = {"instructors": ("instructor", "program specialist", "intern", "group facilitator"),
+                     "volunteers": ("volunteer",)}
+AVAILABILITY_REMIND_DAYS = 3  # a request due this soon shows as "due soon" on Home and in the list
 # Lessons a horse may work in a day and in a week (catalog: horse_work_limit), TO CONFIRM with Equestrian.
 HORSE_DAILY_LIMIT = int(_rule_setting("horse_work_limit", "daily", 3))
 HORSE_WEEKLY_LIMIT = int(_rule_setting("horse_work_limit", "weekly", 12))
@@ -747,7 +763,9 @@ SALES_LEAD_YEARS = 2            # how far back past group bookings go
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)
 # ---------------------------------------------------------------------------
-VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Volunteer team", "Lodge & operations",
+VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Volunteer", "Volunteer team", "Lodge & operations",
               "Group reservations", "Display (TV board)"]
+# "Volunteer" is one volunteer looking at their own shifts and sending their availability ("Volunteer team"
+# is the coordinators). Volunteers are shown to others as counts, never by name.
 # The display role sees only the TV board: no menus, nothing to click.
 DISPLAY_ROLE = "Display (TV board)"

@@ -15,7 +15,8 @@ from . import config as C
 from .sources.metabase import group_stage
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-PUSH, ON_TRACK, ADD = "📣 Push", "✅ On track", "➕ Add a session"
+# Plain words in the table (a table cell can hold no icon); the page's key gives each its icon.
+PUSH, ON_TRACK, ADD = "Push", "On track", "Add a session"
 
 
 def _num(s: pd.Series) -> pd.Series:

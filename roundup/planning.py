@@ -26,7 +26,8 @@ SOURCE = "roundup"
 KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
                "equipment": "equipment"}
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
-          "horse_unavailable", "change_requests", "overrides", "staff_levels")
+          "horse_unavailable", "change_requests", "overrides", "staff_levels", "availability_requests",
+          "availability_responses")
 
 
 @dataclass
@@ -41,6 +42,8 @@ class Plans:
     change_requests: pd.DataFrame = field(default_factory=pd.DataFrame)
     overrides: pd.DataFrame = field(default_factory=pd.DataFrame)
     staff_levels: pd.DataFrame = field(default_factory=pd.DataFrame)
+    availability_requests: pd.DataFrame = field(default_factory=pd.DataFrame)
+    availability_responses: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     @classmethod
     def from_store(cls, store) -> "Plans":
@@ -192,17 +195,59 @@ def levels(plans: Plans) -> dict[str, str]:
     return dict(zip(lv["staff_id"], lv["level"]))
 
 
-def hours_on(plans: Plans, staff_id: str, day: date) -> list[tuple[time, time]] | None:
-    """When the person works on `day`: [] = not working (a day off, or time off), None = nothing on file."""
-    pats = _approved(plans.availability_patterns)
-    if pats.empty or not (pats["staff_id"] == staff_id).any():
+def _blank(x) -> bool:
+    return x is None or (isinstance(x, float) and pd.isna(x)) or not str(x).strip()
+
+
+def _bounded_subs(plans: Plans, staff_id: str | None = None) -> pd.DataFrame:
+    """Approved weeks sent for a set period (an availability request's dates): they override the
+    person's regular hours on those dates only."""
+    r = plans.availability_responses
+    if r is None or r.empty:
+        return pd.DataFrame(columns=["id", "submission_id", "staff_id", "effective_from", "effective_to"])
+    r = r[(r["status"] == "approved") & (r["kind"] == "week") & ~r["effective_to"].apply(_blank)]
+    return r[r["staff_id"] == staff_id] if staff_id is not None else r
+
+
+def period_submission(plans: Plans, staff_id: str, day: date) -> str | None:
+    """The submission whose period covers `day` (the latest sent), or None."""
+    r = _bounded_subs(plans, staff_id)
+    if r.empty:
         return None
-    mine = pats[(pats["staff_id"] == staff_id) & (pats["weekday"].astype(int) == day.weekday())]
+    hit = r[(r["effective_from"].apply(_d) <= day) & (r["effective_to"].apply(_d) >= day)]
+    return None if hit.empty else str(hit.sort_values("id").iloc[-1]["submission_id"])
+
+
+def _sub_col(df: pd.DataFrame) -> pd.Series:
+    return df["submission_id"].fillna("").astype(str) if "submission_id" in df.columns else pd.Series("", index=df.index)
+
+
+def _regular(plans: Plans, pats: pd.DataFrame) -> pd.DataFrame:
+    """Weekly hours that aren't part of a week sent for a set period."""
+    bounded = set(_bounded_subs(plans)["submission_id"].astype(str))
+    return pats[~_sub_col(pats).isin(bounded)] if bounded and not pats.empty else pats
+
+
+def hours_on(plans: Plans, staff_id: str, day: date) -> list[tuple[time, time]] | None:
+    """When the person works on `day`: [] = not working (a day off, or time off), None = nothing on file.
+
+    A week sent for a set period (an availability request) decides the days it covers; otherwise their
+    regular weekly hours do."""
+    pats = _approved(plans.availability_patterns)
+    sub = period_submission(plans, staff_id, day)
     spans = []
-    for p in mine.to_dict("records"):
-        if _d(p["effective_from"]) <= day and (not p.get("effective_to") or pd.isna(p["effective_to"])
-                                               or day <= _d(p["effective_to"])):
-            spans.append((_t(p["start_time"]), _t(p["end_time"])))
+    if sub is not None:
+        mine = pats[(_sub_col(pats) == sub) & (pats["weekday"].astype(int) == day.weekday())] if not pats.empty \
+            else pats
+        spans = [(_t(p["start_time"]), _t(p["end_time"])) for p in mine.to_dict("records")]
+    else:
+        pats = _regular(plans, pats)
+        if pats.empty or not (pats["staff_id"] == staff_id).any():
+            return None
+        mine = pats[(pats["staff_id"] == staff_id) & (pats["weekday"].astype(int) == day.weekday())]
+        for p in mine.to_dict("records"):
+            if _d(p["effective_from"]) <= day and (_blank(p.get("effective_to")) or day <= _d(p["effective_to"])):
+                spans.append((_t(p["start_time"]), _t(p["end_time"])))
     exc = _approved(plans.availability_exceptions)
     if not exc.empty:
         today = exc[(exc["staff_id"] == staff_id) & (exc["day"].astype(str).str[:10] == day.isoformat())]
@@ -255,7 +300,17 @@ def pattern_text(plans: Plans, staff_id: str, on: date | None = None) -> dict[in
     pats = _approved(plans.availability_patterns)
     if pats.empty:
         return {}
-    mine = pats[pats["staff_id"] == staff_id]
+    sub = period_submission(plans, staff_id, on)
+    if sub is not None:
+        rows = pats[_sub_col(pats) == sub]
+        out: dict[int, str] = {}
+        for p in rows.sort_values("start_time").to_dict("records"):
+            text = fmt_range(datetime.combine(on, _t(p["start_time"])), datetime.combine(on, _t(p["end_time"])))
+            wd = int(p["weekday"])
+            out[wd] = f"{out[wd]}, {text}" if wd in out else text
+        return out
+    pats = _regular(plans, pats)
+    mine = pats[pats["staff_id"] == staff_id] if not pats.empty else pats
     if mine.empty:
         return {}
     ended = mine["effective_to"].apply(lambda x: bool(x) and not pd.isna(x) and _d(x) < on).astype(bool)

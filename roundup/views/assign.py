@@ -18,7 +18,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import needs as needs_mod
-from .. import planning, rules, ui
+from .. import icons, planning, rules, ui
 from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, NotAllowed
 
 PAGE = "assign"
@@ -63,12 +63,12 @@ def mode_note(ctx: ui.Context) -> str:
 def problems_html(found: pd.DataFrame, none_text: str) -> str:
     """What a choice would break, in words, each with its severity spelled out (not just a color)."""
     if found.empty:
-        return f"<div class='rb-ok'>✔ {html.escape(none_text)}</div>"
+        return f"<div class='rb-ok'>✔︎ {html.escape(none_text)}</div>"
     items = []
     for v in found.to_dict("records"):
         conflict = v["severity"] == "conflict"
         items.append(f"<div class='rb-attn{'' if conflict else ' rb-attn-check'}'><span class='rb-kind'>"
-                     f"{'⚠ Conflict' if conflict else 'ⓘ To check'}: {html.escape(v['rule'])}.</span> "
+                     f"{'⚠︎ Conflict' if conflict else 'ⓘ To check'}: {html.escape(v['rule'])}.</span> "
                      f"{html.escape(v['message'])}<span class='rb-fix'>{html.escape(v['recommendation'])}</span></div>")
     return "".join(items)
 
@@ -237,7 +237,7 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
     found = needs_mod.open_needs(events, day, last)
     found = found[found["kind"].isin(["instructor", "staff", "horse"])]
     if found.empty:
-        st.markdown(f"<div class='rb-ok'>✔ Nothing needs a person or a horse {day:%b} {day.day} – {last:%b} "
+        st.markdown(f"<div class='rb-ok'>✔︎ Nothing needs a person or a horse {day:%b} {day.day} – {last:%b} "
                     f"{last.day}.</div>", unsafe_allow_html=True)
         return
     st.caption(f"{ui.plural(int(found['event_id'].nunique()), 'booking')} still need someone. Volunteer needs "
@@ -247,7 +247,7 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
         for i, need in enumerate(rows.to_dict("records")):
             k = needs_mod.KINDS[need["kind"]]
             c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
-            c1.markdown(f"<div class='rb-attn'><span class='rb-kind'><span aria-hidden='true'>{k['icon']}</span> "
+            c1.markdown(f"<div class='rb-attn'><span class='rb-kind'>{icons.icon(k['icon'])} "
                         f"{html.escape(k['head'])}:</span> {html.escape(need['title'])} · "
                         f"{html.escape(rules.fmt_range(need['start'], need['end']))}"
                         f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)
@@ -337,9 +337,9 @@ def _duty_table(ctx: ui.Context, duties: pd.DataFrame) -> pd.DataFrame:
         start = datetime.combine(day, planning._t(d["start_time"]))
         end = datetime.combine(day, planning._t(d["end_time"]))
         rows.append({"Day": f"{day:%a %b} {day.day}", "Time": rules.fmt_range(start, end), "Duty": d["title"],
-                     "Who": ctx.staff_name(d["staff_id"]) if d["staff_id"] else "⚠ Needs someone",
+                     "Who": ctx.staff_name(d["staff_id"]) if d["staff_id"] else "⚠︎ Needs someone",
                      "Program": d["department"], "Where": d["location"] or "",
-                     "Status": "✎ Draft" if d["status"] == "draft" else "✔ Published"})
+                     "Status": "✎ Draft" if d["status"] == "draft" else "✔︎ Published"})
     return pd.DataFrame(rows, columns=["Day", "Time", "Duty", "Who", "Program", "Where", "Status"])
 
 
@@ -408,6 +408,8 @@ def _pending(ctx: ui.Context, staff_ids: set[str] | None = None) -> list[tuple[s
     out = []
     for table in ("availability_patterns", "availability_exceptions"):
         df = ctx.store.rows(table, status="proposed")
+        if not df.empty and "submission_id" in df.columns:
+            df = df[df["submission_id"].fillna("").astype(str) == ""]  # a sent week is approved as one (Availability)
         if staff_ids is not None and not df.empty:
             df = df[df["staff_id"].isin(staff_ids)]
         out += [(table, r) for r in df.to_dict("records")]
@@ -535,15 +537,16 @@ def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> 
         done("Time off added." if manager else "Asked: a program manager will approve or decline it.")
 
 
-def _availability_tab(ctx: ui.Context, day: date) -> None:
-    ui.section("Waiting for approval")
-    pending_list(ctx, key="asg-pend")
+def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = None) -> None:
+    """Weekly hours on file, time off coming up and instructor levels (Team availability, "Weekly hours").
+    `people`: the team to show; None asks which."""
     ui.section("Weekly hours")
-    depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
-    mine = ctx.view.department if ctx.view.role == "Program manager" else ""
-    dept = st.selectbox("Team", ["Everyone", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
-                        key="avail_dept", width=round(320 * ui.text_scale()))
-    people = _people(ctx, dept)
+    if people is None:
+        depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
+        mine = ctx.view.department if ctx.view.role == "Program manager" else ""
+        dept = st.selectbox("Team", ["Everyone", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
+                            key="avail_dept", width=round(320 * ui.text_scale()))
+        people = _people(ctx, dept)
     grid = weekly_grid(ctx, people, day)
     st.dataframe(grid, hide_index=True, key="avail_grid")
     missing = int((grid["On file"] == "Not yet").sum()) if not grid.empty else 0
@@ -632,7 +635,7 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
                     break
             rows.append({"Horse": r["name"],
                          f"{day:%a %b} {day.day}": ("✖ Retired" if r["status"] == "retired" else
-                                                    f"⚠ Out ({out.lower()})" if out else f"✔ {ui.plural(today, 'lesson')}"),
+                                                    f"⚠︎ Out ({out.lower()})" if out else f"✔︎ {ui.plural(today, 'lesson')}"),
                          "This week": f"{lessons} of {r['weekly_limit']}" if r["weekly_limit"] else str(lessons),
                          "Daily limit": r["daily_limit"], "Next time out": nxt})
         st.dataframe(pd.DataFrame(rows), hide_index=True, key="horse_tbl")
@@ -733,7 +736,7 @@ def draft_items(ctx: ui.Context) -> list[dict]:
 
 def _drafts_tab(ctx: ui.Context, items: list[dict]) -> None:
     if not items:
-        st.markdown("<div class='rb-ok'>✔ No drafts. Everything planned in Roundup is published.</div>",
+        st.markdown("<div class='rb-ok'>✔︎ No drafts. Everything planned in Roundup is published.</div>",
                     unsafe_allow_html=True)
         return
     clean = [it for it in items if not it["conflicts"]]
@@ -752,7 +755,7 @@ def _drafts_tab(ctx: ui.Context, items: list[dict]) -> None:
             st.markdown(f"{ui.status_badge('draft')} **{ui._md(it['kind'])}:** {ui._md(it['text'])} · "
                         f"{ui._md(it['when'])}", unsafe_allow_html=True)
             if it["problems"].empty:
-                st.markdown("<div class='rb-ok'>✔ No conflicts.</div>", unsafe_allow_html=True)
+                st.markdown("<div class='rb-ok'>✔︎ No conflicts.</div>", unsafe_allow_html=True)
             else:
                 st.markdown(problems_html(it["problems"], ""), unsafe_allow_html=True)
             c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.2, 3], vertical_alignment="center")
@@ -813,7 +816,7 @@ def render(ctx: ui.Context) -> None:
     else:
         st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
                     "</strong>: you can see published plans here but not change them. Program managers plan here; "
-                    "staff propose their own hours and time off on <em>My schedule</em>.</div>", unsafe_allow_html=True)
+                    "staff send their own availability on <em>My availability</em>.</div>", unsafe_allow_html=True)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asg_toolbar"):
         st.button("Today", key="asg_today", on_click=ui.set_day, args=(ui.today(ctx),))
         st.button("", key="asg_prev", on_click=ui.shift_day, args=(-7,), icon=":material/chevron_left:")
@@ -821,13 +824,16 @@ def render(ctx: ui.Context) -> None:
         st.markdown(f"**From {day:%A, %B} {day.day}**")
     items = draft_items(ctx) if ctx.can("publish") else []
     n_pending = len(_pending(ctx))
-    waiting = [ui.plural(len(items), "draft") + " to publish" if items else "",
-               f"{ui.plural(n_pending, 'request')} for hours or time off waiting for approval" if n_pending else ""]
-    if any(waiting):
-        st.markdown(f"<div class='rb-attn rb-attn-check'>{html.escape(' · '.join(w for w in waiting if w))}</div>",
-                    unsafe_allow_html=True)
+    r = ctx.plans.availability_responses
+    n_pending += int((r["status"] == "proposed").sum()) if r is not None and not r.empty else 0
+    if items:
+        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(len(items), 'draft')}</strong>"
+                    " to publish: see <em>Drafts</em>.</span></div>", unsafe_allow_html=True)
+    if n_pending and ui.PAGES.get("team") is not None:
+        st.page_link(ui.PAGES["team"], label=f"{ui.plural(n_pending, 'availability answer')} waiting for approval",
+                     icon=":material/hourglass_top:")
     # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
-    tabs = ["Needs someone", "Duties", "Availability", "Horses"]
+    tabs = ["Needs someone", "Duties", "Horses"]
     if ctx.can("publish"):
         tabs.append("Drafts")
     tabs.append("Change log")
@@ -837,11 +843,9 @@ def render(ctx: ui.Context) -> None:
     with shown[1]:
         _duties_tab(ctx, day)
     with shown[2]:
-        _availability_tab(ctx, day)
-    with shown[3]:
         _horses_tab(ctx, day)
     if ctx.can("publish"):
-        with shown[4]:
+        with shown[3]:
             _drafts_tab(ctx, items)
     with shown[-1]:
         _log_tab(ctx)

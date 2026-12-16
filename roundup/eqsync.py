@@ -162,7 +162,7 @@ def _row(day, status: str, s: dict | None, o: dict | None) -> dict:
 READINESS = {
     "Ready": ("✓", "green", "Instructor, horse and every volunteer spot are in place."),
     "Partly ready": ("◐", "blue", "Instructor and horse are in place; some volunteer spots are open."),
-    "Needs work": ("⚠", "orange", "No instructor or no horse yet."),
+    "Needs work": ("⚠︎", "orange", "No instructor or no horse yet."),
     "Open": ("○", "gray", "An open slot with no rider yet."),
     "Unavailable": ("■", "black", "Blocked: the arena or horse can't be booked."),
 }

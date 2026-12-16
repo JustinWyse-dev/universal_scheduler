@@ -78,7 +78,7 @@ def render(ctx: ui.Context) -> None:
         "Pay": summary["hourly"].map({True: "Hourly", False: "Salaried / volunteer"}),
         "Hours": summary["hours"], "Limit": summary["limit"], "Open hours": summary["open_hours"],
         "Days worked": summary["days_worked"], "Days off": summary["days_off"],
-        "Flags": summary["flags"].apply(lambda f: "⚠ " + "; ".join(f) if f else ""),
+        "Flags": summary["flags"].apply(lambda f: "⚠︎ " + "; ".join(f) if f else ""),
     })
     picked = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="single-row",
                           key=f"staff-hours-{ui.nonce('staffhours')}", column_config={
@@ -99,7 +99,7 @@ def render(ctx: ui.Context) -> None:
     if not chart_df.empty and not ui.use_lists():
         k, p = ui.text_scale(), ui.pal()
         chart_df["Status"] = chart_df["flags"].apply(lambda f: "Flagged" if f else "OK")
-        chart_df["label"] = chart_df.apply(lambda r: f"{r['hours']:.1f} h" + (" ⚠" if r["flags"] else ""), axis=1)
+        chart_df["label"] = chart_df.apply(lambda r: f"{r['hours']:.1f} h" + (" ⚠︎" if r["flags"] else ""), axis=1)
         chart_df = chart_df.drop(columns=["flags", "week_start"])
         base = alt.Chart(chart_df).encode(
             # "max" survives the layers being merged ("-x" doesn't), so the busiest person is on top.
@@ -121,7 +121,7 @@ def render(ctx: ui.Context) -> None:
         chart = ui.style_chart(alt.layer(bars, labels, rule, rule_text).properties(
             # A fixed row height (not a fixed chart height) so every name has room and none is hidden.
             height=alt.Step(round(24 * k)),
-            title=alt.TitleParams("Hours by person", subtitle="Bars marked ⚠ break a staffing rule", anchor="start")))
+            title=alt.TitleParams("Hours by person", subtitle="Bars marked ⚠︎ break a staffing rule", anchor="start")))
         n_flag = int((chart_df["Status"] == "Flagged").sum())
         st.altair_chart(chart, width="stretch",
                         alt=f"Bar chart: hours scheduled this week for {len(chart_df)} "

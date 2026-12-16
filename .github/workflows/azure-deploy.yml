@@ -1,0 +1,102 @@
+# Deploys NAC Roundup to NAC's Azure Web App for Containers. Started by hand only (Actions tab >
+# "Deploy to Azure" > Run workflow); it never runs on a push. Steps: run the tests, build the image,
+# push it to Azure Container Registry tagged with the commit, point the web app at it, then check
+# the site still asks people to sign in.
+#
+# Signs in to Azure with OpenID Connect (a federated credential): no password or key is stored.
+# Set these in the repository (Settings > Secrets and variables > Actions); docs/AZURE_DEPLOY.md
+# says how to create each one:
+#   secrets:   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#   variables: ACR_NAME, AZURE_WEBAPP_NAME, AZURE_RESOURCE_GROUP
+# The job runs in the "production" environment: add required reviewers there so a person approves
+# each deploy.
+name: Deploy to Azure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-deploy
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  deploy:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      id-token: write   # lets azure/login swap GitHub's token for an Azure one (OIDC)
+    env:
+      IMAGE_NAME: nac-roundup
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - name: Check settings
+        run: |
+          missing=""
+          for v in ACR_NAME AZURE_WEBAPP_NAME AZURE_RESOURCE_GROUP; do
+            [ -n "$(printenv "$v")" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Set these repository variables first:$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Sign in to Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -eu
+          az acr login --name "$ACR_NAME"
+          server="$(az acr show --name "$ACR_NAME" --query loginServer --output tsv)"
+          image="$server/$IMAGE_NAME:$GITHUB_SHA"
+          docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$image" .
+          docker push "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to the web app
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          resource-group-name: ${{ vars.AZURE_RESOURCE_GROUP }}
+          images: ${{ steps.image.outputs.image }}
+
+      - name: Check the site still requires sign-in
+        run: |
+          set -eu
+          host="$(az webapp show --name "$AZURE_WEBAPP_NAME" --resource-group "$AZURE_RESOURCE_GROUP" \
+                    --query defaultHostName --output tsv)"
+          code=000
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do   # the app restarts after a deploy: wait for an answer
+            code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 "https://$host/" || true)"
+            case "$code" in 000|5??) sleep 20 ;; *) break ;; esac
+          done
+          echo "https://$host/ answered $code without signing in."
+          case "$code" in
+            302|401|403) echo "Sign-in is required, as it should be." ;;
+            *) echo "::error::The site answered $code to a visitor who isn't signed in. Turn App Service Authentication back on (Require authentication) or stop the app: with ROUNDUP_AUTH=azure, Roundup trusts the sign-in headers."; exit 1 ;;
+          esac
+
+      - name: Summary
+        run: |
+          echo "Deployed \`${{ steps.image.outputs.image }}\` to \`$AZURE_WEBAPP_NAME\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "To roll back, see docs/AZURE_DEPLOY.md (Rollback)." >> "$GITHUB_STEP_SUMMARY"

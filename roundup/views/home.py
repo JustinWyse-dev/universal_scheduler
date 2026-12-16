@@ -1,15 +1,17 @@
-"""Home: one day across every NAC calendar.
+"""Home: the day at a glance, calm and in order of importance.
 
-Top to bottom: Accessibility & display (text size, contrast, dark mode and
-the rest, kept in this browser), the day and its arrows, anything that needs
-attention (most serious first, each with a suggested fix), then the timeline, a
-row per calendar in its color, or the same day as a list on phones and when
-"Show schedules as: Lists" is chosen. Underneath: who's on duty, vehicles and
-rooms in use, and links to each program's own schedule. The day is shared with
-Calendar and Program schedules and kept in the address.
+For the people who plan (Leadership, program managers, the volunteer team, lodge and groups): a row of
+numbers for the day (tiles), filters (calendars, how to show the day, only what needs attention, and for
+a program manager their own program or the whole center), then the schedule with a narrow rail beside it:
+the few things that need attention first, who is on duty, and availability answers waiting. Everything
+else (tomorrow, who's working, vehicles and rooms) is one tab away under the schedule.
 
-Ski lessons show once: from the ski sheet (with the instructor) on days it
-covers, from Salesforce on days it doesn't yet (ui.Context.fold_ski).
+For a staff member or a volunteer: their own day ("My day"), what's coming up, and any availability
+they've been asked for, with a button to send it.
+
+The day is shared with Calendar and Program schedules and kept in the address. Ski lessons show once:
+from the ski sheet (with the instructor) on days it covers, from Salesforce on days it doesn't yet
+(ui.Context.fold_ski).
 """
 from __future__ import annotations
 
@@ -21,7 +23,8 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import data, overlay, people, rules, ui
+from .. import avail, icons, overlay, people, rules, ui
+from .. import needs as needs_mod
 from .programs import _cell
 
 PAGE = "home"
@@ -35,7 +38,7 @@ def _picked() -> None:
         ui.set_day(st.session_state["home_pick"])
 
 
-def _toolbar(ctx: ui.Context, day: date) -> None:
+def _toolbar(ctx: ui.Context, day: date, title: str = "Home") -> None:
     today = ui.today(ctx)
     if st.session_state.get("home_pick") != day:
         st.session_state["home_pick"] = day
@@ -50,7 +53,7 @@ def _toolbar(ctx: ui.Context, day: date) -> None:
         st.button("", key="home_next", on_click=ui.shift_day, args=(1,), icon=":material/chevron_right:",
                   help="Next day")
         with st.container(key="home_title", width="stretch"):
-            ui.show_title("Home", f"{label}{day:%A, %B} {day.day}")
+            ui.show_title(title, f"{label}{day:%A, %B} {day.day}")
         st.date_input("Go to a day", value=None, key="home_pick", on_change=_picked, format="MM/DD/YYYY",
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
 
@@ -58,20 +61,10 @@ def _toolbar(ctx: ui.Context, day: date) -> None:
 # ---------------------------------------------------------------------------
 # Pieces
 # ---------------------------------------------------------------------------
-def _stat(n: int, text: str, alert: bool = False, icon: str = "", one: str = "") -> str:
-    cls = "rb-stat rb-stat-alert" if alert and n else "rb-stat"
-    return f'<span class="{cls}">{icon}<b>{n}</b> {html.escape(one if n == 1 and one else text)}</span>'
 
 
-def _stats(day_live: pd.DataFrame) -> None:
-    programs = int(day_live["event_type"].isin(C.PROGRAM_EVENT_TYPES).sum())
-    work = rules._work(day_live)
-    working = work["staff_id"].nunique() if not work.empty else 0
-    pending = int(day_live["status"].isin(C.PENDING_STATUSES).sum())
-    pills = [_stat(programs, "programs, groups & lessons", one="program, group or lesson"),
-             _stat(working, "people working", one="person working"),
-             _stat(pending, "on hold or requested")]
-    st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
+
+
 
 
 def _items(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) -> list[dict]:
@@ -93,7 +86,8 @@ def _items(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) ->
 
 def _item(it: dict) -> None:
     conflict = it["kind"] == "conflict"
-    icon, word, cls = ("⚠", "Conflict", "rb-attn") if conflict else ("ⓘ", "To check", "rb-attn rb-attn-check")
+    icon, word, cls = ((icons.icon("warning"), "Conflict", "rb-attn") if conflict
+                       else (icons.icon("info"), "To check", "rb-attn rb-attn-check"))
     fix = f"<span class='rb-fix'>Suggested fix: {html.escape(it['fix'])}</span>" if it["fix"] else ""
     c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
     c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {word}: "
@@ -104,26 +98,30 @@ def _item(it: dict) -> None:
     ui.name_button(key, f"Details: {it['head']}")
 
 
-def _attention(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) -> None:
-    """Above the timeline: the most serious item, the rest one click away."""
-    items = _items(ctx, conflicts, attention)
+def _rail_attention(ctx: ui.Context, items: list[dict]) -> None:
+    """The three most serious things on this day, then a way to all of them."""
+    st.markdown(f"<div class='rb-rail-head'>{icons.icon('warning')}Needs attention</div>", unsafe_allow_html=True)
     if not items:
-        st.markdown("<div class='rb-ok'>✔ No conflicts on this day: nothing double-booked or against a "
-                    "scheduling rule.</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}Nothing double-booked or against a scheduling rule "
+                    "on this day.</div>", unsafe_allow_html=True)
         return
-    _item(items[0])
-    rest = items[1:]
-    if not rest:
-        return
-    n_conf = sum(1 for it in rest if it["kind"] == "conflict")
-    parts = [f"{n_conf} more conflict{'s' if n_conf != 1 else ''}" if n_conf else "",
-             f"{len(rest) - n_conf} to check" if len(rest) - n_conf else ""]
-    with st.expander(" and ".join(x for x in parts if x), icon=":material/warning:" if n_conf else ":material/info:"):
-        for it in rest[:12]:
-            _item(it)
-        if len(rest) > 12 and ui.PAGES.get("conflicts") is not None:
-            st.page_link(ui.PAGES["conflicts"], label=f"See all {len(items)} on the Conflicts page",
-                         icon=":material/arrow_forward:")
+    for it in items[:3]:
+        conflict = it["kind"] == "conflict"
+        cls = "rb-attn" if conflict else "rb-attn rb-attn-check"
+        word = "Conflict" if conflict else "To check"
+        st.markdown(f"<div class='{cls}'><span class='rb-kind'>{word}: {html.escape(it['head'])}.</span> "
+                    f"<span class='rb-muted'>{html.escape(it['text'])}</span></div>", unsafe_allow_html=True)
+        key = ui.wkey("home-x", it["key"])
+        st.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
+                  on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
+        ui.name_button(key, f"Details: {it['head']}")
+    if len(items) > 3:
+        rest = items[3:]
+        with st.expander(f"{len(rest)} more on this day"):
+            for it in rest[:12]:
+                _item(it)
+    if ui.PAGES.get("conflicts") is not None:
+        st.page_link(ui.PAGES["conflicts"], label="All conflicts", icon=":material/arrow_forward:")
 
 
 VIEWS = ["Timeline", "Time blocks", "List"]
@@ -160,7 +158,7 @@ def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
         for b in blocks:
             parts = []
             for it in row.get(b.key, []):
-                text = ("⚠ " if it.conflict else "") + it.text
+                text = ("Conflict: " if it.conflict else "") + it.text
                 # A counted block already says how many need what; a single booking adds its needs in words.
                 small = it.small if it.counted else " · ".join(x for x in (it.small, *it.needs) if x)
                 cls = "rb-needs" if it.needs or it.conflict else ""
@@ -193,8 +191,7 @@ def _time_or_days(ev: dict, day: date) -> str:
 
 
 def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
-    """Vehicles, rooms and lodge rooms in use, side by side."""
-    ui.section("Vehicles & rooms")
+    """Vehicles, rooms and lodge rooms in use, side by side (the "Vehicles & rooms" tab)."""
     recs = day_live.to_dict("records")
     vehicles = sorted((v, _time_or_days(e, day), e["title"]) for e in recs for v in e["vehicles"])
     rooms = sorted((r, _time_or_days(e, day), e["title"]) for e in recs for r in e["rooms"]
@@ -223,127 +220,323 @@ def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
             unsafe_allow_html=True)
 
 
-def _on_duty(ctx: ui.Context, day: date) -> None:
-    ui.section("On duty")
+
+
+
+def _working(ctx: ui.Context, day: date) -> None:
+    """Everyone working this day, with their hours (the "Who's working" tab)."""
+    day_all = ui.on_day(rules.active(ctx.events), day)
+    work = rules._work(day_all)
+    work = work[work["start"].dt.date == day] if not work.empty else work
+    if work.empty:
+        st.caption("No one is on the shared calendars for this day in this view.")
+        return
+    hours = rules.staff_daily_hours(day_all)
+    hours = hours[hours["date"] == day].set_index("staff_id")["hours"].to_dict() if not hours.empty else {}
+    staff = ctx.snap.staff.set_index("staff_id")
+    rows = []
+    for sid, grp in work.groupby("staff_id"):
+        person = staff.loc[sid] if sid in staff.index else None
+        rows.append({"Name": ctx.staff_name(sid), "Role": person["role"] if person is not None else "",
+                     "Department": person["department"] if person is not None else "",
+                     "First": rules.fmt_time(grp["start"].min()), "Last": rules.fmt_time(grp["end"].max()),
+                     "Hours": round(hours.get(sid, 0.0), 2),
+                     "On": "; ".join(dict.fromkeys(grp.sort_values("start")["title"])),
+                     "ids": list(dict.fromkeys(grp.sort_values("start")["event_id"]))})
+    table = pd.DataFrame(rows).sort_values(["Department", "Name"])
+    ui.event_table(table.drop(columns=["ids"]), table["ids"], "home-duty", PAGE,
+                   headings=[f"{n} · {day:%a %b} {day.day}" for n in table["Name"]],
+                   hint="Tick a row to open everything that person is on that day.",
+                   column_config={"Hours": st.column_config.NumberColumn(format="%.2f h"),
+                                  "On": st.column_config.TextColumn("Scheduled on", width="large")})
+
+
+def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, on: set[str]) -> None:
+    nxt = day + timedelta(days=1)
+    evs = calendars.visible(rules.active(ctx.fold_ski(ui.on_day(events, nxt))), on)
+    evs = evs[~evs["event_type"].isin(ui.TIMELINE_HIDE)]
+    counts = ui.calendar_counts(evs)
+    chips = "".join(ui.cal_chip(k, f"{calendars.label(k)} {counts[k]}") for k in C.CALENDARS if counts.get(k))
+    st.markdown(f"<div class='rb-legend'><strong>{nxt:%A, %B} {nxt.day}:</strong>&nbsp;"
+                f"{chips or '<span class=rb-muted>nothing yet</span>'}</div>", unsafe_allow_html=True)
+    st.button(f"Open {nxt:%A}", key="home_nextday", on_click=ui.shift_day, args=(1,), icon=":material/arrow_forward:",
+              type="tertiary")
+
+
+# ---------------------------------------------------------------------------
+# The numbers for the day (tiles), per role
+# ---------------------------------------------------------------------------
+def _tile(n: int | str, label: str, icon: str = "", alert: bool = False, ok: bool = False) -> str:
+    cls = "rb-kpi" + (" rb-kpi-alert" if alert else (" rb-kpi-ok" if ok else ""))
+    return (f"<div class='{cls}'><span class='rb-kpi-n'>{html.escape(str(n))}</span>"
+            f"<span class='rb-kpi-label'>{icons.icon(icon) if icon else ''}{html.escape(label)}</span></div>")
+
+
+def _waiting_answers(ctx: ui.Context) -> int:
+    r = ctx.plans.availability_responses
+    if r is None or r.empty:
+        return 0
+    r = r[r["status"] == "proposed"]
+    if ctx.view.role == "Program manager" and ctx.view.department:
+        team = set(ctx.snap.staff.loc[ctx.snap.staff["department"] == ctx.view.department, "staff_id"])
+        r = r[r["staff_id"].isin(team)]
+    return int(len(r))
+
+
+def _tiles(ctx: ui.Context, day_live: pd.DataFrame, n_conf: int, need_counts: dict[str, int]) -> None:
+    role = ctx.view.role
+    programs = int(day_live["event_type"].isin(C.PROGRAM_EVENT_TYPES).sum())
+    work = rules._work(day_live)
+    working = work["staff_id"].nunique() if not work.empty else 0
+    pending = int(day_live["status"].isin(C.PENDING_STATUSES).sum())
+    needing = sum(need_counts.values())
+    conf = _tile(n_conf, "conflict" if n_conf == 1 else "conflicts", "warning", alert=bool(n_conf), ok=not n_conf)
+    need = _tile(needing, "needs someone" if needing == 1 else "need someone", "needs", alert=bool(needing),
+                 ok=not needing)
+    if role == "Volunteer team":
+        vols = need_counts.get("volunteers", 0)
+        on = work[work["staff_id"].isin(ctx.volunteer_ids)]["staff_id"].nunique() if not work.empty else 0
+        tiles = [_tile(on, "volunteers on shift", "volunteer"),
+                 _tile(vols, "need volunteers" if vols != 1 else "needs volunteers", "needs", alert=bool(vols),
+                       ok=not vols),
+                 _tile(programs, "programs, groups & lessons", "event"), conf]
+    elif role == "Lodge & operations":
+        recs = day_live.to_dict("records")
+        vehicles = len({v for e in recs for v in e["vehicles"]})
+        lodge = len({r for e in recs for r in e["rooms"] if str(r).lower().startswith("lodge room")})
+        rooms = sum(1 for e in recs for r in e["rooms"] if not str(r).lower().startswith("lodge room"))
+        tiles = [_tile(lodge, "lodge rooms booked", "lodge"), _tile(vehicles, "vehicles in use", "vehicle"),
+                 _tile(rooms, "room bookings", "room"), conf]
+    elif role == "Group reservations":
+        groups = int(day_live["event_type"].isin(C.GROUP_EVENT_TYPES).sum())
+        tiles = [_tile(groups, "groups" if groups != 1 else "group", "group"),
+                 _tile(pending, "on hold or requested", "waiting"),
+                 _tile(programs, "programs, groups & lessons", "event"), conf]
+    else:
+        tiles = [_tile(programs, "programs, groups & lessons", "event"),
+                 _tile(working, "people working" if working != 1 else "person working", "staff"), need, conf]
+        if role == "Program manager":
+            waiting = _waiting_answers(ctx)
+            tiles[1] = _tile(waiting, "availability answers to approve", "approve", alert=bool(waiting))
+    st.markdown(f"<div class='rb-kpis' role='group' aria-label='The day in numbers'>{''.join(tiles)}</div>",
+                unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# The rail beside the schedule
+# ---------------------------------------------------------------------------
+def _rail_duty(ctx: ui.Context, day: date) -> None:
     everyone = ui.on_day(ctx.snap.events, day)
     mod = everyone[everyone["event_type"] == "MOD"]
     managers = "; ".join(t.replace("MOD:", "").strip() for t in mod["title"]) if not mod.empty else ""
     off = rules.explode_staff(rules.active(ui.on_day(ctx.events, day)))
     off = off[off["event_type"] == "time off"] if not off.empty else off
-    people = sorted({ctx.staff_name(s) for s in off["staff_id"]}) if not off.empty else []
+    n_off = off["staff_id"].nunique() if not off.empty else 0
     oncall = everyone[everyone["event_type"] == "on call"]
-    flex = sorted({ctx.staff_name(s) for ids in oncall["staff"] for s in ids})
-    st.markdown(ui._kv([("Manager on duty", managers or "None listed"), ("Time off", ", ".join(people) or "No one"),
-                        ("On call", (", ".join(flex) + " (ski flex instructors)") if flex else "")]),
+    n_call = len({s for ids in oncall["staff"] for s in ids})
+    st.markdown(f"<div class='rb-rail-head'>{icons.icon('staff')}On duty</div>", unsafe_allow_html=True)
+    st.markdown(ui._kv([("Manager", managers or "None listed"),
+                        ("Time off", ui.plural(n_off, "person", "people") if n_off else "No one"),
+                        *([("On call", ui.plural(n_call, "ski flex instructor"))] if n_call else [])]),
                 unsafe_allow_html=True)
 
 
-def _working(ctx: ui.Context, day: date) -> None:
-    day_all = ui.on_day(rules.active(ctx.events), day)
-    work = rules._work(day_all)
-    work = work[work["start"].dt.date == day] if not work.empty else work
-    with st.expander(f"Who's working ({work['staff_id'].nunique() if not work.empty else 0})",
-                     icon=":material/badge:"):
-        if work.empty:
-            st.caption("No one is on the shared calendars for this day in this view.")
-            return
-        hours = rules.staff_daily_hours(day_all)
-        hours = hours[hours["date"] == day].set_index("staff_id")["hours"].to_dict() if not hours.empty else {}
-        staff = ctx.snap.staff.set_index("staff_id")
-        rows = []
-        for sid, grp in work.groupby("staff_id"):
-            person = staff.loc[sid] if sid in staff.index else None
-            rows.append({"Name": ctx.staff_name(sid), "Role": person["role"] if person is not None else "",
-                         "Department": person["department"] if person is not None else "",
-                         "First": rules.fmt_time(grp["start"].min()), "Last": rules.fmt_time(grp["end"].max()),
-                         "Hours": round(hours.get(sid, 0.0), 2),
-                         "On": "; ".join(dict.fromkeys(grp.sort_values("start")["title"])),
-                         "ids": list(dict.fromkeys(grp.sort_values("start")["event_id"]))})
-        table = pd.DataFrame(rows).sort_values(["Department", "Name"])
-        ui.event_table(table.drop(columns=["ids"]), table["ids"], "home-duty", PAGE,
-                       headings=[f"{n} · {day:%a %b} {day.day}" for n in table["Name"]],
-                       hint="Tick a row to open everything that person is on that day.",
-                       column_config={"Hours": st.column_config.NumberColumn(format="%.2f h"),
-                                      "On": st.column_config.TextColumn("Scheduled on", width="large")})
-
-
-def _next_day(ctx: ui.Context, day: date, on: set[str]) -> None:
-    nxt = day + timedelta(days=1)
-    evs = calendars.visible(rules.active(ctx.fold_ski(ui.on_day(ctx.events, nxt))), on)
-    evs = evs[~evs["event_type"].isin(ui.TIMELINE_HIDE)]
-    counts = ui.calendar_counts(evs)
-    chips = "".join(ui.cal_chip(k, f"{calendars.label(k)} {counts[k]}") for k in C.CALENDARS if counts.get(k))
-    c1, c2 = st.columns([5, 1.2], vertical_alignment="center")
-    c1.markdown(f"<div class='rb-legend'><strong>{nxt:%A}:</strong>&nbsp;{chips or '<span class=rb-muted>nothing yet</span>'}"
-                "</div>", unsafe_allow_html=True)
-    c2.button(f"Open {nxt:%A}", key="home_nextday", on_click=ui.shift_day, args=(1,), icon=":material/arrow_forward:",
-              type="tertiary")
-
-
-def _program_links(ctx: ui.Context, day: date) -> None:
-    page = ui.PAGES.get("programs")
-    if page is None:
+def _rail_availability(ctx: ui.Context) -> None:
+    """Program managers and the volunteer team: answers waiting and how open requests are going."""
+    if ctx.view.role not in ("Program manager", "Volunteer team", "Leadership"):
         return
-    ui.section("Program schedules")
-    st.caption("Each program's own view, with how much it has on in the next 7 days: the ski board by "
-               "instructor, the school district term, lodge nights, vehicles and volunteers.")
-    week = ctx.fold_ski(ui.in_range(ctx.events, day, day + timedelta(days=6)))
-    counts = ui.calendar_counts(week[~week["event_type"].isin(ui.TIMELINE_HIDE)])
-    keys = [k for k, cal in C.CALENDARS.items() if cal.get("view") != "week" or counts.get(k)]
-    keys = [k for k in keys if k not in ("other", "estimates")]
-    with st.container(key="home_links", horizontal=True, gap="small"):
-        for k in keys:
-            st.page_link(page, label=f"{calendars.label(k)} · {counts.get(k, 0)}", icon=":material/event_note:",
-                         query_params={"cal": k})
+    reqs = ctx.plans.availability_requests
+    reqs = reqs[reqs["status"] == "open"] if reqs is not None and not reqs.empty else pd.DataFrame()
+    if ctx.view.role == "Volunteer team" and not reqs.empty:
+        reqs = reqs[reqs["audience"] == "volunteers"]
+    if ctx.view.role == "Program manager" and not reqs.empty:
+        reqs = reqs[(reqs["audience"] == "instructors")
+                    & reqs["department"].fillna("").isin([ctx.view.department, ""])]
+    waiting = _waiting_answers(ctx) if ctx.view.role != "Volunteer team" else 0
+    if reqs.empty and not waiting:
+        return
+    st.markdown(f"<div class='rb-rail-head'>{icons.icon('available')}Availability</div>", unsafe_allow_html=True)
+    lines = []
+    for r in (reqs.sort_values("due_day").head(2).to_dict("records") if not reqs.empty else []):
+        p = avail.progress(avail.status_table(ctx.plans, ctx.snap.staff, r, names=False))
+        lines.append(f"<div class='rb-line'><strong>{html.escape(r['title'])}</strong><br>"
+                     f"<span class='rb-muted'>{p['sent']} of {p['total']} sent · "
+                     f"{html.escape(avail.due_text(r, ui.today(ctx)))}</span></div>")
+    if waiting:
+        lines.append(f"<div class='rb-line'>{icons.icon('waiting')}<strong>{ui.plural(waiting, 'answer')}</strong> "
+                     "waiting for approval</div>")
+    st.markdown("".join(lines), unsafe_allow_html=True)
+    if ui.PAGES.get("team") is not None:
+        st.page_link(ui.PAGES["team"], label="Team availability", icon=":material/arrow_forward:")
 
 
+# ---------------------------------------------------------------------------
+# Filters
+# ---------------------------------------------------------------------------
+def _filters(ctx: ui.Context, day_live: pd.DataFrame) -> tuple[set[str], str, bool]:
+    """Calendars (folded into one button), how to show the day, and "Only what needs attention"."""
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_filters"):
+        pickable = day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)]
+        n_cals = len([k for k, n in ui.calendar_counts(pickable).items() if n])
+        n_on = len([k for k in ui.cal_on() if ui.calendar_counts(pickable).get(k)])
+        with st.popover(f"Calendars · {n_on} of {n_cals}", icon=":material/filter_list:"):
+            on = ui.calendar_picker_compact(pickable, key="home_cals")
+        view = _view_choice()
+        focus = st.toggle("Only what needs attention", key="home_focus",
+                          help="Show only the programs with a conflict or a need (an instructor, staff, a horse "
+                               "or volunteers).")
+        if _can_widen(ctx):
+            st.toggle("Whole center", key="home_whole",
+                      help=f"Your program ({ctx.view.department}) is shown first. Turn this on to see every "
+                           "calendar at NAC.")
+    return on, view, focus
+
+
+def _can_widen(ctx: ui.Context) -> bool:
+    return ctx.view.role == "Program manager" and bool(ctx.view.department)
+
+
+def _whole_center(ctx: ui.Context) -> bool:
+    """A program manager starts on their own program; one switch (with the filters) shows the whole center.
+    Read before the switch is drawn, since the day's numbers depend on it."""
+    return _can_widen(ctx) and bool(st.session_state.get("home_whole"))
+
+
+# ---------------------------------------------------------------------------
+# A staff member's or volunteer's own day
+# ---------------------------------------------------------------------------
+def _my_items(evs: pd.DataFrame, day: date) -> None:
+    """Everything a person is on this day (shifts too), each a button that opens its details."""
+    for n, e in enumerate(evs.to_dict("records")):
+        status = "" if e["status"] == "confirmed" else f"{ui.status_text(e['status'])} · "
+        where = f" · {ui._md(e['location'])}" if e.get("location") else ""
+        label = f"**{ui._md(_time_or_days(e, day))}** · {status}{ui._md(e['title'])}{where}"
+        cal = e.get("cal") or "other"
+        st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{ui.wkey('my', day, n, e['event_id'])}",
+                  on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")
+
+
+def _personal(ctx: ui.Context) -> None:
+    day = ui.current_day(ctx)
+    today = ui.today(ctx)
+    person = ctx.snap.staff[ctx.snap.staff["staff_id"] == ctx.view.staff_id]
+    name = person.iloc[0]["name"] if not person.empty else ""
+    first = name.split()[0] if name else ""
+    _toolbar(ctx, day, title="My day")
+    if not ctx.view.staff_id:
+        st.info("Choose who you are under “View as” in the menu.")
+        return
+    # Availability they've been asked for comes first: it's the one thing waiting on them.
+    if not person.empty and ui.PAGES.get("my-availability") is not None:
+        for req in avail.requests_for(ctx.plans, person.iloc[0].to_dict(), today)[:2]:
+            resp = avail.latest_response(ctx.plans, ctx.view.staff_id, int(req["id"]))
+            status = resp["status"] if resp else "missing"
+            if status == "approved":
+                continue
+            word = avail.STATUS_WORDS.get(status, status)
+            st.markdown(f"<div class='rb-card rb-card-alert'><div class='rb-card-head'><span>{icons.icon('requests')}"
+                        f"{html.escape(req['title'])}</span><span class='rb-chip-status rb-chip-{status}'>"
+                        f"{html.escape(word)}</span></div><span class='rb-muted'>{html.escape(avail.period_text(req))} · "
+                        f"{html.escape(avail.due_text(req, today))}</span></div>", unsafe_allow_html=True)
+            st.page_link(ui.PAGES["my-availability"], label="Send my availability" if status == "missing"
+                         else "Open My availability", icon=":material/event_available:")
+    mine = rules.active(ui.on_day(ctx.events, day))
+    mine = mine[mine["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)]
+    ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
+    if mine.empty:
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
+                    "</span></div>", unsafe_allow_html=True)
+    else:
+        _my_items(mine.sort_values(["start", "title"]), day)
+    ui.section("Coming up")
+    soon = rules.active(ui.in_range(ctx.events, day + timedelta(days=1), day + timedelta(days=7)))
+    soon = soon[soon["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)].sort_values("start")
+    if soon.empty:
+        st.caption("Nothing on your schedule in the next 7 days.")
+    else:
+        rows = [(f"{e['start']:%a %b} {e['start'].day}", _time_or_days(e, e["start"].date()), e["title"])
+                for e in soon.head(8).to_dict("records")]
+        st.markdown(_rows_html(rows), unsafe_allow_html=True)
+        if len(soon) > 8:
+            st.caption(f"{len(soon) - 8} more on My schedule.")
+    if ui.PAGES.get("my") is not None:
+        st.page_link(ui.PAGES["my"], label="My schedule", icon=":material/arrow_forward:")
+    ui.keep_day_in_address(day)
+    ui.show_details(ctx, PAGE)
+
+
+# ---------------------------------------------------------------------------
+# The page
+# ---------------------------------------------------------------------------
 def render(ctx: ui.Context) -> None:
-    with st.expander("Accessibility & display", icon=":material/accessibility_new:", key="home_access"):
-        ui.access_panel("home")
+    if ctx.view.role in ("Staff member", "Volunteer"):
+        _personal(ctx)
+        return
     day = ui.current_day(ctx)
     _toolbar(ctx, day)
     if not (ctx.first_day <= day <= ctx.last_day):
         st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                    f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
-    day_events = ui.on_day(ctx.events, day)
-    day_live = rules.active(day_events)
+    whole = _whole_center(ctx)
+    events = ctx.snap.events if whole else ctx.events
+    day_events = ui.on_day(events, day)
     conflicts = ui.active_violations(ctx)
+    if whole:
+        conflicts = ctx.violations[(ctx.violations["severity"] == "conflict")
+                                   & ~ctx.violations["key"].isin(ui.dismissed())] if not ctx.violations.empty else conflicts
     conflicts = conflicts[conflicts["date"] == day] if not conflicts.empty else conflicts
     attention = ctx.attention
     if not attention.empty:
         attention = attention[(attention["date"] == day) & attention["event_id"].isin(set(day_events["event_id"]))]
-    _attention(ctx, conflicts, attention)
-    ui.banner_line(day_events, day, PAGE)
     # From here on each ski lesson counts once (the sheet's row, not its Salesforce copy).
     shown = ctx.fold_ski(day_events)
     day_live = rules.active(shown)
-    _stats(day_live)
-
-    on = ui.calendar_picker_compact(day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)], key="home_cals")
+    found = needs_mod.open_needs(day_live, day, day)
+    _tiles(ctx, day_live, len(conflicts), needs_mod.counts(found))
+    on, view, focus = _filters(ctx, day_live)
+    if focus:
+        ids = set(found["event_id"]) | {i for v in conflicts["event_ids"] for i in v} | set(attention["event_id"])
+        shown = shown[shown["event_id"].isin(ids)]
+    items = _items(ctx, conflicts, attention)
     ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
                 "the same lessons are on the Ski & Snowboard schedule." if len(shown) < len(day_events) else "")
-    view = _view_choice()
-    if view == "Time blocks":
-        _overlay(ctx, calendars.visible(shown, on), day)
-        st.caption("Each program sits in the time block its lesson starts in (staff set-up time left out), using "
-                   "Recreation's blocks; Early and Evening hold the rest. ⚠ and an orange edge = a conflict or "
-                   "something it still needs, said in words under it. A busy calendar shows one counted item per block. "
-                   "Select any item for details." + ski_note)
-    elif view == "List":
-        ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
-        st.caption(f"Who: {people.LEGEND}. Select any item for details. A busy calendar (a ski morning) shows one counted item per time "
-                   "slot. Staff shifts, manager on duty, on call and time off are listed below." + ski_note)
-    else:
-        ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
-        st.caption(f"Who: {people.LEGEND}. Click a bar or an all-day item for details, or show the day as a "
-                   "list to use the keyboard. "
-                   "A busy calendar (a ski morning) shows one counted block per time slot. Dashed outline = on hold or requested, dotted = draft or estimate. Staff shifts, manager "
-                   "on duty, on call and time off are listed below, not on the timeline." + ski_note)
-    _next_day(ctx, day, on)
 
-    _on_duty(ctx, day)
-    _working(ctx, day)
-    _resources(ctx, day_live, day)
-    _program_links(ctx, day)
+    phone = ui.is_phone()
+    if phone:
+        # One column: what needs attention first, then the day, then who's on duty.
+        with st.container():
+            _rail_attention(ctx, items)
+        main, rail = st.container(), st.container()
+    else:
+        main, rail = st.columns([3.1, 1], gap="large")
+    with main:
+        ui.banner_line(day_events, day, PAGE)
+        if focus and shown.empty:
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing needs attention on this day."
+                        "</span></div>", unsafe_allow_html=True)
+        elif view == "Time blocks":
+            _overlay(ctx, calendars.visible(shown, on), day)
+            st.caption("Each program sits in the time block its lesson starts in (staff set-up time left out), using "
+                       "Recreation's blocks; Early and Evening hold the rest. An orange edge = a conflict or something "
+                       "it still needs, said in words under it. Select any item for details." + ski_note)
+        elif view == "List":
+            ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
+            st.caption(f"Who: {people.LEGEND_MD}. Select any item for details." + ski_note)
+        else:
+            ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
+            st.caption(f"Who: {people.LEGEND_MD}. Click a bar for details, or show the day as a list to use the "
+                       "keyboard. Dashed outline = on hold or requested, dotted = draft or estimate." + ski_note)
+        more = st.tabs(["Tomorrow", "Who's working", "Vehicles & rooms"], key="home_more")
+        with more[0]:
+            _next_day(ctx, events, day, on)
+        with more[1]:
+            _working(ctx, day)
+        with more[2]:
+            _resources(ctx, day_live, day)
+    with rail:
+        if not phone:
+            _rail_attention(ctx, items)
+        _rail_duty(ctx, day)
+        _rail_availability(ctx)
     ui.keep_day_in_address(day)
     ui.show_details(ctx, PAGE)

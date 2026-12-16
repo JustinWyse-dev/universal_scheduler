@@ -53,7 +53,7 @@ def _row(r: tv.Row) -> str:
     tag = {"next": "<span class='tv-tag tv-tag-next'>Starting soon</span>",
            "now": "<span class='tv-tag'>Under way</span>"}.get(r.state, "")
     if r.needs:
-        inst = "<span class='tv-needs-text'><span aria-hidden='true'>⚠ </span>Needs an instructor</span>"
+        inst = "<span class='tv-needs-text'><span aria-hidden='true'>⚠︎ </span>Needs an instructor</span>"
     else:
         inst = _e(", ".join(r.instructors) or "—")
     if r.volunteers:
@@ -75,7 +75,7 @@ def _needs_band(needs: list[tv.Row]) -> str:
     items = "".join(f"<li><b>{_e(_clock(r.start))}</b> {_e(r.lesson)} · {_e(r.who)}</li>" for r in shown)
     more = f"<li class='tv-more'>+ {len(needs) - len(shown)} more</li>" if len(needs) > len(shown) else ""
     n = len(needs)
-    return (f"<section class='tv-needs' aria-label='Needs an instructor'><h2><span aria-hidden='true'>⚠ </span>"
+    return (f"<section class='tv-needs' aria-label='Needs an instructor'><h2><span aria-hidden='true'>⚠︎ </span>"
             f"{n} {'lesson needs' if n == 1 else 'lessons need'} an instructor</h2><ul>{items}{more}</ul></section>")
 
 
@@ -118,7 +118,7 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
         hours = stale_minutes / 60
         age = (f"{int(stale_minutes)} minutes" if hours < 2 else f"{hours:.0f} hours" if hours < 48
                else f"{hours / 24:.0f} days")
-        stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠ </span>This board may be out of date: "
+        stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠︎ </span>This board may be out of date: "
                  f"the ski sheet behind it is {age} old. Changes since then aren't shown.</div>")
     sample_pill = "<span class='tv-sample'>Sample data · invented names · demo clock</span>" if sample else ""
     left = (f"<b>{board.total}</b> {'lesson' if board.total == 1 else 'lessons'} today"

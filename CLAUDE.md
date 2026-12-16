@@ -24,8 +24,11 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 4. **Data minimization.** This hub needs schedules, not participant records (list below).
 5. **Metabase tables.** Don't use `aa.experiences` (participant-level and sensitive). Never use
    `aa.month_totals` or `aa.month_totals_v2`.
-6. **No login in this draft.** The sidebar "View as" selector simulates roles (`?as=manager` in the
-   address picks one). It decides what a role may change in Roundup's own store, nothing more.
+6. **Roles.** Locally and on the public demo there is no login: the sidebar "View as" selector simulates
+   roles (`?as=manager` in the address picks one). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
+   the role comes from the person's Microsoft Entra app role and "View as" is locked; with sign-in on and
+   no signed-in person or no Roundup role, nothing is shown. Either way the role decides what may change
+   in Roundup's own store, nothing more. See `docs/AZURE_DEPLOY.md`.
 7. The header always shows **Data as of <time>**.
 8. Tests use only invented data. No real names, addresses or events in `tests/`, `data/sample/`,
    `roundup/config.py` or any other committed file.
@@ -152,17 +155,37 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   initials. Roundup never applies a change, and no file holds a volunteer's name, a contact or a
   rider's full name. Tests: `tests/test_exports.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
-  branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. The page menu runs across
-  the top (`st.navigation(position="top")`); the sidebar holds only "View as", accessibility and the
-  data source.
+  branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. Every page is registered
+  with `st.navigation(position="hidden")`; the menu is `ui.page_menu` in the sidebar: each role's own
+  sections (`ui.MENUS`), then "More pages" (`ui.MENU_HIDE` leaves out what a role never needs). On a
+  phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
+  Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
+  badge, Data as of, Viewing as); the attention strip shows only for planning roles on
+  `ui.STRIP_PAGES`.
+- **Home**: `views/home.py`. Planning roles get tiles for the day (per role), filters (calendars in a
+  pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
+  manager), the schedule with a rail (top three things needing attention, on duty, availability), and
+  Tomorrow / Who's working / Vehicles & rooms in tabs. A staff member or volunteer gets "My day": any
+  availability asked of them first, then their day and the next 7 days.
+- **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
+  `availability_requests` and `availability_responses` (`store.submit_availability`,
+  `store.decide_submission`; a volunteer's answer needs no approval). Pages: `views/my_availability.py`
+  (an instructor or volunteer ticks mornings / afternoons / evenings for a request's dates or their
+  regular week; `AVAILABILITY_PARTS` in `config.py`) and `views/team_availability.py` (program managers
+  and the volunteer team ask, follow who has answered, approve, and see coverage). Volunteers are counts
+  or first name and initial, never full names, on shared pages; reminder lists carry IDs only. Tests:
+  `tests/test_availability_requests.py`.
+- **Icons, never emoji**: `roundup/icons.py` gives Material Symbols (the font Streamlit loads) as HTML
+  (`icons.icon`) or `:material/name:` (`icons.md`). A new name goes in `tests/test_icons.py`'s `CHECKED`
+  only after checking it shows in a browser. `tests/test_icons.py` fails on any emoji in the app.
 - **Sales page**: sums in `roundup/sales.py`, page in `views/sales.py`, settings `SALES_*` in
   `config.py` (TO CONFIRM). Open spots and classes to push come from Salesforce offerings; follow-ups
   from group booking stages. "Invite back" reads `group_history.csv` (past `aa.group_exp` rows:
   organization, date, program, group size; never revenue, contacts or participants); sample mode has
   invented history. Tests: `tests/test_sales.py`.
 - **Accessibility and phones**: `roundup/access.py` (settings, the `rb_access` cookie, phone guess,
-  CSS per setting and `RESPONSIVE_CSS` for screens under 640px); the panel is `ui.access_panel`, on
-  Home and behind the sidebar button. Pages ask `ui.use_lists()` (show a list or table instead of a
+  CSS per setting and `RESPONSIVE_CSS` for screens under 640px); the panel is `ui.access_panel`, behind
+  the sidebar button. Pages ask `ui.use_lists()` (show a list or table instead of a
   timeline or chart), `ui.is_phone()`, `ui.text_scale()` (size charts and fixed widths by it) and
   `ui.pal()` (colors, high-contrast aware); style Altair charts with `ui.style_chart` and give each an
   `alt=`. Every page has one h1 (`ui.page_title`/`ui.show_title`, or `st.title(..., anchor=False)`),

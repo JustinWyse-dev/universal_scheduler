@@ -20,17 +20,31 @@ add `?as=` to the address: `leadership`, `manager`, `staff`, `volunteers`, `lodg
 
 `/?as=leadership`
 
-- Point out **Data as of** in the header: Roundup always says how fresh its picture is.
-- The **attention strip** counts what needs someone today (conflicts, lessons that need an
-  instructor, bookings that need volunteers), with buttons to the lists behind them.
-- Today's first conflict is spelled out under it: a horse that's out with the vet or farrier is
-  still booked for a 3:00 PM lesson, with the suggested fix.
-- **This week** names the week ("Winter Internship Week 2") and counts programs, people working and
-  holds still waiting.
-- The day is laid out in NAC's time blocks, so "is the 12:45 block full?" is one glance. A ⚠ cell
-  says in words what it still needs. "Show the day as" switches to a timeline or a plain list.
+- The menu is in the sidebar, with each role's own pages first; everything else is under **More pages**.
+- Point out **Data as of** in the line at the top: Roundup always says how fresh its picture is.
+- Four numbers for the day: programs, people working, what still needs someone, conflicts.
+- Beside the schedule, the three things that most need attention, each with a suggested fix: a horse
+  that's out with the vet or farrier is still booked for a 3:00 PM lesson.
+- The day is laid out in NAC's time blocks, so "is the 12:45 block full?" is one glance. An orange
+  edge says in words what a block still needs. **Only what needs attention** hides everything else.
+- **Tomorrow**, **Who's working** and **Vehicles & rooms** are tabs under the schedule: there when you
+  want them, out of the way when you don't.
 
 Say: Leadership sees the whole center and the problems, but changes nothing.
+
+## 1b. Availability: asking, answering, approving (3 minutes)
+
+`/team?as=manager`
+
+- **Requests**: "Winter session availability" went to Recreation's instructors. The bar shows how many
+  have sent theirs, how many wait for approval and how many haven't answered; **Who has answered** names
+  them. **Ask for availability** sends a new request (dates and a due date); people see it on Home.
+- **To approve**: an instructor's week waiting for a program manager. **Coverage** shows how many are
+  free each morning, afternoon and evening, with gaps marked.
+- Switch **Who** to **Volunteers**: the same, but volunteers are counted, never named, and the reminder
+  list holds HandsOn Connect IDs only.
+- Now `/my-availability?as=volunteer`: what a volunteer sees. Tick mornings, afternoons and evenings,
+  add dates they can't make it, and send. A volunteer's answer needs no approval.
 
 ## 2. Equestrian: the sheet and GoMeddo side by side (3 minutes)
 

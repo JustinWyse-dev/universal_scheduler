@@ -1,0 +1,37 @@
+# Never in the image: real data, private files, secrets, local tools. (Real data reaches the
+# container only through the host's mounted share; see docs/AZURE_DEPLOY.md.)
+data/raw
+data_private
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/.env
+**/.env.*
+.streamlit/secrets.toml
+**/*.pem
+**/*.key
+**/credentials*.json
+**/*.xlsx
+**/*.xls
+
+# Version control, editors, local tools
+.git
+.gitattributes
+.github
+.claude
+.venv
+venv
+.vscode
+.idea
+**/.DS_Store
+**/Thumbs.db
+
+# Python and test caches
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov

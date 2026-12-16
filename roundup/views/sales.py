@@ -16,7 +16,7 @@ from . import availability
 
 PAGE = "sales"
 TEAM_PROGRAMS = ("Competition",)  # team training joined for a season, not sold by the day (TO CONFIRM)
-_STATUS = {"Open": "✔ Open", "Request only": "? Request", "Blocked": "✖ Blocked"}
+_STATUS = {"Open": "✔︎ Open", "Request only": "? Request", "Blocked": "✖ Blocked"}
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
@@ -95,7 +95,7 @@ def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
         "Spots left": shown["spots_remaining"].astype(int),
         "Class": shown["title"],
         "Booked": [f"{int(b)} of {int(c)}" for b, c in zip(shown["booked"].fillna(0), shown["capacity"].fillna(0))],
-        "Soon": ["⏰ Last-minute" if s < soon else "" for s in shown["start"]],
+        "Soon": ["Last-minute" if s < soon else "" for s in shown["start"]],
         "Program": shown["program"],
     })
     ui.event_table(table, shown["event_id"], key="sales_spots", page=PAGE, headings=shown["title"],
@@ -112,8 +112,9 @@ def _classes(classes: pd.DataFrame) -> None:
     if classes.empty:
         st.info("No Salesforce sessions in this period.")
         return
-    st.caption(f"📣 Push: under {C.SALES_PUSH_BELOW:.0%} booked with room left. ➕ Add a session: a waitlist, or "
-               "most sessions full. ✅ On track: the rest.")
+    st.caption(f":material/campaign: **Push**: under {C.SALES_PUSH_BELOW:.0%} booked with room left. "
+               ":material/add_circle: **Add a session**: a waitlist, or most sessions full. "
+               ":material/check_circle: **On track**: the rest.")
     table = pd.DataFrame({
         "Advice": classes["advice"],
         "Spots left": classes["left"],
@@ -226,7 +227,7 @@ def _group_times(ctx: ui.Context, today, days: int) -> None:
     order = list(dict.fromkeys(grid["block"]))
     pivot = grid.pivot_table(index=["date", "Day"], columns="block", values="cell", aggfunc="first").reset_index()
     pivot = pivot.sort_values("date").drop(columns="date")[["Day", *[b for b in order if b in pivot.columns]]]
-    st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. ✔ open, "
+    st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. ✔︎ open, "
                "? only on request, ✖ blocked: Booking → Find a time says why.")
     st.dataframe(pivot.fillna(""), hide_index=True, height=min(520, 38 + 35 * len(pivot)))
     if "availability" in ui.PAGES:

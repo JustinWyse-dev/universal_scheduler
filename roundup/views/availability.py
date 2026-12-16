@@ -13,7 +13,7 @@ from .. import booking
 from .. import config as C
 from .. import data, rules, ui
 
-_STATUS_ICON = {"Open": "✔ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
+_STATUS_ICON = {"Open": "✔︎ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
 
 
 @st.cache_data(show_spinner="Checking every time block…", max_entries=32)

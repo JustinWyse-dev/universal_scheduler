@@ -1489,6 +1489,226 @@
    "effective_to": null,
    "status": "proposed",
    "proposed_by_role": "Staff member"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 0,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-0"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 2,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-0"
+  },
+  {
+   "staff_id": "arden-birch",
+   "weekday": 4,
+   "start_time": "08:00",
+   "end_time": "12:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-0"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 1,
+   "start_time": "12:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-1"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 3,
+   "start_time": "12:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-1"
+  },
+  {
+   "staff_id": "blake-mesa",
+   "weekday": 5,
+   "start_time": "08:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-1"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 0,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "proposed",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-2"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 1,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "proposed",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-2"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 2,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "proposed",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-2"
+  },
+  {
+   "staff_id": "emery-pinyon",
+   "weekday": 3,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "status": "proposed",
+   "proposed_by_role": "Staff member",
+   "submission_id": "sample-1-2"
+  },
+  {
+   "staff_id": "lark-snowfield",
+   "weekday": 0,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-0"
+  },
+  {
+   "staff_id": "lark-snowfield",
+   "weekday": 2,
+   "start_time": "08:00",
+   "end_time": "17:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-0"
+  },
+  {
+   "staff_id": "lark-snowfield",
+   "weekday": 4,
+   "start_time": "08:00",
+   "end_time": "12:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-0"
+  },
+  {
+   "staff_id": "moss-icefall",
+   "weekday": 1,
+   "start_time": "12:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-1"
+  },
+  {
+   "staff_id": "moss-icefall",
+   "weekday": 3,
+   "start_time": "12:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-1"
+  },
+  {
+   "staff_id": "moss-icefall",
+   "weekday": 5,
+   "start_time": "08:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-1"
+  },
+  {
+   "staff_id": "nova-hoarfrost",
+   "weekday": 0,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-2"
+  },
+  {
+   "staff_id": "nova-hoarfrost",
+   "weekday": 1,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-2"
+  },
+  {
+   "staff_id": "nova-hoarfrost",
+   "weekday": 2,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-2"
+  },
+  {
+   "staff_id": "nova-hoarfrost",
+   "weekday": 3,
+   "start_time": "17:00",
+   "end_time": "20:00",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "submission_id": "sample-2-2"
   }
  ],
  "availability_exceptions": [
@@ -1802,6 +2022,13 @@
    "summary": "Entered weekly hours for 36 people"
   },
   {
+   "at": "2026-12-10T10:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "availability_requests",
+   "summary": "Asked Recreation instructors for their winter session availability"
+  },
+  {
    "at": "2026-12-10T14:00:00",
    "role": "Program manager",
    "action": "added",
@@ -1877,6 +2104,102 @@
    "action": "added",
    "table_name": "horse_unavailable",
    "summary": "Pepper out on Tue Dec 15 (vet or farrier)"
+  }
+ ],
+ "availability_requests": [
+  {
+   "title": "Winter session availability",
+   "audience": "instructors",
+   "department": "Recreation",
+   "first_day": "2027-01-04",
+   "last_day": "2027-03-28",
+   "due_day": "2026-12-18",
+   "status": "open",
+   "created_by_role": "Program manager"
+  },
+  {
+   "title": "January volunteer availability",
+   "audience": "volunteers",
+   "department": "",
+   "first_day": "2027-01-04",
+   "last_day": "2027-01-31",
+   "due_day": "2026-12-23",
+   "status": "open",
+   "created_by_role": "Volunteer team"
+  }
+ ],
+ "availability_responses": [
+  {
+   "submission_id": "sample-1-0",
+   "staff_id": "arden-birch",
+   "request_id": 1,
+   "kind": "week",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "details": "Mon, Wed: mornings and afternoons \u00b7 Fri: mornings",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "created_at": "2026-12-12T09:00:00"
+  },
+  {
+   "submission_id": "sample-1-1",
+   "staff_id": "blake-mesa",
+   "request_id": 1,
+   "kind": "week",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "details": "Tue, Thu: afternoons and evenings \u00b7 Sat: all day",
+   "status": "approved",
+   "proposed_by_role": "Staff member",
+   "created_at": "2026-12-13T10:00:00"
+  },
+  {
+   "submission_id": "sample-1-2",
+   "staff_id": "emery-pinyon",
+   "request_id": 1,
+   "kind": "week",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-03-28",
+   "details": "Mon, Tue, Wed, Thu: evenings",
+   "status": "proposed",
+   "proposed_by_role": "Staff member",
+   "created_at": "2026-12-12T11:00:00"
+  },
+  {
+   "submission_id": "sample-2-0",
+   "staff_id": "lark-snowfield",
+   "request_id": 2,
+   "kind": "week",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "details": "Mon, Wed: mornings and afternoons \u00b7 Fri: mornings",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "created_at": "2026-12-12T09:00:00"
+  },
+  {
+   "submission_id": "sample-2-1",
+   "staff_id": "moss-icefall",
+   "request_id": 2,
+   "kind": "week",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "details": "Tue, Thu: afternoons and evenings \u00b7 Sat: all day",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "created_at": "2026-12-13T10:00:00"
+  },
+  {
+   "submission_id": "sample-2-2",
+   "staff_id": "nova-hoarfrost",
+   "request_id": 2,
+   "kind": "week",
+   "effective_from": "2027-01-04",
+   "effective_to": "2027-01-31",
+   "details": "Mon, Tue, Wed, Thu: evenings",
+   "status": "approved",
+   "proposed_by_role": "Volunteer",
+   "created_at": "2026-12-12T11:00:00"
   }
  ]
 }
