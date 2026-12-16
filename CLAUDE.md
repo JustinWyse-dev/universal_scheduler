@@ -79,11 +79,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 ## Where things live
 
 - **Rules**: `roundup/rules.py`. Each rule is its own `check_*` function returning `Violation`s
-  (severity `"conflict"`, `"check"` or `"approved"`, the event ids involved, a message and a
-  recommendation). `run_all_checks()` runs them all, drops checks a pilot turned off
-  (`drop_pilot_checks`) and marks exceptions a role approved (`apply_approvals`, store table
-  `overrides`); `find_availability()` reuses the same checks on candidate blocks. "Approved" is still
-  listed and never counted as a conflict. Tests: `tests/test_rules.py`.
+  (severity `"conflict"`, `"check"`, `"approved"` or `"cleared"`, the event ids involved, a message and
+  a recommendation). `run_all_checks()` runs them all, drops checks a pilot turned off
+  (`drop_pilot_checks`), marks exceptions a role approved (`apply_approvals`, store table `overrides`)
+  and hits someone called not a problem (`apply_reviews`, store table `reviews`); `find_availability()`
+  reuses the same checks on candidate blocks. "Approved" and "cleared" (`rules.QUIET`) are still listed
+  and never counted as a conflict. Tests: `tests/test_rules.py`.
 - **Rules catalog**: `roundup/rules_catalog.toml`, read by `roundup/catalog.py`. Every rule id in
   `rules.RULE_NAMES` has an entry (name, description, programs, severity, source document, the role
   that may approve an exception, status, settings); `[[allowed]]` overlaps, `[[pool]]` shared equipment
@@ -92,6 +93,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Rule settings**: `roundup/config.py` (time blocks, seasons, per-block limits, weekdays-only
   programs, support ratios, booking priority) and the catalog (hour limits, days off, bike sharing,
   horse limits, arena, pools, turnovers). Values marked `TO CONFIRM` still need NAC sign-off.
+- **Conflicts page** (`roundup/views/conflicts.py`): the bottom line first (one sentence, then "Fix
+  first"), then a card per hit that leads with what to do (`rules.headline`), by when
+  (`rules.decide_by`) and who decides. Reviews (I'm on it, Not a problem, Reopen) are store table
+  `reviews`; approvals `overrides`. The Rules tab writes store table `rule_settings`
+  (`roundup/rulesettings.py`), laid over the catalog with `catalog.using` / `catalog.activate`, and lists
+  the catalog's standing exceptions. "Ways to fix it" (`roundup/fixes.py`) works out swaps, moves and
+  adds from Roundup's own data and saves one as a draft: an assignment with `replaces` takes that
+  person's or resource's place; kind `move` gives a new time and keeps the old one in `replaces`, and
+  `planning.merge` drops a move whose booking changed in its source since (Assignments says so).
+  Rights stay narrow (`rulesettings.py`): the catalog's exception approver decides a rule's hits (a
+  program manager on its own programs), Leadership may also say any hit isn't a problem, others only
+  checks and data slips, never a hit about people's time. Tests: `tests/test_conflict_controls.py`.
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.

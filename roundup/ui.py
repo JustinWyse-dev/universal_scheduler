@@ -272,6 +272,14 @@ class Context:
         """Events a Roundup draft changes (only planners see drafts)."""
         return planning.draft_ids(self.snap.events)
 
+    @cached_property
+    def stale_moves(self) -> list[dict]:
+        """Moves Roundup leaves out because the booking's time changed in Outlook or Salesforce after the
+        move was planned (planning.stale_moves; compared with the sources' own times, not the merged ones)."""
+        if self.plans is None or self.plans.assignments.empty:
+            return []
+        return planning.stale_moves(load(self.snap.mode)[0].events, self.plans)
+
     def resource_name(self, resource_id: str) -> str:
         """"Van 12" for V12; a room or horse is its own name."""
         return self._resource_names.get(resource_id, resource_id)
@@ -1264,16 +1272,19 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
 /* Conflicts: the bottom line first (how many need a decision, what to fix first), then a card per item that
    leads with what to do. Words and marks carry the meaning; borders use the page's own colors. */
-.rb-bluf {{ border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); border-radius:8px;
+/* Streamlit pulls each text block up by the 1rem gap under it, so these margins are the spacing seen. */
+.st-key-rb_bluf {{ border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); border-radius:8px;
   background:var(--rb-surface); color:var(--rb-ink); padding:.6rem .95rem .65rem; margin:.1rem 0 .9rem 0; }}
-.rb-bluf.rb-bluf-ok {{ border-left-color:{C.GREEN}; }}
+.st-key-rb_bluf:has(.rb-bluf-ok) {{ border-left-color:{C.GREEN}; }}
 .rb-bluf-line {{ font-weight:700; font-size:1.06rem; line-height:1.45; margin:0; }}
-.rb-bluf h2 {{ font-size:1rem !important; margin:.6rem 0 .15rem 0 !important; }}
-.rb-bluf ol {{ margin:.1rem 0 0 0; padding-left:1.4rem; }}
-.rb-bluf li {{ margin:.3rem 0; line-height:1.45; }}
-.rb-bluf a {{ color:var(--rb-link); font-weight:700; text-decoration:underline; text-underline-offset:2px; }}
-.rb-bluf .rb-bluf-more {{ margin:.3rem 0 0 0; font-size:.88rem; }}
-.rb-cc-title {{ margin:.1rem 0 .15rem 0 !important; scroll-margin-top:calc(var(--rb-bar) + 1rem); }}
+.st-key-rb_bluf h2.rb-h2 {{ font-size:1rem !important; margin:.55rem 0 .1rem 0 !important; padding:0 !important; }}
+.rb-bluf-list {{ margin:0; padding-left:1.4rem; }}
+.rb-bluf-list li {{ margin:.3rem 0; line-height:1.45; }}
+.rb-bluf-list a {{ color:var(--rb-link); font-weight:700; text-decoration:underline; text-underline-offset:2px; }}
+.rb-bluf-more {{ margin:.3rem 0 0 0; font-size:.88rem; }}
+.rb-cc-title {{ margin:.1rem 0 .3rem 0 !important; padding:0 !important; }}
+.rb-anchor {{ height:0; scroll-margin-top:calc(var(--rb-bar) + 1.25rem); }}
+.rb-anchor:focus {{ outline:none; }}
 .rb-cc-meta {{ display:flex; flex-wrap:wrap; gap:.15rem 1rem; color:var(--rb-muted); font-size:.9rem;
   margin:0 0 .45rem 0; }}
 .rb-cc-meta b {{ color:var(--rb-ink); }}
@@ -1281,6 +1292,11 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   color:var(--rb-ink); line-height:1.45; }}
 .rb-way.rb-way-best {{ border-left-color:{C.GREEN}; }}
 .rb-way .rb-way-breaks {{ display:block; color:var(--rb-muted); font-weight:600; margin-top:.1rem; }}
+.rb-standing {{ margin:.2rem 0 0 0; padding-left:1.2rem; }}
+.rb-standing li {{ margin:.35rem 0; line-height:1.45; }}
+/* A card's review buttons wrap their words on a phone with large text instead of cutting them off. */
+[class*="st-key-ccact-"] button * {{ white-space:normal !important; overflow:visible !important;
+  text-overflow:clip !important; }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>
@@ -1768,6 +1784,14 @@ def source_label(ev) -> str:
             "roundup": "Planned in Roundup (a duty)"}.get(ev["source"], ev["source"])
 
 
+def source_name(source: str) -> str:
+    """Where a booking is kept, mid-sentence: 'Outlook', 'Salesforce', 'the ski sheet'."""
+    return {"outlook": "Outlook", "portal": "Salesforce", "group_estimates": "Salesforce", "lodge": "Booker25",
+            "manual": "the manual drop", "ski_schedule": "the ski sheet",
+            "equestrian_schedule": "the Equestrian session sheet", "school_district": "the school schedule",
+            "roundup": "Roundup"}.get(str(source), "its source")
+
+
 # A suggested next step for each kind of "needs attention" item.
 ATTENTION_FIXES = (
     ("no instructor", "Assign an instructor. Anyone listed under Flex (on call) on the ski board is free to cover."),
@@ -2019,14 +2043,20 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
         out.append((status, "A Roundup duty" + (", not published yet" if status == "draft" else ", published")
                     + ("" if ev["staff"] else " · still needs someone")))
     if not plans.assignments.empty:
-        for a in plans.assignments[plans.assignments["event_id"] == eid].to_dict("records"):
+        mine = plans.assignments[plans.assignments["event_id"] == eid]
+        stale = {m["id"] for m in ctx.stale_moves} if (mine["kind"] == planning.MOVE).any() else set()
+        for a in mine.to_dict("records"):
             tail = " (draft, not published)" if a["status"] == "draft" else " (published)"
             old = "" if planning.blank(a.get("replaces")) else str(a["replaces"])
             if a["kind"] == planning.MOVE:  # a new time, from a fix on Conflicts
                 span = planning.span_of(a["value"])
                 new = (f"{span[0]:%a %b} {span[0].day} · {rules.fmt_range(span[0], span[1])}" if span
                        else str(a["value"]))
-                out.append((a["status"], f"Moved to {new} in Roundup" + tail))
+                if int(a["id"]) in stale:
+                    out.append(("request", f"Not moved to {new}: its time changed in {source_name(ev['source'])} "
+                                           "after the move was planned, so that time stands"))
+                else:
+                    out.append((a["status"], f"Moved to {new} in Roundup" + tail))
                 continue
             name = ctx.staff_name if a["kind"] == "staff" else ctx.resource_name
             what = name(a["value"]) + (f" instead of {name(old)}" if old else "")
@@ -2078,14 +2108,29 @@ def name_button(key: str, name: str) -> None:
     st.session_state.setdefault("_rb_btn_names", {})[safe] = name
 
 
-def section(text: str) -> None:
+def _heading(level: int, text: str, style: str) -> None:
+    # Streamlit gives every heading an id of its own (from its words), so a link on the page jumps to a
+    # marker drawn just before the heading instead (`anchor_marker`).
+    cls = f"rb-h{level} {style}".strip()
+    st.markdown(f"<h{level} class='{html.escape(cls, quote=True)}'>{html.escape(text)}</h{level}>",
+                unsafe_allow_html=True, anchors=False)
+
+
+def section(text: str, style: str = "") -> None:
     """A section heading (h2) in the size the pages use for sections."""
-    st.markdown(f"<h2 class='rb-h2'>{html.escape(text)}</h2>", unsafe_allow_html=True, anchors=False)
+    _heading(2, text, style)
 
 
-def subsection(text: str) -> None:
+def subsection(text: str, style: str = "") -> None:
     """A heading inside a section (h3), so the headings a screen reader lists never skip a level."""
-    st.markdown(f"<h3 class='rb-h3'>{html.escape(text)}</h3>", unsafe_allow_html=True, anchors=False)
+    _heading(3, text, style)
+
+
+def anchor_marker(anchor: str) -> None:
+    """A place a link on the page (href='#anchor') jumps to: draw it just before the heading it is for.
+    It takes no room, and lands with the heading clear of the top bar."""
+    st.markdown(f"<div id='{html.escape(anchor, quote=True)}' class='rb-anchor' tabindex='-1'></div>",
+                unsafe_allow_html=True)
 
 
 def card_flag(status: str) -> str:

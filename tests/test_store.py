@@ -47,9 +47,9 @@ def test_rights_follow_the_brief():
     assert store.can(PM, "publish") and store.can(PM, "approve") and store.can(PM, "horses")
     assert store.can(STAFF, "own_availability") and not store.can(STAFF, "assignments")
     assert store.can("Volunteer team", "volunteer_needs") and not store.can("Volunteer team", "publish")
-    # Dec 16, 2026: the owner asked for conflicts to be reviewed and rules set on the Conflicts page by the
-    # role the rules catalog names. Leadership, Lodge & operations and Group reservations can now review
-    # conflicts, and nothing else on the schedule; the TV display still changes nothing.
+    # Conflicts are reviewed on the Conflicts page by the roles that run what they are about (which rules
+    # and hits each may act on is narrower: roundup/rulesettings.py). Reviewing never lets a role plan or
+    # publish; the TV display still changes nothing.
     for role in (LEAD, "Lodge & operations", "Group reservations"):
         assert store.can(role, "review") and not store.can(role, "assignments") and not store.can(role, "publish")
     assert not store.can_edit_anything(C.DISPLAY_ROLE)
@@ -280,9 +280,9 @@ def test_the_seed_file_is_what_build_seed_makes(sample_snapshot, tmp_path):
 
 
 def test_exception_approvals_follow_the_catalog_and_levels_are_program_manager_rights():
-    # Dec 16, 2026: the owner asked for conflicts to be reviewed and rules set on the Conflicts page by the
-    # role the rules catalog names, so the roles it names as approvers approve exceptions too. Levels stay
-    # with program managers.
+    # The rules catalog names a role to approve each rule's exceptions, so each role it names may write an
+    # approval (rulesettings.may_approve keeps it to that role's own rules). Levels stay with program
+    # managers; Group reservations is named for no rule, so it approves nothing.
     assert store.can(PM, "overrides") and store.can(PM, "levels")
     for role in (LEAD, "Volunteer team", "Lodge & operations"):
         assert store.can(role, "overrides") and not store.can(role, "levels"), role

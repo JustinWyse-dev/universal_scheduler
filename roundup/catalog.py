@@ -3,8 +3,10 @@ and which role may approve an exception; the allowed double-bookings; equipment 
 
 The catalog holds NAC's defaults. A rule changed on the Conflicts page (store table `rule_settings`,
 turned into a dict by `roundup/rulesettings.py`) is laid over them with `using(...)` for one block of
-code, or `activate(...)` for the rest of one Streamlit run. Both live in a context variable, so one
-browser session's changes never leak into another's.
+code, or `activate(...)` for the rest of one Streamlit run. The changes are kept in Roundup's store, so
+everyone who uses that store gets them (every user of the real one; everyone on the shared demo). The
+context variable only keeps one run's rules from mixing with another run going at the same time, and
+the cached load every session shares (`ui._load`) always runs NAC's defaults.
 
 This module imports nothing from Roundup, so `config.py` can read its numbers from here.
 """
@@ -107,8 +109,8 @@ def using(overrides: dict | None):
 
 
 def activate(overrides: dict | None) -> None:
-    """The same for the rest of this run (ui.context() calls it once per Streamlit script run; each
-    session's script thread has its own context, so nothing carries over to another visitor)."""
+    """The same for the rest of this run (ui.context() calls it once per Streamlit script run with the
+    changes in that run's store; each script thread has its own context, so one run never sees another's)."""
     _OVERRIDES.set(dict(overrides or {}))
 
 

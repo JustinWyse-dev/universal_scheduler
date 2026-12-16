@@ -110,6 +110,8 @@ def span_text(start, end) -> str:
 
 def span_of(text) -> tuple[pd.Timestamp, pd.Timestamp] | None:
     """(start, end) from span_text, or None when it doesn't read as one."""
+    if blank(text):
+        return None
     try:
         a, b = str(text).split("/", 1)
         start, end = pd.Timestamp(a), pd.Timestamp(b)
@@ -118,12 +120,53 @@ def span_of(text) -> tuple[pd.Timestamp, pd.Timestamp] | None:
     return (start, end) if end > start else None
 
 
+def moved_in_source(move, start, end) -> bool:
+    """Has the booking's time changed since this move was planned? The move keeps the time it was planned
+    from in `replaces`. When the booking's time now (`start`, `end`: the source's, or an earlier move's)
+    isn't that any more, someone changed it in Outlook or Salesforce, and Roundup must not overwrite their
+    change. A move with no time kept can't be told, so it counts as current."""
+    was = span_of(move.get("replaces"))
+    if was is None:
+        return False
+    now = (pd.Timestamp(start).floor("min"), pd.Timestamp(end).floor("min"))
+    return now != (was[0].floor("min"), was[1].floor("min"))
+
+
+def stale_moves(events: pd.DataFrame, plans: Plans) -> list[dict]:
+    """The moves (drafts and published) that `merge` leaves out because the booking's time changed after
+    the move was planned, soonest first. `events` is the schedule as the sources have it (not merged).
+    Each: {"id", "event_id", "status", "title", "source", "was", "now", "to"} (the spans: planned from,
+    the booking's time now, planned to)."""
+    a = plans.assignments
+    if a is None or a.empty or events.empty:
+        return []
+    moves = a[(a["kind"] == MOVE) & a["status"].isin(["draft", "published"])]
+    if moves.empty:
+        return []
+    by_id = events.drop_duplicates("event_id").set_index("event_id")
+    now: dict[str, tuple] = {}
+    out = []
+    for m in moves.sort_values("id").to_dict("records"):  # the order merge lays them in
+        if m["event_id"] not in by_id.index or span_of(m["value"]) is None:
+            continue
+        ev = by_id.loc[m["event_id"]]
+        cur = now.get(m["event_id"], (pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])))
+        if moved_in_source(m, *cur):
+            out.append({"id": int(m["id"]), "event_id": m["event_id"], "status": m["status"],
+                        "title": ev["title"], "source": ev["source"], "was": span_of(m["replaces"]),
+                        "now": cur, "to": span_of(m["value"])})
+        else:
+            now[m["event_id"]] = span_of(m["value"])
+    return sorted(out, key=lambda x: x["now"][0])
+
+
 def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None) -> pd.DataFrame:
     """The schedule with Roundup's assignments and duties in it. Events changed by a draft carry the
     "draft" tag; `drafts_on(ev)` says what the drafts on an event are.
 
     An assignment with `replaces` takes that person's or resource's place (a swap: the old one comes off
-    the event); kind "move" gives the event the new time in `value`."""
+    the event); kind "move" gives the event the new time in `value`, unless the booking's time changed in
+    its source after the move was planned (`moved_in_source`): then the source's time stands."""
     out = events.copy()
     moved = False
     if not plans.assignments.empty and not out.empty:
@@ -138,7 +181,8 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
             old = "" if blank(a.get("replaces")) else str(a["replaces"])
             if a["kind"] == MOVE:
                 span = span_of(a["value"])
-                if span is None:
+                # The time it has here: the source's, or an earlier move's (moves go in the order made).
+                if span is None or moved_in_source(a, out.at[pos, "start"], out.at[pos, "end"]):
                     continue
                 out.at[pos, "start"], out.at[pos, "end"] = span
                 moved, what = True, str(a["value"])

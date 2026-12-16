@@ -747,14 +747,55 @@ def draft_text(ctx: ui.Context, r: dict, ev) -> str:
     return f"{name(r['value'])}{f' instead of {name(old)}' if old else ''} on {ev['title']}"
 
 
+def _span_words(span) -> str:
+    return when({"start": span[0], "end": span[1]}) if span else "an unknown time"
+
+
+def stale_move_text(m: dict) -> str:
+    """One move Roundup left out, in plain words (planning.stale_moves)."""
+    where = ui.source_name(m["source"])
+    return (f"Roundup didn't move “{m['title']}”: its time changed in {where} after the move was planned. The "
+            f"move was from {_span_words(m['was'])} to {_span_words(m['to'])}; {where} now has "
+            f"{_span_words(m['now'])}, and that time stands. Plan a new move if it's still needed.")
+
+
+def _drop_move(ctx: ui.Context, m: dict) -> None:
+    try:
+        ctx.store.update("assignments", m["id"], ctx.view.role,
+                         f"Dropped a move of “{m['title']}”: its time changed in {ui.source_name(m['source'])}",
+                         action="dropped", status="dropped")
+    except NotAllowed as e:
+        st.error(str(e))
+        return
+    done(f"Dropped the move of “{m['title']}”.")
+
+
+def stale_moves_box(ctx: ui.Context) -> None:
+    """Moves that no longer fit the booking (its time changed in the source) are left out of the schedule
+    (planning.merge). Say so, and let a planner clear them away."""
+    found = ctx.stale_moves if ctx.can("publish") else [m for m in ctx.stale_moves if m["status"] == "published"]
+    for m in found:
+        with st.container(border=True, key=f"stale-move-{m['id']}"):
+            st.markdown(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>{icons.icon('info')} Not moved:"
+                        f"</span> {html.escape(stale_move_text(m))}</div>", unsafe_allow_html=True)
+            if ctx.can("assignments") and ctx.store is not None:
+                k = ui.wkey("dropmove", m["id"])
+                if st.button("Clear this move", key=k, icon=":material/delete_sweep:", type="tertiary",
+                             help="Takes the move off Roundup's list. The booking keeps the time it has now."):
+                    _drop_move(ctx, m)
+                ui.name_button(k, f"Clear the move of {m['title']}")
+
+
 def draft_items(ctx: ui.Context) -> list[dict]:
-    """Every draft with the conflicts it would bring, soonest first."""
+    """Every draft with the conflicts it would bring, soonest first. A move left out because the booking
+    changed in its source isn't one (stale_moves_box lists it)."""
     items = []
     a = ctx.plans.assignments
     if not a.empty:
+        stale = {m["id"] for m in ctx.stale_moves} if (a["kind"] == planning.MOVE).any() else set()
         for r in a[a["status"] == "draft"].to_dict("records"):
             ev = ctx.event(r["event_id"])
-            if ev is None:
+            if ev is None or int(r["id"]) in stale:
                 continue
             text = draft_text(ctx, r, ev)
             items.append({"table": "assignments", "id": int(r["id"]), "event_id": r["event_id"], "start": ev["start"],
@@ -877,6 +918,7 @@ def render(ctx: ui.Context) -> None:
     if n_pending and ui.PAGES.get("team") is not None:
         st.page_link(ui.PAGES["team"], label=f"{ui.plural(n_pending, 'availability answer')} waiting for approval",
                      icon=":material/hourglass_top:")
+    stale_moves_box(ctx)
     # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
     tabs = ["Needs someone", "Duties", "Horses"]
     if ctx.can("publish"):

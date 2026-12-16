@@ -5,8 +5,9 @@ filters with the counts, then one card per rule hit that leads with what to do, 
 Each card shows the bookings involved ("Fix it" opens the Assign pop-up with the person or resource in
 the conflict already picked to be replaced), ready-made fixes worked out from Roundup's own data ("Ways
 to fix it": one click adds the fix as a draft, roundup/fixes.py), and the review buttons: I'm on it, Not
-a problem, Approve as an exception (the role the rules catalog names), Reopen. The Rules tab changes the
-rules themselves (roundup/rulesettings.py).
+a problem, Approve as an exception, Reopen. The Rules tab changes the rules themselves and lists the
+standing exceptions. Who may press what is narrow, and decided in roundup/rulesettings.py: the role that
+runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
 
 Every change goes through the store (rights checked, kept in the change log). Nothing here writes to
 Outlook or Salesforce: fixes are Roundup drafts until someone publishes them on Assignments.
@@ -57,12 +58,18 @@ def _approver(rule_id: str) -> str:
     return r.exception_approver if r else ""
 
 
-def _programs(v: dict, ctx: ui.Context) -> str:
+def _departments(v: dict, ctx: ui.Context) -> list[str]:
+    """The programs a hit is about: its bookings' departments, and for a rule about people the person's
+    own program too (its manager answers for them)."""
     depts = [e.get("department") for e in _events_of(v, ctx)]
-    if not depts and v["rule_id"] in rules.STAFF_RULES:
+    if v["rule_id"] in rules.STAFF_RULES:
         staff = ctx.snap.staff
-        depts = list(staff.loc[staff["name"] == v["subject"], "department"])
-    depts = [d for d in dict.fromkeys(depts) if d and d != C.UNASSIGNED]
+        depts += list(staff.loc[staff["name"] == v["subject"], "department"])
+    return [d for d in dict.fromkeys(depts) if d and d != C.UNASSIGNED]
+
+
+def _programs(v: dict, ctx: ui.Context) -> str:
+    depts = _departments(v, ctx)
     return ui.programs_phrase(depts) if depts else ""
 
 
@@ -124,22 +131,30 @@ def _due_words(r: dict, lead: str = "Decide by") -> str:
 # ---------------------------------------------------------------------------
 # The bottom line
 # ---------------------------------------------------------------------------
-def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context) -> None:
+def _span(first: date, last: date) -> str:
+    """'from Dec 16 to Jan 12' (the menu's count covers every date; this says which ones are meant)."""
+    return f"from {first:%b} {first.day} to {last:%b} {last.day}"
+
+
+def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context, first: date,
+          last: date) -> None:
+    """Drawn in the box at the top of the page (key rb_bluf): one bold sentence, then "Fix first"."""
     todo = [r for r in items if r["bucket"] == "To review"]
     held = counts["In hand"]
     if not todo:
-        line = "Nothing needs a decision in these dates."
+        line = f"Nothing needs a decision {_span(first, last)}."
         if held:
-            line = (f"Nothing new needs a decision in these dates. {ui.plural(held, 'conflict')} "
+            line = (f"Nothing new needs a decision {_span(first, last)}. {ui.plural(held, 'conflict')} "
                     f"{'is' if held == 1 else 'are'} in hand.")
-        st.markdown(f"<section class='rb-bluf rb-bluf-ok' aria-label='Bottom line'><p class='rb-bluf-line'>"
-                    f"{OK} {html.escape(line)}</p></section>", unsafe_allow_html=True)
+        st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {html.escape(line)}</p>", unsafe_allow_html=True)
         return
     n, top = len(todo), todo[0]
     start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
-    line =(f"{ui.plural(n, 'conflict')} need{'s' if n == 1 else ''} a decision."
+    line = (f"{ui.plural(n, 'conflict')} need{'s' if n == 1 else ''} a decision {_span(first, last)}."
             + (f" {held} more {'is' if held == 1 else 'are'} in hand." if held else "")
             + f" Start with {start}: {_mid_sentence(top['head'])}.")
+    st.markdown(f"<p class='rb-bluf-line'>{WARN} {html.escape(line)}</p>", unsafe_allow_html=True)
+    ui.section("Fix first")
     rows = []
     for r in todo[:FIX_FIRST]:
         when = f"{r['due_text']} (already due)" if r["overdue"] else r["due_text"]
@@ -149,9 +164,7 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
                                        if _approver(r["rule_id"]) else "") if x)
         rows.append(f"<li>{lead}<span class='rb-muted'>{' · ' + html.escape(about) if about else ''}</span></li>")
     more = f"<p class='rb-muted rb-bluf-more'>And {n - FIX_FIRST} more below.</p>" if n > FIX_FIRST else ""
-    st.markdown(f"<section class='rb-bluf' aria-label='Bottom line'><p class='rb-bluf-line'>{WARN} "
-                f"{html.escape(line)}</p><h2 class='rb-h2'>Fix first</h2><ol>{''.join(rows)}</ol>{more}</section>",
-                unsafe_allow_html=True)
+    st.markdown(f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}", unsafe_allow_html=True)
 
 
 def _counts_html(counts: dict[str, int]) -> str:
@@ -321,25 +334,35 @@ def _approval_id(ctx: ui.Context, key: str) -> int | None:
     return int(hit.iloc[0]["id"]) if not hit.empty else None
 
 
+def _scope(v: dict, ctx: ui.Context) -> dict:
+    """What the rights checks need about a hit: its programs and the viewer's own (rulesettings.py)."""
+    return {"departments": _departments(v, ctx), "mine": ctx.view.programs}
+
+
 def _approve(ctx: ui.Context, v: dict) -> None:
-    ctx.store.add("overrides", ctx.view.role, f"Approved an exception: {v['rule']} ({_when(v)})",
-                  violation_key=v["key"], rule_id=v["rule_id"], details=v["message"][:300],
-                  approved_by_role=ctx.view.role, status="active")
+    try:
+        rulesettings.approve(ctx.store, ctx.view.role, v, **_scope(v, ctx))
+    except NotAllowed as e:
+        st.error(str(e))
+        return
     assign.done(f"Approved as an exception: {v['rule']}. It stays listed under Allowed.")
 
 
 def _withdraw(ctx: ui.Context, rid: int, v: dict) -> None:
+    if not rulesettings.may_approve(ctx.view.role, v["rule_id"], **_scope(v, ctx)):
+        st.error(f"{ctx.view.role} can't withdraw an exception to “{v['rule']}”.")
+        return
     ctx.store.update("overrides", rid, ctx.view.role, f"Withdrew the exception: {v['rule']} ({_when(v)})",
                      action="withdrawn", status="withdrawn")
     assign.done(f"Withdrawn: {v['rule']} counts as a conflict again.")
 
 
 def _review(ctx: ui.Context, v: dict, state: str, reason: str, note: str) -> None:
-    role = ctx.view.role
-    word = "In hand" if state == "in_hand" else "Not a problem"
-    ctx.store.add("reviews", role, f"{word}: {v['rule']} ({_when(v)})", violation_key=v["key"],
-                  rule_id=v["rule_id"], state=state, reason=reason or "", note=(note or "").strip()[:NOTE_MAX],
-                  reviewed_by_role=role, status="active")
+    try:
+        rulesettings.review(ctx.store, ctx.view.role, v, state, reason, note, **_scope(v, ctx))
+    except NotAllowed as e:
+        st.error(str(e))
+        return
     if state == "in_hand":
         assign.done(f"In hand: {v['head']}. It still counts until it's fixed.")
     else:
@@ -354,22 +377,33 @@ def _reopen(ctx: ui.Context, v: dict) -> None:
 
 
 def _actions(v: dict, ctx: ui.Context, h: str) -> None:
-    """I'm on it, Not a problem, Approve as an exception (only the role the catalog names), Reopen."""
-    can_review = ctx.can("review") and ctx.store is not None
-    open_ = v["severity"] in ("conflict", "check")
+    """I'm on it, Not a problem, Approve as an exception, Reopen: each only for a role that may
+    (rulesettings.py: the role that answers for the rule, on its own programs; see may_clear for the rest)."""
+    if ctx.store is None:
+        return
+    role, rid, sev = ctx.view.role, v["rule_id"], v["severity"]
+    scope = _scope(v, ctx)
+    open_ = sev in ("conflict", "check")
     state = v.get("review_state") or ""
-    approver = _approver(v["rule_id"])
-    with st.container(horizontal=True, gap="small"):
-        if can_review and open_ and state != "in_hand":
+    reasons = rulesettings.clear_reasons(role, rid, sev, **scope) if open_ else ()
+    with st.container(horizontal=True, gap="small", key=f"ccact-{h}"):
+        if open_ and state != "in_hand" and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
                 note = st.text_input("Note (optional)", key=f"ioi-note-{h}", max_chars=NOTE_MAX,
                                      placeholder="For example: asking the pool for cover")
                 st.caption(NOTES)
                 if st.button("Save", key=f"ioi-save-{h}", type="primary"):
                     _review(ctx, v, "in_hand", "", note)
-        if can_review and open_:
+        if reasons:
             with st.popover("Not a problem", icon=":material/thumb_up:"):
-                why = st.radio("Why it's not a problem", REVIEW_REASONS, index=None, key=f"nap-why-{h}")
+                why = st.radio("Why it's not a problem", reasons, index=None, key=f"nap-why-{h}")
+                if len(reasons) < len(REVIEW_REASONS):
+                    approver = _approver(rid)
+                    who = rulesettings.ROLE_WORDS.get(approver, approver)
+                    if approver == rulesettings.PROGRAM_MANAGER and _programs(v, ctx):
+                        who += f" for {_programs(v, ctx)}"
+                    st.caption(f"Only {who} or Leadership can say it's fine as booked. You can say it's a "
+                               "data slip.")
                 note = st.text_input("Note (optional)", key=f"nap-note-{h}", max_chars=NOTE_MAX)
                 st.caption(NOTES + " It stays listed under Show → Not a problem and counts nowhere.")
                 if st.button("Save", key=f"nap-save-{h}", type="primary"):
@@ -377,22 +411,23 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
                         st.error("Pick why it's not a problem.")
                     else:
                         _review(ctx, v, "not_a_problem", why, note)
-        if v["severity"] == "approved":
-            rid = _approval_id(ctx, v["key"])
-            if rid is not None and ctx.can("overrides") and ctx.store is not None:
+        if sev == "approved":
+            rid_ = _approval_id(ctx, v["key"])
+            if rid_ is not None and rulesettings.may_approve(role, rid, **scope):
                 k = ui.wkey("unapprove", v["key"])
                 if st.button("Withdraw the approval", key=k, icon=":material/undo:", type="tertiary"):
-                    _withdraw(ctx, rid, v)
+                    _withdraw(ctx, rid_, v)
                 ui.name_button(k, f"Withdraw the approval: {v['rule']}, {_when(v)}")
-        elif v["severity"] == "conflict" and approver and ctx.can("overrides") and approver == ctx.view.role \
-                and ctx.store is not None:
+        elif sev == "conflict" and rulesettings.may_approve(role, rid, **scope):
             k = ui.wkey("approve", v["key"])
             if st.button("Approve as an exception", key=k, icon=":material/verified:",
                          help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
                               "keeps who approved it. Nothing changes in Outlook or Salesforce."):
                 _approve(ctx, v)
             ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
-        if can_review and state:
+        # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
+        was = sev if sev != "cleared" else catalog.state(rid)["severity"]
+        if state and rulesettings.may_reopen(role, rid, was, v.get("reviewed_by") or "", **scope):
             k = f"reopen-{h}"
             if st.button("Reopen", key=k, icon=":material/undo:", type="tertiary",
                          help="Back under To review: the review is kept in the change log."):
@@ -418,8 +453,9 @@ def _card(v: dict, ctx: ui.Context) -> None:
         meta.append(f"<span>{icons.icon('person')}Decided by: {html.escape(approver)}</span>")
     draft = bool(ctx.draft_ids & set(v["event_ids"]))
     with st.container(border=True, key=f"cc-{h}"):
-        st.markdown(f"<h3 id='{v['anchor']}' tabindex='-1' class='rb-h3 rb-cc-title'>{html.escape(v['head'])}</h3>"
-                    f"<div class='rb-cc-meta'>{' '.join(meta)}</div>"
+        ui.anchor_marker(v["anchor"])  # where "Fix first" jumps to
+        ui.subsection(v["head"], style="rb-cc-title")
+        st.markdown(f"<div class='rb-cc-meta'>{' '.join(meta)}</div>"
                     f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong>"
                     f"<span class='rb-muted'> · {html.escape(_when(v))}</span>"
                     + (f" {ui.status_badge('draft')}<span class='rb-muted'> a Roundup draft is involved</span>"
@@ -513,7 +549,8 @@ def _setting_input(rule_id: str, key: str, current, default, editable: bool):
 def _save_rule(ctx: ui.Context, r, enabled: bool, severity: str, values: dict, note: str) -> None:
     try:
         new = rulesettings.save(ctx.store, ctx.view.role, r.id, enabled=enabled, severity=severity,
-                                settings={k: v for k, v in values.items() if v is not None}, note=note)
+                                settings={k: v for k, v in values.items() if v is not None}, note=note,
+                                mine=ctx.view.programs)
     except NotAllowed as e:
         st.error(str(e))
         return
@@ -524,7 +561,7 @@ def _save_rule(ctx: ui.Context, r, enabled: bool, severity: str, values: dict, n
 
 def _reset_rule(ctx: ui.Context, r) -> None:
     try:
-        rulesettings.reset(ctx.store, ctx.view.role, r.id)
+        rulesettings.reset(ctx.store, ctx.view.role, r.id, mine=ctx.view.programs)
     except NotAllowed as e:
         st.error(str(e))
         return
@@ -540,7 +577,7 @@ def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
     with box:
         if not box.open:
             return
-        editable = rulesettings.may_change(ctx.view.role, r) and ctx.store is not None
+        editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
         st.markdown(ui._md(r.description))
         programs = "All programs" if "*" in r.programs else ", ".join(
             rulesettings.choice_label("programs", p) for p in r.programs)
@@ -560,7 +597,8 @@ def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
                 _setting_input(r.id, key, value, value, False)
             return
         if not editable:
-            st.caption(f"Only {rulesettings.who_may_change(r)} can change this rule.")
+            who = rulesettings.who_may_change(r)
+            st.caption(f"Only {who[:1].lower() + who[1:] if who != 'Leadership' else who} can change this rule.")
         enabled = st.toggle("On: Roundup checks this rule", value=state["enabled"], key=f"rs-{r.id}-on",
                             disabled=not editable, help="Off: its hits disappear everywhere until it's on again.")
         sevs = list(rulesettings.SEVERITY_WORDS)
@@ -583,11 +621,44 @@ def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
                 _reset_rule(ctx, r)
 
 
+def _any_of(kinds) -> str:
+    """"session, day group or camp"; "any booking" when the exception names no kind."""
+    kinds = list(kinds)
+    if len(kinds) < 2:
+        return kinds[0] if kinds else "any booking"
+    return ", ".join(kinds[:-1]) + " or " + kinds[-1]
+
+
+def _standing_exceptions() -> None:
+    """The double-bookings the rules catalog allows on purpose (read only: they change in the catalog)."""
+    found = catalog.allowed()
+    ui.section("Standing exceptions")
+    st.caption("Double-bookings NAC allows on purpose. Roundup never flags these. They are changed in the rules "
+               "catalog, not here.")
+    if not found:
+        st.markdown("None.")
+        return
+    rows = []
+    for a in found:
+        r = catalog.rule(a.rule)
+        first, second = _any_of(a.first_types), _any_of(a.second_types)
+        badge = " <span class='rb-badge'>To confirm</span>" if a.status != "confirmed" else ""
+        rows.append(f"<li><strong>{html.escape(a.description)}</strong>{badge}<br><span class='rb-muted'>"
+                    f"Rule: {html.escape(r.name if r else a.rule)} · A {html.escape(first)} with a "
+                    f"{html.escape(second)} at the same time · Approved by: {html.escape(a.approver)}"
+                    f" · From: {html.escape(a.source)}</span></li>")
+    st.markdown(f"<ul class='rb-standing'>{''.join(rows)}</ul>", unsafe_allow_html=True)
+
+
 def _rules_tab(ctx: ui.Context) -> None:
     changed = rulesettings.overrides(ctx.plans)
-    st.caption("NAC's rules as Roundup checks them. Leadership can change any rule; a program manager, Lodge & "
-               "operations or the volunteer team the rules whose exceptions they approve. A change applies on "
-               "every page at once, and the change log keeps who made it.")
+    st.caption("NAC's rules as Roundup checks them. Each rule is changed by the role that approves its "
+               "exceptions: a program manager for its own programs, Leadership for hours and days off, Lodge & "
+               "operations for vehicles and rooms, the volunteer team for volunteers. A change applies on every "
+               "page at once, and the change log keeps who made it.")
+    if ctx.snap.mode == "sample" and C.DEMO_STORE == "shared":
+        st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>Changes here apply to everyone using this "
+                    "demo until someone chooses Start the demo over.</span></div>", unsafe_allow_html=True)
     if changed:
         rows = []
         for rid, entry in changed.items():
@@ -610,6 +681,7 @@ def _rules_tab(ctx: ui.Context) -> None:
             r = catalog.rule(rid)
             if r is not None:
                 _rule(ctx, r, changed.get(rid))
+    _standing_exceptions()
 
 
 # ---------------------------------------------------------------------------
@@ -731,7 +803,7 @@ def _keep_choices_valid(rule_names: list[str]) -> None:
 def render(ctx: ui.Context) -> None:
     st.title("Conflicts", anchor=False)
     assign.show_done()
-    bluf = st.container()
+    bluf = st.container(key="rb_bluf")  # the bottom line, filled in once the dates and filters are read
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
     _keep_choices_valid(rule_names)
@@ -750,7 +822,7 @@ def render(ctx: ui.Context) -> None:
     wanted = [r for r in items if r["bucket"] in show and (not picked or r["rule"] in picked)]
     shown = wanted[:st.session_state.get("conf_limit", CARDS)]
     with bluf:
-        _bluf(items, counts, {r["key"] for r in shown}, ctx)
+        _bluf(items, counts, {r["key"] for r in shown}, ctx, first, last)
     st.markdown(_counts_html(counts), unsafe_allow_html=True)
 
     with_estimates = st.session_state.get("conf_estimates", False)

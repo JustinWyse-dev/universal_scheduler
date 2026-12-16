@@ -95,7 +95,8 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("event_id", "TEXT NOT NULL", "Event_Key__c"),         # the event's id in Roundup (a Salesforce Id once live)
         ("kind", "TEXT NOT NULL", "Type__c"),                  # staff | horse | room | vehicle | equipment | move
         ("value", "TEXT NOT NULL", "Assigned__c"),             # staff id, or the resource's name; move: "start/end"
-        ("status", "TEXT NOT NULL DEFAULT 'draft'", "Status__c"),  # draft | published
+        ("status", "TEXT NOT NULL DEFAULT 'draft'", "Status__c"),  # draft | published | dropped (a move whose
+                                                               # booking changed in its source; never applied)
         ("created_by_role", "TEXT", "Created_By_Role__c"),
         ("replaces", "TEXT", "Replaces__c"),                   # the staff id or resource it takes the place of
                                                                # (blank = an addition); move: the old "start/end"
@@ -196,9 +197,13 @@ REVIEW_REASONS = ("Same booking entered twice", "Fine as booked", "Data slip in 
 NOTE_MAX = 200
 
 # What each "View as" role may change (section 7 of the build brief). Everything else is view only.
-# Dec 16, 2026: the owner asked for conflicts to be reviewed and rules set on the Conflicts page by the role
-# the rules catalog names: "review" (I'm on it / Not a problem), "rules" (Conflicts > Rules, only the rules
-# whose exceptions the role approves; Leadership any) and "overrides" (approve an exception, same roles).
+# The Conflicts page needs three more: "review" (I'm on it, Not a problem), "rules" (Conflicts > Rules) and
+# "overrides" (approve an exception). These say only which tables a role may write. Which rules and hits
+# it may act on is narrower, and lives in roundup/rulesettings.py: the role the rules catalog names to
+# approve a rule's exceptions decides its hits (a program manager on its own programs), because that is
+# the role that runs what the rule is about. Leadership approves hours and days off; Lodge & operations
+# vehicles and rooms; the volunteer team volunteers still needed. Group reservations runs no rule, so it
+# may only mark checks and data slips (never a person double-booked).
 RIGHTS: dict[str, set[str]] = {
     "Leadership": {"review", "rules", "overrides"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
