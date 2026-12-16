@@ -29,7 +29,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import catalog, data, eqsync, groupsplan, people, planning, rules, skiseason, skisync, ui
+from .. import catalog, data, eqsync, groupsplan, people, planning, readiness, rules, skiseason, skisync, ui
 from ..sources import equestrian, ski
 from .prepare import reader as sf_reader
 
@@ -765,6 +765,76 @@ def _tv_link(ctx: ui.Context, day: date) -> None:
                         "Opens in a new tab.")
 
 
+def ski_shortfalls(ctx: ui.Context, day: date) -> dict:
+    """What a day is short of, from the sheets Roundup reads (read-only): lessons with no instructor,
+    half days where Salesforce has more people booked than the sheet shows, and volunteer spots."""
+    evs = ui.on_day(_ski_events(ctx, day, day), day)
+    no_inst = [e["event_id"] for e in evs.to_dict("records")
+               if e["status"] != "cancelled" and ctx.status(e).applies and ctx.status(e).key == readiness.NO_INSTRUCTOR]
+    gaps = []
+    for h in skisync.HALVES:
+        r = ctx.ski_sync.get((day, h))
+        if r and r.get("gap") is not None and pd.notna(r["gap"]) and int(r["gap"]) > 0:
+            gaps.append((h, int(r["gap"]), list(r.get("offering_ids") or [])))
+    vols = ctx.snap.ski_volunteers
+    short = skiseason.short(vols, day, day) if vols is not None else pd.DataFrame()
+    return {"no_instructor": no_inst, "gaps": gaps, "vol_short": short}
+
+
+def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
+    """One line: what a day is short of. Every count opens its list (never a dead end)."""
+    s = ski_shortfalls(ctx, day)
+    n_vol = int(s["vol_short"]["short"].sum()) if not s["vol_short"].empty else 0
+    head = f"{label} · {day:%a %b} {day.day}"
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_strip_ski_{day}"):
+        st.markdown(f"**{html.escape(head)}:**")
+        if not (s["no_instructor"] or s["gaps"] or n_vol):
+            st.markdown("<span class='rb-st rb-st-ready'>✓ Nothing short</span>", unsafe_allow_html=True)
+            return
+        if s["no_instructor"]:
+            n = len(s["no_instructor"])
+            st.button(f"✕ {n} {'lesson has' if n == 1 else 'lessons have'} no instructor",
+                      key=f"rb_strip_r_ski_{day}", on_click=ui.open_details,
+                      args=(s["no_instructor"], PAGE, f"No instructor · {head}"))
+        for h, gap, ids in s["gaps"]:
+            st.button(f"! {h}: {gap} booked in Salesforce, not on the sheet", key=f"rb_strip_o_ski_{day}_{h}",
+                      on_click=ui.open_details, args=(ids, PAGE, f"Salesforce bookings, {h} · {head}"),
+                      disabled=not ids)
+        if n_vol:
+            with st.popover(f"! {n_vol} volunteer spot{'s' if n_vol != 1 else ''} short"):
+                for r in s["vol_short"].to_dict("records"):
+                    st.markdown(f"- {r['area'].capitalize()}: {r['role']} ({r['shift']}), {int(r['short'])} short")
+
+
+def _ski_mismatches(ctx: ui.Context, today: date, days: int = 14) -> None:
+    """Half days in the next two weeks where Salesforce and the sheet disagree (totals, never booking by booking)."""
+    rows = []
+    for i in range(days):
+        d = today + timedelta(days=i)
+        for h in skisync.HALVES:
+            r = ctx.ski_sync.get((d, h))
+            if not r or not r["offerings"] or not r["on_sheet"]:
+                continue
+            gap = 0 if r["gap"] is None or pd.isna(r["gap"]) else int(r["gap"])
+            if gap:
+                rows.append({"day": d, "half": h, "booked": int(r["booked"]), "people": int(r["people"]), "gap": gap,
+                             "ids": list(r.get("offering_ids") or []) + list(r.get("lesson_ids") or [])})
+    ui.subsection("Salesforce and the sheet disagree, next two weeks")
+    if not rows:
+        st.markdown("<span class='rb-st rb-st-ready'>✓ The sheet and Salesforce agree on every half day it "
+                    "covers.</span>", unsafe_allow_html=True)
+        return
+    table = pd.DataFrame({
+        "Day": [r["day"] for r in rows], "Half": [r["half"] for r in rows],
+        "Booked in Salesforce": [r["booked"] for r in rows], "People on the sheet": [r["people"] for r in rows],
+        "What to check": [f"! {r['gap']} booked, not on the sheet" if r["gap"] > 0 else
+                          f"ⓘ the sheet has {-r['gap']} more (make-ups or late bookings?)" for r in rows]})
+    ui.event_table(table, [r["ids"] for r in rows], "ski-mismatch", PAGE,
+                   headings=[f"{r['half']} · {r['day']:%a %b} {r['day'].day}" for r in rows],
+                   hint="Tick a row to open that half day's bookings and lessons.", width="stretch",
+                   column_config={"Day": st.column_config.DateColumn(format="ddd MMM D")})
+
+
 def _sheet_link() -> None:
     url = C.SHEET_LINKS.get("ski", "")
     if url:
@@ -785,7 +855,10 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
                                  on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
             _tv_link(ctx, st.session_state.get("ski_day") or day)
             _sheet_link()
-        _ski_day(ctx, st.session_state.get("ski_day") or day)
+        picked = st.session_state.get("ski_day") or day
+        _ski_short_strip(ctx, picked, "Short")
+        _ski_short_strip(ctx, picked + timedelta(days=1), "Short the day after")
+        _ski_day(ctx, picked)
     with tabs[1]:
         _ski_week(ctx, days, today)
     with tabs[2]:
@@ -799,6 +872,7 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     with tabs[6]:
         _ski_calendar(ctx, days, today)
     with tabs[7]:
+        _ski_mismatches(ctx, today)
         _ski_bookings_week(ctx, days, today)
 
 
