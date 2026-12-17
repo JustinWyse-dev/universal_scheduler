@@ -342,6 +342,9 @@ TV_NEXT_MINUTES = 75        # lessons starting within this many minutes are high
 TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so a day is always ahead
 TV_SHIFT_DAYS = 7           # "Shifts to pick up" along the bottom looks this many days ahead (today included)
 TV_SHIFTS_SHOWN = 4         # and lists this many, soonest first, then "+ 3 more"
+# The short address that band gives for Roundup's Home ("roundup.example.org/home"), to type into a phone. Blank:
+# the address the board is open at, plus /home (none when that is this computer's own, localhost).
+TV_HOME_ADDRESS = os.environ.get("ROUNDUP_TV_HOME_ADDRESS", "").strip()
 
 # ---------------------------------------------------------------------------
 # Roundup's own store (roundup/store.py): availability, duties, assignments, horses
