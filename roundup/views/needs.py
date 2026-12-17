@@ -10,7 +10,8 @@ the first to confirm gets it (views/offer.py). Volunteer spots can be offered to
 
 The ranges are the day, this week (to Sunday), next week (Monday to Sunday) and the next 14 days, and one
 plain line says where a source's data stops inside them. Who's free opens on the first of My programs, with
-that program's own time blocks; a program manager assigns anyone listed to a booking then in one click.
+that program's own time blocks; a program manager's Assign button beside a name opens the Assign form on that
+person for what's booked then. Behind any pop-up opened for one booking, the page names that booking.
 
 The Volunteers tab is the volunteer team's view (it opens first for them): every volunteer spot still to
 fill, once (bookings that ask for volunteers, and the ski team's front- and back-of-house shifts), how short
@@ -32,8 +33,7 @@ from .. import store as rstore
 from . import offer
 
 PAGE = "needs"
-RANGE_HELP = ("The day and This week start on the day picked at the top; This week runs to Sunday. Next week is "
-              "the Monday to Sunday after it.")
+RANGE_HELP = "From the day picked at the top. This week runs to Sunday; Next week is the Monday to Sunday after it."
 STAFFING = ("instructor", "staff")
 NEED_KEYS = ("event_id", "title", "start", "end", "program_code", "kind", "count")
 OK, WARN = "✔︎", "⚠︎"  # drawn as text marks, never as emoji
@@ -61,9 +61,14 @@ def _offer_section(ctx: ui.Context, need: dict) -> None:
     offer.offer_form(ctx, ev, kind, int(need.get("count") or 1), key=f"offer-{ui.wkey(need['event_id'], kind)}")
 
 
-def _pick(form: str, staff_id: str) -> None:
-    """An Assign button beside a name in Who could cover: the Assign form under the list opens on them."""
-    st.session_state[f"{form}-all"] = False
+def _open_form_on(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> None:
+    """Open an Assign form (assign.assign_form, keys starting with `form`) on one person. Someone free for the
+    time asked about but not for the whole booking is still in it: the form then lists everyone, and its
+    check says what the choice would break."""
+    ev = ctx.event(event_id)
+    free = (needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
+                                  ev.get("program_code") or "", ctx.plans) if ev is not None else pd.DataFrame())
+    st.session_state[f"{form}-all"] = free.empty or staff_id not in set(free["staff_id"])
     st.session_state[f"{form}-who"] = staff_id
 
 
@@ -78,8 +83,9 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     free = free[~free["staff_id"].isin(no)] if not free.empty and no else free  # never who said they can't
     can = ctx.can("assignments")
     form = f"cover-asg-{need['event_id']}"
-    _free_table(free, f"cover-{need['event_id']}", code, can, ctx.levels,
-                on_assign=(lambda sid: _pick(form, sid)) if can else None, target=need["title"])
+    # Assign beside a name opens the Assign form under the list on that person.
+    _free_table(free, f"cover-{need['event_id']}", code, can, ctx.levels, target=need["title"],
+                on_assign=(lambda sid: _open_form_on(ctx, form, need["event_id"], sid)) if can else None)
     if can:
         from . import assign
         ui.section("Assign someone")
@@ -129,17 +135,12 @@ def _close_assign() -> None:
 
 
 def _preset(ctx: ui.Context, event_id: str, staff_id: str) -> None:
-    """Open the Assign form on the person picked, once per booking (after that the choice is the planner's).
-    Free for the time block but not for the whole booking, they're still in the form: it then lists
-    everyone, and its check says what the choice would break."""
+    """Open the pop-up's Assign form on the person picked, once per booking (after that the choice is the
+    planner's)."""
     if st.session_state.get(PRESET) == (event_id, staff_id):
         return
     st.session_state[PRESET] = (event_id, staff_id)
-    ev = ctx.event(event_id)
-    free = (needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
-                                  ev.get("program_code") or "", ctx.plans) if ev is not None else pd.DataFrame())
-    st.session_state[f"{ASG}-all"] = free.empty or staff_id not in set(free["staff_id"])
-    st.session_state[f"{ASG}-who"] = staff_id
+    _open_form_on(ctx, ASG, event_id, staff_id)
 
 
 @st.dialog("Assign", width="large", on_dismiss=_close_assign)
@@ -431,8 +432,8 @@ def _volunteers_tab(ctx: ui.Context, day: date, sources: list, focus: dict | Non
         st.page_link(ui.PAGES["programs"], label="Open the ski volunteer sheets (Program schedules)",
                      icon=":material/view_timeline:", query_params={"cal": "ski"})
     if ui.PAGES.get("prepare") is not None:
-        st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for the session sheet (Prepare files)",
-                     icon=":material/upload_file:")
+        st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for the Equestrian session sheet "
+                                                "(Prepare files)", icon=":material/upload_file:")
 
 
 def _picked() -> None:
