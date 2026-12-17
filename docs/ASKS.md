@@ -65,8 +65,9 @@ shows the calendar's events, and its "isn't shared with Roundup yet" note goes a
 **To:** NAC IT.
 
 > Please leave the `Roundup.Volunteer` app role on "NAC Roundup sign-in" unassigned for now, and don't
-> create guest accounts for volunteers. Volunteers have no NAC Microsoft accounts, Roundup leaves people
-> outside NAC out of its data on purpose, and volunteers keep signing up for shifts in HandsOn Connect; the
+> create guest accounts for volunteers. Volunteers have no NAC Microsoft accounts, Roundup shows
+> volunteers only as counts (or as a first name and last initial on NAC's own copy, if the owner turns that
+> on), so they need no sign-in, and volunteers keep signing up for shifts in HandsOn Connect; the
 > volunteer team has its own role, `Roundup.VolunteerTeam`. To check: in the Entra admin center,
 > Enterprise applications > NAC Roundup sign-in > Users and groups lists nobody with `Roundup.Volunteer`.
 
@@ -79,13 +80,17 @@ shows the calendar's events, and its "isn't shared with Roundup yet" note goes a
 > Service plan with one instance, a container registry, a storage account with a file share and daily
 > backup, a deploy identity for GitHub that stores no password (or IT deploys by hand), and the "NAC
 > Roundup sign-in" app registration with Require authentication, Roundup's eight app roles, Assignment
-> required set to Yes and one test person per role. Please also tell us which IT role will look after the
-> registration and assign roles. Today the only copy several people can open is the public demo, where
-> anyone can pick any role and the change log can't tell testers apart; on Azure everyone signs in with
-> their NAC account and Entra decides their role. Real data comes later (step A7), only after sign-in
-> works and the owner signs off. To check: the guide's go-live checklist passes on sample data; a private
-> browser window is sent to the NAC sign-in page; each test person sees their own role's view; and someone
-> with no role sees only the notice that they don't have a Roundup role yet.
+> required set to Yes and one test person per role except `Roundup.Volunteer` (see ask 3). Once A6 works,
+> please also set the app setting `ROUNDUP_AUTH=azure` and keep `DATA_MODE=sample`, so Roundup takes each
+> person's role from Entra while it still shows invented data; step A7 later adds only `ROUNDUP_DATA_DIR`
+> and `DATA_MODE=real`. Please also tell us which IT role will look after the registration and assign
+> roles. Today the only copy several people can open is the public demo, where anyone can pick any role and
+> the change log can't tell testers apart; on Azure everyone signs in with their NAC account and Entra
+> decides their role. Real data comes later (step A7), only after sign-in works and the owner signs off.
+> To check, on sample data, the sign-in items of the guide's go-live checklist: the address answers with a
+> redirect (302) to the NAC sign-in page, and a private browser window is sent there; each test person
+> sees their own role's view, with no "View as" selector; and an account with no Roundup role is refused
+> at Microsoft's sign-in.
 
 Later asks for IT come with later steps; section 5 of
 [FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md) lists them. With ask 5: the app's
@@ -101,7 +106,8 @@ names, emails and departments from the directory.
 send it with the ask. Live reading runs only on a host NAC approves, such as the Azure copy in ask 4.
 
 > Please set up read-only access for Roundup as the attached guide (SALESFORCE_CONNECT.md) sets out, in a
-> sandbox first: a **Roundup Read Only** permission set (Read on the objects it lists, field-level security
+> sandbox first, then in production for the smoke test and the two-week parallel run: a **Roundup Read
+> Only** permission set (Read on the objects it lists, field-level security
 > on the listed fields only, API Enabled, nothing else); an integration user with the Salesforce
 > Integration license and the Minimum Access - API Only Integrations profile, its login IP ranges limited
 > to Roundup's host; and an External Client App using the client credentials flow with the `api` scope
@@ -130,8 +136,10 @@ send it with the ask. Live reading runs only on a host NAC approves, such as the
 
 **Why (for the owner):** Roundup reads volunteer shifts from a HandsOn Connect file dropped in by hand
 (`roundup/sources/manual.py`). If the tool or its export changes, Roundup needs a new reader, not a new
-system; knowing early keeps the volunteer views working. **Done when** the answer is filed here and the
-column list is in hand.
+system; knowing early keeps the volunteer views working. **Done when** the answer is in hand (kept off
+the repository, for example in `data_private/` or the owner's mail: a reply carries a person's name and
+contact details, and this repository is public) and the column list is confirmed. Record only the date in
+the table above.
 
 ## Files NAC still owes
 
@@ -150,7 +158,8 @@ confirm each file's layout before anyone changes the reader for it.
 > drops every name as it reads them. To check: once the owner has read them in, the three tabs show this
 > week's counts.
 
-**Then (owner):** check the columns against `roundup/sources/ski_extra.py` with the team, then:
+**Then (owner):** check the columns against `roundup/sources/ski_extra.py` with the team, then run the
+first command once for each volunteer sheet (front of house, then back of house):
 
 ```powershell
 .\.venv\Scripts\python.exe -m roundup.import_schedule ski-volunteers "<path to the volunteer sheet>"

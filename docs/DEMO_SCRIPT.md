@@ -7,13 +7,17 @@ a projector and on the public demo at https://nac-roundup-demo.streamlit.app. Ev
 in the sample, so it is there every time.
 
 **One shared demo.** Everyone using the public demo shares one invented schedule, so another tester's
-changes show up for you too. Step 0 puts it back to its starting point. It also starts over by itself each
-night, and whenever the live copy restarts or is updated. After some hours without a visitor it goes to
-sleep, and the first visitor wakes it, so open the link a few minutes before you present.
+changes show up for you too, and on the TV board. Type only invented names and text: whatever you type
+shows to every visitor until the demo starts over. Step 0 puts it back to its starting point. It also starts
+over by itself each night, and whenever the live copy restarts or is updated. After some hours without a
+visitor it goes to sleep, and the first visitor wakes it, so open the link a few minutes before you present.
 
-**Each scene starts from a link.** `as=` picks the role under **View as**, `programs=` a program
-manager's programs (`rec`, `ski`), and `day=` the day, so a scene looks the same whatever today's date is.
-The sample covers Nov 30, 2026 to Jan 4, 2027; its ski sheet covers Dec 7 to Dec 18.
+**Each scene starts from a link and a day.** `as=` picks the role under **View as**, and `programs=` a
+program manager's programs (`rec`, `ski`). The invented schedule moves forward by whole weeks so that
+today always falls in its first week, so each scene names its day by the weekday: **this week** is the
+current week, Monday to Sunday, and **next week** is the one after. Go to the day with the arrows beside
+**Today** at the top of Home (or the date box beside them), or with the row of days on a program's page.
+The sample runs from last week to four weeks ahead; its ski sheet covers this Monday to next Friday.
 
 | Step | Task | Role | Time |
 |---|---|---|---|
@@ -43,16 +47,17 @@ Say: Everything here is invented. Roundup reads NAC's systems and never changes 
 
 ## 1. Morning check (2.5 minutes)
 
-"Is my program covered today and tomorrow? What's red or orange?" As a Recreation program manager on
-Wednesday, December 16.
+"Is my program covered today and tomorrow? What's red or orange?" As a Recreation program manager, on
+**next Wednesday**.
 
-https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-16
+https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 
+- Home opens on today. Go to next Wednesday with the arrow beside **Today** (or the date box).
 - The line under the header says **Data as of** (how fresh the picture is) and **Viewing as Program
   manager · Recreation**.
 - **To do** comes first: what's waiting for you, most urgent first, such as this week's conflicts to
   review, a lesson whose instructor can't make it, and availability answers to approve. It counts from
-  today, not from the day in the link, so its list changes from one demo to the next: point it out and
+  today, not from the day on screen, so its list changes from one demo to the next: point it out and
   move on.
 - The row of numbers for the day answers the question at a glance: 11 programs, groups and lessons,
   none without an instructor, none needing more people, and 8 conflicts.
@@ -73,15 +78,16 @@ spreadsheet.
 ## 2. Someone calls out (2.5 minutes)
 
 "An instructor calls out at 7:30 AM. Find the lessons affected and who could cover them." As a Recreation
-program manager on Saturday, December 12.
+program manager, on **this Saturday**.
 
-https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-12
+https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 
-1. Open the **Who's working** tab under the schedule. Tick the row of the instructor who is on three things
+1. Go to this Saturday (the arrows beside **Today**, or the date box). Open the **Who's working** tab under
+   the schedule. Tick the row of the instructor who is on three things
    that day, 10:30 AM to 6:30 PM (in the sample, Harper Cirque, an invented name). Their day opens: a
    10:30 AM Teambuilding group and a 12:45 PM Fat Tire Biking group, each with a second instructor, and a
    5:15 PM Indoor Climbing lesson they teach alone.
-2. Close it. In the sidebar menu, under **Plan**, open **Open needs**, then its **Who's free** tab.
+2. Close it. In the sidebar menu, under **Fix**, open **Open needs**, then its **Who's free** tab.
 3. Pick **Time block** 5:15–6:30 PM and **Program** Indoor Climbing (IC), the lesson with nobody else on
    it: 11 people who can teach it are free then. Each row says whether asking them adds hours, their hours
    this week, what they have just before and after, and their level.
@@ -94,16 +100,16 @@ once, or on approved time off. It changes nothing in Outlook or Salesforce.
 ## 3. Tomorrow's ski grid (2 minutes)
 
 "Who's short, who's on flex, and what's offsite?" For tomorrow, as a Ski & Snowboard program manager on
-Friday, December 11: tomorrow is Saturday, December 12.
+**this Friday**: tomorrow is this Saturday.
 
-https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski&day=2026-12-11
+https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski
 
-- **Program schedules · Ski & Snowboard** opens on its **Today** tab for Friday. The two lines at the top
-  answer "what's short": **Short · Fri Dec 11** and **Short the day after · Sat Dec 12**. Saturday has
-  ✕ 2 lessons with no instructor, ! 2 afternoon bookings in Salesforce that aren't on the sheet, and
-  ! 3 volunteer spots short. Each count opens its list: the volunteer one names the spots (the check-in
-  desk and equipment fitting, both in the afternoon).
-- Click **Sat 12/12** in the row of days. The board sums the day up in words: 12 lessons, 7 instructors
+- **Program schedules · Ski & Snowboard** opens on its **Day** tab. Pick Friday in the row of days. The two
+  lines at the top answer "what's short": **Short** for Friday and **Short the day after** for Saturday.
+  Saturday has ✕ 2 lessons with no instructor, ! 2 afternoon bookings in Salesforce that aren't on the
+  sheet, and ! 3 volunteer spots short. Each count opens its list: the volunteer one names the spots (the
+  check-in desk and equipment fitting, both in the afternoon).
+- Click **Tomorrow** (or Saturday in the row of days). The board sums the day up in words: 12 lessons, 7 instructors
   on shift, 2 flex, 2 on call and 2 that need an instructor. Those two lessons have a row of their own near
   the top, ✕ No instructor, just under what's booked in Salesforce. The two flex instructors are at the
   bottom, both On call: free to cover. One lesson is marked At Canyons: it's offsite.
@@ -114,11 +120,11 @@ says what's short before the morning starts.
 
 ## 4. The big picture (2 minutes)
 
-"The whole day, every program, on one screen." As Leadership on Wednesday, December 16.
+"The whole day, every program, on one screen." As Leadership, on **next Wednesday**.
 
-https://nac-roundup-demo.streamlit.app/?as=leadership&day=2026-12-16
+https://nac-roundup-demo.streamlit.app/?as=leadership
 
-- Home opens on **Time blocks**: a row per calendar (Rec, Ski & Snowboard, Equestrian, Camps, SLC School
+- Go to next Wednesday (the arrow beside **Today**, or the date box). Home shows **Time blocks**: a row per calendar (Rec, Ski & Snowboard, Equestrian, Camps, SLC School
   District) and a column per time block. What's wrong is written in the cell, with an orange edge:
   "Conflict:" on Recreation's snowshoeing and pickleball bookings and on the Camps Winter Club, "needs
   volunteers" on three Equestrian lessons.

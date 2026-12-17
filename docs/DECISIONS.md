@@ -141,7 +141,8 @@ keeps working as it does today.
 
 - **Today:** Roundup only reads the shared calendars. Staff see Roundup's assignments in Roundup, or add
   My schedule's calendar file (`.ics`) to Outlook or a phone themselves.
-- **Where:** the calendar file is made in `roundup/views/my_schedule.py`; Outlook is read only through
+- **Where:** the calendar file is made by `roundup/ics.py` and offered on My schedule
+  (`roundup/views/my_schedule.py`); Outlook is read only through
   `/refresh-data` (`.claude/commands/refresh-data.md`) and `roundup/sources/outlook.py`.
 - **The proposal:** put published assignments straight onto people's Outlook calendars.
 - **Decides:** the owner and Leadership, with NAC IT.

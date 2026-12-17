@@ -36,6 +36,7 @@ files by itself. Roundup still writes nothing to Outlook, Salesforce, Metabase o
 | `ROUNDUP_AUTH` | `azure` | Take who is signed in, and their role, from App Service Authentication. Off unless set |
 | `WEBSITES_PORT` | `8000` | Tells App Service which port the container listens on (Option A only) |
 | `TZ` | `America/Denver` | NAC's clock for times the app stamps itself (the image sets it too) |
+| `ROUNDUP_TV_HOME_ADDRESS` | optional, e.g. `roundup.example.org/home` | The short address the TV board's "Shifts to pick up" band shows. With sign-in on, the board uses the address it is open at; set this only if a proxy hides it |
 
 Leave `SF_MODE` unset: Roundup then reads Salesforce from the Metabase copy in the snapshot. Reading
 Salesforce live has its own checklist in [SALESFORCE_CONNECT.md](SALESFORCE_CONNECT.md).
@@ -242,6 +243,13 @@ token. A role change reaches Roundup the next time the person signs in (or after
 > any other host, and don't add another route to the container. If Authentication ever has to go off,
 > stop the app first (`az webapp stop --resource-group $rg --name $app`).
 
+Once a private browser window asks for a NAC sign-in, turn on Roundup's side of sign-in, still on sample
+data, so each test person gets the role Entra gives them:
+
+```powershell
+az webapp config appsettings set --resource-group $rg --name $app --settings ROUNDUP_AUTH=azure DATA_MODE=sample
+```
+
 ### A7. Switch to real data
 
 Only after A6 works (a private browser window asks for a NAC sign-in):
@@ -329,11 +337,12 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
 - [ ] Authentication is on with **Require authentication**; a private browser window is sent to the NAC
       sign-in; `curl.exe -s -o NUL -w "%{http_code}" "https://<default domain>/"` answers 302, not 200.
 - [ ] App roles exist; **Assignment required** is Yes; each group has its role.
-- [ ] One test person per role signs in and sees the right view (the role comes from Entra; there is no
-      "View as" selector, and `?as=` in the address is ignored). Someone with no role sees "doesn't have a
-      Roundup role yet" and nothing else. A staff member or volunteer sees their own schedule when their
-      sign-in address is one of the addresses on the shared calendars; a program manager opens on the
-      program their address belongs to.
+- [ ] One test person per role, except Volunteer (no one holds that role for now: ask 3 in
+      [ASKS.md](ASKS.md)), signs in and sees the right view (the role comes from Entra; there is no
+      "View as" selector, and `?as=` in the address is ignored). Someone with no role is refused at
+      Microsoft's sign-in (Assignment required); if that setting is ever off, Roundup shows only "doesn't
+      have a Roundup role yet". A staff member sees their own schedule when their sign-in address is one of
+      the addresses on the shared calendars; a program manager opens on the program their address belongs to.
 - [ ] App settings: `DATA_MODE=real`, `ROUNDUP_DATA_DIR=/mnt/roundup-data`, `ROUNDUP_AUTH=azure`,
       `WEBSITES_PORT=8000` (Option A), `TZ=America/Denver`. No secrets in the repository or the image.
 - [ ] The share is mounted; a refresh has been uploaded; the header's **Data as of** is today's;
