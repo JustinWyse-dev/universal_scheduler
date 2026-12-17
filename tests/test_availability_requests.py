@@ -119,5 +119,6 @@ def test_coverage_counts_free_off_and_unknown():
     cov = avail.coverage(planning.Plans.from_store(db), ["ash-ridge", "bay-cedar"], MON, MON)
     morning = cov[cov["part"] == "Morning"].iloc[0]
     assert (morning["free"], morning["off"], morning["unknown"]) == (1, 0, 1)
+    assert (morning["free_ids"], morning["unknown_ids"]) == (["ash-ridge"], ["bay-cedar"])  # who, for staff
     evening = cov[cov["part"] == "Evening"].iloc[0]
-    assert (evening["free"], evening["off"]) == (0, 1)
+    assert (evening["free"], evening["off"], evening["free_ids"]) == (0, 1, [])

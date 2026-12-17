@@ -110,6 +110,10 @@ def test_waiting_counts_each_kind_in_my_programs_only():
     assert ui.View(role=LEAD, departments=["Recreation"]).programs == []
     every = avail.waiting(plans, staff, ui.View(role=LEAD).programs)
     assert avail.counts(every)["time_off"] == 2 and avail.to_approve(every) == 5
+    # Someone no longer on the staff list is on no page to approve, so they aren't counted either.
+    db.propose_availability(STAFF, "gone-away", "gone-away", "Time off", "availability_exceptions",
+                            day=date(2027, 1, 14), kind="off")
+    assert avail.to_approve(avail.waiting(planning.Plans.from_store(db), staff, [])) == 5
     # Nothing waiting: no words at all.
     assert avail.label(avail.waiting(planning.Plans.from_store(fresh()), staff, ["Recreation"])) == ""
 

@@ -348,7 +348,9 @@ def waiting(plans: planning.Plans, staff: pd.DataFrame, programs=(), *, events: 
     What a role may do about them (approve, publish) is the caller's business: store.RIGHTS."""
     people = team(staff, programs)
     found: dict[str, list] = {k: [] for k in KINDS}
-    found.update(pending(plans, people))
+    # Every program: everyone on the staff list (a row for someone no longer on it is on no page to approve).
+    known = people if people is not None or staff.empty else set(staff["staff_id"])
+    found.update(pending(plans, known))
     if events is not None and now is not None and not events.empty:
         mine = scope(events, staff, programs)
         found["drafts"] = drafts(plans, mine, now.date() if isinstance(now, datetime) else now, stale)
