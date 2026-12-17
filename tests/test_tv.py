@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
+import pytest
 
 from roundup import config as C
-from roundup import skiseason, tv
+from roundup import readiness, rules, skiseason, skisync, tv
 from roundup.sources import ski_extra
+from roundup.theme import NEEDS, NO_INSTRUCTOR
 from roundup.views import tv as tv_view
 
-from .conftest import SAT, ev, events, person, staff_df
+from .conftest import SAT, ev, events, person, resources_df, staff_df
 
 DAY = date.fromisoformat(SAT)
 
@@ -222,6 +224,203 @@ def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
     shifts, band = wall()
     assert [(s.event_id, s.offered) for s in shifts] == [("pm", False), ("grp", False), ("eq", False)]
     assert "Offered on Home" not in band
+
+
+# ---------------------------------------------------------------------------
+# The wall agrees with Roundup: each booking once, horses only, readiness's words, where to pick a shift up
+# ---------------------------------------------------------------------------
+FRI = "2026-12-11"
+
+
+def _twinned():
+    """A Saturday with two bookings seen twice (an archery session in Outlook and in Salesforce, a ski lesson
+    on the sheet and in Salesforce), an offering with no twin, and an offering nobody booked."""
+    return events(
+        ev("AR - Winter Session 1", start=f"{SAT} 15:45", end=f"{SAT} 17:00", event_type="session", staff=["ana"],
+           notes="Volunteers: 2 needed", event_id="ar"),
+        ev("Archery - Winter Session 1", start=f"{SAT} 15:45", end=f"{SAT} 17:00", source="portal",
+           event_type="offering", code="AR", department="Adventure", booked=6, capacity=8, calendar="Salesforce",
+           event_id="ar-sf"),
+        _ski("Ski lesson · A.B.", "09:00", "11:30", staff=["ben"], event_id="ski"),
+        ev("Ski & Snowboard Single Lesson", start=f"{SAT} 09:00", end=f"{SAT} 11:30", source="portal",
+           event_type="offering", department="Ski & Snowboard", code="SKI", booked=1, capacity=3,
+           calendar="Salesforce", event_id="ski-sf"),
+        ev("Cycling - Open Ride", start=f"{SAT} 13:00", end=f"{SAT} 14:00", source="portal", event_type="offering",
+           code="CY", booked=4, capacity=6, calendar="Salesforce", event_id="cy-sf"),
+        ev("Pickleball - Drop In", start=f"{SAT} 10:00", end=f"{SAT} 11:00", source="portal", event_type="offering",
+           code="PB", booked=0, capacity=8, calendar="Salesforce", event_id="pb-sf"),
+    )
+
+
+def test_a_booking_and_its_salesforce_twin_are_one_row_on_the_board_and_in_the_band():
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    board = tv.board_for(_twinned(), _crew(), now)
+    # The Outlook and sheet rows stay (they say who teaches); an offering with no twin stays too; one nobody
+    # booked isn't happening.
+    assert [r.event_id for r in board.rows] == ["ski", "cy-sf", "ar"]
+    ar = board.rows[-1]
+    assert (ar.lesson, ar.instructors) == ("Archery · Winter Session 1", ["Ana Avalanche"])
+    # Folded before the programs are picked, as Open needs does: Salesforce files the session under Adventure,
+    # but it is the Recreation session Outlook has, so it shows on Recreation's board and never alone elsewhere.
+    assert [r.event_id for r in tv.board_for(_twinned(), _crew(), now, ["Recreation"]).rows] == ["cy-sf", "ar"]
+    assert tv.board_for(_twinned(), _crew(), now, ["Adventure"]).rows == []
+    assert [r.event_id for r in tv.board_for(_twinned(), _crew(), now, ["Ski & Snowboard"]).rows] == ["ski"]
+    # The band, the evening before: the session once, with what it needs.
+    shifts = tv.open_shifts(_twinned(), datetime.fromisoformat(f"{FRI} 18:00"))
+    assert [(s.event_id, s.needs) for s in shifts] == [("ar", [("volunteers", "2 volunteer spots")])]
+
+
+def test_a_folded_booking_keeps_its_salesforce_head_count():
+    """twins.fold carries an offering's sign-ups onto the row it keeps ('6 of 8'): the wall counts them."""
+    group = {"title": "AR - Pine Club", "event_type": "day group", "program_code": "AR", "source": "outlook",
+             "booked": float("nan"), "booked_of": "6 of 8"}
+    assert tv.label(group) == ("Archery · group", "6 people")
+    assert tv.label({**group, "booked_of": None}) == ("Archery · group", "Group")
+    assert tv.label({**group, "booked": 1})[1] == "1 person"  # the booking's own count comes first
+
+
+def _sample_wall(snap, now: datetime) -> tuple[tv.Board, list[tv.Shift]]:
+    """What the lobby board (?board=tv) shows at `now`: its rows, and the band under them."""
+    board = tv.board_for(snap.events, snap.staff, now, horses=tv.horse_names(snap.resources))
+    vols = set(snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"])
+    return board, tv.open_shifts(snap.events, now, skip={r.event_id for r in board.rows}, volunteer_ids=vols)
+
+
+# A week of the sample schedule, each morning and afternoon (a set clock, never the real time of day).
+SAMPLE_TIMES = [datetime.combine(C.SAMPLE_ANCHOR_DATE + timedelta(days=d), time(h)) for d in range(7) for h in (8, 13)]
+
+
+def test_the_band_lists_the_bookings_open_needs_lists(sample_snapshot):
+    """On the sample data the band asks for what Open needs lists over the same days (views/needs.py: each
+    booking once with ctx.fold_ski, then needs.open_needs), the same booking with the same needs, less what
+    the band leaves to others: the board's own rows (each says what it needs), bookings under way, offerings
+    nobody booked, horses, and kinds of event the wall doesn't show."""
+    from roundup import needs, ui
+    snap = sample_snapshot
+    ctx = ui.Context(snap=snap, violations=pd.DataFrame(columns=rules.VIOLATION_COLUMNS), attention=pd.DataFrame(),
+                     view=ui.View(role="Program manager"), default_day=C.SAMPLE_ANCHOR_DATE)
+    by_id = snap.events.set_index("event_id")
+    asked = 0
+    for now in SAMPLE_TIMES:
+        board, band = _sample_wall(snap, now)
+        rows = {r.event_id: r for r in board.rows}
+        first, last = now.date(), now.date() + timedelta(days=C.TV_SHIFT_DAYS - 1)
+        listed = needs.open_needs(ctx.fold_ski(ui.in_range(snap.events, first, last)), first, last)
+        want = {}
+        for eid, grp in listed[listed["kind"].isin(tv.SHIFT_KINDS)].groupby("event_id", sort=False):
+            e = by_id.loc[eid]
+            if eid in rows:
+                assert rows[eid].needs or rows[eid].short, eid
+            elif (e["event_type"] in tv.SHIFT_TYPES and not e["all_day"] and e["start"] > pd.Timestamp(now)
+                  and (e["source"] != "portal" or e["booked"] > 0)):
+                want[eid] = list(zip(grp["kind"], grp["count"]))
+        assert {s.event_id for s in band} == set(want), now
+        for s in band:
+            assert s.needs == [(k, tv.need_words(k, int(n), s.has_instructor)) for k, n in want[s.event_id]]
+        asked += len(band)
+    assert asked  # the sample week has shifts to pick up
+
+
+def test_no_booking_is_on_the_wall_twice(sample_snapshot):
+    """On the sample data no Salesforce offering on the wall has its Outlook or sheet twin there too
+    (rules.same_booking), and no Salesforce copy of a ski sheet lesson is there."""
+    snap = sample_snapshot
+    copies = skisync.duplicate_ids(snap.events)
+    for now in SAMPLE_TIMES:
+        board, band = _sample_wall(snap, now)
+        ids = [r.event_id for r in board.rows] + [s.event_id for s in band]
+        assert len(ids) == len(set(ids)) and not set(ids) & copies, now
+        wall = snap.events[snap.events["event_id"].isin(ids)].to_dict("records")
+        offers = [e for e in wall if e["source"] == "portal"]
+        assert not [(o["event_id"], e["event_id"]) for o in offers for e in wall
+                    if e["source"] != "portal" and rules.same_booking(o, e)], now
+
+
+def test_the_wall_folds_with_twins_once_it_is_merged(sample_snapshot):
+    """roundup/twins.py folds Home, Calendar and Open needs; once it is in, the wall folds with it too."""
+    twins = pytest.importorskip("roundup.twins")
+    day = sample_snapshot.events[sample_snapshot.events["start"].dt.date == C.SAMPLE_ANCHOR_DATE]
+    pd.testing.assert_frame_equal(tv.one_each(day), twins.fold(day))
+
+
+def test_only_horses_on_the_roster_are_named_as_horses():
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    day = events(
+        ev("Private lesson · A.B.", start=f"{SAT} 15:00", end=f"{SAT} 16:00", source="equestrian_schedule",
+           event_type="individual lesson", department="Equestrian", staff=["ben"], booked=1,
+           equipment=["Biscuit", "Mounting ramp"], event_id="one"),
+        ev("Group lesson · 2 riders", start=f"{SAT} 16:00", end=f"{SAT} 17:00", source="equestrian_schedule",
+           event_type="session", department="Equestrian", staff=["ben"], booked=2,
+           equipment=["Pepper", "HORSE-03"], event_id="two"),
+        ev("CY - Pine Valley School", start=f"{SAT} 10:00", end=f"{SAT} 12:00", staff=["ana"],
+           equipment=["BIKE-ADAPT"], event_id="bikes"),
+    )
+    roster = tv.horse_names(resources_df(("Biscuit", "Biscuit", "horse"), ("Pepper", "Pepper", "horse"),
+                                         ("HORSE-03", "Horse 3", "horse"),
+                                         ("BIKE-ADAPT", "Adaptive bike fleet", "bike fleet")))
+    board = tv.board_for(day, _crew(), now, horses=roster)
+    rows = {r.event_id: r for r in board.rows}
+    assert (rows["one"].horses, rows["two"].horses, rows["bikes"].horses) == (["Biscuit"], ["Pepper", "Horse 3"], [])
+    page = tv_view.board_html(board, as_of="", now=now)
+    assert "Horse: Biscuit" in page and "Horses: Pepper, Horse 3" in page  # real plurals
+    for words in ("Mounting ramp", "BIKE", "bike fleet", "HORSE-03", "Pine Valley"):
+        assert words not in page, words
+    # Without the roster nothing on a lesson is called a horse.
+    assert all(not r.horses for r in tv.board_for(day, _crew(), now).rows)
+
+
+def test_the_wall_says_what_a_booking_needs_in_readinesss_words():
+    vols = {"vic"}
+    day = events(
+        ev("Private lesson · C.D.", start=f"{SAT} 15:00", end=f"{SAT} 16:00", source="equestrian_schedule",
+           event_type="individual lesson", department="Equestrian", staff=["ben"], booked=1, equipment=["Biscuit"],
+           notes="Volunteers: 2 needed", event_id="vols"),
+        ev("Group lesson · 3 riders", start=f"{SAT} 16:00", end=f"{SAT} 17:00", source="equestrian_schedule",
+           event_type="session", department="Equestrian", staff=["ben"], booked=3, equipment=["Biscuit"],
+           event_id="horses"),
+        # In the red "Not Staffed" category: one with an instructor on it, one with only a volunteer.
+        ev("AR - Maple Club", start=f"{SAT} 10:00", end=f"{SAT} 12:00", staff=["ana", "vic"], notes="NOT STAFFED",
+           event_id="short"),
+        ev("AR - Birch Club", start=f"{SAT} 13:00", end=f"{SAT} 14:00", staff=["vic"], notes="NOT STAFFED",
+           event_id="nobody"),
+    )
+    by_id = {e["event_id"]: e for e in day.to_dict("records")}
+    rows = {r.event_id: r for r in tv.board_for(day, _crew(), datetime.fromisoformat(f"{SAT} 08:00"),
+                                                horses={"Biscuit": "Biscuit"}).rows}
+    for eid, r in rows.items():  # each lesson's row says what readiness says, every page alike
+        status = readiness.status_of(by_id[eid], vols)
+        assert (r.short, r.needs) == (status.label if status.key == NEEDS else "", status.key == NO_INSTRUCTOR), eid
+    assert rows["horses"].short == "Needs 2 horses" and rows["nobody"].needs and rows["short"].volunteers == 1
+    # The band, the evening before: readiness's words, and its red or orange with the mark that says which.
+    band = {s.event_id: s for s in tv.open_shifts(day, datetime.fromisoformat(f"{FRI} 18:00"), volunteer_ids=vols)}
+    assert band["short"].needs == [("staff", readiness.status_of(by_id["short"], vols).label)]
+    assert band["short"].needs == [("staff", "Needs 1 more staff")] and not band["short"].urgent
+    assert band["nobody"].needs == [("staff", "Needs staff")] and band["nobody"].urgent
+    assert band["vols"].needs == [("volunteers", "2 volunteer spots")] and "horses" not in band
+    page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=datetime.fromisoformat(f"{FRI} 18:00"),
+                              shifts=list(band.values()))
+    assert "<span class='tv-want'><span aria-hidden='true'>! </span>Needs 1 more staff</span>" in page
+    assert "<span class='tv-want is-red'><span aria-hidden='true'>✕ </span>Needs staff</span>" in page
+    assert [tv.need_words("volunteers", n) for n in (1, 3)] == ["1 volunteer spot", "3 volunteer spots"]
+    assert [tv.need_words("horse", n) for n in (1, 2)] == ["Needs 1 horse", "Needs 2 horses"]
+
+
+def test_the_band_says_how_to_pick_a_shift_up_and_where():
+    """Pick it up on Roundup's Home, at its short address (to read and type into a phone: nothing to click)."""
+    assert tv_view.home_address("roundup.example.org") == "roundup.example.org/home"
+    assert tv_view.home_address("Roundup.Example.org:8443") == "roundup.example.org:8443/home"
+    assert tv_view.home_address("roundup.example.org", "/nac/roundup/") == "roundup.example.org/nac/roundup/home"
+    for here in ("localhost:8501", "127.0.0.1:8501", "[::1]:8501", "wall.localhost", ""):
+        assert tv_view.home_address(here) == "", here  # this computer's own address: no phone could open it
+    assert tv_view.home_address("localhost:8501", setting="https://go.example.org/roundup/") == "go.example.org/roundup"
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    board, shifts = tv.build(_day(), _crew(), DAY, now), tv.open_shifts(_week(), now)
+    page = tv_view.board_html(board, as_of="", now=now, shifts=shifts, home="roundup.example.org/home")
+    band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
+    assert "Pick it up on your Roundup Home page" in band
+    assert "<p class='tv-addr'>roundup.example.org/home</p>" in band
+    assert "<a " not in band and "<button" not in band
+    assert "tv-addr" not in tv_view.board_html(board, as_of="", now=now, shifts=shifts)  # no address: no line
 
 
 # ---------------------------------------------------------------------------

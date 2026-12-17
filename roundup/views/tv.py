@@ -9,9 +9,10 @@ scrolling. It is live: the clock is Utah time, and the schedule (with Roundup's 
 every C.TV_REFRESH_SECONDS without reloading the page, so a change made in Roundup reaches the wall within
 seconds; "Live · refreshed 4:25:30 PM" under the clock changes at every reload. A banner says when the data
 behind it is older than C.TV_STALE_MINUTES (real data only). Along the bottom, "Shifts to pick up": what
-still needs an instructor, staff or volunteers in the coming days (roundup/tv.open_shifts); one a program
-manager offered in Roundup says "Offered on Home" (the people asked pick it up there), and leaves the band
-once someone takes it.
+still needs an instructor, staff or volunteers in the coming days (roundup/tv.open_shifts, the bookings Open
+needs lists); one a program manager offered in Roundup says "Offered on Home" (the people asked pick it up
+there), and leaves the band once someone takes it. The band says how to pick one up, with the short address
+of Roundup's Home (`home_address`) for anyone walking past to type into a phone.
 
 What may appear (see roundup/tv.py): instructor names, rider initials, head counts and horse names only;
 in the shifts band, only what a booking is and what it still needs, counted.
@@ -145,22 +146,24 @@ def _when(start, now: datetime | None) -> str:
 
 
 def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS_HOW,
-                 changes: tv.Changes | None = None) -> str:
+                 changes: tv.Changes | None = None, home: str = "") -> str:
     """Bookings in the coming days that still need someone, so anyone walking past can offer to help.
     What it is and what it needs, counted: never who it's for, never a volunteer's name. One a program
     manager offered in Roundup says "Offered on Home", never to whom. One that changed in the last few
     minutes says "Just updated"; one just picked up (or filled on Assign) leaves the list, and a line says
-    "Just filled", never by whom."""
+    "Just filled", never by whom. `home`: Roundup's Home's short address, under how to pick one up (a
+    wall has nothing to click, so it is there to read and type)."""
     filled = changes.filled[-1] if changes and changes.filled else None
     if not shifts and not filled:
         return ""
     shown = shifts[:C.TV_SHIFTS_SHOWN]
     moved = changes.shifts if changes else {}
 
-    def want(kind: str, words: str) -> str:
-        urgent = kind in ("instructor", "staff")
-        return (f"<span class='tv-want{' is-red' if urgent else ''}'><span aria-hidden='true'>"
-                f"{'✕' if urgent else '!'} </span>{_e(words)}</span>")
+    def want(s: tv.Shift, kind: str, words: str) -> str:
+        # Red with "✕" when nobody teaches or runs it yet, orange with "!" when it is short, as readiness has it.
+        red = tv.uncovered(kind, s.has_instructor)
+        return (f"<span class='tv-want{' is-red' if red else ''}'><span aria-hidden='true'>"
+                f"{'✕' if red else '!'} </span>{_e(words)}</span>")
 
     def offered(s: tv.Shift) -> str:
         return f"<span class='tv-offered'>{_e(OFFERED)}</span>" if s.offered else ""
@@ -172,7 +175,7 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
     fresh = " class='is-fresh'"
     items = "".join(f"<li{fresh if _fresh(moved.get(s.event_id), now) else ''}>"
                     f"<b>{_e(_when(s.start, now))}</b> {_e(s.what)}"
-                    + "".join(want(k, w) for k, w in s.needs) + offered(s) + updated(s) + "</li>" for s in shown)
+                    + "".join(want(s, k, w) for k, w in s.needs) + offered(s) + updated(s) + "</li>" for s in shown)
     days, n = C.TV_SHIFT_DAYS, len(shifts)
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
              + (f" · {len(shown)} soonest shown" if n > len(shown) else "")) if n else "Every shift is filled"
@@ -181,8 +184,9 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
         what, start, when = filled
         done = (f"<p class='tv-filled{' is-fresh' if _fresh(when, now) else ''}'><span aria-hidden='true'>✓ </span>"
                 f"{FILLED}: {_e(what)}, {_e(_when(start, now))}</p>")
+    where = f"<p class='tv-addr'>{_e(home)}</p>" if home else ""
     return (f"<section class='tv-shifts' aria-label='Shifts to pick up'><div class='tv-shifts-head'>"
-            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p>{done}<p class='tv-how'>{_e(how)}</p></div>"
+            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p>{done}<p class='tv-how'>{_e(how)}</p>{where}</div>"
             f"<ul>{items}</ul></section>")
 
 
@@ -217,9 +221,10 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
                stale_minutes: float | None = None, per_page: int | None = None,
                page_seconds: int | None = None, now: datetime | None = None, title: str = TITLE,
                source: str = "Ski sheet", demo_clock: bool = True, shifts: list[tv.Shift] | None = None,
-               changes: tv.Changes | None = None, last_change: str = "") -> str:
+               changes: tv.Changes | None = None, last_change: str = "", home: str = "") -> str:
     """The whole board. Pure, so tests can read exactly what goes on the wall. `changes`: what changed in
-    Roundup while the wall was up (tv.track); `last_change`: "Last change in Roundup 6:10 PM"."""
+    Roundup while the wall was up (tv.track); `last_change`: "Last change in Roundup 6:10 PM"; `home`: the
+    short address of Roundup's Home for the shifts band (`home_address`)."""
     screens = tv.pages(board.rows, per_page)
     n = len(screens)
     per = max(1, per_page or C.TV_ROWS_PER_PAGE)
@@ -272,7 +277,7 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
   </header>
   {stale}{_needs_band(board.needs)}
   {table}
-  {_shifts_band(shifts or [], now, changes=changes)}
+  {_shifts_band(shifts or [], now, changes=changes, home=home)}
   <footer class="tv-foot"><div>{left}</div><div class="tv-crew">{crew}</div>{pager}</footer>
 </div></div>
 <script>{_SCRIPT}</script>"""
@@ -371,6 +376,8 @@ def page_css(kiosk: bool) -> str:
 .tv-shifts h2 {{ font-size: .85em; margin: 0; padding: 0; color: #00213A; font-weight: 800; white-space: nowrap; }}
 .tv-shifts-head p {{ margin: .1em 0 0; font-size: .6em; color: #3D4450; white-space: nowrap; }}
 .tv-shifts-head .tv-how {{ color: #00213A; font-weight: 700; }}
+/* Roundup's Home, to type into a phone: navy on white (11:1), a size up from the lines around it. */
+.tv-shifts-head .tv-addr {{ color: {C.NAVY}; font-weight: 800; font-size: .72em; letter-spacing: .01em; }}
 /* The soonest few, two to a line, so the band stays short and the lessons keep their room. */
 .tv-shifts ul {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25em 1.6em; margin: 0;
   padding: 0; list-style: none; font-size: .74em; }}
@@ -509,22 +516,25 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
         if ski:
             day = tv.demo_day(snap.events, day)
         now = datetime.combine(day, now.time())
+    # Only names on the horse roster are shown, as horses (with Roundup's own roster additions in it).
+    horses = tv.horse_names(snap.resources)
     if ski:
         board = tv.build(snap.events, snap.staff, now.date(), now)
         if not board.rows:
-            board = tv.board_for(snap.events, snap.staff, now, [TITLE])
+            board = tv.board_for(snap.events, snap.staff, now, [TITLE], horses=horses)
         stamp, source, stale_from = snap.ski_imported_at or snap.refreshed_at, "Ski sheet", snap.ski_imported_at
         programs = [TITLE]
     else:
-        board = tv.board_for(snap.events, snap.staff, now, list(departments or []) or None)
+        board = tv.board_for(snap.events, snap.staff, now, list(departments or []) or None, horses=horses)
         stamp, source, stale_from = snap.refreshed_at, "Schedule", snap.refreshed_at
         programs = list(departments or []) or None
-    # The board's own rows already say what each still needs ("! Needs 1 vol", "No instructor"), so the band
-    # lists the rest: duties planned in Roundup and the coming days. Shifts a program manager offered in
+    # The board's own rows already say what each still needs ("! Needs 1 more staff", "No instructor"), so the
+    # band lists the rest: duties planned in Roundup and the coming days. Shifts a program manager offered in
     # Roundup say so (read from the store, nothing written; never who was asked or who took one). One taken
     # is filled in the plans, so it leaves the band at the next reload.
+    vols = set(snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"]) if not snap.staff.empty else set()
     shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows},
-                            offered=offers.open_event_ids(plans))
+                            offered=offers.open_event_ids(plans), volunteer_ids=vols)
     # What changed since the wall's last reload (kept for this browser between reloads, and while "View as"
     # is on another role, so a change made there is marked when the wall comes back).
     key = f"_tv_seen:{snap.mode}:{int(ski)}:{','.join(programs or [])}"
@@ -535,8 +545,36 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
                        sample=snap.mode == "sample", stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
                        title=TITLE if ski else board_title(list(departments or [])), source=source,
                        demo_clock=asked is not None, shifts=shifts, changes=changes,
-                       last_change=change_words(ui.open_store(snap.mode).last_change(), real_now)),
+                       last_change=change_words(ui.open_store(snap.mode).last_change(), real_now),
+                       home=home_address(_host(), st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS)),
             unsafe_allow_javascript=True)
+
+
+# This computer's own addresses: a phone walking past can't open them, so the band gives no address then.
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "[::1]")
+
+
+def home_address(host: str, base: str = "", setting: str = "") -> str:
+    """The short address of Roundup's Home for the shifts band: 'roundup.example.org/home'. The setting
+    (C.TV_HOME_ADDRESS) when there is one; else the address the board itself is open at, plus "/home"
+    (app.py's page for Home), after Streamlit's base path `base` when it has one. '' on this computer's
+    own address."""
+    if setting.strip():
+        return setting.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+    host = str(host or "").strip().lower()
+    name = host.split("]")[0] + "]" if host.startswith("[") else host.split(":")[0]
+    if not name or name in _LOCAL_HOSTS or name.endswith(".localhost"):
+        return ""
+    path = "/".join(p for p in str(base or "").split("/") if p)
+    return f"{host}/{path}/home" if path else f"{host}/home"
+
+
+def _host() -> str:
+    """The address the board was opened at ('' when Streamlit can't say, as in tests)."""
+    try:
+        return str(st.context.headers.get("host", "") or "")
+    except Exception:
+        return ""
 
 
 def change_words(at: str, now: datetime) -> str:
