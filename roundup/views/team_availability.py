@@ -3,10 +3,13 @@ approve it, and see how many are free when.
 
 Tabs, so only one thing is on screen at a time:
 - **Requests**: each open request with its progress ("9 of 14 sent · 2 waiting · 3 not yet"), who
-  hasn't answered (instructors by name; volunteers as a count, with a reminder list of HandsOn Connect
-  IDs for the volunteer team), and a form to ask for more.
-- **To approve**: instructors' weeks and time off waiting for a program manager.
-- **Coverage**: how many people are free in each part of each day, with gaps marked.
+  hasn't answered (instructors by name; volunteers as a count only: Roundup has no HandsOn Connect IDs,
+  and an ID made from a name would name them), and a form to ask for more.
+- **To approve**: instructors' weeks, time off and hours waiting for a program manager. Approve and
+  Decline show only for people in My programs (anyone when none are picked). The note above the tabs
+  and the page menu count the same (avail.waiting).
+- **Coverage**: how many people are free in each part of each day, with gaps marked, and which staff
+  they are.
 - **Weekly hours**: the hours on file for a team, time off coming up, and instructor levels.
 
 Volunteers are never named here: counts only.
@@ -19,7 +22,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import avail, icons, planning, ui
+from .. import avail, icons, people as people_mod, planning, ui
 from .. import config as C
 from . import assign
 
@@ -85,15 +88,12 @@ def _request_card(ctx: ui.Context, req: dict, today: date) -> None:
               f"<span><b>{p['waiting']}</b> waiting for approval</span><span><b>{p['missing']}</b> not yet</span></div>",
             unsafe_allow_html=True)
         if volunteers:
-            missing = table[table["status"].isin(["missing", "declined"])]
-            if not missing.empty and ctx.can("requests"):
-                ids = pd.DataFrame({"Volunteer ID": missing["staff_id"]})
-                st.download_button(f"Reminder list: {ui.plural(len(missing), 'volunteer')} (IDs only)",
-                                   ids.to_csv(index=False).encode("utf-8"), file_name=f"availability-reminders-{req['id']}.csv",
-                                   mime="text/csv", key=ui.wkey("team_rem", req["id"]), on_click="ignore",
-                                   icon=":material/download:",
-                                   help="HandsOn Connect IDs of volunteers who haven't answered, to send a reminder "
-                                        "from HandsOn Connect. No names.")
+            # No list to download: Roundup has no HandsOn Connect IDs, and its own IDs are made from names.
+            if p["missing"] and ctx.can("requests"):
+                not_yet = ui.plural(p["missing"], "volunteer hasn't", "volunteers haven't")
+                st.caption(f"{not_yet} answered yet. Roundup never names volunteers and has no HandsOn Connect "
+                           "IDs, so send the reminder to every volunteer from HandsOn Connect; anyone who already "
+                           "answered can ignore it.")
         else:
             with st.expander("Who has answered", icon=":material/fact_check:"):
                 st.dataframe(table[["Person", "Role", "Status", "Sent", "Availability"]], hide_index=True,
@@ -161,21 +161,18 @@ def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: dat
 # ---------------------------------------------------------------------------
 # Approvals
 # ---------------------------------------------------------------------------
-def waiting(ctx: ui.Context, staff_ids: set[str] | None = None) -> pd.DataFrame:
-    r = ctx.plans.availability_responses
-    if r is None or r.empty:
-        return pd.DataFrame()
-    r = r[r["status"] == "proposed"]
-    return r[r["staff_id"].isin(staff_ids)] if staff_ids is not None else r
-
-
 def _approve_tab(ctx: ui.Context, people: pd.DataFrame) -> None:
     ids = set(people["staff_id"])
-    subs = waiting(ctx, ids)
-    if subs.empty:
+    found = avail.pending(ctx.plans, ids)
+    mine = avail.team(ctx.snap.staff, ctx.view.programs)  # who this role approves (None: anyone)
+    if ctx.can("approve") and any(not avail.may_approve(row["staff_id"], mine)
+                                  for kind in avail.APPROVALS for _, row in found[kind]):
+        assign.outside_note(ctx)
+    weeks = found["answers"]
+    if not weeks:
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('approve')}<span>No weeks waiting for approval."
                     "</span></div>", unsafe_allow_html=True)
-    for n, s in enumerate(subs.sort_values("id").to_dict("records") if not subs.empty else []):
+    for n, (_, s) in enumerate(weeks):
         a = planning._d(s["effective_from"])
         to = "" if planning._blank(s.get("effective_to")) else planning._d(s["effective_to"])
         when = f"{a:%b} {a.day} – {to:%b} {to.day}" if to else f"from {a:%b} {a.day}"
@@ -185,6 +182,9 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame) -> None:
                     unsafe_allow_html=True)
         if not ctx.can("approve"):
             c2.caption("Waiting for a program manager")
+            continue
+        if not avail.may_approve(s["staff_id"], mine):
+            c2.caption(assign.OUTSIDE)
             continue
         k = ui.wkey("team_ok", s["id"], n)
         if c2.button("Approve", key=k, icon=":material/check:", type="tertiary"):
@@ -197,7 +197,7 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame) -> None:
             assign.done(f"Declined: {text}")
         ui.name_button(k, f"Decline: {text}")
     ui.subsection("Hours and time off asked for one at a time")
-    assign.pending_list(ctx, ids, key="team-pend")
+    assign.pending_list(ctx, ids, key="team-pend", explain=False)  # said once, above
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +213,10 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) 
         st.info(f"No {who.lower()} in this program.")
         return
     cov = avail.coverage(ctx.plans, ids, start, start + timedelta(days=n_days - 1))
-    unknown = int(cov["unknown"].max()) if not cov.empty else 0
+    # Staff are named under each number (short names, as on Home); volunteers are counted, never named.
+    named = who == "Staff"
+    short = {sid: people_mod.short_name(ctx.staff_name(sid)) for sid in ids} if named else {}
+    unknown = [sid for sid in ids if any(sid in found for found in cov["unknown_ids"])]
     head = "".join(f"<th scope='col'>{html.escape(p)}</th>" for p in avail.PARTS)
     body = []
     for d, grp in cov.groupby("day", sort=True):
@@ -222,7 +225,10 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) 
             r = grp[grp["part"] == part].iloc[0]
             level = "rb-cov-none" if r["free"] == 0 else ("rb-cov-low" if r["free"] <= 2 else "rb-cov-ok")
             word = "nobody free" if r["free"] == 0 else f"{r['free']} free"
-            cells.append(f"<td><span class='rb-cov-cell {level}'>{r['free']}</span><span class='rb-sr'> {word}</span></td>")
+            names = (f"<div class='rb-sub'>{html.escape(', '.join(short[s] for s in r['free_ids']))}</div>"
+                     if named and r["free"] else "")
+            cells.append(f"<td><span class='rb-cov-cell {level}'>{r['free']}</span><span class='rb-sr'> {word}</span>"
+                         f"{names}</td>")
         today_cls = " class='rb-is-today'" if d == today else ""
         body.append(f"<tr{today_cls}><th scope='row' class='rb-name'>{d:%a %b} {d.day}</th>{''.join(cells)}</tr>")
     name = f"{who} free by part of the day"
@@ -230,10 +236,13 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) 
                 f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption><thead><tr>"
                 f"<th scope='col'>Day</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>",
                 unsafe_allow_html=True)
-    st.caption(f"How many of {ui.plural(len(ids), 'person', 'people')} can work then, from the availability "
-               "on file (time off taken out). Bold outline = nobody free; dashed = 2 or fewer."
-               + (f" {ui.plural(unknown, 'person has', 'people have')} nothing on file and aren't counted."
-                  if unknown else ""))
+    not_on_file = ""
+    if unknown:
+        not_on_file = f" {ui.plural(len(unknown), 'person has', 'people have')} nothing on file and aren't counted"
+        not_on_file += f": {', '.join(short[s] for s in unknown)}." if named else "."
+    st.caption(f"How many of {ui.plural(len(ids), 'person', 'people')} can work then"
+               + (", and who" if named else "") + ", from the availability on file (time off taken out). "
+               "Bold outline = nobody free; dashed = 2 or fewer." + not_on_file)
 
 
 def rules_week(d: date) -> date:
@@ -249,10 +258,14 @@ def render(ctx: ui.Context) -> None:
     today = ui.today(ctx)
     who, dept = _filters(ctx)
     people = _people(ctx, who, dept)
-    n_wait = len(waiting(ctx, set(people["staff_id"]))) + len(assign._pending(ctx, set(people["staff_id"])))
-    if n_wait and ctx.can("approve"):
-        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(n_wait, 'answer')}</strong> "
-                    "waiting for your approval: see <em>To approve</em>.</span></div>", unsafe_allow_html=True)
+    # The same count as Home's To do, Assignments and the page menu: My programs, whatever the filter shows.
+    found = avail.waiting_for(ctx)
+    if avail.to_approve(found) and ctx.can("approve"):
+        where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
+        head, _, kinds = avail.label(found, "to approve" + where).partition(": ")
+        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{html.escape(head)}</strong>"
+                    + (f": {html.escape(kinds)}" if kinds else "") + ". See <em>To approve</em>.</span></div>",
+                    unsafe_allow_html=True)
     # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab. Home's
     # To do ("Approve 3 availability answers") opens on To approve (?tab=approve).
     tabs = st.tabs(["Requests", "To approve", "Coverage", "Weekly hours"], key="team_tabs",

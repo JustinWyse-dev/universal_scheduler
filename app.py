@@ -12,6 +12,7 @@ from roundup import code_reload
 # even when nobody had the app open as it changed (roundup/code_reload.py says why that matters).
 code_reload.drop_stale_modules()
 
+from roundup import avail  # noqa: E402
 from roundup import config as C  # noqa: E402
 from roundup import ui  # noqa: E402
 from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_availability,
@@ -90,8 +91,9 @@ def page_home_address():
     st.switch_page(pages["home"])
 
 
-def make_pages(n_conflicts: int) -> dict[str, st.Page]:
-    # url_path values are kept stable: ui.PAGE_PATHS (dark mode) and links use them.
+def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
+    # url_path values are kept stable: ui.PAGE_PATHS (dark mode) and links use them. The counts in the menu:
+    # conflicts that need a decision, and availability waiting for this role's yes (avail.to_approve).
     return {
         # Served at "/". Streamlit still reserves a default page's url_path without serving it there, so
         # Home's is a name nobody types, and "/home" belongs to "home-address" below, which opens Home.
@@ -103,7 +105,8 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
         "my": st.Page(page_my, title="My schedule", icon=":material/person:", url_path="my"),
         "my-availability": st.Page(page_my_availability, title="My availability", icon=":material/event_available:",
                                    url_path="my-availability"),
-        "team": st.Page(page_team, title="Team availability", icon=":material/groups:", url_path="team"),
+        "team": st.Page(page_team, title=f"Team availability ({n_approvals})" if n_approvals else "Team availability",
+                        icon=":material/groups:", url_path="team"),
         "assign": st.Page(page_assign, title="Assignments", icon=":material/assignment_ind:", url_path="assign"),
         "prepare": st.Page(page_prepare, title="Prepare files", icon=":material/upload_file:", url_path="prepare"),
         "availability": st.Page(page_availability, title="Booking", icon=":material/event_upcoming:",
@@ -133,7 +136,8 @@ ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalability
 ui.inject_css()
 menu_box = st.sidebar.container()  # the page menu goes above "View as", once the role is known
 ctx = ui.context()
-pages = make_pages(ui.decisions_due(ctx))  # the same count as the Conflicts page's bottom line
+# The same counts as the Conflicts page's bottom line, and as To do, Team availability and Assignments.
+pages = make_pages(ui.decisions_due(ctx), avail.to_approve(avail.waiting_for(ctx)) if ctx.can("approve") else 0)
 ui.PAGES.update(pages)
 if ctx.view.role == C.DISPLAY_ROLE:
     # The display role sees the TV board and nothing else ("View as" stays in the sidebar for the demo):

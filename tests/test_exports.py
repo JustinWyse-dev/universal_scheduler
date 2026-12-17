@@ -186,3 +186,35 @@ def test_change_requests_stop_on_a_bad_target_a_free_text_reason_or_an_email():
     assert rows == [1, 2, 3]
     assert crq.target_of({"source": "portal", "source_id": "a1WT00000000000001"}) == ("Offering", "a1WT00000000000001")
     assert crq.target_of({"source": "outlook", "source_id": "x"}) is None
+
+
+# ---------------------------------------------------------------------------
+# The volunteer reminder (Team availability)
+# ---------------------------------------------------------------------------
+def test_the_volunteer_reminder_holds_no_ids_made_from_names(monkeypatch, tmp_path):
+    """Roundup's staff ids are made from names, and it has no HandsOn Connect IDs: the volunteer team gets a
+    count and what to do, never a file of IDs. Nothing the page lets anyone download holds part of a name."""
+    from roundup import data
+    from roundup.store import Store
+
+    from .test_approvals_count import captured_downloads, run_as, use_sample
+    from .test_pages import errors
+    use_sample(monkeypatch, tmp_path)
+    got = captured_downloads(monkeypatch)
+    at = run_as(monkeypatch, "team", "Volunteer team")
+    db: Store = at.session_state["_rb_store_sample"]
+    db.add("availability_requests", "Volunteer team", "Asked volunteers for January", title="January volunteers",
+           audience="volunteers", department="", first_day=date(2027, 1, 4), last_day=date(2027, 1, 31),
+           due_day=date(2026, 12, 23), status="open", created_by_role="Volunteer team")
+    at.run()
+    assert errors(at) == []
+    vols = data.load_snapshot("sample").staff.query("role == 'volunteer'")
+    assert len(vols)
+    shown = " ".join([c.value for c in at.caption] + [m.value for m in at.markdown])
+    assert "volunteers haven't answered yet" in shown or "volunteer hasn't answered yet" in shown
+    assert "send the reminder to every volunteer from HandsOn Connect" in shown
+    assert not [b for b in at.get("download_button") if "Reminder" in b.proto.label]
+    parts = {p for v in vols.to_dict("records") for p in [*str(v["name"]).split(), str(v["staff_id"])] if len(p) > 2}
+    for label, value in got:
+        text = value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
+        assert not [p for p in parts if p.lower() in text.lower()], label

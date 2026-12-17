@@ -173,6 +173,7 @@ def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch)
     # The manager sees it waiting on Team availability ("To approve") and approves it.
     monkeypatch.setenv("ROUNDUP_TEST_PAGE", "team")
     at.session_state["view_role"] = "Program manager"
+    at.session_state["view_depts"] = []  # every program: Approve shows only for people in My programs
     at.run()
     at.selectbox(key="team_dept").set_value("Every program").run()
     assert errors(at) == []
