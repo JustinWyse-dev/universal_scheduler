@@ -170,7 +170,7 @@ def test_only_the_person_or_a_program_manager_can_answer_for_a_shift():
     assert rows.iloc[2]["note"] == "I could swap with someone" and rows.iloc[2]["by_role"] == PM
     # Only the fixed choices are kept: free text (where a health or personal reason would go) never is.
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "mon", store.DECLINED, note="Invented free text " + "x" * 500)
-    assert db.rows("confirmations").iloc[-1]["note"] == ""
+    assert not db.rows("confirmations").iloc[-1]["note"]
 
 
 def test_a_newer_answer_replaces_the_older_one_and_the_log_never_holds_the_note():
@@ -377,13 +377,16 @@ def test_a_staff_member_says_they_cant_make_a_shift_from_home(monkeypatch):
     no = _button(at, "-no")
     if no is None:
         pytest.skip("No shift to answer in the sample on this date")
-    note = next(t for t in at.text_input if str(t.key or "").endswith("-note"))
-    assert any("Don't write health or personal reasons." in c.value for c in at.caption)
-    note.input("Glad to swap for another day").run()
+    # The note is a fixed choice, never free text, so no reason can be written down.
+    assert not [t for t in at.text_input if str(t.key or "").endswith("-note")]
+    note = next(r for r in at.radio if str(r.key or "").endswith("-note"))
+    assert list(note.options) == list(store.ANSWER_NOTES)
+    assert any("Roundup never asks for or keeps a reason." in c.value for c in at.caption)
+    note.set_value(store.ANSWER_NOTES[1]).run()
     _button(at, "-no").click().run()
     assert errors(at) == []
     new = _store(at).rows("confirmations").iloc[-1]
-    assert (new["state"], new["note"]) == ("declined", "Glad to swap for another day")
+    assert (new["state"], new["note"]) == ("declined", "I could swap with someone")
     assert "swap" not in _store(at).rows("audit_log").iloc[-1]["summary"]  # the note stays out of the log
     assert any("Got it: you can" in m.value for m in at.markdown)
 
