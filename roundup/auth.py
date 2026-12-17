@@ -16,6 +16,11 @@ With it on, Roundup trusts these headers, so the app must never be reachable exc
 Service with Authentication on: anyone who can reach it another way could send made-up headers.
 See docs/AZURE_DEPLOY.md.
 
+Admins (app role ``Roundup.Admin``, ``is_admin``) may still pick any role or person under "View as", so the
+owner can try Roundup as anyone while testers have real sign-ins. Only the role claims in
+``X-MS-CLIENT-PRINCIPAL`` make someone an admin: never the address, another header or anything kept in the
+session. ``config.ADMIN_VIEW_AS`` (``ROUNDUP_ADMIN_VIEW_AS=off``) locks admins to their own role too.
+
 Nothing here logs or prints a header, a token or a claim.
 """
 from __future__ import annotations
@@ -56,6 +61,10 @@ ENTRA_ROLES = {
 # When someone holds several roles, the first of these wins (most rights first).
 ROLE_ORDER = ("Leadership", "Program manager", "Group reservations", "Lodge & operations",
               "Volunteer team", "Staff member", "Volunteer", "Display (TV board)")
+# Roundup's admins: an app role of its own, not a "View as" role. An admin picks whom to view Roundup as
+# (starting as Leadership); what they change is saved as that role, and the audit log's summary ends ADMIN_MARK.
+ADMIN_ROLE = "Roundup.Admin"
+ADMIN_MARK = "(admin)"
 
 _ENTRA_ROLES_FOLDED = {k.casefold(): v for k, v in ENTRA_ROLES.items()}
 _MAX_PRINCIPAL_CHARS = 64_000  # a real principal is a few KB; refuse anything absurd before decoding
@@ -152,6 +161,26 @@ def roundup_role(user: User | None) -> str | None:
         return None
     held = {_ENTRA_ROLES_FOLDED[r.casefold()] for r in user.roles if r.casefold() in _ENTRA_ROLES_FOLDED}
     return next((role for role in ROLE_ORDER if role in held), None)
+
+
+def is_admin(user: User | None) -> bool:
+    """Does this signed-in person hold Roundup's admin app role? Only their role claims count."""
+    return user is not None and any(r.casefold() == ADMIN_ROLE.casefold() for r in user.roles)
+
+
+def may_view_as_anyone(user: User | None, enabled: bool) -> bool:
+    """May this signed-in person pick any role or person under "View as"? Only an admin, and only while
+    ``enabled`` (``config.ADMIN_VIEW_AS``) is on. Everyone else keeps the role Entra gives them."""
+    return bool(enabled) and is_admin(user)
+
+
+def admin_summary(summary: str) -> str:
+    """An audit-log summary for a change an admin made while viewing as a role: it ends "(admin)". The log's
+    role column holds the role they viewed as; their name and email are never added."""
+    text = str(summary or "").rstrip()
+    if text.endswith(ADMIN_MARK):
+        return text
+    return f"{text} {ADMIN_MARK}" if text else ADMIN_MARK
 
 
 def request_headers() -> Mapping[str, str]:
