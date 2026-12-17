@@ -1,4 +1,6 @@
 """The one status system (roundup/readiness.py) and its colors (roundup/theme.py). Invented data only."""
+from datetime import timedelta
+
 import pandas as pd
 import pytest
 
@@ -39,11 +41,12 @@ def test_cancelled_needs_nothing_even_without_an_instructor():
     assert st.key == CANCELLED and st.chip == "– Cancelled"
 
 
-def test_needing_volunteers_is_orange_with_a_count():
+def test_needing_volunteers_is_orange_with_a_count_in_words():
     st = readiness.status_of(ev(notes="Volunteers: 2 needed"))
-    assert st.key == NEEDS and st.label == "Needs 2 vols" and st.count == 2 and st.problem
+    assert st.key == NEEDS and st.label == "Needs 2 volunteers" and st.count == 2 and st.problem
+    assert st.chip == "! Needs 2 volunteers"
     one = readiness.status_of(ev(notes="Volunteers: 1 more needed"))
-    assert one.label == "Needs 1 vol"
+    assert one.label == "Needs 1 volunteer"
 
 
 def test_a_horse_short_is_orange():
@@ -77,22 +80,109 @@ def test_card_bits_follow_the_asked_order_and_mark_offsite():
     e = ev(notes="At Deer Valley | Volunteers: 1 more needed", location="Offsite")
     st = readiness.status_of(e)
     bits = readiness.card_bits(e, w, st, when="9:00–12:00")
-    assert bits == ["9:00–12:00", "Ski lesson", "! Needs 1 vol", "Sawyer T.", "J.Q.", "Vols 2/3", "Offsite · DV"]
+    assert bits == ["9:00–12:00", "Ski lesson", "! Needs 1 volunteer", "Sawyer T.", "J.Q.", "2 of 3 volunteers",
+                    "Offsite · DV"]
 
 
 def test_volunteer_names_only_when_allowed():
     w = {"teach": ["Sawyer T."], "vol": ["Robin Example"], "part": []}
     e = ev()
     st = readiness.status_of(e)
-    assert "Vols 1" in readiness.card_bits(e, w, st)
+    assert "1 volunteer" in readiness.card_bits(e, w, st)
     assert "Robin" not in " ".join(readiness.card_bits(e, w, st))
-    assert "Vols 1: Robin E." in readiness.card_bits(e, w, st, vol_names=True)
+    assert "1 volunteer: Robin E." in readiness.card_bits(e, w, st, vol_names=True)
+
+
+@pytest.mark.parametrize("have, need, words", [
+    (0, 1, "0 of 1 volunteer"), (1, 2, "1 of 3 volunteers"), (2, 0, "2 volunteers"), (1, 0, "1 volunteer"),
+    (0, 0, ""),
+])
+def test_volunteers_are_written_in_full_with_real_plurals(have, need, words):
+    # "Vols 2/3" read like a date; the words are spelled out everywhere a card is.
+    assert readiness.volunteers_text(have, need) == words
+    assert "vol " not in words and "/" not in words
+
+
+def test_volunteers_still_needed_count_against_the_names():
+    w = {"teach": ["Sawyer T."], "vol": ["Robin Example", "2 needed"], "part": []}
+    st = readiness.status_of(ev(notes="Volunteers: 2 needed"))
+    assert readiness.volunteer_counts(w, st) == (1, 2)
+    assert readiness.volunteer_bits(w, st, names=False) == "1 of 3 volunteers"
 
 
 def test_no_instructor_card_says_it_once():
     e = ev(staff=[], staff_roles=[], notes="NOT STAFFED: needs an instructor")
     bits = readiness.card_bits(e, {"teach": [], "vol": [], "part": ["J.Q."]}, readiness.status_of(e))
     assert bits[:3] == ["Ski lesson", "✕ NO INSTRUCTOR", "J.Q."]
+
+
+# ---------------------------------------------------------------------------
+# Who is away (an away test shaped like planning.time_off: staff id and day -> bool)
+# ---------------------------------------------------------------------------
+TUE = pd.Timestamp("2026-12-15")
+
+
+def timed(**kw):
+    return ev(start=TUE + pd.Timedelta(hours=9), end=TUE + pd.Timedelta(hours=12), **kw)
+
+
+def off(*who, day=TUE.date()):
+    return lambda sid, d: sid in who and d == day
+
+
+def test_everyone_on_time_off_means_no_instructor():
+    st = readiness.status_of(timed(), away=off("s-sawyer"))
+    assert st.key == NO_INSTRUCTOR and st.label == "No instructor" and st.rule_id == "need_instructor"
+    assert "on time off" in st.detail
+    pair = readiness.status_of(timed(staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"]),
+                               away=off("s-a", "s-b"))
+    assert pair.key == NO_INSTRUCTOR and pair.detail == "Both instructors on it are on time off."
+
+
+def test_one_of_two_on_time_off_is_short_one_staff():
+    st = readiness.status_of(timed(staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"]), away=off("s-a"))
+    assert st.key == NEEDS and st.label == "Needs 1 more staff" and st.rule_id == "need_staff" and st.count == 1
+    assert st.detail == "1 of the 2 instructors on it is on time off."
+
+
+def test_time_off_never_gives_a_reason_and_only_counts_its_own_day():
+    assert readiness.status_of(timed(), away=off("s-sawyer", day=TUE.date() + timedelta(days=1))).key == READY
+    st = readiness.status_of(timed(), away=off("s-sawyer"))
+    assert set(st.detail.lower().split()) & {"sick", "vacation", "medical", "personal"} == set()
+
+
+def test_a_volunteer_away_takes_no_instructor_off():
+    st = readiness.status_of(timed(staff=["s-sawyer", "v-1"], staff_roles=["instructor", "volunteer"]),
+                             away=off("v-1"))
+    assert st.key == READY
+
+
+def test_salesforce_expected_staff_decides_how_short():
+    base = dict(source="portal", event_type="offering", program_code="REC", staff=["s-a", "s-b"],
+                staff_roles=["instructor", "instructor"], staff_expected=1, staff_assigned=2)
+    assert readiness.status_of(timed(**base), away=off("s-a")).key == READY  # one is still enough
+    short = readiness.status_of(timed(**{**base, "staff_expected": 3, "staff_assigned": 2}), away=off("s-a"))
+    assert short.key == NEEDS and short.label == "Needs 2 more staff" and "on time off" in short.detail
+
+
+def test_short_of_staff_and_someone_away_adds_up():
+    st = readiness.status_of(timed(source="outlook", event_type="day group", notes="NOT STAFFED",
+                                   staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"]), away=off("s-a"))
+    assert st.key == NEEDS and st.label == "Needs 2 more staff" and st.detail.endswith("on time off.")
+
+
+def test_no_away_test_changes_nothing():
+    rows = [timed(event_id="a"), timed(event_id="b", staff=[], staff_roles=[], notes="NOT STAFFED"),
+            timed(event_id="c", notes="Volunteers: 2 needed"), timed(event_id="d", status="cancelled"),
+            timed(event_id="e", event_type="vehicle"),
+            timed(event_id="f", staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"]),
+            timed(event_id="g", source="outlook", event_type="day group", notes="NOT STAFFED")]
+    frame = pd.DataFrame(rows)
+    before = readiness.statuses(frame)
+    assert readiness.statuses(frame, away=None) == before
+    assert readiness.statuses(frame, away=lambda sid, d: False) == before  # nobody away: the same
+    for row in rows:
+        assert readiness.status_of(row, away=None) == readiness.status_of(row)
 
 
 def test_counts_skip_events_without_a_chip():
