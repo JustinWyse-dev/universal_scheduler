@@ -398,15 +398,22 @@ def _time_fixes(v, evs, events, staff, resources, today: date | None) -> list[Fi
         if found.empty:
             continue
         start0 = pd.Timestamp(ev["start"])
+        # The booking keeps its own length, starting where the block starts: a 1-hour lesson moved into
+        # a 3-hour block stays 1 hour (and counts 1 hour toward its staff's week). A block too short for
+        # it is no place to move it.
+        length = pd.Timestamp(ev["end"]) - start0
+        found = found[(found["end"] - found["start"]) >= length]
+        if found.empty:
+            continue
         found = found.assign(_d=(found["date"].apply(lambda x: abs((x - d).days))),
                              _t=(found["start"].apply(lambda s: abs((s.hour * 60 + s.minute) - (start0.hour * 60 + start0.minute)))))
         for r in found.sort_values(["_d", "_t"]).head(3 if i == 0 else 1).to_dict("records"):
-            new = {"start": r["start"], "end": r["end"], "all_day": False}
+            new = {"start": r["start"], "end": r["start"] + length, "all_day": False}
             out.append(Fix(f"Move to {_when(new)}" + (f" · {_short(ev)}" if len(evs) > 1 else ""),
                            f"{_title(ev)} moves from {_when(ev)} to {_when(new)}, a block with room for it. "
                            "Change it in Outlook or Salesforce too once it's settled.",
                            ({"event_id": ev["event_id"], "kind": planning.MOVE,
-                             "value": planning.span_text(r["start"], r["end"]),
+                             "value": planning.span_text(new["start"], new["end"]),
                              "replaces": planning.span_text(ev["start"], ev["end"])},),
                            f"{_title(ev)} moves to {_when(new)} in Roundup. {SAVED} The booking itself still "
                            "moves in Outlook or Salesforce.", float(i * 100 + r["_d"] * 10 + r["_t"] / 60)))

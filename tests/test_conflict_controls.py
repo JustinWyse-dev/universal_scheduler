@@ -214,6 +214,75 @@ def test_a_move_never_overwrites_a_booking_whose_time_changed_in_its_source():
     assert planning.merge(changed, both, staff).set_index("event_id").loc["b", "start"] == pd.Timestamp("2026-12-09 11:00")
 
 
+def test_a_move_the_source_has_caught_up_with_is_done_not_left_out():
+    df, staff, _ = _two_at_once()
+    old = df.set_index("event_id").loc["b"]
+    move = {"id": 1, "event_id": "b", "kind": planning.MOVE, "status": "published",
+            "value": planning.span_text("2026-12-09 15:00", "2026-12-09 16:15"),
+            "replaces": planning.span_text(old["start"], old["end"])}
+    plans = planning.Plans(assignments=pd.DataFrame([move]))
+    # The planner did as Roundup asked and moved it in Outlook too: no "Roundup didn't move it" alarm.
+    synced = df.copy()
+    i = synced.index[synced["event_id"] == "b"][0]
+    synced.at[i, "start"], synced.at[i, "end"] = pd.Timestamp("2026-12-09 15:00"), pd.Timestamp("2026-12-09 16:15")
+    assert planning.stale_moves(synced, plans) == []
+    assert planning.merge(synced, plans, staff).set_index("event_id").loc["b", "start"] == pd.Timestamp("2026-12-09 15:00")
+
+
+def test_a_move_draft_carries_every_conflict_on_its_booking():
+    df, staff, res = _two_at_once()  # a and b both have Sam at the same time
+    found = rules.run_all_checks(df, staff, res)
+    move = planning.span_text("2026-12-09 12:45", "2026-12-09 14:00")
+    # A swap draft owns only the hits about what it adds; a move owns every hit at the booking's new time.
+    assert planning.caused_by(found, "b", "staff", "lee").empty
+    assert "staff_double_booked" in set(planning.caused_by(found, "b", planning.MOVE, move)["rule_id"])
+
+
+def test_check_cards_say_check_or_confirm_never_move_a_lesson_that_should_stay():
+    staff = staff_df(person("sam", name="Sam Example"))
+    res = resources_df()
+    # Back to back, sharing only setup and takedown time: confirm the hand-off.
+    a = ev("AR - Sample Club", staff=["sam"], event_id="a", buffer_after_min=15)
+    b = ev("FTB - Demo Group", start="2026-12-09 14:00", end="2026-12-09 15:00", staff=["sam"], event_id="b",
+           buffer_before_min=15)
+    df = events(a, b)
+    hit = _hit(rules.run_all_checks(df, staff, res), "staff_double_booked")
+    assert hit["severity"] == "check"
+    assert rules.headline(hit, df).startswith("Confirm Sam Example's hand-off")
+    # A meeting during time off: check whether they're needed, never "find cover".
+    off = ev("Time off", event_type="time off", code="", staff=["sam"], event_id="t")
+    meeting = ev("Staff meeting", event_type="meeting", code="", staff=["sam"], event_id="m")
+    df = events(off, meeting)
+    hit = _hit(rules.run_all_checks(df, staff, res), "staff_double_booked")
+    assert hit["severity"] == "check"
+    assert rules.headline(hit, df) == "Check whether Sam Example is needed at “Staff meeting”"
+    # Two lessons at once is still a conflict, and still says to move one.
+    df, staff2, res2 = _two_at_once()
+    hit = _hit(rules.run_all_checks(df, staff2, res2), "staff_double_booked")
+    assert hit["severity"] == "conflict" and rules.headline(hit, df).startswith("Move one of")
+
+
+def test_the_conflicts_badge_counts_what_the_bottom_line_counts(monkeypatch):
+    at = run_page(monkeypatch, "conflicts", PM)
+    assert errors(at) == []
+    [line] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
+    found = re.search(r"(\d+) conflicts? needs? a decision", line)
+    n = int(found.group(1)) if found else 0
+    labels = [p.proto.label for p in at.get("page_link")]
+    [badge] = [x for x in labels if x.startswith("Conflicts")]
+    assert badge == (f"Conflicts ({n})" if n else "Conflicts"), (badge, line)
+
+
+def test_headlines_keep_abbreviations_and_count_days_off():
+    assert rules._first_sentence("Ask the St. George team. Then call.") == "Ask the St. George team"
+    assert rules._first_sentence("Swap with Mt. Timpanogos staff") == "Swap with Mt. Timpanogos staff"
+    v = {"rule_id": "days_off", "subject": "Sam Example", "date": date(2026, 12, 9), "event_ids": (),
+         "message": "Sam Example (instructor) works 7 days in the week of Dec 7: no days off."}
+    assert rules.headline(v) == f"Give Sam Example {rules.min_days_off()} days off in the week of Dec 7"
+    v["message"] = "Sam Example (instructor) works 6 days in the week of Dec 7: only 1 day off."
+    assert rules.headline(v) == "Give Sam Example a second day off in the week of Dec 7"
+
+
 # ---------------------------------------------------------------------------
 # Ready-made fixes ("Ways to fix it")
 # ---------------------------------------------------------------------------

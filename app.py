@@ -123,7 +123,7 @@ ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalability
 ui.inject_css()
 menu_box = st.sidebar.container()  # the page menu goes above "View as", once the role is known
 ctx = ui.context()
-pages = make_pages(len(ui.active_violations(ctx)))
+pages = make_pages(ui.decisions_due(ctx))  # the same count as the Conflicts page's bottom line
 ui.PAGES.update(pages)
 if ctx.view.role == C.DISPLAY_ROLE:
     # The display role sees the TV board and nothing else ("View as" stays in the sidebar for the demo):

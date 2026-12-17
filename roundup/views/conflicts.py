@@ -463,7 +463,9 @@ def _card(v: dict, ctx: ui.Context) -> None:
         tag = f"{WARN} Needs a request"
     cls = {"conflict": "rb-alert", "approved": "rb-ok", "cleared": "rb-ok"}.get(sev, "rb-check")
     approver = _approver(v["rule_id"])
-    meta = [f"<span>{icons.icon('time')}<b>{html.escape(_due_words(v))}</b></span>"]
+    # A settled card (Allowed, Not a problem) has no "Decide by" and no order to act: it says what it was.
+    settled = sev in ("approved", "cleared")
+    meta = [] if settled else [f"<span>{icons.icon('time')}<b>{html.escape(_due_words(v))}</b></span>"]
     progs = _programs(v, ctx)
     if progs:
         meta.append(f"<span>{html.escape(progs)}</span>")
@@ -472,15 +474,17 @@ def _card(v: dict, ctx: ui.Context) -> None:
     draft = bool(ctx.draft_ids & set(v["event_ids"]))
     with st.container(border=True, key=f"cc-{h}"):
         ui.anchor_marker(v["anchor"])  # where "Fix first" jumps to
-        ui.subsection(v["head"], style="rb-cc-title")
-        st.markdown(f"<div class='rb-cc-meta'>{' '.join(meta)}</div>"
-                    f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong>"
+        subject = str(v.get("subject") or "").strip()
+        ui.subsection((f"{subject}: {v['rule']}" if subject else v["rule"]) if settled else v["head"],
+                      style="rb-cc-title")
+        st.markdown((f"<div class='rb-cc-meta'>{' '.join(meta)}</div>" if meta else "")
+                    + f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong>"
                     f"<span class='rb-muted'> · {html.escape(_when(v))}</span>"
                     + (f" {ui.status_badge('draft')}<span class='rb-muted'> a Roundup draft is involved</span>"
                        if draft else "")
                     + f"<br>{html.escape(v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
         rec = str(v.get("recommendation") or "").strip()
-        if rec and rec.rstrip(".") != v["head"]:
+        if rec and not settled and rec.rstrip(".") != v["head"]:
             st.markdown(f"**Suggested fix:** {ui._md(rec)}")
         if draft and ui.PAGES.get("assign") is not None:
             st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:")
@@ -784,6 +788,7 @@ def _needs_person(ev: dict | None, ctx: ui.Context) -> bool:
 
 
 def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
+    ui.section("Needs attention")  # the h2 its "Ways to fix it" h3s sit under
     if attention.empty:
         st.info("Nothing is flagged as not staffed, overbooked or missing from the ski sheet in this range.")
         return
@@ -829,7 +834,7 @@ def render(ctx: ui.Context) -> None:
     _keep_choices_valid(rule_names)
     c = st.columns([2, 2.8, 2])
     with c[0]:
-        first, last = ui.date_range_input("Dates", ctx, default_days=28, key="conf_dates")
+        first, last = ui.date_range_input("Dates", ctx, default_days=ui.CONFLICT_DAYS, key="conf_dates")
     show = c[1].segmented_control("Show", list(SHOW), selection_mode="multi", default=["To review"],
                                   key="conf_show", help=SHOW_HELP) or ["To review"]
     picked = c[2].multiselect("Rules", rule_names, key="conf_rules")

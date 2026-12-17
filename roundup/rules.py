@@ -1402,12 +1402,20 @@ def _short_title(ev) -> str:
     return title if len(title) <= 60 else title[:57].rstrip() + "…"
 
 
+# A period after one of these doesn't end a sentence ("St. George", "Mt. Timpanogos", "Dr. Lee").
+_ABBREVIATIONS = {"st.", "mt.", "dr.", "ave.", "mr.", "ms.", "mrs.", "no.", "vs.", "e.g.", "i.e.", "approx.", "ft."}
+
+
 def _first_sentence(text: str) -> str:
     text = str(text or "").strip()
     if not text:
         return ""
-    m = re.search(r"(?<=[.!?])\s", text)
-    return (text[:m.start()] if m else text).strip().rstrip(".")
+    for m in re.finditer(r"(?<=[.!?])\s+", text):
+        before = text[:m.start()]
+        if before.split()[-1].lower() in _ABBREVIATIONS:
+            continue
+        return before.strip().rstrip(".")
+    return text.rstrip(".")
 
 
 def headline(v, events=None) -> str:
@@ -1424,8 +1432,17 @@ def headline(v, events=None) -> str:
     who = subject or "this person"
     what = subject or "it"
     if rid == "staff_double_booked":
+        # Three of its forms are only checks, and their headline says so: a meeting during time off, a
+        # gathering they'll likely skip, a hand-off that only shares setup or takedown time.
         if len(evs) > len(work):
+            if first is not None and first.get("event_type") in ("meeting", "training"):
+                return f"Check whether {who} is needed at {title}"
             return f"Find cover for {title}: {who} has time off then"
+        if len(timed) == 2 and not raw_overlap(timed[0], timed[1]):
+            return f"Confirm {who}'s hand-off{at_words}"
+        gathering = next((e for e in work if is_gathering(e)), None)
+        if gathering is not None:
+            return f"Check {who} can skip “{_short_title(gathering)}”{at_words}"
         return f"Move one of {who}'s two bookings{at_words}"
     if rid == "on_time_off":
         return f"Find cover for {title}: {who} has time off then"
@@ -1448,7 +1465,11 @@ def headline(v, events=None) -> str:
         if rid == "weekly_hours":
             return f"Cut {who}'s hours in {wk} (or approve the overtime)"
         if rid == "days_off":
-            return f"Give {who} {'a second' if min_days_off() == 2 else 'another'} day off in {wk}"
+            need = min_days_off()
+            had = re.search(r"\b(\d+) days? off\b", str(_get(v, "message", "") or ""))
+            if had and int(had.group(1)) == need - 1:
+                return f"Give {who} {'a second' if need == 2 else 'another'} day off in {wk}"
+            return f"Give {who} {need} day{'s' if need != 1 else ''} off in {wk}"
         lo, _ = specialist_range()
         if str(_get(v, "recommendation", "") or "").startswith("Add"):
             return f"Give {who} more hours in {wk} (target {lo})"

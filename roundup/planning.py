@@ -132,6 +132,17 @@ def moved_in_source(move, start, end) -> bool:
     return now != (was[0].floor("min"), was[1].floor("min"))
 
 
+def caught_up(move, start, end) -> bool:
+    """Does the booking (as its source has it, or as an earlier move left it) already have the time this
+    move plans? Then someone carried the move over to Outlook or Salesforce, as Roundup asked: it's done,
+    not "left out"."""
+    to = span_of(move.get("value"))
+    if to is None:
+        return False
+    now = (pd.Timestamp(start).floor("min"), pd.Timestamp(end).floor("min"))
+    return now == (to[0].floor("min"), to[1].floor("min"))
+
+
 def stale_moves(events: pd.DataFrame, plans: Plans) -> list[dict]:
     """The moves (drafts and published) that `merge` leaves out because the booking's time changed after
     the move was planned, soonest first. `events` is the schedule as the sources have it (not merged).
@@ -151,6 +162,9 @@ def stale_moves(events: pd.DataFrame, plans: Plans) -> list[dict]:
             continue
         ev = by_id.loc[m["event_id"]]
         cur = now.get(m["event_id"], (pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])))
+        if caught_up(m, *cur):  # the source has the new time now: nothing left to do
+            now[m["event_id"]] = span_of(m["value"])
+            continue
         if moved_in_source(m, *cur):
             out.append({"id": int(m["id"]), "event_id": m["event_id"], "status": m["status"],
                         "title": ev["title"], "source": ev["source"], "was": span_of(m["replaces"]),
@@ -252,12 +266,13 @@ def draft_violations(violations: pd.DataFrame, events: pd.DataFrame) -> pd.DataF
 def caused_by(violations: pd.DataFrame, event_id: str, kind: str = "", value: str = "",
               names: dict | None = None) -> pd.DataFrame:
     """The conflicts one draft brings: on its event and about what it adds (the person, horse, room or
-    vehicle), so a conflict the event had anyway isn't pinned on the draft. A duty is new in itself:
-    everything on it counts (pass kind="duty")."""
+    vehicle), so a conflict the event had anyway isn't pinned on the draft. A duty is new in itself, and a
+    move puts the whole booking at a new time: everything on it counts (kind "duty" or "move"), so a move
+    that double-books someone never counts as a draft with no conflicts."""
     if violations.empty:
         return violations
     on = violations[violations["event_ids"].apply(lambda e: event_id in e)]
-    if kind == "duty" or on.empty:
+    if kind in ("duty", MOVE) or on.empty:
         return on
     about = {value, (names or {}).get(value, value)}
     return on[on["subject"].isin(about)]

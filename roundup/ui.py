@@ -2338,6 +2338,27 @@ def active_violations(ctx: Context, include_checks: bool = False) -> pd.DataFram
     return v if include_checks else v[v["severity"] == "conflict"]
 
 
+CONFLICT_DAYS = 28  # the Conflicts page's dates start at today and run this long
+
+
+def decisions_due(ctx: Context, days: int = CONFLICT_DAYS) -> int:
+    """Conflicts that still need a decision (not in hand, not allowed, not cleared) over the Conflicts
+    page's own dates: today and the next `days` - 1 days. The menu badge says this, so it matches the
+    page's bottom line ("14 conflicts need a decision from Dec 16 to Jan 12"); past days never count. A
+    weekly hit (hours, days off) counts while any day of its week is in the dates."""
+    v = ctx.scoped_violations
+    if v.empty:
+        return 0
+    lo, hi = covered_dates(ctx)
+    first = min(max(lo, ctx.default_day), hi)
+    last = min(hi, first + timedelta(days=days - 1))
+    weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
+    reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
+    state = v["review_state"].fillna("") if "review_state" in v else pd.Series("", index=v.index)
+    open_ = (v["severity"] == "conflict") & (state != "in_hand")
+    return int((open_ & (reach >= first) & (v["date"] <= last)).sum())
+
+
 # ---------------------------------------------------------------------------
 # Calendars ("My calendars", like Outlook)
 # ---------------------------------------------------------------------------
