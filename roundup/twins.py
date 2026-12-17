@@ -121,6 +121,7 @@ def fold(events: pd.DataFrame) -> pd.DataFrame:
     booked, capacity, spots_remaining and waitlisted, so its card and details say who signed up. Ski
     lessons take nothing (Salesforce and the sheet agree only as half-day totals). Pairs are found within
     the frame given, so fold a whole day or more, not a page's narrowed list. Folding twice changes nothing.
+    It is for what people see: comparing the two systems (skisync.build, reconcile.build) needs both rows.
     """
     if events is None:
         return events
