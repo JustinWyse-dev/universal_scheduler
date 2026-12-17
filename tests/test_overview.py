@@ -68,6 +68,21 @@ def test_a_folded_row_takes_the_more_cautious_status():
     assert "ar" in rec["ids"]["need_people"] and "ar" not in rec["ids"]["ready"]  # short, not uncovered
 
 
+def test_a_ski_lesson_keeps_its_own_status():
+    # Salesforce and the ski sheet agree only as half-day totals: the half day's offering is hidden, and
+    # Salesforce counting fewer staff than it expects doesn't make the sheet's lesson short.
+    ski = {"department": "Ski & Snowboard", "code": "SKI"}
+    evs = events(ev("Ski lesson · A.B.", f"{WED} 09:00", f"{WED} 11:30", source="ski_schedule",
+                    event_type="individual lesson", staff=["sam"], event_id="line", **ski),
+                 ev("Ski & Snowboard Single Lesson", f"{WED} 09:00", f"{WED} 11:30", source="portal",
+                    event_type="offering", capacity=4, booked=2, staff_expected=2, staff_assigned=0,
+                    event_id="sf", **ski))
+    statuses = readiness.statuses(evs)
+    assert statuses["sf"].rule_id == "need_staff"
+    [row] = overview.program_lines(evs, statuses, None, DAY, ["Ski & Snowboard"])
+    assert (row["lessons"], row["ready"], row["ids"]["lessons"]) == (1, 1, ["line"])
+
+
 def test_every_program_with_lessons_when_none_are_picked():
     evs = events(*rec_rows())
     statuses = readiness.statuses(evs)

@@ -52,19 +52,20 @@ def test_an_offering_and_its_outlook_session_fold_to_one_row_showing_the_sign_up
 
 def test_a_ski_sheet_line_and_its_salesforce_offering_fold_to_one_row():
     evs = events(ski_line(event_id="line"), ski_offering(event_id="sf"))
-    assert twins.pairs(evs) == {"line": ["sf"]}
     out = twins.fold(evs)
     assert list(out["event_id"]) == ["line"]
-    # The sheet and Salesforce agree only as half-day totals: no Salesforce numbers move onto a lesson.
+    # The sheet and Salesforce agree only as half-day totals: the offering is hidden, but it is no one
+    # lesson's twin, so no Salesforce numbers (or status) move onto a lesson.
+    assert twins.hidden(evs) == {"sf"} and twins.pairs(evs) == {}
     assert out.iloc[0]["booked_of"] == "" and pd.isna(out.iloc[0]["booked"])
 
 
-def test_ski_lesson_offerings_sit_under_every_lesson_of_their_half_day():
+def test_every_ski_lesson_offering_on_a_sheet_day_is_hidden():
     evs = events(ski_line("A.B.", event_id="am1"), ski_line("C.D.", event_id="am2"), ski_line("E.F.", SKI_PM, event_id="pm"),
                  ski_offering(event_id="single"), ski_offering("Sample Biski Lesson", event_id="biski"),
                  ski_offering(at=SKI_PM, event_id="later"))
-    assert twins.pairs(evs) == {"am1": ["single", "biski"], "am2": ["single", "biski"], "pm": ["later"]}
-    assert len(twins.fold(evs)) == 3
+    assert twins.hidden(evs) == {"single", "biski", "later"} and twins.pairs(evs) == {}
+    assert list(twins.fold(evs)["event_id"]) == ["am1", "am2", "pm"]
 
 
 def test_an_offering_with_no_partner_stays():
@@ -195,5 +196,6 @@ def test_sample_data_shows_each_booking_once(sample_snapshot):
     assert skisync.duplicate_ids(evs) <= hidden
     pd.testing.assert_frame_equal(twins.fold(once), once)
     # Every Outlook or sheet session that took a Salesforce twin in says its sign-ups.
-    kept = once[once["event_id"].isin([k for k, ids in found.items() if set(ids) - skisync.duplicate_ids(evs)])]
-    assert not kept.empty and (kept["booked_of"] != "").all() and (kept["source"] != twins.SALESFORCE).all()
+    kept = once[once["event_id"].isin(list(found))]
+    assert found and len(kept) == len(found)
+    assert (kept["booked_of"] != "").all() and (kept["source"] != twins.SALESFORCE).all()

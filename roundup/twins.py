@@ -10,13 +10,14 @@ often in both:
   other ways (reconcile.py). Ski & Snowboard has one code for the whole department, so there the titles
   must name the same program too (`rules.same_activity`): a social club isn't the ski lesson beside it.
 - Ski & Snowboard lessons: on a day the ski sheet covers, the sheet's lessons are the Salesforce lesson
-  offerings seen again (`skisync.duplicate_ids`). The two are matched by day and half day and compared as
-  totals, never booking by booking, so a half day's lesson offerings sit under every lesson of that half
-  day and no Salesforce numbers move onto a lesson (the totals are `Snapshot.ski_sync`).
+  offerings seen again (`skisync.duplicate_ids`), so those offerings are hidden too. They are no one
+  lesson's twin, though: the two are matched by day and half day and compared as totals, never booking by
+  booking, so no Salesforce sign-ups or status move onto a lesson (the totals are `Snapshot.ski_sync`).
 
 The Outlook or sheet row stays: it says who teaches. Its Salesforce twin is hidden, and the twin's
-sign-ups ride on the row that stays (`booked_of`, "6 of 8"). Instructors are never added to a Salesforce
-row's staff (CLAUDE.md). An offering with no twin stays as it is.
+sign-ups ride on the row that stays (`booked_of`, "6 of 8"); so does its status, when it is the more
+cautious one (`cautious`). Instructors are never added to a Salesforce row's staff (CLAUDE.md). An
+offering with no twin stays as it is.
 
 Pure (no Streamlit). Tests: tests/test_twins.py.
 """
@@ -61,22 +62,16 @@ def pairs(events: pd.DataFrame) -> dict[str, list[str]]:
     """{kept_id: [hidden_ids]}: each Salesforce offering under the Outlook or sheet row for the same booking.
 
     An offering takes its closest twin that no other offering has taken yet (two offerings sold for one
-    session share it). A ski lesson offering on a day the sheet covers sits under every sheet lesson of its
-    half day. An offering with no twin isn't listed, and no id is both kept and hidden.
+    session share it). An offering with no twin isn't listed, and no id is both kept and hidden. Each pair
+    is one booking, so the kept row may carry its twins' sign-ups (fold) and status (cautious). The ski
+    lesson offerings on a day the sheet covers aren't listed: hidden() leaves them out all the same, but
+    they match the sheet only as half-day totals, so they lend no lesson their numbers or status.
     """
     if events is None or events.empty:
         return {}
     recs = events.to_dict("records")
     out: dict[str, list[str]] = {}
     ski = skisync.duplicate_ids(events)
-    lessons: dict[tuple, list[str]] = defaultdict(list)
-    for r in recs:
-        if skisync.is_sheet_lesson(r) and not _cancelled(r):
-            lessons[skisync.key_for(r)].append(r["event_id"])
-    for r in recs:
-        if r["event_id"] in ski and not _cancelled(r):
-            for kept in lessons.get(skisync.key_for(r), []):
-                out.setdefault(kept, []).append(r["event_id"])
     others: dict = defaultdict(list)
     for r in recs:
         if r["source"] != SALESFORCE and r["event_type"] in PARTNER_TYPES:
@@ -97,8 +92,8 @@ def pairs(events: pd.DataFrame) -> dict[str, list[str]]:
 
 def hidden(events: pd.DataFrame, found: dict[str, list[str]] | None = None) -> set[str]:
     """Every row fold() leaves out: the offerings in pairs(), and every Salesforce ski lesson offering on a
-    day the ski sheet covers (one whose half day has no lesson on the sheet too: skisync.attention flags
-    those bookings)."""
+    day the ski sheet covers (skisync.duplicate_ids; one whose half day has no lesson on the sheet is
+    flagged by skisync.attention)."""
     if events is None or events.empty:
         return set()
     found = pairs(events) if found is None else found
@@ -131,19 +126,16 @@ def fold(events: pd.DataFrame) -> pd.DataFrame:
     if out.empty:
         return out
     found = pairs(events)
-    gone = hidden(events, found)
-    ski = skisync.duplicate_ids(events)
-    out = out[~out["event_id"].isin(gone)].copy()
+    out = out[~out["event_id"].isin(hidden(events, found))].copy()
     out["booked_of"] = out["booked_of"].fillna("").astype(str)
     own = out["source"] == SALESFORCE
     out.loc[own, "booked_of"] = [booked_of(b, c) for b, c in zip(out.loc[own, "booked"], out.loc[own, "capacity"])]
     by_id = events.set_index("event_id")
     where = pd.Series(out.index, index=out["event_id"])
-    for kept, twins in found.items():
-        carried = [t for t in twins if t not in ski]
-        if not carried or kept not in where.index:
+    for kept, ids in found.items():
+        if kept not in where.index:
             continue
-        row, sums = where[kept], by_id.loc[carried, list(SIGN_UPS)].sum(min_count=1)
+        row, sums = where[kept], by_id.loc[ids, list(SIGN_UPS)].sum(min_count=1)
         out.at[row, "booked_of"] = booked_of(sums["booked"], sums["capacity"])
         if pd.isna(out.at[row, "booked"]) and pd.isna(out.at[row, "capacity"]):
             for col in SIGN_UPS:
