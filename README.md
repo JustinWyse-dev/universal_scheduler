@@ -9,7 +9,7 @@ This is a **demo**. It never creates, edits or deletes anything in Outlook, Sale
 HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" selector simulates roles).
 Its own plans live in one file on this computer (`data/raw/roundup.db`). In sample mode they live in
 one shared copy in memory instead: everyone using the demo sees the same changes, and it starts over each
-night and whenever the app restarts.
+night and whenever the app restarts or loads new code.
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Running it day to day (start, refresh, change a rule, fix the usual problems) is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
