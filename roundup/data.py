@@ -226,11 +226,17 @@ def _imported_at(path: Path) -> str:
 
 
 def snapshot_stamp(mode: str | None = None) -> float:
-    """Changes whenever /refresh-data writes new files, so cached loads refresh."""
-    folder = C.RAW_DIR if resolve_mode(mode) == "real" else C.SAMPLE_DIR
+    """Changes whenever /refresh-data writes new files, so cached loads refresh. In sample mode it also
+    changes each week the sample moves to follow today (roundup/sampleshift.py), so a page cached by the stamp
+    alone never keeps last week's copy on a server that runs across a Monday."""
+    real = resolve_mode(mode) == "real"
+    folder = C.RAW_DIR if real else C.SAMPLE_DIR
     files = [p for p in folder.glob("*.csv")] + [folder / "refreshed_at.txt"]
     manual_files = list(C.MANUAL_DIR.glob("*")) if C.MANUAL_DIR.exists() else []
     stamp = max((p.stat().st_mtime for p in files + manual_files if p.exists()), default=0.0)
+    if not real and C.SAMPLE_FOLLOWS_TODAY:
+        from . import sampleshift
+        stamp += sampleshift.weeks_ahead(mountain_today())
     if sf_settings.sf_mode(resolve_mode(mode)) == "live":  # live data has no file to watch: look again on a timer
         step = C.SF_LIVE_REFRESH_SECONDS
         stamp = max(stamp, (datetime.now().timestamp() // step) * step)
@@ -373,7 +379,10 @@ def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTi
         stamps = [t for t in (_timestamp(s.as_of) for s in out if s.as_of) if t is not None]
         now = max(stamps).to_pydatetime() if stamps else None
     for s in out:
-        if s.key == "school" or now is None:  # a term calendar kept by hand changes once a term: age says nothing
+        # A term calendar kept by hand changes once a term, and a HandsOn Connect export comes when someone drops
+        # one in data/raw/manual/ (not with /refresh-data): their age says nothing, so it never makes "Some data
+        # may be out of date" a banner on every page. Where each stops still shows (covers_to).
+        if s.key in ("school", "handson") or now is None:
             continue
         age = _age_hours(s.as_of, now) if s.as_of else None
         s.stale = age is not None and age > C.STALE_AFTER_HOURS

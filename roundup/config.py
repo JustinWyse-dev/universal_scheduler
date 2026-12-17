@@ -133,6 +133,8 @@ SAMPLE_ANCHOR_DATE = date(2026, 12, 7)
 SAMPLE_SEED = 2026
 # The demo's sample follows today: sample mode reads a copy of data/sample/ moved forward by whole weeks,
 # so today falls in the anchor's week (roundup/sampleshift.py). ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 turns it off.
+# Weekdays stay as they were; seasonal settings (SKI_SEASON, SEASONS) don't move, so from late March 2027 a
+# moved copy shows more conflicts than the committed sample (sampleshift.py says more).
 SAMPLE_FOLLOWS_TODAY = os.environ.get("ROUNDUP_SAMPLE_FOLLOWS_TODAY", "").strip().lower() not in (
     "0", "false", "no", "off")
 

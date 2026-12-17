@@ -10,8 +10,9 @@ import pandas as pd
 import pytest
 
 # Tests read the committed sample on its own dates (Dec 2026), not the copy moved to follow today
-# (roundup/sampleshift.py; tests/test_sampleshift.py turns it on where it needs it). Set before roundup loads.
-os.environ.setdefault("ROUNDUP_SAMPLE_FOLLOWS_TODAY", "0")
+# (roundup/sampleshift.py; tests/test_sampleshift.py turns it on where it needs it). Set before roundup loads,
+# and forced: a shell left with the setting on from trying the demo would otherwise test the moved copy.
+os.environ["ROUNDUP_SAMPLE_FOLLOWS_TODAY"] = "0"
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

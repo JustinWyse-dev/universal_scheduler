@@ -261,7 +261,7 @@ def _tabs(view: str, labels: list[str]):
 
 # The sources each view reads (data.SourceTime keys). A week that reaches past where one stops says so in one
 # line, and the next-week arrow stops at the last day any of them covers.
-_VIEW_SOURCES = {"ski": ("ski", "sf:offerings"), "equestrian": ("equestrian", "outlook"),
+_VIEW_SOURCES = {"ski": ("ski", "sf:offerings", "outlook"), "equestrian": ("equestrian", "outlook"),
                  "lodge": ("sf:gomeddo_reservations",), "groups": ("outlook", "sf:group_estimates"),
                  "interns": ("outlook",), "vehicles": ("outlook",), "volunteers": ("outlook", "handson"),
                  "week": ("outlook", "sf:offerings")}
@@ -371,6 +371,13 @@ def _ski_day_bookings(ctx: ui.Context, day: date) -> None:
     """A day the ski sheet doesn't cover: what Salesforce has booked, by lesson type."""
     offers = ui.on_day(_ski_offers(ctx, day, day), day)
     later = bool(ctx.ski_sheet_days) and day > max(ctx.ski_sheet_days)  # past the sheet's last day: not out yet
+    sf_end = data.source_ends(ctx.snap).get("sf:offerings")
+    if offers.empty and sf_end is not None and day > sf_end:
+        # Past Roundup's copy of Salesforce too: not "nothing booked", just not in Roundup yet.
+        st.info(("No sheet yet for this day. " if later else "Nothing on the ski sheet for this day. ")
+                + f"Roundup's copy of Salesforce offerings ends {sf_end:%a %b} {sf_end.day}; this day isn't in it "
+                f"yet. {_sheet_span(ctx)}")
+        return
     if offers.empty:
         st.info(("No sheet yet for this day, and nothing booked in Salesforce." if later else
                  "Nothing on the ski sheet or in Salesforce for this day.") + f" {_sheet_span(ctx)}")
@@ -838,10 +845,10 @@ def _ski_calendar(ctx: ui.Context, days: list[date], today: date) -> None:
     view_week(ctx, "ski", days, today, sources=("outlook",))
 
 
-def _tv_link(ctx: ui.Context, day: date) -> None:
-    # Sample data: open the demo board on the day showing here. Real data: the TV always shows today.
-    url = "./?board=ski-tv" + (f"&day={day.isoformat()}" if ctx.snap.mode == "sample" else "")
-    st.link_button("Open the TV board", url, icon=":material/tv:",
+def _tv_link() -> None:
+    # The live board, as the screen upstairs shows it: today, now, in both modes (the board's own `&day=` is
+    # for the tests).
+    st.link_button("Open the TV board", "./?board=ski-tv", icon=":material/tv:",
                    help="Today's lessons for the screen upstairs: pages by itself and reloads every "
                         f"{ui.plural(C.TV_REFRESH_SECONDS, 'second')}. Opens in a new tab.")
 
@@ -1008,7 +1015,7 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
                                  on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
             st.button("Tomorrow", key="ski_tomorrow", on_click=ui.set_day, args=(tomorrow,),
                       help=f"Go to {tomorrow:%A, %B} {tomorrow.day}")
-            _tv_link(ctx, st.session_state.get("ski_day") or day)
+            _tv_link()
             _sheet_link()
         picked = st.session_state.get("ski_day") or day
         _ski_short_strip(ctx, picked, "Short")
@@ -1494,7 +1501,7 @@ def turnover_list(turns: pd.DataFrame, rooms: int, every_day: bool = False) -> l
         if not (r["out"] or r["in"] or every_day):
             continue
         whole = bool(rooms) and r["out"] >= rooms
-        watch = [f"Whole lodge turns over (all {rooms} rooms)"] if whole else []
+        watch = [f"Whole lodge turns over (all {ui.plural(rooms, 'room')})"] if whole else []
         if r["over"]:
             watch.append(f"{ui.plural(r['out'] - r['capacity'], 'room')} more than housekeeping can turn")
         out.append({**r, "whole": whole, "watch": ("⚠︎ " + "; ".join(watch)) if watch else ""})
@@ -1526,8 +1533,10 @@ def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
         "Same-day turns": [r["same_day"] for r in ahead], "Watch": [r["watch"] for r in ahead]})
     ui.event_table(table, [r["event_ids"] for r in ahead], "lodge-ahead", PAGE,
                    headings=[f"Turnovers · {r['day']:%a %b} {r['day'].day}" for r in ahead], width="stretch",
-                   hint=f"Tick a day to open its stays. The whole lodge turns over when all {rooms} lodge rooms check "
-                        f"out on one day; housekeeping can turn {cap} rooms a day.")
+                   hint="Tick a day to open its stays. "
+                        + (f"The whole lodge turns over when all {ui.plural(rooms, 'lodge room')} check out on one "
+                           "day; " if rooms else "")
+                        + f"Housekeeping can turn {ui.plural(cap, 'room')} a day.")
 
 
 def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -1575,7 +1584,7 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
     _board("Lodge turnovers", [_day_head(d, today) for d in days],
            [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same),
             ("Housekeeping can turn", rows_cap, "rb-total")])
-    whole = f"the whole lodge checks out (all {rooms} rooms) or " if rooms else ""
+    whole = f"the whole lodge checks out (all {ui.plural(rooms, 'room')}) or " if rooms else ""
     st.caption(f"A room that checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a "
                f"room checking out and in on one day. Housekeeping can turn {cap} rooms a day (rules catalog, "
                f"TO CONFIRM). ⚠︎ marks a day {whole}more rooms check out than housekeeping can turn. Click a count "

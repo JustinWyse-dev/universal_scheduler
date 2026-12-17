@@ -6,6 +6,12 @@ conflicts fall behind today, and after Jan 4 the demo would be empty. So sample 
 data/sample/ moved forward by whole weeks, far enough that today falls in the anchor's week. Whole weeks
 keep every weekday as it was.
 
+Not yet every rule, though: some settings are tied to the time of year, not to the sample (config.SKI_SEASON,
+Nov 25, 2026 to Apr 15, 2027; config.SEASONS and the arena's horse limits). From late March 2027 a moved copy
+falls outside the ski season and into other seasons' limits, so it shows more conflicts than the committed
+sample has (time-block limits above all). Left for later: in sample mode those rules would judge each date as
+it was before the move (the date less 7 x weeks_ahead).
+
 - `weeks_ahead(today)`: how many weeks to move.
 - `shift_text(text, days)`: every date in a file's text, moved by `days`.
 - `folder(today)`: the folder sample mode reads: data/sample/ itself, or the moved copy (built once, in the

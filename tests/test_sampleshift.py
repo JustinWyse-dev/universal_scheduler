@@ -100,7 +100,8 @@ def test_the_moved_window_covers_today_and_keeps_every_event(moved, sample_snaps
     assert moved.snap.events["start"].sort_values().tolist() == shifted
     assert data.app_today(moved.snap.events, "sample", moved.snap.window) == FAR
     # The committed sample is untouched.
-    assert "window_start=2026-11-30" in (C.SAMPLE_DIR / "refreshed_at.txt").read_text(encoding="utf-8")
+    committed = (C.SAMPLE_DIR / "refreshed_at.txt").read_text(encoding="utf-8")
+    assert f"window_start={sample_snapshot.window[0]}" in committed
 
 
 def test_every_planted_rule_hit_moves_by_the_same_whole_weeks(moved, sample_snapshot):
@@ -178,6 +179,23 @@ def test_without_the_setting_or_in_the_anchors_week_it_is_the_committed_sample(m
     assert sampleshift.folder(in_week, root=tmp_path) == C.SAMPLE_DIR
     assert sampleshift.seed_file(in_week, root=tmp_path) == C.SAMPLE_DIR / store.SEED_FILE
     assert not (tmp_path / sampleshift.COPIES).exists()
+
+
+def test_the_snapshot_stamp_changes_the_monday_the_sample_moves(monkeypatch):
+    # Pages that cache by the stamp alone must not keep last week's copy on a server that runs across a Monday.
+    monkeypatch.setattr(C, "SF_MODE", "")
+
+    def stamps(follows: bool) -> list[float]:
+        monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", follows)
+        out = []
+        for day in (date(2026, 12, 20), date(2026, 12, 21)):  # a Sunday, then the Monday after it
+            monkeypatch.setattr(data, "mountain_today", lambda day=day: day)
+            out.append(data.snapshot_stamp("sample"))
+        return out
+
+    sunday, monday = stamps(True)
+    assert sunday != monday
+    assert len(set(stamps(False))) == 1  # the sample on its own dates: only new files change it
 
 
 def test_the_default_week_builds_exactly_the_committed_seed(sample_snapshot):

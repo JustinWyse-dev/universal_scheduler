@@ -11,7 +11,7 @@ import dataclasses
 import html
 import os
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -340,6 +340,19 @@ def test_one_plain_line_says_where_the_data_stops(tmp_path):
     assert data.where_data_stops(snap, ["not-a-source"], date(2030, 1, 1)) == ""
 
 
+def test_an_old_handson_drop_is_never_out_of_date(tmp_path):
+    # HandsOn Connect comes in when someone drops an export, not with /refresh-data: like the district's term,
+    # its age says nothing, so an export five days old never puts "Some data may be out of date" on every page.
+    snap = _real_copy(tmp_path / "raw")
+    when = (NOW - timedelta(days=5)).timestamp()
+    for export in (tmp_path / "raw" / "manual").glob("*.csv"):
+        os.utime(export, (when, when))
+    times = {s.key: s for s in data.source_times(snap, now=NOW)}
+    assert times["handson"].as_of and not times["handson"].stale
+    assert times["handson"].covers_to == date(2026, 12, 22)  # where it stops still shows
+    assert not [s.key for s in times.values() if s.stale]
+
+
 def test_a_stale_source_is_flagged_in_sample_mode_too(tmp_path):
     # The sample's clock is its own: a source is out of date when it is much older than the rest of the copy.
     snap = data.Snapshot("sample", tmp_path, events(), staff_df(), pd.DataFrame(), refreshed_at="2026-12-07T07:00",
@@ -357,6 +370,22 @@ def test_a_ski_day_past_the_sheet_says_the_sheet_isnt_out_yet(monkeypatch):
     text = _texts(at)
     assert "The ski sheet ends Fri Dec 18; later days aren't on it yet." in text
     assert "No sheet yet for this day" in text
+
+
+def test_a_ski_day_past_roundups_salesforce_copy_says_it_isnt_in_it_yet(monkeypatch):
+    # Past where Roundup's copy of Salesforce stops, an empty day is "not in Roundup yet", never "nothing booked".
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": "ski", "day": "2027-01-06"})
+    assert errors(at) == []
+    text = _texts(at)
+    assert "Roundup's copy of Salesforce offerings ends Mon Jan 4; this day isn't in it yet." in text
+    assert "nothing booked in Salesforce" not in text
+
+
+def test_the_tv_board_button_opens_the_live_board():
+    # The board as the screen upstairs shows it, today: never a day picked here (its `&day=` is for the tests).
+    [call] = [c for c in ast.walk(ast.parse(SOURCE)) if isinstance(c, ast.Call)
+              and getattr(c.func, "attr", None) == "link_button" and getattr(c.args[0], "value", "") == "Open the TV board"]
+    assert getattr(call.args[1], "value", None) == "./?board=ski-tv"
 
 
 def test_an_equestrian_day_past_the_sheet_says_the_sheet_isnt_out_yet(monkeypatch):
