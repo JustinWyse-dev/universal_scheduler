@@ -58,7 +58,8 @@ def test_program_lines_counts_equal_the_readiness_statuses():
         {k: rec[k] for k in overview.STATUS_KEYS.values()}
     for key in overview.STATUS_KEYS.values():
         assert {statuses[i].key for i in rec["ids"][key]} <= {k for k, v in overview.STATUS_KEYS.items() if v == key}
-    # Folded first or not, and with statuses given or worked out here, the line is the same.
+    # Folded first or not (here the twin changes no status), and with statuses given or worked out here,
+    # the line is the same.
     assert overview.program_lines(twins.fold(evs), statuses, None, DAY, ["Recreation"]) == [rec]
     assert overview.program_lines(evs, None, None, DAY, ["Recreation"]) == [rec]
     # Each part opens as many lessons as it counts.
@@ -108,7 +109,8 @@ def test_a_ski_lesson_keeps_its_own_status():
 def test_every_program_with_lessons_when_none_are_picked():
     evs = events(*rec_rows())
     statuses = readiness.statuses(evs)
-    assert [r["program"] for r in overview.program_lines(evs, statuses, None, DAY, None)] == ["Recreation", "Equestrian"]
+    every = overview.program_lines(evs, statuses, None, DAY, None)
+    assert [r["program"] for r in every] == ["Recreation", "Equestrian"]
     picked = overview.program_lines(evs, statuses, None, DAY, ["Equestrian", "Lodge"])
     assert [(r["program"], r["lessons"], r["ready"]) for r in picked] == [("Equestrian", 1, 1), ("Lodge", 0, 0)]
     assert overview.program_lines(evs.iloc[0:0], statuses, None, DAY, ["Lodge"])[0]["lessons"] == 0
@@ -176,8 +178,8 @@ def test_conflicts_are_the_open_ones_that_day_touching_the_program():
     assert (rec["conflicts"], eq["conflicts"]) == (2, 1)
     assert set(rec["ids"]["conflicts"]) == {"ic", "eq", "ar-sf", "other"}
     # The conflicts themselves, one key each, to open them.
-    assert len(set(rec["conflict_keys"])) == 2 and set(rec["conflict_keys"]) | set(eq["conflict_keys"]) <= set(found["key"])
-    assert eq["conflict_keys"] == [hit(["ic", "eq"]).key]
+    assert len(set(rec["conflict_keys"])) == rec["conflicts"] == 2
+    assert set(rec["conflict_keys"]) <= set(found["key"]) and eq["conflict_keys"] == [hit(["ic", "eq"]).key]
 
 
 def test_words_read_plainly():

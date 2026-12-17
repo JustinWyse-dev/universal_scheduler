@@ -61,7 +61,8 @@ def test_a_ski_sheet_line_and_its_salesforce_offering_fold_to_one_row():
 
 
 def test_every_ski_lesson_offering_on_a_sheet_day_is_hidden():
-    evs = events(ski_line("A.B.", event_id="am1"), ski_line("C.D.", event_id="am2"), ski_line("E.F.", SKI_PM, event_id="pm"),
+    evs = events(ski_line("A.B.", event_id="am1"), ski_line("C.D.", event_id="am2"),
+                 ski_line("E.F.", SKI_PM, event_id="pm"),
                  ski_offering(event_id="single"), ski_offering("Sample Biski Lesson", event_id="biski"),
                  ski_offering(at=SKI_PM, event_id="later"))
     assert twins.hidden(evs) == {"single", "biski", "later"} and twins.pairs(evs) == {}
