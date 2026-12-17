@@ -566,16 +566,17 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
         # An admin (app role Roundup.Admin, read from the signed principal on every run) picks anyone below, as
         # the demo can, starting as Leadership. The address is never read for a role here (?as= is ignored).
         _signed_in_card(user, "Admin")
+        st.caption("Pick anyone below to see Roundup as they do. What you change is saved as that role and marked "
+                   "(admin) in the change log.")
         admin = True
     else:
         _role_from_address()
     role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=None if admin else _role_to_address,
-                        help="You're an admin: see Roundup as any role or person, to check what they see." if admin else
+                        help="Only admins can switch here. Everyone else sees Roundup as the role their sign-in gives "
+                             "them." if admin else
                              "Shows what each role looks at first and may change. There is no login in this draft. "
                              "To share a role, add ?as=manager (or staff, volunteer, volunteers, lodge, groups, leadership) "
                              "to the address.")
-    if admin:
-        st.caption("What you change is saved as this role and marked (admin) in the change log.")
     view = View(role=role, admin=admin)
     if role == "Program manager":
         view.departments = _my_programs_box([])

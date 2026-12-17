@@ -296,6 +296,7 @@ def test_an_admin_views_as_anyone_starting_as_leadership(azure):
     assert at.selectbox(key="view_role").options == C.VIEW_ROLES
     assert "Admin viewing as Leadership" in _text(at)
     assert any("Pat Example" in m.value and "Admin" in m.value for m in at.sidebar.markdown)
+    assert any("marked (admin) in the change log" in c.value for c in at.sidebar.caption)  # told before they act
     at.selectbox(key="view_role").set_value("Staff member").run()
     assert not at.exception
     name = _sample_name(at.session_state["view_person"])
@@ -308,6 +309,7 @@ def test_everyone_else_stays_locked(azure, role, shown):
     at = azure("home", [role], state={"view_role": "Program manager"}, query={"as": "manager"})
     assert "View as" not in _picks(at)
     assert f"Viewing as {shown}" in _text(at) and "Admin viewing" not in _text(at)
+    assert not any("(admin)" in c.value for c in at.sidebar.caption)
 
 
 def test_no_role_and_nobody_signed_in_still_see_nothing(azure):
