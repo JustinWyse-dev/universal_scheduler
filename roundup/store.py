@@ -2,8 +2,10 @@
 
 What lives here (nothing else does): weekly availability and time off, duties (barn chores, opening,
 MOD, trainings, intern administrivia), assignments of a person, horse, room, vehicle or equipment to an
-event, the horse roster and when a horse can't work, volunteer needs, change requests, export batches,
-shift answers ("I'll be there" or "I can't make it"), open shifts offered to people, and the audit log.
+event (or one in place of another, or a new time), the horse roster and when a horse can't work,
+volunteer needs, change requests, export batches, exceptions approved and conflicts reviewed on the
+Conflicts page, rules changed there from the catalog's defaults, shift answers ("I'll be there" or "I
+can't make it"), open shifts offered to people, and the audit log.
 
 - **Real data:** SQLite at `data/raw/roundup.db` (git-ignored, stays on this machine).
 - **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`, one per browser session,
@@ -93,10 +95,13 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
     ]),
     "assignments": ("Roundup_Assignment__c", [
         ("event_id", "TEXT NOT NULL", "Event_Key__c"),         # the event's id in Roundup (a Salesforce Id once live)
-        ("kind", "TEXT NOT NULL", "Type__c"),                  # staff | horse | room | vehicle | equipment
-        ("value", "TEXT NOT NULL", "Assigned__c"),             # staff id, or the resource's name
-        ("status", "TEXT NOT NULL DEFAULT 'draft'", "Status__c"),  # draft | published
+        ("kind", "TEXT NOT NULL", "Type__c"),                  # staff | horse | room | vehicle | equipment | move
+        ("value", "TEXT NOT NULL", "Assigned__c"),             # staff id, or the resource's name; move: "start/end"
+        ("status", "TEXT NOT NULL DEFAULT 'draft'", "Status__c"),  # draft | published | dropped (a move whose
+                                                               # booking changed in its source; never applied)
         ("created_by_role", "TEXT", "Created_By_Role__c"),
+        ("replaces", "TEXT", "Replaces__c"),                   # the staff id or resource it takes the place of
+                                                               # (blank = an addition); move: the old "start/end"
     ]),
     "horses": ("Roundup_Horse__c", [
         ("name", "TEXT NOT NULL UNIQUE", "Name"),
@@ -155,6 +160,24 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("level", "TEXT NOT NULL", "Level__c"),                # config.INSTRUCTOR_LEVELS
         ("set_by_role", "TEXT", "Set_By_Role__c"),
     ]),
+    "reviews": ("Roundup_Conflict_Review__c", [                # someone looked at a rule hit on Conflicts
+        ("violation_key", "TEXT NOT NULL", "Violation_Key__c"),
+        ("rule_id", "TEXT NOT NULL", "Rule__c"),
+        ("state", "TEXT NOT NULL", "State__c"),                # REVIEW_STATES: in_hand | not_a_problem
+        ("reason", "TEXT", "Reason__c"),                       # not_a_problem: one of REVIEW_REASONS
+        ("note", "TEXT", "Note__c"),                           # up to 200 characters; everyone sees it
+        ("reviewed_by_role", "TEXT NOT NULL", "Reviewed_By_Role__c"),
+        ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | reopened
+    ]),
+    "rule_settings": ("Roundup_Rule_Setting__c", [            # a rule changed from the catalog on Conflicts
+        ("rule_id", "TEXT NOT NULL", "Rule__c"),
+        ("enabled", "INTEGER NOT NULL DEFAULT 1", "Enabled__c"),  # 1 on, 0 off
+        ("severity", "TEXT", "Severity__c"),                   # conflict | check | blank = the catalog's
+        ("settings", "TEXT", "Settings__c"),                   # JSON: only the numbers changed from the catalog
+        ("note", "TEXT", "Note__c"),
+        ("changed_by_role", "TEXT NOT NULL", "Changed_By_Role__c"),
+        ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | replaced | reset
+    ]),
     "audit_log": ("Roundup_Audit__c", [
         ("at", "TEXT NOT NULL", "CreatedDate"),
         ("role", "TEXT NOT NULL", "Role__c"),                  # the "View as" role (no login in this draft)
@@ -187,26 +210,39 @@ DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing",
 HORSE_REASONS = ("Rest day", "Vet or farrier", "Retiring", "Other")
 ASSIGN_KINDS = ("staff", "horse", "room", "vehicle", "equipment")
 DRAFT, PUBLISHED = "draft", "published"
+# A review of a rule hit (Conflicts): someone has it in hand, or it isn't a problem (and why).
+REVIEW_STATES = {"in_hand": "In hand", "not_a_problem": "Not a problem"}
+REVIEW_REASONS = ("Same booking entered twice", "Fine as booked", "Data slip in the source", "Other")
+NOTE_MAX = 200
+# A shift answer ("I'll be there" / "I can't make it"). Its note is a few words for the manager, never a
+# reason (none is asked for), and only planners see it.
 CONFIRMED, DECLINED = "confirmed", "declined"
-NOTE_MAX = 120  # a shift answer's note: a few words for the manager, never a reason
+ANSWER_NOTE_MAX = 120
 # Open shifts offered to people: what can be offered (a need from needs.KINDS) and where each offer stands.
 OFFER_KINDS = ("instructor", "staff", "volunteers")
 OFFER_OPEN, OFFER_TAKEN, OFFER_PASSED, OFFER_GONE, OFFER_WITHDRAWN = "open", "taken", "passed", "gone", "withdrawn"
 
 # What each "View as" role may change (section 7 of the build brief). Everything else is view only.
-# "confirm": answer for your own shifts (I'll be there / I can't make it) and pick up a shift offered to
-# you; "confirmations": answer for anyone. "offers": offer an open shift to people (volunteer spots need
-# only "volunteer_needs", so the volunteer team can offer those).
+# The Conflicts page needs three more: "review" (I'm on it, Not a problem), "rules" (Conflicts > Rules) and
+# "overrides" (approve an exception). These say only which tables a role may write. Which rules and hits
+# it may act on is narrower, and lives in roundup/rulesettings.py: the role the rules catalog names to
+# approve a rule's exceptions decides its hits (a program manager on its own programs), because that is
+# the role that runs what the rule is about. Leadership approves hours and days off; Lodge & operations
+# vehicles and rooms; the volunteer team volunteers still needed. Group reservations runs no rule, so it
+# may only mark checks and data slips (never a person double-booked).
+# Shifts: "confirm" answers for your own shifts (I'll be there / I can't make it) and picks up a shift
+# offered to you; "confirmations" answers for anyone. "offers": offer an open shift to people (volunteer
+# spots need only "volunteer_needs", so the volunteer team can offer those).
 RIGHTS: dict[str, set[str]] = {
-    "Leadership": set(),
+    "Leadership": {"review", "rules", "overrides"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
                         "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels",
-                        "requests", "confirmations", "offers"},
+                        "requests", "review", "rules", "confirmations", "offers"},
     "Staff member": {"own_availability", "confirm"},
     "Volunteer": {"own_availability", "confirm"},
-    "Volunteer team": {"volunteer_needs", "exports", "requests"},
-    "Lodge & operations": set(),
-    "Group reservations": set(),
+    "Volunteer team": {"volunteer_needs", "exports", "requests", "review", "rules", "overrides"},
+    "Lodge & operations": {"review", "rules", "overrides"},
+    "Group reservations": {"review"},
     C.DISPLAY_ROLE: set(),
 }
 # Which right each table needs for a write.
@@ -215,8 +251,8 @@ TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions
                "horse_unavailable": "horses", "volunteer_needs": "volunteer_needs",
                "change_requests": "change_requests", "export_batches": "exports", "overrides": "overrides",
                "staff_levels": "levels", "availability_requests": "requests",
-               "availability_responses": "availability", "confirmations": "confirmations",
-               "shift_offers": "offers"}
+               "availability_responses": "availability", "reviews": "review", "rule_settings": "rules",
+               "confirmations": "confirmations", "shift_offers": "offers"}
 # Roles whose own availability needs no approval: a volunteer's is an offer, not working hours.
 SELF_APPROVED = {"Volunteer"}
 
@@ -351,7 +387,8 @@ class Store:
         h = hashlib.sha256()
         for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
                       "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
-                      "availability_requests", "availability_responses", "shift_offers"):
+                      "availability_requests", "availability_responses", "reviews", "rule_settings",
+                      "shift_offers"):
             h.update(self.rows(table).to_csv(index=False).encode())
         answers = self.rows("confirmations")
         h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
@@ -528,7 +565,7 @@ class Store:
         own = bool(staff_id) and staff_id == own_staff_id and can(role, "confirm")
         if not (can(role, "confirmations") or own):
             raise NotAllowed(f"{role} can only answer for their own shifts")
-        note = " ".join(str(note or "").split())[:NOTE_MAX]
+        note = " ".join(str(note or "").split())[:ANSWER_NOTE_MAX]
         words = "Confirmed" if state == CONFIRMED else "Can't make it"
         with self._lock:
             self.conn.execute("UPDATE confirmations SET status = 'replaced' WHERE event_id = ? AND staff_id = ? "

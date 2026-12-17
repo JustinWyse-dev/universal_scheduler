@@ -114,7 +114,8 @@ def render(ctx: ui.Context) -> None:
                             legend=alt.Legend(title=None, orient="top")))
         labels = base.mark_text(align="left", dx=4, color=p["ink"], fontSize=round(11 * k)).encode(
             x="hours:Q", text=alt.Text("label:N"))
-        limit = alt.Chart(pd.DataFrame({"x": [C.HOURLY_MAX_WEEKLY_HOURS], "t": [f"{C.HOURLY_MAX_WEEKLY_HOURS} h max (hourly)"]}))
+        most = rules.hourly_max()  # 41 unless changed on Conflicts > Rules
+        limit = alt.Chart(pd.DataFrame({"x": [most], "t": [f"{most} h max (hourly)"]}))
         rule = limit.mark_rule(color=p["muted"], strokeDash=[4, 3]).encode(x="x:Q")
         rule_text = limit.mark_text(align="left", dx=4, dy=-6, color=p["muted"], fontSize=round(11 * k)).encode(
             x="x:Q", text="t:N", y=alt.value(0))

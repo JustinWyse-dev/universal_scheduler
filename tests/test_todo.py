@@ -169,7 +169,7 @@ def test_only_the_person_or_a_program_manager_can_answer_for_a_shift():
     assert list(rows["state"]) == ["confirmed", "confirmed", "declined"]
     assert rows.iloc[2]["note"] == "phoned in" and rows.iloc[2]["by_role"] == PM
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "mon", store.DECLINED, note="x" * 500)
-    assert len(db.rows("confirmations").iloc[-1]["note"]) == store.NOTE_MAX
+    assert len(db.rows("confirmations").iloc[-1]["note"]) == store.ANSWER_NOTE_MAX
 
 
 def test_a_newer_answer_replaces_the_older_one_and_the_log_never_holds_the_note():
@@ -219,6 +219,27 @@ def test_cant_make_it_takes_the_person_off_and_the_manager_is_asked_to_find_some
     db.add("assignments", PM, "Sky on the afternoon group", event_id="tomorrow", kind="staff", value="sky-larch",
            status="published", created_by_role=PM)
     assert not any(t.key == ask.key for t in todo.items(context(db, PM, programs=["Recreation"]), now=NOW))
+
+
+def test_a_sub_is_asked_to_confirm_covering_for_someone():
+    db = fresh()
+    # Pat can't make tomorrow's group; the manager puts Sky on it in Pat's place (an assignment that replaces).
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED)
+    db.add("assignments", PM, "Sky in place of Pat", event_id="tomorrow", kind="staff", value="sky-larch",
+           replaces="pat-ember", status="published", created_by_role=PM)
+    ctx = context(db, STAFF, "sky-larch")
+    group = ctx.by_id["tomorrow"]
+    assert group["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in group["tags"]
+    cover = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("cover-"))
+    assert cover.title == "Cover Thu Dec 17, 12:45 PM AR - Afternoon Group for Pat E."
+    assert (cover.action, cover.event_ids) == ("confirm", ("tomorrow",))
+    assert cover.detail.endswith("you're taking it over")
+    assert "Confirm AR - Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
+    # The manager isn't asked to find someone any more; once Sky confirms, Sky's item is done too.
+    assert not any(t.key.startswith("declined-") for t in todo.items(context(db, PM, programs=["Recreation"]),
+                                                                     now=NOW))
+    db.confirm_shift(STAFF, "sky-larch", "sky-larch", "tomorrow", store.CONFIRMED)
+    assert not any(t.key.startswith("cover-") for t in todo.items(context(db, STAFF, "sky-larch"), now=NOW))
 
 
 def test_a_volunteer_who_cant_make_it_is_never_named_to_the_volunteer_team():

@@ -162,6 +162,7 @@ def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date) 
     hours = float(mine_daily["hours"].sum()) if not mine_daily.empty else 0.0
     days = int(mine_daily["date"].nunique()) if not mine_daily.empty else 0
     v = ctx.violations
+    v = v[~v["severity"].isin(rules.QUIET)] if not v.empty else v  # allowed or "not a problem": nothing to do
     probs = v[v["event_ids"].apply(lambda e: bool(set(e) & set(events["event_id"])))] if not v.empty and not events.empty \
         else v.iloc[0:0]
     probs = probs[(~probs["rule_id"].isin(rules.STAFF_RULES)) | (probs["subject"] == ctx.staff_name(staff_id))] \

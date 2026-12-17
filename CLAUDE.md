@@ -79,11 +79,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 ## Where things live
 
 - **Rules**: `roundup/rules.py`. Each rule is its own `check_*` function returning `Violation`s
-  (severity `"conflict"`, `"check"` or `"approved"`, the event ids involved, a message and a
-  recommendation). `run_all_checks()` runs them all, drops checks a pilot turned off
-  (`drop_pilot_checks`) and marks exceptions a role approved (`apply_approvals`, store table
-  `overrides`); `find_availability()` reuses the same checks on candidate blocks. "Approved" is still
-  listed and never counted as a conflict. Tests: `tests/test_rules.py`.
+  (severity `"conflict"`, `"check"`, `"approved"` or `"cleared"`, the event ids involved, a message and
+  a recommendation). `run_all_checks()` runs them all, drops checks a pilot turned off
+  (`drop_pilot_checks`), marks exceptions a role approved (`apply_approvals`, store table `overrides`)
+  and hits someone called not a problem (`apply_reviews`, store table `reviews`); `find_availability()`
+  reuses the same checks on candidate blocks. "Approved" and "cleared" (`rules.QUIET`) are still listed
+  and never counted as a conflict. Tests: `tests/test_rules.py`.
 - **Rules catalog**: `roundup/rules_catalog.toml`, read by `roundup/catalog.py`. Every rule id in
   `rules.RULE_NAMES` has an entry (name, description, programs, severity, source document, the role
   that may approve an exception, status, settings); `[[allowed]]` overlaps, `[[pool]]` shared equipment
@@ -92,6 +93,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Rule settings**: `roundup/config.py` (time blocks, seasons, per-block limits, weekdays-only
   programs, support ratios, booking priority) and the catalog (hour limits, days off, bike sharing,
   horse limits, arena, pools, turnovers). Values marked `TO CONFIRM` still need NAC sign-off.
+- **Conflicts page** (`roundup/views/conflicts.py`): the bottom line first (one sentence, then "Fix
+  first"), then a card per hit that leads with what to do (`rules.headline`), by when
+  (`rules.decide_by`) and who decides. Reviews (I'm on it, Not a problem, Reopen) are store table
+  `reviews`; approvals `overrides`. The Rules tab writes store table `rule_settings`
+  (`roundup/rulesettings.py`), laid over the catalog with `catalog.using` / `catalog.activate`, and lists
+  the catalog's standing exceptions. "Ways to fix it" (`roundup/fixes.py`) works out swaps, moves and
+  adds from Roundup's own data and saves one as a draft: an assignment with `replaces` takes that
+  person's or resource's place; kind `move` gives a new time and keeps the old one in `replaces`, and
+  `planning.merge` drops a move whose booking changed in its source since (Assignments says so).
+  Rights stay narrow (`rulesettings.py`): the catalog's exception approver decides a rule's hits (a
+  program manager on its own programs), Leadership may also say any hit isn't a problem, others only
+  checks and data slips, never a hit about people's time. Tests: `tests/test_conflict_controls.py`.
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
@@ -186,14 +199,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   answers live in store table `confirmations` (`store.confirm_shift`; right `confirm` answers for
   yourself, `confirmations` for anyone). "Can't make it" takes the person off the event
   (`planning._apply_declines`), so it needs someone again; no reason is asked, and the optional note is
-  shown to planners only and never written to the audit log. Tests: `tests/test_todo.py`.
+  shown to planners only and never written to the audit log. A sub (a published assignment whose
+  `replaces` names the person they stand in for) is asked to confirm "Cover … for Pat E.". Tests:
+  `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
   offers an open shift from Open needs (Who could cover, the Volunteers tab, or an event's details); each
   person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?". The first to
   confirm is put on it with a published assignment, after a re-check that they're still free; the others
-  see it as taken. Tests: `tests/test_offers.py`.
+  see it as taken. A draft can't be offered (publish it first). The TV board's "Shifts to pick up" band
+  tags an offered shift "Offered on Home", never to whom, and drops it once it's taken. Tests:
+  `tests/test_offers.py`, `tests/test_tv.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`; a volunteer's answer needs no approval). Pages: `views/my_availability.py`

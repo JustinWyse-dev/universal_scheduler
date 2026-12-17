@@ -51,7 +51,8 @@ def render(ctx: ui.Context) -> None:
 
     v = ctx.violations
     res_v = v[v["rule_id"].isin(rules.RESOURCE_RULES)] if not v.empty else v
-    res_v = res_v[~res_v["key"].isin(ui.dismissed())] if not res_v.empty else res_v
+    res_v = res_v[~res_v["key"].isin(ui.dismissed()) & ~res_v["severity"].isin(rules.QUIET)] \
+        if not res_v.empty else res_v
     res_v = res_v[(res_v["date"] >= first) & (res_v["date"] <= last)] if not res_v.empty else res_v
     clash_pairs = {(s, e) for s, ids in zip(res_v["subject"], res_v["event_ids"]) for e in ids} if not res_v.empty else set()
 

@@ -120,7 +120,7 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
         tell = ("Tell the volunteer team" if volunteer else "Tell the program manager") if mine else \
             "Mark as can't make it"
         st.markdown(f"**{ui._md(text)}**")
-        st.text_input("Note (optional)", key=f"{key}-note", max_chars=rstore.NOTE_MAX,
+        st.text_input("Note (optional)", key=f"{key}-note", max_chars=rstore.ANSWER_NOTE_MAX,
                        placeholder="For example: I could take the afternoon one")
         st.caption("No need to say why. Don't write health or personal reasons."
                    + ("" if mine else f" This takes {who} off it, and it will need someone."))

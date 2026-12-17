@@ -1,0 +1,427 @@
+"""Rules changed on the Conflicts page (store table `rule_settings`), laid over the rules catalog, and
+who may act on a rule and its hits.
+
+The catalog (`roundup/rules_catalog.toml`) holds NAC's defaults. On Conflicts > Rules a rule can be
+turned off, made to count as a conflict or a check, or given new numbers:
+
+- `overrides(plans)`: the newest active row per rule, as the dict `catalog.using(...)` lays over the
+  catalog (only what differs from it).
+- `FIELDS`: how each setting is edited (a plain label, its unit, the kind of input, sensible bounds).
+- `GROUPS`: the catalog's sections, in its order.
+- Who may do what (narrow on purpose, see "Who may act on what" below): `answers_for`, `may_take_on`
+  (I'm on it), `may_clear` / `clear_reasons` (Not a problem), `may_reopen`, `may_approve` and
+  `may_change` (the Rules tab).
+- `save()` / `reset()` / `review()` / `approve()`: write through the store with those checks (and the
+  store's own), every change in the audit log.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, time
+
+import pandas as pd
+
+from . import catalog
+from . import config as C
+from .store import NOTE_MAX, REVIEW_REASONS, NotAllowed, can
+
+TABLE = "rule_settings"
+LEADERSHIP = "Leadership"
+PROGRAM_MANAGER = "Program manager"
+# Rules shown but never changed here: Prepare files enforces export_stale itself.
+FIXED = {"export_stale": "Prepare files enforces this one when it makes an import file, so it can't be "
+                         "changed here."}
+GROUPS: dict[str, tuple[str, ...]] = {
+    "Programs and time blocks": ("double_booked_program", "bike_sharing", "program_vs_session", "block_capacity",
+                                 "time_blocks", "weekdays_only", "oc_groups_by_request"),
+    "People": ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours", "on_time_off",
+               "outside_availability", "two_departments", "staffable_capacity"),
+    "Rooms, vehicles, horses, equipment": ("vehicle_double_booked", "room_double_booked", "horse_double_booked",
+                                           "horse_unavailable", "horse_work_limit", "arena_horse_limit",
+                                           "equipment_pool", "lodge_turnover"),
+    "Volunteers and files": ("volunteer_unfilled", "export_stale"),
+}
+SEVERITY_WORDS = {"conflict": "Conflict", "check": "Check"}
+
+
+@dataclass(frozen=True)
+class Field:
+    label: str
+    kind: str          # int | range | per_season | time | programs | seasons | departments | event_types | fixed
+    unit: str = ""     # plural ("hours"); one of them reads singular
+    lo: int = 0
+    hi: int = 100
+    help: str = ""
+
+
+FIELDS: dict[tuple[str, str], Field] = {
+    ("bike_sharing", "codes"): Field("Programs that share the adaptive bikes", "programs"),
+    ("block_capacity", "max_per_block"): Field("Most programs in one time block", "per_season", "programs", 1, 20),
+    ("weekdays_only", "codes"): Field("Programs that run on weekdays only", "programs",
+                                      help="Other programs off their usual days are a check, not a conflict."),
+    ("weekly_hours", "hourly_max"): Field("Most hours a week for hourly staff", "int", "hours", 10, 60,
+                                          help="A person with a lower limit of their own keeps it."),
+    ("days_off", "min_per_week"): Field("Fewest days off a week", "int", "days", 1, 4),
+    ("specialist_hours", "range"): Field("Program specialists' hours a week", "range", "hours", 0, 80),
+    ("staffable_capacity", "departments"): Field("Programs it checks", "departments"),
+    ("staffable_capacity", "event_types"): Field("Kinds of booking it counts", "event_types"),
+    ("horse_work_limit", "daily"): Field("Lessons a horse may work in a day", "int", "lessons", 1, 8,
+                                         help="A horse with its own limits on the roster keeps them."),
+    ("horse_work_limit", "weekly"): Field("Lessons a horse may work in a week", "int", "lessons", 1, 40),
+    ("arena_horse_limit", "arena"): Field("Arena", "fixed"),
+    ("arena_horse_limit", "limit"): Field("Most horses working in the arena at once", "int", "horses", 1, 20),
+    ("arena_horse_limit", "indoor_seasons"): Field("Seasons lessons are counted indoors", "seasons"),
+    ("lodge_turnover", "rooms_per_day"): Field("Lodge rooms housekeeping can turn in a day", "int", "rooms", 1, 30),
+    ("lodge_turnover", "check_in"): Field("Check-in time", "time"),
+    ("volunteer_unfilled", "days_out"): Field("Days ahead to flag a lesson still needing volunteers", "int", "days",
+                                              0, 14),
+    ("export_stale", "max_age_hours"): Field("Oldest source an import file may use", "fixed", "hours"),
+}
+
+
+# ---------------------------------------------------------------------------
+# Choices and plain words
+# ---------------------------------------------------------------------------
+def choices(kind: str) -> list[str]:
+    if kind == "programs":
+        return list(C.PROGRAMS)
+    if kind == "seasons":
+        return [s[0] for s in C.SEASONS]
+    if kind == "departments":
+        return [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
+    if kind == "event_types":
+        return list(C.PROGRAM_EVENT_TYPES)
+    return []
+
+
+def choice_label(kind: str, value: str) -> str:
+    if kind == "programs" and value in C.PROGRAMS:
+        return f"{C.PROGRAMS[value]['name']} ({value})"
+    return str(value)
+
+
+def field(rule_id: str, key: str) -> Field:
+    return FIELDS.get((rule_id, key), Field(key.replace("_", " ").capitalize(), "fixed"))
+
+
+def _n(value, unit: str) -> str:
+    if not unit:
+        return str(value)
+    one = unit[:-1] if unit.endswith("s") else unit
+    return f"{value} {one if value == 1 else unit}"
+
+
+def _clock(text) -> str:
+    try:
+        t = datetime.strptime(str(text), "%H:%M").time()
+    except ValueError:
+        return str(text)
+    hour = t.hour % 12 or 12
+    return f"{hour}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def value_text(rule_id: str, key: str, value) -> str:
+    """'41 hours', '30–40 hours', 'Winter 2, Spring 2, Summer 6, Fall 6', '4:00 PM', 'Cycling (CY), …'."""
+    f = field(rule_id, key)
+    if f.kind == "int" or (f.kind == "fixed" and isinstance(value, (int, float))):
+        return _n(value, f.unit)
+    if f.kind == "range" and isinstance(value, (list, tuple)) and len(value) == 2:
+        return f"{value[0]}–{value[1]} {f.unit}".strip()
+    if f.kind == "per_season" and isinstance(value, dict):
+        return ", ".join(f"{s} {value[s]}" for s in choices("seasons") if s in value)
+    if f.kind == "time":
+        return _clock(value)
+    if isinstance(value, (list, tuple)):
+        return ", ".join(choice_label(f.kind, x) for x in value) or "none"
+    return str(value)
+
+
+# ---------------------------------------------------------------------------
+# Reading the store
+# ---------------------------------------------------------------------------
+def _json(text) -> dict:
+    if text is None or (isinstance(text, float) and pd.isna(text)) or not str(text).strip():
+        return {}
+    try:
+        out = json.loads(str(text))
+    except (TypeError, ValueError):
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
+def _on(value) -> bool:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return True
+    return str(value).strip().lower() not in ("0", "false", "no", "off")
+
+
+def clean(rule_id: str, key: str, value):
+    """The value made safe for the check (bounded, the right shape), or None when it can't be read."""
+    r = catalog.rule(rule_id)
+    if r is None or key not in r.settings:
+        return None
+    f, default = field(rule_id, key), r.settings[key]
+    try:
+        if f.kind == "int":
+            return max(f.lo, min(f.hi, int(value)))
+        if f.kind == "range":
+            lo, hi = sorted(max(f.lo, min(f.hi, int(x))) for x in list(value)[:2])
+            return [lo, hi]
+        if f.kind == "per_season":
+            seasons = choices("seasons")
+            return {s: max(f.lo, min(f.hi, int(dict(value).get(s, default.get(s, f.lo))))) for s in seasons}
+        if f.kind == "time":
+            datetime.strptime(str(value), "%H:%M")
+            return str(value)
+        if f.kind in ("programs", "seasons", "departments", "event_types"):
+            allowed = set(choices(f.kind))
+            return [x for x in list(value) if x in allowed]
+    except (TypeError, ValueError):
+        return None
+    return None  # "fixed" settings aren't changed here
+
+
+def overrides(plans) -> dict:
+    """{rule_id: {"enabled", "severity", "settings", "note", "role", "at", "id"}} for every rule changed
+    from the catalog: the newest active row per rule. Only what differs from the catalog is kept."""
+    rows = getattr(plans, TABLE, None)
+    if rows is None or rows.empty or "status" not in rows.columns:
+        return {}
+    rows = rows[rows["status"] == "active"]
+    out: dict[str, dict] = {}
+    for row in rows.sort_values("id").to_dict("records"):
+        r = catalog.rule(str(row.get("rule_id")))
+        if r is None or r.id in FIXED:
+            continue
+        settings = {}
+        for k, v in _json(row.get("settings")).items():
+            v = clean(r.id, k, v)
+            if v is not None and v != r.settings.get(k):
+                settings[k] = v
+        sev = str(row.get("severity") or "")
+        sev = sev if sev in catalog.SEVERITIES and sev != r.severity else ""
+        enabled = _on(row.get("enabled"))
+        if enabled and not sev and not settings:
+            out.pop(r.id, None)  # the same as NAC's default
+            continue
+        out[r.id] = {"enabled": enabled, "severity": sev, "settings": settings,
+                     "note": "" if pd.isna(row.get("note")) or row.get("note") is None else str(row["note"]),
+                     "role": str(row.get("changed_by_role") or ""), "at": str(row.get("created_at") or ""),
+                     "id": int(row["id"])}
+    return out
+
+
+def active_rows(db, rule_id: str) -> pd.DataFrame:
+    rows = db.rows(TABLE)
+    return rows[(rows["rule_id"] == rule_id) & (rows["status"] == "active")] if not rows.empty else rows
+
+
+# ---------------------------------------------------------------------------
+# Who may act on what
+# ---------------------------------------------------------------------------
+# Narrow on purpose. A decision about a conflict belongs to whoever runs what it is about, and the rules
+# catalog already says who that is for each rule (its exception_approver):
+#  - a program manager: the program rules, people double-booked or on time off, horses, equipment; and only
+#    on its own programs (My programs; every program when none is picked: there is no login in this draft);
+#  - Leadership: hours, days off and specialists' hours;
+#  - Lodge & operations: vehicles and rooms (and lodge turnover);
+#  - the volunteer team: volunteers still needed. Group reservations runs no rule of its own.
+# Leadership may also say any hit is "Not a problem": it answers for the whole schedule. Anyone who reviews
+# may mark a check (advice, not a conflict), or say a hit is a data slip (the same booking twice, a slip in
+# the source) - except on the rules about people's time: a person in two places or on time off, their
+# hours, their days off. Only the role that answers for one of those clears it.
+PEOPLE_RULES = frozenset({"staff_double_booked", "on_time_off", "weekly_hours", "days_off", "specialist_hours"})
+DATA_SLIPS = ("Same booking entered twice", "Data slip in the source")
+ROLE_WORDS = {PROGRAM_MANAGER: "a program manager", "Volunteer team": "the volunteer team"}
+
+
+def _rule(rule):
+    return catalog.rule(rule) if isinstance(rule, str) else rule
+
+
+def rule_departments(rule) -> set[str] | None:
+    """The programs (departments) a rule covers; None when it covers every program."""
+    r = _rule(rule)
+    if r is None or "*" in r.programs:
+        return None
+    return {C.PROGRAM_DEPARTMENTS.get(code, "") for code in r.programs} - {""}
+
+
+def answers_for(role: str, rule, departments=(), mine=()) -> bool:
+    """Does this role decide this rule's hits? The role the catalog names to approve its exceptions, and a
+    program manager only on its own programs: `mine` (My programs; empty = every program) against the
+    hit's programs, `departments` (empty = not known, open to every program manager)."""
+    r = _rule(rule)
+    if r is None or not role or r.exception_approver != role:
+        return False
+    if role == PROGRAM_MANAGER and mine and departments:
+        return bool(set(departments) & set(mine))
+    return True
+
+
+def _about_people(rule) -> bool:
+    r = _rule(rule)
+    return r is None or r.id in PEOPLE_RULES
+
+
+def may_take_on(role: str, rule, severity: str, departments=(), mine=()) -> bool:
+    """"I'm on it": the role that answers for the rule; for a check, any role that reviews (but a hit about
+    people's time only the role that answers for it)."""
+    if not can(role, "review"):
+        return False
+    return answers_for(role, rule, departments, mine) or (severity == "check" and not _about_people(rule))
+
+
+def may_clear(role: str, rule, severity: str, reason: str = "", departments=(), mine=()) -> bool:
+    """"Not a problem", for this reason. The role that answers for the rule, or Leadership: always. Any
+    other role that reviews: a check, or a data slip - but never a hit about people's time (a person in
+    two places or on time off, hours, days off), not even one that counts only as a check."""
+    if not can(role, "review"):
+        return False
+    if role == LEADERSHIP or answers_for(role, rule, departments, mine):
+        return True
+    return not _about_people(rule) and (severity == "check" or reason in DATA_SLIPS)
+
+
+def clear_reasons(role: str, rule, severity: str, departments=(), mine=()) -> tuple[str, ...]:
+    """The reasons this role may give for "Not a problem" (none: it may not say so)."""
+    return tuple(x for x in REVIEW_REASONS if may_clear(role, rule, severity, x, departments, mine))
+
+
+def may_reopen(role: str, rule, severity: str, reviewed_by: str = "", departments=(), mine=()) -> bool:
+    """Reopen a review: whoever could have made it, or the role that did."""
+    return can(role, "review") and (role == LEADERSHIP or role == reviewed_by
+                                    or may_take_on(role, rule, severity, departments, mine))
+
+
+def may_approve(role: str, rule, departments=(), mine=()) -> bool:
+    """Approve (or withdraw) an exception: only the role the catalog names, on what it answers for."""
+    return can(role, "overrides") and answers_for(role, rule, departments, mine)
+
+
+def may_change(role: str, rule, mine=()) -> bool:
+    """Change a rule on the Rules tab: the role the catalog names to approve its exceptions. A change
+    applies to every program the rule covers, so a program manager changes only a rule whose programs are
+    all its own (a rule for every program needs My programs to be every program)."""
+    r = _rule(rule)
+    if r is None or r.id in FIXED or not can(role, "rules") or r.exception_approver != role:
+        return False
+    if role == PROGRAM_MANAGER and mine:
+        covers = rule_departments(r)
+        return covers is not None and covers <= set(mine)
+    return True
+
+
+def who_may_change(rule) -> str:
+    """'A program manager for Equestrian' / 'Leadership' (in words, for the read-only caption)."""
+    r = _rule(rule)
+    if r is None or r.id in FIXED:
+        return "Nobody here"
+    approver = r.exception_approver or LEADERSHIP
+    if approver == PROGRAM_MANAGER:
+        covers = rule_departments(r)
+        return ("A program manager for every program" if covers is None
+                else f"A program manager for {' and '.join(sorted(covers))}")
+    return ROLE_WORDS.get(approver, approver)[:1].upper() + ROLE_WORDS.get(approver, approver)[1:]
+
+
+# ---------------------------------------------------------------------------
+# Plain words about a change
+# ---------------------------------------------------------------------------
+def change_text(rule_id: str, entry: dict) -> str:
+    """'Off' / 'Counts as a check' / 'Most hours a week for hourly staff: 38 hours (NAC's default: 41 hours)'."""
+    r = catalog.rule(rule_id)
+    if r is None:
+        return ""
+    if not entry.get("enabled", True):
+        return "Turned off"
+    parts = []
+    if entry.get("severity"):
+        parts.append(f"Counts as a {entry['severity']}")
+    for k, v in (entry.get("settings") or {}).items():
+        parts.append(f"{field(rule_id, k).label}: {value_text(rule_id, k, v)} "
+                     f"(NAC's default: {value_text(rule_id, k, r.settings.get(k))})")
+    return "; ".join(parts)
+
+
+def when_text(stamp: str) -> str:
+    """'Dec 16' from a stored ISO time."""
+    try:
+        t = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return ""
+    return f"{t:%b} {t.day}"
+
+
+# ---------------------------------------------------------------------------
+# Writing (through the store: rights checked, audit log)
+# ---------------------------------------------------------------------------
+def save(db, role: str, rule_id: str, *, enabled: bool = True, severity: str = "", settings: dict | None = None,
+         note: str = "", mine=()) -> int | None:
+    """Save a rule as changed: the previous change is marked replaced, the new one is active. A change that
+    leaves the rule as the catalog has it puts it back to NAC's default instead. Returns the new row id."""
+    r = catalog.rule(rule_id)
+    if r is None or not may_change(role, r, mine):
+        raise NotAllowed(f"{role} can't change the rule “{r.name if r else rule_id}”")
+    changed = {}
+    for k, v in (settings or {}).items():
+        v = clean(rule_id, k, v)
+        if v is not None and v != r.settings.get(k):
+            changed[k] = v
+    sev = severity if severity in catalog.SEVERITIES and severity != r.severity else ""
+    if enabled and not sev and not changed:
+        reset(db, role, rule_id, mine)
+        return None
+    for row in active_rows(db, rule_id).to_dict("records"):
+        db.update(TABLE, int(row["id"]), role, f"Rule “{r.name}”: an earlier change replaced", action="replaced",
+                  status="replaced")
+    entry = {"enabled": enabled, "severity": sev, "settings": changed}
+    return db.add(TABLE, role, f"Changed the rule “{r.name}”: {change_text(rule_id, entry)}", rule_id=rule_id,
+                  enabled=int(bool(enabled)), severity=sev, settings=json.dumps(changed, sort_keys=True),
+                  note=str(note or "").strip()[:NOTE_MAX], changed_by_role=role, status="active")
+
+
+def reset(db, role: str, rule_id: str, mine=()) -> int:
+    """Back to NAC's default: every active change to the rule is marked reset. Returns how many."""
+    r = catalog.rule(rule_id)
+    if r is None or not may_change(role, r, mine):
+        raise NotAllowed(f"{role} can't change the rule “{r.name if r else rule_id}”")
+    n = 0
+    for row in active_rows(db, rule_id).to_dict("records"):
+        db.update(TABLE, int(row["id"]), role, f"Rule “{r.name}” back to NAC's default", action="reset",
+                  status="reset")
+        n += 1
+    return n
+
+
+def review(db, role: str, hit: dict, state: str, reason: str = "", note: str = "", departments=(),
+           mine=()) -> int:
+    """Save a review of one hit ("in_hand": I'm on it; "not_a_problem", with a reason), after the checks
+    above. `hit` is a rules row (key, rule_id, rule, severity, date). Returns the new row id."""
+    rid, sev = str(hit["rule_id"]), str(hit["severity"])
+    ok = (may_take_on(role, rid, sev, departments, mine) if state == "in_hand"
+          else state == "not_a_problem" and may_clear(role, rid, sev, reason, departments, mine))
+    if not ok:
+        what = "take this on" if state == "in_hand" else f"mark “{hit['rule']}” not a problem"
+        raise NotAllowed(f"{role} can't {what}" + (f" ({reason})" if reason else ""))
+    word = "In hand" if state == "in_hand" else "Not a problem"
+    return db.add("reviews", role, f"{word}: {hit['rule']} ({hit['date']:%a %b} {hit['date'].day})",
+                  violation_key=hit["key"], rule_id=rid, state=state, reason=reason or "",
+                  note=str(note or "").strip()[:NOTE_MAX], reviewed_by_role=role, status="active")
+
+
+def approve(db, role: str, hit: dict, departments=(), mine=()) -> int:
+    """Approve one conflict as an exception: only the role the catalog names (see may_approve)."""
+    if not may_approve(role, hit["rule_id"], departments, mine) or hit["severity"] != "conflict":
+        raise NotAllowed(f"{role} can't approve an exception to “{hit['rule']}”")
+    return db.add("overrides", role, f"Approved an exception: {hit['rule']} ({hit['date']:%a %b} {hit['date'].day})",
+                  violation_key=hit["key"], rule_id=hit["rule_id"], details=str(hit["message"])[:300],
+                  approved_by_role=role, status="active")
+
+
+def time_value(text) -> time:
+    try:
+        return datetime.strptime(str(text), "%H:%M").time()
+    except ValueError:
+        return time(16, 0)
