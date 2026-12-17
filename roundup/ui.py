@@ -1995,8 +1995,9 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
         role = role if st_.count == 1 else role.replace("intern", "interns").replace("volunteer", "volunteers")
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role} needed"
                     + (f" (the entry says: {html.escape(helpers)})" if helpers else "")
-                    + ". Volunteer sign-ups live in HandsOn Connect: the volunteer team fills them, and Roundup "
-                      "shows the count once it's back in the source.", unsafe_allow_html=True)
+                    + ". The volunteer team fills spots in HandsOn Connect (Roundup counts those once they're back "
+                      "in the source), or offers them on Open needs for a volunteer free then to pick up.",
+                    unsafe_allow_html=True)
     elif st_.rule_id == "need_horse":
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more horse{'s' if st_.count != 1 else ''} needed. "
                     "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
