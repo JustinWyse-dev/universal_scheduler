@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import readiness, rules, skiseason, skisync, tv
+from roundup import readiness, rules, skiseason, skisync, tv, twins
 from roundup.sources import ski_extra
 from roundup.theme import NEEDS, NO_INSTRUCTOR
 from roundup.views import tv as tv_view
@@ -232,15 +232,16 @@ def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
 FRI = "2026-12-11"
 
 
-def _twinned():
+def _twinned(**sf):
     """A Saturday with two bookings seen twice (an archery session in Outlook and in Salesforce, a ski lesson
-    on the sheet and in Salesforce), an offering with no twin, and an offering nobody booked."""
+    on the sheet and in Salesforce), an offering with no twin, and an offering nobody booked. `sf`: more
+    about the archery session's Salesforce offering."""
     return events(
         ev("AR - Winter Session 1", start=f"{SAT} 15:45", end=f"{SAT} 17:00", event_type="session", staff=["ana"],
            notes="Volunteers: 2 needed", event_id="ar"),
         ev("Archery - Winter Session 1", start=f"{SAT} 15:45", end=f"{SAT} 17:00", source="portal",
            event_type="offering", code="AR", department="Adventure", booked=6, capacity=8, calendar="Salesforce",
-           event_id="ar-sf"),
+           event_id="ar-sf", **sf),
         _ski("Ski lesson · A.B.", "09:00", "11:30", staff=["ben"], event_id="ski"),
         ev("Ski & Snowboard Single Lesson", start=f"{SAT} 09:00", end=f"{SAT} 11:30", source="portal",
            event_type="offering", department="Ski & Snowboard", code="SKI", booked=1, capacity=3,
@@ -277,6 +278,32 @@ def test_a_folded_booking_keeps_its_salesforce_head_count():
     assert tv.label(group) == ("Archery · group", "6 people")
     assert tv.label({**group, "booked_of": None}) == ("Archery · group", "Group")
     assert tv.label({**group, "booked": 1})[1] == "1 person"  # the booking's own count comes first
+    # On the wall: Salesforce's six signed up, on the row Outlook has.
+    board = tv.board_for(_twinned(), _crew(), datetime.fromisoformat(f"{SAT} 08:00"))
+    assert {r.event_id: r.who for r in board.rows}["ar"] == "6 people"
+
+
+def test_a_salesforce_staff_gap_on_a_folded_booking_reaches_the_wall():
+    """Salesforce expects two staff on a session Outlook has one instructor on. The row that stays says so,
+    short (orange) rather than "No instructor", on the every-program wall and on its own program's wall; so
+    does the band the evening before, where an offer made on the hidden Salesforce row shows as offered."""
+    day = _twinned(staff_expected=2, staff_assigned=0)
+    friday = datetime.fromisoformat(f"{FRI} 18:00")
+    for programs in (None, ["Recreation"]):
+        rows = {r.event_id: r for r in tv.board_for(day, _crew(), datetime.fromisoformat(f"{SAT} 08:00"),
+                                                     programs).rows}
+        assert (rows["ar"].short, rows["ar"].needs) == ("Needs 1 more staff", False), programs
+        shifts = tv.open_shifts(day, friday, departments=programs, offered={"ar-sf"})
+        assert [(s.event_id, s.needs, s.offered, s.urgent) for s in shifts] == [
+            ("ar", [("staff", "Needs 1 more staff"), ("volunteers", "2 volunteer spots")], True, False)], programs
+        page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=friday, shifts=shifts)
+        assert "Offered on Home" in page
+    # With nobody teaching it, the gap is the whole of it, and nobody is on it: red.
+    lone = day[day["event_id"] != "ar"]
+    assert [r.event_id for r in tv.board_for(lone, _crew(), datetime.fromisoformat(f"{SAT} 08:00")).rows
+            if r.needs] == ["ar-sf"]
+    [shift] = [s for s in tv.open_shifts(lone, friday) if s.event_id == "ar-sf"]
+    assert shift.needs == [("staff", "Needs 2 staff")] and shift.urgent
 
 
 def _sample_wall(snap, now: datetime) -> tuple[tv.Board, list[tv.Shift]]:
@@ -322,25 +349,18 @@ def test_the_band_lists_the_bookings_open_needs_lists(sample_snapshot):
 
 
 def test_no_booking_is_on_the_wall_twice(sample_snapshot):
-    """On the sample data no Salesforce offering on the wall has its Outlook or sheet twin there too
-    (rules.same_booking), and no Salesforce copy of a ski sheet lesson is there."""
+    """On the sample data each booking is on the wall once: no Salesforce offering whose Outlook or sheet
+    twin says who teaches it (twins.pairs), and no Salesforce copy of a ski sheet lesson
+    (skisync.duplicate_ids). An offering of another program at the same time, such as a ski club beside the
+    ski lessons (one code for the whole department), is no one's twin and stays."""
     snap = sample_snapshot
-    copies = skisync.duplicate_ids(snap.events)
+    hidden = twins.hidden(snap.events)
+    assert skisync.duplicate_ids(snap.events) <= hidden
     for now in SAMPLE_TIMES:
         board, band = _sample_wall(snap, now)
         ids = [r.event_id for r in board.rows] + [s.event_id for s in band]
-        assert len(ids) == len(set(ids)) and not set(ids) & copies, now
-        wall = snap.events[snap.events["event_id"].isin(ids)].to_dict("records")
-        offers = [e for e in wall if e["source"] == "portal"]
-        assert not [(o["event_id"], e["event_id"]) for o in offers for e in wall
-                    if e["source"] != "portal" and rules.same_booking(o, e)], now
-
-
-def test_the_wall_folds_with_twins_once_it_is_merged(sample_snapshot):
-    """roundup/twins.py folds Home, Calendar and Open needs; once it is in, the wall folds with it too."""
-    twins = pytest.importorskip("roundup.twins")
-    day = sample_snapshot.events[sample_snapshot.events["start"].dt.date == C.SAMPLE_ANCHOR_DATE]
-    pd.testing.assert_frame_equal(tv.one_each(day), twins.fold(day))
+        assert len(ids) == len(set(ids)) and not set(ids) & hidden, now
+        assert twins.pairs(snap.events[snap.events["event_id"].isin(ids)]) == {}, now
 
 
 def test_only_horses_on_the_roster_are_named_as_horses():
@@ -421,6 +441,18 @@ def test_the_band_says_how_to_pick_a_shift_up_and_where():
     assert "<p class='tv-addr'>roundup.example.org/home</p>" in band
     assert "<a " not in band and "<button" not in band
     assert "tv-addr" not in tv_view.board_html(board, as_of="", now=now, shifts=shifts)  # no address: no line
+
+
+def test_a_copy_with_real_data_and_no_sign_in_never_shows_its_own_address():
+    """Anyone typing a real-data copy's address would get Roundup with no login: the band gives the address
+    the board is open at only with invented data or with sign-in on, else only ROUNDUP_TV_HOME_ADDRESS."""
+    assert tv_view.shows_own_address("sample", sign_in="off")
+    assert tv_view.shows_own_address("real", sign_in="azure")
+    assert not tv_view.shows_own_address("real", sign_in="off")
+    # Other addresses of this computer, or of the local link: no phone walking past could open them.
+    for here in ("127.0.0.2:8501", "[fe80::1]:8501", "0.0.0.0:8501", "[::]:8501"):
+        assert tv_view.home_address(here) == "", here
+    assert tv_view.home_address("", setting="HTTPS://go.example.org/roundup/") == "go.example.org/roundup"
 
 
 # ---------------------------------------------------------------------------
@@ -570,3 +602,21 @@ def test_the_wall_counts_volunteers_who_picked_up_a_spot_in_roundup_and_says_whe
     assert tv_view.change_words(f"{SAT}T17:58:04", now) == "Last change in Roundup 5:58 PM"
     assert tv_view.change_words("2020-01-01T08:00:00", now) == "No changes in Roundup yet today"
     assert tv_view.change_words("", now) == "No changes in Roundup yet today"
+
+
+def test_a_change_made_today_is_the_last_change_whatever_the_seed_plants_later(monkeypatch):
+    """The sample's seed plants audit lines in the coming days (moved with the sample to follow today): the
+    wall still names the change made now."""
+    from roundup import data, store
+    now = datetime.fromisoformat(f"{SAT}T10:42")
+    monkeypatch.setattr(data, "mountain_now", lambda: now)
+    db = store.Store.open("sample")
+    with db._lock:
+        db.conn.execute("INSERT INTO audit_log (at, role, action, table_name, record_id, summary) "
+                        "VALUES (?, 'Program manager', 'added', 'assignments', 1, 'Planted for next week')",
+                        ((now + timedelta(days=3)).isoformat(),))
+        db.conn.commit()
+    assert db.last_change() < now.isoformat()  # the planted line is ahead: left out
+    db.add("assignments", "Program manager", "Ana on the morning lesson", check=False, event_id="e1",
+           kind="staff", value="ana")
+    assert tv_view.change_words(db.last_change(), now) == "Last change in Roundup 10:42 AM"

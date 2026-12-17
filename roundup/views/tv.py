@@ -20,12 +20,14 @@ in the shifts band, only what a booking is and what it still needs, counted.
 from __future__ import annotations
 
 import html
+import ipaddress
+import re
 from datetime import datetime
 
 import streamlit as st
 
+from .. import auth, data, offers, rules, theme, tv, ui
 from .. import config as C
-from .. import data, offers, rules, theme, tv, ui
 
 PAGE = "tv"
 TITLE = "Ski & Snowboard"
@@ -546,12 +548,28 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
                        title=TITLE if ski else board_title(list(departments or [])), source=source,
                        demo_clock=asked is not None, shifts=shifts, changes=changes,
                        last_change=change_words(ui.open_store(snap.mode).last_change(), real_now),
-                       home=home_address(_host(), st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS)),
+                       home=home_address(_host() if shows_own_address(snap.mode) else "",
+                                         st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS)),
             unsafe_allow_javascript=True)
 
 
-# This computer's own addresses: a phone walking past can't open them, so the band gives no address then.
-_LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "[::1]")
+def shows_own_address(mode: str, sign_in: str | None = None) -> bool:
+    """Whether the band may give the address the board is open at: with invented data, or with sign-in on
+    (roundup/auth.py). A copy with real data and no sign-in must not advertise its address on a lobby
+    screen (anyone typing it would get Roundup with no login): there only C.TV_HOME_ADDRESS is shown."""
+    return mode == "sample" or (sign_in or auth.auth_mode()) == auth.AZURE
+
+
+def _local(name: str) -> bool:
+    """This computer's own address, or one only the local network has: a phone walking past can't open it."""
+    name = name.strip("[]")
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_link_local or ip.is_unspecified
 
 
 def home_address(host: str, base: str = "", setting: str = "") -> str:
@@ -560,10 +578,10 @@ def home_address(host: str, base: str = "", setting: str = "") -> str:
     (app.py's page for Home), after Streamlit's base path `base` when it has one. '' on this computer's
     own address."""
     if setting.strip():
-        return setting.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+        return re.sub(r"^https?://", "", setting.strip(), flags=re.I).rstrip("/")
     host = str(host or "").strip().lower()
     name = host.split("]")[0] + "]" if host.startswith("[") else host.split(":")[0]
-    if not name or name in _LOCAL_HOSTS or name.endswith(".localhost"):
+    if not name or _local(name):
         return ""
     path = "/".join(p for p in str(base or "").split("/") if p)
     return f"{host}/{path}/home" if path else f"{host}/home"

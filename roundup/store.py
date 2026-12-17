@@ -397,9 +397,11 @@ class Store:
 
     def last_change(self) -> str:
         """When anything was last written here (the audit log's newest line, Utah time, ISO), or "". The TV
-        board says it ("Last change in Roundup 6:10 PM"), so a change made in Roundup is seen to land."""
+        board says it ("Last change in Roundup 6:10 PM"), so a change made in Roundup is seen to land. Lines
+        dated after now are left out: the sample's seed plants some in the coming days (moved with the sample
+        to follow today), and those must never hide a change made today."""
         with self._lock:
-            row = self.conn.execute("SELECT MAX(at) FROM audit_log").fetchone()
+            row = self.conn.execute("SELECT MAX(at) FROM audit_log WHERE at <= ?", (_now(),)).fetchone()
         return str(row[0]) if row and row[0] else ""
 
     def fingerprint(self) -> str:

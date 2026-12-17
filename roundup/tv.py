@@ -6,10 +6,12 @@ Two boards, one look. `build()` is the Ski & Snowboard board from the ski sheet 
 included, so an instructor assigned in Roundup is on the wall at the next refresh. Once the day's last
 lesson is over it shows the next day with lessons, so the wall is never blank.
 
-The wall agrees with the rest of Roundup. Each booking shows once, as Home, Calendar and Open needs fold it
-(`one_each`: a Salesforce offering and its Outlook or sheet twin are one row, the one that says who teaches).
-Each lesson says what it still needs in readiness's words. The "Shifts to pick up" band (`open_shifts`)
-lists the bookings Open needs lists, less the ones on the board above it.
+The wall agrees with the rest of Roundup. Each booking shows once (`one_each`, which is twins.fold: a
+Salesforce offering and its Outlook or sheet twin are one row, the one that says who teaches). Each lesson
+says what it still needs in readiness's words, worked out from the events as loaded: a row that took in a
+Salesforce twin shows the more cautious status of the two (twins.cautious), and the band carries the twin's
+needs (twins.needs_of), so a staff gap only Salesforce knows about still reaches the wall. The "Shifts to
+pick up" band (`open_shifts`) lists the bookings Open needs lists, less the ones on the board above it.
 
 Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens.
 The page that draws it is `views/tv.py`; tests are in `tests/test_tv.py`.
@@ -25,20 +27,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from importlib import import_module
-from importlib.util import find_spec
 
 import pandas as pd
 
-from . import calendars, planning, readiness, skisync
+from . import calendars, planning, readiness, twins
 from . import config as C
 from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
-
-# One booking, one row: roundup/twins.py pairs a Salesforce offering with its Outlook or sheet event for Home,
-# Calendar and Open needs alike, and the wall folds with it too. Until twins.py is merged into this branch,
-# one_each() folds the ski sheet's copies and exact Salesforce twins itself.
-twins = import_module(".twins", __package__) if find_spec(".twins", __package__) else None
 
 SOURCE = "ski_schedule"
 LESSON_TYPES = ("individual lesson", "session", "training")
@@ -229,29 +224,30 @@ def label(ev: dict) -> tuple[str, str]:
     return title, count
 
 
-def _offering_twins(events: pd.DataFrame) -> set[str]:
-    """Until twins.py is merged in (see `twins` above): Salesforce offerings that Outlook or a sheet already
-    has at the very same time for the same program. The other copy says who teaches it, so it stays."""
-    work = events[events["event_type"].isin(BOARD_TYPES) & ~events["all_day"].astype(bool)
-                  & (events["status"] != "cancelled")]
-    offers = work[work["source"] == "portal"]
-    others = work[(work["source"] != "portal") & (work["program_code"] != "")]
-    if offers.empty or others.empty:
-        return set()
-    keys = {(r["program_code"], r["start"], r["end"]) for r in others.to_dict("records")}
-    return {r["event_id"] for r in offers.to_dict("records") if (r["program_code"], r["start"], r["end"]) in keys}
-
-
 def one_each(events: pd.DataFrame) -> pd.DataFrame:
-    """Each booking once, as Home, Calendar and Open needs show it (twins.fold): a Salesforce offering whose
-    Outlook or sheet twin says who teaches it is left out (its head count rides on the twin), and so are the
-    Salesforce copies of the ski sheet's lessons. An offering with no twin stays. Pairs are found within the
-    frame given, so pass whole days with every program and status in them, as those pages do."""
+    """Each booking once (twins.fold): a Salesforce offering whose Outlook or sheet twin says who teaches it is
+    left out (its head count rides on the twin), and so are the Salesforce copies of the ski sheet's lessons.
+    An offering with no twin stays. Pairs are found within the frame given, so pass whole days with every
+    program and status in them."""
     if events.empty:
         return events
-    if twins is not None:
-        return twins.fold(events)
-    return events[~events["event_id"].isin(skisync.duplicate_ids(events) | _offering_twins(events))]
+    return twins.fold(events)
+
+
+def _loaded(events: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, list[str]], dict[str, dict]]:
+    """(each booking once, {kept id: its hidden Salesforce twins}, {event id: the event as loaded})."""
+    raw = {e["event_id"]: e for e in events.to_dict("records")}
+    return one_each(events), twins.pairs(events), raw
+
+
+def _status(eid: str, found: dict[str, list[str]], raw: dict[str, dict], vols) -> readiness.Status:
+    """A row's readiness as every page shows it: worked out from the event as loaded (a folded row may carry
+    its twin's sign-ups), and the more cautious of its own and its hidden Salesforce twins' (twins.cautious)."""
+    own = readiness.status_of(raw[eid], vols)
+    if eid not in found:
+        return own
+    statuses = {eid: own, **{h: readiness.status_of(raw[h], vols) for h in found[eid] if h in raw}}
+    return twins.cautious(statuses, eid, found[eid], rows=raw, volunteer_ids=vols) or own
 
 
 def horse_names(resources: pd.DataFrame | None) -> dict[str, str]:
@@ -274,9 +270,8 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
     herd = horses or {}
     if events.empty:
         return Board(day, [], [])
-    # The whole day is folded first, as Home folds it, so a booking and its Salesforce twin pair up whatever
-    # the programs shown.
-    evs = one_each(events[events["start"].dt.date == day])
+    # The whole day is folded first, so a booking and its Salesforce twin pair up whatever the programs shown.
+    evs, found, raw = _loaded(events[events["start"].dt.date == day])
     evs = evs[evs["status"] != "cancelled"]
     if departments:
         evs = evs[evs["department"].isin(departments)]
@@ -286,7 +281,7 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
     work = work[(work["source"] != "portal") | (booked > 0)]
     rows: list[Row] = []
     for ev in work.sort_values(["start", "title"]).to_dict("records"):
-        status = readiness.status_of(ev, vols)
+        status = _status(ev["event_id"], found, raw, vols)
         what, who = label(ev)
         if ev["source"] == SOURCE:
             where, offsite = _where(ev)
@@ -382,40 +377,40 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
                 volunteer_ids=frozenset()) -> list[Shift]:
     """What still needs an instructor, staff or volunteers from `now` through the next `days` days
     (C.TV_SHIFT_DAYS, today included), soonest first: the board's own kinds of booking (lessons, sessions,
-    groups, camps, trainings) and duties planned in Roundup with nobody on them. Each booking once, folded as
-    Open needs folds it (`one_each`), so the band lists the bookings that page lists. A booking already under
-    way, an offering nobody has booked, and the ids in `skip` (the board's own rows say what they need) are
-    left out. `offered`: the event ids with an offer still open in Roundup (offers.open_event_ids); those
-    shifts are marked `offered`. Once someone picks one up it's filled, so it leaves the list.
+    groups, camps, trainings) and duties planned in Roundup with nobody on them. Each booking once
+    (`one_each`), with what it and its hidden Salesforce twins still need (twins.needs_of), so the band asks
+    for what Open needs lists. A booking already under way, an offering nobody has booked, and the ids in
+    `skip` (the board's own rows say what they need) are left out. `offered`: the event ids with an offer
+    still open in Roundup (offers.open_event_ids); those shifts are marked `offered`, an offer made on a
+    hidden Salesforce twin included. Once someone picks one up it's filled, so it leaves the list.
     `volunteer_ids`: so a volunteer on a booking isn't taken for someone teaching or running it."""
     offered = {str(e) for e in (offered or ())}
     if events.empty:
         return []
     first, last = now.date(), now.date() + timedelta(days=(days or C.TV_SHIFT_DAYS) - 1)
-    # Whole days are folded first, as Open needs folds them, whatever the programs and times shown.
-    evs = one_each(events[(events["start"].dt.date >= first) & (events["start"].dt.date <= last)])
+    # Whole days are folded first, whatever the programs and times shown.
+    evs, found, raw = _loaded(events[(events["start"].dt.date >= first) & (events["start"].dt.date <= last)])
     evs = evs[(evs["status"] != "cancelled") & ~evs["all_day"].astype(bool) & evs["event_type"].isin(SHIFT_TYPES)
               & (evs["start"] > pd.Timestamp(now)) & ~evs["event_id"].isin(set(skip))]
     if departments:
         evs = evs[evs["department"].isin(departments)]
     booked = pd.to_numeric(evs["booked"], errors="coerce").fillna(0)
     evs = evs[(evs["source"] != "portal") | (booked > 0)]
-    found = needs_mod.open_needs(evs)
-    if found.empty:
-        return []
-    found = found[found["kind"].isin(SHIFT_KINDS)]
-    by_id = {ev["event_id"]: ev for ev in evs.to_dict("records")}
     shifts = []
-    for eid, grp in found.groupby("event_id", sort=False):
-        ev = by_id[eid]
+    for ev in evs.to_dict("records"):
+        eid = ev["event_id"]
+        hidden = found.get(eid, [])
+        wants = [(k, n) for k, n, _ in twins.needs_of(raw[eid], [raw[h] for h in hidden if h in raw], volunteer_ids)
+                 if k in SHIFT_KINDS]
+        if not wants:
+            continue
         what = (ev.get("program") or "Duty") if ev["event_type"] == "duty" else label(ev)[0]
         cal = calendars.home_calendar(ev)
-        on = readiness.has_instructor(ev, volunteer_ids)
-        shifts.append(Shift(eid, ev["start"], ev["end"], what,
-                            [(k, need_words(k, int(n), on)) for k, n in zip(grp["kind"], grp["count"])],
+        on = readiness.has_instructor(raw[eid], volunteer_ids)
+        shifts.append(Shift(eid, ev["start"], ev["end"], what, [(k, need_words(k, int(n), on)) for k, n in wants],
                             program=calendars.tag(cal),
                             family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
-                            offered=str(eid) in offered, has_instructor=on))
+                            offered=bool({str(i) for i in (eid, *hidden)} & offered), has_instructor=on))
     return sorted(shifts, key=lambda s: (s.start, s.what))
 
 
