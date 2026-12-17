@@ -5,7 +5,10 @@ filters with the counts, then one card per rule hit that leads with what to do, 
 Each card shows the bookings involved ("Fix it" opens the Assign pop-up with the person or resource in
 the conflict already picked to be replaced), ready-made fixes worked out from Roundup's own data ("Ways
 to fix it": one click adds the fix as a draft, roundup/fixes.py), and the review buttons: I'm on it, Not
-a problem, Approve as an exception, Reopen. The Rules tab changes the rules themselves and lists the
+a problem, Approve as an exception, Reopen. A review that saw the hit otherwise (other bookings, times or
+numbers) no longer stands: the card says "Changed since it was reviewed" and it counts again. A hit left only
+because a published move hasn't reached a copy of the booking in another system is in hand, and its card
+says what's left to change there. The Rules tab changes the rules themselves and lists the
 standing exceptions. Who may press what is narrow, and decided in roundup/rulesettings.py: the role that
 runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
 
@@ -93,7 +96,7 @@ def _bucket(v: dict) -> str:
 
 
 def _span_words(span) -> str:
-    """'Thu Dec 17, 1:00–2:15 PM'."""
+    """'Thu Dec 17, 1:00 PM–2:15 PM'."""
     start, end = span
     return f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
 
@@ -513,7 +516,8 @@ def _card(v: dict, ctx: ui.Context) -> None:
     waiting = v.get("waiting")
     if waiting:  # fixed in Roundup and published: not unsolved, only waiting for another system to catch up
         tag = f"{HALF} Waiting for {ui.source_name(waiting['source'])}"
-    cls = "rb-check" if waiting else {"conflict": "rb-alert", "approved": "rb-ok", "cleared": "rb-ok"}.get(sev, "rb-check")
+    cls = "rb-check" if waiting else {"conflict": "rb-alert", "approved": "rb-ok",
+                                      "cleared": "rb-ok"}.get(sev, "rb-check")
     approver = _approver(v["rule_id"])
     # A settled card (Allowed, Not a problem) has no "Decide by" and no order to act: it says what it was.
     settled = sev in ("approved", "cleared")
@@ -780,6 +784,8 @@ def agenda_markdown(ctx: ui.Context, items: list[dict], pending: pd.DataFrame, a
     for r in conflicts:
         who = _approver(r["rule_id"])
         held = f" *In hand: {r['reviewed_by']}.*" if r.get("review_state") == "in_hand" else ""
+        if r.get("waiting"):
+            held = f" *Moved in Roundup; waiting for {ui.source_name(r['waiting']['source'])} to catch up.*"
         lines.append(f"- **{_due_words(r)} · {r['head']}** ({r['rule']}" + (f"; decided by {who}" if who else "")
                      + f"): {r['message']}{held}")
     if not conflicts:
