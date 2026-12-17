@@ -131,6 +131,60 @@ def test_touch_screens_always_get_big_targets_and_phones_their_layout():
     assert "@media (forced-colors: active)" in css
 
 
+def _phone_rules(css: str) -> str:
+    """The rules inside the first phone-width @media block."""
+    start = css.index("{", css.index(f"@media (max-width: {access.PHONE_MAX_PX}px)"))
+    depth = 0
+    for end in range(start, len(css)):
+        depth += {"{": 1, "}": -1}.get(css[end], 0)
+        if depth == 0:
+            return css[start:end]
+    raise AssertionError("an @media block is never closed")
+
+
+def _rule(css: str, selector: str) -> str:
+    """The declarations of the rule whose selector list ends with `selector`."""
+    head = css.index(selector)
+    return css[css.index("{", head) + 1:css.index("}", head)]
+
+
+def test_phone_titles_wrap_on_their_own_line():
+    phone = _phone_rules(access.RESPONSIVE_CSS)
+    # Open needs' heading runs off a phone's edge otherwise: the page keeps titles on one line (ui.py sets
+    # nowrap and min-width: fit-content), and a phone overrides both.
+    assert "white-space: normal !important" in _rule(phone, ".st-key-needs_title h1")
+    own_line = _rule(phone, '[data-testid="stLayoutWrapper"]:has(> .st-key-needs_title)')
+    assert "min-width: 0 !important" in own_line and "flex: 1 1 100% !important" in own_line
+    for title in ("cal", "home", "prog"):
+        assert f":has(> .st-key-{title}_title)" in phone
+
+
+def test_phone_calendar_toolbar_keeps_to_one_line():
+    # Today, back, forward and the view menu share one line: the menu (a drop-down on a phone) shrinks first.
+    phone = _phone_rules(access.RESPONSIVE_CSS)
+    menu = _rule(phone, '.st-key-cal_toolbar [data-testid="stLayoutWrapper"]:has(> .st-key-cal_view_menu)')
+    assert "flex: 1 1 6rem !important" in menu and "min-width: 6rem !important" in menu
+    from roundup.views import calendar_view
+    src = Path(calendar_view.__file__).read_text(encoding="utf-8")
+    assert 'st.selectbox("View", views, key=key' in src and '"cal_view_menu" if phone' in src
+
+
+def test_table_tools_stay_off_tab_names_on_a_phone():
+    phone = _phone_rules(access.RESPONSIVE_CSS)
+    tools = _rule(phone, '[role="tabpanel"] [data-testid="stElementToolbar"]')
+    assert "position: static !important" in tools
+
+
+def test_agenda_rows_are_big_enough_to_tap_on_a_phone():
+    # The calendar draws in its own frame, out of the page's CSS: this goes in with the calendar's own styles.
+    css = access.FRAME_PHONE_CSS
+    assert f"@media (max-width: {access.PHONE_MAX_PX}px), (pointer: coarse)" in css
+    assert "height: calc(2.5rem * var(--rb-text, 1))" in _rule(css, ".fc .fc-list-event td")
+    assert access.frame_css(Settings()) == ""  # the defaults still add nothing
+    from roundup.views import calendar_view
+    assert "access.FRAME_PHONE_CSS" in Path(calendar_view.__file__).read_text(encoding="utf-8")
+
+
 def test_high_contrast_text_reaches_aaa():
     from roundup import ui
     for p in (ui.LIGHT_HC, ui.DARK_HC):

@@ -201,12 +201,24 @@ RESPONSIVE_CSS = f"""
   h1 {{ font-size: 1.6rem !important; }}
   .rb-kv {{ grid-template-columns: 1fr; gap: 0; }}
   .rb-kv dd {{ margin-bottom: .55rem; }}
-  .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-cal_title h1, .st-key-home_title h1,
-  .st-key-prog_title h1 {{ font-size: 1.15rem !important; white-space: normal !important; }}
-  /* The day or week title takes its own line above the arrows. */
+  .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-needs_title p, .st-key-cal_title h1,
+  .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1 {{ font-size: 1.15rem !important;
+    white-space: normal !important; }}
+  /* The day or week title takes its own line above the arrows, and wraps there (the page's styles keep a
+     title on one line on a computer). */
   [data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
-  [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title) {{ flex: 1 1 100% !important; order: -1;
+  [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title),
+  [data-testid="stLayoutWrapper"]:has(> .st-key-needs_title) {{ flex: 1 1 100% !important; order: -1;
     min-width: 0 !important; }}
+  /* Calendar: Today, back, forward and the view menu share one line under the title. */
+  .st-key-cal_toolbar {{ flex-wrap: wrap !important; row-gap: .4rem !important; }}
+  .st-key-cal_toolbar .st-key-cal_view_menu,
+  .st-key-cal_toolbar [data-testid="stLayoutWrapper"]:has(> .st-key-cal_view_menu) {{ flex: 1 1 6rem !important;
+    min-width: 6rem !important; max-width: 14rem !important; width: auto !important; }}
+  /* A table's tools (search, download, full screen) open in a row of their own above it, never over the
+     names of the tabs it sits under. */
+  [role="tabpanel"] [data-testid="stElementToolbar"] {{ position: static !important; display: flex !important;
+    justify-content: flex-end; }}
   .rb-board {{ font-size: .86rem; }}
   .rb-board-wrap {{ max-height: 75vh; }}
   .rb-allday {{ max-width: 100%; white-space: normal; }}
@@ -265,6 +277,15 @@ RESPONSIVE_CSS = f"""
   .rb-board tr, .rb-cell {{ break-inside: avoid; }}
 }}
 """
+
+
+# Inside the calendar's own frame, which the page's CSS can't reach: on a phone or a touch screen each row of
+# the Agenda list is at least 2.5rem tall, a comfortable target for a finger. Added by the Calendar page
+# whatever the settings (its media query decides), so frame_css stays empty at the defaults.
+FRAME_PHONE_CSS = f"""
+@media (max-width: {PHONE_MAX_PX}px), (pointer: coarse) {{
+  .fc .fc-list-event td {{ height: calc(2.5rem * var(--rb-text, 1)); vertical-align: middle; }}
+}}"""
 
 
 def css(s: Settings) -> str:
