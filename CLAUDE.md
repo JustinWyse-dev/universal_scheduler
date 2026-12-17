@@ -102,9 +102,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   adds from Roundup's own data and saves one as a draft: an assignment with `replaces` takes that
   person's or resource's place; kind `move` gives a new time and keeps the old one in `replaces`, and
   `planning.merge` drops a move whose booking changed in its source since (Assignments says so).
-  Rights stay narrow (`rulesettings.py`): the catalog's exception approver decides a rule's hits (a
-  program manager on its own programs), Leadership may also say any hit isn't a problem, others only
-  checks and data slips, never a hit about people's time. Tests: `tests/test_conflict_controls.py`.
+  Rights stay narrow (`rulesettings.py`, which every write goes through): the catalog's exception
+  approver decides a rule's hits (a program manager on its own programs) and Leadership may also say any
+  hit isn't a problem; nobody clears another team's hit. Others may say "I'm on it" on a check, never on
+  a hit about people's time, and those hits take no free-text note (no reason for time off is ever
+  kept). Ready-made fixes show only to roles that plan, and Leadership. Tests:
+  `tests/test_conflict_controls.py`.
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
@@ -154,13 +157,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
 - **Roundup's own store and plans**: `roundup/store.py` (SQLite tables shaped like future Salesforce
   objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
-  `audit_log`). `ui.open_store()` gives real mode the one file in `data/raw/` and each sample visitor a
-  copy of `data/sample/store_seed.json` (built by `roundup/sample_store.py`; regenerate it with
-  `sample_data`). `roundup/planning.py` lays assignments and duties over the events (drafts tagged
-  `draft`, seen only by roles that can publish), works out weekly hours and time off, and `preview()`s
-  what a new assignment would break. `rules.run_all_checks(..., plans=)` adds the availability and
-  horse checks. Pages: `views/assign.py` (Assignments) and `views/my_schedule.py` (My schedule). Time
-  off never has a reason, anywhere. Tests: `tests/test_store.py`.
+  `audit_log`). `ui.open_store()` gives real mode the one file in `data/raw/` and sample mode a copy of
+  `data/sample/store_seed.json` (built by `roundup/sample_store.py`; regenerate it with `sample_data`),
+  one shared by every visitor when `DEMO_STORE = "shared"`. `roundup/planning.py` lays assignments and
+  duties over the events (drafts tagged `draft`, seen only by roles that can publish), works out weekly
+  hours and time off, and `preview()`s what a new assignment would break. `rules.run_all_checks(...,
+  plans=)` adds the availability and horse checks. Pages: `views/assign.py` (Assignments) and
+  `views/my_schedule.py` (My schedule). Time off never has a reason, anywhere. Tests:
+  `tests/test_store.py`.
 - **Planning depth**: banners (an all-day entry of 3+ days on the camps or intern calendars, e.g.
   "Winter Internship Week 2", is `event_type="banner"`: a container shown above the day, never on a
   timeline); the Big Picture plan (`roundup/sources/bigpicture.py`, imported with

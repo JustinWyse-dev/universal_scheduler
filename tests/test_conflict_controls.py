@@ -326,18 +326,27 @@ def test_only_the_approver_or_leadership_says_a_conflict_is_not_a_problem():
     assert rulesettings.clear_reasons(LEAD, "staff_double_booked", "conflict") == everything
     rulesettings.review(db, LEAD, _conflict("staff_double_booked"), "not_a_problem", "Fine as booked")
     assert list(db.rows("reviews")["reviewed_by_role"]) == [LEAD]
-    # Anyone who reviews may mark a check, or call a vehicle or room hit a data slip (not "fine as booked").
-    assert rulesettings.clear_reasons(GR, "outside_availability", "check") == everything
-    assert rulesettings.clear_reasons(GR, "vehicle_double_booked", "conflict") == rulesettings.DATA_SLIPS
-    assert rulesettings.clear_reasons(PM, "room_double_booked", "conflict") == rulesettings.DATA_SLIPS
+    # Nobody clears another team's hit, not as a check and not as a data slip: a cleared hit stops
+    # counting everywhere, the HandsOn Connect file's conflict stop included.
+    assert rulesettings.clear_reasons(GR, "outside_availability", "check") == ()
+    assert rulesettings.clear_reasons(GR, "vehicle_double_booked", "conflict") == ()
+    assert rulesettings.clear_reasons(GR, "lodge_turnover", "check") == ()
+    assert rulesettings.clear_reasons(PM, "room_double_booked", "conflict") == ()
+    assert rulesettings.clear_reasons(LODGE, "horse_double_booked", "conflict") == ()
     assert rulesettings.clear_reasons(LODGE, "vehicle_double_booked", "conflict") == everything
-    assert rulesettings.clear_reasons(LODGE, "on_time_off", "conflict") == ()  # people's time: never a slip
-    # I'm on it: the role that answers for the rule, on its own programs; anyone who reviews, for a check.
+    assert rulesettings.clear_reasons(LODGE, "on_time_off", "conflict") == ()
+    for reason in everything:
+        with pytest.raises(NotAllowed):
+            rulesettings.review(db, GR, _conflict("vehicle_double_booked"), "not_a_problem", reason)
+    # I'm on it: the role that answers for the rule, on its own programs; anyone who reviews, for a check
+    # that isn't about people's time (hours outside someone's usual week and two departments are).
     assert rulesettings.may_take_on(LODGE, "room_double_booked", "conflict")
     assert not rulesettings.may_take_on(LODGE, "staff_double_booked", "conflict")
     assert not rulesettings.may_take_on(LEAD, "staff_double_booked", "conflict")
     assert rulesettings.may_take_on(LEAD, "days_off", "conflict")
-    assert rulesettings.may_take_on(GR, "outside_availability", "check")
+    assert rulesettings.may_take_on(GR, "lodge_turnover", "check")
+    assert not rulesettings.may_take_on(GR, "outside_availability", "check")
+    assert not rulesettings.may_take_on(GR, "two_departments", "check")
     assert not rulesettings.may_take_on(STAFF, "outside_availability", "check")
     # Approving an exception: only the named approver, on what it answers for.
     assert rulesettings.may_approve(PM, "staff_double_booked", ["Recreation"], ["Recreation"])
@@ -477,16 +486,41 @@ def test_group_reservations_sees_only_the_review_buttons_it_may_use(monkeypatch)
     takes = {b.key for b in at.button if b.key and b.key.startswith("ioi-save-")}
     cards = _cards(at)
     assert cards
+    # Group reservations answers for no rule, so it clears nothing; it may say it's on a check that isn't
+    # about people's time.
+    assert not radios
     for h, body in cards:
         rule = re.search(r"(?:Conflict|Check|Needs a request) · ([^<]+)</strong>", body).group(1)
-        if rule in people:  # never cleared by Group reservations, not even as a data slip
-            assert f"nap-why-{h}" not in radios and f"ioi-save-{h}" not in takes, rule
-        elif "Check · " in body:
-            assert radios[f"nap-why-{h}"].options == list(store.REVIEW_REASONS) and f"ioi-save-{h}" in takes
+        if "Check · " in body and rule not in people:
+            assert f"ioi-save-{h}" in takes, rule
         else:
-            assert radios[f"nap-why-{h}"].options == list(rulesettings.DATA_SLIPS), rule
-            assert f"ioi-save-{h}" not in takes
+            assert f"ioi-save-{h}" not in takes, rule
     assert not [b for b in at.button if b.label == "Approve as an exception"]
+    # Ready-made fixes weigh colleagues' hours: not worked out for a role that doesn't plan.
+    assert not [e for e in at.expander if e.label == "Ways to fix it"]
+
+
+def test_reviews_of_peoples_time_keep_no_note_and_reopen_and_withdraw_check_rights():
+    db = fresh()
+    rulesettings.review(db, LEAD, _conflict("on_time_off"), "not_a_problem", "Fine as booked",
+                        note="Invented reason that must not be kept")
+    rulesettings.review(db, LODGE, _conflict("vehicle_double_booked"), "in_hand", note="Swapping vans")
+    notes = dict(zip(db.rows("reviews")["rule_id"], db.rows("reviews")["note"]))
+    assert notes == {"on_time_off": "", "vehicle_double_booked": "Swapping vans"}
+    # Reopen: whoever could have made the review, or the role that did; never another team.
+    with pytest.raises(NotAllowed):
+        rulesettings.reopen(db, GR, _conflict("on_time_off"), "conflict")
+    with pytest.raises(NotAllowed):
+        rulesettings.reopen(db, GR, _conflict("vehicle_double_booked"), "conflict")
+    assert rulesettings.reopen(db, LODGE, _conflict("vehicle_double_booked"), "conflict") == 1
+    assert set(db.rows("reviews")["status"]) == {"active", "reopened"}
+    # Withdraw an approval: only the role that may approve it.
+    rid = rulesettings.approve(db, LODGE, _conflict("vehicle_double_booked"))
+    for role in (GR, PM, LEAD):
+        with pytest.raises(NotAllowed):
+            rulesettings.withdraw(db, role, rid, _conflict("vehicle_double_booked"))
+    rulesettings.withdraw(db, LODGE, rid, _conflict("vehicle_double_booked"))
+    assert db.rows("overrides").iloc[-1]["status"] == "withdrawn"
 
 
 def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):

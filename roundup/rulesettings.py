@@ -10,9 +10,10 @@ turned off, made to count as a conflict or a check, or given new numbers:
 - `GROUPS`: the catalog's sections, in its order.
 - Who may do what (narrow on purpose, see "Who may act on what" below): `answers_for`, `may_take_on`
   (I'm on it), `may_clear` / `clear_reasons` (Not a problem), `may_reopen`, `may_approve` and
-  `may_change` (the Rules tab).
-- `save()` / `reset()` / `review()` / `approve()`: write through the store with those checks (and the
-  store's own), every change in the audit log.
+  `may_change` (the Rules tab); `takes_note` (never a free-text note on a hit about people's time).
+- `save()` / `reset()` / `review()` / `reopen()` / `approve()` / `withdraw()`: write through the store
+  with those checks (and the store's own), every change in the audit log. Pages call these, never the
+  store directly, so a button somewhere else can't skip a check.
 """
 from __future__ import annotations
 
@@ -227,12 +228,14 @@ def active_rows(db, rule_id: str) -> pd.DataFrame:
 #  - Leadership: hours, days off and specialists' hours;
 #  - Lodge & operations: vehicles and rooms (and lodge turnover);
 #  - the volunteer team: volunteers still needed. Group reservations runs no rule of its own.
-# Leadership may also say any hit is "Not a problem": it answers for the whole schedule. Anyone who reviews
-# may mark a check (advice, not a conflict), or say a hit is a data slip (the same booking twice, a slip in
-# the source) - except on the rules about people's time: a person in two places or on time off, their
-# hours, their days off. Only the role that answers for one of those clears it.
-PEOPLE_RULES = frozenset({"staff_double_booked", "on_time_off", "weekly_hours", "days_off", "specialist_hours"})
-DATA_SLIPS = ("Same booking entered twice", "Data slip in the source")
+# Leadership may also say any hit is "Not a problem": it answers for the whole schedule. Nobody else clears
+# another team's hit, not even as a data slip: a cleared hit stops counting everywhere, the HandsOn Connect
+# file's conflict stop included. Any other role that reviews may say "I'm on it" on a check, except on the
+# rules about people's time (a person in two places, on time off or outside their hours, their hours, their
+# days off, one person in two departments), and those hits take no free-text note: the natural thing to
+# type there is a reason for time off, which Roundup never keeps.
+PEOPLE_RULES = frozenset({"staff_double_booked", "on_time_off", "weekly_hours", "days_off", "specialist_hours",
+                          "outside_availability", "two_departments"})
 ROLE_WORDS = {PROGRAM_MANAGER: "a program manager", "Volunteer team": "the volunteer team"}
 
 
@@ -274,14 +277,14 @@ def may_take_on(role: str, rule, severity: str, departments=(), mine=()) -> bool
 
 
 def may_clear(role: str, rule, severity: str, reason: str = "", departments=(), mine=()) -> bool:
-    """"Not a problem", for this reason. The role that answers for the rule, or Leadership: always. Any
-    other role that reviews: a check, or a data slip - but never a hit about people's time (a person in
-    two places or on time off, hours, days off), not even one that counts only as a check."""
-    if not can(role, "review"):
-        return False
-    if role == LEADERSHIP or answers_for(role, rule, departments, mine):
-        return True
-    return not _about_people(rule) and (severity == "check" or reason in DATA_SLIPS)
+    """"Not a problem", for any reason: only the role that answers for the rule, or Leadership. Another
+    role says "I'm on it" (a check) and leaves the clearing to them."""
+    return can(role, "review") and (role == LEADERSHIP or answers_for(role, rule, departments, mine))
+
+
+def takes_note(rule) -> bool:
+    """May a review of this rule's hits carry a free-text note? Never on a hit about people's time."""
+    return not _about_people(rule)
 
 
 def clear_reasons(role: str, rule, severity: str, departments=(), mine=()) -> tuple[str, ...]:
@@ -406,18 +409,45 @@ def review(db, role: str, hit: dict, state: str, reason: str = "", note: str = "
         what = "take this on" if state == "in_hand" else f"mark “{hit['rule']}” not a problem"
         raise NotAllowed(f"{role} can't {what}" + (f" ({reason})" if reason else ""))
     word = "In hand" if state == "in_hand" else "Not a problem"
-    return db.add("reviews", role, f"{word}: {hit['rule']} ({hit['date']:%a %b} {hit['date'].day})",
-                  violation_key=hit["key"], rule_id=rid, state=state, reason=reason or "",
-                  note=str(note or "").strip()[:NOTE_MAX], reviewed_by_role=role, status="active")
+    note = str(note or "").strip()[:NOTE_MAX] if takes_note(rid) else ""
+    return db.add("reviews", role, f"{word}: {hit['rule']} ({_day(hit)})",
+                  violation_key=hit["key"], rule_id=rid, state=state, reason=reason or "", note=note,
+                  reviewed_by_role=role, status="active")
+
+
+def reopen(db, role: str, hit: dict, severity: str, departments=(), mine=()) -> int:
+    """Reopen a hit: its active reviews are marked reopened, only by a role that may reopen every one of
+    them (see may_reopen). `severity` is what the hit counts as when it isn't cleared. Returns how many."""
+    rid = str(hit["rule_id"])
+    rows = db.rows("reviews", violation_key=hit["key"], status="active").to_dict("records")
+    if not all(may_reopen(role, rid, severity, str(r.get("reviewed_by_role") or ""), departments, mine)
+               for r in rows):
+        raise NotAllowed(f"{role} can't reopen “{hit['rule']}”")
+    for r in rows:
+        db.update("reviews", int(r["id"]), role, f"Reopened: {hit['rule']} ({_day(hit)})", action="reopened",
+                  status="reopened")
+    return len(rows)
 
 
 def approve(db, role: str, hit: dict, departments=(), mine=()) -> int:
     """Approve one conflict as an exception: only the role the catalog names (see may_approve)."""
     if not may_approve(role, hit["rule_id"], departments, mine) or hit["severity"] != "conflict":
         raise NotAllowed(f"{role} can't approve an exception to “{hit['rule']}”")
-    return db.add("overrides", role, f"Approved an exception: {hit['rule']} ({hit['date']:%a %b} {hit['date'].day})",
+    return db.add("overrides", role, f"Approved an exception: {hit['rule']} ({_day(hit)})",
                   violation_key=hit["key"], rule_id=hit["rule_id"], details=str(hit["message"])[:300],
                   approved_by_role=role, status="active")
+
+
+def withdraw(db, role: str, override_id: int, hit: dict, departments=(), mine=()) -> None:
+    """Withdraw an approved exception: only a role that may approve it (see may_approve)."""
+    if not may_approve(role, hit["rule_id"], departments, mine):
+        raise NotAllowed(f"{role} can't withdraw an exception to “{hit['rule']}”")
+    db.update("overrides", int(override_id), role, f"Withdrew the exception: {hit['rule']} ({_day(hit)})",
+              action="withdrawn", status="withdrawn")
+
+
+def _day(hit: dict) -> str:
+    return f"{hit['date']:%a %b} {hit['date'].day}"
 
 
 def time_value(text) -> time:

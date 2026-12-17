@@ -7,8 +7,10 @@ volunteer needs, change requests, export batches, exceptions approved and confli
 Conflicts page, rules changed there from the catalog's defaults, and the audit log.
 
 - **Real data:** SQLite at `data/raw/roundup.db` (git-ignored, stays on this machine).
-- **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`, one per browser session,
-  so the public demo resets itself and visitors never see each other's edits.
+- **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`. With
+  `DEMO_STORE = "shared"` every visitor to the public demo shares one copy (so a program manager's offer
+  reaches a volunteer's Home); it starts over each night, on every restart and when someone chooses
+  Start the demo over. Pages that save a decision there say that everyone sees it.
 
 Each table maps one to one onto a future Salesforce custom object (or Postgres table); the field names
 are in the comments, so moving storage later is a swap, not a redesign.
@@ -202,8 +204,8 @@ NOTE_MAX = 200
 # it may act on is narrower, and lives in roundup/rulesettings.py: the role the rules catalog names to
 # approve a rule's exceptions decides its hits (a program manager on its own programs), because that is
 # the role that runs what the rule is about. Leadership approves hours and days off; Lodge & operations
-# vehicles and rooms; the volunteer team volunteers still needed. Group reservations runs no rule, so it
-# may only mark checks and data slips (never a person double-booked).
+# vehicles and rooms; the volunteer team volunteers still needed. Leadership may also clear any hit. Group
+# reservations runs no rule, so it clears nothing: it may say "I'm on it" on a check.
 RIGHTS: dict[str, set[str]] = {
     "Leadership": {"review", "rules", "overrides"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",

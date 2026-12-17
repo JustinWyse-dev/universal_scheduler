@@ -22,7 +22,7 @@ import streamlit as st
 
 from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, ui
 from .. import config as C
-from ..store import NOTE_MAX, REVIEW_REASONS, NotAllowed
+from ..store import NOTE_MAX, NotAllowed
 from . import assign
 
 PAGE = "conflicts"
@@ -297,7 +297,14 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
             _apply(ctx, f, why)
 
 
+def _sees_fixes(ctx: ui.Context) -> bool:
+    """Ready-made fixes weigh colleagues' hours and usual days: only for a role that plans (and Leadership)."""
+    return ctx.can("assignments") or ctx.view.role == rulesettings.LEADERSHIP
+
+
 def _ways_to_fix(v: dict, ctx: ui.Context, h: str) -> None:
+    if not _sees_fixes(ctx):
+        return
     box = st.expander("Ways to fix it", icon=":material/auto_fix_high:", key=f"ways-{h}", on_change="rerun")
     with box:
         if not box.open:
@@ -349,11 +356,11 @@ def _approve(ctx: ui.Context, v: dict) -> None:
 
 
 def _withdraw(ctx: ui.Context, rid: int, v: dict) -> None:
-    if not rulesettings.may_approve(ctx.view.role, v["rule_id"], **_scope(v, ctx)):
-        st.error(f"{ctx.view.role} can't withdraw an exception to “{v['rule']}”.")
+    try:
+        rulesettings.withdraw(ctx.store, ctx.view.role, rid, v, **_scope(v, ctx))
+    except NotAllowed as e:
+        st.error(str(e))
         return
-    ctx.store.update("overrides", rid, ctx.view.role, f"Withdrew the exception: {v['rule']} ({_when(v)})",
-                     action="withdrawn", status="withdrawn")
     assign.done(f"Withdrawn: {v['rule']} counts as a conflict again.")
 
 
@@ -369,10 +376,29 @@ def _review(ctx: ui.Context, v: dict, state: str, reason: str, note: str) -> Non
         assign.done("Marked not a problem. It's under Show → Not a problem; Reopen brings it back.")
 
 
-def _reopen(ctx: ui.Context, v: dict) -> None:
-    for r in ctx.store.rows("reviews", violation_key=v["key"], status="active").to_dict("records"):
-        ctx.store.update("reviews", int(r["id"]), ctx.view.role, f"Reopened: {v['rule']} ({_when(v)})",
-                         action="reopened", status="reopened")
+def _note(key: str, noted: bool, placeholder: str = "") -> str:
+    """The optional note on a review, with its caution; none on a hit about people's time."""
+    if not noted:
+        st.caption("Hits about someone's time take no note, so a reason for time off is never written down.")
+        return ""
+    note = st.text_input("Note (optional)", key=key, max_chars=NOTE_MAX, placeholder=placeholder or None)
+    st.caption(NOTES)
+    return note
+
+
+def _shared(ctx: ui.Context) -> str:
+    """The sample demo keeps one store for every visitor: say so wherever a decision is saved."""
+    if ctx.snap.mode == "sample" and C.DEMO_STORE == "shared":
+        return " Everyone using this demo sees it until someone chooses Start the demo over."
+    return ""
+
+
+def _reopen(ctx: ui.Context, v: dict, was: str) -> None:
+    try:
+        rulesettings.reopen(ctx.store, ctx.view.role, v, was, **_scope(v, ctx))
+    except NotAllowed as e:
+        st.error(str(e))
+        return
     assign.done("Reopened: it's back under To review.")
 
 
@@ -386,26 +412,18 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
     open_ = sev in ("conflict", "check")
     state = v.get("review_state") or ""
     reasons = rulesettings.clear_reasons(role, rid, sev, **scope) if open_ else ()
+    noted = rulesettings.takes_note(rid)
     with st.container(horizontal=True, gap="small", key=f"ccact-{h}"):
         if open_ and state != "in_hand" and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
-                note = st.text_input("Note (optional)", key=f"ioi-note-{h}", max_chars=NOTE_MAX,
-                                     placeholder="For example: asking the pool for cover")
-                st.caption(NOTES)
+                note = _note(f"ioi-note-{h}", noted, "For example: asking the pool for cover")
                 if st.button("Save", key=f"ioi-save-{h}", type="primary"):
                     _review(ctx, v, "in_hand", "", note)
         if reasons:
             with st.popover("Not a problem", icon=":material/thumb_up:"):
                 why = st.radio("Why it's not a problem", reasons, index=None, key=f"nap-why-{h}")
-                if len(reasons) < len(REVIEW_REASONS):
-                    approver = _approver(rid)
-                    who = rulesettings.ROLE_WORDS.get(approver, approver)
-                    if approver == rulesettings.PROGRAM_MANAGER and _programs(v, ctx):
-                        who += f" for {_programs(v, ctx)}"
-                    st.caption(f"Only {who} or Leadership can say it's fine as booked. You can say it's a "
-                               "data slip.")
-                note = st.text_input("Note (optional)", key=f"nap-note-{h}", max_chars=NOTE_MAX)
-                st.caption(NOTES + " It stays listed under Show → Not a problem and counts nowhere.")
+                note = _note(f"nap-note-{h}", noted)
+                st.caption("It stays listed under Show → Not a problem and counts nowhere." + _shared(ctx))
                 if st.button("Save", key=f"nap-save-{h}", type="primary"):
                     if not why:
                         st.error("Pick why it's not a problem.")
@@ -422,7 +440,7 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
             k = ui.wkey("approve", v["key"])
             if st.button("Approve as an exception", key=k, icon=":material/verified:",
                          help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
-                              "keeps who approved it. Nothing changes in Outlook or Salesforce."):
+                              "keeps who approved it. Nothing changes in Outlook or Salesforce." + _shared(ctx)):
                 _approve(ctx, v)
             ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
         # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
@@ -431,7 +449,7 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
             k = f"reopen-{h}"
             if st.button("Reopen", key=k, icon=":material/undo:", type="tertiary",
                          help="Back under To review: the review is kept in the change log."):
-                _reopen(ctx, v)
+                _reopen(ctx, v, was)
             ui.name_button(k, f"Reopen: {v['rule']}, {_when(v)}")
 
 
@@ -778,7 +796,9 @@ def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
         with box:
             if not box.open or ev is None:
                 continue
-            if _needs_person(ev, ctx):
+            if not _sees_fixes(ctx):
+                st.caption("A program manager can add someone from here.")
+            elif _needs_person(ev, ctx):
                 ui.subsection("Ways to fix it")
                 found = _cached(ctx, ("add", a["event_id"]), lambda ev=ev: fixes.judge_adds(
                     ev, fixes.add_options(ev, ctx.snap.events, ctx.snap.staff, ctx.plans), ctx.snap.events,
