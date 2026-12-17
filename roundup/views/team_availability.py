@@ -262,6 +262,7 @@ def render(ctx: ui.Context) -> None:
     with tabs[1]:
         _approve_tab(ctx, people)
     with tabs[2]:
+        _shortages(ctx, who, dept, today)
         _coverage_tab(ctx, people, who, today)
     with tabs[3]:
         if who == "Staff":
@@ -270,3 +271,41 @@ def render(ctx: ui.Context) -> None:
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('people')}<span>Volunteers are counted, not named: "
                         "see <em>Coverage</em> for how many are free when.</span></div>", unsafe_allow_html=True)
     ui.show_details(ctx, PAGE)
+
+
+# ---------------------------------------------------------------------------
+# Instructors short in the next 14 days (roundup/forecast.py)
+# ---------------------------------------------------------------------------
+def _shortages(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:
+    """Coverage opens on the half days of the next 14 days with more lessons booked than instructors
+    free, worst first; each opens its lessons (tick one for its details). Instructors only: volunteers
+    are never counted or named. Then a heading for the coverage grid that follows."""
+    if who != "Staff":
+        return
+    from .. import forecast
+    fc = forecast.forecast(ctx.snap.events, ctx.snap.staff, ctx.plans, today, depts=depts)
+    worst = forecast.shortages(fc)
+    ui.section(f"Instructors short in the next {forecast.DAYS} days")
+    if worst.empty:
+        text = (f"Enough instructors for all {ui.plural(len(fc), 'half day')} with lessons booked." if len(fc)
+                else f"No lessons booked in the next {forecast.DAYS} days.")
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>{html.escape(text)}</span></div>",
+                    unsafe_allow_html=True)
+    shown = 6
+    show_all = len(worst) > shown and st.toggle(f"Show all {len(worst)}", key="team_short_all")
+    many = depts is None or len(depts) != 1
+    for r in worst.to_dict("records")[: None if show_all else shown]:
+        d = r["date"]
+        with st.expander(f"**{forecast.line(r, program=many)}** · {d:%b} {d.day}", icon=icons.md("warning")):
+            st.markdown(html.escape(forecast.detail(r)))
+            if r["unknown"]:
+                st.caption(f"{ui.plural(int(r['unknown']), 'instructor has', 'instructors have')} no availability "
+                           "on file: ask for it under Requests.")
+            table = forecast.lesson_rows(ctx.snap.events, r["event_ids"], ctx.snap.staff)
+            ui.event_table(table.drop(columns="event_id"), table["event_id"],
+                           key=ui.wkey("team_short", d, r["half"], r["department"]), page=PAGE,
+                           headings=list(table["Lesson"]))
+    st.caption("Lessons booked in Salesforce and on the ski and Equestrian sheets (each lesson once), at the "
+               "busiest time of each half day, against the instructors free then: availability on file, time "
+               "off, and what else is on their calendars. Volunteers aren't counted.")
+    ui.section("Free by part of the day")

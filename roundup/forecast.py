@@ -35,7 +35,6 @@ from . import planning, rules, skisync
 
 DAYS = 14
 HALVES = skisync.HALVES  # ("AM", "PM")
-HALF_WORDS = {"AM": "morning", "PM": "afternoon"}
 SHEETS = {"ski_schedule": "Ski sheet", "equestrian_schedule": "Equestrian sheet", "portal": "Salesforce"}
 INSTRUCTOR_ROLES = tuple(C.REQUEST_AUDIENCES["instructors"])
 # Entries that put a person at work, or only head a day: they don't take them away from a lesson.
@@ -261,14 +260,14 @@ def detail(r: dict) -> str:
     """'5 lessons at 9:00 AM, 2 instructors free · 1 on time off · 2 with no availability on file'."""
     n, lessons_n = int(r["needed"]), int(r["lessons"])
     at = rules.fmt_time(pd.Timestamp(r["peak_start"])) if r["peak_start"] is not None else ""
-    need = (f"{_plural(n, 'lesson')} at {at}" if n == lessons_n
-            else f"{_plural(n, 'instructor')} needed at {at} ({_plural(lessons_n, 'booking')} this "
-                 f"{HALF_WORDS[r['half']]})")
+    need = f"{_plural(n, 'lesson')} at {at}" if n == lessons_n else f"{_plural(n, 'instructor')} needed at {at}"
     bits = [f"{need}, {_plural(int(r['free']), 'instructor')} free"]
     for key, words in (("off", "on time off"), ("busy", "on something else then"),
                        ("away", "not working then"), ("unknown", "with no availability on file")):
         if int(r[key]):
             bits.append(f"{r[key]} {words}")
+    if not any(int(r[k]) for k in ("free", "off", "busy", "away", "unknown")):
+        bits.append("no instructors listed for this program")
     return " · ".join(bits)
 
 

@@ -160,3 +160,14 @@ def test_worst_first_and_only_the_next_14_days():
     assert forecast.forecast(events, staff(), plans(), TODAY, depts=[EQ]).empty
     assert forecast.shortages(forecast.forecast(normalize_events(pd.DataFrame([meeting()])), staff(), plans(),
                                                 TODAY)).empty
+
+
+def test_an_offering_needs_the_staff_it_expects_and_an_empty_team_is_said():
+    rec = offering("sf-rec", SAT, 6, dept="Recreation", title="Adaptive climbing", staff_expected=2)
+    fc = forecast.forecast(normalize_events(pd.DataFrame([rec])), staff(), plans(), TODAY)
+    r = fc.iloc[0].to_dict()
+    assert forecast.line(r) == "Sat AM: 2 instructors short"
+    assert forecast.detail(r) == ("2 instructors needed at 9:00 AM, 0 instructors free · "
+                                  "no instructors listed for this program")
+    empty = offering("sf-none", SAT, 0, dept="Recreation", title="Adaptive climbing", staff_expected=2)
+    assert forecast.forecast(normalize_events(pd.DataFrame([empty])), staff(), plans(), TODAY).empty
