@@ -307,3 +307,67 @@ def test_ce_split():
     coming, held = skiseason.ce_split(ce, DAY)
     assert list(coming["title"]) == ["Coming"] and int(coming["left"].iloc[0]) == 0
     assert list(held["title"]) == ["Held"]
+
+
+# ---------------------------------------------------------------------------
+# Live: a change made in Roundup is seen to land on the wall
+# ---------------------------------------------------------------------------
+def _live_parts():
+    from dataclasses import replace
+    from datetime import timedelta
+    row = tv.Row("e1", pd.Timestamp(f"{SAT} 10:00"), pd.Timestamp(f"{SAT} 11:00"), "Ski lesson", "A.B.", [], 0,
+                 "Mountain", False, True)
+    shift = tv.Shift("e2", pd.Timestamp(f"{SAT} 15:00") + pd.Timedelta(days=1),
+                     pd.Timestamp(f"{SAT} 16:00") + pd.Timedelta(days=1), "Cycling · group",
+                     [("instructor", "Needs an instructor")])
+    evs = pd.DataFrame({"event_id": ["e1", "e2"], "status": ["confirmed", "confirmed"],
+                        "start": [row.start, shift.start]})
+    return replace, timedelta, row, shift, evs
+
+
+def test_the_wall_marks_what_changed_in_roundup_and_what_was_just_filled():
+    replace, timedelta, row, shift, evs = _live_parts()
+    now = datetime.fromisoformat(f"{SAT}T09:00")
+    seen, changes = tv.track(None, tv.Board(DAY, [row], [row]), [shift], evs, now)
+    assert not changes.rows and not changes.shifts and not changes.filled  # the first look marks nothing
+    # Someone is assigned to the lesson, and the shift is picked up: it leaves the band.
+    taught = replace(row, instructors=["Ana Avalanche"], needs=False)
+    later = now + timedelta(seconds=15)
+    seen, changes = tv.track(seen, tv.Board(DAY, [taught], []), [], evs, later)
+    assert changes.rows == {"e1": later}
+    assert [(what, start) for what, start, _ in changes.filled] == [("Cycling · group", shift.start)]
+    html_out = tv_view.board_html(tv.Board(DAY, [taught], []), as_of="Mon 7:00 AM", sample=True, now=later,
+                                  changes=changes, last_change="Last change in Roundup 9:00 AM", shifts=[])
+    assert "Just updated" in html_out and "Just filled: Cycling · group, Tomorrow 3:00 PM" in html_out
+    assert "Every shift is filled" in html_out and "Last change in Roundup 9:00 AM" in html_out
+    assert "is-fresh" in html_out  # it flashes once, when it lands
+    assert " as of " not in html_out  # the invented schedule's date would make a live wall look old
+    assert "Schedule as of Mon 7:00 AM" in tv_view.board_html(tv.Board(DAY, [taught], []), as_of="Mon 7:00 AM",
+                                                              source="Schedule", now=later)
+    # A minute on it is still marked but no longer flashes; a few minutes on it is no longer news.
+    seen, changes = tv.track(seen, tv.Board(DAY, [taught], []), [], evs, later + timedelta(minutes=1))
+    assert changes.rows and "is-fresh" not in tv_view.board_html(
+        tv.Board(DAY, [taught], []), as_of="x", sample=True, now=later + timedelta(minutes=1), changes=changes)
+    seen, changes = tv.track(seen, tv.Board(DAY, [taught], []), [], evs, later + timedelta(minutes=4))
+    assert not changes.rows and not changes.filled
+
+
+def test_a_shift_that_was_cancelled_or_started_is_not_called_filled():
+    replace, timedelta, row, shift, evs = _live_parts()
+    now = datetime.fromisoformat(f"{SAT}T09:00")
+    seen, _ = tv.track(None, tv.Board(DAY, [row], []), [shift], evs, now)
+    cancelled = evs.assign(status=["confirmed", "cancelled"])
+    _, changes = tv.track(seen, tv.Board(DAY, [row], []), [], cancelled, now + timedelta(seconds=15))
+    assert not changes.filled
+    # A shift whose people changed says so in the band.
+    more = replace(shift, needs=[("instructor", "Needs an instructor"), ("volunteers", "1 volunteer spot")])
+    _, changes = tv.track(seen, tv.Board(DAY, [row], []), [more], evs, now + timedelta(seconds=15))
+    assert set(changes.shifts) == {"e2"} and not changes.filled
+
+
+def test_the_wall_counts_volunteers_who_picked_up_a_spot_in_roundup_and_says_when_roundup_changed():
+    assert tv._volunteers({"staff": ["vic", "ana"], "tags": ["vol-added:val"]}, {"vic", "val"}) == 2
+    now = datetime.fromisoformat(f"{SAT}T18:00")
+    assert tv_view.change_words(f"{SAT}T17:58:04", now) == "Last change in Roundup 5:58 PM"
+    assert tv_view.change_words("2020-01-01T08:00:00", now) == "No changes in Roundup yet today"
+    assert tv_view.change_words("", now) == "No changes in Roundup yet today"

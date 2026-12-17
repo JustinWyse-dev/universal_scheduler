@@ -106,8 +106,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   approver decides a rule's hits (a program manager on its own programs) and Leadership may also say any
   hit isn't a problem; nobody clears another team's hit. Others may say "I'm on it" on a check, never on
   a hit about people's time, and those hits take no free-text note (no reason for time off is ever
-  kept). Ready-made fixes show only to roles that plan, and Leadership. Tests:
+  kept). Ready-made fixes show only to roles that plan, and Leadership. The owner decided (Dec 16,
+  2026) that Leadership, Lodge & operations and the Volunteer team review and edit (hits, rule
+  settings, exceptions) for what they answer for: Leadership is not view-only. Tests:
   `tests/test_conflict_controls.py`.
+- **TV board live**: `views/tv.py` reloads every `TV_REFRESH_SECONDS`; `tv.track` compares each reload
+  with the last, so a lesson or shift changed in Roundup says "Just updated" and a shift picked up says
+  "Just filled" (never by whom) for `TV_UPDATED_MINUTES`; under the clock, "Last change in Roundup"
+  (`Store.last_change`). Sample mode hides the invented schedule's "as of" date. `/home` opens Home
+  (Home is the first page, at `/`; `app.page_home_address`).
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.

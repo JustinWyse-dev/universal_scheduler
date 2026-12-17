@@ -243,6 +243,8 @@ TAKE_OK, TAKE_TAKEN, TAKE_WITHDRAWN, TAKE_ANSWERED, TAKE_FILLED, TAKE_CANCELLED 
 # the role that runs what the rule is about. Leadership approves hours and days off; Lodge & operations
 # vehicles and rooms; the volunteer team volunteers still needed. Leadership may also clear any hit. Group
 # reservations runs no rule, so it clears nothing: it may say "I'm on it" on a check.
+# Decided by the owner on Dec 16, 2026: Leadership, Lodge & operations and the Volunteer team review and edit
+# (review hits, change rule settings, approve exceptions) for what they answer for. Leadership is not view-only.
 # Shifts: "confirm" answers for your own shifts (I'll be there / I can't make it) and picks up a shift
 # offered to you; "confirmations" answers for anyone. "offers": offer an open shift to people (volunteer
 # spots need only "volunteer_needs", so the volunteer team can offer those).
@@ -391,6 +393,13 @@ class Store:
     def version(self) -> int:
         with self._lock:
             return int(self.conn.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()[0])
+
+    def last_change(self) -> str:
+        """When anything was last written here (the audit log's newest line, Utah time, ISO), or "". The TV
+        board says it ("Last change in Roundup 6:10 PM"), so a change made in Roundup is seen to land."""
+        with self._lock:
+            row = self.conn.execute("SELECT MAX(at) FROM audit_log").fetchone()
+        return str(row[0]) if row and row[0] else ""
 
     def fingerprint(self) -> str:
         """Changes whenever anything the schedule reads changes (for caching the merged schedule).

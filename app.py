@@ -84,10 +84,18 @@ def page_health():
     health.render(ctx)
 
 
+def page_home_address():
+    # Home is the app's first page, so it lives at "/" and "/home" would be no page at all ("Page not found").
+    # This hidden page keeps that address working for typed links and old bookmarks: it opens Home.
+    st.switch_page(pages["home"])
+
+
 def make_pages(n_conflicts: int) -> dict[str, st.Page]:
     # url_path values are kept stable: ui.PAGE_PATHS (dark mode) and links use them.
     return {
-        "home": st.Page(page_home, title="Home", icon=":material/home:", url_path="home", default=True),
+        # Served at "/". Streamlit still reserves a default page's url_path without serving it there, so
+        # Home's is a name nobody types, and "/home" belongs to "home-address" below, which opens Home.
+        "home": st.Page(page_home, title="Home", icon=":material/home:", url_path="start", default=True),
         "calendar": st.Page(page_calendar, title="Calendar", icon=":material/calendar_month:", url_path="calendar"),
         "programs": st.Page(page_programs, title="Program schedules", icon=":material/view_timeline:",
                             url_path="programs"),
@@ -107,6 +115,8 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
         "resources": st.Page(page_resources, title="Vehicles & rooms", icon=":material/directions_bus:",
                              url_path="resources"),
         "health": st.Page(page_health, title="About the data", icon=":material/info:", url_path="health"),
+        # Not in any menu (ui.MORE_ORDER lists the pages a menu shows): "/home" opens Home.
+        "home-address": st.Page(page_home_address, title="Home", icon=":material/home:", url_path="home"),
     }
 
 

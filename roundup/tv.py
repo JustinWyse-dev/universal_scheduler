@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import calendars, readiness, skisync
+from . import calendars, planning, readiness, skisync
 from . import config as C
 from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
@@ -120,6 +120,12 @@ def _day_events(events: pd.DataFrame, day: date) -> pd.DataFrame:
     return ev[ev["status"] != "cancelled"]
 
 
+def _volunteers(ev, vols) -> int:
+    """How many volunteers are on it: the ones listed on the booking and the ones who picked up one of its
+    spots in Roundup (those are never in its staff), so a pick-up shows on the wall at the next reload."""
+    return len({s for s in ev["staff"] if s in vols} | set(planning.volunteers_added(ev)))
+
+
 def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -> Board:
     """Everything the board shows for `day`, with each lesson's state at `now`."""
     names = dict(zip(staff["staff_id"], staff["name"])) if not staff.empty else {}
@@ -133,7 +139,7 @@ def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -
         where, offsite = _where(ev)
         needs = ev["event_type"] == "individual lesson" and (not crew or "NOT STAFFED" in str(ev["notes"]))
         rows.append(Row(ev["event_id"], ev["start"], ev["end"], lesson, who,
-                        [names.get(s, s) for s in crew], len([s for s in ev["staff"] if s in vols]),
+                        [names.get(s, s) for s in crew], _volunteers(ev, vols),
                         where, offsite, needs, state_of(ev["start"], ev["end"], now)))
     on_call = {s for ids in evs.loc[evs["event_type"] == "on call", "staff"] for s in ids}
     flex = {s for ids in evs.loc[evs["event_type"] == "flex", "staff"] for s in ids} - on_call
@@ -237,7 +243,7 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
         cal = calendars.home_calendar(ev)
         rows.append(Row(
             ev["event_id"], ev["start"], ev["end"], what, who,
-            [names.get(s, s) for s in ev["staff"] if s not in vols], len([s for s in ev["staff"] if s in vols]),
+            [names.get(s, s) for s in ev["staff"] if s not in vols], _volunteers(ev, vols),
             where, offsite, status.key == NO_INSTRUCTOR, state_of(ev["start"], ev["end"], now),
             program=calendars.tag(cal), family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
             short=status.label if status.key == NEEDS else "",
@@ -341,6 +347,66 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
                             family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
                             offered=str(eid) in offered))
     return sorted(shifts, key=lambda s: (s.start, s.what))
+
+
+# ---------------------------------------------------------------------------
+# What changed while the wall was up, so a change made in Roundup is seen to land
+# ---------------------------------------------------------------------------
+@dataclass
+class Changes:
+    """Since the wall's earlier reloads: the lessons and shifts whose people or needs changed (with when the
+    wall saw it), and the shifts that were filled (they left the band though the booking is still ahead).
+    Each is kept C.TV_UPDATED_MINUTES. Never who made the change or who took a shift."""
+    rows: dict = field(default_factory=dict)      # event id -> when the wall saw it change
+    shifts: dict = field(default_factory=dict)    # event id -> when the wall saw it change
+    filled: list = field(default_factory=list)    # (what, start, when the wall saw it), newest last
+
+
+def _row_key(r: Row) -> tuple:
+    return (tuple(r.instructors), r.volunteers, r.short, r.needs, tuple(r.horses))
+
+
+def _shift_key(s: Shift) -> tuple:
+    return (tuple(s.needs), s.offered)
+
+
+def track(seen: dict | None, board: Board, shifts: list[Shift], events: pd.DataFrame, now: datetime,
+          minutes: int | None = None) -> tuple[dict, Changes]:
+    """Compare this reload with the picture `seen` from the reloads before (None the first time). Returns
+    the picture to keep for the next reload and the changes still worth showing. A lesson added to the day
+    counts as a change; a shift that left the band counts as filled only if its booking is still on the
+    schedule, not cancelled and still ahead (one that started or moved onto the board's rows doesn't). Pure."""
+    keep = timedelta(minutes=minutes or C.TV_UPDATED_MINUTES)
+    seen = seen or {}
+    rows = {r.event_id: _row_key(r) for r in board.rows}
+    found = {s.event_id: _shift_key(s) for s in shifts}
+    about = {**seen.get("about", {}), **{s.event_id: (s.what, s.start) for s in shifts}}
+    changed_rows = {k: t for k, t in seen.get("changed_rows", {}).items() if now - t < keep and k in rows}
+    changed_shifts = {k: t for k, t in seen.get("changed_shifts", {}).items() if now - t < keep and k in found}
+    filled = [f for f in seen.get("filled", []) if now - f[2] < keep]
+    if seen:
+        same_day = seen.get("day") == board.day
+        for eid, key in rows.items():
+            old = seen.get("rows", {}).get(eid)
+            if (old is not None and old != key) or (old is None and same_day):
+                changed_rows[eid] = now
+        for eid, key in found.items():
+            old = seen.get("shifts", {}).get(eid)
+            if old is not None and old != key:
+                changed_shifts[eid] = now
+        gone = set(seen.get("shifts", {})) - set(found) - set(rows)
+        if gone and not events.empty:
+            ahead = events[events["event_id"].isin(gone) & (events["status"] != "cancelled")
+                           & (events["start"] > pd.Timestamp(now))]
+            for eid in ahead["event_id"]:
+                what, start = about.get(eid, ("", None))
+                if what and start is not None:
+                    filled.append((what, start, now))
+    filled = filled[-3:]
+    picture = {"day": board.day, "rows": rows, "shifts": found,
+               "about": {k: v for k, v in about.items() if k in found},
+               "changed_rows": changed_rows, "changed_shifts": changed_shifts, "filled": filled}
+    return picture, Changes(dict(changed_rows), dict(changed_shifts), list(filled))
 
 
 def lesson_days(events: pd.DataFrame) -> list[date]:

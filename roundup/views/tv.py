@@ -83,10 +83,24 @@ def _program(r: tv.Row) -> str:
     return f"<span class='tv-prog'><i style='background:{dot}' aria-hidden='true'></i>{_e(r.program)}</span>"
 
 
-def _row(r: tv.Row) -> str:
-    cls = ["tv-row", f"is-{r.state}"] + (["needs"] if r.needs else []) + (["short"] if r.short else [])
+UPDATED = "Just updated"
+FILLED = "Just filled"
+
+
+def _fresh(when: datetime | None, now: datetime | None) -> bool:
+    """Seen at this reload (not an earlier one): only then does the row flash, so it flashes once."""
+    return when is not None and now is not None and (now - when).total_seconds() < C.TV_REFRESH_SECONDS + 5
+
+
+def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None) -> str:
+    """`changed`: when the wall saw this lesson change in Roundup (someone assigned, a volunteer picked up a
+    spot): it says "Just updated" for a few minutes, and flashes once when it lands."""
+    cls = (["tv-row", f"is-{r.state}"] + (["needs"] if r.needs else []) + (["short"] if r.short else [])
+           + (["is-upd"] if changed else []) + (["is-fresh"] if _fresh(changed, now) else []))
     tag = {"next": "<span class='tv-tag tv-tag-next'>Starting soon</span>",
            "now": "<span class='tv-tag'>Under way</span>"}.get(r.state, "")
+    if changed:
+        tag += f"<span class='tv-tag tv-upd'><span aria-hidden='true'>↻ </span>{UPDATED}</span>"
     if r.needs:
         inst = "<span class='tv-noinst'><span aria-hidden='true'>✕ </span>No instructor</span>"
     else:
@@ -130,13 +144,18 @@ def _when(start, now: datetime | None) -> str:
     return f"{day} {_clock(start)}"
 
 
-def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS_HOW) -> str:
+def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS_HOW,
+                 changes: tv.Changes | None = None) -> str:
     """Bookings in the coming days that still need someone, so anyone walking past can offer to help.
     What it is and what it needs, counted: never who it's for, never a volunteer's name. One a program
-    manager offered in Roundup says "Offered on Home", never to whom."""
-    if not shifts:
+    manager offered in Roundup says "Offered on Home", never to whom. One that changed in the last few
+    minutes says "Just updated"; one just picked up (or filled on Assign) leaves the list, and a line says
+    "Just filled", never by whom."""
+    filled = changes.filled[-1] if changes and changes.filled else None
+    if not shifts and not filled:
         return ""
     shown = shifts[:C.TV_SHIFTS_SHOWN]
+    moved = changes.shifts if changes else {}
 
     def want(kind: str, words: str) -> str:
         urgent = kind in ("instructor", "staff")
@@ -146,13 +165,24 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
     def offered(s: tv.Shift) -> str:
         return f"<span class='tv-offered'>{_e(OFFERED)}</span>" if s.offered else ""
 
-    items = "".join(f"<li><b>{_e(_when(s.start, now))}</b> {_e(s.what)}"
-                    + "".join(want(k, w) for k, w in s.needs) + offered(s) + "</li>" for s in shown)
+    def updated(s: tv.Shift) -> str:
+        return (f"<span class='tv-upd'><span aria-hidden='true'>↻ </span>{UPDATED}</span>"
+                if s.event_id in moved else "")
+
+    fresh = " class='is-fresh'"
+    items = "".join(f"<li{fresh if _fresh(moved.get(s.event_id), now) else ''}>"
+                    f"<b>{_e(_when(s.start, now))}</b> {_e(s.what)}"
+                    + "".join(want(k, w) for k, w in s.needs) + offered(s) + updated(s) + "</li>" for s in shown)
     days, n = C.TV_SHIFT_DAYS, len(shifts)
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
-             + (f" · {len(shown)} soonest shown" if n > len(shown) else ""))
+             + (f" · {len(shown)} soonest shown" if n > len(shown) else "")) if n else "Every shift is filled"
+    done = ""
+    if filled:
+        what, start, when = filled
+        done = (f"<p class='tv-filled{' is-fresh' if _fresh(when, now) else ''}'><span aria-hidden='true'>✓ </span>"
+                f"{FILLED}: {_e(what)}, {_e(_when(start, now))}</p>")
     return (f"<section class='tv-shifts' aria-label='Shifts to pick up'><div class='tv-shifts-head'>"
-            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p><p class='tv-how'>{_e(how)}</p></div>"
+            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p>{done}<p class='tv-how'>{_e(how)}</p></div>"
             f"<ul>{items}</ul></section>")
 
 
@@ -186,16 +216,20 @@ def _day_line(board: tv.Board, now: datetime | None) -> str:
 def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool = False, sample: bool = False,
                stale_minutes: float | None = None, per_page: int | None = None,
                page_seconds: int | None = None, now: datetime | None = None, title: str = TITLE,
-               source: str = "Ski sheet", demo_clock: bool = True, shifts: list[tv.Shift] | None = None) -> str:
-    """The whole board. Pure, so tests can read exactly what goes on the wall."""
+               source: str = "Ski sheet", demo_clock: bool = True, shifts: list[tv.Shift] | None = None,
+               changes: tv.Changes | None = None, last_change: str = "") -> str:
+    """The whole board. Pure, so tests can read exactly what goes on the wall. `changes`: what changed in
+    Roundup while the wall was up (tv.track); `last_change`: "Last change in Roundup 6:10 PM"."""
     screens = tv.pages(board.rows, per_page)
     n = len(screens)
     per = max(1, per_page or C.TV_ROWS_PER_PAGE)
     head = "".join(f"<div class='tv-c' role='columnheader'>{c}</div>" for c in COLUMNS)
+    seen = changes.rows if changes else {}
     if board.rows:
         body = "".join(
             f"<section class='tv-page' role='rowgroup' aria-label='Page {i + 1} of {n}'>"
-            + "".join(_row(r) for r in rows) + "</section>" for i, rows in enumerate(screens))
+            + "".join(_row(r, seen.get(r.event_id), now) for r in rows) + "</section>"
+            for i, rows in enumerate(screens))
         table = (f"<div class='tv-table' role='table' aria-label=\"Today's lessons\">"
                  f"<div class='tv-head' role='row'>{head}</div>"
                  f"<div class='tv-viewport'><div class='tv-track'>{body}</div></div></div>")
@@ -221,6 +255,11 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
              f"{n}</span>" + "".join(f"<i class='tv-dot{' on' if i == 0 else ''}'></i>" for i in range(n))
              + "</div>") if n > 1 and board.rows else ""
     which = "next lessons" if board.ahead else "today's lessons"
+    # Under the clock: when Roundup last changed (a change made in Roundup shows here within seconds), and
+    # with real data when Outlook, Salesforce or the sheet were last read. The invented sample schedule has
+    # no such time worth showing (its date would only make a live wall look old).
+    changed = f"<small class='tv-changed'>{_e(last_change)}</small>" if last_change else ""
+    asof = "" if sample else f"<small>{_e(source)} as of {_e(as_of)}</small>"
     return f"""<div class="tv-wrap">
 <div class="tv" id="rb-tv" data-offset="{int(offset_ms)}" data-reduce="{1 if reduce else 0}"
      data-seconds="{int(page_seconds or C.TV_PAGE_SECONDS)}" style="--tv-rows:{per}">
@@ -229,11 +268,11 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
       <p>{_day_line(board, now)} {sample_pill}</p></div>
     <div class="tv-clockbox"><time id="tv-clock">{_e(_clock(now or datetime.now()))}</time>
       <small class="tv-live"><i aria-hidden="true"></i>Live · refreshed {_e(_seconds(now or datetime.now()))}</small>
-      <small>{_e(source)} as of {_e(as_of)}</small></div>
+      {changed}{asof}</div>
   </header>
   {stale}{_needs_band(board.needs)}
   {table}
-  {_shifts_band(shifts or [], now)}
+  {_shifts_band(shifts or [], now, changes=changes)}
   <footer class="tv-foot"><div>{left}</div><div class="tv-crew">{crew}</div>{pager}</footer>
 </div></div>
 <script>{_SCRIPT}</script>"""
@@ -343,6 +382,21 @@ def page_css(kiosk: bool) -> str:
 /* Offered in Roundup: the people asked pick it up on Home. Navy words in a dashed navy box (never color alone). */
 .tv-offered {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 700;
   font-size: .86em; background: #FFFFFF; color: #003C69; border: 2px dashed #003C69; }}
+/* Changed in Roundup a moment ago: "↻ Just updated" in words (never color alone): navy on the white band,
+   white on the navy wall, navy again on a white or pink row. It flashes a green edge once when it lands
+   (not with reduce motion); "✓ Just filled" says a shift left the band because someone took it. */
+.tv-upd {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 800;
+  font-size: .86em; background: #00213A; color: #FFFFFF; border: 2px solid #00213A; }}
+.tv-eyebrow .tv-upd {{ background: #FFFFFF; color: #00213A; border-color: #FFFFFF; margin-left: 0; }}
+.tv-row.is-next .tv-eyebrow .tv-upd, .tv-row.needs .tv-eyebrow .tv-upd {{ background: #00213A; color: #FFFFFF;
+  border-color: #00213A; }}
+.tv-shifts-head .tv-filled {{ color: #2F4A12; font-weight: 800; font-size: .66em; }}
+.tv-clockbox .tv-changed {{ color: #FFFFFF; }}
+.tv-row.is-fresh, .tv-shifts li.is-fresh, .tv-filled.is-fresh {{ animation: tv-flash 2.6s ease-out 1; }}
+@keyframes tv-flash {{ 0%, 40% {{ box-shadow: inset 0 0 0 .22em #8FC46A; }}
+  100% {{ box-shadow: inset 0 0 0 .22em rgba(143,196,106,0); }} }}
+.tv-reduce .is-fresh {{ animation: none !important; }}
+@media (prefers-reduced-motion: reduce) {{ .tv .is-fresh {{ animation: none !important; }} }}
 .tv-table {{ flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 1em; }}
 .tv-head, .tv-row {{ display: grid; grid-template-columns: 13% 31% 27% 9% 20%; align-items: center; }}
 .tv-head {{ font-size: .62em; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
@@ -471,12 +525,30 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
     # is filled in the plans, so it leaves the band at the next reload.
     shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows},
                             offered=offers.open_event_ids(plans))
-    offset = int((now - data.mountain_now()).total_seconds() * 1000)
+    # What changed since the wall's last reload (kept for this browser between reloads, and while "View as"
+    # is on another role, so a change made there is marked when the wall comes back).
+    key = f"_tv_seen:{snap.mode}:{int(ski)}:{','.join(programs or [])}"
+    st.session_state[key], changes = tv.track(st.session_state.get(key), board, shifts, snap.events, now)
+    real_now = data.mountain_now()
+    offset = int((now - real_now).total_seconds() * 1000)
     st.html(board_html(board, as_of=ui.fmt_stamp(stamp), offset_ms=offset, reduce=reduce,
                        sample=snap.mode == "sample", stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
                        title=TITLE if ski else board_title(list(departments or [])), source=source,
-                       demo_clock=asked is not None, shifts=shifts),
+                       demo_clock=asked is not None, shifts=shifts, changes=changes,
+                       last_change=change_words(ui.open_store(snap.mode).last_change(), real_now)),
             unsafe_allow_javascript=True)
+
+
+def change_words(at: str, now: datetime) -> str:
+    """'Last change in Roundup 6:10 PM' when something was written in Roundup today (Utah time), else
+    'No changes in Roundup yet today'."""
+    try:
+        when = datetime.fromisoformat(str(at))
+    except ValueError:
+        when = None
+    if when is None or when.date() != now.date():
+        return "No changes in Roundup yet today"
+    return f"Last change in Roundup {_clock(when)}"
 
 
 def render(mode: str, kiosk: bool, departments: list[str] | None = None, ski: bool = False) -> None:

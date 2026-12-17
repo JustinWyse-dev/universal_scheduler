@@ -12,6 +12,8 @@ _navigation = st.navigation
 def _pick(pages, *args, **kwargs):
     nav = _navigation(pages, *args, **kwargs)
     want = os.environ.get("ROUNDUP_TEST_PAGE", "")
+    if want == "home":
+        want = ""  # Home is the first page, served at "/"; the "/home" page only sends you there
     flat = [p for group in pages.values() for p in group] if isinstance(pages, dict) else list(pages)
     for page in flat:
         if page.url_path == want:
