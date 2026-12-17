@@ -4,6 +4,7 @@ under a temporary folder; the committed sample is never changed. Invented data o
 from __future__ import annotations
 
 import json
+import os
 from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 
@@ -138,6 +139,17 @@ def test_the_copy_is_built_once_and_reused(moved, monkeypatch):
     assert sampleshift.folder(FAR + timedelta(days=4), root=moved.root) == moved.folder  # same week, Sunday
     assert sampleshift.seed_file(FAR, root=moved.root) == moved.seed
     assert not [p for p in moved.folder.parent.iterdir() if ".tmp" in p.name]
+
+
+def test_copies_older_than_eight_days_are_tidied_away(tmp_path):
+    now = datetime.combine(FAR, time(9)).timestamp()
+    base = tmp_path / sampleshift.COPIES
+    ages = {"old-w12": 9, "half-built-w12.tmp-1-2": 20, "recent-w12": 1, "new-w13": 30}
+    for name, days in ages.items():
+        (base / name).mkdir(parents=True)
+        os.utime(base / name, (now - days * 86400, now - days * 86400))
+    sampleshift._tidy(base, keep=base / "new-w13", now=now)
+    assert sorted(p.name for p in base.iterdir()) == ["new-w13", "recent-w12"]
 
 
 def test_sample_mode_reads_the_moved_copy_everywhere(moved, monkeypatch):

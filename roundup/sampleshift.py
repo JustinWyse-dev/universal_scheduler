@@ -191,9 +191,9 @@ def _build(dest: Path, days: int) -> None:
         # another process put the same copy in place first: use theirs
 
 
-def _tidy(base: Path, keep: Path) -> None:
+def _tidy(base: Path, keep: Path, now: float | None = None) -> None:
     """Best effort: remove copies (and half-built ones) older than KEEP_DAYS."""
-    cutoff = time.time() - KEEP_DAYS * 86400
+    cutoff = (now or time.time()) - KEEP_DAYS * 86400
     try:
         for path in base.iterdir():
             if path != keep and path.is_dir() and path.stat().st_mtime < cutoff:
