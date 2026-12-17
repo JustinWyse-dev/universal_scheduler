@@ -34,6 +34,8 @@ SALESFORCE = "portal"
 PARTNER_TYPES = ("session", "camp")  # what an offering is on the calendar or a sheet
 WHOLE_DEPARTMENT_CODES = ("SKI",)    # one code for a whole department: the time alone can't pair its programs
 SIGN_UPS = ("booked", "capacity", "spots_remaining", "waitlisted")
+# What _is_twin and _closeness read (rules.same_booking and rules.same_activity included).
+MATCHED_ON = ("event_id", "source", "event_type", "status", "program_code", "start", "end", "title", "group_name")
 
 
 def _cancelled(ev) -> bool:
@@ -69,16 +71,22 @@ def pairs(events: pd.DataFrame) -> dict[str, list[str]]:
     """
     if events is None or events.empty:
         return {}
-    recs = events.to_dict("records")
-    out: dict[str, list[str]] = {}
+    return _found(events)[0]
+
+
+def _found(events: pd.DataFrame) -> tuple[dict[str, list[str]], set[str]]:
+    """(pairs, the Salesforce ski lesson offerings on days the ski sheet covers), the latter looked up once."""
     ski = skisync.duplicate_ids(events)
+    out: dict[str, list[str]] = {}
     others: dict = defaultdict(list)
-    for r in recs:
-        if r["source"] != SALESFORCE and r["event_type"] in PARTNER_TYPES:
+    sold: dict = {}  # each offering once (an id seen twice is one offering)
+    maybe = (events["source"] == SALESFORCE) | events["event_type"].isin(PARTNER_TYPES)
+    for r in events.loc[maybe, [c for c in MATCHED_ON if c in events.columns]].to_dict("records"):
+        if r["source"] != SALESFORCE:
             others[r["start"].date()].append(r)
-    # Each offering once (an id seen twice is one offering), earliest first.
-    sold = {r["event_id"]: r for r in recs if r["source"] == SALESFORCE and r["event_id"] not in ski}
-    offers = sorted(sold.values(), key=lambda r: (r["start"], str(r["event_id"])))
+        elif r["event_id"] not in ski:
+            sold[r["event_id"]] = r
+    offers = sorted(sold.values(), key=lambda r: (r["start"], str(r["event_id"])))  # earliest first
     taken: set[str] = set()
     for offer in offers:
         found = sorted((o for o in others[offer["start"].date()] if _is_twin(offer, o)),
@@ -88,7 +96,7 @@ def pairs(events: pd.DataFrame) -> dict[str, list[str]]:
         kept = next((o for o in found if o["event_id"] not in taken), found[0])["event_id"]
         taken.add(kept)
         out.setdefault(kept, []).append(offer["event_id"])
-    return out
+    return out, ski
 
 
 def hidden(events: pd.DataFrame, found: dict[str, list[str]] | None = None) -> set[str]:
@@ -97,8 +105,8 @@ def hidden(events: pd.DataFrame, found: dict[str, list[str]] | None = None) -> s
     flagged by skisync.attention)."""
     if events is None or events.empty:
         return set()
-    found = pairs(events) if found is None else found
-    return {i for ids in found.values() for i in ids} | skisync.duplicate_ids(events)
+    found, ski = _found(events) if found is None else (found, skisync.duplicate_ids(events))
+    return {i for ids in found.values() for i in ids} | ski
 
 
 def booked_of(booked, capacity) -> str:
@@ -121,28 +129,37 @@ def fold(events: pd.DataFrame) -> pd.DataFrame:
     """
     if events is None:
         return events
-    out = events.copy()
-    if "booked_of" not in out.columns:
-        out["booked_of"] = ""
-    if out.empty:
-        return out
-    found = pairs(events)
-    out = out[~out["event_id"].isin(hidden(events, found)).to_numpy()].copy()
+    if events.empty:
+        return events.copy() if "booked_of" in events.columns else events.assign(booked_of="")
+    found, ski = _found(events)
+    sold = [i for ids in found.values() for i in ids]
+    out = events[~events["event_id"].isin([*sold, *ski]).to_numpy()].copy()
+    texts = out["booked_of"] if "booked_of" in out.columns else [""] * len(out)
     out["booked_of"] = [booked_of(b, c) if src == SALESFORCE else ("" if pd.isna(text) else str(text))
-                        for src, b, c, text in zip(out["source"], out["booked"], out["capacity"], out["booked_of"])]
-    by_id = events.drop_duplicates("event_id").set_index("event_id")  # an id seen twice counts once
+                        for src, b, c, text in zip(out["source"], out["booked"], out["capacity"], texts)]
+    if not found:
+        return out
+    # Each twin's numbers once (an id seen twice is one offering).
+    nums = {r["event_id"]: r for r in events.loc[events["event_id"].isin(sold), ["event_id", *SIGN_UPS]]
+            .to_dict("records")}
     # Rows are written by position: a frame put together from two others may repeat index labels.
     at = {eid: i for i, eid in enumerate(out["event_id"])}
     col = {c: out.columns.get_loc(c) for c in ("booked_of", *SIGN_UPS)}
     for kept, ids in found.items():
         if kept not in at:
             continue
-        i, sums = at[kept], by_id.loc[ids, list(SIGN_UPS)].sum(min_count=1)
+        i, sums = at[kept], {c: _total(nums[h][c] for h in ids) for c in SIGN_UPS}
         out.iat[i, col["booked_of"]] = booked_of(sums["booked"], sums["capacity"])
         if pd.isna(out.iat[i, col["booked"]]) and pd.isna(out.iat[i, col["capacity"]]):
             for c in SIGN_UPS:
                 out.iat[i, col[c]] = sums[c]
     return out
+
+
+def _total(values) -> float:
+    """The sum of the numbers that are known; unknown (NaN) when none is."""
+    known = [v for v in values if pd.notna(v)]
+    return float(sum(known)) if known else float("nan")
 
 
 def cautious(statuses: dict, kept_id: str, hidden_ids=()) -> readiness.Status | None:
