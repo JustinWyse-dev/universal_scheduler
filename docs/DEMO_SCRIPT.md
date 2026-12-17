@@ -50,6 +50,10 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-16
 
 - The line under the header says **Data as of** (how fresh the picture is) and **Viewing as Program
   manager · Recreation**.
+- **To do** comes first: what's waiting for you, most urgent first, such as this week's conflicts to
+  review, a lesson whose instructor can't make it, and availability answers to approve. It counts from
+  today, not from the day in the link, so its list changes from one demo to the next: point it out and
+  move on.
 - The row of numbers for the day answers the question at a glance: 11 programs, groups and lessons,
   none without an instructor, none needing more people, and 8 conflicts.
 - **Needs attention**, on the right, puts the most serious first: van V12 is booked for a school field trip
@@ -60,9 +64,11 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-16
 - Switch **Show the day as** to **List**. Each line says its status in words, with an icon: ✓ Ready,
   ⚠︎ Conflict or ? Staffing unknown. Color is never the only signal.
 - Open the **Tomorrow** tab under the schedule (Thursday: 7 Recreation programs) and click **Open
-  Thursday**: 0 conflicts, and each line again says Ready or Staffing unknown.
+  Thursday**: no conflicts, but ✕ 1 lesson has no instructor. It's the 2:15 PM cycling club, whose
+  instructor said they can't make it. The other lines say Ready or Staffing unknown.
 
-Say: Today's answer and what to fix first, in one place, without opening Outlook or a spreadsheet.
+Say: Today's answer, tomorrow's gap and what to fix first, in one place, without opening Outlook or a
+spreadsheet.
 
 ## 2. Someone calls out (2.5 minutes)
 
