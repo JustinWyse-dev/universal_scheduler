@@ -593,11 +593,15 @@ def test_reviews_of_peoples_time_keep_no_note_and_reopen_and_withdraw_check_righ
 
 
 def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
+    # The page starts at today: pin today to the committed sample's own week, where its planted vehicle
+    # clash (Sat Dec 12, 2026) is still ahead.
+    from datetime import datetime, time
+
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8)))
+    monkeypatch.setattr(data, "mountain_today", lambda: C.SAMPLE_ANCHOR_DATE)
     at = run_page(monkeypatch, "conflicts", PM)
-    h = next((x for x, body in _cards(at) if "Vehicle double-booked" in body), None)
-    if h is None:  # the page starts at today and the sample's dates are fixed (see docs/IMPROVEMENT_PLAN)
-        pytest.skip("The sample's planted vehicle clash is behind today now; it returns once the sample "
-                    "schedule follows today")
+    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
     at.session_state[f"ways-{h}"] = True
     at.run()
     assert errors(at) == []

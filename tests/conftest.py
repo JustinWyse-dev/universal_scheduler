@@ -1,12 +1,17 @@
 """Shared test helpers. Tests use invented data only, never data/raw/."""
 from __future__ import annotations
 
+import os
 import sys
 from itertools import count
 from pathlib import Path
 
 import pandas as pd
 import pytest
+
+# Tests read the committed sample on its own dates (Dec 2026), not the copy moved to follow today
+# (roundup/sampleshift.py; tests/test_sampleshift.py turns it on where it needs it). Set before roundup loads.
+os.environ.setdefault("ROUNDUP_SAMPLE_FOLLOWS_TODAY", "0")
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

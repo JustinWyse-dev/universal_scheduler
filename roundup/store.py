@@ -339,7 +339,8 @@ class Store:
             return store
         store = cls(sqlite3.connect(":memory:", check_same_thread=False), mode)
         store._create()
-        seed = seed or (C.SAMPLE_DIR / SEED_FILE)
+        from . import sampleshift  # the committed seed, or the one built for the sample moved to follow today
+        seed = seed or sampleshift.seed_file()
         if seed.exists():
             store.load_seed(json.loads(seed.read_text(encoding="utf-8")))
         return store

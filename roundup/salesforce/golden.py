@@ -39,7 +39,9 @@ def frame_hash(df: pd.DataFrame | None) -> str:
 
 
 def fingerprint(mode: str) -> dict[str, dict]:
-    snap = data.load_snapshot(mode)
+    # Sample mode: the committed sample on its own dates (not the copy moved to follow today), so a new week
+    # never makes the check differ.
+    snap = data.load_snapshot(mode, folder=C.SAMPLE_DIR if mode == "sample" else None)
     if snap.mode != mode:
         raise SystemExit(f"There is no {mode} snapshot on this machine.")
     parts = {

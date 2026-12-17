@@ -47,7 +47,9 @@ def _work(events: pd.DataFrame) -> pd.DataFrame:
     return w[~w["all_day"].astype(bool) & (w["event_type"] != "time off")]
 
 
-def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str]) -> dict:
+def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str], week: date | None = None) -> dict:
+    """The seed for the sample whose planted week starts on `week` (default WEEK, the committed sample's)."""
+    week = week or WEEK
     seed: dict[str, list[dict]] = {k: [] for k in ("availability_patterns", "availability_exceptions", "duties",
                                                    "assignments", "horses", "horse_unavailable",
                                                    "change_requests", "volunteer_needs", "staff_levels",
@@ -55,7 +57,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
     log = seed["audit_log"]
     names = dict(zip(staff["staff_id"], staff["name"]))
     vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"])
-    days = [WEEK + timedelta(days=i) for i in range(5)]
+    days = [week + timedelta(days=i) for i in range(5)]
     work = _work(events)
     busy = {(r["staff_id"], r["start"].date()): [] for r in work.to_dict("records")}
     for r in work.to_dict("records"):
@@ -106,16 +108,16 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
         r["day"] = r["day"].isoformat()
         r["created_by_role"] = MGR
     seed["duties"] = duty_rows
-    log.append({"at": at(WEEK - timedelta(days=3), 16), "role": MGR, "action": "added", "table_name": "duties",
-                "summary": f"Added {len(duty_rows) - 1} duties for the week of {WEEK:%b} {WEEK.day}"})
+    log.append({"at": at(week - timedelta(days=3), 16), "role": MGR, "action": "added", "table_name": "duties",
+                "summary": f"Added {len(duty_rows) - 1} duties for the week of {week:%b} {week.day}"})
 
     # -- assignments: a published one that staffs a lesson that needed someone ------
     act = rules.active(events)
-    week_ev = act[(act["start"].dt.date >= WEEK) & (act["start"].dt.date <= days[-1]) & ~act["all_day"]]
-    open_ = needs.open_needs(events, WEEK, days[-1])
+    week_ev = act[(act["start"].dt.date >= week) & (act["start"].dt.date <= days[-1]) & ~act["all_day"]]
+    open_ = needs.open_needs(events, week, days[-1])
     assigned: list[dict] = []
     # Published: staff a lesson that needed someone.
-    two_weeks = needs.open_needs(events, WEEK, WEEK + timedelta(days=13))
+    two_weeks = needs.open_needs(events, week, week + timedelta(days=13))
     staffing = two_weeks[two_weeks["kind"].isin(["staff", "instructor"])] if not two_weeks.empty else two_weeks
     for n in staffing.to_dict("records"):
         ev = act[act["event_id"] == n["event_id"]]
@@ -130,7 +132,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
         seed["assignments"].append({"event_id": ev["event_id"], "kind": "staff", "value": sid,
                                     "status": "published", "created_by_role": MGR})
         assigned.append({"staff_id": sid, "start": ev["start"], "end": ev["end"]})
-        log.append({"at": at(WEEK - timedelta(days=1), 15), "role": MGR, "action": "published",
+        log.append({"at": at(week - timedelta(days=1), 15), "role": MGR, "action": "published",
                     "table_name": "assignments", "summary": f"Put {names.get(sid, sid)} on {ev['title']}"})
         break
 
@@ -160,27 +162,27 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
         seed["availability_exceptions"].append({"staff_id": sid, "day": wed.isoformat(), "start_time": None,
                                                 "end_time": None, "kind": "off", "status": "approved",
                                                 "proposed_by_role": "Staff member"})
-        log.append({"at": at(WEEK - timedelta(days=2), 10), "role": MGR, "action": "approved",
+        log.append({"at": at(week - timedelta(days=2), 10), "role": MGR, "action": "approved",
                     "table_name": "availability_exceptions",
                     "summary": f"Approved time off for {names.get(sid, sid)} on {wed:%a %b} {wed.day}"})
     # -- waiting for a manager: a proposed day off and a proposed change of hours -------
     people = sorted(set(spans["staff_id"]))
     if len(people) > 3:
-        later = WEEK + timedelta(days=7)
+        later = week + timedelta(days=7)
         seed["availability_exceptions"].append({"staff_id": people[1], "day": later.isoformat(), "start_time": None,
                                                 "end_time": None, "kind": "off", "status": "proposed",
                                                 "proposed_by_role": "Staff member"})
         seed["availability_patterns"].append({"staff_id": people[2], "weekday": 1, "start_time": "10:00",
-                                              "end_time": "18:00", "effective_from": (WEEK + timedelta(days=21)).isoformat(),
+                                              "end_time": "18:00", "effective_from": (week + timedelta(days=21)).isoformat(),
                                               "effective_to": None, "status": "proposed",
                                               "proposed_by_role": "Staff member"})
-        log.append({"at": at(WEEK, 8, 5), "role": "Staff member", "action": "proposed",
+        log.append({"at": at(week, 8, 5), "role": "Staff member", "action": "proposed",
                     "table_name": "availability_exceptions",
                     "summary": f"{names.get(people[1], people[1])} asked for time off on {later:%a %b} {later.day}"})
-        log.append({"at": at(WEEK, 8, 20), "role": "Staff member", "action": "proposed",
+        log.append({"at": at(week, 8, 20), "role": "Staff member", "action": "proposed",
                     "table_name": "availability_patterns",
                     "summary": f"{names.get(people[2], people[2])} proposed new Tuesday hours from "
-                               f"{WEEK + timedelta(days=21):%b} {(WEEK + timedelta(days=21)).day}"})
+                               f"{week + timedelta(days=21):%b} {(week + timedelta(days=21)).day}"})
 
     # -- more assignments ---------------------------------------------------------
     # Planted draft: a van that is already out, put on a second trip at the same time.
@@ -193,11 +195,11 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
             target = clash.sort_values("start").iloc[0]
             seed["assignments"].append({"event_id": target["event_id"], "kind": "vehicle", "value": v["vehicles"][0],
                                         "status": "draft", "created_by_role": MGR})
-            log.append({"at": at(WEEK, 11), "role": MGR, "action": "added", "table_name": "assignments",
+            log.append({"at": at(week, 11), "role": MGR, "action": "added", "table_name": "assignments",
                         "summary": f"Draft: {v['vehicles'][0]} on {target['title']}"})
             break
     # Draft: a horse for a lesson short a horse.
-    later_needs = needs.open_needs(events, WEEK, WEEK + timedelta(days=13))
+    later_needs = needs.open_needs(events, week, week + timedelta(days=13))
     horse_need = later_needs[later_needs["kind"] == "horse"] if not later_needs.empty else later_needs
     sheet_horses = sorted({h for hs in events.loc[events["source"] == "equestrian_schedule", "equipment"] for h in hs})
     for n in horse_need.to_dict("records"):
@@ -208,7 +210,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
         if spare:
             seed["assignments"].append({"event_id": ev["event_id"], "kind": "horse", "value": spare[0],
                                         "status": "draft", "created_by_role": MGR})
-            log.append({"at": at(WEEK, 11, 30), "role": MGR, "action": "added", "table_name": "assignments",
+            log.append({"at": at(week, 11, 30), "role": MGR, "action": "added", "table_name": "assignments",
                         "summary": f"Draft: {spare[0]} for {ev['title']}"})
             break
 
@@ -216,7 +218,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
     seed["horses"].append({"name": "Juniper", "status": "active", "daily_limit": None, "weekly_limit": None})
     if sheet_horses:
         seed["horses"].append({"name": sheet_horses[-1], "status": "active", "daily_limit": 2, "weekly_limit": 8})
-    log.append({"at": at(WEEK - timedelta(days=4), 14), "role": MGR, "action": "added", "table_name": "horses",
+    log.append({"at": at(week - timedelta(days=4), 14), "role": MGR, "action": "added", "table_name": "horses",
                 "summary": "Added Juniper to the horse roster"})
     eq_week = week_ev[(week_ev["source"] == "equestrian_schedule") & (week_ev["equipment"].apply(len) > 0)]
     if not eq_week.empty:
@@ -247,9 +249,9 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
             seed["change_requests"].append({
                 "type": kind, "target_object": "Offering", "target_record_id": ev["source_id"], "field": field,
                 "current_value": cur, "proposed_value": new_value, "reason": reason,
-                "requested_by_role": "Program manager", "requested_at": at(WEEK - timedelta(days=1), 9),
-                "status": "Proposed", "source_as_of": f"{C.SAMPLE_ANCHOR_DATE}T07:00"})
-            log.append({"at": at(WEEK - timedelta(days=1), 9), "role": "Program manager", "action": "added",
+                "requested_by_role": "Program manager", "requested_at": at(week - timedelta(days=1), 9),
+                "status": "Proposed", "source_as_of": f"{week - timedelta(days=7)}T07:00"})
+            log.append({"at": at(week - timedelta(days=1), 9), "role": "Program manager", "action": "added",
                         "table_name": "change_requests",
                         "summary": f"Asked for a {kind.lower()} on {ev['title']} ({ev['start']:%a %b} {ev['start'].day})"})
     # -- instructor levels: a few per program team, so pick lists show them (the rest are "Not set") ----------
@@ -259,15 +261,15 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
             level = C.INSTRUCTOR_LEVELS[(i + 2) % len(C.INSTRUCTOR_LEVELS)]
             seed["staff_levels"].append({"staff_id": sid, "department": dept, "level": level,
                                          "set_by_role": "Program manager"})
-    log.append({"at": at(WEEK - timedelta(days=3), 8), "role": "Program manager", "action": "added",
+    log.append({"at": at(week - timedelta(days=3), 8), "role": "Program manager", "action": "added",
                 "table_name": "staff_levels", "summary": f"Set levels for {len(seed['staff_levels'])} instructors"})
-    _seed_availability_requests(seed, staff, at)
-    _seed_answers(seed, events, staff, at)
+    _seed_availability_requests(seed, staff, at, week)
+    _seed_answers(seed, events, staff, at, week)
     log.sort(key=lambda r: r["at"])
     return seed
 
 
-def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at) -> None:
+def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, week: date = WEEK) -> None:
     """Planted shift answers, so Home's To do and My schedule have something to show. The first staff member
     on the "View as" list has confirmed their last shift of the week (the rest still wait for an answer), and
     a Recreation instructor can't make a group next week, so a program manager has someone to find."""
@@ -277,14 +279,14 @@ def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at) -> 
     team = staff[staff["role"] != "volunteer"].sort_values("name")
     if not team.empty:
         sid = team.iloc[0]["staff_id"]
-        week = act[act["staff"].apply(lambda s: sid in s) & act["event_type"].isin(["staff shift", *C.PROGRAM_EVENT_TYPES])
-                   & (act["start"].dt.date >= WEEK) & (act["start"].dt.date <= WEEK + timedelta(days=6))]
-        if not week.empty:
-            last = week.sort_values("start").iloc[-1]
+        mine = act[act["staff"].apply(lambda s: sid in s) & act["event_type"].isin(["staff shift", *C.PROGRAM_EVENT_TYPES])
+                   & (act["start"].dt.date >= week) & (act["start"].dt.date <= week + timedelta(days=6))]
+        if not mine.empty:
+            last = mine.sort_values("start").iloc[-1]
             seed["confirmations"].append({"event_id": last["event_id"], "staff_id": sid, "state": "confirmed",
                                           "note": None, "by_role": "Staff member", "status": "active",
-                                          "created_at": at(WEEK, 7, 40)})
-            seed["audit_log"].append({"at": at(WEEK, 7, 40), "role": "Staff member", "action": "added",
+                                          "created_at": at(week, 7, 40)})
+            seed["audit_log"].append({"at": at(week, 7, 40), "role": "Staff member", "action": "added",
                                       "table_name": "confirmations",
                                       "summary": f"Confirmed: {last['title']} ({last['start']:%a %b} {last['start'].day})"})
     # Can't make it: a group next week that one Recreation instructor teaches alone, in no room (so it is in no
@@ -292,7 +294,7 @@ def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at) -> 
     rec = set(staff.loc[(staff["department"] == "Recreation") & (staff["role"] == "instructor"), "staff_id"])
     groups = act[(act["department"] == "Recreation") & (act["source"] == "outlook")
                  & act["event_type"].isin(["day group", "session", "individual lesson"])
-                 & (act["start"].dt.date >= WEEK + timedelta(days=3)) & (act["start"].dt.date <= WEEK + timedelta(days=8))
+                 & (act["start"].dt.date >= week + timedelta(days=3)) & (act["start"].dt.date <= week + timedelta(days=8))
                  & (act["rooms"].apply(len) == 0)
                  & act["staff"].apply(lambda s: len(s) == 1 and s[0] in rec)]
     if not groups.empty:
@@ -300,31 +302,31 @@ def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at) -> 
         sid = ev["staff"][0]
         seed["confirmations"].append({"event_id": ev["event_id"], "staff_id": sid, "state": "declined",
                                       "note": "I could take another shift that week", "by_role": "Staff member",
-                                      "status": "active", "created_at": at(WEEK + timedelta(days=1), 18)})
-        seed["audit_log"].append({"at": at(WEEK + timedelta(days=1), 18), "role": "Staff member", "action": "added",
+                                      "status": "active", "created_at": at(week + timedelta(days=1), 18)})
+        seed["audit_log"].append({"at": at(week + timedelta(days=1), 18), "role": "Staff member", "action": "added",
                                   "table_name": "confirmations",
                                   "summary": f"{names.get(sid, sid)} can't make it: {ev['title']} "
                                              f"({ev['start']:%a %b} {ev['start'].day})"})
 
 
-def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at) -> None:
+def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at, week: date = WEEK) -> None:
     """Planted: requests for availability, so the tracking has something to show. Recreation's instructors
     are asked for the winter session (some sent, one waiting for approval, the rest not yet); every volunteer
     is asked for January (a few sent: those need no approval); Ski & Snowboard's instructors are asked for
     January and nobody has answered yet."""
     from . import avail
-    winter = (WEEK + timedelta(days=21), WEEK + timedelta(days=104))      # Jan 4 – Mar 28 in the sample
-    january = (WEEK + timedelta(days=21), WEEK + timedelta(days=48))     # Jan 4 – Jan 31
+    winter = (week + timedelta(days=21), week + timedelta(days=104))      # Jan 4 – Mar 28 in the sample
+    january = (week + timedelta(days=21), week + timedelta(days=48))     # Jan 4 – Jan 31
     seed["availability_requests"] = [
         {"title": "Winter session availability", "audience": "instructors", "department": "Recreation",
          "first_day": winter[0].isoformat(), "last_day": winter[1].isoformat(),
-         "due_day": (WEEK + timedelta(days=4)).isoformat(), "status": "open", "created_by_role": MGR},
+         "due_day": (week + timedelta(days=4)).isoformat(), "status": "open", "created_by_role": MGR},
         {"title": "January volunteer availability", "audience": "volunteers", "department": "",
          "first_day": january[0].isoformat(), "last_day": january[1].isoformat(),
-         "due_day": (WEEK + timedelta(days=9)).isoformat(), "status": "open", "created_by_role": "Volunteer team"},
+         "due_day": (week + timedelta(days=9)).isoformat(), "status": "open", "created_by_role": "Volunteer team"},
         {"title": "January ski availability", "audience": "instructors", "department": "Ski & Snowboard",
          "first_day": january[0].isoformat(), "last_day": january[1].isoformat(),
-         "due_day": (WEEK + timedelta(days=5)).isoformat(), "status": "open", "created_by_role": MGR},
+         "due_day": (week + timedelta(days=5)).isoformat(), "status": "open", "created_by_role": MGR},
     ]
     seed["availability_responses"] = []
     weeks = [{0: {"Morning", "Afternoon"}, 2: {"Morning", "Afternoon"}, 4: {"Morning"}},
@@ -338,7 +340,7 @@ def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at) -> None:
             "submission_id": sub, "staff_id": sid, "request_id": req_id, "kind": "week",
             "effective_from": period[0].isoformat(), "effective_to": period[1].isoformat(),
             "details": avail.summary(grid), "status": status, "proposed_by_role": role,
-            "created_at": at(WEEK - timedelta(days=2 - n % 2), 9 + n)})
+            "created_at": at(week - timedelta(days=2 - n % 2), 9 + n)})
         for wd, start, end in avail.grid_to_spans(grid):
             seed["availability_patterns"].append({
                 "staff_id": sid, "weekday": wd, "start_time": start, "end_time": end,
@@ -351,10 +353,10 @@ def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at) -> None:
     vols = avail.audience(staff, {"audience": "volunteers", "department": ""})
     for n, sid in enumerate(list(vols["staff_id"])[:3]):
         answer(n, sid, 2, january, "approved", "Volunteer")
-    seed["audit_log"].append({"at": at(WEEK - timedelta(days=4), 10), "role": MGR, "action": "added",
+    seed["audit_log"].append({"at": at(week - timedelta(days=4), 10), "role": MGR, "action": "added",
                               "table_name": "availability_requests",
                               "summary": "Asked Recreation instructors for their winter session availability"})
-    seed["audit_log"].append({"at": at(WEEK - timedelta(days=1), 10), "role": MGR, "action": "added",
+    seed["audit_log"].append({"at": at(week - timedelta(days=1), 10), "role": MGR, "action": "added",
                               "table_name": "availability_requests",
                               "summary": "Asked Ski & Snowboard instructors for their January availability"})
 
@@ -363,7 +365,7 @@ def write_seed(folder: Path | None = None) -> dict[str, int]:
     """Build the seed from the sample snapshot in data/sample/ and write store_seed.json."""
     from . import data
     folder = Path(folder or C.SAMPLE_DIR)
-    snap = data.load_snapshot("sample")
+    snap = data.load_snapshot("sample", folder=folder)  # the sample on its own dates
     seed = build_seed(snap.events, snap.staff, snap.window)
     (folder / SEED_FILE).write_text(json.dumps(seed, indent=1, default=str) + "\n", encoding="utf-8")
     return {SEED_FILE: sum(len(v) for v in seed.values())}
