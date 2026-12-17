@@ -1991,8 +1991,9 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
             st.dataframe(table, hide_index=True, width="stretch", key=wkey("free", key, ev["event_id"]))
     elif st_.rule_id == "need_volunteers":
         helpers = people.note_value(ev.get("notes") or "", people._HELPERS_HEAD_RE)
-        role = "Interns or volunteers" if "intern" in str(ev.get("notes") or "").lower() else "Volunteers"
-        st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role.lower()} needed"
+        role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
+        role = role if st_.count == 1 else role.replace("intern", "interns").replace("volunteer", "volunteers")
+        st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role} needed"
                     + (f" (the entry says: {html.escape(helpers)})" if helpers else "")
                     + ". Volunteer sign-ups live in HandsOn Connect: the volunteer team fills them, and Roundup "
                       "shows the count once it's back in the source.", unsafe_allow_html=True)
@@ -2015,11 +2016,7 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
     staffing, total = _staff_rows(ev, ctx, named["teach"])
     rows += staffing
-    vols = named["vol"] if ctx.volunteer_names_ok else (
-        [f"{len([v for v in named['vol'] if not v.endswith('needed')])} confirmed"]
-        + [v for v in named["vol"] if v.endswith("needed")] if named["vol"] else [])
-    rows.append((people.WORDS["vol"], ", ".join(people.short_name(v) if not v.endswith(("needed", "confirmed")) else v
-                                                for v in vols)))
+    rows.append((people.WORDS["vol"], volunteering_words(ev, ctx, named["vol"])))
     if ev["event_type"] == "individual lesson" and named["part"]:
         initials = "." in "".join(named["part"])
         rows.append((people.WORDS["part"], ", ".join(named["part"]) + (" (initials only)" if initials else "")))
@@ -2085,6 +2082,22 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     links[2].caption(f"Source: {source_label(ev)}{note}")
 
 
+def volunteering_words(ev, ctx: Context, listed: list[str]) -> str:
+    """The Volunteering row of an event's details: the volunteers on it (first name and initial where the
+    rules allow it, otherwise a count), anyone who picked up a spot in Roundup included, then how many are
+    still needed, counted as Open needs counts them (needs.needs_of): a spot picked up in Roundup is filled,
+    one given back is open again."""
+    from . import needs as needs_mod
+    on = [v for v in listed if not v.endswith("needed")]
+    added = planning.volunteers_added(ev)
+    still = sum(n for kind, n, _ in needs_mod.needs_of(ev) if kind == "volunteers")
+    if ctx.volunteer_names_ok:
+        bits = list(dict.fromkeys([people.short_name(v) for v in on] + [person_words(ctx, sid) for sid in added]))
+    else:
+        bits = [f"{len(on) + len(added)} confirmed"] if on or added else []
+    return ", ".join(bits + ([f"{still} needed"] if still else []))
+
+
 def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
     """What Roundup's own plans say about an event, as (status, words): assignments (drafts only for a
     role that can publish them), the duty itself, and change requests waiting on Salesforce's admin."""
@@ -2134,25 +2147,36 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
     return out
 
 
+def name_or_someone(ctx: Context, staff_id, short: bool = True) -> str:
+    """A person's name (first name and initial when `short`), or "someone" for an id Roundup doesn't know
+    (a person no longer on the shared calendars, say): a raw id is never shown."""
+    sid = str(staff_id)
+    if sid not in ctx._names:
+        return "someone"
+    return people.short_name(ctx.staff_name(sid)) if short else ctx.staff_name(sid)
+
+
 def person_words(ctx: Context, staff_id) -> str:
     """A person as a shared page may name them: staff in full; a volunteer (one who picked up a spot in
     Roundup, say) by first name and initial where the rules allow it (ctx.volunteer_names_ok), otherwise
-    "a volunteer"."""
+    "a volunteer"; "someone" for an id Roundup doesn't know."""
     sid = str(staff_id)
     if sid in ctx.volunteer_ids:
         return people.short_name(ctx.staff_name(sid)) if ctx.volunteer_names_ok else "a volunteer"
-    return ctx.staff_name(sid)
+    return name_or_someone(ctx, sid, short=False)
 
 
 def answer_line(ctx: Context, row: dict) -> str:
     """'Pat E. can't make it · note: “…”' or 'Pat E. confirmed'. A volunteer is named only where the
-    rules allow it (ctx.volunteer_names_ok). The note is for planners (the "confirmations" right) only:
-    every other role sees that the person can't make it, never what they wrote."""
+    rules allow it (ctx.volunteer_names_ok); an id Roundup doesn't know is "Someone". The note is for
+    planners (the "confirmations" right) only: every other role sees that the person can't make it, never
+    what they wrote."""
     sid = str(row["staff_id"])
     if sid in ctx.volunteer_ids and not ctx.volunteer_names_ok:
         who_ = "A volunteer"
     else:
-        who_ = people.short_name(ctx.staff_name(sid))
+        who_ = name_or_someone(ctx, sid)
+        who_ = who_[:1].upper() + who_[1:]
     if row["state"] != "declined":
         return f"{who_} confirmed"
     note = "" if row.get("note") is None or pd.isna(row.get("note")) else str(row["note"]).strip()

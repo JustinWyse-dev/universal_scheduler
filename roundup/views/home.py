@@ -63,19 +63,23 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
     """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it."""
     if t.action == "offer":
         offer.pick_up(ctx, t, k)
-        return
-    if t.action == "confirm" and t.event_ids and t.event_ids[0] in ctx.by_id:
+    elif t.action == "confirm" and t.event_ids and t.event_ids[0] in ctx.by_id:
         answer.buttons(ctx, ctx.by_id[t.event_ids[0]], t.staff_id, k, name=t.title)
     elif t.action == "confirm_all":
         answer.confirm_all(ctx, t.event_ids, t.staff_id, f"{k}-all")
         ui.name_button(f"{k}-all", f"Confirm all: {t.title}")
-    if t.action == "details" or (t.action in ("confirm", "assign") and t.event_ids):
+    if t.action == "details" or (t.action in ("confirm", "assign", "offer") and t.event_ids):
         label = t.label if t.action == "details" else "Details"
         heading = t.title if len(t.event_ids) > 1 else ""
         st.button(label, key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(list(t.event_ids), PAGE, heading))
         ui.name_button(f"{k}-see", f"{label}: {t.title}")
-    if t.page and ui.PAGES.get(t.page) is not None and t.action != "details":
+    if t.action == "assign" and len(t.event_ids) == 1 and ui.PAGES.get("needs") is not None:
+        # Find someone from what's open now: Open needs works out the need afresh and lists who is free
+        # now (never someone who said they can't make it), to offer it to or assign.
+        st.page_link(ui.PAGES["needs"], label=t.label or "Find someone", icon=_PAGE_ICONS["needs"],
+                     query_params={"offer": t.event_ids[0]})
+    elif t.page and ui.PAGES.get(t.page) is not None and t.action not in ("details", "offer"):
         st.page_link(ui.PAGES[t.page], label=t.label or "Open", icon=_PAGE_ICONS.get(t.page, ":material/arrow_forward:"),
                      query_params=t.params or None)
 

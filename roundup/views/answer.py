@@ -13,7 +13,7 @@ import html
 import pandas as pd
 import streamlit as st
 
-from .. import icons, people, planning, rules, todo, ui
+from .. import icons, planning, rules, todo, ui
 from .. import store as rstore
 
 DONE = "_rb_answer_done"
@@ -48,17 +48,20 @@ def state_chip(state: str) -> str:
 
 
 def _who(ctx: ui.Context, staff_id: str) -> str:
+    """First name and initial; "a volunteer" where volunteers aren't named; "someone" for an id Roundup
+    doesn't know (never the raw id)."""
     if staff_id in ctx.volunteer_ids and not ctx.volunteer_names_ok:
         return "a volunteer"
-    return people.short_name(ctx.staff_name(staff_id))
+    return ui.name_or_someone(ctx, staff_id)
 
 
 def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[tuple[str, str]], state: str,
-          who: str, volunteer: bool, note_key: str = "") -> None:
-    """Write the answer for each (event_id, words) and say what happened (shown after the rerun)."""
+          who: str, volunteer: bool, note_key: str = "", mode: str = "") -> None:
+    """Write the answer for each (event_id, words) and say what happened (shown after the rerun). Someone back
+    on a shift they'd said they can't make fills it again: offers still open for it close (offer.close_filled)."""
     note = str(st.session_state.get(note_key) or "") if note_key else ""
     mine = staff_id == own
-    named = "A volunteer" if volunteer else who
+    named = "A volunteer" if volunteer else who[:1].upper() + who[1:]
     try:
         for eid, text in items:
             verb = "confirmed" if state == "confirmed" else "can't make it"
@@ -67,6 +70,9 @@ def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[t
     except rstore.NotAllowed as e:
         st.session_state[DONE] = (False, str(e))
         return
+    if state == "confirmed" and mode:
+        from . import offer  # views/offer.py uses this module too
+        offer.close_filled(store, role, mode, [eid for eid, _ in items])
     n = len(items)
     what = items[0][1] if n == 1 else ui.plural(n, "shift")
     if state == "confirmed":
@@ -103,16 +109,17 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
     volunteer = staff_id in ctx.volunteer_ids
     name = name or text
     item = [(str(ev["event_id"]), text)]
+    mode = ctx.snap.mode
     if state == "declined":
         k = f"{key}-back"
         st.button("I can make it after all", key=k, icon=":material/undo:",
-                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer))
+                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode))
         ui.name_button(k, f"I can make it after all: {name}")
         return
     if state != "confirmed":
         k = f"{key}-yes"
         st.button("Confirm", key=k, icon=":material/check:", type="primary",
-                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer))
+                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode))
         ui.name_button(k, f"Confirm: {name}")
     k = f"{key}-pop"
     with st.popover("Can't make it", icon=":material/event_busy:", key=k):
@@ -137,7 +144,7 @@ def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str) -> None:
         return
     st.button(f"Confirm all {len(items)}", key=key, icon=":material/done_all:", type="primary",
               on_click=_save, args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
-                                    _who(ctx, staff_id), staff_id in ctx.volunteer_ids))
+                                    _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode))
 
 
 def now(ctx: ui.Context):

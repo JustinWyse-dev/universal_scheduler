@@ -2,12 +2,16 @@
 
 - `offer_form`: on Open needs (Who could cover, and Offer to volunteers), a program manager offers the
   shift to everyone qualified and free, or to people they pick.
-- `pick_up`: on Home, the person asked sees one "Pick it up" button; it asks "Take this shift?" with
-  Confirm and Not now. Confirm checks they're still free (`still_free`) and puts them on it
-  (store.Store.take_offer); Not now clears it from their list.
+- `pick_up`: on Home, the person asked sees "Pick it up" and "No thanks". Pick it up asks "Take this
+  shift?" with Confirm and Decide later. Confirm checks it still needs someone (`still_needed_now`) and
+  they're still free (`still_free`), then puts them on it (store.Store.take_offer). No thanks takes it off
+  their list (store.Store.pass_offer); Decide later only closes the question, and the offer stays.
+- `close_filled`: when a need is filled another way, the offers still open for it close ("Filled another
+  way"), so nobody asked keeps a "Pick it up" for it. Called where a need gets filled: an offer taken here,
+  and someone who said they can't make it saying they can after all (views/answer.py).
 - `mine`, `offer_line`, `withdraw_button`: what a manager offered and who took it (Home draws the list).
 
-Words stay plain: "Pick it up", "Taken", "Not now". No reason is asked for saying no.
+Words stay plain: "Pick it up", "No thanks", "Taken". No reason is asked for saying no.
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ import html
 import pandas as pd
 import streamlit as st
 
-from .. import icons, offers, people, rules, ui
+from .. import icons, offers, planning, rules, ui
 from .. import store as rstore
 from . import answer
 
@@ -25,9 +29,11 @@ EVERYONE, CHOSEN = "Everyone free then", "People I pick"
 
 
 def _name(ctx: ui.Context, staff_id: str) -> str:
+    """First name and initial; "a volunteer" where volunteers aren't named; "someone" for an id Roundup
+    doesn't know (never the raw id)."""
     if staff_id in ctx.volunteer_ids and not ctx.volunteer_names_ok:
         return "a volunteer"
-    return people.short_name(ctx.staff_name(staff_id))
+    return ui.name_or_someone(ctx, staff_id)
 
 
 def _when(ev) -> str:
@@ -143,6 +149,48 @@ def still_free(store: rstore.Store, role: str, mode: str):
     return busy
 
 
+def _fresh(store: rstore.Store, mode: str, event_ids) -> dict[str, dict]:
+    """These shifts as they are now, as a planner sees them (drafts included: a need a draft fills is filled
+    for whoever plans it): the snapshot with the store's plans, as just written, laid over it. A cancelled
+    or vanished shift is left out."""
+    snap = ui.load(mode)[0]
+    merged = planning.merge(snap.events, planning.Plans.from_store(store), snap.staff)
+    ids = {str(e) for e in event_ids}
+    hit = merged[merged["event_id"].astype(str).isin(ids) & (merged["status"] != "cancelled")]
+    return {str(e["event_id"]): e for e in hit.to_dict("records")}
+
+
+def still_needed_now(store: rstore.Store, mode: str):
+    """The other re-check take_offer runs before it writes: how many more of that kind the shift needs now,
+    as a planner sees it (None: cancelled or gone). Filled another way since it was offered, the offer
+    closes for everyone asked and the person is told so."""
+    def needed(event_id: str, kind: str) -> int | None:
+        ev = _fresh(store, mode, [event_id]).get(str(event_id))
+        return None if ev is None else offers.still_needed(ev, kind)
+    return needed
+
+
+def close_filled(store: rstore.Store | None, role: str, mode: str, event_ids=None) -> int:
+    """Close the offers still open for needs filled another way since (someone put on it, or back on it), so
+    nobody asked keeps a "Pick it up" for them: each says "Filled another way". `event_ids` limits it to
+    those shifts. Returns how many people's offers closed."""
+    if store is None:
+        return 0
+    df = store.rows("shift_offers", status=rstore.OFFER_OPEN)
+    if event_ids is not None and not df.empty:
+        df = df[df["event_id"].astype(str).isin({str(e) for e in event_ids})]
+    if df.empty:
+        return 0
+    now = _fresh(store, mode, set(df["event_id"]))
+    closed = 0
+    for eid, kind in df[["event_id", "kind"]].drop_duplicates().itertuples(index=False):
+        ev = now.get(str(eid))
+        if ev is not None and not offers.still_needed(ev, kind):
+            closed += store.close_filled_offers(role, str(eid), kind,
+                                                f"Closed the offer of {ev['title']}: it was filled another way")
+    return closed
+
+
 TAKE_WORDS = {
     rstore.TAKE_TAKEN: "Sorry, someone else just took {w}.",
     rstore.TAKE_FILLED: "Sorry, {w} was filled another way, so it doesn't need anyone now.",
@@ -152,10 +200,12 @@ TAKE_WORDS = {
 }
 
 
-def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str) -> None:
+def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str,
+          event_id: str = "") -> None:
     st.session_state.pop(PICK, None)
     try:
-        got = store.take_offer(role, own, offer_id, what=words, who=who, busy=still_free(store, role, mode))
+        got = store.take_offer(role, own, offer_id, what=words, who=who, busy=still_free(store, role, mode),
+                               needed=still_needed_now(store, mode))
     except rstore.NotFree as e:
         _say(False, f"You can't take {words}: {e}. Nothing was changed, and the offer stays open.")
         return
@@ -163,40 +213,54 @@ def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, w
         _say(False, str(e))
         return
     ok = got == rstore.TAKE_OK
+    if ok and event_id:
+        close_filled(store, role, mode, [event_id])  # any other offer for what this person now fills
     _say(ok, f"It's yours: {words}. It's on your schedule, confirmed." if ok else
          TAKE_WORDS.get(got, "Sorry, {w} can't be picked up now.").format(w=words))
 
 
-def _pass(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str = "") -> None:
+def _pass(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str = "",
+          event_id: str = "") -> None:
     st.session_state.pop(PICK, None)
     try:
         store.pass_offer(role, own, offer_id, what=words, who=who)
     except rstore.NotAllowed as e:
         _say(False, str(e))
         return
-    _say(True, f"Got it: not now. {words} is off your list.")
+    _say(True, f"Got it: no thanks. {words} is off your list.")
+
+
+def _later() -> None:
+    st.session_state.pop(PICK, None)
 
 
 def pick_up(ctx: ui.Context, t, key: str) -> None:
-    """One "Pick it up" button. Pressed, it asks "Take this shift?" with Confirm and Not now."""
+    """The person asked: "Pick it up" and "No thanks". Pick it up asks "Take this shift?" with Confirm and
+    Decide later (which closes the question and keeps the offer); No thanks takes it off their list."""
     if ctx.store is None or not t.event_ids or t.event_ids[0] not in ctx.by_id:
         return
     ev = ctx.by_id[t.event_ids[0]]
     words = f"{ev['title']}, {_when(ev)}"
     who = _name(ctx, t.staff_id)
-    args = (ctx.store, ctx.view.role, ctx.view.staff_id, t.offer_id, words, who, ctx.snap.mode)
+    who = who[:1].upper() + who[1:]  # it starts a sentence in the change log
+    args = (ctx.store, ctx.view.role, ctx.view.staff_id, t.offer_id, words, who, ctx.snap.mode, str(ev["event_id"]))
     if st.session_state.get(PICK) == t.offer_id:
         st.markdown("<strong>Take this shift?</strong>", unsafe_allow_html=True, width="content")
         k = f"{key}-take"
         st.button("Confirm", key=k, type="primary", icon=":material/check:", on_click=_take, args=args)
         ui.name_button(k, f"Confirm: take {words}")
-        k = f"{key}-pass"
-        st.button("Not now", key=k, icon=":material/close:", on_click=_pass, args=args)
-        ui.name_button(k, f"Not now: {words}")
+        k = f"{key}-later"
+        st.button("Decide later", key=k, icon=":material/schedule:", on_click=_later,
+                  help="Closes this without answering. The offer stays on your list.")
+        ui.name_button(k, f"Decide later: {words}")
         return
     k = f"{key}-pick"
     st.button("Pick it up", key=k, type="primary", icon=":material/add_circle:", on_click=_ask, args=(t.offer_id,))
     ui.name_button(k, f"Pick it up: {words}")
+    k = f"{key}-pass"
+    st.button("No thanks", key=k, icon=":material/close:", on_click=_pass, args=args,
+              help="Takes it off your list. Nobody asks why.")
+    ui.name_button(k, f"No thanks: {words}")
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +268,8 @@ def pick_up(ctx: ui.Context, t, key: str) -> None:
 # ---------------------------------------------------------------------------
 def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
     """(offer, event) for the shifts this role offered that haven't happened yet, in the manager's programs,
-    newest first; withdrawn ones left out."""
+    newest first; withdrawn ones left out. One still open for a need filled another way since says so
+    ("filled"), with nothing left to withdraw."""
     role = ctx.view.role
     if ctx.store is None or not any(rstore.can_offer(role, k) for k in rstore.OFFER_KINDS):
         return []
@@ -216,6 +281,8 @@ def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
         if (ev is None or b["offered_by_role"] != role or b["state"] == "withdrawn" or pd.Timestamp(ev["end"]) <= now
                 or (scoped is not None and b["event_id"] not in scoped)):
             continue
+        if b["state"] in ("open", "part") and not offers.still_needed(ev, b["kind"]):
+            b = {**b, "state": "filled", "open": []}
         found.append((b, ev))
     return found
 
@@ -230,7 +297,7 @@ def withdraw_button(ctx: ui.Context, b: dict, ev, key: str) -> None:
 def offer_line(ctx: ui.Context, b: dict, ev) -> str:
     """The row's HTML: the shift, when, what it needs and where the offer stands."""
     state = offers.status_words(b, lambda s: _name(ctx, s))
-    icon = {"taken": "ok", "open": "waiting", "part": "waiting"}.get(b["state"], "warning")
+    icon = {"taken": "ok", "filled": "ok", "open": "waiting", "part": "waiting"}.get(b["state"], "warning")
     return (f"<div class='rb-todo'>{icons.icon(icon)}<div class='rb-todo-text'>"
             f"<div class='rb-todo-title'>{html.escape(ev['title'])}</div>"
             f"<div class='rb-todo-meta'>{html.escape(_when(ev))} · "
