@@ -8,7 +8,8 @@ in the sample, so it is there every time.
 
 **One shared demo.** Everyone using the public demo shares one invented schedule, so another tester's
 changes show up for you too. Step 0 puts it back to its starting point. It also starts over by itself each
-night, and whenever the live copy restarts or loads new code.
+night, and whenever the live copy restarts or is updated. After some hours without a visitor it goes to
+sleep, and the first visitor wakes it, so open the link a few minutes before you present.
 
 **Each scene starts from a link.** `as=` picks the role under **View as**, `programs=` a program
 manager's programs (`rec`, `ski`), and `day=` the day, so a scene looks the same whatever today's date is.
@@ -29,10 +30,14 @@ The sample covers Nov 30, 2026 to Jan 4, 2027; its ski sheet covers Dec 7 to Dec
 
 https://nac-roundup-demo.streamlit.app
 
-- In the sidebar (behind the menu button on a phone), open **Demo data**, choose **Start the demo over**,
-  then **Clear everyone's changes**. A note says the demo is back to its starting schedule.
+- If the page says the app is asleep, wake it with the button there and wait for it to load. Waking
+  restarts it, so it is already at its starting point: go on to step 1.
+- Otherwise, in the sidebar (behind the menu button on a phone), open **Demo data**, choose **Start the
+  demo over**, then **Clear everyone's changes**. On the shared demo it may ask for a code first: the
+  owner holds it. A note says the demo is back to its starting schedule.
 - This clears every tester's changes, not just yours. If a colleague is in the middle of a test on the
-  demo, tell them first.
+  demo, tell them first. Without the code, skip this step: the demo started over last night, so only
+  today's testing can change what you see.
 
 Say: Everything here is invented. Roundup reads NAC's systems and never changes them.
 
@@ -45,8 +50,8 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-16
 
 - The line under the header says **Data as of** (how fresh the picture is) and **Viewing as Program
   manager · Recreation**.
-- The numbers across the top answer the question at a glance: 11 programs, groups and lessons, none
-  without an instructor, none needing more people, and 8 conflicts.
+- The row of numbers for the day answers the question at a glance: 11 programs, groups and lessons,
+  none without an instructor, none needing more people, and 8 conflicts.
 - **Needs attention**, on the right, puts the most serious first: van V12 is booked for a school field trip
   and a snowshoeing group at the same time, and room MPR3 is double-booked. Each has a **Details** button.
   Click **5 more on this day** for the rest, each with a suggested fix, including an instructor on time off
@@ -111,7 +116,7 @@ https://nac-roundup-demo.streamlit.app/?as=leadership&day=2026-12-16
   District) and a column per time block. What's wrong is written in the cell, with an orange edge:
   "Conflict:" on Recreation's snowshoeing and pickleball bookings and on the Camps Winter Club, "needs
   volunteers" on three Equestrian lessons.
-- The numbers across the top: 26 programs, groups and lessons, 26 people working, none without an
+- The row of numbers for the day: 26 programs, groups and lessons, 26 people working, none without an
   instructor, 3 needing more people and 8 conflicts.
 - Turn on **Only what needs attention**: only the programs with a conflict or a need stay.
 - Switch **Show the day as** to **Timeline**: every program across the day on one screen.

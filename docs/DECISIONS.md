@@ -1,11 +1,12 @@
-# Decisions the owner still has to make
+# Decisions for the owner
 
 For the associate program director who owns Roundup (the owner), with Leadership where a decision would
-change Roundup's ground rules. Each decision says what Roundup does today (the default, which holds until
-someone decides), where that lives in the code, and who should weigh in. Roles only, never names.
+change Roundup's ground rules. Each open decision says what Roundup does today (the default, which holds
+until someone decides), where that lives in the code, and who should weigh in. Roles only, never names.
 
-When a decision is made, write the date and the role that made it under it, then change the default in
-the code. What Roundup needs from other people is in [ASKS.md](ASKS.md).
+When a decision is made, write the date and the role that made it under it, move it to
+[Decided](#decided) at the end, and change the default in the code. What Roundup needs from other people
+is in [ASKS.md](ASKS.md).
 
 ## Decide now
 
@@ -62,52 +63,34 @@ the TV board, in exports or in screenshots.
 where the real copy runs: the owner's PC now, the Azure copy later.
 **Who:** the owner, with the volunteer team.
 
-### 3. Who may act on Conflicts
-
-**Today:** as built on Dec 16, 2026. `RIGHTS` in `roundup/store.py` lets Leadership, Lodge & operations
-and the Volunteer team review hits, change rules and approve exceptions (`review`, `rules` and
-`overrides`), lets Group reservations review, and lets program managers do all three as well as plan.
-Before that, Leadership, Lodge & operations and Group reservations could change nothing, and the
-Volunteer team only its volunteer needs, files and requests.
-`roundup/rulesettings.py` narrows each right to the rules a role answers for, the role the rules catalog
-names as approver: program managers the program, people, horse and equipment rules, on their own
-programs only; Leadership hours, days off and specialists' hours; Lodge & operations vehicles, rooms and
-lodge turnovers; the Volunteer team volunteers still needed. Only that team or Leadership may say a hit
-is "Not a problem"; nobody clears another team's hit. Any other role that reviews may say "I'm on it" on
-a check, but not on a hit about people's time, and those hits take no free-text note (`PEOPLE_RULES` and
-`takes_note`).
-**To decide:** keep the wider rights, or put Leadership, Lodge & operations, the Volunteer team and
-Group reservations back to view only on Conflicts (take `review`, `rules` and `overrides` out of their
-sets in `RIGHTS`).
-**Who:** the owner, with Leadership.
-There is no sign-in in this draft, so anyone can pick any role under "View as": the rights show what each
-role would do, and protect nothing until sign-in is on.
-
-### 4. The public demo: one shared copy, or one per visitor
+### 3. The public demo: shared or private
 
 **Today:** shared. Everyone using the public demo shares one invented schedule, kept in memory, so what
-one tester sends reaches the next and the TV board. It starts over each night, whenever the live copy
-restarts or loads new code, and when anyone chooses **Start the demo over** under **Demo data** in the
-sidebar.
+one tester sends reaches the next and the TV board. It starts over each night and whenever the live copy
+restarts or is updated; it also restarts when it wakes up after some hours without a visitor. Starting it
+over by hand (**Demo data** > **Start the demo over** in the sidebar) asks for a reset code that the owner
+holds, kept as the Streamlit secret `ROUNDUP_DEMO_RESET_CODE` (ask 9 in [ASKS.md](ASKS.md)); until the
+secret is set, the live demo doesn't offer it.
 **Where:** `DEMO_STORE` in `roundup/config.py` (`"shared"` unless the host sets
-`ROUNDUP_DEMO_STORE=private`); `open_store` and `_demo_box` in `roundup/ui.py`; `shared_demo_store` and
-`reset_demo_store` in `roundup/store.py`.
+`ROUNDUP_DEMO_STORE=private`); `open_store` and `_demo_box` (the Demo data box and its reset code) in
+`roundup/ui.py`; `shared_demo_store` and `reset_demo_store` in `roundup/store.py`.
 **The trade-off:** shared lets two people test a hand-off, such as a staff member sending a week and a
-manager approving it. But anyone with the public address can clear everyone's changes, and anything a
-visitor types (a request title, a duty, a horse's name) is seen by every visitor, the TV board included,
-until the demo starts over. The public demo may hold only invented data.
-**To decide:** keep it shared; or add `ROUNDUP_DEMO_STORE = "private"` to the Streamlit Cloud secrets, so
-each visitor gets a copy of their own (one browser tab, until it is reloaded) and hand-offs between two
-people stop working; or keep it shared and let only someone with a code start it over (not built).
+manager approving it, or a shift picked up on Home reaching the TV board. But anything a visitor types (a
+request title, a duty, a horse's name) is seen by every visitor, the TV board included, until the demo
+starts over, and one tester's changes can surprise the next. The public demo may hold only invented data.
+**To decide:** keep it shared, with the reset code; or add `ROUNDUP_DEMO_STORE = "private"` to the
+Streamlit Cloud secrets, so each browser tab gets a private copy that lasts until it is reloaded, and
+hand-offs between two people stop working.
 **Who:** the owner.
 
-### 5. Approvals checked by program, once sign-in exists
+### 4. Approvals checked by program, once sign-in exists
 
 **Today:** any program manager can approve any instructor's availability or time off. `Store.decide`
-and `Store.decide_submission` in `roundup/store.py` check the role's `approve` right, not the program;
-the pages are `_approve_tab` in `roundup/views/team_availability.py` and `pending_list` in
-`roundup/views/assign.py`. With no sign-in, "My programs" is each manager's own pick, so a check by
-program in the store would protect nothing yet.
+and `Store.decide_submission` in `roundup/store.py` check the role's `approve` right, not the program.
+With no sign-in, "My programs" is each manager's own pick, so a check by program in the store would
+protect nothing yet.
+**Where:** `Store.decide` and `Store.decide_submission` in `roundup/store.py`; the pages that approve are
+`_approve_tab` in `roundup/views/team_availability.py` and `pending_list` in `roundup/views/assign.py`.
 **To decide:** once Microsoft sign-in is on, should the store itself refuse an approval for someone
 outside the signed-in manager's programs, taken from a People table keyed by each person's Entra ID?
 **Who:** the owner, with Leadership.
@@ -117,14 +100,16 @@ outside the signed-in manager's programs, taken from a People table keyed by eac
 Roundup writes nothing to any other system (ground rule 3 in `CLAUDE.md`), and it reaches Salesforce only
 to read (rule 9). Each step below would change that, so each is its own decision, and nothing is built
 until the owner and Leadership approve it with the people named. The order follows sections 5 and 6 of
-[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md).
+[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md). The default for each is "no": Roundup
+keeps working as it does today.
 
-### 6. Salesforce write-back, first step: Roundup's own records
+### 5. Salesforce write-back, first step: Roundup's own records
 
-**Today:** Roundup never writes to Salesforce. `tests/test_salesforce_live.py` fails if any request but
-GET (and the one request for a sign-in token) appears in `roundup/salesforce/`. Assignments and approved
-weekly hours live only in Roundup's own store; its `TABLES` in `roundup/store.py` are already shaped like
-the Salesforce objects they could become.
+**Today:** Roundup never writes to Salesforce. Assignments and approved weekly hours live only in
+Roundup's own store.
+**Where:** `roundup/salesforce/` reads only; `tests/test_salesforce_live.py` fails if any request but GET
+(and the one request for a sign-in token) appears there. The store's `TABLES` in `roundup/store.py` are
+already shaped like the Salesforce objects they could become.
 **The proposal:** Roundup writes two new objects of its own, `Roundup_Assignment__c` and
 `Roundup_Availability__c`, and never a booking. One integration user may create and edit those two and
 nothing else; nothing is ever deleted (undo sets Status to Withdrawn); each record carries a Roundup key,
@@ -136,35 +121,66 @@ Two weeks in a sandbox, then 4 to 6 weeks in one program, with every write revie
 Azure (ask 4 in [ASKS.md](ASKS.md)); the read-only connection running (ask 5); a People table, so each
 record names a Salesforce user or Entra ID rather than a name; and a Withdrawn status for assignments.
 
-### 7. Change requests through a staging object
+### 6. Change requests through a staging object
 
 **Today:** Roundup makes a change-requests file on Prepare files (capacity drops, staff and horse swaps,
-attendance), and the Salesforce admin checks it and applies it with Salesforce's own tools
-(`roundup/exports/change_requests.py`, `roundup/views/prepare.py`). Its columns already follow the
-proposed `Roundup_Change_Request__c` object.
+attendance), and the Salesforce admin checks it and applies it with Salesforce's own tools.
+**Where:** `roundup/exports/change_requests.py` and `roundup/views/prepare.py`. The file's columns
+already follow the proposed `Roundup_Change_Request__c` object.
 **The proposal:** Roundup writes those requests as records, and a Flow the Salesforce admin owns checks
 each one and applies it.
 **Decides:** the owner and Leadership, with the Salesforce admin.
-**Before it can start:** the write-back pilot (6) has run cleanly, and the admin's Flow is built and
+**Before it can start:** the write-back pilot (5) has run cleanly, and the admin's Flow is built and
 tested in a sandbox.
 
-### 8. Writing to Outlook
+### 7. Writing to Outlook
 
 **Today:** Roundup only reads the shared calendars. Staff see Roundup's assignments in Roundup, or add My
-schedule's calendar file (`.ics`) to Outlook or a phone themselves (`roundup/views/my_schedule.py`).
+schedule's calendar file (`.ics`) to Outlook or a phone themselves.
+**Where:** the calendar file is made in `roundup/views/my_schedule.py`; Outlook is read only through
+`/refresh-data` (`.claude/commands/refresh-data.md`) and `roundup/sources/outlook.py`.
 **The proposal:** put published assignments straight onto people's Outlook calendars.
 **Decides:** the owner and Leadership, with NAC IT.
-**Before it can start:** the write-back pilot (6); a Microsoft Graph permission to write calendars,
+**Before it can start:** the write-back pilot (5); a Microsoft Graph permission to write calendars,
 limited to the mailboxes involved, which IT grants; ground rule 3 amended.
 
-### 9. Roundup in place of the ski sheet
+### 8. Roundup in place of the ski sheet
 
-**Today:** the ski sheet is the master: it says who teaches. Roundup imports it (`roundup/sources/ski.py`,
-through `roundup/import_schedule.py`), lines it up with Salesforce by half day (`roundup/skisync.py`), and
-the ski TV board reads it (`roundup/tv.py`). A ski assignment made in Roundup is a second copy to keep in
-step with the sheet.
+**Today:** the ski sheet is the master: it says who teaches. A ski assignment made in Roundup is a second
+copy to keep in step with the sheet.
+**Where:** Roundup imports the sheet (`roundup/sources/ski.py`, through `roundup/import_schedule.py`),
+lines it up with Salesforce by half day (`roundup/skisync.py`), and the ski TV board reads it
+(`roundup/tv.py`).
 **The proposal:** make Roundup the place ski assignments are made, with the TV board and the Salesforce
 comparison reading from it, and retire the sheet.
 **Decides:** the owner and Leadership, with the Ski & Snowboard team.
-**Before it can start:** the write-back pilot (6), since Roundup's plans live in one file on one PC today
+**Before it can start:** the write-back pilot (5), since Roundup's plans live in one file on one PC today
 and the record of who teaches needs a lasting home; and the ski team's agreement.
+
+## Decided
+
+### Who may act on Conflicts
+
+**Decided:** Dec 16, 2026, by the owner. Leadership, Lodge & operations and the Volunteer team review and
+edit on Conflicts (review hits, change rule settings, approve exceptions) for what they answer for:
+Leadership is not view-only. Group reservations reviews only.
+**What Roundup does:** `RIGHTS` in `roundup/store.py` gives Leadership, Lodge & operations and the
+Volunteer team `review`, `rules` and `overrides`, Group reservations `review`, and program managers all
+three as well as their planning rights. `roundup/rulesettings.py` narrows each right to the rules a role
+answers for, the role the rules catalog names to approve a rule's exceptions (`exception_approver` in
+`roundup/rules_catalog.toml`):
+
+- program managers: the program, people, horse and equipment rules, on their own programs only;
+- Leadership: hours, days off and specialists' hours;
+- Lodge & operations: vehicles, rooms and lodge turnovers;
+- the Volunteer team: volunteers still needed.
+
+Only a rule's own team or Leadership may say a hit is "Not a problem"; nobody clears another team's hit.
+Another role that reviews, Group reservations among them, may say "I'm on it" on a check, but never on a
+hit about people's time, and those hits take no free-text note, so no reason for time off is ever kept
+(`PEOPLE_RULES` and `takes_note` in `roundup/rulesettings.py`).
+**Where:** `RIGHTS` in `roundup/store.py`; `answers_for`, `may_clear`, `may_take_on`, `may_approve` and
+`may_change` in `roundup/rulesettings.py`; the Conflicts page, `roundup/views/conflicts.py`. Tests:
+`tests/test_conflict_controls.py`.
+**Until sign-in:** anyone can pick any role under "View as", so these rights show what each role would do
+and protect nothing yet.

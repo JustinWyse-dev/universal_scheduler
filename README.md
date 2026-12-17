@@ -9,7 +9,7 @@ This is a **demo**. It never creates, edits or deletes anything in Outlook, Sale
 HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" selector simulates roles).
 Its own plans live in one file on this computer (`data/raw/roundup.db`). In sample mode they live in
 one shared copy in memory instead: everyone using the demo sees the same changes, and it starts over each
-night.
+night and whenever the app restarts.
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Running it day to day (start, refresh, change a rule, fix the usual problems) is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
@@ -65,6 +65,7 @@ downloaded as CSV or `.ics`.
   Home, Calendar, My schedule and the TV board. It never changes Outlook or Salesforce.
 - Home, Calendar and Program schedules share one day. It's kept in the address bar (`?day=2026-12-12`),
   so Back, refresh and a copied link all return to the same day.
+- Home is the app's own address (`/`). `/home` opens it too, for typed links and old bookmarks.
 - Colors group related calendars into seven families (Ski & Snowboard and Competition are both navy;
   camps, community, school district and groups are all violet). The calendar name is on every event, and
   the checkboxes under "My calendars" double as the color key. See `docs/BRANDING.md`.
@@ -224,16 +225,25 @@ columns are TO CONFIRM once the real exports are in hand.
 #### The TV board
 
 The screen upstairs shows today's lessons: open the app's address with `?board=ski-tv` at the end
-(for example `http://localhost:8501/?board=ski-tv`). It has no menus and nothing to click, and is built
-for a 1920×1080 screen read from across the room: time, lesson, instructor, rider initials or a
-group's head count, and where (offsite lessons marked). Lessons starting soon are highlighted, lessons
-that need an instructor are pinned at the top, and flex and on-call instructors are along the bottom.
+(for example `http://localhost:8501/?board=ski-tv`); `?board=tv` is every program, for a lobby screen. It
+has no menus and nothing to click, and is built for a 1920×1080 screen read from across the room: time,
+lesson, instructor, rider initials or a group's head count, and where (offsite lessons marked). Lessons
+starting soon are highlighted, lessons that need an instructor are pinned at the top, and flex and
+on-call instructors are along the bottom.
 
-- It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the schedule every 15 seconds
-  (`TV_REFRESH_SECONDS`) without reloading the page. With reduce motion on (the app setting, the
-  screen's own setting or `&motion=reduce` in the address) it steps from page to page instead of
-  scrolling.
-- It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only).
+- It's live. It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the schedule, with
+  Roundup's published plans, every 15 seconds (`TV_REFRESH_SECONDS`) without reloading the page. Under
+  the clock, "Live · refreshed" gives the time of the last reload, and "Last change in Roundup" the time
+  of the last change made in Roundup today. With reduce motion on (the app setting, the screen's own
+  setting or `&motion=reduce` in the address) it steps from page to page instead of scrolling.
+- A lesson or shift changed in Roundup says "Just updated" for a few minutes (`TV_UPDATED_MINUTES`), and
+  a shift someone picked up says "Just filled", never by whom.
+- **Shifts to pick up**, under the lessons: what still needs an instructor, staff or volunteers in the
+  coming days, counted, with how to help (pick it up on Roundup's Home page, or tell a program manager).
+  A shift a program manager offered in Roundup says "Offered on Home", never to whom, and leaves the list
+  once someone takes it.
+- It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only). The sample's
+  invented "as of" date isn't shown, so a live board never looks old.
 - Only instructor names and rider initials appear: never notes, support needs, equipment or contact
   details, and volunteers are counted, not named.
 - "View as: Display (TV board)" shows the same board inside the app. In sample mode `&day=YYYY-MM-DD`
@@ -343,8 +353,10 @@ Tests use only invented data (`tests/conftest.py` and `data/sample/`).
 The sample-data version is live at https://nac-roundup-demo.streamlit.app. Every page shows the
 **Sample data** banner; the names and events are invented. Everyone using it shares one copy of the
 demo's plans, so one tester's changes reach the next. It starts over each night, whenever the app
-restarts or loads new code, and when someone chooses **Start the demo over** under **Demo data** in the
-sidebar.
+restarts or loads new code, and when someone with the owner's reset code chooses **Start the demo over**
+under **Demo data** in the sidebar (the code is the `ROUNDUP_DEMO_RESET_CODE` secret, set up below; until
+it is set, the live copy doesn't offer it). After some hours without a visitor the app goes to sleep; the
+first visitor wakes it with the button on the page, and it starts from the beginning.
 
 It runs from the `main` branch of the GitHub repository. Streamlit Cloud pulls each push within a
 minute or two, and the app loads the new code on the next page load. If it still shows the old pages
@@ -371,6 +383,10 @@ How it was set up, in case it ever needs redoing:
    ```
 
 4. Deploy. The app shows the **Sample data** banner on every page.
+5. Add the demo's reset code: click ⋮ beside the app, choose **Settings**, then **Secrets**, and add a
+   line `ROUNDUP_DEMO_RESET_CODE = "<a code the owner keeps>"` under `DATA_MODE`. Only someone with the
+   code can then clear everyone's changes. The code never goes in the repository, an email or a chat
+   (ask 9 in [docs/ASKS.md](docs/ASKS.md)).
 
 Before pushing, check that no real data is staged:
 

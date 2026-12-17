@@ -19,9 +19,11 @@ for? These people, in this order:
 | Shared screens | What's happening now? | The TV board | Nothing; display role only |
 
 The sidebar's **View as** picks one of these roles. There's no sign-in yet, so the roles only show
-what each person would see and change; they don't protect anything. The Conflicts rights for
-Leadership, Lodge and operations and the Volunteer team are new and still need the owner's yes: see
-decision 3 in [DECISIONS.md](DECISIONS.md).
+what each person would see and change; they don't protect anything. The Conflicts rights are the
+owner's decision of Dec 16, 2026: Leadership, Lodge and operations and the Volunteer team review and
+edit for what they answer for, and Group reservations, which runs no rule of its own, reviews only (it
+may say "I'm on it" on a check). Details are under "Who may act on Conflicts" in
+[DECISIONS.md](DECISIONS.md#who-may-act-on-conflicts).
 
 ## Three doors, one record
 
@@ -117,9 +119,10 @@ approved exceptions, instructor levels, the import files made, and a change log.
 follows the table in "Who it's for" (`store.RIGHTS`, narrowed rule by rule in `roundup/rulesettings.py`).
 In real mode it's one SQLite file, `data/raw/roundup.db` (back it up). In sample mode everyone using the
 demo shares one in-memory copy of `data/sample/store_seed.json`, so what one tester sends reaches the
-next. It starts over each night, whenever the app restarts or loads new code, and when someone chooses
-**Start the demo over** under **Demo data** in the sidebar. With `ROUNDUP_DEMO_STORE=private`, each
-browser tab gets a copy of its own instead (decision 4 in [DECISIONS.md](DECISIONS.md)).
+next. It starts over each night, whenever the app restarts or loads new code, and when someone starts it
+over from **Demo data** in the sidebar (on the public demo, with the owner's reset code). With
+`ROUNDUP_DEMO_STORE=private`, each browser tab gets a copy of its own instead (decision 3 in
+[DECISIONS.md](DECISIONS.md)).
 
 ## Department views
 

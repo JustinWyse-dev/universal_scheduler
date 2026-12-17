@@ -2,8 +2,8 @@
 
 For the associate program director who owns Roundup (the owner). Live data and the Azure pilot wait on
 other people's setup, which takes longer than the code. Each ask below is a short paragraph to paste into
-an email or a ticket as it stands: what to do, why, and how to check it's done. The asks name roles,
-never people, and hold no secrets.
+an email or a ticket as it stands: what to do, why, and how to check it's done. The last one is the
+owner's own, and goes to nobody. The asks name roles, never people, and hold no secrets.
 
 **The owner sends these; Roundup sends nothing.** Roundup has no email or Teams of its own, and it never
 writes to Outlook, Salesforce, GoMeddo, HandsOn Connect, Google or Metabase. If an answer comes with a
@@ -26,6 +26,7 @@ Fill in the dates as you go.
 | 6. Plans and data exports | HandsOn Connect's account contact | | |
 | 7. The ski volunteer and CE sheets | Ski & Snowboard team | | |
 | 8. The Big Picture workbook | Groups & Military and Adventure | | |
+| 9. A reset code for the public demo | The owner | Nothing to send | |
 
 ## NAC IT
 
@@ -107,9 +108,10 @@ send it with the ask. Live reading runs only on a host NAC approves, such as the
 > only, running as that user. Please also name the objects and fields behind the offerings and group
 > estimates Roundup reads today from the Metabase copy, include Equestrian GoMeddo reservations and
 > resources, and tell us whether HandsOn Connect is in NAC's org or its own. Today Roundup's Salesforce
-> data is a copy pulled by hand, only as fresh as the last pull. Roundup sends only GET requests (plus the
-> one request for a sign-in token), reads only the listed fields, and stops the moment you deactivate the
-> user. The consumer key and secret go straight onto the approved host, never into an email or a chat.
+> data is a copy pulled by hand, only as fresh as the last pull. Roundup only reads: apart from the one
+> request for a sign-in token, every request is a GET for the listed fields, and it stops the moment you
+> deactivate the user. The consumer key and secret go straight onto the approved host, never into an
+> email or a chat.
 > To check: every box on the guide's go / no-go list is ticked, including the smoke test, a two-week
 > parallel run and one practice rollback.
 
@@ -175,3 +177,25 @@ confirm each file's layout before anyone changes the reader for it.
 ```powershell
 .\.venv\Scripts\python.exe -m roundup.import_schedule bigpicture "<path to the workbook>"
 ```
+
+## The owner
+
+### 9. A reset code for the public demo
+
+**To:** the owner. Nothing to send: it's done in Streamlit Community Cloud.
+
+Everyone using the public demo (https://nac-roundup-demo.streamlit.app) shares one invented schedule, and
+**Start the demo over** clears every tester's changes at once. So that only someone with a code can do
+that, choose a reset code and add it to the live copy's secrets: sign in at share.streamlit.io, click ⋮
+beside the app, choose **Settings**, then **Secrets**, add this line under `DATA_MODE = "sample"`, and
+save.
+
+```toml
+ROUNDUP_DEMO_RESET_CODE = "<the code you chose>"
+```
+
+Until it is set, the live demo doesn't offer to clear everyone's changes; it still starts over each night
+and whenever it is updated. Keep the code out of the repository, email, chat and tickets, and tell it in
+person to whoever runs a demo ([DEMO_SCRIPT.md](DEMO_SCRIPT.md), step 0). To check: on the live demo, open
+**Demo data** in the sidebar and choose **Start the demo over**. It asks for the code; a wrong code clears
+nothing, and the right one puts the demo back to its starting schedule.

@@ -50,7 +50,8 @@ result. Runs A to J are listed at the end.
    answers, requests and approvals never crossed between people. Now everyone using the public demo
    shares one demo store (`ui.open_store`, `store.shared_demo_store`): it starts over each night,
    whenever the live copy restarts or loads new code, and when someone chooses **Start the demo over**
-   under **Demo data**. The page says so (`views/assign.py`, `mode_note`).
+   under **Demo data** (on the public demo, with the owner's reset code). The page says so
+   (`views/assign.py`, `mode_note`).
 2. **No sign-in, so anyone can be anyone,** and the change log can't tell testers apart: it keeps the
    "View as" role, never the person (`store._audit`).
 3. **Nobody is notified.** Requests, answers and approvals wait until someone opens Roundup.
@@ -149,7 +150,7 @@ About one to two weeks with tests, plus IT's Azure setup. S is up to 2 days, M 1
 
 | Schedule | Today | Gap | Needed | Size |
 |---|---|---|---|---|
-| 8 shared Outlook calendars (Adventure, Custom, Vehicle, Camps, Intern, Equestrian, Volunteer, COACH Interns) | `/refresh-data` by hand through Claude Code | Manual, one PC | A calendar-reader app (IT ask 5); finish `load_live_graph()` (a stub), reading changes every 15 minutes | M |
+| 8 shared Outlook calendars (Adventure, Custom, Vehicle, Camps, Intern, Equestrian, Volunteer, COACH Interns) | `/refresh-data` by hand through Claude Code | Manual, one PC | A calendar-reader app (section 5, IT ask 5); finish `load_live_graph()` (a stub), reading changes every 15 minutes | M |
 | Ski & Snowboard Outlook calendar | Not read | No access | Its owner shares it, or it joins the reader's scope | S |
 | Bookings made straight on a room's calendar | Not read: rooms come from events on the shared calendars | Missed bookings | Room mailboxes in the reader's scope | S |
 | Salesforce offerings, lodge stays, group estimates | Metabase copy, by hand | As old as the last refresh | The read-only reader (built, off): integration user, mapping, two-week parallel run | S build, M admin |
@@ -159,7 +160,7 @@ About one to two weeks with tests, plus IT's Azure setup. S is up to 2 days, M 1
 | Ski volunteer and CE sheets | Import commands, layout TO CONFIRM | No real export seen yet (`sources/ski_extra.py`) | Real exports, then the same service account | S |
 | Big Picture workbook | Import command, layout TO CONFIRM | Nobody has sent a copy yet (`sources/bigpicture.py`) | Confirm the layout; read it from where the team keeps it | S |
 | School district visits | A hand-kept CSV | Fine once a term | A small form, if wanted | S |
-| Staff list | Calendar attendees plus `staff_overrides.csv` | No stable ID; sheet-only staff unmatched | The People table, filled from Microsoft 365 (IT ask 6) | M |
+| Staff list | Calendar attendees plus `staff_overrides.csv` | No stable ID; sheet-only staff unmatched | The People table, filled from Microsoft 365 (section 5, IT ask 6) | M |
 | Roundup's own plans | SQLite on the owner's PC | Not shared | The Azure share now; Salesforce objects later | M |
 | Paid leave, participant records | Not read | By design | Keep out | None |
 
