@@ -37,17 +37,14 @@ def _on_day(events: pd.DataFrame, day: date) -> pd.DataFrame:
     return events[(events["start"] < start + pd.Timedelta(days=1)) & (events["end"] > start)]
 
 
-def _teachers(ev, volunteer_ids) -> list[str]:
-    """The people on it who aren't volunteers (the same test as readiness.has_instructor)."""
-    staff = ev.get("staff") if isinstance(ev.get("staff"), (list, tuple)) else []
-    roles = ev.get("staff_roles") if isinstance(ev.get("staff_roles"), (list, tuple)) else []
-    return [sid for i, sid in enumerate(staff)
-            if (roles[i] if i < len(roles) else "") != "volunteer" and sid not in volunteer_ids]
-
-
 def _is_lesson(ev) -> bool:
-    """A booking that needs staffing and is happening: an offering nobody has booked isn't."""
+    """A booking that needs staffing and is happening: an offering nobody has booked isn't, and nor is an
+    all-day entry (a session's weeks, a ski sheet banner, a multi-day group's container), as on the TV board
+    and in the rules (rules.timed)."""
     if ev["event_type"] not in C.PROGRAM_EVENT_TYPES or ev["status"] in SKIPPED_STATUSES:
+        return False
+    all_day = ev.get("all_day")
+    if all_day is not None and not pd.isna(all_day) and bool(all_day):
         return False
     if ev["source"] == twins.SALESFORCE:
         booked = pd.to_numeric(ev.get("booked"), errors="coerce")
@@ -89,7 +86,8 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
       Volunteers (`volunteer_ids`) aren't instructors.
     - conflicts: conflicts dated `day` that touch any of the program's events (`violations` as
       rules.run_all_checks returns them; pass the open ones). Checks, approved exceptions and hits marked
-      "Not a problem" never count.
+      "Not a problem" never count. ids["conflicts"] lists their events as the rules name them, hidden
+      Salesforce twins included: open the conflicts themselves by conflict_keys.
 
     `programs` are department names, shown in that order. Empty: every program with lessons that day.
     """
@@ -119,14 +117,14 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
             st = status(eid)
             if eid in found:
                 pair = {eid: st, **{h: status(h) for h in found[eid] if h in raw}}
-                st = twins.cautious(pair, eid, found[eid])
+                st = twins.cautious(pair, eid, found[eid], rows=raw, volunteer_ids=volunteer_ids)
             if not st.applies or st.key not in STATUS_KEYS:
                 continue
             row["lessons"] += 1
             row["ids"]["lessons"].append(eid)
             row[STATUS_KEYS[st.key]] += 1
             row["ids"][STATUS_KEYS[st.key]].append(eid)
-            gone = {sid for sid in _teachers(ev, volunteer_ids)
+            gone = {sid for sid in twins.teachers(ev, volunteer_ids)
                     if is_away(sid) or any(a < ev["end"] and ev["start"] < b for a, b in off.get(sid, ()))}
             if gone:
                 people_off |= gone
@@ -176,7 +174,7 @@ def parts(row: dict) -> list[tuple[str, str]]:
     are left out. When nothing is wrong, one piece: ("lessons", "All 6 lessons ready")."""
     n = row["lessons"]
     if n and row["ready"] == n and not row["on_time_off"] and not row["conflicts"]:
-        return [("lessons", "1 lesson ready" if n == 1 else f"All {n} lessons ready")]
+        return [("lessons", {1: "1 lesson ready", 2: "Both lessons ready"}.get(n, f"All {n} lessons ready"))]
     out = [("lessons", _count(n, "lesson", "lessons") if n else "No lessons")]
     return out + [(key, _count(row[key], one, many)) for key, one, many in PART_WORDS if row[key]]
 

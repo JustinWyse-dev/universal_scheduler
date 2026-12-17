@@ -200,6 +200,73 @@ def test_cautious_says_short_not_uncovered_when_someone_is_teaching():
     assert twins.cautious({"cal": _status(**CAL), "sf": short}, "cal", ["sf"]) == short
 
 
+def test_cautious_counts_who_teaches_on_the_row_that_stays():
+    # Salesforce expects two staff and lists none; the calendar's session has someone teaching.
+    sf = ev(**SF, staff_expected=2, staff_assigned=0, event_id="sf")
+
+    def got(**cal):
+        rows = {r["event_id"]: r for r in events(ev(**CAL, event_id="cal", **cal), sf).to_dict("records")}
+        st = {i: readiness.status_of(r, frozenset({"val"})) for i, r in rows.items()}
+        return st, twins.cautious(st, "cal", ["sf"], rows=rows, volunteer_ids=frozenset({"val"}))
+
+    # Short of volunteers too: still short, never "No instructor" (someone is teaching).
+    st, out = got(staff=["pat"], notes="Interns/Volunteer: 2 needed")
+    assert st["cal"].rule_id == "need_volunteers" and st["sf"].key == NO_INSTRUCTOR
+    assert (out.key, out.label, out.count) == (NEEDS, "Needs 1 more staff", 1)
+    # Ready with one teaching: one more, not two.
+    assert got(staff=["pat"])[1].label == "Needs 1 more staff"
+    # A volunteer on it doesn't teach.
+    assert got(staff=["pat", "val"])[1].label == "Needs 1 more staff"
+    # Two teaching make up what Salesforce expects: the session's own status.
+    st, out = got(staff=["pat", "lee"])
+    assert out == st["cal"] and out.key == READY
+    # Nobody teaching: uncovered.
+    assert got()[1].key == NO_INSTRUCTOR
+
+
+def test_needs_of_carries_a_twins_staff_gap_onto_the_row_that_stays():
+    sf = ev(**SF, staff_expected=3, staff_assigned=0, event_id="sf")
+
+    def need(**cal):
+        kept, twin = events(ev(**CAL, event_id="cal", **cal), sf).to_dict("records")
+        return [(kind, n) for kind, n, _ in twins.needs_of(kept, [twin])]
+
+    assert need(staff=["pat"], notes="Volunteers: 2 needed") == [("staff", 2), ("volunteers", 2)]
+    assert need(staff=["pat", "lee", "kai"]) == []  # three teaching: nothing missing
+    assert need(notes="NOT STAFFED") == [("staff", 3)]  # the larger gap, once
+    assert need(staff=["pat"]) == [("staff", 2)]
+    # A sheet lesson with no instructor: the twin's gap is the same one, not a second need.
+    eq = {"department": "Equestrian", "code": "EAL"}
+    kept, twin = events(ev("Group lesson", *AT, source="equestrian_schedule", event_type="session",
+                           notes="NOT STAFFED", event_id="eq", **eq),
+                        ev("Equestrian - Group Lesson", *AT, source="portal", event_type="offering", capacity=4,
+                           booked=3, staff_expected=3, staff_assigned=0, event_id="eq-sf", **eq)).to_dict("records")
+    assert [(k, n) for k, n, _ in twins.needs_of(kept, [twin])] == [("instructor", 1)]
+
+
+def test_an_offering_shares_its_own_session_before_moving_to_another():
+    # Its session at the very same time is taken: it shares it, rather than take one 30 minutes later.
+    evs = events(session(event_id="s1"), session(name="Open Range", at=(f"{WED} 16:15", f"{WED} 17:30"),
+                                                 event_id="s2"),
+                 offering(event_id="o1"), offering(name="Winter Session 1 (priority)", capacity=4, booked=3,
+                                                   event_id="o2"),
+                 offering(name="Open Range", at=(f"{WED} 16:15", f"{WED} 17:30"), event_id="o3"))
+    assert twins.pairs(evs) == {"s1": ["o1", "o2"], "s2": ["o3"]}
+
+
+def test_a_whole_department_code_pairs_only_the_same_program():
+    # One code for all of Equestrian: an offering pairs only with the lesson its title names.
+    eq = {"department": "Equestrian", "code": "EAL"}
+    lesson = ev("Group lesson", *AT, source="equestrian_schedule", event_type="session", staff=["rae"],
+                event_id="eq", **eq)
+    other = ev("Equestrian - Hippotherapy", *AT, source="portal", event_type="offering", capacity=2, booked=1,
+               event_id="hippo", **eq)
+    same = ev("Equestrian - Group Lesson", *AT, source="portal", event_type="offering", capacity=4, booked=3,
+              event_id="group", **eq)
+    assert twins.pairs(events(lesson, other)) == {}
+    assert twins.pairs(events(lesson, other, same)) == {"eq": ["group"]}
+
+
 def test_booked_of_words():
     assert twins.booked_of(6, 8) == "6 of 8" and twins.booked_of(6.0, 8.0) == "6 of 8"
     assert twins.booked_of(None, 8) == "" and twins.booked_of(3, float("nan")) == "" and twins.booked_of(0, 0) == ""

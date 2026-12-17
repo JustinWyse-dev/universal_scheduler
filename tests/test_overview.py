@@ -91,6 +91,32 @@ def test_a_folded_row_takes_the_more_cautious_status():
     assert "ar" in rec["ids"]["need_people"] and "ar" not in rec["ids"]["ready"]  # short, not uncovered
 
 
+def test_a_session_short_of_volunteers_with_a_twin_short_of_staff_needs_people():
+    # Someone teaches it: Salesforce counting fewer staff than it expects makes it short, never "No instructor".
+    rows = rec_rows()
+    rows[0] = {**rows[0], "notes": "Interns/Volunteer: 2 needed"}
+    rows[1] = {**rows[1], "staff_expected": 2, "staff_assigned": 0}
+    evs = events(*rows)
+    for statuses in (readiness.statuses(evs), None):
+        [rec] = overview.program_lines(evs, statuses, None, DAY, ["Recreation"])
+        assert "ar" in rec["ids"]["need_people"] and "ar" not in rec["ids"]["no_instructor"]
+    lone = events(rows[0], rows[1])
+    [rec] = overview.program_lines(lone, readiness.statuses(lone), None, DAY, ["Recreation"])
+    assert overview.words(rec) == "Recreation today: 1 lesson · 1 needs people"
+
+
+def test_all_day_entries_are_not_lessons():
+    # A session's six weeks, the ski sheet's banner for the day, a group's three nights: containers, not lessons.
+    evs = events(ev("AR - Winter Session 1 (6 Weeks)", "2026-11-30 00:00", "2027-01-04 00:00", all_day=True,
+                    event_type="session", event_id="weeks"),
+                 ev("Session 1", *ALL_DAY, all_day=True, source="ski_schedule", department="Ski & Snowboard",
+                    code="SKI", event_type="session", event_id="banner"),
+                 ev("TB - Sample Scouts", "2026-12-08 00:00", "2026-12-11 00:00", all_day=True,
+                    event_type="overnight group", event_id="nights"))
+    assert overview.program_lines(evs, None, None, DAY, None) == []
+    assert overview.program_lines(evs, None, None, DAY, ["Recreation"])[0]["lessons"] == 0
+
+
 def test_a_ski_lesson_keeps_its_own_status():
     # Salesforce and the ski sheet agree only as half-day totals: the half day's offering is hidden, and
     # Salesforce counting fewer staff than it expects doesn't make the sheet's lesson short.
@@ -220,6 +246,11 @@ def test_nothing_wrong_says_so():
     assert overview.words(line("Lodge", conflicts=2)) == "Lodge today: no lessons · 2 conflicts"
     assert overview.words(line(lessons=6, ready=6), "tomorrow") == "Recreation tomorrow: all 6 lessons ready"
     assert overview.words(line(lessons=6, ready=6), "") == "Recreation: all 6 lessons ready"
+
+
+def test_two_lessons_ready_read_as_both():
+    assert overview.body(line(lessons=2, ready=2)) == "Both lessons ready"
+    assert overview.words(line("Adventure", lessons=2, ready=2)) == "Adventure today: both lessons ready"
 
 
 def test_sample_data_lines_add_up(sample_snapshot):
