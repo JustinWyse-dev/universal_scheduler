@@ -6,7 +6,7 @@ import streamlit as st
 
 from .. import catalog
 from .. import config as C
-from .. import data
+from .. import data, help
 from .. import skisync, ui
 
 PAGE = "health"
@@ -42,7 +42,7 @@ def _folder(folder) -> str:
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("About the data", anchor=False)
+    help.title(PAGE, "About the data")
     st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read.")
     snap = ctx.snap
     ev = snap.events

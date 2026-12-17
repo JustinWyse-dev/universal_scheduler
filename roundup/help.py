@@ -1,0 +1,272 @@
+"""Help on every page, the color key, empty lists and a page that breaks: all in plain words.
+
+`HELP` holds each page's help (keys are app.make_pages() keys): what the page answers, the two or three
+things to do there, and where its data comes from. A page shows it with `title(PAGE, name)` (its one h1
+with "Help" beside it) or, under a title it draws itself, `ui.help_button(PAGE)`. The pop-over ends with
+the color key, so every page explains its marks the same way.
+
+`run_page(nav)` runs the page picked in the menu: if the page breaks, the person sees "This page couldn't
+load. Your work is saved." with Go to Home and Try again, and the details go to the log. On a deployed copy
+(the public demo, or NAC's server with sign-in on) error details are never shown in the browser.
+"""
+from __future__ import annotations
+
+import html
+import logging
+from dataclasses import dataclass
+from datetime import date
+
+import streamlit as st
+
+from . import config as C
+from . import icons, readiness, ui
+
+_LOG = logging.getLogger(__name__)
+
+BROKE = "This page couldn't load. Your work is saved."
+CONFLICT_MARK = "⚠︎"  # ⚠ drawn as text, never as an emoji
+
+
+@dataclass(frozen=True)
+class Help:
+    answers: str            # what the page answers
+    do: tuple[str, ...]     # the two or three things to do here
+    source: str             # where the data comes from
+    question: str = ""      # the page's title as a question, when that reads better (the answer goes under it)
+
+
+HELP: dict[str, Help] = {
+    "home": Help(
+        "What needs you today: your to-do list first, then the day's schedule and what still needs people.",
+        ("Work down To do: the most urgent is at the top.",
+         "Answer each shift with Confirm or Can't make it.",
+         "Click any lesson for who is on it and what it still needs."),
+        "The shared Outlook calendars, the program sheets and Salesforce, as of the time in the header, plus "
+        "changes made in Roundup."),
+    "calendar": Help(
+        "What is on, when and where, on every calendar you pick.",
+        ("Pick the calendars and the view (day, week, month or list).",
+         "Click an event for who is on it and what it still needs."),
+        "The shared Outlook calendars and Salesforce bookings, as of the time in the header."),
+    "programs": Help(
+        "Each program's day and week: lessons, instructors, volunteers and horses.",
+        ("Pick a program.",
+         "Click a booking for its details.",
+         "Use the tabs to compare the program's sheet with Outlook or Salesforce."),
+        "The program sheets (ski, Equestrian), the shared Outlook calendars and Salesforce."),
+    "needs": Help(
+        "Which lessons still need an instructor, staff, volunteers or a horse.",
+        ("Start with No instructor: those lessons can't run.",
+         "Use Who could cover to find someone who is free.",
+         "Offer an open shift: the first person to confirm gets it."),
+        "Worked out from the schedule: what each lesson needs against who is on it."),
+    "my": Help(
+        "Your shifts and lessons, today and ahead.",
+        ("Confirm each shift, or tell your manager you can't make it.",
+         "Check where and when, and who you're working with."),
+        "The shared calendars and program sheets, plus shifts you were given in Roundup."),
+    "my-availability": Help(
+        "When you can work, so the people who plan ask you first.",
+        ("Answer any request for your availability.",
+         "Tick the mornings, afternoons and evenings you're free.",
+         "Set your regular week once and change it any time."),
+        "Only what you enter here, kept in Roundup."),
+    "team": Help(
+        "Who can work when, and who hasn't answered yet.",
+        ("Ask your team for their availability on some dates.",
+         "See who has answered and remind the rest.",
+         "Approve answers and check that every shift is covered."),
+        "Answers people give on My availability, kept in Roundup."),
+    "assign": Help(
+        "Who is on each lesson and duty, and what a change would break.",
+        ("Pick a lesson or duty and put someone on it.",
+         "Read the warnings before you save.",
+         "Publish drafts so they reach Home and the TV board."),
+        "The schedule, plus plans saved in Roundup. Nothing is written to Outlook or Salesforce."),
+    "prepare": Help(
+        "Files to upload to HandsOn Connect or GoMeddo, made from Roundup's plans.",
+        ("Choose a file and its dates.",
+         "Look over the preview and the checks.",
+         "Make the file, then upload it yourself and delete it."),
+        "Roundup's own plans. A file is refused while a source is out of date or a row has a conflict."),
+    "availability": Help(
+        "When a new group or lesson could go without breaking a rule.",
+        ("Pick the program, the group size and the dates.",
+         "Look for open time blocks.",
+         "Read why a block is closed before asking for an exception."),
+        "The schedule and the scheduling rules. Booking only suggests times; nothing is booked."),
+    "sales": Help(
+        "Where there is room to sell, what to push and which groups to call.",
+        ("Push the classes with open spots, last-minute ones first.",
+         "Follow up the group bookings that are waiting on a step.",
+         "Invite back past groups that have nothing booked."),
+        "Salesforce offerings and group bookings in the latest data. Nothing here changes Salesforce."),
+    "conflicts": Help(
+        "What breaks a scheduling rule, what to do about each one, and by when.",
+        ("Start with Fix first at the top.",
+         "Open a card for the ways to fix it.",
+         "Say I'm on it, or Not a problem if it's fine as it is."),
+        "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them).",
+        question="What must be fixed, and how?"),
+    "staff": Help(
+        "Who is over their weekly hours or short of days off, and who has hours to spare.",
+        ("Pick the week.",
+         "Look at the people marked Flagged and why.",
+         "Tick a person to see their week."),
+        "Time on the shared calendars, plus setup and takedown. Not timesheets or payroll.",
+        question="Who is over their hours?"),
+    "resources": Help(
+        "Whether a vehicle, room or lodge room is free, and what is double-booked.",
+        ("Pick the dates and what to show.",
+         "A gap in a row is free time.",
+         "Fix anything double-booked: its details show both bookings."),
+        "Bookings on the shared Outlook calendars and in Salesforce.",
+        question="Is it free?"),
+    "health": Help(
+        "How fresh each source is, and what Roundup can and can't see.",
+        ("Check each source's time.",
+         "If one is out of date, ask for the data to be refreshed."),
+        "Roundup's own record of each refresh."),
+}
+
+
+# ---------------------------------------------------------------------------
+# The color key: every mark is an icon and a word, never color alone
+# ---------------------------------------------------------------------------
+def key_items() -> list[tuple[str, str, str, str]]:
+    """(CSS class, icon, word, what it means) for each mark the schedules use."""
+    w, i = readiness.WORDS, readiness.ICONS
+    hold, draft = C.STATUSES["hold"], C.STATUSES["draft"]
+    return [
+        (f"rb-st rb-st-{readiness.READY}", i[readiness.READY], w[readiness.READY],
+         "An instructor is on it and nothing is missing."),
+        (f"rb-st rb-st-{readiness.NEEDS}", i[readiness.NEEDS], w[readiness.NEEDS],
+         "Still short of volunteers, staff or a horse."),
+        (f"rb-st rb-st-{readiness.NO_INSTRUCTOR}", i[readiness.NO_INSTRUCTOR], w[readiness.NO_INSTRUCTOR],
+         "Nobody to teach it yet. Fix these first."),
+        ("rb-st rb-st-conflict", CONFLICT_MARK, "Conflict", "Breaks a scheduling rule. Conflicts says how to fix it."),
+        ("rb-status rb-status-hold", hold["icon"], hold["label"], "Pencilled in, not confirmed yet."),
+        ("rb-status rb-status-draft", draft["icon"], draft["label"],
+         "A plan in Roundup that isn't published yet. Only the people who plan see it."),
+    ]
+
+
+def color_key_html() -> str:
+    rows = "".join(
+        f"<li style='margin:.3rem 0'><span class='{cls}'><span aria-hidden='true'>{html.escape(mark)}</span> "
+        f"{html.escape(word)}</span> {html.escape(meaning)}</li>" for cls, mark, word, meaning in key_items())
+    return (f"<ul aria-label='What the colors and marks mean' style='list-style:none;padding:0;margin:.2rem 0'>"
+            f"{rows}</ul>")
+
+
+def color_key() -> None:
+    st.markdown(color_key_html(), unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# Help beside the title
+# ---------------------------------------------------------------------------
+def panel(page: str) -> None:
+    """What the Help pop-over holds: the page's three lines, then the color key."""
+    h = HELP.get(page)
+    if h is not None:
+        st.markdown(f"**{h.answers}**")
+        st.markdown("What to do here:\n" + "\n".join(f"- {step}" for step in h.do))
+        st.caption(f"Where it comes from: {h.source}")
+    st.markdown("**What the marks mean**")
+    color_key()
+
+
+def button(page: str) -> None:
+    """A "Help" pop-over (the word is on it, so it needs no spoken name)."""
+    with st.popover("Help", icon=":material/help:", key=f"rb_help_{page}"):
+        panel(page)
+
+
+def title(page: str, name: str, question: str = "") -> None:
+    """The page's one h1 with Help beside it. A question as the title ("Is it free?") keeps the page's name
+    in front for screen readers, so their list of headings still says which page this is."""
+    question = question or (HELP[page].question if page in HELP else "")
+    with st.container(horizontal=True, vertical_alignment="center", key=f"rb_title_{page}"):
+        if question:
+            st.markdown(question_h1(name, question), unsafe_allow_html=True, anchors=False)
+        else:
+            st.title(name, anchor=False)
+        button(page)
+
+
+def question_h1(name: str, question: str) -> str:
+    """<h1>: the page's name for screen readers (hidden on screen), then the question. Page names are
+    Roundup's own words, so a plain "&" stays as it is ("Staff & hours")."""
+    return (f"<h1><span class='rb-sr'>{html.escape(name, quote=False).replace('&amp;', '&')}: </span>"
+            f"{html.escape(question, quote=False)}</h1>")
+
+
+def answer(text: str, ok: bool) -> str:
+    """The answer under a question title, as HTML: an icon and words (never color alone)."""
+    mark = icons.icon("ok" if ok else "warning")
+    return f"<p style='font-size:1.05rem;font-weight:600;margin:-.2rem 0 .7rem'>{mark}{html.escape(text)}</p>"
+
+
+# ---------------------------------------------------------------------------
+# Empty lists: what is empty, for which dates, and what to do (the page adds the button)
+# ---------------------------------------------------------------------------
+def dates(first: date, last: date) -> str:
+    """'Dec 17' or 'Dec 17 to Dec 23'."""
+    a, b = f"{first:%b} {first.day}", f"{last:%b} {last.day}"
+    return a if first == last else f"{a} to {b}"
+
+
+def empty(what: str, todo: str = "") -> None:
+    body = f"<strong>{html.escape(what)}</strong>" + (f"<br>{html.escape(todo)}" if todo else "")
+    st.markdown(f"<div class='rb-empty-state' role='note'>{icons.icon('info')}{body}</div>", unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# A page that breaks
+# ---------------------------------------------------------------------------
+def _details_shown() -> bool:
+    return str(st.get_option("client.showErrorDetails")).lower() in ("full", "true")
+
+
+def deployed() -> bool:
+    """A copy other people use: the public demo (Streamlit Community Cloud) or NAC's server (sign-in on)."""
+    from . import auth
+    from .salesforce import settings as host  # only to ask where Roundup is running: it reads nothing
+    return host.on_streamlit_cloud() or auth.auth_mode() == auth.AZURE
+
+
+def quiet_errors_when_deployed() -> None:
+    """On a deployed copy an error shows a plain message, never its details: those go to the app's log
+    (Streamlit Community Cloud: Manage app). Locally and in tests the details stay on, for whoever fixes it.
+    Done here rather than in .streamlit/config.toml, which would hide them locally and in tests too."""
+    if deployed() and _details_shown():
+        st.set_option("client.showErrorDetails", "none")
+
+
+def broke(ex: BaseException, here: str = "") -> None:
+    """What a person sees instead of a page that broke."""
+    st.markdown(f"<div class='rb-banner rb-banner-warn' role='note'>{icons.icon('warning')}<strong>{BROKE}"
+                "</strong> Something went wrong on Roundup's side, and it has been noted.</div>",
+                unsafe_allow_html=True)
+    home = ui.PAGES.get("home")
+    with st.container(horizontal=True, gap="small", key="rb_broke"):
+        if home is not None and here != getattr(home, "url_path", ""):
+            st.page_link(home, label="Go to Home", icon=":material/home:")
+        st.button("Try again", icon=":material/refresh:", key="rb_try_again",
+                  help="Load this page again. Nothing you saved is lost.")
+    if _details_shown():
+        with st.expander("Details for whoever looks after Roundup"):
+            st.exception(ex)
+
+
+def run_page(nav) -> None:
+    """Run the page picked in the menu (app.py: in place of nav.run()). st.rerun, st.stop and st.switch_page
+    aren't Exceptions, so they still work; anything else shows `broke` and is logged."""
+    quiet_errors_when_deployed()
+    here = getattr(nav, "url_path", "") or ""
+    try:
+        nav.run()
+    except Exception as ex:  # noqa: BLE001 - every page failure gets the same plain message
+        _LOG.exception("The %s page couldn't load", here or "home")
+        broke(ex, here)

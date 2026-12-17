@@ -8,7 +8,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, rules, ui
+from .. import catalog, help, rules, ui
 from .. import config as C
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
@@ -32,8 +32,32 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -
     return pd.DataFrame(rows)
 
 
+def _default_types(present: list[str]) -> list[str]:
+    return [t for t in ("vehicle", "room", "lodge room") if t in present]
+
+
+def _show_defaults(present: list[str]) -> None:
+    st.session_state["res_types"] = _default_types(present)
+
+
+def _look_further(first, hi) -> None:
+    st.session_state["res_dates"] = (first, min(hi, first + timedelta(days=27)))
+
+
+def _answer(n_total: int, n_used: int, n_double: int, first, last) -> str:
+    """The answer under "Is it free?": how many are free the whole time, and whether any is double-booked."""
+    free = n_total - n_used
+    span = f"{'on' if first == last else 'from'} {help.dates(first, last)}"
+    text = (f"{free} of {n_total} {'is' if free == 1 else 'are'} free the whole time {span}"
+            + ("; for the rest, a gap in its row below is free time." if n_used else "."))
+    if n_double:
+        return help.answer(f"{text} {ui.plural(n_double, 'double-booking')} to fix, below.", ok=False)
+    return help.answer(f"{text} Nothing is double-booked.", ok=True)
+
+
 def render(ctx: ui.Context) -> None:
-    st.title("Vehicles & rooms", anchor=False)
+    help.title(PAGE, "Vehicles & rooms")
+    answer = st.container()  # filled once the dates are read, so the answer sits under the question
     st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once means it is "
                "double-booked. Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike "
                "fleets appear once real data exists.")
@@ -41,10 +65,12 @@ def render(ctx: ui.Context) -> None:
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=7, key="res_dates")
     present = [t for t in _TYPE_LABELS if t in set(ctx.snap.resources["resource_type"])]
-    types = c[1].multiselect("Show", present, default=[t for t in ("vehicle", "room", "lodge room") if t in present],
+    types = c[1].multiselect("Show", present, default=_default_types(present),
                              format_func=_TYPE_LABELS.get, key="res_types")
     if not types:
-        st.info("Pick at least one thing to show.")
+        help.empty("Nothing is picked to show.", "Pick vehicles, rooms or lodge rooms under Show.")
+        st.button("Show vehicles and rooms", key="res_defaults", on_click=_show_defaults, args=(present,),
+                  icon=":material/restart_alt:")
         return
     events = ui.in_range(ctx.snap.events, first, last)  # every team: a van booked by another team isn't free
     book = _bookings(events, ctx.snap.resources, types)
@@ -56,12 +82,21 @@ def render(ctx: ui.Context) -> None:
     res_v = res_v[(res_v["date"] >= first) & (res_v["date"] <= last)] if not res_v.empty else res_v
     clash_pairs = {(s, e) for s, ids in zip(res_v["subject"], res_v["event_ids"]) for e in ids} if not res_v.empty else set()
 
+    n_total = int(ctx.snap.resources["resource_type"].isin(types).sum())
+    n_used = book["resource_id"].nunique() if not book.empty else 0
+    answer.markdown(_answer(n_total, n_used, len(res_v), first, last), unsafe_allow_html=True)
     m = st.columns(3)
-    m[0].metric("Vehicles & rooms in use", book["resource_id"].nunique() if not book.empty else 0)
+    m[0].metric("Vehicles & rooms in use", n_used)
     m[1].metric("Bookings", len(book))
     m[2].metric("Double-booked", len(res_v), help="Times a vehicle or room has two bookings at once")
     if book.empty:
-        st.info("Nothing is booked for these in this range and view.")
+        shown = ", ".join(_TYPE_LABELS.get(t, t).lower() for t in types)
+        help.empty(f"Nothing is booked {'on' if first == last else 'from'} {help.dates(first, last)}.",
+                   f"Every one of these ({shown}) is free then. Look further ahead to find the next booking.")
+        hi = ui.covered_dates(ctx)[1]
+        if last < hi:
+            st.button("Look 4 weeks ahead", key="res_further", on_click=_look_further, args=(first, hi),
+                      icon=":material/date_range:")
         return
     book["Booking"] = book.apply(lambda r: CLASH if (r["Resource"], r["event_id"]) in clash_pairs
                                  or (r["resource_id"], r["event_id"]) in clash_pairs else "OK", axis=1)
@@ -150,7 +185,7 @@ def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
     use = use[(use["date"] >= first) & (use["date"] <= last)] if not use.empty else use
     held = " · ".join(f"{p.name}: {p.count} ({', '.join(p.programs)})" for p in pools)
     st.caption(f"Programs that share a pool of equipment. {held}. Each program needs one for each person booked "
-               "(or its capacity, before anyone books). Counts are TO CONFIRM in the rules catalog.")
+               "(or its capacity, before anyone books). These counts still need NAC's sign-off.")
     if use.empty:
         st.info("No program in this range uses a shared pool.")
         return

@@ -827,6 +827,7 @@ def _keep_choices_valid(rule_names: list[str]) -> None:
 
 def render(ctx: ui.Context) -> None:
     st.title("Conflicts", anchor=False)
+    ui.help_button(PAGE)
     assign.show_done()
     bluf = st.container(key="rb_bluf")  # the bottom line, filled in once the dates and filters are read
     all_v = ctx.scoped_violations

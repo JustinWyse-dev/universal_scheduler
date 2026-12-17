@@ -8,7 +8,9 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import rules, ui
+from .. import help, rules, ui
+
+PAGE = "staff"
 
 
 def _week_label(wk, complete: set) -> str:
@@ -17,15 +19,47 @@ def _week_label(wk, complete: set) -> str:
     return f"Week of {wk:%b} {wk.day} – {end:%b} {end.day}{tag}"
 
 
+def _clear_filters() -> None:
+    st.session_state["staff_dept"] = []
+    st.session_state["staff_role"] = []
+
+
+def _show_everyone() -> None:
+    st.session_state["staff_idle"] = True
+
+
+def _answer(summary: pd.DataFrame, checked: bool) -> str:
+    """The answer under "Who is over their hours?": who is flagged this week, by name."""
+    if not checked:
+        return help.answer("This week runs past the edge of the data, so nobody's hours are checked.", ok=False)
+    flagged = summary[summary["flags"].apply(len) > 0]
+    if flagged.empty:
+        return help.answer("Nobody this week: everyone is within their hours and has their days off.", ok=True)
+    names = list(flagged["name"])
+    shown = names[:3] + ([f"{len(names) - 3} more"] if len(names) > 3 else [])
+    who = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+    return help.answer(f"{who} {'is' if len(names) == 1 else 'are'} flagged this week; the table below says why.",
+                       ok=False)
+
+
+def _week_words(wk) -> str:
+    return f"the week of {wk:%b} {wk.day}"
+
+
 def render(ctx: ui.Context) -> None:
-    st.title("Staff & hours", anchor=False)
+    help.title(PAGE, "Staff & hours")
+    answer = st.container()  # filled once the week is known, so the answer sits under the question
     st.markdown("<div class='rb-banner' role='note'><strong>ⓘ Hours scheduled on shared calendars.</strong> "
                 "Not timesheets or payroll. Hours = calendar time plus setup/takedown buffers, overlapping events "
                 "counted once. Time off and manager-on-duty entries don't count.</div>", unsafe_allow_html=True)
     events = ctx.snap.events
     weeks = rules.staffed_weeks(events)
     if not weeks:
-        st.info("No one appears on the shared calendars in this snapshot.")
+        first, last = ui.covered_dates(ctx)
+        help.empty(f"Nobody is on the shared calendars from {help.dates(first, last)}.",
+                   "The calendars may not have been read yet: About the data shows when each one was.")
+        if "health" in ui.PAGES:
+            st.page_link(ui.PAGES["health"], label="About the data", icon=":material/info:")
         return
     complete = set(rules.snapshot_weeks(events, ctx.snap.window))
     default_wk = rules.week_start(ctx.default_day)
@@ -45,7 +79,9 @@ def render(ctx: ui.Context) -> None:
         staff = staff[staff["role"].isin(roles)]
     summary = rules.staff_week_summary(events, staff, [wk])
     if summary.empty:
-        st.info("No staff match these filters.")
+        help.empty(f"Nobody matches these filters in {_week_words(wk)}.",
+                   "Clear the Department and Role filters to see everyone.")
+        st.button("Clear filters", key="staff_clear", on_click=_clear_filters, icon=":material/filter_alt_off:")
         return
     if wk not in complete:
         st.warning("This week is cut off by the edge of the snapshot, so hours and days off are incomplete and "
@@ -59,8 +95,11 @@ def render(ctx: ui.Context) -> None:
     if not show_idle:
         summary = summary[summary["hours"] > 0]
     if summary.empty:
-        st.info("Nobody on the shared calendars has time scheduled this week.")
+        help.empty(f"Nobody has time on the shared calendars in {_week_words(wk)}.",
+                   "Show everyone, including people with nothing scheduled, or pick another week.")
+        st.button("Show everyone", key="staff_everyone", on_click=_show_everyone, icon=":material/group:")
         return
+    answer.markdown(_answer(summary, wk in complete), unsafe_allow_html=True)
     flagged = summary[summary["flags"].apply(len) > 0]
     m = st.columns(4)
     m[0].metric("People", len(summary))
