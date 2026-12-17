@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, auth, brand, calendars, catalog, data, icons, people, planning, readiness, rules, \
+from . import access, auth, brand, calendars, catalog, data, fixes, icons, people, planning, readiness, rules, \
     rulesettings, skisync, theme
 from . import store as rstore
 from .ics import to_ics
@@ -83,8 +83,12 @@ def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plan
     snap, _, _ = _load(mode, stamp, today)
     merged = planning.merge(snap.events, _plans, snap.staff)
     resources = planning.resources_with(snap.resources, merged, _plans)
-    violations = rules.run_all_checks(merged, snap.staff, resources, snap.window, plans=_plans,
+    violations = rules.run_all_checks(merged, snap.staff, resources, snap.window,
+                                      plans=replace(_plans, reviews=pd.DataFrame()),
                                       today=date.fromisoformat(today) if today else None)
+    # Reviews go on here: one of a hit that has changed since no longer applies (W4-B); a hit only waiting
+    # for a published move to reach another system counts as in hand.
+    violations = fixes.mark_waiting(rulesettings.apply_reviews(violations, _plans.reviews), merged, _plans)
     attention = rules.needs_attention(merged, snap.ski_sync)
     return replace(snap, events=merged, resources=resources), violations, attention
 
@@ -2414,7 +2418,7 @@ def decisions_due(ctx: Context, days: int = CONFLICT_DAYS) -> int:
     weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
     reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
     state = v["review_state"].fillna("") if "review_state" in v else pd.Series("", index=v.index)
-    open_ = (v["severity"] == "conflict") & (state != "in_hand")
+    open_ = (v["severity"] == "conflict") & ~state.isin(["in_hand", fixes.WAITING])
     return int((open_ & (reach >= first) & (v["date"] <= last)).sum())
 
 

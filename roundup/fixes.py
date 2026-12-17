@@ -25,7 +25,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import config as C
-from . import needs, planning, rules
+from . import needs, planning, rules, rulesettings
 
 LIMIT = 4
 SAVED = "Saved as a draft; publish it from Assignments."
@@ -500,6 +500,76 @@ def options(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFram
     found = judge(v, candidates(v, events, staff, resources, plans, today), events, staff, resources, plans)
     settles = [f for f in found if f.solves]
     return (settles or found)[:limit], none_words(v["rule_id"], v)
+
+
+# ---------------------------------------------------------------------------
+# A published move the rest of the schedule hasn't caught up with
+# ---------------------------------------------------------------------------
+# A move fix, once published, gives the booking its new time in Roundup. A copy of the same booking in
+# another system (a class's Salesforce offering beside its calendar entry) keeps the old time until someone
+# changes it there, so the hit can stay listed with that copy. It isn't unsolved: it is waiting for that
+# system, and the card says so ("waiting" counts like "In hand").
+WAITING = "waiting"
+_TWIN_MINUTES = 30  # rules.same_booking: the same booking, seen in two systems, starts within half an hour
+
+
+def published_moves(events: pd.DataFrame, plans) -> list[dict]:
+    """Published moves the schedule (merged) has at their new time: {"event_id", "title", "source", "codes",
+    "was", "to"}."""
+    a = getattr(plans, "assignments", None)
+    if a is None or a.empty or events.empty or "kind" not in a.columns:
+        return []
+    moves = a[(a["kind"] == planning.MOVE) & (a["status"] == "published")]
+    if moves.empty:
+        return []
+    by_id = events.drop_duplicates("event_id").set_index("event_id")
+    out = []
+    for m in moves.sort_values("id").to_dict("records"):
+        was, to = planning.span_of(m.get("replaces")), planning.span_of(m.get("value"))
+        if was is None or to is None or m["event_id"] not in by_id.index:
+            continue
+        ev = by_id.loc[m["event_id"]]
+        if pd.Timestamp(ev["start"]).floor("min") != to[0].floor("min"):
+            continue  # left out (its time changed in its source) or moved again since: nothing waits on it
+        out.append({"event_id": m["event_id"], "title": ev["title"], "source": ev["source"],
+                    "codes": set(rules.codes_of(ev)), "was": was, "to": to})
+    return out
+
+
+def waiting_on(v, events: pd.DataFrame, plans, moves: list[dict] | None = None) -> dict | None:
+    """The published move a hit is only waiting on: one of its bookings is a copy, in another system, of a
+    booking Roundup moved, still at the time the move was planned from. {"title", "to", "source"} (the moved
+    booking, its new time, and the system still showing the old one), or None."""
+    moves = published_moves(events, plans) if moves is None else moves
+    if not moves:
+        return None
+    ids = [str(i) for i in (v["event_ids"] or ())]
+    hit = events[events["event_id"].isin(ids)]
+    for y in hit.to_dict("records"):
+        start = pd.Timestamp(y["start"])
+        for m in moves:
+            if (y["event_id"] != m["event_id"] and y["source"] != m["source"] and m["codes"] & set(rules.codes_of(y))
+                    and abs((start - m["was"][0]).total_seconds()) <= _TWIN_MINUTES * 60
+                    and start.floor("min") != m["to"][0].floor("min")):
+                return {"title": m["title"], "to": m["to"], "source": y["source"]}
+    return None
+
+
+def mark_waiting(found: pd.DataFrame, events: pd.DataFrame, plans) -> pd.DataFrame:
+    """Open hits (nobody has them in hand) that only wait on a published move: review_state "waiting"."""
+    if found.empty or "review_state" not in found.columns:
+        return found
+    moves = published_moves(events, plans)
+    if not moves:
+        return found
+    state = found["review_state"].fillna("").astype(str)
+    open_ = found["severity"].isin(["conflict", "check"]) & state.isin(["", rulesettings.CHANGED])
+    keys = {r["key"] for r in found[open_].to_dict("records") if waiting_on(r, events, plans, moves) is not None}
+    if not keys:
+        return found
+    out = found.copy()
+    out.loc[out["key"].isin(keys), "review_state"] = WAITING
+    return out
 
 
 def judge_adds(ev: dict, found: list[Fix], events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
