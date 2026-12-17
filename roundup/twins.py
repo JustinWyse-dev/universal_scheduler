@@ -127,20 +127,21 @@ def fold(events: pd.DataFrame) -> pd.DataFrame:
     if out.empty:
         return out
     found = pairs(events)
-    out = out[~out["event_id"].isin(hidden(events, found))].copy()
-    out["booked_of"] = out["booked_of"].fillna("").astype(str)
-    own = out["source"] == SALESFORCE
-    out.loc[own, "booked_of"] = [booked_of(b, c) for b, c in zip(out.loc[own, "booked"], out.loc[own, "capacity"])]
+    out = out[~out["event_id"].isin(hidden(events, found)).to_numpy()].copy()
+    out["booked_of"] = [booked_of(b, c) if src == SALESFORCE else ("" if pd.isna(text) else str(text))
+                        for src, b, c, text in zip(out["source"], out["booked"], out["capacity"], out["booked_of"])]
     by_id = events.drop_duplicates("event_id").set_index("event_id")  # an id seen twice counts once
-    where = dict(zip(out["event_id"], out.index))
+    # Rows are written by position: a frame put together from two others may repeat index labels.
+    at = {eid: i for i, eid in enumerate(out["event_id"])}
+    col = {c: out.columns.get_loc(c) for c in ("booked_of", *SIGN_UPS)}
     for kept, ids in found.items():
-        if kept not in where:
+        if kept not in at:
             continue
-        row, sums = where[kept], by_id.loc[ids, list(SIGN_UPS)].sum(min_count=1)
-        out.at[row, "booked_of"] = booked_of(sums["booked"], sums["capacity"])
-        if pd.isna(out.at[row, "booked"]) and pd.isna(out.at[row, "capacity"]):
-            for col in SIGN_UPS:
-                out.at[row, col] = sums[col]
+        i, sums = at[kept], by_id.loc[ids, list(SIGN_UPS)].sum(min_count=1)
+        out.iat[i, col["booked_of"]] = booked_of(sums["booked"], sums["capacity"])
+        if pd.isna(out.iat[i, col["booked"]]) and pd.isna(out.iat[i, col["capacity"]]):
+            for c in SIGN_UPS:
+                out.iat[i, col[c]] = sums[c]
     return out
 
 

@@ -147,6 +147,16 @@ def test_fold_keeps_empty_frames_and_other_columns():
     assert list(out["cal"]) == ["rec"]
 
 
+def test_fold_copes_with_two_frames_put_together():
+    # Their index labels repeat: the session that stays shares its label with another row.
+    first = events(session(event_id="cal"), session("PB", "Open Play", event_id="pb"))
+    second = events(session("IC", "Youth Climb", at=(f"{WED} 09:00", f"{WED} 10:15"), event_id="ic"),
+                    offering(event_id="sf"))
+    out = twins.fold(pd.concat([first, second]))
+    assert list(out["event_id"]) == ["cal", "pb", "ic"]
+    assert list(out["booked_of"]) == ["6 of 8", "", ""] and list(out["booked"].fillna(0)) == [6, 0, 0]
+
+
 def _status(**kw) -> readiness.Status:
     return readiness.status_of(events(ev(**kw)).iloc[0].to_dict())
 

@@ -6,7 +6,10 @@ from __future__ import annotations
 
 from datetime import date
 
+import pandas as pd
+
 from roundup import overview, readiness, rules, twins
+from roundup.theme import READY
 from tests.conftest import WED, ev, events
 
 DAY = date(2026, 12, 9)
@@ -58,6 +61,25 @@ def test_program_lines_counts_equal_the_readiness_statuses():
     # Folded first or not, and with statuses given or worked out here, the line is the same.
     assert overview.program_lines(twins.fold(evs), statuses, None, DAY, ["Recreation"]) == [rec]
     assert overview.program_lines(evs, None, None, DAY, ["Recreation"]) == [rec]
+    # Each part opens as many lessons as it counts.
+    for key in ("lessons", *overview.STATUS_KEYS.values()):
+        assert len(rec["ids"][key]) == rec[key]
+
+
+def test_a_lesson_counts_under_the_status_its_card_shows():
+    # A sheet's group lesson with no rider count, and its Salesforce offering with three signed up. Folding
+    # carries the sign-ups onto the lesson, but its status stays the one every card shows (worked out from
+    # the lesson as loaded), whether the statuses are given or not.
+    eq = {"department": "Equestrian", "code": "EAL"}
+    evs = events(ev("Group lesson", f"{WED} 10:00", f"{WED} 11:00", source="equestrian_schedule",
+                    event_type="session", staff=["rae"], equipment=["Sample Horse"], event_id="eq", **eq),
+                 ev("Equestrian - Group Lesson", f"{WED} 10:00", f"{WED} 11:00", source="portal",
+                    event_type="offering", capacity=4, booked=3, event_id="eq-sf", **eq))
+    statuses = readiness.statuses(evs)
+    assert twins.fold(evs).set_index("event_id").at["eq", "booked_of"] == "3 of 4"
+    [row] = overview.program_lines(evs, statuses, None, DAY, ["Equestrian"])
+    assert (row["lessons"], row["ready"]) == (1, 1) and statuses["eq"].key == READY
+    assert overview.program_lines(evs, None, None, DAY, ["Equestrian"]) == [row]
 
 
 def test_a_folded_row_takes_the_more_cautious_status():
@@ -109,10 +131,31 @@ def test_instructors_on_time_off_are_people_counted_once():
     statuses = readiness.statuses(evs)
     [rec] = overview.program_lines(evs, statuses, None, DAY, ["Recreation"], volunteer_ids={"val"})
     assert rec["on_time_off"] == 1 and set(rec["ids"]["on_time_off"]) == {"ar", "ic"}  # one person, two lessons
+    assert rec["off"] == ["pat"]
     # `away`: off all day (Roundup's approved time off).
     [rec] = overview.program_lines(evs, statuses, None, DAY, ["Recreation"], away={"kai"}, volunteer_ids={"val"})
     assert rec["on_time_off"] == 2 and set(rec["ids"]["on_time_off"]) == {"ar", "ic", "ss"}
+    assert rec["off"] == ["kai", "pat"]
     assert "2 instructors on time off" in overview.words(rec)
+
+
+def test_away_may_be_a_test_of_a_person_and_a_day():
+    evs = events(ev("AR - Winter Session 1", *AT, event_type="session", staff=["pat"], event_id="ar"),
+                 ev("IC - Winter Session 1", f"{WED} 09:00", f"{WED} 10:15", event_type="session", staff=["kai"],
+                    event_id="ic"))
+    statuses = readiness.statuses(evs)
+    asked = []
+
+    def away(staff_id, day):  # the shape of planning.time_off with the plans filled in
+        asked.append(day)
+        return staff_id == "kai" and day == DAY
+
+    [rec] = overview.program_lines(evs, statuses, None, DAY, ["Recreation"], away=away)
+    assert (rec["on_time_off"], rec["off"], rec["ids"]["on_time_off"]) == (1, ["kai"], ["ic"])
+    assert set(asked) == {DAY}
+    assert overview.program_lines(evs, statuses, None, DAY, ["Recreation"], away={"kai"}) == [rec]
+    # The day may come as a timestamp: the test is still asked about the day.
+    assert overview.program_lines(evs, statuses, None, pd.Timestamp(DAY), ["Recreation"], away=away) == [rec]
 
 
 def test_conflicts_are_the_open_ones_that_day_touching_the_program():
@@ -132,6 +175,9 @@ def test_conflicts_are_the_open_ones_that_day_touching_the_program():
     rec, eq = overview.program_lines(evs, readiness.statuses(evs), found, DAY, ["Recreation", "Equestrian"])
     assert (rec["conflicts"], eq["conflicts"]) == (2, 1)
     assert set(rec["ids"]["conflicts"]) == {"ic", "eq", "ar-sf", "other"}
+    # The conflicts themselves, one key each, to open them.
+    assert len(set(rec["conflict_keys"])) == 2 and set(rec["conflict_keys"]) | set(eq["conflict_keys"]) <= set(found["key"])
+    assert eq["conflict_keys"] == [hit(["ic", "eq"]).key]
 
 
 def test_words_read_plainly():
@@ -141,6 +187,17 @@ def test_words_read_plainly():
         "Recreation today: 3 lessons · 2 need an instructor · 1 needs people"
     assert overview.words(line(lessons=3, no_instructor=1, need_people=2, on_time_off=2, conflicts=1)) == \
         "Recreation today: 3 lessons · 1 needs an instructor · 2 need people · 2 instructors on time off · 1 conflict"
+
+
+def test_each_part_says_which_lessons_it_opens():
+    assert overview.parts(line(lessons=10, ready=7, staffing_unknown=3, on_time_off=1, conflicts=8)) == [
+        ("lessons", "10 lessons"), ("ready", "7 ready"), ("staffing_unknown", "3 staffing unknown"),
+        ("on_time_off", "1 instructor on time off"), ("conflicts", "8 conflicts")]
+    assert overview.parts(line(lessons=3, no_instructor=1, need_people=2)) == [
+        ("lessons", "3 lessons"), ("no_instructor", "1 needs an instructor"), ("need_people", "2 need people")]
+    assert overview.parts(line(lessons=6, ready=6)) == [("lessons", "All 6 lessons ready")]
+    assert overview.parts(line("Lodge")) == [("lessons", "No lessons")]
+    assert {key for key, _, _ in overview.PART_WORDS} | {"lessons"} == set(overview.KEYS)
 
 
 def test_plurals():

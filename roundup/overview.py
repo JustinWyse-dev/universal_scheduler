@@ -22,6 +22,13 @@ from .theme import NEEDS, NO_INSTRUCTOR, READY, UNKNOWN
 STATUS_KEYS = {NO_INSTRUCTOR: "no_instructor", NEEDS: "need_people", READY: "ready", UNKNOWN: "staffing_unknown"}
 KEYS = ("lessons", *STATUS_KEYS.values(), "on_time_off", "conflicts")
 SKIPPED_STATUSES = ("cancelled", "estimate")  # not happening, or not booked yet (group estimates)
+# How a line says each count after the number of lessons: (key, one, many).
+PART_WORDS = (("no_instructor", "needs an instructor", "need an instructor"),
+              ("need_people", "needs people", "need people"),
+              ("ready", "ready", "ready"),
+              ("staffing_unknown", "staffing unknown", "staffing unknown"),
+              ("on_time_off", "instructor on time off", "instructors on time off"),
+              ("conflicts", "conflict", "conflicts"))
 
 
 def _on_day(events: pd.DataFrame, day: date) -> pd.DataFrame:
@@ -53,38 +60,54 @@ def _order(programs: list[str]) -> list[str]:
     return sorted(programs, key=lambda p: (known.index(p) if p in known else len(known), p))
 
 
-def program_lines(events: pd.DataFrame, statuses: dict, violations: pd.DataFrame | None, day: date,
+def _away_test(away, day: date):
+    """`away` as a test of one staff id: a test of (staff_id, day), like planning.time_off with the plans
+    filled in, or the staff ids off all day."""
+    if away is None:
+        return lambda sid: False
+    if callable(away):
+        return lambda sid: bool(away(sid, day))
+    ids = set(away)
+    return lambda sid: sid in ids
+
+
+def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame | None, day: date,
                   programs: list[str] | None = None, away=None, volunteer_ids=frozenset()) -> list[dict]:
     """One row (a dict) per program for `day`: program, lessons, no_instructor, need_people, ready,
-    staffing_unknown, on_time_off, conflicts, and ids (the event ids behind each count, to open them).
+    staffing_unknown, on_time_off, conflicts; ids (the event ids behind each count, to open them); off (the
+    instructors on time off, as staff ids); and conflict_keys (the conflicts counted, by rules key).
 
-    - lessons: the program's sessions, lessons, groups, camps and booked Salesforce offerings that day,
-      each booking once (twins.fold). Cancelled ones, group estimates and offerings nobody has booked are
-      left out. Each counts under its readiness status: `statuses` maps event_id to readiness.Status (as
-      ui.Context.statuses); a row that folded a twin in takes twins.cautious.
-    - on_time_off: instructors on those lessons who are off then (people, not lessons). Off means a
-      "time off" entry in `events` at the same time, or a staff id in `away` (off all day, such as
-      Roundup's approved time off). Volunteers (`volunteer_ids`) aren't instructors.
+    - events: as loaded, not folded. Each booking counts once (twins.fold): a row that folded a Salesforce
+      twin in takes the more cautious status of the two (twins.cautious), which a folded frame can't tell.
+    - lessons: the program's sessions, lessons, groups, camps and booked Salesforce offerings that day.
+      Cancelled ones, group estimates and offerings nobody has booked are left out. Each counts under its
+      readiness status: `statuses` maps event_id to readiness.Status (as ui.Context.statuses); a lesson it
+      doesn't hold is worked out here.
+    - on_time_off: instructors on those lessons who are off then (people, not lessons; ids lists their
+      lessons). Off means a "time off" entry in `events` at the same time, or `away`: a test of
+      (staff_id, day), like planning.time_off with the plans filled in, or the staff ids off all day.
+      Volunteers (`volunteer_ids`) aren't instructors.
     - conflicts: conflicts dated `day` that touch any of the program's events (`violations` as
       rules.run_all_checks returns them; pass the open ones). Checks, approved exceptions and hits marked
       "Not a problem" never count.
 
     `programs` are department names, shown in that order. Empty: every program with lessons that day.
     """
+    day = pd.Timestamp(day).date()
     day_events = _on_day(events, day) if events is not None and not events.empty else None
     if day_events is None or day_events.empty:
         return [_row(p) for p in (programs or [])]
     statuses = statuses or {}
     raw = {ev["event_id"]: ev for ev in day_events.to_dict("records")}
 
-    def status(ev) -> readiness.Status:
-        return statuses.get(ev["event_id"]) or readiness.status_of(ev, volunteer_ids)
+    def status(eid: str) -> readiness.Status:
+        return statuses.get(eid) or readiness.status_of(raw[eid], volunteer_ids)
 
     found = twins.pairs(day_events)
     lessons = [ev for ev in twins.fold(day_events).to_dict("records") if _is_lesson(ev)]
     names = list(programs) if programs else _order(list(dict.fromkeys(ev["department"] for ev in lessons
                                                                        if ev["department"])))
-    off = _time_off(day_events, away)
+    off, is_away = _time_off(day_events), _away_test(away, day)
     hits = _conflicts(violations, day)
     rows = []
     for name in names:
@@ -93,9 +116,9 @@ def program_lines(events: pd.DataFrame, statuses: dict, violations: pd.DataFrame
         people_off: set[str] = set()
         for ev in mine:
             eid = ev["event_id"]
-            st = status(ev)
+            st = status(eid)
             if eid in found:
-                pair = {eid: st, **{h: status(raw[h]) for h in found[eid] if h in raw}}
+                pair = {eid: st, **{h: status(h) for h in found[eid] if h in raw}}
                 st = twins.cautious(pair, eid, found[eid])
             if not st.applies or st.key not in STATUS_KEYS:
                 continue
@@ -104,64 +127,64 @@ def program_lines(events: pd.DataFrame, statuses: dict, violations: pd.DataFrame
             row[STATUS_KEYS[st.key]] += 1
             row["ids"][STATUS_KEYS[st.key]].append(eid)
             gone = {sid for sid in _teachers(ev, volunteer_ids)
-                    if any(a < ev["end"] and ev["start"] < b for a, b in off.get(sid, ()))}
+                    if is_away(sid) or any(a < ev["end"] and ev["start"] < b for a, b in off.get(sid, ()))}
             if gone:
                 people_off |= gone
                 row["ids"]["on_time_off"].append(eid)
-        row["on_time_off"] = len(people_off)
+        row["on_time_off"], row["off"] = len(people_off), sorted(people_off)
         ours = set(day_events.loc[day_events["department"] == name, "event_id"])
-        for ids in hits:
+        for key, ids in hits:
             if ours & set(ids):
                 row["conflicts"] += 1
+                row["conflict_keys"].append(key)
                 row["ids"]["conflicts"] += [i for i in ids if i not in row["ids"]["conflicts"]]
         rows.append(row)
     return rows
 
 
 def _row(program: str) -> dict:
-    return {"program": program, **{k: 0 for k in KEYS}, "ids": {k: [] for k in KEYS}}
+    return {"program": program, **{k: 0 for k in KEYS}, "ids": {k: [] for k in KEYS}, "off": [],
+            "conflict_keys": []}
 
 
-def _time_off(day_events: pd.DataFrame, away) -> dict[str, list[tuple]]:
-    """staff_id -> the spans they're off that day: "time off" entries, and all day for anyone in `away`."""
+def _time_off(day_events: pd.DataFrame) -> dict[str, list[tuple]]:
+    """staff_id -> the spans of their "time off" entries that day."""
     out: dict[str, list[tuple]] = {}
     entries = day_events[(day_events["event_type"] == "time off") & (day_events["status"] != "cancelled")]
     for ev in entries.to_dict("records"):
         for sid in ev["staff"]:
             out.setdefault(sid, []).append((ev["start"], ev["end"]))
-    whole_day = (pd.Timestamp.min, pd.Timestamp.max)
-    for sid in (away or ()):
-        out.setdefault(sid, []).append(whole_day)
     return out
 
 
-def _conflicts(violations: pd.DataFrame | None, day: date) -> list[tuple]:
-    """The event ids of each conflict dated `day`."""
+def _conflicts(violations: pd.DataFrame | None, day: date) -> list[tuple[str, tuple]]:
+    """(key, event ids) of each conflict dated `day`."""
     if violations is None or violations.empty:
         return []
     v = violations[violations["severity"] == "conflict"] if "severity" in violations.columns else violations
-    return [tuple(r["event_ids"]) for r in v.to_dict("records") if pd.Timestamp(r["date"]).date() == day]
+    return [(str(r.get("key", "")), tuple(r["event_ids"])) for r in v.to_dict("records")
+            if pd.Timestamp(r["date"]).date() == day]
 
 
 def _count(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
+def parts(row: dict) -> list[tuple[str, str]]:
+    """The pieces of a line, each with the key in row["ids"] of the lessons it counts, so a page can make
+    each piece open its list: [("lessons", "10 lessons"), ("ready", "7 ready"), ...]. Parts that are zero
+    are left out. When nothing is wrong, one piece: ("lessons", "All 6 lessons ready")."""
+    n = row["lessons"]
+    if n and row["ready"] == n and not row["on_time_off"] and not row["conflicts"]:
+        return [("lessons", "1 lesson ready" if n == 1 else f"All {n} lessons ready")]
+    out = [("lessons", _count(n, "lesson", "lessons") if n else "No lessons")]
+    return out + [(key, _count(row[key], one, many)) for key, one, many in PART_WORDS if row[key]]
+
+
 def body(row: dict) -> str:
     """What a line says about the program, on its own: '10 lessons · 7 ready · 3 staffing unknown', or
     'All 6 lessons ready' when nothing is wrong. Parts that are zero are left out."""
-    n = row["lessons"]
-    calm = n and row["ready"] == n and not row["on_time_off"] and not row["conflicts"]
-    if calm:
-        return "1 lesson ready" if n == 1 else f"All {n} lessons ready"
-    parts = [_count(n, "lesson", "lessons") if n else "No lessons"]
-    parts += [_count(row["no_instructor"], "needs an instructor", "need an instructor")] if row["no_instructor"] else []
-    parts += [_count(row["need_people"], "needs people", "need people")] if row["need_people"] else []
-    parts += [f"{row['ready']} ready"] if row["ready"] else []
-    parts += [f"{row['staffing_unknown']} staffing unknown"] if row["staffing_unknown"] else []
-    parts += [_count(row["on_time_off"], "instructor on time off", "instructors on time off")] if row["on_time_off"] else []
-    parts += [_count(row["conflicts"], "conflict", "conflicts")] if row["conflicts"] else []
-    return " · ".join(parts)
+    return " · ".join(text for _, text in parts(row))
 
 
 def words(row: dict, when: str = "today") -> str:
