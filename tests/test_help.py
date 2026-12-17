@@ -20,6 +20,13 @@ RUNNER = str(ROOT / "tests" / "apps" / "page_runner.py")
 WITH_HELP = ["staff", "resources", "sales", "prepare", "health", "conflicts"]
 
 
+@pytest.fixture(autouse=True)
+def not_deployed(monkeypatch):
+    """Error details stay on in tests: the settings are shared by every test in the run."""
+    monkeypatch.delenv("ROUNDUP_AUTH", raising=False)
+    monkeypatch.delenv("HOSTNAME", raising=False)
+
+
 def app_pages() -> set[str]:
     """Every page app.py registers, except the hidden "/home" address that only opens Home."""
     keys = set(re.findall(r'"([\w-]+)": st\.Page\(', (ROOT / "app.py").read_text(encoding="utf-8")))
@@ -166,7 +173,7 @@ def test_stop_and_rerun_still_work_inside_a_page():
     assert len(at.exception) == 0
 
 
-def test_the_public_demo_never_shows_error_details(monkeypatch):
+def test_a_deployed_copy_never_shows_error_details(monkeypatch):
     import streamlit as st
 
     from roundup.salesforce import settings as host
@@ -174,11 +181,15 @@ def test_the_public_demo_never_shows_error_details(monkeypatch):
     monkeypatch.setattr(st, "get_option", lambda key: "full")
     monkeypatch.setattr(st, "set_option", lambda key, value: calls.append((key, value)))
     monkeypatch.setattr(host, "on_streamlit_cloud", lambda: False)
+    monkeypatch.delenv("ROUNDUP_AUTH", raising=False)
     help.quiet_errors_when_deployed()
     assert calls == []  # locally the details stay on for whoever fixes it
-    monkeypatch.setattr(host, "on_streamlit_cloud", lambda: True)
+    monkeypatch.setattr(host, "on_streamlit_cloud", lambda: True)  # the public demo
     help.quiet_errors_when_deployed()
-    assert calls == [("client.showErrorDetails", "none")]
+    monkeypatch.setattr(host, "on_streamlit_cloud", lambda: False)
+    monkeypatch.setenv("ROUNDUP_AUTH", "azure")  # NAC's own server, with sign-in on
+    help.quiet_errors_when_deployed()
+    assert calls == [("client.showErrorDetails", "none")] * 2
 
 
 # ---------------------------------------------------------------------------

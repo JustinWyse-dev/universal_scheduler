@@ -6,8 +6,8 @@ with "Help" beside it) or, under a title it draws itself, `ui.help_button(PAGE)`
 the color key, so every page explains its marks the same way.
 
 `run_page(nav)` runs the page picked in the menu: if the page breaks, the person sees "This page couldn't
-load. Your work is saved." with Go to Home and Try again, and the details go to the log. On the public
-demo (Streamlit Community Cloud) error details are never shown in the browser.
+load. Your work is saved." with Go to Home and Try again, and the details go to the log. On a deployed copy
+(the public demo, or NAC's server with sign-in on) error details are never shown in the browser.
 """
 from __future__ import annotations
 
@@ -229,11 +229,18 @@ def _details_shown() -> bool:
     return str(st.get_option("client.showErrorDetails")).lower() in ("full", "true")
 
 
-def quiet_errors_when_deployed() -> None:
-    """On the public demo an error shows a plain message, never its details: those go to the app's log
-    (Streamlit Community Cloud: Manage app). Locally and in tests the details stay on, for whoever fixes it."""
+def deployed() -> bool:
+    """A copy other people use: the public demo (Streamlit Community Cloud) or NAC's server (sign-in on)."""
+    from . import auth
     from .salesforce import settings as host  # only to ask where Roundup is running: it reads nothing
-    if host.on_streamlit_cloud() and _details_shown():
+    return host.on_streamlit_cloud() or auth.auth_mode() == auth.AZURE
+
+
+def quiet_errors_when_deployed() -> None:
+    """On a deployed copy an error shows a plain message, never its details: those go to the app's log
+    (Streamlit Community Cloud: Manage app). Locally and in tests the details stay on, for whoever fixes it.
+    Done here rather than in .streamlit/config.toml, which would hide them locally and in tests too."""
+    if deployed() and _details_shown():
         st.set_option("client.showErrorDetails", "none")
 
 
