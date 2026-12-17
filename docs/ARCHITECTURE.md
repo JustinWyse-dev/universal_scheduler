@@ -11,10 +11,10 @@ for? These people, in this order:
 
 | Who | Their question | Main screen | What they can change in the demo |
 |---|---|---|---|
-| Program managers and schedulers | Is my day covered, and what's broken? | Their program view, Conflicts, Booking | Assignments, availability, duties, volunteer needs, change requests, exports; on Conflicts, the hits and rules for their own programs |
+| Program managers and schedulers | Is my day covered, and what's broken? | Their program view, Conflicts, Booking | Assignments, availability, duties, volunteer needs, change requests, exports, open shifts to offer; on Conflicts, the hits and rules for their own programs |
 | Leadership (the chief programming officer and the associate program directors) | The whole picture of the day and week | Home, the time-block overlay | On Conflicts only: clear any hit, and decide the hours, days-off and specialist-hours rules and their exceptions |
-| Instructors, specialists and interns (many without Salesforce, some without Outlook) | Where am I, when, and with what? | My schedule, `.ics`, the TV board | Their own availability (proposed; a manager approves) |
-| Volunteer team | What volunteer needs are there, and are they covered? | Volunteer needs | Volunteer needs, the HandsOn Connect export; on Conflicts, volunteers still needed |
+| Instructors, specialists and interns (many without Salesforce, some without Outlook) | Where am I, when, and with what? | My schedule, `.ics`, the TV board | Their own availability (proposed; a manager approves), and their shifts: confirm one, say they can't make it, or pick up one offered to them |
+| Volunteer team | What volunteer needs are there, and are they covered? | Volunteer needs | Volunteer needs and volunteer spots to offer, availability requests to volunteers, the HandsOn Connect export; on Conflicts, volunteers still needed |
 | Lodge and operations | Rooms, turnovers, vans | Lodge by night, Vehicles & rooms | On Conflicts only: the hits and rules about vehicles, rooms and lodge turnovers |
 | Shared screens | What's happening now? | The TV board | Nothing; display role only |
 
