@@ -347,6 +347,11 @@ def _peek_class(event_id: str) -> str:
     return "rb-pk-" + hashlib.md5(str(event_id).encode()).hexdigest()[:10]
 
 
+def _has_peek(ev: dict, view: str) -> bool:
+    """Week cards carry hover text, except a cancelled one: it is dimmed, and its hover text would be."""
+    return view in WEEKS and not ev["all_day"] and ev["status"] != "cancelled"
+
+
 def _low(ev: dict, hours: tuple[int, int]) -> bool:
     """Starts in the lower part of the grid: its hover text opens upward, so it stays on screen."""
     lo, hi = hours
@@ -378,7 +383,7 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
     classes = [f"rb-{status}", f"rb-cal-{cal}", f"rb-st-{st_.key}" if st_.applies else "rb-st-none"]
     if conflict:
         classes.append("rb-conflict")
-    if view in WEEKS and not ev["all_day"]:
+    if _has_peek(ev, view):
         classes.append(_peek_class(ev["event_id"]))
         if _low(ev, hours):
             classes.append("rb-pk-up")
@@ -390,29 +395,31 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
 
 def _peeks_css(singles: list[dict], ctx: ui.Context, view: str, p: dict) -> str:
     """A week card's hover text (also shown when it has the keyboard's focus), beside the card. It is
-    drawn, not read out: the card opens its details for that."""
+    drawn, not read out: the card opens its details for that. Each card only sets its words
+    (--rb-peek); one rule draws them."""
     if view not in WEEKS:
         return ""
     active = ":is(:hover, :focus-visible)"
     peek = f'.fc-timegrid-event[class*="rb-pk-"]{active}::after'
     flip = ("sat", "sun") if view == "Week" else ("thu", "fri")  # the last days open to the left
     css = [_scaled(
-        f"{peek} {{ position: absolute; top: -1px; left: calc(100% + 6px); z-index: 20; width: max-content; "
+        # FullCalendar's focus shade is this same ::after stretched over the card: every side is set
+        # here, so the hover text takes the size of its words.
+        f'{peek} {{ content: var(--rb-peek) / ""; position: absolute; top: -1px; right: auto; bottom: auto; '
+        f"left: calc(100% + 6px); z-index: 20; width: max-content; "
         f"max-width: 17rem; padding: .45rem .6rem; border: 1px solid {p['border']}; border-radius: 8px; "
         f"background: {p['card']}; color: {p['ink']}; box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: .78rem; "
         "font-weight: 500; line-height: 1.35; white-space: pre-line; text-align: left; text-transform: none; "
         "letter-spacing: 0; text-decoration: none; pointer-events: none; }"),
         f'.fc-timegrid-event.rb-pk-up[class*="rb-pk-"]{active}::after {{ top: auto; bottom: -1px; }}',
         ", ".join(f".fc-day-{d} {peek}" for d in flip) + " { left: auto; right: calc(100% + 6px); }",
+        # The card's hover shade is a filter, which would grey its hover text too.
+        '.fc-timegrid-event[class*="rb-pk-"]:hover { filter: none; }',
         # Above the next day's cards and the now line.
         f".fc .fc-timegrid-col-events:has(.fc-timegrid-event{active}) {{ z-index: 6; }}",
         f".fc .fc-timegrid-event-harness:has(> .fc-timegrid-event{active}) {{ z-index: 30 !important; }}"]
-    for ev in singles:
-        if ev["all_day"]:
-            continue
-        text = css_text(peek_text(ev, ctx))
-        css.append(f'.fc-timegrid-event.{_peek_class(ev["event_id"])}{active}::after {{ content: "{text}"; '
-                   f'content: "{text}" / ""; }}')
+    css += [f'.fc-timegrid-event.{_peek_class(ev["event_id"])} {{ --rb-peek: "{css_text(peek_text(ev, ctx))}"; }}'
+            for ev in singles if _has_peek(ev, view)]
     return "\n".join(css)
 
 

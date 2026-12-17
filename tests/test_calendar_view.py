@@ -107,6 +107,18 @@ def test_week_hover_text_names_volunteers_only_where_allowed():
     assert cv._peeks_css([e], FakeCtx(), "Day", ui.LIGHT) == ""  # Day already says it all on the card
 
 
+def test_hover_text_is_one_short_rule_per_card_and_never_on_cancelled_cards():
+    css = cv._peeks_css([ev()], FakeCtx(), "Week", ui.LIGHT)
+    assert f'.fc-timegrid-event.{cv._peek_class("e1")} {{ --rb-peek: "Ski & Snowboard' not in css  # escaped
+    assert f'.fc-timegrid-event.{cv._peek_class("e1")} {{ --rb-peek: "Ski \\26 ' in css
+    assert 'content: var(--rb-peek) / "";' in css  # drawn, not read out a second time
+    # FullCalendar draws a focused card's overlay in the same spot: the hover text sizes itself instead.
+    assert "right: auto; bottom: auto;" in css
+    gone = ev("x", status="cancelled")
+    assert not any(c.startswith("rb-pk-") for c in cv._fc_event(gone, FakeCtx(), False, ui.LIGHT, "Week")["classNames"])
+    assert cv._peek_class("x") not in cv._peeks_css([gone], FakeCtx(), "Week", ui.LIGHT)
+
+
 def test_hover_text_opens_upward_late_in_the_day():
     late = cv._fc_event(ev(hours=(16, 17)), FakeCtx(), False, ui.LIGHT, "Week", hours=(8, 18))
     early = cv._fc_event(ev(hours=(9, 10)), FakeCtx(), False, ui.LIGHT, "Week", hours=(8, 18))
