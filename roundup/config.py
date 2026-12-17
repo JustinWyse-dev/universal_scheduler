@@ -131,6 +131,10 @@ GOMEDDO_EQ_RESOURCE_TYPES = ("Arena", "Track")
 # loaded data, pages open on this date instead.
 SAMPLE_ANCHOR_DATE = date(2026, 12, 7)
 SAMPLE_SEED = 2026
+# The demo's sample follows today: sample mode reads a copy of data/sample/ moved forward by whole weeks,
+# so today falls in the anchor's week (roundup/sampleshift.py). ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 turns it off.
+SAMPLE_FOLLOWS_TODAY = os.environ.get("ROUNDUP_SAMPLE_FOLLOWS_TODAY", "").strip().lower() not in (
+    "0", "false", "no", "off")
 
 # ---------------------------------------------------------------------------
 # Brand (NAC Brand Style Guide)

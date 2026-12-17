@@ -101,7 +101,9 @@ def get_reader(data_mode: str, folder: Path, as_of: str = ""):
                         f"{'sample records' if data_mode == 'sample' else 'snapshot'} instead.")
         mode = "sample" if data_mode == "sample" else "snapshot"
     if mode == "sample":
-        return SampleReader(C.SF_SAMPLE_DIR, load_mapping(prefer_private=False)), messages
+        # Sample data: the records in the sample folder given (data/sample/, or its copy moved to follow today).
+        where = Path(folder) / "salesforce" if data_mode == "sample" else C.SF_SAMPLE_DIR
+        return SampleReader(where, load_mapping(prefer_private=False)), messages
     return SnapshotReader(folder, load_mapping(), as_of), messages
 
 

@@ -178,9 +178,10 @@ def build_resources(events: pd.DataFrame) -> pd.DataFrame:
     return normalize_resources(df)
 
 
-def load_snapshot(mode: str | None = None) -> Snapshot:
+def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapshot:
+    from . import sampleshift  # sample mode: `folder`, or data/sample/ moved forward to follow today
     mode = resolve_mode(mode)
-    folder = C.RAW_DIR if mode == "real" else C.SAMPLE_DIR
+    folder = C.RAW_DIR if mode == "real" else Path(folder or sampleshift.folder())
     refreshed, window = _read_refresh_info(folder)
     # Salesforce bookings come through roundup/salesforce/ only (sample, snapshot or live backend).
     reader, messages = sf_settings.get_reader(mode, folder, refreshed)
@@ -213,7 +214,8 @@ def load_snapshot(mode: str | None = None) -> Snapshot:
 
 def load_group_history(mode: str | None = None) -> pd.DataFrame:
     """Past group bookings by organization, for the Sales page (empty until /refresh-data pulls them)."""
-    return metabase.load_group_history(C.RAW_DIR if resolve_mode(mode) == "real" else C.SAMPLE_DIR)
+    from . import sampleshift
+    return metabase.load_group_history(C.RAW_DIR if resolve_mode(mode) == "real" else sampleshift.folder())
 
 
 def _imported_at(path: Path) -> str:
