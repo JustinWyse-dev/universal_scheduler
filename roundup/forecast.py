@@ -168,8 +168,9 @@ def state(staff_id: str, a: pd.Timestamp, b: pd.Timestamp, lesson_ids: set[str],
     then = [e for e in calendar if e["start"] < b and e["end"] > a]
     if any(e["event_type"] == "time off" for e in then):
         return "off"
-    if any((s is None or e is None or (s < b.time() and e > a.time())) for s, e in off.get((staff_id, day.isoformat()), ())):
-        return "off"
+    for s, e in off.get((staff_id, day.isoformat()), ()):
+        if s is None or e is None or (s < b.time() and e > a.time()):
+            return "off"
     if any(e["event_type"] not in NOT_BUSY and not e["all_day"] for e in then):
         return "busy"
     spans = planning.hours_on(plans, staff_id, day) if plans is not None else None
