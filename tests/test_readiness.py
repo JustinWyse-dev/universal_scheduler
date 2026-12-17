@@ -169,6 +169,11 @@ def test_short_of_staff_and_someone_away_adds_up():
     st = readiness.status_of(timed(source="outlook", event_type="day group", notes="NOT STAFFED",
                                    staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"]), away=off("s-a"))
     assert st.key == NEEDS and st.label == "Needs 2 more staff" and st.detail.endswith("on time off.")
+    # Salesforce expects 3, 2 are on it and both are away: nobody teaches, and 3 are missing.
+    gone = readiness.status_of(timed(source="portal", event_type="offering", program_code="REC",
+                                     staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"],
+                                     staff_expected=3, staff_assigned=2), away=off("s-a", "s-b"))
+    assert gone.key == NO_INSTRUCTOR and gone.count == 3 and gone.detail.endswith("on time off.")
 
 
 def test_no_away_test_changes_nothing():

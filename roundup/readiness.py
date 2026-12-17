@@ -149,10 +149,11 @@ def status_of(ev, volunteer_ids=frozenset(), away: Away | None = None) -> Status
         if kind in found:
             n, detail = found[kind]
             detail = f"{detail}. {off}" if off else detail
-            if kind == "staff" and here:
-                # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
-                n += len(gone)
-                return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
+            if kind == "staff":
+                n += len(gone)  # the ones on time off are missing too
+                if here:
+                    # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
+                    return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
             return Status(NO_INSTRUCTOR, "No instructor", detail, f"need_{kind}", n)
     if gone:
         need = _staff_needed(ev, len(on_it))
