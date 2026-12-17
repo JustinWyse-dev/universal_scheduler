@@ -9,7 +9,7 @@ Every page shows an event's readiness the same way (roundup/readiness.py decides
 - Cancelled: grey, struck through.
 
 Color is never the only cue: each status also has an icon and a word (readiness.Status).
-Red isn't an NAC brand color; Justin approved it on Dec 16, 2026 for "No instructor" only.
+Red isn't an NAC brand color; the owner approved it on Dec 16, 2026 for "No instructor" only.
 tests/test_readiness.py checks the text contrast of every status in every theme.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ STATUS_COLORS: dict[str, dict[str, dict[str, str]]] = {
 }
 # The conflict badge sits on a card of any status. Red means "must fix" (no instructor, or two bookings
 # at once); a conflict is told apart from a missing instructor by its words, its warning icon and its
-# dashed edge, on the page's own card color. No yellow: Justin found the yellow highlights confusing
+# dashed edge, on the page's own card color. No yellow: the owner found the yellow highlights confusing
 # (Dec 16, 2026).
 CONFLICT = {"light": {"fill": "#FFFFFF", "text": "#9B1C1C", "border": "#B42318"},
             "dark": {"fill": "#2A1414", "text": "#FFB4AB", "border": "#FF8A80"},

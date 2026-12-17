@@ -16,6 +16,7 @@ from .. import config as C
 from .common import clean_subject, parse_clock, program_codes_from_names
 
 PATTERNS = ("*.csv", "*.xlsx", "*.xls")
+HANDSON = "*handson*"  # the HandsOn Connect volunteer-shift export's pattern in config.MANUAL_SOURCES
 
 
 def _read_any(path: Path) -> pd.DataFrame:
@@ -34,14 +35,29 @@ def mapping_for(name: str) -> dict | None:
     return None
 
 
+def _files(folder: Path) -> list[Path]:
+    folder = Path(folder)
+    return sorted({p for pat in PATTERNS for p in folder.glob(pat)}) if folder.exists() else []
+
+
+def drop_files(folder: Path, pattern: str) -> list[Path]:
+    """The files in a drop folder that one MANUAL_SOURCES pattern picks up (HANDSON: the HandsOn Connect
+    export). Only names and times are looked at here; load() reads them."""
+    return [p for p in _files(folder) if fnmatch.fnmatch(p.name.lower(), pattern.lower())]
+
+
+def calendar_name(path: Path) -> str:
+    """The calendar a drop file's events are on ("Manual: <file name>")."""
+    return f"Manual: {Path(path).name}"
+
+
 def load(folder: Path) -> tuple[pd.DataFrame, list[str]]:
     """Return (events, messages about skipped files)."""
     folder = Path(folder)
     rows, messages = [], []
     if not folder.exists():
         return pd.DataFrame(), messages
-    files = sorted({p for pat in PATTERNS for p in folder.glob(pat)})
-    for path in files:
+    for path in _files(folder):
         mapping = mapping_for(path.name)
         if not mapping:
             messages.append(f"{path.name}: no mapping in MANUAL_SOURCES, skipped.")
@@ -72,7 +88,7 @@ def load(folder: Path) -> tuple[pd.DataFrame, list[str]]:
                 "event_type": mapping.get("event_type", "meeting"), "program_code": "/".join(codes),
                 "program": ", ".join(C.PROGRAMS[c]["name"] for c in codes),
                 "start": start, "end": end, "all_day": all_day, "status": mapping.get("status", "confirmed"),
-                "parse_confidence": "medium", "calendar": f"Manual: {path.name}", "rooms": [], "vehicles": [],
+                "parse_confidence": "medium", "calendar": calendar_name(path), "rooms": [], "vehicles": [],
                 "equipment": [], "staff": [], "tags": [],
             })
     return pd.DataFrame(rows), messages

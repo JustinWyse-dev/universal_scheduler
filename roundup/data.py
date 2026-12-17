@@ -237,27 +237,110 @@ def snapshot_stamp(mode: str | None = None) -> float:
 
 @dataclass
 class SourceTime:
-    """One source's "as of": when Roundup last got a copy, and whether that copy is good."""
+    """One source's "as of": when Roundup last got a copy, whether that copy is good, and where it stops."""
     key: str
     label: str
     as_of: str          # ISO time, "" when never read
     ok: bool = True     # False: the last read failed and this is the last good copy
     note: str = ""      # plain words: what it holds, or why it's missing
     stale: bool = False
+    # The last day the copy has data for (None: no copy, or nothing dated in it). Past it an empty day means
+    # "not in Roundup yet", never "nothing booked": pages say so with where_data_stops().
+    covers_to: date | None = None
 
 
-def _age_hours(as_of: str, now: datetime) -> float | None:
+def _timestamp(as_of: str) -> pd.Timestamp | None:
     try:
         ts = pd.Timestamp(as_of)
     except (ValueError, TypeError):
         return None
-    if ts.tzinfo is not None:
-        ts = ts.tz_convert(C.TIMEZONE).tz_localize(None)
-    return (pd.Timestamp(now) - ts).total_seconds() / 3600
+    if ts is pd.NaT:
+        return None
+    return ts.tz_convert(C.TIMEZONE).tz_localize(None) if ts.tzinfo is not None else ts
+
+
+def _age_hours(as_of: str, now: datetime) -> float | None:
+    ts = _timestamp(as_of)
+    return None if ts is None else (pd.Timestamp(now) - ts).total_seconds() / 3600
+
+
+def _day(text: str) -> date | None:
+    try:
+        return date.fromisoformat(str(text)[:10])
+    except ValueError:
+        return None
+
+
+def _last_day(events: pd.DataFrame, mask) -> date | None:
+    """The last day these events reach (an event ending at midnight ends the day before)."""
+    hit = events.loc[mask, ["start", "end"]] if not events.empty else events
+    if hit.empty:
+        return None
+    last = (hit["end"] - pd.Timedelta(seconds=1)).where(hit["end"] > hit["start"], hit["start"])
+    return last.max().date()
+
+
+def _latest(values) -> date | None:
+    days = pd.to_datetime(pd.Series(list(values), dtype=object), errors="coerce").dropna()
+    return days.max().date() if not days.empty else None
+
+
+def _handson_time(snap: "Snapshot") -> SourceTime:
+    """The HandsOn Connect export, dropped in data/raw/manual/ (real data only; sources/manual.py reads it)."""
+    label = "HandsOn Connect volunteer shifts"
+    if snap.mode != "real":
+        return SourceTime("handson", label, "", True, "Not in the sample data")
+    files = manual.drop_files(snap.folder / C.MANUAL_DIR.name, manual.HANDSON)
+    if not files:
+        return SourceTime("handson", label, "", True, "No copy yet: put the HandsOn Connect export in "
+                                                       "data/raw/manual/")
+    newest = max(files, key=lambda p: p.stat().st_mtime)
+    return SourceTime("handson", label, _imported_at(newest), True, "Dropped in data/raw/manual/")
+
+
+def _covers_to(snap: "Snapshot") -> dict[str, date | None]:
+    """The last day each source's copy covers. A loaded snapshot never changes (pages share one cached copy),
+    so this is worked out once per snapshot: a page asks several times a run."""
+    ends = getattr(snap, "_ends", None)
+    if ends is None:
+        ends = snap._ends = _find_ends(snap)
+    return ends
+
+
+def _find_ends(snap: "Snapshot") -> dict[str, date | None]:
+    """Outlook and Salesforce are copied for a window (/refresh-data's, or the live reader's), so they stop
+    where it ends; a sheet, plan or export stops on its last day."""
+    ev = snap.events
+    src = ev["source"] if not ev.empty else pd.Series(dtype=str)
+    window_end = _day(snap.window[1])
+    sf_end = sf_settings.live_window(mountain_today())[1] if snap.sf_mode == "live" else window_end
+    out = {"outlook": window_end or _last_day(ev, src == "outlook")}
+    for key, source in (("offerings", "portal"), ("gomeddo_reservations", "lodge"),
+                        ("group_estimates", "group_estimates")):
+        s = (snap.salesforce or {}).get(key)
+        if s is not None and s.rows:
+            out[f"sf:{key}"] = sf_end or _last_day(ev, src == source)
+    out["ski"] = max(skisync.sheet_days(ev), default=None)
+    rows = snap.eq_rows
+    out["equestrian"] = _latest(rows["date"]) if rows is not None and "date" in rows else None
+    for key, frame in (("ski_volunteers", snap.ski_volunteers), ("ski_ce", snap.ski_ce)):
+        out[key] = _latest(frame["date"]) if frame is not None and "date" in frame else None
+    plan = snap.big_picture
+    out["big_picture"] = _latest(plan["last_day"]) if plan is not None and "last_day" in plan else None
+    out["school"] = _last_day(ev, src == "school_district")
+    if snap.mode == "real":
+        drops = {manual.calendar_name(p) for p in manual.drop_files(snap.folder / C.MANUAL_DIR.name, manual.HANDSON)}
+        out["handson"] = (_last_day(ev, (src == "manual") & ev["calendar"].isin(drops))
+                          if drops and not ev.empty else None)
+    return out
 
 
 def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTime]:
-    """Every source's "as of", oldest problem first. Sample mode is never stale (its clock is invented)."""
+    """Every source's "as of" and the last day it covers, oldest problem first.
+
+    A copy older than STALE_AFTER_HOURS is stale, in both modes. Real data goes by the real clock (`now`, Utah
+    time by default). Sample data has an invented clock, as fresh as its newest source, so a sample source is
+    stale only when it is that much older than the newest one (whatever the real date)."""
     now = now or mountain_now()
     out = [SourceTime("outlook", "Outlook shared calendars", snap.refreshed_at, note="Copied by /refresh-data")]
     for key, s in (snap.salesforce or {}).items():
@@ -280,13 +363,60 @@ def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTi
         when = stamp or (sheet_time if path.exists() else "") or (_imported_at(path) if snap.mode == "real" else "")
         out.append(SourceTime(key, label, when, True, "Imported from a file" if path.exists() else
                               "No copy yet: import the sheet to add it"))
-    if snap.mode == "real":
-        for s in out:
-            if s.key == "school":  # a term calendar kept by hand: it changes once a term, so age says nothing
-                continue
-            age = _age_hours(s.as_of, now) if s.as_of else None
-            s.stale = age is not None and age > C.STALE_AFTER_HOURS
+    out.append(_handson_time(snap))
+    ends = _covers_to(snap)
+    for s in out:
+        s.covers_to = ends.get(s.key) if s.as_of else None
+    if snap.mode != "real":  # the sample's own clock: as fresh as its newest source
+        stamps = [t for t in (_timestamp(s.as_of) for s in out if s.as_of) if t is not None]
+        now = max(stamps).to_pydatetime() if stamps else None
+    for s in out:
+        if s.key == "school" or now is None:  # a term calendar kept by hand changes once a term: age says nothing
+            continue
+        age = _age_hours(s.as_of, now) if s.as_of else None
+        s.stale = age is not None and age > C.STALE_AFTER_HOURS
     return out
+
+
+def source_ends(snap: "Snapshot") -> dict[str, date]:
+    """Source key -> the last day its copy covers (only the sources that have one)."""
+    return {s.key: s.covers_to for s in source_times(snap) if s.covers_to}
+
+
+# How the one plain line names each source: (who, what comes later, "on" a sheet or "in" a copy).
+_STOPS = {
+    "outlook": ("Roundup's copy of the Outlook calendars", "days", "in"),
+    "sf:offerings": ("Roundup's copy of Salesforce offerings", "days", "in"),
+    "sf:gomeddo_reservations": ("Roundup's copy of GoMeddo reservations", "days", "in"),
+    "sf:group_estimates": ("Roundup's copy of Salesforce group estimates", "days", "in"),
+    "ski": ("The ski sheet", "days", "on"),
+    "equestrian": ("The session sheet", "weeks", "on"),
+    "ski_volunteers": ("The volunteer sheet", "days", "on"),
+    "ski_ce": ("The CE training sheet", "days", "on"),
+    "big_picture": ("The Big Picture plan", "days", "on"),
+    "school": ("The district's schedule", "days", "on"),
+    "handson": ("The HandsOn Connect export", "shifts", "in"),
+}
+
+
+def stop_text(s: SourceTime) -> str:
+    """'The session sheet ends Sat Dec 19; later weeks aren't on it yet.' ("" when it has no end)."""
+    if s.covers_to is None:
+        return ""
+    who, later, prep = _STOPS.get(s.key, (f"Roundup's copy of {s.label}", "days", "in"))
+    return f"{who} ends {s.covers_to:%a %b} {s.covers_to.day}; later {later} aren't {prep} it yet."
+
+
+def where_data_stops(snap: "Snapshot", keys, last: date) -> str:
+    """One plain line when an answer that runs to `last` reaches past where one of these sources stops, or "".
+
+    Pages show it beside the answer (a week, a list of days, a date range), so an empty day past the end reads
+    as "not in Roundup yet", never as "nothing booked". When several stop before `last`, the earliest is named.
+    Keys are SourceTime keys: "outlook", "sf:offerings", "sf:gomeddo_reservations", "ski", "equestrian",
+    "handson" and the rest of source_times()."""
+    wanted = set(keys)
+    stops = [s for s in source_times(snap) if s.key in wanted and s.covers_to and s.covers_to < last]
+    return stop_text(min(stops, key=lambda s: s.covers_to)) if stops else ""
 
 
 def mountain_now() -> datetime:
