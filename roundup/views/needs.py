@@ -4,8 +4,8 @@ Staff asked to spot unstaffed programs and offer help, and managers to re-staff 
 calls out. Each need has one button that opens it and, for staffing, one that lists who could cover
 it: people already at work and free first, then people who'd be adding hours, each with what they
 have just before and after. A program manager assigns someone from there with the Assign button beside
-their name: it becomes a draft in Roundup (Assignments page), never a change to the calendar or system that
-owns the booking. Or offers it: it goes to the top of each person's Home with one button to pick it up, and
+their name: it goes into Roundup's own plans (Assignments page), never into the calendar or system that owns
+the booking. Or offers it: it goes to the top of each person's Home with one button to pick it up, and
 the first to confirm gets it (views/offer.py). Volunteer spots can be offered to the volunteers free then.
 
 The ranges are the day, this week (to Sunday), next week (Monday to Sunday) and the next 14 days, and one
@@ -201,9 +201,9 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
     st.caption(f"{ui.plural(len(free), 'person', 'people')} {who} {'is' if len(free) == 1 else 'are'} free "
                f"then; {at_work} already at work. Ask them first: it adds no hours. Volunteers aren't listed: the "
                "volunteer team finds volunteer cover in HandsOn Connect. "
-               + ("Assign adds a draft in Roundup; it doesn't change Outlook or Salesforce." if on_assign else
-                  "" if can_assign else "Program managers can assign someone in Roundup; Outlook and Salesforce "
-                                        "change only in those systems."))
+               + ("Assign beside a name opens the Assign form on them; it doesn't change Outlook or Salesforce."
+                  if on_assign else "" if can_assign else "Program managers can assign someone in Roundup; Outlook "
+                                                          "and Salesforce change only in those systems."))
     rows = free.to_dict("records")
     for p in rows[:FREE_SHOWN]:
         _person_row(p, key, levels, on_assign, target)
