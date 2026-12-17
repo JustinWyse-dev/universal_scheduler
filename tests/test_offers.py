@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, offers, planning, store, todo
+from roundup import data, needs, offers, people, planning, store, todo, ui
 from roundup.store import NotAllowed, NotFree
 
 from .conftest import ev, events, person, staff_df
@@ -122,7 +122,7 @@ def test_the_first_to_confirm_gets_it_and_the_others_see_it_taken():
     sky, ash = offer_id(db, "sky-larch", "open"), offer_id(db, "ash-cedar", "open")
     with pytest.raises(NotAllowed):
         db.take_offer(STAFF, "ash-cedar", sky)  # only the person asked can pick up their offer
-    assert db.take_offer(STAFF, "sky-larch", sky, summary="Sky L. picked up: AR - Open Group") is True
+    assert db.take_offer(STAFF, "sky-larch", sky, what="AR - Open Group", who="Sky L.") == store.TAKE_OK
     # Sky is on it, published (as the Assign page would) and confirmed.
     a = db.rows("assignments").iloc[-1]
     assert (a["event_id"], a["kind"], a["value"], a["status"], a["created_by_role"]) == (
@@ -132,7 +132,7 @@ def test_the_first_to_confirm_gets_it_and_the_others_see_it_taken():
     assert db.get("shift_offers", sky)["status"] == "taken" and db.get("shift_offers", ash)["status"] == "gone"
     assert "taken" in list(db.rows("audit_log")["action"])
     # Too late for Ash: told it's taken, and nothing is written.
-    assert db.take_offer(STAFF, "ash-cedar", ash) is False
+    assert db.take_offer(STAFF, "ash-cedar", ash) == store.TAKE_TAKEN
     assert len(db.rows("assignments")) == 1
     [gone] = picks(db, STAFF, "ash-cedar")
     assert (gone.title, gone.info, gone.action) == ("Taken: AR - Open Group", True, "details")
@@ -223,7 +223,7 @@ def test_an_instructor_need_is_offered_as_one_and_shows_to_the_people_asked():
     assert t.title == "Pick up AR - Pat Group" and t.detail.endswith("· needs an instructor")
     # Saved as the wrong kind ("staff"), the person asked would see it as taken: the kind matters.
     assert offers.still_needed(group, "staff") == 0 and offers.still_needed(group, "instructor") == 1
-    assert db.take_offer(STAFF, "ash-cedar", t.offer_id)
+    assert db.take_offer(STAFF, "ash-cedar", t.offer_id) == store.TAKE_OK
     group = ctx_for(db, PM).by_id["pat"]
     assert offers.offerable(group) == [] and "ash-cedar" in group["staff"]
     assert planning.UNCOVERED_TAG not in group["tags"]
@@ -239,20 +239,94 @@ def test_volunteer_spots_go_to_the_volunteers_free_then_and_fill_one_by_one():
     db.offer_shift(VT, "lesson", "volunteers", list(free["staff_id"]), spots=2)
     [t] = picks(db, VOL, "wren-vale")
     assert t.title == "Pick up HR - Sample Lesson" and t.detail.endswith("· needs a volunteer")
-    assert db.take_offer(VOL, "wren-vale", t.offer_id)
+    assert db.take_offer(VOL, "wren-vale", t.offer_id) == store.TAKE_OK
     # One spot left: Rue can still pick it up; the lesson needs one more volunteer.
     assert offers.offerable(ctx_for(db, PM).by_id["lesson"]) == [("volunteers", 1)]
     [t] = picks(db, VOL, "rue-aster")
     assert t.action == "offer"
-    assert db.take_offer(VOL, "rue-aster", t.offer_id)
+    assert db.take_offer(VOL, "rue-aster", t.offer_id) == store.TAKE_OK
     lesson = ctx_for(db, PM).by_id["lesson"]
-    assert offers.offerable(lesson) == [] and lesson["staff"] == ["sky-larch", "wren-vale", "rue-aster"]
+    # They fill the spots; they're never listed as the lesson's staff (nor its instructor).
+    assert offers.offerable(lesson) == [] and lesson["staff"] == ["sky-larch"]
+    assert sorted(planning.volunteers_added(lesson)) == ["rue-aster", "wren-vale"]
     assert set(db.rows("shift_offers")["status"]) == {"taken"}
+    assert set(db.rows("assignments")["kind"]) == {store.VOLUNTEER}
     # A volunteer busy then isn't offered it.
     later = events(ev("HR - Other Lesson", start="2026-12-19 10:30", end="2026-12-19 11:30", event_type="session",
                       staff=["rue-aster"], event_id="other"), *shifts().to_dict("records"))
     plain = later.set_index("event_id").loc["lesson"].to_dict() | {"event_id": "lesson"}
     assert offers.free_volunteers(later, crew(), plain["start"], plain["end"]) == ["wren-vale"]
+
+
+def test_a_volunteer_who_picks_up_a_spot_is_counted_and_never_named(monkeypatch):
+    # Real data with volunteer names off: nobody else's screen, nor the audit log, names her, and she never
+    # becomes the lesson's staff (the Equestrian Day sheet's Instructor column and Who's working read it).
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", False)
+    db = fresh()
+    db.offer_shift(VT, "lesson", "volunteers", ["wren-vale"], spots=2)
+    [t] = picks(db, VOL, "wren-vale")
+    assert db.take_offer(VOL, "wren-vale", t.offer_id, what="HR - Sample Lesson", who="Wren V.") == store.TAKE_OK
+    a = db.rows("assignments").iloc[-1]
+    assert (a["kind"], a["value"], a["status"]) == (store.VOLUNTEER, "wren-vale", "published")
+    for role, sid in ((PM, ""), (VT, ""), (STAFF, "sky-larch"), ("Leadership", "")):
+        ctx = ctx_for(db, role, sid)
+        ctx.snap.mode = "real"
+        assert not ctx.volunteer_names_ok
+        lesson = ctx.by_id["lesson"]
+        assert lesson["staff"] == ["sky-larch"] and offers.offerable(lesson) == [("volunteers", 1)]
+        lines = [text for _, text in ui.plan_lines(lesson, ctx)]
+        assert "A volunteer picked up a volunteer spot (published)" in lines, role
+        shown = " ".join(lines + [x for v in people.who(lesson, ctx.roster).values() for x in v]
+                         + [f"{x.title} {x.detail}" for x in todo.items(ctx, now=NOW)])
+        assert "Wren" not in shown and "wren" not in shown, role
+    [b] = offers.batches(ctx_for(db, VT).plans)
+    assert offers.status_words(b, lambda s: "Wren V.") == "Offered to 1 person · taken by a volunteer, 1 more place to fill"
+    assert not db.rows("audit_log")["summary"].str.contains("Wren").any()
+    # Her own schedule still has it.
+    mine = ctx_for(db, VOL, "wren-vale")
+    assert planning.on_it(mine.by_id["lesson"], "wren-vale") and "lesson" in set(mine.events["event_id"])
+
+
+def test_a_duty_picked_up_is_staffed_and_leaves_open_needs_and_to_do():
+    db = fresh()
+    duty = db.add("duties", PM, "Barn chores", title="Barn chores", kind="barn", department="Recreation",
+                  day="2026-12-18", start_time="13:00", end_time="14:00", staff_id="", location="Barn",
+                  status="published", created_by_role=PM)
+    eid = f"duty-{duty}"
+    pm = ctx_for(db, PM)
+    assert offers.offerable(pm.by_id[eid]) == [("staff", 1)]
+    assert any(eid in x.event_ids for x in todo.items(pm, now=NOW))
+    db.offer_shift(PM, eid, "staff", ["ash-cedar"])
+    [t] = picks(db, STAFF, "ash-cedar")
+    assert db.take_offer(STAFF, "ash-cedar", t.offer_id, what="Barn chores", who="Ash C.") == store.TAKE_OK
+    row = db.get("duties", duty)
+    assert (row["staff_id"], row["status"]) == ("ash-cedar", "published")
+    pm = ctx_for(db, PM)
+    d = pm.by_id[eid]
+    assert d["staff"] == ["ash-cedar"] and "NOT STAFFED" not in d["notes"]
+    assert eid not in set(needs.open_needs(pm.snap.events)["event_id"])
+    assert not any(eid in x.event_ids for x in todo.items(pm, now=NOW))
+    assert picks(db, STAFF, "ash-cedar") == [] and planning.answer_for(pm.plans, eid, "ash-cedar") == "confirmed"
+
+
+def test_someone_who_cant_make_it_is_never_offered_it_again():
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pat", store.DECLINED)
+    pm = ctx_for(db, PM)
+    group = pm.by_id["pat"]
+    # Taken off it, Pat would look free then: never asked again, nor listed in "Who could cover".
+    assert "pat-ember" not in group["staff"] and "pat-ember" in offers.decliners(group, pm.plans)
+    who = offers.who_could_take(pm.snap.events, pm.snap.staff, group, "instructor", pm.plans)
+    assert set(who["staff_id"]) == {"ash-cedar", "sky-larch"}
+    # A volunteer who picked a spot up and then can't make it: the spot opens again, not to her.
+    db.offer_shift(VT, "lesson", "volunteers", ["wren-vale", "rue-aster"], spots=2)
+    db.take_offer(VOL, "wren-vale", offer_id(db, "wren-vale", "lesson"))
+    db.confirm_shift(VOL, "wren-vale", "wren-vale", "lesson", store.DECLINED, volunteer=True)
+    vt = ctx_for(db, VT)
+    lesson = vt.by_id["lesson"]
+    assert offers.offerable(lesson) == [("volunteers", 2)] and not planning.on_it(lesson, "wren-vale")
+    free = offers.who_could_take(vt.snap.events, vt.snap.staff, lesson, "volunteers", vt.plans)
+    assert list(free["staff_id"]) == ["rue-aster"]
 
 
 # ---------------------------------------------------------------------------

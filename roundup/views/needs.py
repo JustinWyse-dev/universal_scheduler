@@ -55,6 +55,9 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
     code = need.get("program_code") or ""
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
+    ev = ctx.by_id.get(need["event_id"])
+    no = offers.decliners(ev, ctx.plans) if ev is not None else set()
+    free = free[~free["staff_id"].isin(no)] if not free.empty and no else free  # never who said they can't
     _free_table(free, f"cover-{need['event_id']}", code, ctx.can("assignments"), ctx.levels)
     _offer_section(ctx, need)
     if ctx.can("assignments"):

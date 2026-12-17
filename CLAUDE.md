@@ -207,10 +207,16 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
   offers an open shift from Open needs (Who could cover, the Volunteers tab, or an event's details); each
   person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?". The first to
-  confirm is put on it with a published assignment, after a re-check that they're still free; the others
-  see it as taken. A draft can't be offered (publish it first). The TV board's "Shifts to pick up" band
-  tags an offered shift "Offered on Home", never to whom, and drops it once it's taken. Tests:
-  `tests/test_offers.py`, `tests/test_tv.py`.
+  confirm is put on it, after a re-check that they're still free (one transaction; `take_offer` says why
+  it refused); the others see it as taken. A duty gets the person on its own row; a lesson a published
+  "staff" assignment; a volunteer spot a "volunteer" assignment, which fills a spot and never puts the
+  volunteer in the event's `staff` (find a person's own spots with `planning.on_it` / `on_mask`, never
+  `staff` alone). Volunteers are offered spots only as "Everyone free then", counted, never picked or
+  named ("Taken by a volunteer"; the audit log says "A volunteer"). Someone who said they can't make a
+  shift is never offered it again nor listed in "Who could cover" for it (`offers.decliners`). A draft
+  can't be offered (publish it first). The TV board's "Shifts to pick up" band tags an offered shift
+  "Offered on Home", never to whom, and drops it once it's taken. Tests: `tests/test_offers.py`,
+  `tests/test_tv.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`; a volunteer's answer needs no approval). Pages: `views/my_availability.py`

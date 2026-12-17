@@ -286,7 +286,7 @@ def to_confirm(ctx, staff_id: str, now: datetime) -> pd.DataFrame:
     if events.empty or not staff_id:
         return events.iloc[0:0]
     mine = _upcoming(events, now, SHIFT_DAYS)
-    mine = mine[mine["staff"].apply(lambda s: staff_id in s).astype(bool)
+    mine = mine[planning.on_mask(mine, staff_id)
                 & mine["event_type"].isin(planning.CONFIRM_TYPES)
                 & ~mine["status"].isin(["estimate", "draft"])
                 & ~mine["tags"].apply(lambda t: planning.DRAFT_TAG in t).astype(bool)]
@@ -371,7 +371,7 @@ def _offers(ctx, staff_id: str, now: datetime) -> list[Todo]:
         if ev is None or pd.Timestamp(ev["start"]) <= pd.Timestamp(now) or (r["event_id"], r["kind"]) in seen:
             continue
         seen.add((r["event_id"], r["kind"]))
-        if staff_id in (ev.get("staff") or []):
+        if planning.on_it(ev, staff_id):
             continue  # already on it
         d = pd.Timestamp(ev["start"]).date()
         line = f"{_short_date(d)}, {_event_line(ev)}"

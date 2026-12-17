@@ -213,7 +213,7 @@ def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
     for words in ("Flo", "Flurry", "Vic"):  # never who was asked
         assert words not in band, words
     # Flo picks up the barn chores on Home: filled, so they leave the band; Vic hasn't answered yet.
-    assert db.take_offer("Staff member", "flo", int(db.rows("shift_offers", staff_id="flo").iloc[0]["id"]))
+    assert db.take_offer("Staff member", "flo", int(db.rows("shift_offers", staff_id="flo").iloc[0]["id"])) == "ok"
     shifts, band = wall()
     assert [(s.event_id, s.offered) for s in shifts] == [("pm", False), ("grp", True), ("eq", False)]
     assert band.count("Offered on Home") == 1 and "Barn chores" not in band and "Flo" not in band

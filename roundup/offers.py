@@ -53,18 +53,25 @@ def code_of(ev) -> str:
     return str(ev.get("program_code") or "").split("/")[0]
 
 
+def decliners(ev, plans: planning.Plans | None = None) -> set[str]:
+    """Who said they can't make this shift: they're never offered it again, and never listed in "Who could
+    cover" for it (taken off it, they'd otherwise look free then)."""
+    return set(planning.declined_by(ev)) | planning.decliners(plans, str(ev["event_id"]))
+
+
 def free_volunteers(events: pd.DataFrame, staff: pd.DataFrame, start, end, plans: planning.Plans | None = None,
-                    ) -> list[str]:
-    """Volunteers with nothing else on then and no time off that day, by name."""
+                    skip=()) -> list[str]:
+    """Volunteers with nothing else on then and no time off that day, by name (`skip`: never these)."""
     if staff is None or staff.empty:
         return []
     vols = staff[staff["role"] == "volunteer"].sort_values("name")
     start, end = pd.Timestamp(start), pd.Timestamp(end)
     act = rules.active(events) if events is not None and not events.empty else pd.DataFrame(columns=["staff"])
-    busy: set[str] = set()
+    busy: set[str] = set(skip)
     if not act.empty:
         over = act[(act["start"] < end) & (act["end"] > start) & (act["event_type"] != "banner")]
-        busy = {s for ids in over["staff"] for s in ids}
+        busy |= {s for ids in over["staff"] for s in ids}
+        busy |= {s for ev in over.to_dict("records") for s in planning.volunteers_added(ev)}
     out = []
     for sid in vols["staff_id"]:
         if sid in busy or (plans is not None and planning.time_off(plans, sid, start.date())):
@@ -76,13 +83,16 @@ def free_volunteers(events: pd.DataFrame, staff: pd.DataFrame, start, end, plans
 def who_could_take(events: pd.DataFrame, staff: pd.DataFrame, ev, kind: str,
                    plans: planning.Plans | None = None) -> pd.DataFrame:
     """The people this shift can be offered to: the "Who could cover" list for staffing (qualified, free,
-    within the staff rules), or the volunteers free then. Columns staff_id and name, best first."""
+    within the staff rules), or the volunteers free then. Never someone who said they can't make it.
+    Columns staff_id and name, best first."""
     start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    no = decliners(ev, plans)
     if kind == "volunteers":
-        ids = free_volunteers(events, staff, start, end, plans)
+        ids = free_volunteers(events, staff, start, end, plans, skip=no)
         names = dict(zip(staff["staff_id"], staff["name"]))
         return pd.DataFrame({"staff_id": ids, "name": [names.get(i, i) for i in ids]}, columns=["staff_id", "name"])
     free = needs_mod.who_is_free(events, staff, start, end, code_of(ev), plans)
+    free = free[~free["staff_id"].isin(no)] if not free.empty else free
     return free[["staff_id", "name"]].reset_index(drop=True) if not free.empty else pd.DataFrame(
         columns=["staff_id", "name"])
 
@@ -110,7 +120,7 @@ def clash(events: pd.DataFrame, plans: planning.Plans | None, staff_id: str, ev)
     if events is None or events.empty:
         return ""
     act = rules.active(events)
-    mine = act[act["staff"].apply(lambda ids: _on(ids, staff_id)) & (act["event_id"].astype(str) != str(ev["event_id"]))]
+    mine = act[planning.on_mask(act, staff_id) & (act["event_id"].astype(str) != str(ev["event_id"]))]
     if mine.empty:
         return ""
     off = mine[(mine["event_type"] == "time off") & (mine["start"] < day + pd.Timedelta(days=1)) & (mine["end"] > day)]
@@ -182,9 +192,11 @@ def batches(plans: planning.Plans) -> list[dict]:
 
 def status_words(b: dict, name_of) -> str:
     """'Taken by Pat E.', 'Offered to 3 people · waiting · 1 said not now', 'Nobody took it: 2 said not now'.
-    `name_of(staff_id)` says how to call someone (a volunteer may be 'a volunteer')."""
+    `name_of(staff_id)` names staff; volunteers are only ever counted ('Taken by 2 volunteers')."""
     asked_n = len(b["asked"])
-    took = [name_of(s) for s in b["taken"]]
+    n = len(b["taken"])
+    took = ([("a volunteer" if n == 1 else f"{n} volunteers")] if n else []) if b["kind"] == "volunteers" \
+        else [name_of(s) for s in b["taken"]]
     no = len(b["passed"])
     said = f"{no} said not now" if no else ""
     if b["state"] == "taken":
@@ -195,7 +207,7 @@ def status_words(b: dict, name_of) -> str:
         return "Nobody took it" + (f": {said}" if said else "")
     bits = [f"Offered to {asked_n} {'person' if asked_n == 1 else 'people'}"]
     if took:
-        left = b["spots"] - len(took)
+        left = b["spots"] - n
         bits.append(f"taken by {_join(took)}, {left} more {'place' if left == 1 else 'places'} to fill")
     if b["state"] == "open":
         bits.append("waiting")

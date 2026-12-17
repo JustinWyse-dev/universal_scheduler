@@ -46,7 +46,7 @@ def _say(ok: bool, msg: str) -> None:
 # ---------------------------------------------------------------------------
 def _offer(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, everyone: list[str], key: str,
            words: str) -> None:
-    pick = st.session_state.get(f"{key}-who") == CHOSEN
+    pick = st.session_state.get(f"{key}-who") == CHOSEN and kind != "volunteers"
     ids = list(st.session_state.get(f"{key}-people") or []) if pick else everyone
     if not ids:
         _say(False, "Pick at least one person to offer it to.")
@@ -110,10 +110,10 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     st.caption(f"Offer it and it shows at the top of each person's Home, with one button to pick it up. The first "
                f"{'one' if spots == 1 else spots} to confirm {'gets' if spots == 1 else 'get'} it; they're put on "
                "it as if you'd assigned them, and the others see it as taken.")
-    named = not volunteers or ctx.volunteer_names_ok
-    choices = [EVERYONE, CHOSEN] if named else [EVERYONE]
+    # Volunteers are never picked by name: a volunteer spot goes to every volunteer free then, as a count.
+    choices = [EVERYONE] if volunteers else [EVERYONE, CHOSEN]
     pick = st.segmented_control("Offer it to", choices, default=EVERYONE, key=f"{key}-who") or EVERYONE
-    if pick == CHOSEN:
+    if pick == CHOSEN and not volunteers:
         st.multiselect(f"Who to ask ({ui.plural(len(fresh), 'free person', 'free people')})" if not volunteers
                        else f"Which volunteers ({len(fresh)} free)", fresh, format_func=lambda s: names.get(s, s),
                        key=f"{key}-people", placeholder="Pick people")
@@ -143,25 +143,34 @@ def still_free(store: rstore.Store, role: str, mode: str):
     return busy
 
 
+TAKE_WORDS = {
+    rstore.TAKE_TAKEN: "Sorry, someone else just took {w}.",
+    rstore.TAKE_FILLED: "Sorry, {w} was filled another way, so it doesn't need anyone now.",
+    rstore.TAKE_WITHDRAWN: "Sorry, you're no longer asked to take {w}: the offer was taken back.",
+    rstore.TAKE_ANSWERED: "You've already answered this offer: {w}.",
+    rstore.TAKE_CANCELLED: "Sorry, {w} isn't on the schedule any more.",
+}
+
+
 def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str) -> None:
     st.session_state.pop(PICK, None)
     try:
-        ok = store.take_offer(role, own, offer_id, summary=f"{who} picked up: {words}",
-                              busy=still_free(store, role, mode))
+        got = store.take_offer(role, own, offer_id, what=words, who=who, busy=still_free(store, role, mode))
     except rstore.NotFree as e:
         _say(False, f"You can't take {words}: {e}. Nothing was changed, and the offer stays open.")
         return
     except rstore.NotAllowed as e:
         _say(False, str(e))
         return
+    ok = got == rstore.TAKE_OK
     _say(ok, f"It's yours: {words}. It's on your schedule, confirmed." if ok else
-         f"Sorry, someone else just took {words}.")
+         TAKE_WORDS.get(got, "Sorry, {w} can't be picked up now.").format(w=words))
 
 
 def _pass(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str = "") -> None:
     st.session_state.pop(PICK, None)
     try:
-        store.pass_offer(role, own, offer_id, summary=f"{who}: not now for {words}")
+        store.pass_offer(role, own, offer_id, what=words, who=who)
     except rstore.NotAllowed as e:
         _say(False, str(e))
         return

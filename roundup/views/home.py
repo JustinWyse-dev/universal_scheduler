@@ -26,7 +26,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import avail, icons, overlay, people, readiness, rules, todo, ui
+from .. import avail, icons, overlay, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from . import answer, offer
 from .programs import _cell
@@ -574,7 +574,7 @@ def _personal(ctx: ui.Context) -> None:
     # What's waiting on them comes first: availability they've been asked for, shifts to confirm.
     _todo_panel(ctx)
     mine = rules.active(ui.on_day(ctx.events, day))
-    mine = mine[mine["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)]
+    mine = mine[planning.on_mask(mine, ctx.view.staff_id)]
     ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
     if mine.empty:
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
@@ -583,7 +583,7 @@ def _personal(ctx: ui.Context) -> None:
         _my_items(ctx, mine.sort_values(["start", "title"]), day)
     ui.section("Coming up")
     soon = rules.active(ui.in_range(ctx.events, day + timedelta(days=1), day + timedelta(days=7)))
-    soon = soon[soon["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)].sort_values("start")
+    soon = soon[planning.on_mask(soon, ctx.view.staff_id)].sort_values("start")
     if soon.empty:
         st.caption("Nothing on your schedule in the next 7 days.")
     else:

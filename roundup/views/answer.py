@@ -63,7 +63,7 @@ def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[t
         for eid, text in items:
             verb = "confirmed" if state == "confirmed" else "can't make it"
             store.confirm_shift(role, own, staff_id, eid, state, note=note,
-                                summary=f"{named} {verb}: {text}")
+                                summary=f"{named} {verb}: {text}", volunteer=volunteer)
     except rstore.NotAllowed as e:
         st.session_state[DONE] = (False, str(e))
         return

@@ -45,7 +45,7 @@ def mine(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd.DataFram
     ev = ui.in_range(ctx.snap.events, first, last)
     if ev.empty:
         return ev
-    ev = ev[ev["staff"].apply(lambda s: staff_id in s) & (ev["status"] != "cancelled")]
+    ev = ev[planning.on_mask(ev, staff_id) & (ev["status"] != "cancelled")]
     return ev.sort_values(["start", "title"])
 
 

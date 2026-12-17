@@ -143,11 +143,11 @@ class View:
             mask = events["department"].isin(self.programs) | events["staff"].apply(lambda s: bool(team & set(s)))
             return events[mask]
         if self.role == "Staff member" and self.staff_id:
-            return events[events["staff"].apply(lambda s: self.staff_id in s) | (events["event_type"] == "MOD")]
+            return events[planning.on_mask(events, self.staff_id) | (events["event_type"] == "MOD")]
         if self.role == "Volunteer":
             if not self.staff_id or events.empty:
                 return events.iloc[0:0]
-            return events[events["staff"].apply(lambda s: self.staff_id in s).astype(bool)]
+            return events[planning.on_mask(events, self.staff_id)]  # a spot they picked up in Roundup too
         if self.role == "Group reservations":
             mask = (events["event_type"].isin([*C.GROUP_EVENT_TYPES, "lodge stay", "vehicle", "room booking"])
                     | events["source"].isin(["group_estimates", "lodge"])
@@ -1946,6 +1946,9 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
         from . import needs as needs_mod
         free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
                                      str(ev.get("program_code") or "").split("/")[0], ctx.plans)
+        from . import offers
+        no = offers.decliners(ev, ctx.plans)  # who said they can't make it isn't asked again
+        free = free[~free["staff_id"].isin(no)] if not free.empty and no else free
         if free.empty:
             st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
                        "(double-booking, weekly hours, days off). Ask a flex or on-call instructor, or move the lesson.")
@@ -2077,6 +2080,12 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
                                            "after the move was planned, so that time stands"))
                 else:
                     out.append((a["status"], f"Moved to {new} in Roundup" + tail))
+                continue
+            if a["kind"] == planning.VOLUNTEER:  # a volunteer who picked up a spot: counted, named only where allowed
+                sid = str(a["value"])
+                who_ = (people.short_name(ctx.staff_name(sid)) if ctx.volunteer_names_ok and sid in ctx._names
+                        else "a volunteer")
+                out.append((a["status"], f"{who_[:1].upper()}{who_[1:]} picked up a volunteer spot" + tail))
                 continue
             name = (lambda sid: person_words(ctx, sid)) if a["kind"] == "staff" else ctx.resource_name
             what = name(a["value"]) + (f" instead of {name(old)}" if old else "")
