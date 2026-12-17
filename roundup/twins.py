@@ -76,8 +76,9 @@ def pairs(events: pd.DataFrame) -> dict[str, list[str]]:
     for r in recs:
         if r["source"] != SALESFORCE and r["event_type"] in PARTNER_TYPES:
             others[r["start"].date()].append(r)
-    offers = sorted((r for r in recs if r["source"] == SALESFORCE and r["event_id"] not in ski),
-                    key=lambda r: (r["start"], str(r["event_id"])))
+    # Each offering once (an id seen twice is one offering), earliest first.
+    sold = {r["event_id"]: r for r in recs if r["source"] == SALESFORCE and r["event_id"] not in ski}
+    offers = sorted(sold.values(), key=lambda r: (r["start"], str(r["event_id"])))
     taken: set[str] = set()
     for offer in offers:
         found = sorted((o for o in others[offer["start"].date()] if _is_twin(offer, o)),
@@ -130,10 +131,10 @@ def fold(events: pd.DataFrame) -> pd.DataFrame:
     out["booked_of"] = out["booked_of"].fillna("").astype(str)
     own = out["source"] == SALESFORCE
     out.loc[own, "booked_of"] = [booked_of(b, c) for b, c in zip(out.loc[own, "booked"], out.loc[own, "capacity"])]
-    by_id = events.set_index("event_id")
-    where = pd.Series(out.index, index=out["event_id"])
+    by_id = events.drop_duplicates("event_id").set_index("event_id")  # an id seen twice counts once
+    where = dict(zip(out["event_id"], out.index))
     for kept, ids in found.items():
-        if kept not in where.index:
+        if kept not in where:
             continue
         row, sums = where[kept], by_id.loc[ids, list(SIGN_UPS)].sum(min_count=1)
         out.at[row, "booked_of"] = booked_of(sums["booked"], sums["capacity"])

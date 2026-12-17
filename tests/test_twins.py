@@ -133,6 +133,13 @@ def test_fold_is_idempotent_and_no_id_is_both_kept_and_hidden():
     assert twins.pairs(once) == {} and twins.hidden(once) == set()
 
 
+def test_an_id_seen_twice_counts_once():
+    evs = events(session(event_id="cal"), offering(event_id="sf"), offering(event_id="sf"))
+    assert twins.pairs(evs) == {"cal": ["sf"]}
+    out = twins.fold(evs)
+    assert list(out["event_id"]) == ["cal"] and out.iloc[0]["booked_of"] == "6 of 8"
+
+
 def test_fold_keeps_empty_frames_and_other_columns():
     empty = twins.fold(events(session()).iloc[0:0])
     assert empty.empty and "booked_of" in empty.columns
