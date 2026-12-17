@@ -343,7 +343,9 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
       `az webapp log config --resource-group $rg --name $app --docker-container-logging filesystem`,
       then `az webapp log tail --resource-group $rg --name $app`. Logs can mention schedule details:
       don't share them outside IT.
-- [ ] The public demo is unchanged: sample mode on Streamlit Community Cloud, no `ROUNDUP_*` settings.
+- [ ] The public demo is unchanged: sample mode on Streamlit Community Cloud, and no `ROUNDUP_*` setting
+      there but the demo's own: `ROUNDUP_DEMO_RESET_CODE` (ask 9 in [ASKS.md](ASKS.md)) and, only if the
+      owner chooses a private demo, `ROUNDUP_DEMO_STORE` (decision 3 in [DECISIONS.md](DECISIONS.md)).
 - [ ] The project owner has signed off.
 
 ## Rollback

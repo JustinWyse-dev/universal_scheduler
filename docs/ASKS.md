@@ -111,9 +111,8 @@ send it with the ask. Live reading runs only on a host NAC approves, such as the
 > data is a copy pulled by hand, only as fresh as the last pull. Roundup only reads: apart from the one
 > request for a sign-in token, every request is a GET for the listed fields, and it stops the moment you
 > deactivate the user. The consumer key and secret go straight onto the approved host, never into an
-> email or a chat.
-> To check: every box on the guide's go / no-go list is ticked, including the smoke test, a two-week
-> parallel run and one practice rollback.
+> email or a chat. To check: every box on the guide's go / no-go list is ticked, including the smoke
+> test, a two-week parallel run and one practice rollback.
 
 ## HandsOn Connect's new owner
 
