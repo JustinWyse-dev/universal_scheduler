@@ -53,3 +53,6 @@ to review first.
 3. Whether the TV upstairs signs in with a dedicated display account (`Roundup.Display` sees only the
    TV board).
 4. Where the refresh PC runs `/refresh-data` and uploads to the share.
+
+The owner's asks for IT, ready to send (the display account in 3 among them), are in
+[ASKS.md](ASKS.md).

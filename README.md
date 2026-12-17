@@ -7,15 +7,18 @@ Roundup keeps itself (who's assigned, duties, weekly hours and time off, the hor
 
 This is a **demo**. It never creates, edits or deletes anything in Outlook, Salesforce, GoMeddo,
 HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" selector simulates roles).
-Its own plans live in one file on this computer (`data/raw/roundup.db`; in sample mode, a copy that
-lasts until the page is reloaded).
+Its own plans live in one file on this computer (`data/raw/roundup.db`). In sample mode they live in
+one shared copy in memory instead: everyone using the demo sees the same changes, and it starts over each
+night and whenever the app restarts or loads new code.
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Running it day to day (start, refresh, change a rule, fix the usual problems) is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
-[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md). A 15-minute walk-through of the sample data
-for showing it to a team is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Putting NAC's internal copy on
+[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md). A 10-minute demo of four everyday tasks on the
+sample data is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Putting NAC's internal copy on
 Microsoft Azure (a container, a data share and Microsoft sign-in with roles) is in
-[docs/AZURE_DEPLOY.md](docs/AZURE_DEPLOY.md).
+[docs/AZURE_DEPLOY.md](docs/AZURE_DEPLOY.md). What Roundup still needs from NAC IT, the Salesforce admin
+and others, ready for the owner to send, is in [docs/ASKS.md](docs/ASKS.md); the decisions the owner
+still has to make, each with what Roundup does until then, are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Pages
 
@@ -25,13 +28,13 @@ member: **Me** and **Schedules**), and every other page under **More pages**.
 
 | Page | What it's for |
 |---|---|
-| Home | The day at a glance. Four numbers for the day, chosen per role (programs, people working, what needs someone, conflicts; a program manager sees availability answers to approve; lodge, groups and the volunteer team their own). Filters: calendars, **Timeline** / **Time blocks** / **List**, **Only what needs attention**, and **Whole center** for a program manager (who starts on their own program). Beside the schedule, the three things that most need attention (each with a suggested fix), who's on duty and how availability requests are going. **Tomorrow**, **Who's working** and **Vehicles & rooms** are tabs under it. A staff member or volunteer gets **My day** instead: availability they've been asked for, their day and the next 7 days |
+| Home | The day at a glance. Every role starts with **To do**: what's waiting on them, most urgent first, each with the button that does it (a shift to confirm, an open shift offered to them with **Pick it up**, conflicts to review, answers to approve); whoever offered shifts then sees **Shifts you offered**, with where each one stands. A row of numbers for the day, chosen per role (programs, people working, what needs someone, conflicts; a program manager sees availability answers to approve; lodge, groups and the volunteer team their own). Filters: calendars, **Timeline** / **Time blocks** / **List**, **Only what needs attention**, and **Whole center** for a program manager (who starts on their own program). Beside the schedule, the three things that most need attention (each with a suggested fix), who's on duty and how availability requests are going. **Tomorrow**, **Who's working** and **Vehicles & rooms** are tabs under it. A staff member or volunteer gets **My day** instead: their To do first, then their day and the next 7 days |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
 | Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (Today's board with what Salesforce has booked beside it, Week at a glance, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the Equestrian session sheet (each day as the sheet lays it out with GoMeddo's readiness, horses, volunteer spots, and the sheet against Outlook and against GoMeddo), the SLC School District term, Groups & Military (the Big Picture plan against what's reserved, by group and by night), the Lodge (rooms by night, the day's turnovers against what housekeeping can turn, the plan by night), Interns (each intern's shifts and duties by day, with hours against their limit), vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
-| My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details; their weekly hours; **Ask for time off** (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person |
+| My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details, with **Confirm** or **Can't make it** on each shift (no reason asked; "Can't make it" takes them off it, so it needs someone again); their weekly hours; **Ask for time off** (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person |
 | My availability | Where an instructor or volunteer sends their availability: what they've been asked for (each with its dates, due date and status), a week of **Morning / Afternoon / Evening** boxes to tick for those dates or for their regular week, dates they can't make it, and **Nothing has changed** in one click. An instructor's answer waits for their program manager; a volunteer's counts straight away. Beside it: their regular week on file and what they've sent |
 | Team availability | For program managers and the volunteer team: **Requests** (ask instructors or volunteers for a set of dates with a due date, then follow each request's progress: sent, waiting for approval, not yet; instructors by name, volunteers as a count with a reminder list of HandsOn Connect IDs), **To approve**, **Coverage** (how many are free each morning, afternoon and evening, gaps marked) and **Weekly hours** (hours on file, time off coming up, instructor levels) |
-| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours, those within their weekly hours first; volunteers are counted, never named), and **Who's free** for any time block and program (with each person's instructor level). A program manager can assign someone from there. **Volunteers** (the volunteer team's first tab): every lesson and program that still needs volunteers in the next two weeks, how many spots and how soon, with a link to make the HandsOn Connect file |
+| Open needs | Everything that still needs an instructor, staff, volunteers or a horse, by day, with **Who could cover** for each staffing need (people already at work and free first, then people who would add hours, those within their weekly hours first; volunteers are counted, never named), and **Who's free** for any time block and program (with each person's instructor level). A program manager can assign someone from there, or **Offer this shift**: it shows at the top of each person's Home with **Pick it up**, and the first to confirm gets it, once Roundup has checked they're still free. Volunteer spots are offered to the volunteers free then, counted, never named. **Volunteers** (the volunteer team's first tab): every lesson and program that still needs volunteers in the next two weeks, how many spots and how soon, with a link to make the HandsOn Connect file |
 | Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating), **Horses** (the roster, lesson limits, a horse out for rest or the vet), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
 | Prepare files | Import files a person checks and uploads; Roundup never sends anything itself. **Volunteer occurrences** (a pilot: HandsOn Connect occurrences for Equestrian lessons that need volunteers, in the volunteer team's own import template), **GoMeddo schedule** (set up a season of blocks, or clone a week, with blackout days) and **Change requests** (capacity drops, staff and horse swaps, attendance, for the Salesforce admin to apply). Each file is previewed, then checked (sources under a day old, no conflicts in its rows, every row fits the template), then made as a CSV with a manifest (SHA-256, sources, an upload-by time). IDs and initials only; delete each after upload, never email it. **Files made** lists them |
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
@@ -62,6 +65,7 @@ downloaded as CSV or `.ics`.
   Home, Calendar, My schedule and the TV board. It never changes Outlook or Salesforce.
 - Home, Calendar and Program schedules share one day. It's kept in the address bar (`?day=2026-12-12`),
   so Back, refresh and a copied link all return to the same day.
+- Home is the app's own address (`/`). `/home` opens it too, for typed links and old bookmarks.
 - Colors group related calendars into seven families (Ski & Snowboard and Competition are both navy;
   camps, community, school district and groups are all violet). The calendar name is on every event, and
   the checkboxes under "My calendars" double as the color key. See `docs/BRANDING.md`.
@@ -221,15 +225,25 @@ columns are TO CONFIRM once the real exports are in hand.
 #### The TV board
 
 The screen upstairs shows today's lessons: open the app's address with `?board=ski-tv` at the end
-(for example `http://localhost:8501/?board=ski-tv`). It has no menus and nothing to click, and is built
-for a 1920×1080 screen read from across the room: time, lesson, instructor, rider initials or a
-group's head count, and where (offsite lessons marked). Lessons starting soon are highlighted, lessons
-that need an instructor are pinned at the top, and flex and on-call instructors are along the bottom.
+(for example `http://localhost:8501/?board=ski-tv`); `?board=tv` is every program, for a lobby screen. It
+has no menus and nothing to click, and is built for a 1920×1080 screen read from across the room: time,
+lesson, instructor, rider initials or a group's head count, and where (offsite lessons marked). Lessons
+starting soon are highlighted, lessons that need an instructor are pinned at the top, and flex and
+on-call instructors are along the bottom.
 
-- It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the data every five minutes
-  without reloading the page. With reduce motion on (the app setting, the screen's own setting or
-  `&motion=reduce` in the address) it steps from page to page instead of scrolling.
-- It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only).
+- It's live. It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the schedule, with
+  Roundup's published plans, every 15 seconds (`TV_REFRESH_SECONDS`) without reloading the page. Under
+  the clock, "Live · refreshed" gives the time of the last reload, and "Last change in Roundup" the time
+  of the last change made in Roundup today. With reduce motion on (the app setting, the screen's own
+  setting or `&motion=reduce` in the address) it steps from page to page instead of scrolling.
+- A lesson or shift changed in Roundup says "Just updated" for a few minutes (`TV_UPDATED_MINUTES`), and
+  a shift someone picked up says "Just filled", never by whom.
+- **Shifts to pick up**, under the lessons: what still needs an instructor, staff or volunteers in the
+  coming days, counted, with how to help (pick it up on Roundup's Home page, or tell a program manager).
+  A shift a program manager offered in Roundup says "Offered on Home", never to whom, and leaves the list
+  once someone takes it.
+- It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only). The sample's
+  invented "as of" date isn't shown, so a live board never looks old.
 - Only instructor names and rider initials appear: never notes, support needs, equipment or contact
   details, and volunteers are counted, not named.
 - "View as: Display (TV board)" shows the same board inside the app. In sample mode `&day=YYYY-MM-DD`
@@ -337,7 +351,12 @@ Tests use only invented data (`tests/conftest.py` and `data/sample/`).
 ## The live sample copy (Streamlit Community Cloud)
 
 The sample-data version is live at https://nac-roundup-demo.streamlit.app. Every page shows the
-**Sample data** banner; the names and events are invented.
+**Sample data** banner; the names and events are invented. Everyone using it shares one copy of the
+demo's plans, so one tester's changes reach the next. It starts over each night, whenever the app
+restarts or loads new code, and when someone with the owner's reset code chooses **Start the demo over**
+under **Demo data** in the sidebar (the code is the `ROUNDUP_DEMO_RESET_CODE` secret, set up below; until
+it is set, the live copy doesn't offer it). After some hours without a visitor the app goes to sleep; the
+first visitor wakes it with the button on the page, and it starts from the beginning.
 
 It runs from the `main` branch of the GitHub repository. Streamlit Cloud pulls each push within a
 minute or two, and the app loads the new code on the next page load. If it still shows the old pages
@@ -364,6 +383,10 @@ How it was set up, in case it ever needs redoing:
    ```
 
 4. Deploy. The app shows the **Sample data** banner on every page.
+5. Add the demo's reset code: click ⋮ beside the app, choose **Settings**, then **Secrets**, and add a
+   line `ROUNDUP_DEMO_RESET_CODE = "<a code the owner keeps>"` under `DATA_MODE`. Only someone with the
+   code can then clear everyone's changes. The code never goes in the repository, an email or a chat
+   (ask 9 in [docs/ASKS.md](docs/ASKS.md)).
 
 Before pushing, check that no real data is staged:
 
@@ -445,7 +468,7 @@ The step-by-step guide for the Salesforce admin and IT, with the go / no-go chec
 | `roundup/eqsync.py` | Lines the Equestrian sheet up with the NAC Equestrian Outlook calendar (groups) and with GoMeddo (lessons and their readiness) |
 | `roundup/rules_catalog.toml` | Every rule's name, source, numbers, status (confirmed or TO CONFIRM) and the role that may approve an exception; plus allowed overlaps, shared equipment pools and pilots. `roundup/catalog.py` reads and checks it |
 | `roundup/groupsplan.py` | The Big Picture plan against what's reserved (by group and by night), and lodge turnovers |
-| `roundup/store.py` | Roundup's own store (SQLite at `data/raw/roundup.db`; in memory per visitor in sample mode): tables shaped like future Salesforce objects, who may change what (`RIGHTS`), and the change log |
+| `roundup/store.py` | Roundup's own store (SQLite at `data/raw/roundup.db`; in sample mode one shared copy in memory for everyone using the demo, which starts over each night): tables shaped like future Salesforce objects, who may change what (`RIGHTS`), and the change log |
 | `roundup/planning.py` | Lays the store's assignments and duties over the schedule, works out weekly hours and time off, and previews what a new assignment would break |
 | `roundup/sample_store.py` | Builds `data/sample/store_seed.json`, the sample's starting plans (with planted conflicts) |
 | `roundup/exports/` | The import files: shared checks and manifests (`common.py`), HandsOn Connect occurrences (`hoc.py`), GoMeddo blocks (`gomeddo.py`) and change requests for Salesforce (`change_requests.py`) |
@@ -466,3 +489,6 @@ per half day, and the school-schedule codes SSH (read as SS) and EQ (read as EAL
 Salesforce offering named `CXL …` is cancelled, and that ski lessons Salesforce lists at "National
 Ability Center" run at McGrath Mountain Center. The logo file
 `assets/nac_logo.png` isn't in the repository yet; until it is, the header shows the name in navy text.
+
+The owner's open decisions (these limits among them), each with what Roundup does until then and where
+it lives in the code, are in [docs/DECISIONS.md](docs/DECISIONS.md).

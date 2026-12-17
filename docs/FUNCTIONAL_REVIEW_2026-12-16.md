@@ -7,11 +7,12 @@ Files and tests are named so each claim can be checked.
 ## The short answers
 
 - **Is it functional?** As a one-person demo, yes: every flow works inside one browser tab. As a tool
-  several people share, not yet. Five things stop it (below).
-- **If staff fill out their availability, will it go to a manager?** Not on the public demo: each
-  browser tab keeps its own copy of the plans, gone on reload. It will once Roundup runs on one shared
-  server with one shared store. Even then nobody is notified: the manager sees it on Home or Team
-  availability.
+  several people share, not yet. Five things stopped it on Dec 16 (below); the first is fixed since.
+- **If staff fill out their availability, will it go to a manager?** On the public demo, yes, since this
+  review: everyone using it now shares one demo store, so a staff member's answer reaches the manager
+  testing next to them. That store starts over each night, and whenever the live copy restarts or loads
+  new code. (On Dec 16 each browser tab kept its own copy, gone on reload.) Nobody is notified: the
+  manager sees it on Home or Team availability.
 - **Is it time for Entra ID sign-in and a "god mode"?** Yes. Half is built and tested
   (`roundup/auth.py`). Build the other half now, on Azure with sample data: an Admin role that can view
   as anyone, the signed-in person in every change-log row, and one shared store for testers.
@@ -29,7 +30,7 @@ result. Runs A to J are listed at the end.
 | Flow | Grade | Evidence |
 |---|---|---|
 | Staff sends a weekly availability, a manager approves it, it changes who is free | Works, one tab | Run A: a week with 1 date off waited; once approved, that date had no hours and the person dropped out of "Who could cover" for it. `tests/test_availability_requests.py` |
-| The same, with staff and manager in two browsers | Broken on the demo | Run B: the manager's session had none of the staff member's answer. `ui.open_store` keeps one store per session in sample mode |
+| The same, with staff and manager in two browsers | Broken on the demo on Dec 16; works since | Run B: the manager's session had none of the staff member's answer, because `ui.open_store` kept one store per session in sample mode. Fixed after this review: the demo shares one store (`DEMO_STORE = "shared"`; `tests/test_pages.py`, `test_the_demo_is_shared_so_a_published_plan_reaches_the_board`) |
 | Time off asked, then approved | Partly | Works (`tests/test_pages.py`), but the manager's Home tile doesn't count time-off asks (run D; `views/home.py`, `_waiting_answers`) |
 | A manager asks for availability, staff answer | Works, one tab | Run C: a request to Equestrian instructors showed on their My availability and Home. Nobody is told: "Roundup doesn't send email" (`views/team_availability.py`) |
 | Volunteer availability | Works, one tab | Saved at once, no approval (`store.SELF_APPROVED`). The reminder list marked "IDs only" holds IDs made from volunteers' names (run J) |
@@ -45,13 +46,17 @@ result. Runs A to J are listed at the end.
 
 ### What breaks a real multi-person test
 
-1. **Each tab has its own throwaway plans** on the demo (`ui.open_store`). Answers, requests and
-   approvals never cross between people, and a reload wipes them. The page says so (`views/assign.py`,
-   `mode_note`).
+1. **Fixed since this review.** On Dec 16 each browser tab had its own throwaway plans on the demo, so
+   answers, requests and approvals never crossed between people. Now everyone using the public demo
+   shares one demo store (`ui.open_store`, `store.shared_demo_store`): it starts over each night,
+   whenever the live copy restarts or loads new code, and when someone chooses **Start the demo over**
+   under **Demo data** (on the public demo, with the owner's reset code). The page says so
+   (`views/assign.py`, `mode_note`).
 2. **No sign-in, so anyone can be anyone,** and the change log can't tell testers apart: it keeps the
    "View as" role, never the person (`store._audit`).
 3. **Nobody is notified.** Requests, answers and approvals wait until someone opens Roundup.
-4. **The only shared store is a file on the owner's PC** (`data/raw/roundup.db`). Nothing is on Azure yet.
+4. **The only shared store for real data is a file on the owner's PC** (`data/raw/roundup.db`). Nothing
+   is on Azure yet.
 5. **People have no stable identity.** IDs are made from display names (`sources/common.py`,
    `staff_id_for`) and the staff list from calendar attendees (`data.build_staff`). In the sample, 13 of
    38 staff, all from the ski and Equestrian sheets, have no email, so sign-in can't match them (run I).
@@ -80,7 +85,8 @@ without sign-in (`.github/workflows/azure-deploy.yml`). `docs/AZURE_DEPLOY.md` h
 **What's missing.** An Admin role, and any way to view as someone else once sign-in is on. The
 person's name and permanent Entra ID in the change log (App Service sends the ID as
 `X-MS-CLIENT-PRINCIPAL-ID`; Roundup doesn't read it). Matching for people who aren't on Outlook
-calendars. A store that testers share. Anything created in Azure.
+calendars. A store that testers share on Azure (the public demo has shared one since this review).
+Anything created in Azure.
 
 **Design.**
 
@@ -144,7 +150,7 @@ About one to two weeks with tests, plus IT's Azure setup. S is up to 2 days, M 1
 
 | Schedule | Today | Gap | Needed | Size |
 |---|---|---|---|---|
-| 8 shared Outlook calendars (Adventure, Custom, Vehicle, Camps, Intern, Equestrian, Volunteer, COACH Interns) | `/refresh-data` by hand through Claude Code | Manual, one PC | A calendar-reader app (IT ask 5); finish `load_live_graph()` (a stub), reading changes every 15 minutes | M |
+| 8 shared Outlook calendars (Adventure, Custom, Vehicle, Camps, Intern, Equestrian, Volunteer, COACH Interns) | `/refresh-data` by hand through Claude Code | Manual, one PC | A calendar-reader app (section 5, IT ask 5); finish `load_live_graph()` (a stub), reading changes every 15 minutes | M |
 | Ski & Snowboard Outlook calendar | Not read | No access | Its owner shares it, or it joins the reader's scope | S |
 | Bookings made straight on a room's calendar | Not read: rooms come from events on the shared calendars | Missed bookings | Room mailboxes in the reader's scope | S |
 | Salesforce offerings, lodge stays, group estimates | Metabase copy, by hand | As old as the last refresh | The read-only reader (built, off): integration user, mapping, two-week parallel run | S build, M admin |
@@ -154,7 +160,7 @@ About one to two weeks with tests, plus IT's Azure setup. S is up to 2 days, M 1
 | Ski volunteer and CE sheets | Import commands, layout TO CONFIRM | No real export seen yet (`sources/ski_extra.py`) | Real exports, then the same service account | S |
 | Big Picture workbook | Import command, layout TO CONFIRM | Nobody has sent a copy yet (`sources/bigpicture.py`) | Confirm the layout; read it from where the team keeps it | S |
 | School district visits | A hand-kept CSV | Fine once a term | A small form, if wanted | S |
-| Staff list | Calendar attendees plus `staff_overrides.csv` | No stable ID; sheet-only staff unmatched | The People table, filled from Microsoft 365 (IT ask 6) | M |
+| Staff list | Calendar attendees plus `staff_overrides.csv` | No stable ID; sheet-only staff unmatched | The People table, filled from Microsoft 365 (section 5, IT ask 6) | M |
 | Roundup's own plans | SQLite on the owner's PC | Not shared | The Azure share now; Salesforce objects later | M |
 | Paid leave, participant records | Not read | By design | Keep out | None |
 

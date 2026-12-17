@@ -11,15 +11,19 @@ for? These people, in this order:
 
 | Who | Their question | Main screen | What they can change in the demo |
 |---|---|---|---|
-| Program managers and schedulers | Is my day covered, and what's broken? | Their program view, Conflicts, Booking | Assignments, availability, duties, volunteer needs, change requests, exports |
-| Leadership (the chief programming officer and the associate program directors) | The whole picture of the day and week | Home, the time-block overlay | Nothing (view only) |
-| Instructors, specialists and interns (many without Salesforce, some without Outlook) | Where am I, when, and with what? | My schedule, `.ics`, the TV board | Their own availability (proposed; a manager approves) |
-| Volunteer team | What volunteer needs are there, and are they covered? | Volunteer needs | Volunteer needs, the HandsOn Connect export |
-| Lodge and operations | Rooms, turnovers, vans | Lodge by night, Vehicles & rooms | Nothing (view only) |
+| Program managers and schedulers | Is my day covered, and what's broken? | Their program view, Conflicts, Booking | Assignments, availability, duties, volunteer needs, change requests, exports, open shifts to offer; on Conflicts, the hits and rules for their own programs |
+| Leadership (the chief programming officer and the associate program directors) | The whole picture of the day and week | Home, the time-block overlay | On Conflicts only: clear any hit, and decide the hours, days-off and specialist-hours rules and their exceptions |
+| Instructors, specialists and interns (many without Salesforce, some without Outlook) | Where am I, when, and with what? | My schedule, `.ics`, the TV board | Their own availability (proposed; a manager approves), and their shifts: confirm one, say they can't make it, or pick up one offered to them |
+| Volunteer team | What volunteer needs are there, and are they covered? | Volunteer needs | Volunteer needs and volunteer spots to offer, availability requests to volunteers, the HandsOn Connect export; on Conflicts, volunteers still needed |
+| Lodge and operations | Rooms, turnovers, vans | Lodge by night, Vehicles & rooms | On Conflicts only: the hits and rules about vehicles, rooms and lodge turnovers |
 | Shared screens | What's happening now? | The TV board | Nothing; display role only |
 
 The sidebar's **View as** picks one of these roles. There's no sign-in yet, so the roles only show
-what each person would see and change; they don't protect anything.
+what each person would see and change; they don't protect anything. The Conflicts rights are the
+owner's decision of Dec 16, 2026: Leadership, Lodge and operations and the Volunteer team review and
+edit for what they answer for, and Group reservations, which runs no rule of its own, reviews only (it
+may say "I'm on it" on a check). Details are under "Who may act on Conflicts" in
+[DECISIONS.md](DECISIONS.md#who-may-act-on-conflicts).
 
 ## Three doors, one record
 
@@ -57,8 +61,8 @@ Writes to Salesforce are earned in this order:
    applies. Roundup only produces files shaped like that object; it writes nothing.
 4. Each new kind of write, approved on its own.
 
-Roundup itself writes to two places only: its own store (`data/raw/roundup.db`; in sample mode a
-throwaway in-memory copy) and export files under `data/raw/exports/`.
+Roundup itself writes to two places only: its own store (`data/raw/roundup.db`; in sample mode one
+shared in-memory copy that starts over each night) and export files under `data/raw/exports/`.
 
 **Roundup reads Salesforce; Claude never writes to it.** No AI tool holds Salesforce credentials.
 Live mode is ordinary code that runs on a host NAC approves, with secrets kept on that host.
@@ -112,9 +116,13 @@ like the Salesforce objects they could become (`Roundup_Assignment__c`, `Roundup
 `Roundup_Exception_Approval__c`, `Roundup_Staff_Level__c`, …): assignments and duties (drafts until
 published), weekly hours and time off (never a reason), horses and their time out, change requests,
 approved exceptions, instructor levels, the import files made, and a change log. Who may change what
-follows the table in "Who it's for" (`store.RIGHTS`). In real mode it's one SQLite file,
-`data/raw/roundup.db` (back it up); in sample mode each visitor gets a throwaway copy of
-`data/sample/store_seed.json`.
+follows the table in "Who it's for" (`store.RIGHTS`, narrowed rule by rule in `roundup/rulesettings.py`).
+In real mode it's one SQLite file, `data/raw/roundup.db` (back it up). In sample mode everyone using the
+demo shares one in-memory copy of `data/sample/store_seed.json`, so what one tester sends reaches the
+next. It starts over each night, whenever the app restarts or loads new code, and when someone starts it
+over from **Demo data** in the sidebar (on the public demo, with the owner's reset code). With
+`ROUNDUP_DEMO_STORE=private`, each browser tab gets a copy of its own instead (decision 3 in
+[DECISIONS.md](DECISIONS.md)).
 
 ## Department views
 

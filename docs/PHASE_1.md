@@ -13,6 +13,8 @@
 >
 > The permissions list and technical notes below are kept for reference. Some still apply, such as
 > the Microsoft 365 app registration (B1, B2). The current design is in [ARCHITECTURE.md](ARCHITECTURE.md).
+> What Roundup needs from NAC IT, the Salesforce admin and others now, ready to send, is in
+> [ASKS.md](ASKS.md); the decisions still open are in [DECISIONS.md](DECISIONS.md).
 
 Roundup puts every NAC schedule in one place and flags problems before they happen: a person, van,
 room or horse booked twice, a program outside its time block, a lesson that needs an instructor. This
