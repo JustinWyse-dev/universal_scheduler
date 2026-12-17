@@ -8,7 +8,9 @@ all". Then a calendar file to add to Outlook or a phone; a link to My availabili
 are sent) and "Ask for time off", which a program manager approves on Team availability. Neither time off
 nor Can't make it asks why.
 
-Other roles pick a person (a manager checking someone's week). Drafts show only to people who plan.
+Other roles pick a person (a manager checking someone's week). A staff member or volunteer Roundup can't
+match to anyone sees nothing personal and never a list of staff: only UNMATCHED. Drafts show only to
+people who plan.
 """
 from __future__ import annotations
 
@@ -25,11 +27,13 @@ from . import answer, assign
 
 PAGE = "my"
 PERSONAL = ("Staff member", "Volunteer")
+UNMATCHED = "We couldn't match you to a schedule yet; the Roundup administrator can link you."
 
 
 def _person(ctx: ui.Context) -> tuple[str, str] | None:
-    if ctx.view.role in PERSONAL and ctx.view.staff_id:
-        return ctx.view.staff_id, ctx.view.staff_name
+    if ctx.view.role in PERSONAL:
+        # Their own schedule or nothing: never a picker of everyone's.
+        return (ctx.view.staff_id, ctx.view.staff_name) if ctx.view.staff_id else None
     staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"].sort_values("name")
     if staff.empty:
         return None
@@ -199,7 +203,10 @@ def render(ctx: ui.Context) -> None:
     if picked is None:
         with head:
             ui.show_title("My schedule", "My schedule")
-        st.info("No staff found on the shared calendars.")
+        if ctx.view.role in PERSONAL:
+            st.info(UNMATCHED, icon=":material/link_off:")
+        else:
+            st.info("No staff found on the shared calendars.")
         return
     staff_id, name = picked
     first = ui.current_day(ctx)

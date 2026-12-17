@@ -5,7 +5,8 @@ answer stands. Then one form: tick the parts of each weekday they can work, pick
 and send. An instructor's goes to a program manager to approve; a volunteer's is saved at once. When
 nothing has changed, one button says so. Underneath: what they've sent before.
 
-Program managers (and the volunteer team, for volunteers) can open anyone's and fill it in for them.
+Program managers (and the volunteer team, for volunteers) can open anyone's and fill it in for them. An
+instructor or volunteer Roundup can't match to anyone never gets that picker: only UNMATCHED.
 No reason is ever asked for or kept for time off.
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ import streamlit as st
 from .. import avail, icons, planning, people, rules, ui
 from .. import config as C
 from . import assign
+from .my_schedule import UNMATCHED
 
 PAGE = "my-availability"
 OWN_ROLES = ("Staff member", "Volunteer")
@@ -36,8 +38,9 @@ def _choices(ctx: ui.Context) -> pd.DataFrame:
 
 def _person(ctx: ui.Context) -> dict | None:
     staff = ctx.snap.staff
-    if ctx.view.role in OWN_ROLES and ctx.view.staff_id:
-        row = staff[staff["staff_id"] == ctx.view.staff_id]
+    if ctx.view.role in OWN_ROLES:
+        # Their own availability or nothing: never a picker of everyone's.
+        row = staff[staff["staff_id"] == ctx.view.staff_id] if ctx.view.staff_id else staff.iloc[0:0]
         return row.iloc[0].to_dict() if not row.empty else None
     pool = _choices(ctx).sort_values("name")
     if pool.empty:
@@ -186,7 +189,10 @@ def render(ctx: ui.Context) -> None:
             name = people.short_name(person["name"]) if person["role"] == "volunteer" else person["name"]
             ui.show_title("My availability", f"{name}'s availability")
     if person is None:
-        st.info("Pick yourself under “View as” in the menu to send your availability.")
+        if ctx.view.role in OWN_ROLES:
+            st.info(UNMATCHED, icon=":material/link_off:")
+        else:
+            st.info("No staff found on the shared calendars.")
         return
     today = ui.today(ctx)
     narrow = ui.is_phone()

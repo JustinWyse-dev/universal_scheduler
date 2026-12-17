@@ -331,22 +331,51 @@ class Context:
         return self.snap.mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
 
 
+DEMO_RESET_CODE = "ROUNDUP_DEMO_RESET_CODE"
+DEMO_WRONG = "That code isn't right, so nothing was cleared."
+
+
+def demo_reset_code() -> str:
+    """The code that starts the shared demo over: the Streamlit secret ROUNDUP_DEMO_RESET_CODE, or else the
+    environment variable of that name. Neither set: nobody can clear the demo from the app."""
+    import os
+    try:
+        code = st.secrets.get(DEMO_RESET_CODE, "")
+    except Exception:  # no secrets file at all
+        code = ""
+    return str(code or os.environ.get(DEMO_RESET_CODE, "")).strip()
+
+
 def _start_demo_over() -> None:
+    import hmac
+    code, typed = demo_reset_code(), str(st.session_state.get("demo_reset_code") or "").strip()
+    if not code or not hmac.compare_digest(typed.encode("utf-8"), code.encode("utf-8")):
+        st.session_state["_rb_demo_wrong"] = True  # a wrong code changes nothing
+        st.toast(DEMO_WRONG, icon=":material/error:")  # seen even if the pop-over has closed
+        return
     rstore.reset_demo_store(day=data.mountain_today().isoformat())
     st.toast("The demo is back to its starting schedule.", icon=":material/restart_alt:")
 
 
 def _demo_box(mode: str) -> None:
-    """Sample mode: say that testers share one demo, and let anyone start it over."""
+    """Sample mode: say plainly that everyone using the demo sees the same changes. Starting it over for
+    everyone takes the reset code (demo_reset_code), and isn't offered at all when no code is set."""
     if mode != "sample" or C.DEMO_STORE != "shared":
         return
     with st.expander("Demo data", icon=":material/science:"):
-        st.caption("Everyone trying this demo shares one invented schedule, so what you send (availability, "
-                   "an assignment, an approval) reaches the next person and the TV board. It starts over "
-                   "each night.")
+        st.caption("Everyone using this demo sees the same changes: it's one invented schedule, so what you send "
+                   "(availability, an assignment, an approval) reaches the next person and the TV board. It "
+                   "starts over each night and whenever the app is updated.")
+        if not demo_reset_code():
+            return
         with st.popover("Start the demo over", icon=":material/restart_alt:", width="stretch"):
-            st.markdown("This clears every tester's changes, not just yours.")
-            st.button("Clear everyone's changes", key="demo_reset", type="primary", on_click=_start_demo_over)
+            st.markdown("This clears everyone's changes, not just yours. It takes the demo's reset code.")
+            with st.form("demo_reset_form", clear_on_submit=True, border=False):
+                st.text_input("Reset code", type="password", key="demo_reset_code", autocomplete="off")
+                st.form_submit_button("Clear everyone's changes", key="demo_reset", type="primary",
+                                      on_click=_start_demo_over)
+            if st.session_state.pop("_rb_demo_wrong", False):
+                st.error(DEMO_WRONG, icon=":material/error:")
 
 
 def _sidebar_mode() -> str:
@@ -555,8 +584,9 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
             sid = st.selectbox("Volunteer", list(labels), format_func=labels.get, key="view_volunteer")
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
     elif role == C.DISPLAY_ROLE:
-        st.caption("Shows only the ski TV board, as the screen upstairs does. On the TV itself, add "
-                   "`?board=ski-tv` to the address: no menus, nothing to click.")
+        st.caption("Shows the TV board for every program. On a TV itself, add `?board=tv` to the address for the "
+                   "lobby board (every program; no menus, nothing to click), `?board=tv&programs=equestrian,rec` "
+                   "for only some programs, or `?board=ski-tv` for the ski sheet board upstairs.")
     return view
 
 

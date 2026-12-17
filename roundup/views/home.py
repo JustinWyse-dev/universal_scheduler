@@ -29,6 +29,7 @@ from .. import config as C
 from .. import avail, icons, overlay, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from . import answer, offer
+from .my_schedule import UNMATCHED
 from .programs import _cell
 
 PAGE = "home"
@@ -377,14 +378,22 @@ def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, on: set[str]) ->
 # The numbers for the day (tiles), per role
 # ---------------------------------------------------------------------------
 def _waiting_answers(ctx: ui.Context) -> int:
-    r = ctx.plans.availability_responses
-    if r is None or r.empty:
-        return 0
-    r = r[r["status"] == "proposed"]
-    if ctx.view.programs:
-        team = set(ctx.snap.staff.loc[ctx.snap.staff["department"].isin(ctx.view.programs), "staff_id"])
-        r = r[r["staff_id"].isin(team)]
-    return int(len(r))
+    """Availability waiting for a program manager, counted as To do counts it: each week sent in, and each
+    time off or change of hours asked for on its own (a week's own rows count once, as the week). Only the
+    manager's programs, when they've picked any."""
+    staff = ctx.snap.staff
+    team = (set(staff.loc[staff["department"].isin(ctx.view.programs), "staff_id"]) if ctx.view.programs
+            else set(staff["staff_id"]))
+    n = 0
+    for table in ("availability_responses", "availability_patterns", "availability_exceptions"):
+        df = getattr(ctx.plans, table, None)
+        if df is None or df.empty:
+            continue
+        keep = (df["status"] == "proposed") & df["staff_id"].isin(team)
+        if table != "availability_responses" and "submission_id" in df.columns:
+            keep &= df["submission_id"].fillna("").astype(str) == ""
+        n += int(keep.sum())
+    return n
 
 
 def _go_team() -> None:
@@ -456,7 +465,8 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
                   "ids": list(work["event_id"]) if not work.empty else []}
         if role == "Program manager":
             waiting = _waiting_answers(ctx)
-            second = {"n": waiting, "label": "availability answers to approve", "icon": "approve",
+            second = {"n": waiting, "icon": "approve",
+                      "label": "availability answer to approve" if waiting == 1 else "availability answers to approve",
                       "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
         tiles = [programs, second, red, orange, conf]
     with st.container(key="rb_kpis", horizontal=True):
@@ -569,7 +579,7 @@ def _personal(ctx: ui.Context) -> None:
     first = name.split()[0] if name else ""
     _toolbar(ctx, day, title="My day")
     if not ctx.view.staff_id:
-        st.info("Choose who you are under “View as” in the menu.")
+        st.info(UNMATCHED, icon=":material/link_off:")
         return
     # What's waiting on them comes first: availability they've been asked for, shifts to confirm.
     _todo_panel(ctx)
