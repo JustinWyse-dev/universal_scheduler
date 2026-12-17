@@ -41,8 +41,10 @@ def _volunteers_needed(notes: str) -> int:
 
 def needs_of(ev) -> list[tuple[str, int, str]]:
     """(kind, how many, plain detail) for one event; [] when it has everything it needs."""
+    from .planning import DECLINED_VOL_TAG, UNCOVERED_TAG, VOL_ADDED_TAG
     out = []
     notes = ev.get("notes") or ""
+    tags = [str(t) for t in (ev.get("tags") if isinstance(ev.get("tags"), (list, tuple)) else [])]
     if "NOT STAFFED" in notes:
         if ev["source"] == "ski_schedule":
             out.append(("instructor", 1, "No instructor on the ski sheet"))
@@ -53,12 +55,18 @@ def needs_of(ev) -> list[tuple[str, int, str]]:
             out.append(("staff", 1, "A duty planned in Roundup with nobody on it yet" + (" (draft)" if draft else "")))
         else:
             out.append(("staff", 1, "In the red “Not Staffed” category on the calendar"))
+    elif UNCOVERED_TAG in tags:
+        # The one person on it said in Roundup they can't make it.
+        kind = "instructor" if ev.get("event_type") in C.PROGRAM_EVENT_TYPES else "staff"
+        out.append((kind, 1, "The person on it can't make it (said so in Roundup)"))
     elif (ev["source"] == "portal" and pd.notna(ev.get("staff_expected")) and pd.notna(ev.get("staff_assigned"))
           and ev["staff_assigned"] < ev["staff_expected"]):
         short = int(ev["staff_expected"] - ev["staff_assigned"])
         out.append(("staff", short, f"{int(ev['staff_assigned'])} of {int(ev['staff_expected'])} expected staff "
                                     "assigned in Salesforce"))
-    vols = _volunteers_needed(notes)
+    # A volunteer who can't make it leaves a spot to fill again; one who picked a spot up in Roundup fills it.
+    vols = max(0, _volunteers_needed(notes) + sum(t.startswith(DECLINED_VOL_TAG + ":") for t in tags)
+               - sum(t.startswith(VOL_ADDED_TAG + ":") for t in tags))
     if vols:
         out.append(("volunteers", vols, f"{vols} more volunteer{'s' if vols != 1 else ''} needed"))
     if ev["source"] == "equestrian_schedule" and pd.notna(ev.get("booked")):

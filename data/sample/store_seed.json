@@ -2071,11 +2071,25 @@
    "summary": "Asked for a staff swap on Indoor Climbing - Winter Session 1 (Mon Dec 14)"
   },
   {
+   "at": "2026-12-13T10:00:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "availability_requests",
+   "summary": "Asked Ski & Snowboard instructors for their January availability"
+  },
+  {
    "at": "2026-12-13T15:00:00",
    "role": "Program manager",
    "action": "published",
    "table_name": "assignments",
    "summary": "Put Tatum Summit on TB - Sample Rehab Partners"
+  },
+  {
+   "at": "2026-12-14T07:40:00",
+   "role": "Staff member",
+   "action": "added",
+   "table_name": "confirmations",
+   "summary": "Confirmed: Ski & Snowboard shift \u00b7 supervisor AM/PM (Fri Dec 18)"
   },
   {
    "at": "2026-12-14T08:05:00",
@@ -2104,6 +2118,13 @@
    "action": "added",
    "table_name": "horse_unavailable",
    "summary": "Pepper out on Tue Dec 15 (vet or farrier)"
+  },
+  {
+   "at": "2026-12-15T18:00:00",
+   "role": "Staff member",
+   "action": "added",
+   "table_name": "confirmations",
+   "summary": "Hollis Granite can't make it: CY - Sample Community Club (Thu Dec 17)"
   }
  ],
  "availability_requests": [
@@ -2126,6 +2147,16 @@
    "due_day": "2026-12-23",
    "status": "open",
    "created_by_role": "Volunteer team"
+  },
+  {
+   "title": "January ski availability",
+   "audience": "instructors",
+   "department": "Ski & Snowboard",
+   "first_day": "2027-01-04",
+   "last_day": "2027-01-31",
+   "due_day": "2026-12-19",
+   "status": "open",
+   "created_by_role": "Program manager"
   }
  ],
  "availability_responses": [
@@ -2200,6 +2231,26 @@
    "status": "approved",
    "proposed_by_role": "Volunteer",
    "created_at": "2026-12-12T11:00:00"
+  }
+ ],
+ "confirmations": [
+  {
+   "event_id": "ski:7168ff029ec02fe9",
+   "staff_id": "alpine-powder",
+   "state": "confirmed",
+   "note": null,
+   "by_role": "Staff member",
+   "status": "active",
+   "created_at": "2026-12-14T07:40:00"
+  },
+  {
+   "event_id": "outlook:adventureschedule:10cc20743264ecc3",
+   "staff_id": "hollis-granite",
+   "state": "declined",
+   "note": "I could take another shift that week",
+   "by_role": "Staff member",
+   "status": "active",
+   "created_at": "2026-12-15T18:00:00"
   }
  ]
 }

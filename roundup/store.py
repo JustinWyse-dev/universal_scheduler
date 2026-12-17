@@ -4,7 +4,8 @@ What lives here (nothing else does): weekly availability and time off, duties (b
 MOD, trainings, intern administrivia), assignments of a person, horse, room, vehicle or equipment to an
 event (or one in place of another, or a new time), the horse roster and when a horse can't work,
 volunteer needs, change requests, export batches, exceptions approved and conflicts reviewed on the
-Conflicts page, rules changed there from the catalog's defaults, and the audit log.
+Conflicts page, rules changed there from the catalog's defaults, shift answers ("I'll be there" or "I
+can't make it"), open shifts offered to people, and the audit log.
 
 - **Real data:** SQLite at `data/raw/roundup.db` (git-ignored, stays on this machine).
 - **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`. With
@@ -26,6 +27,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -96,6 +98,7 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
     "assignments": ("Roundup_Assignment__c", [
         ("event_id", "TEXT NOT NULL", "Event_Key__c"),         # the event's id in Roundup (a Salesforce Id once live)
         ("kind", "TEXT NOT NULL", "Type__c"),                  # staff | horse | room | vehicle | equipment | move
+                                                               # | volunteer (a volunteer who picked up a spot)
         ("value", "TEXT NOT NULL", "Assigned__c"),             # staff id, or the resource's name; move: "start/end"
         ("status", "TEXT NOT NULL DEFAULT 'draft'", "Status__c"),  # draft | published | dropped (a move whose
                                                                # booking changed in its source; never applied)
@@ -186,17 +189,51 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("record_id", "INTEGER", "Record__c"),
         ("summary", "TEXT", "Summary__c"),                     # plain words; never a reason for time off
     ]),
+    "confirmations": ("Roundup_Shift_Confirmation__c", [       # "I'll be there" or "I can't make it"
+        ("event_id", "TEXT NOT NULL", "Event_Key__c"),
+        ("staff_id", "TEXT NOT NULL", "Staff__c"),
+        ("state", "TEXT NOT NULL", "State__c"),                # confirmed | declined
+        ("note", "TEXT", "Note__c"),                           # blank or one of ANSWER_NOTES; never free text
+        ("by_role", "TEXT", "By_Role__c"),
+        ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | replaced (by a newer answer)
+        ("volunteer", "INTEGER", "Volunteer__c"),              # 1: a volunteer's answer (counted, never named)
+    ]),
+    "shift_offers": ("Roundup_Shift_Offer__c", [               # an open shift offered to people (one row each)
+        ("batch", "TEXT NOT NULL", "Offer_Key__c"),            # one offer to several people
+        ("event_id", "TEXT NOT NULL", "Event_Key__c"),
+        ("kind", "TEXT NOT NULL", "Need__c"),                  # instructor | staff | volunteers (needs.KINDS)
+        ("spots", "INTEGER NOT NULL DEFAULT 1", "Spots__c"),   # how many of the people asked can take it
+        ("staff_id", "TEXT NOT NULL", "Staff__c"),             # the person asked
+        ("status", "TEXT NOT NULL DEFAULT 'open'", "Status__c"),  # open | taken | passed | gone | filled | withdrawn
+        ("offered_by_role", "TEXT", "Offered_By_Role__c"),
+    ]),
 }
 
 DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing", "schooling": "Horse schooling",
               "mod": "Manager on duty (MOD)", "training": "Training", "admin": "Administrivia", "other": "Other duty"}
 HORSE_REASONS = ("Rest day", "Vet or farrier", "Retiring", "Other")
 ASSIGN_KINDS = ("staff", "horse", "room", "vehicle", "equipment")
+# A volunteer who picked up a spot offered to them: an assignment of its own kind, never "staff", so they fill
+# a volunteer spot and are never listed as the event's staff or instructor (planning.merge).
+VOLUNTEER = "volunteer"
 DRAFT, PUBLISHED = "draft", "published"
 # A review of a rule hit (Conflicts): someone has it in hand, or it isn't a problem (and why).
 REVIEW_STATES = {"in_hand": "In hand", "not_a_problem": "Not a problem"}
 REVIEW_REASONS = ("Same booking entered twice", "Fine as booked", "Data slip in the source", "Other")
 NOTE_MAX = 200
+# A shift answer ("I'll be there" / "I can't make it"). Its note is one of a few fixed choices, never free
+# text: free text invites a health or personal reason, which Roundup never keeps. Only planners see it.
+CONFIRMED, DECLINED = "confirmed", "declined"
+ANSWER_NOTE_MAX = 120
+ANSWER_NOTES = ("I could take another shift that week", "I could swap with someone")
+# Open shifts offered to people: what can be offered (a need from needs.KINDS) and where each offer stands.
+# "gone": someone else took the last place; "filled": the need was filled another way, so the offer closed.
+OFFER_KINDS = ("instructor", "staff", "volunteers")
+OFFER_OPEN, OFFER_TAKEN, OFFER_PASSED, OFFER_GONE, OFFER_WITHDRAWN = "open", "taken", "passed", "gone", "withdrawn"
+OFFER_FILLED = "filled"
+# What take_offer says: picked up, or why not (each worded on Home, views/offer.py).
+TAKE_OK, TAKE_TAKEN, TAKE_WITHDRAWN, TAKE_ANSWERED, TAKE_FILLED, TAKE_CANCELLED = (
+    "ok", "taken", "withdrawn", "answered", "filled", "cancelled")
 
 # What each "View as" role may change (section 7 of the build brief). Everything else is view only.
 # The Conflicts page needs three more: "review" (I'm on it, Not a problem), "rules" (Conflicts > Rules) and
@@ -206,13 +243,16 @@ NOTE_MAX = 200
 # the role that runs what the rule is about. Leadership approves hours and days off; Lodge & operations
 # vehicles and rooms; the volunteer team volunteers still needed. Leadership may also clear any hit. Group
 # reservations runs no rule, so it clears nothing: it may say "I'm on it" on a check.
+# Shifts: "confirm" answers for your own shifts (I'll be there / I can't make it) and picks up a shift
+# offered to you; "confirmations" answers for anyone. "offers": offer an open shift to people (volunteer
+# spots need only "volunteer_needs", so the volunteer team can offer those).
 RIGHTS: dict[str, set[str]] = {
     "Leadership": {"review", "rules", "overrides"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
                         "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels",
-                        "requests", "review", "rules"},
-    "Staff member": {"own_availability"},
-    "Volunteer": {"own_availability"},
+                        "requests", "review", "rules", "confirmations", "offers"},
+    "Staff member": {"own_availability", "confirm"},
+    "Volunteer": {"own_availability", "confirm"},
     "Volunteer team": {"volunteer_needs", "exports", "requests", "review", "rules", "overrides"},
     "Lodge & operations": {"review", "rules", "overrides"},
     "Group reservations": {"review"},
@@ -224,7 +264,8 @@ TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions
                "horse_unavailable": "horses", "volunteer_needs": "volunteer_needs",
                "change_requests": "change_requests", "export_batches": "exports", "overrides": "overrides",
                "staff_levels": "levels", "availability_requests": "requests",
-               "availability_responses": "availability", "reviews": "review", "rule_settings": "rules"}
+               "availability_responses": "availability", "reviews": "review", "rule_settings": "rules",
+               "confirmations": "confirmations", "shift_offers": "offers"}
 # Roles whose own availability needs no approval: a volunteer's is an offer, not working hours.
 SELF_APPROVED = {"Volunteer"}
 
@@ -235,6 +276,11 @@ def can(role: str, right: str) -> bool:
 
 def can_edit_anything(role: str) -> bool:
     return bool(RIGHTS.get(role))
+
+
+def can_offer(role: str, kind: str) -> bool:
+    """May this role offer an open shift of this kind? Program managers any; the volunteer team, volunteer spots."""
+    return kind in OFFER_KINDS and (can(role, "offers") or (kind == "volunteers" and can(role, "volunteer_needs")))
 
 
 def schema_sql() -> str:
@@ -261,6 +307,11 @@ def _now() -> str:
 
 class NotAllowed(PermissionError):
     """The role can't make this change (the page also hides the form; this is the backstop)."""
+
+
+class NotFree(Exception):
+    """The person picking up an offered shift isn't free then any more; the message says why in plain words
+    ("you're on Morning lesson then (9:00 AM–12:00 PM)"). Nothing is written and the offer stays open."""
 
 
 @dataclass
@@ -342,12 +393,18 @@ class Store:
             return int(self.conn.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()[0])
 
     def fingerprint(self) -> str:
-        """Changes whenever anything the schedule reads changes (for caching the merged schedule)."""
+        """Changes whenever anything the schedule reads changes (for caching the merged schedule).
+
+        Of the shift answers only the ones that aren't a plain "confirmed" count: a confirmation changes
+        nothing in the schedule (so it doesn't redo every check), a "can't make it" takes the person off."""
         h = hashlib.sha256()
         for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
                       "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
-                      "availability_requests", "availability_responses", "reviews", "rule_settings"):
+                      "availability_requests", "availability_responses", "reviews", "rule_settings",
+                      "shift_offers"):
             h.update(self.rows(table).to_csv(index=False).encode())
+        answers = self.rows("confirmations")
+        h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
         return h.hexdigest()[:16]
 
     # -- writing (every write checks the role and lands in the audit log) -------
@@ -509,6 +566,216 @@ class Store:
             raise NotAllowed(f"{role} can't publish")
         for row_id in ids:
             self.update(table, row_id, role, summary, action="published", check=False, status=PUBLISHED)
+
+    def confirm_shift(self, role: str, own_staff_id: str, staff_id: str, event_id: str, state: str,
+                      note: str = "", summary: str = "", volunteer: bool | None = None) -> int:
+        """A person's answer for one shift or lesson: "confirmed" (I'll be there) or "declined" (I can't
+        make it). Staff and volunteers answer for themselves; a program manager can answer for anyone (who
+        phoned in, say). The newest answer counts: an earlier one is marked replaced (and its note cleared).
+        The note is a few words for the manager and never goes in the audit log; no reason is asked for.
+        `volunteer` marks a volunteer's answer (None: not said)."""
+        if state not in (CONFIRMED, DECLINED):
+            raise ValueError(f"state must be {CONFIRMED!r} or {DECLINED!r}")
+        own = bool(staff_id) and staff_id == own_staff_id and can(role, "confirm")
+        if not (can(role, "confirmations") or own):
+            raise NotAllowed(f"{role} can only answer for their own shifts")
+        note = " ".join(str(note or "").split())
+        note = note if note in ANSWER_NOTES else ""  # fixed choices only: no free text is ever kept
+        words = "Confirmed" if state == CONFIRMED else "Can't make it"
+        with self._lock:
+            try:
+                new_id = self._answer(role, str(staff_id), str(event_id), state, note, volunteer,
+                                      summary or f"{words}: {event_id}")
+                self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return new_id
+
+    def _answer(self, role: str, staff_id: str, event_id: str, state: str, note: str, volunteer: bool | None,
+                summary: str) -> int:
+        """Write one answer (the caller holds the lock and commits): the older one is replaced, note cleared."""
+        self.conn.execute("UPDATE confirmations SET status = 'replaced', note = NULL WHERE event_id = ? "
+                          "AND staff_id = ? AND status = 'active'", (event_id, staff_id))
+        cur = self.conn.execute(
+            "INSERT INTO confirmations (event_id, staff_id, state, note, by_role, status, volunteer, created_at) "
+            "VALUES (?, ?, ?, ?, ?, 'active', ?, ?)",
+            (event_id, staff_id, state, note or None, role, None if volunteer is None else int(bool(volunteer)),
+             _now()))
+        new_id = int(cur.lastrowid)
+        self._audit(role, "added", "confirmations", new_id, summary)
+        return new_id
+
+    # -- open shifts offered to people (roundup/offers.py) ---------------------
+    def offer_shift(self, role: str, event_id: str, kind: str, staff_ids, spots: int = 1, summary: str = "") -> str:
+        """Offer an open shift (a lesson with no instructor, a volunteer spot) to people: one row each, one
+        audit row for the lot. People already asked (and not yet answered) are skipped; they join the offer
+        still open for the same shift, which then has `spots` more places. Returns the offer's key ('' when
+        everyone was already asked)."""
+        if kind not in OFFER_KINDS:
+            raise ValueError(f"kind must be one of {OFFER_KINDS}")
+        if not can_offer(role, kind):
+            raise NotAllowed(f"{role} can't offer {'volunteer spots' if kind == 'volunteers' else 'shifts'}")
+        import uuid
+        eid = str(event_id)
+        with self._lock:
+            open_rows = self.conn.execute("SELECT batch, staff_id FROM shift_offers WHERE event_id = ? AND kind = ? "
+                                          "AND status = 'open'", (eid, kind)).fetchall()
+            asked = {r[1] for r in open_rows}
+            ids = [s for s in dict.fromkeys(str(x).strip() for x in staff_ids) if s and s not in asked]
+            if not ids:
+                return ""
+            batch = open_rows[0][0] if open_rows else uuid.uuid4().hex[:12]
+            taken = self.conn.execute("SELECT COUNT(*) FROM shift_offers WHERE batch = ? AND status = 'taken'",
+                                      (batch,)).fetchone()[0]
+            places = int(taken) + max(1, int(spots or 1))
+            now, first = _now(), None
+            for sid in ids:
+                cur = self.conn.execute(
+                    "INSERT INTO shift_offers (batch, event_id, kind, spots, staff_id, status, offered_by_role, "
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (batch, eid, kind, places, sid, OFFER_OPEN, role, now))
+                first = first or int(cur.lastrowid)
+            self.conn.execute("UPDATE shift_offers SET spots = ? WHERE batch = ?", (places, batch))
+            self._audit(role, "offered", "shift_offers", first,
+                        summary or f"Offered {eid} to {len(ids)} {'person' if len(ids) == 1 else 'people'}")
+            self._bump()
+            self.conn.commit()
+        return batch
+
+    def take_offer(self, role: str, own_staff_id: str, offer_id: int, what: str = "", who: str = "",
+                   busy: Callable[[str, str], str] | None = None,
+                   needed: Callable[[str, str], int | None] | None = None) -> str:
+        """The person asked picks the shift up. First come, first served: once its places are taken the rest
+        of the people asked see it as taken. Returns TAKE_OK, or why not: TAKE_TAKEN (someone else took the
+        last place), TAKE_FILLED (filled another way; the offer closes for everyone asked), TAKE_WITHDRAWN (the
+        offer was taken back), TAKE_ANSWERED (they already answered it) or TAKE_CANCELLED (the shift is gone).
+
+        All of it is one transaction inside the lock. Just before anything is written, `needed(event_id,
+        kind)` says how many more of that kind the shift needs on the fresh schedule as a planner sees it,
+        drafts included (None: cancelled or gone), and `busy(staff_id, event_id)` whether the person is still
+        free then (offers.clash: nothing else of theirs at the time, no time off). A non-empty answer from
+        `busy` raises NotFree with it: nothing is written and the offer stays open for everyone asked.
+
+        Picked up, a duty gets the person on its own row (still published); a lesson or program gets a
+        published "staff" assignment, as the Assign page would; a volunteer spot a "volunteer" assignment (a
+        volunteer fills a spot and is never listed as staff). Their answer is "confirmed". `what` and `who`
+        word the audit log; a volunteer is always "A volunteer" there."""
+        with self._lock:
+            try:
+                result = self._take(role, own_staff_id, int(offer_id), what, who, busy, needed)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return result
+
+    def _take(self, role, own_staff_id, offer_id, what, who, busy, needed) -> str:
+        row = self.conn.execute("SELECT batch, event_id, kind, spots, staff_id, status FROM shift_offers WHERE id = ?",
+                                (offer_id,)).fetchone()
+        if row is None:
+            return TAKE_WITHDRAWN
+        batch, eid, kind, spots, sid, status = row
+        sid, eid = str(sid), str(eid)
+        if not (sid and sid == own_staff_id and can(role, "confirm")):
+            raise NotAllowed(f"{role} can only pick up a shift offered to them")
+        volunteer = kind == "volunteers"
+        who = "A volunteer" if volunteer else (who or "Someone")
+        what = what or eid
+        if status != OFFER_OPEN:
+            return {OFFER_GONE: TAKE_TAKEN, OFFER_FILLED: TAKE_FILLED, OFFER_WITHDRAWN: TAKE_WITHDRAWN}.get(
+                status, TAKE_ANSWERED)
+        taken = int(self.conn.execute("SELECT COUNT(*) FROM shift_offers WHERE batch = ? AND status = 'taken'",
+                                      (batch,)).fetchone()[0])
+        places = int(spots or 1)
+        if taken >= places:
+            self._close_offer(role, batch, OFFER_GONE, f"Closed the offer of {what}: every place is taken")
+            return TAKE_TAKEN
+        if needed is not None:
+            left = needed(eid, kind)
+            if left is None:
+                return TAKE_CANCELLED
+            if left <= 0:
+                self._close_offer(role, batch, OFFER_FILLED, f"Closed the offer of {what}: it was filled another way")
+                return TAKE_FILLED
+        why = busy(sid, eid) if busy is not None else ""
+        if why:
+            raise NotFree(why)
+        now = _now()
+        duty = (self.conn.execute("SELECT staff_id, status FROM duties WHERE id = ?", (int(eid[5:]),)).fetchone()
+                if eid.startswith("duty-") and eid[5:].isdigit() else None)
+        if duty is not None:  # a Roundup duty: the person goes on the duty itself
+            if duty[1] != PUBLISHED:
+                return TAKE_WITHDRAWN
+            if duty[0]:
+                self._close_offer(role, batch, OFFER_FILLED, f"Closed the offer of {what}: it was filled another way")
+                return TAKE_FILLED
+            self.conn.execute("UPDATE duties SET staff_id = ? WHERE id = ?", (sid, int(eid[5:])))
+            self._audit(role, "changed", "duties", int(eid[5:]), f"Put {who} on {what} (picked up an offer)")
+        else:
+            cur = self.conn.execute(
+                "INSERT INTO assignments (event_id, kind, value, status, created_by_role, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)", (eid, VOLUNTEER if volunteer else "staff", sid, PUBLISHED, role, now))
+            self._audit(role, "added", "assignments", int(cur.lastrowid),
+                        f"Put {who} on {what} (picked up an offer)")
+        self.conn.execute("UPDATE shift_offers SET status = ? WHERE id = ?", (OFFER_TAKEN, offer_id))
+        self._audit(role, "taken", "shift_offers", offer_id, f"{who} picked up {what}")
+        self._answer(role, sid, eid, CONFIRMED, "", volunteer, f"{who} confirmed {what} (picked it up)")
+        if taken + 1 >= places:
+            self._close_offer(role, batch, OFFER_GONE, f"Closed the offer of {what} for the others asked: it's taken")
+        self._bump()
+        return TAKE_OK
+
+    def _close_offer(self, role: str, batch: str, status: str, summary: str) -> int:
+        """Close what's still open in an offer (caller holds the lock and commits): one audit row for all."""
+        ids = [r[0] for r in self.conn.execute("SELECT id FROM shift_offers WHERE batch = ? AND status = 'open'",
+                                               (batch,)).fetchall()]
+        if ids:
+            self.conn.execute("UPDATE shift_offers SET status = ? WHERE batch = ? AND status = 'open'", (status, batch))
+            self._audit(role, status, "shift_offers", int(ids[0]), f"{summary} ({len(ids)} still asked)")
+            self._bump()
+        return len(ids)
+
+    def close_filled_offers(self, role: str, event_id: str, kind: str, summary: str = "") -> int:
+        """The shift no longer needs that kind of person (someone was put on it another way): close what's
+        still open in its offers, so nobody asked is left with a "Pick it up" for a filled need."""
+        with self._lock:
+            batches = [r[0] for r in self.conn.execute(
+                "SELECT DISTINCT batch FROM shift_offers WHERE event_id = ? AND kind = ? AND status = 'open'",
+                (str(event_id), kind)).fetchall()]
+            n = sum(self._close_offer(role, b, OFFER_FILLED, summary or f"Closed the offer of {event_id}: "
+                                                                        "it was filled another way") for b in batches)
+            self.conn.commit()
+        return n
+
+    def pass_offer(self, role: str, own_staff_id: str, offer_id: int, what: str = "", who: str = "") -> None:
+        """"No thanks": the person asked won't take it, and it leaves their list. No reason is asked for."""
+        with self._lock:
+            row = self.get("shift_offers", offer_id)
+            if row is None:
+                return
+            if not (str(row["staff_id"]) == own_staff_id and own_staff_id and can(role, "confirm")):
+                raise NotAllowed(f"{role} can only answer a shift offered to them")
+            who = "A volunteer" if row["kind"] == "volunteers" else (who or "Someone")
+            if row["status"] == OFFER_OPEN:
+                self.update("shift_offers", int(offer_id), role, f"{who} said no thanks to {what or row['event_id']}",
+                            action="passed", check=False, status=OFFER_PASSED)
+
+    def withdraw_offer(self, role: str, batch: str, summary: str = "") -> int:
+        """Take back an offer nobody has answered yet (for the people still asked). Returns how many."""
+        with self._lock:
+            rows = self.conn.execute("SELECT id, kind FROM shift_offers WHERE batch = ? AND status = 'open'",
+                                     (str(batch),)).fetchall()
+            if not rows:
+                return 0
+            if not can_offer(role, rows[0][1]):
+                raise NotAllowed(f"{role} can't withdraw an offer")
+            self.conn.execute("UPDATE shift_offers SET status = 'withdrawn' WHERE batch = ? AND status = 'open'",
+                              (str(batch),))
+            self._audit(role, "withdrawn", "shift_offers", int(rows[0][0]), summary or f"Withdrew offer {batch}")
+            self._bump()
+            self.conn.commit()
+            return len(rows)
 
 
 # ---------------------------------------------------------------------------

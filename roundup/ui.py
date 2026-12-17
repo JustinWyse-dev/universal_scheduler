@@ -143,11 +143,11 @@ class View:
             mask = events["department"].isin(self.programs) | events["staff"].apply(lambda s: bool(team & set(s)))
             return events[mask]
         if self.role == "Staff member" and self.staff_id:
-            return events[events["staff"].apply(lambda s: self.staff_id in s) | (events["event_type"] == "MOD")]
+            return events[planning.on_mask(events, self.staff_id) | (events["event_type"] == "MOD")]
         if self.role == "Volunteer":
             if not self.staff_id or events.empty:
                 return events.iloc[0:0]
-            return events[events["staff"].apply(lambda s: self.staff_id in s).astype(bool)]
+            return events[planning.on_mask(events, self.staff_id)]  # a spot they picked up in Roundup too
         if self.role == "Group reservations":
             mask = (events["event_type"].isin([*C.GROUP_EVENT_TYPES, "lodge stay", "vehicle", "room booking"])
                     | events["source"].isin(["group_estimates", "lodge"])
@@ -882,6 +882,19 @@ html, body {{ font-variant-emoji: text; }}
   .rb-meta {{ gap:.25rem .6rem; }} }}
 .rb-rail-head {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1rem;
   margin:.1rem 0 .35rem 0; display:flex; align-items:center; gap:.2rem; }}
+/* To do (Home): the bottom line, then one row per thing to do, each at least 2.5rem tall. Today's and late
+   ones get an accent edge; the words ("due today", "2 days late") say it too. */
+.rb-todo-sum {{ color:var(--rb-ink); font-weight:600; margin:.1rem 0 .55rem 0; line-height:1.45; }}
+[class*="st-key-rb_todo_u"] {{ min-height:2.5rem; padding:.55rem .85rem !important; gap:.45rem !important; }}
+[class*="st-key-rb_todo_u0"] {{ border-left:5px solid var(--rb-accent) !important; }}
+.rb-todo {{ display:flex; gap:.6rem; align-items:flex-start; line-height:1.4; min-width:0; }}
+.rb-todo > .rb-ms {{ color:var(--rb-heading); font-size:1.35rem; margin:.05rem 0 0 0; }}
+.rb-todo-text {{ min-width:0; overflow-wrap:anywhere; }}
+.rb-todo-title {{ font-weight:700; color:var(--rb-ink); }}
+.rb-todo-meta {{ color:var(--rb-muted); font-size:.88rem; }}
+.rb-todo-when {{ font-weight:700; color:var(--rb-ink); }}
+[class*="st-key-rb_todo_act_"] {{ row-gap:.35rem; }}
+[class*="st-key-rb_todo_act_"] [data-testid="stPageLink"] a {{ min-height:2.5rem; }}
 /* The top bar: navy, NAC's white logo, white capitals, as on nationalabilitycenter.org. Navy in every
    mode (white on navy is about 11:1), with an orange rule under it like the page header's. Sized in
    pixels (--rb-bar, smaller on phones) so larger text doesn't make the bar eat the screen; the menu
@@ -1933,6 +1946,9 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
         from . import needs as needs_mod
         free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
                                      str(ev.get("program_code") or "").split("/")[0], ctx.plans)
+        from . import offers
+        no = offers.decliners(ev, ctx.plans)  # who said they can't make it isn't asked again
+        free = free[~free["staff_id"].isin(no)] if not free.empty and no else free
         if free.empty:
             st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
                        "(double-booking, weekly hours, days off). Ask a flex or on-call instructor, or move the lesson.")
@@ -2009,6 +2025,13 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     if ctx.can("assignments") and PAGES.get("assign") is not None and ev["source"] != planning.SOURCE:
         st.page_link(PAGES["assign"], label="Assign someone or something to this", icon=":material/person_add:",
                      query_params={"event": str(ev["event_id"])})
+    from . import offers
+    can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
+    if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
+        # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up).
+        st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
+                     else "Offer this shift to people", icon=":material/campaign:",
+                     query_params={"offer": str(ev["event_id"])})
     if ctx.can("change_requests") and PAGES.get("prepare") is not None:
         from .exports.change_requests import target_of
         if target_of(ev) is not None:
@@ -2058,18 +2081,54 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
                 else:
                     out.append((a["status"], f"Moved to {new} in Roundup" + tail))
                 continue
-            name = ctx.staff_name if a["kind"] == "staff" else ctx.resource_name
+            if a["kind"] == planning.VOLUNTEER:  # a volunteer who picked up a spot: counted, named only where allowed
+                sid = str(a["value"])
+                who_ = (people.short_name(ctx.staff_name(sid)) if ctx.volunteer_names_ok and sid in ctx._names
+                        else "a volunteer")
+                out.append((a["status"], f"{who_[:1].upper()}{who_[1:]} picked up a volunteer spot" + tail))
+                continue
+            name = (lambda sid: person_words(ctx, sid)) if a["kind"] == "staff" else ctx.resource_name
             what = name(a["value"]) + (f" instead of {name(old)}" if old else "")
             kind = {"staff": "", "horse": "horse ", "room": "room ", "vehicle": "vehicle ",
                     "equipment": "equipment "}.get(a["kind"], "")
-            out.append((a["status"], f"{kind}{what} assigned" + tail))
+            line = f"{kind}{what} assigned" + tail
+            out.append((a["status"], line[:1].upper() + line[1:]))
     if not plans.change_requests.empty:
         cr = plans.change_requests
         hits = cr[(cr["target_record_id"].astype(str).isin([eid, str(ev["source_id"])]))
                   & ~cr["status"].isin(["Rejected", "Withdrawn", "Done"])]
         for r in hits.to_dict("records"):
             out.append(("request", f"Change request: {r['type']} ({r['status'].lower()})"))
+    for r in planning.answers_on(plans, eid):
+        out.append(("published", answer_line(ctx, r)))
     return out
+
+
+def person_words(ctx: Context, staff_id) -> str:
+    """A person as a shared page may name them: staff in full; a volunteer (one who picked up a spot in
+    Roundup, say) by first name and initial where the rules allow it (ctx.volunteer_names_ok), otherwise
+    "a volunteer"."""
+    sid = str(staff_id)
+    if sid in ctx.volunteer_ids:
+        return people.short_name(ctx.staff_name(sid)) if ctx.volunteer_names_ok else "a volunteer"
+    return ctx.staff_name(sid)
+
+
+def answer_line(ctx: Context, row: dict) -> str:
+    """'Pat E. can't make it · note: “…”' or 'Pat E. confirmed'. A volunteer is named only where the
+    rules allow it (ctx.volunteer_names_ok). The note is for planners (the "confirmations" right) only:
+    every other role sees that the person can't make it, never what they wrote."""
+    sid = str(row["staff_id"])
+    if sid in ctx.volunteer_ids and not ctx.volunteer_names_ok:
+        who_ = "A volunteer"
+    else:
+        who_ = people.short_name(ctx.staff_name(sid))
+    if row["state"] != "declined":
+        return f"{who_} confirmed"
+    note = "" if row.get("note") is None or pd.isna(row.get("note")) else str(row["note"]).strip()
+    if not ctx.can("confirmations"):
+        note = ""
+    return f"{who_} can't make it (said so in Roundup)" + (f" · note: “{note}”" if note else "")
 
 
 def wkey(*parts) -> str:

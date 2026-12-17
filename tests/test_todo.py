@@ -1,0 +1,432 @@
+"""Home's To do list (roundup/todo.py), shift answers ("Confirm" / "Can't make it", store.confirm_shift)
+and where they show (Home, My schedule). Invented data only; the pages run in sample mode with data/raw/
+pointed at an empty folder."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from roundup import config as C
+from roundup import needs, planning, readiness, rules, store, todo, ui
+from roundup.store import NotAllowed, Store
+
+from .conftest import ev, events, person, staff_df
+from .test_pages import errors, h1s, run_page
+
+PM, STAFF, LEAD, VOL = "Program manager", "Staff member", "Leadership", "Volunteer"
+TODAY = date(2026, 12, 16)          # a Wednesday
+NOW = datetime(2026, 12, 16, 7, 0)  # before the day's first lesson
+
+
+@pytest.fixture(autouse=True)
+def sample_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+
+
+def fresh() -> Store:
+    """An empty in-memory store (no seed)."""
+    return Store.open("sample", seed=C.ROOT / "does-not-exist.json")
+
+
+def team() -> pd.DataFrame:
+    return staff_df(person("pat-ember", name="Pat Ember"), person("sky-larch", name="Sky Larch"),
+                    person("wren-vale", role="volunteer", name="Wren Vale", hourly=False))
+
+
+def week() -> pd.DataFrame:
+    """Pat's next two weeks, a colleague's lesson, and a group nobody is teaching."""
+    return events(
+        ev("AR - Early Group", start="2026-12-16 06:00", end="2026-12-16 06:45", staff=["pat-ember"],
+           event_id="early"),  # started before NOW: nothing to confirm
+        ev("AR - Morning Group", start="2026-12-16 09:00", end="2026-12-16 11:00", staff=["pat-ember"],
+           event_id="today"),
+        ev("AR - Afternoon Group", start="2026-12-17 12:45", end="2026-12-17 14:00", staff=["pat-ember"],
+           event_id="tomorrow"),
+        ev("Staff meeting", start="2026-12-17 08:00", end="2026-12-17 08:30", staff=["pat-ember"],
+           event_type="meeting", event_id="meeting"),  # a meeting isn't confirmed
+        ev("AR - Monday Group", start="2026-12-21 12:45", end="2026-12-21 14:00", staff=["pat-ember"],
+           event_id="mon"),
+        ev("AR - Tuesday Group", start="2026-12-22 12:45", end="2026-12-22 14:00", staff=["pat-ember"],
+           event_id="tue"),
+        ev("AR - Sky Group", start="2026-12-17 09:00", end="2026-12-17 11:00", staff=["sky-larch"], event_id="sky"),
+        ev("AR - Open Group", start="2026-12-18 09:00", end="2026-12-18 11:00", notes="NOT STAFFED",
+           event_id="open"),
+    )
+
+
+def context(db: Store, role: str, staff_id: str = "", programs=(), violations: pd.DataFrame | None = None,
+            evs: pd.DataFrame | None = None, staff: pd.DataFrame | None = None) -> ui.Context:
+    """What Home hands todo.items: the schedule with the store's plans in it, as `role` sees it."""
+    staff = team() if staff is None else staff
+    plans = planning.Plans.from_store(db)
+    if not store.can(role, "publish"):
+        plans = plans.published_only()
+    merged = planning.merge(week() if evs is None else evs, plans, staff)
+    names = dict(zip(staff["staff_id"], staff["name"]))
+    snap = SimpleNamespace(events=merged, staff=staff, mode="sample", window=(None, None))
+    view = ui.View(role=role, staff_id=staff_id, staff_name=names.get(staff_id, ""), departments=list(programs))
+    return ui.Context(snap=snap, violations=pd.DataFrame(columns=rules.VIOLATION_COLUMNS) if violations is None
+                      else violations, attention=pd.DataFrame(), view=view, default_day=TODAY, store=db, plans=plans)
+
+
+def titles(found: list[todo.Todo]) -> list[str]:
+    return [t.title for t in found]
+
+
+def ask_for_january(db: Store) -> int:
+    return db.add("availability_requests", PM, "Asked Recreation instructors for January", title="January",
+                  audience="instructors", department="Recreation", first_day=date(2027, 1, 4),
+                  last_day=date(2027, 1, 31), due_day=date(2026, 12, 19), status="open", created_by_role=PM)
+
+
+# ---------------------------------------------------------------------------
+# Words
+# ---------------------------------------------------------------------------
+def test_due_dates_are_said_in_words_with_real_plurals():
+    assert todo.due_words(TODAY, TODAY) == "due today"
+    assert todo.due_words(date(2026, 12, 17), TODAY) == "due tomorrow"
+    assert todo.due_words(date(2027, 1, 8), TODAY) == "due Fri, Jan 8"
+    assert todo.due_words(date(2026, 12, 15), TODAY) == "1 day late"
+    assert todo.due_words(date(2026, 12, 14), TODAY) == "2 days late"
+    assert [todo.urgency(d, TODAY) for d in (date(2026, 12, 10), TODAY, date(2026, 12, 22), date(2026, 12, 23))] \
+        == [0, 0, 1, 2]
+    assert todo.headline([]) == "Nothing to do. You're all set."
+    info = todo.Todo(key="off", title="Time off on Fri, Dec 18 is waiting for approval", info=True)
+    assert todo.headline([info]) == "Nothing to do. You're all set."
+    work = todo.Todo(key="a", title="Send your availability for January", when="due Sat, Dec 19")
+    assert todo.headline([work, info]) == ("You have 1 thing to do. First: send your availability for January, "
+                                           "due Sat, Dec 19.")
+
+
+# ---------------------------------------------------------------------------
+# A staff member's list
+# ---------------------------------------------------------------------------
+def test_a_staff_member_is_asked_for_availability_and_to_confirm_their_shifts():
+    db = fresh()
+    ask_for_january(db)
+    found = todo.items(context(db, STAFF, "pat-ember"), now=NOW)
+    assert titles(found) == ["Confirm AR - Morning Group", "Confirm AR - Afternoon Group",
+                             "Send your availability for January", "Confirm 2 shifts next week"]
+    today, tomorrow, avail_, later = found
+    assert (today.when, today.urgency, today.action, today.event_ids) == ("today, 9:00 AM", 0, "confirm", ("today",))
+    assert tomorrow.when == "tomorrow, 12:45 PM" and tomorrow.urgency == 1
+    assert (avail_.when, avail_.page, avail_.label) == ("due Sat, Dec 19", "my-availability", "Send availability")
+    assert later.action == "confirm_all" and later.event_ids == ("mon", "tue") and later.count == 2
+    assert later.when == "first one Mon, Dec 21, 12:45 PM"
+    assert todo.headline(found).startswith("You have 4 things to do. First: confirm AR - Morning Group, today, 9:00 AM")
+    # Someone else's list has none of Pat's things; Sky has one lesson tomorrow and the January request.
+    assert titles(todo.items(context(db, STAFF, "sky-larch"), now=NOW)) == [
+        "Confirm AR - Sky Group", "Send your availability for January"]
+
+
+def test_sending_availability_and_confirming_clear_the_list():
+    db = fresh()
+    req = ask_for_january(db)
+    db.submit_availability(STAFF, "pat-ember", "pat-ember", spans=[(0, "08:00", "16:00")], off_days=[],
+                           effective_from=date(2027, 1, 4), effective_to=date(2027, 1, 31), request_id=req)
+    for eid in ("today", "tomorrow", "mon", "tue"):
+        db.confirm_shift(STAFF, "pat-ember", "pat-ember", eid, store.CONFIRMED)
+    ctx = context(db, STAFF, "pat-ember")
+    assert todo.items(ctx, now=NOW) == []
+    assert todo.next_up(ctx, now=NOW) == "Next on your schedule: AR - Morning Group, today, 9:00 AM."
+    # Sent and waiting for approval: the manager now has it to approve.
+    manager = todo.items(context(db, PM, programs=["Recreation"]), now=NOW)
+    approve = next(t for t in manager if t.key == "approve")
+    assert approve.title == "Approve 1 availability answer"
+    assert (approve.page, approve.params) == ("team", {"tab": "approve"})
+
+
+def test_time_off_waiting_is_for_information_and_never_says_why():
+    db = fresh()
+    for day in (date(2026, 12, 23), date(2026, 12, 24)):
+        db.add("availability_exceptions", STAFF, "Time off asked for", check=False, staff_id="pat-ember", day=day,
+               kind="off", status="proposed")
+    found = [t for t in todo.items(context(db, STAFF, "pat-ember"), now=NOW) if t.info]
+    assert titles(found) == ["2 days off waiting for approval"] and found[0].page == "my"
+    assert todo.items(context(db, STAFF, "pat-ember"), now=NOW)[-1].info  # listed last
+
+
+# ---------------------------------------------------------------------------
+# Answers: Confirm and Can't make it
+# ---------------------------------------------------------------------------
+def test_only_the_person_or_a_program_manager_can_answer_for_a_shift():
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "today", store.CONFIRMED)
+    db.confirm_shift(VOL, "wren-vale", "wren-vale", "today", store.CONFIRMED)
+    db.confirm_shift(PM, "", "sky-larch", "sky", store.DECLINED, note="  I could swap   with someone  ")
+    for role, own, sid in ((STAFF, "pat-ember", "sky-larch"), (LEAD, "", "pat-ember"), ("Volunteer team", "", "wren-vale"),
+                           (STAFF, "", "")):
+        with pytest.raises(NotAllowed):
+            db.confirm_shift(role, own, sid, "today", store.CONFIRMED)
+    with pytest.raises(ValueError):
+        db.confirm_shift(STAFF, "pat-ember", "pat-ember", "today", "maybe")
+    rows = db.rows("confirmations")
+    assert list(rows["state"]) == ["confirmed", "confirmed", "declined"]
+    assert rows.iloc[2]["note"] == "I could swap with someone" and rows.iloc[2]["by_role"] == PM
+    # Only the fixed choices are kept: free text (where a health or personal reason would go) never is.
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "mon", store.DECLINED, note="Invented free text " + "x" * 500)
+    assert db.rows("confirmations").iloc[-1]["note"] == ""
+
+
+def test_a_newer_answer_replaces_the_older_one_and_the_log_never_holds_the_note():
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED, note=store.ANSWER_NOTES[0])
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.CONFIRMED)
+    rows = db.rows("confirmations")
+    assert list(rows["status"]) == ["replaced", "active"]
+    plans = planning.Plans.from_store(db)
+    assert planning.answer_for(plans, "tomorrow", "pat-ember") == "confirmed"
+    assert planning.answer_for(plans, "tomorrow", "sky-larch") == ""
+    log = db.rows("audit_log")
+    assert len(log) == 2 and set(log["role"]) == {STAFF}
+    assert not log["summary"].str.contains("another shift").any()
+
+
+def test_a_plain_confirm_leaves_the_merged_schedule_alone_but_a_decline_does_not():
+    db = fresh()
+    before = db.fingerprint()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "today", store.CONFIRMED)
+    assert db.fingerprint() == before
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED)
+    assert db.fingerprint() != before
+
+
+def test_cant_make_it_takes_the_person_off_and_the_manager_is_asked_to_find_someone():
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED, note=store.ANSWER_NOTES[0])
+    ctx = context(db, PM, programs=["Recreation"])
+    group = ctx.snap.events.set_index("event_id").loc["tomorrow"]
+    assert group["staff"] == [] and "declined:pat-ember" in group["tags"] and planning.UNCOVERED_TAG in group["tags"]
+    row = group.to_dict() | {"event_id": "tomorrow"}
+    assert ("instructor", 1, "The person on it can't make it (said so in Roundup)") in needs.needs_of(row)
+    assert readiness.status_of(row).key == readiness.NO_INSTRUCTOR
+    found = todo.items(ctx, now=NOW)
+    ask = next(t for t in found if t.key == "declined-tomorrow-pat-ember")
+    assert ask.title == "Find someone else for AR - Afternoon Group"
+    assert ask.detail == "Pat E. can't make it · note: “I could take another shift that week”"
+    assert (ask.action, ask.page, ask.params, ask.when) == ("assign", "assign", {"event": "tomorrow"},
+                                                            "tomorrow, 12:45 PM")
+    # Said once: not again as a group with no instructor (the open group still is).
+    assert titles(found).count("Find an instructor for AR - Open Group") == 1
+    assert not any("Afternoon" in t.title for t in found if t.key != ask.key)
+    # Pat isn't asked to confirm it any more.
+    assert "Confirm AR - Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
+    # Someone else put on it: done. (Or Pat can make it after all.)
+    db.add("assignments", PM, "Sky on the afternoon group", event_id="tomorrow", kind="staff", value="sky-larch",
+           status="published", created_by_role=PM)
+    assert not any(t.key == ask.key for t in todo.items(context(db, PM, programs=["Recreation"]), now=NOW))
+
+
+def test_a_sub_is_asked_to_confirm_covering_for_someone():
+    db = fresh()
+    # Pat can't make tomorrow's group; the manager puts Sky on it in Pat's place (an assignment that replaces).
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED)
+    db.add("assignments", PM, "Sky in place of Pat", event_id="tomorrow", kind="staff", value="sky-larch",
+           replaces="pat-ember", status="published", created_by_role=PM)
+    ctx = context(db, STAFF, "sky-larch")
+    group = ctx.by_id["tomorrow"]
+    assert group["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in group["tags"]
+    cover = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("cover-"))
+    assert cover.title == "Cover Thu Dec 17, 12:45 PM AR - Afternoon Group for Pat E."
+    assert (cover.action, cover.event_ids) == ("confirm", ("tomorrow",))
+    assert cover.detail.endswith("you're taking it over")
+    assert "Confirm AR - Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
+    # The manager isn't asked to find someone any more; once Sky confirms, Sky's item is done too.
+    assert not any(t.key.startswith("declined-") for t in todo.items(context(db, PM, programs=["Recreation"]),
+                                                                     now=NOW))
+    db.confirm_shift(STAFF, "sky-larch", "sky-larch", "tomorrow", store.CONFIRMED)
+    assert not any(t.key.startswith("cover-") for t in todo.items(context(db, STAFF, "sky-larch"), now=NOW))
+
+
+def test_a_volunteer_who_cant_make_it_is_never_named_to_the_volunteer_team():
+    db = fresh()
+    evs = events(ev("HR - Sample Lesson", start="2026-12-17 10:00", end="2026-12-17 11:00", event_type="session",
+                    staff=["sky-larch", "wren-vale"], event_id="lesson"))
+    db.confirm_shift(VOL, "wren-vale", "wren-vale", "lesson", store.DECLINED, note=store.ANSWER_NOTES[1])
+    ctx = context(db, "Volunteer team", evs=evs)
+    lesson = ctx.snap.events.iloc[0]
+    assert lesson["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in lesson["tags"]
+    assert ("volunteers", 1, "1 more volunteer needed") in needs.needs_of(lesson.to_dict())
+    ask = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("declined-"))
+    assert ask.title == "Find another volunteer for HR - Sample Lesson"
+    assert ask.detail == "A volunteer can't make it" and "Wren" not in ask.detail  # nor the note
+    assert (ask.page, ask.params) == ("needs", {"tab": "volunteers"})
+
+
+def test_the_cant_make_it_note_is_for_planners_only():
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED, note=store.ANSWER_NOTES[0])
+    [row] = planning.answers_on(planning.Plans.from_store(db), "tomorrow")
+    said = "Pat E. can't make it (said so in Roundup)"
+    assert ui.answer_line(context(db, PM, programs=["Recreation"]), row) == \
+        f"{said} · note: “I could take another shift that week”"
+    for role in (STAFF, VOL, LEAD, "Volunteer team", "Lodge & operations"):
+        assert ui.answer_line(context(db, role), row) == said, role
+
+
+# ---------------------------------------------------------------------------
+# The people who plan
+# ---------------------------------------------------------------------------
+def test_a_program_manager_sees_drafts_and_groups_with_no_instructor():
+    db = fresh()
+    db.add("assignments", PM, "Draft: Sky on Monday", event_id="mon", kind="staff", value="sky-larch",
+           status="draft", created_by_role=PM)
+    found = todo.items(context(db, PM, programs=["Recreation"]), now=NOW)
+    drafts = next(t for t in found if t.key == "drafts")
+    assert (drafts.title, drafts.when, drafts.page, drafts.params) == ("Publish 1 draft", "Mon, Dec 21", "assign",
+                                                                       {"tab": "drafts"})
+    open_ = next(t for t in found if t.title == "Find an instructor for AR - Open Group")
+    assert (open_.action, open_.params, open_.when) == ("assign", {"event": "open"}, "Fri, Dec 18, 9:00 AM")
+    # Another program's manager isn't asked about Recreation's groups.
+    assert todo.items(context(db, PM, programs=["Equestrian"]), now=NOW) == []
+    # Leadership only looks at today and tomorrow; Friday's open group isn't theirs yet.
+    assert todo.items(context(db, LEAD), now=NOW) == []
+
+
+def _hit(rule_id: str, day: date, ids: list[str], subject: str = "") -> dict:
+    return {"key": f"{rule_id}-{day}-{'-'.join(ids)}", "rule_id": rule_id, "rule": rule_id.replace("_", " "),
+            "date": day, "event_ids": ids, "subject": subject, "message": "", "recommendation": "",
+            "request_only": False, "severity": "conflict", "approved_by": ""}
+
+
+def test_leadership_decides_the_exceptions_only_leadership_can_approve():
+    db = fresh()
+    evs = events(ev("AR - Sky Group", start="2026-12-17 09:00", end="2026-12-17 11:00", staff=["sky-larch"],
+                    rooms=["MPR1"], event_id="sky"),
+                 ev("AR - Afternoon Group", start="2026-12-17 10:00", end="2026-12-17 12:00", staff=["pat-ember"],
+                    rooms=["MPR1"], event_id="tomorrow"))
+    hits = pd.DataFrame([_hit("weekly_hours", date(2026, 12, 14), ["today"], "Pat Ember"),
+                         _hit("room_double_booked", date(2026, 12, 17), ["sky", "tomorrow"], "MPR1"),
+                         _hit("room_double_booked", date(2027, 1, 7), ["sky", "tomorrow"], "MPR1")],  # not this week
+                        columns=rules.VIOLATION_COLUMNS)
+    found = todo.items(context(db, LEAD, violations=hits, evs=evs), now=NOW)
+    assert titles(found) == ["Decide on 1 exception only Leadership can approve", "Review 1 conflict this week"]
+    assert found[0].page == "conflicts" and found[0].when == "today"  # a weekly rule counts from its Monday
+    assert found[1].detail == "Recreation 1" and found[1].when == "tomorrow"
+    # Dismissed in this browser session: gone.
+    assert titles(todo.items(context(db, LEAD, violations=hits, evs=evs), now=NOW,
+                             dismissed={hits.iloc[1]["key"]})) == ["Decide on 1 exception only Leadership can approve"]
+    ops = todo.items(context(db, "Lodge & operations", violations=hits, evs=evs), now=NOW)
+    assert titles(ops) == ["Fix 1 double-booked room this week"] and ops[0].detail == "MPR1"
+
+
+# ---------------------------------------------------------------------------
+# The sample
+# ---------------------------------------------------------------------------
+def test_the_sample_has_a_confirmed_shift_and_someone_who_cant_make_a_group(sample_snapshot):
+    s = sample_snapshot
+    plans = planning.Plans.from_store(Store.open("sample"))
+    answers = planning._active_answers(plans)
+    assert set(answers["state"]) == {"confirmed", "declined"}
+    gone = planning.declines(plans).iloc[0]
+    merged = planning.merge(s.events, plans, s.staff).set_index("event_id")
+    group = merged.loc[gone["event_id"]]
+    assert gone["staff_id"] not in group["staff"] and planning.UNCOVERED_TAG in group["tags"]
+
+
+# ---------------------------------------------------------------------------
+# The pages
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])
+def test_home_starts_with_to_do_for_every_role(monkeypatch, role):
+    at = run_page(monkeypatch, "home", role)
+    assert errors(at) == []
+    assert len(h1s(at)) == 1
+    h2s = [m.value for m in at.markdown if "<h2" in m.value]
+    assert h2s and "To do" in h2s[0]
+
+
+def _store(at):
+    """The store the page wrote to: this session's sample copy (or the one shared copy, if sample mode
+    keeps one for everybody)."""
+    try:
+        return at.session_state["_rb_store_sample"]
+    except KeyError:
+        return ui.open_store("sample")
+
+
+def _button(at, ending: str):
+    return next((b for b in at.button if str(b.key or "").endswith(ending)), None)
+
+
+def test_a_staff_member_confirms_a_shift_from_home(monkeypatch):
+    at = run_page(monkeypatch, "home", STAFF)
+    yes = _button(at, "-yes")
+    if yes is None:
+        pytest.skip("No shift to confirm in the sample on this date")
+    sid = at.session_state["view_person"]
+    before = len(_store(at).rows("confirmations"))
+    yes.click().run()
+    assert errors(at) == []
+    rows = _store(at).rows("confirmations")
+    assert len(rows) == before + 1
+    new = rows.iloc[-1]
+    assert (new["staff_id"], new["state"], new["status"], new["by_role"]) == (sid, "confirmed", "active", STAFF)
+    log = _store(at).rows("audit_log").iloc[-1]
+    assert log["role"] == STAFF and " confirmed: " in log["summary"]
+    assert any("Confirmed: " in m.value for m in at.markdown)
+
+
+def test_a_staff_member_says_they_cant_make_a_shift_from_home(monkeypatch):
+    at = run_page(monkeypatch, "home", STAFF)
+    no = _button(at, "-no")
+    if no is None:
+        pytest.skip("No shift to answer in the sample on this date")
+    note = next(t for t in at.text_input if str(t.key or "").endswith("-note"))
+    assert any("Don't write health or personal reasons." in c.value for c in at.caption)
+    note.input("Glad to swap for another day").run()
+    _button(at, "-no").click().run()
+    assert errors(at) == []
+    new = _store(at).rows("confirmations").iloc[-1]
+    assert (new["state"], new["note"]) == ("declined", "Glad to swap for another day")
+    assert "swap" not in _store(at).rows("audit_log").iloc[-1]["summary"]  # the note stays out of the log
+    assert any("Got it: you can" in m.value for m in at.markdown)
+
+
+def test_my_schedule_shows_whether_each_shift_is_confirmed(monkeypatch):
+    for role in (STAFF, VOL, PM):
+        at = run_page(monkeypatch, "my", role)
+        assert errors(at) == []
+        assert h1s(at) and "My schedule" in h1s(at)[0]
+    at = run_page(monkeypatch, "my", STAFF)
+    shown = " ".join(m.value for m in at.markdown) + " ".join(c.value for c in at.caption)
+    assert "Confirm each shift" in shown
+    yes = _button(at, "-yes")
+    if yes is not None:
+        assert "Not confirmed yet" in shown
+        yes.click().run()
+        assert errors(at) == [] and _store(at).rows("confirmations").iloc[-1]["state"] == "confirmed"
+
+
+def _opens_on(at) -> list[str]:
+    """The tab each set of tabs on the page opens on (st.tabs(default=...))."""
+    found = []
+
+    def walk(node) -> None:
+        proto = getattr(node, "proto", None)
+        try:
+            kind = proto.WhichOneof("type") if proto is not None else None
+        except (AttributeError, ValueError, TypeError):
+            kind = None
+        if kind == "tab_container":
+            labels = [c.proto.label for c in node.children.values()]
+            found.append(labels[proto.tab_container.default_tab_index])
+        for child in getattr(node, "children", {}).values():
+            walk(child)
+
+    walk(at._tree)
+    return found
+
+
+def test_to_do_links_open_the_right_tab(monkeypatch):
+    for page, tab in (("team", "To approve"), ("assign", "Drafts"), ("needs", "Volunteers")):
+        word = {"team": "approve", "assign": "drafts", "needs": "volunteers"}[page]
+        at = run_page(monkeypatch, page, PM, {"tab": word})
+        assert errors(at) == []
+        assert tab in _opens_on(at)
+        assert tab not in _opens_on(run_page(monkeypatch, page, PM))

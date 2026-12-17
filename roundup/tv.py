@@ -285,6 +285,9 @@ class Shift:
     needs: list[tuple[str, str]]                # (kind, words): ("instructor", "Needs an instructor")
     program: str = ""
     family: str = ""
+    # A program manager offered it in Roundup (roundup/offers.py): the people asked pick it up on their
+    # Home page. Only that it was offered: never to whom, nor who took it.
+    offered: bool = False
 
     @property
     def urgent(self) -> bool:
@@ -302,12 +305,15 @@ def need_words(kind: str, n: int) -> str:
 
 
 def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
-                departments: list[str] | None = None, skip=()) -> list[Shift]:
+                departments: list[str] | None = None, skip=(), offered: set[str] | None = None) -> list[Shift]:
     """What still needs an instructor, staff or volunteers from `now` through the next `days` days
     (C.TV_SHIFT_DAYS, today included), soonest first, each booking once: the board's own kinds of booking
     (lessons, sessions, groups, camps, trainings) and duties planned in Roundup with nobody on them. A booking
     already under way, an offering nobody has booked, and the ids in `skip` (the red band shows them) are
-    left out. The same open needs the Open needs page lists, so the two always agree."""
+    left out. The same open needs the Open needs page lists, so the two always agree. `offered`: the event
+    ids with an offer still open in Roundup (offers.open_event_ids); those shifts are marked `offered`.
+    Once someone picks one up it's filled, so it leaves the list."""
+    offered = {str(e) for e in (offered or ())}
     if events.empty:
         return []
     last = now.date() + timedelta(days=(days or C.TV_SHIFT_DAYS) - 1)
@@ -332,7 +338,8 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
         shifts.append(Shift(eid, ev["start"], ev["end"], what,
                             [(k, need_words(k, int(n))) for k, n in zip(grp["kind"], grp["count"])],
                             program=calendars.tag(cal),
-                            family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"]))
+                            family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
+                            offered=str(eid) in offered))
     return sorted(shifts, key=lambda s: (s.start, s.what))
 
 

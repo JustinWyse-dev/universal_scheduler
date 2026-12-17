@@ -9,7 +9,9 @@ scrolling. It is live: the clock is Utah time, and the schedule (with Roundup's 
 every C.TV_REFRESH_SECONDS without reloading the page, so a change made in Roundup reaches the wall within
 seconds; "Live · refreshed 4:25:30 PM" under the clock changes at every reload. A banner says when the data
 behind it is older than C.TV_STALE_MINUTES (real data only). Along the bottom, "Shifts to pick up": what
-still needs an instructor, staff or volunteers in the coming days (roundup/tv.open_shifts).
+still needs an instructor, staff or volunteers in the coming days (roundup/tv.open_shifts); one a program
+manager offered in Roundup says "Offered on Home" (the people asked pick it up there), and leaves the band
+once someone takes it.
 
 What may appear (see roundup/tv.py): instructor names, rider initials, head counts and horse names only;
 in the shifts band, only what a booking is and what it still needs, counted.
@@ -22,7 +24,7 @@ from datetime import datetime
 import streamlit as st
 
 from .. import config as C
-from .. import data, rules, theme, tv, ui
+from .. import data, offers, rules, theme, tv, ui
 
 PAGE = "tv"
 TITLE = "Ski & Snowboard"
@@ -55,7 +57,9 @@ NEEDS_INK = theme.STATUS_COLORS["light"][theme.NEEDS]["text"]
 NEEDS_FILL = theme.STATUS_COLORS["light"][theme.NEEDS]["fill"]
 NEEDS_LINE = theme.STATUS_COLORS["light"][theme.NEEDS]["border"]
 # What the "Shifts to pick up" band asks people to do.
-SHIFTS_HOW = "Can you help? Tell a program manager."
+SHIFTS_HOW = "Can you help? Pick it up on your Roundup Home page, or tell a program manager."
+# On a shift a program manager offered in Roundup (the people asked see "Pick it up" on Home).
+OFFERED = "Offered on Home"
 
 
 def _e(text) -> str:
@@ -128,7 +132,8 @@ def _when(start, now: datetime | None) -> str:
 
 def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS_HOW) -> str:
     """Bookings in the coming days that still need someone, so anyone walking past can offer to help.
-    What it is and what it needs, counted: never who it's for, never a volunteer's name."""
+    What it is and what it needs, counted: never who it's for, never a volunteer's name. One a program
+    manager offered in Roundup says "Offered on Home", never to whom."""
     if not shifts:
         return ""
     shown = shifts[:C.TV_SHIFTS_SHOWN]
@@ -138,8 +143,11 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
         return (f"<span class='tv-want{' is-red' if urgent else ''}'><span aria-hidden='true'>"
                 f"{'✕' if urgent else '!'} </span>{_e(words)}</span>")
 
+    def offered(s: tv.Shift) -> str:
+        return f"<span class='tv-offered'>{_e(OFFERED)}</span>" if s.offered else ""
+
     items = "".join(f"<li><b>{_e(_when(s.start, now))}</b> {_e(s.what)}"
-                    + "".join(want(k, w) for k, w in s.needs) + "</li>" for s in shown)
+                    + "".join(want(k, w) for k, w in s.needs) + offered(s) + "</li>" for s in shown)
     days, n = C.TV_SHIFT_DAYS, len(shifts)
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
              + (f" · {len(shown)} soonest shown" if n > len(shown) else ""))
@@ -332,6 +340,9 @@ def page_css(kiosk: bool) -> str:
 .tv-want {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 700;
   font-size: .86em; background: {NEEDS_FILL}; color: {NEEDS_INK}; border: 2px solid {NEEDS_LINE}; }}
 .tv-want.is-red {{ background: var(--red); color: #FFFFFF; border-color: var(--red); }}
+/* Offered in Roundup: the people asked pick it up on Home. Navy words in a dashed navy box (never color alone). */
+.tv-offered {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 700;
+  font-size: .86em; background: #FFFFFF; color: #003C69; border: 2px dashed #003C69; }}
 .tv-table {{ flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 1em; }}
 .tv-head, .tv-row {{ display: grid; grid-template-columns: 13% 31% 27% 9% 20%; align-items: center; }}
 .tv-head {{ font-size: .62em; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
@@ -433,7 +444,7 @@ def board_title(departments: list[str] | None) -> str:
 def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool) -> None:
     """Reloads the schedule, with Roundup's published plans, every C.TV_REFRESH_SECONDS (only this part
     of the page reruns). Drafts never reach the wall."""
-    snap = ui.load_planned(mode, C.DISPLAY_ROLE)[0]
+    snap, _, _, plans = ui.load_planned(mode, C.DISPLAY_ROLE)
     asked = _asked_day() if snap.mode == "sample" else None
     if ski and asked:
         asked = tv.demo_day(snap.events, asked)
@@ -455,8 +466,11 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
         stamp, source, stale_from = snap.refreshed_at, "Schedule", snap.refreshed_at
         programs = list(departments or []) or None
     # The board's own rows already say what each still needs ("! Needs 1 vol", "No instructor"), so the band
-    # lists the rest: duties planned in Roundup and the coming days.
-    shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows})
+    # lists the rest: duties planned in Roundup and the coming days. Shifts a program manager offered in
+    # Roundup say so (read from the store, nothing written; never who was asked or who took one). One taken
+    # is filled in the plans, so it leaves the band at the next reload.
+    shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows},
+                            offered=offers.open_event_ids(plans))
     offset = int((now - data.mountain_now()).total_seconds() * 1000)
     st.html(board_html(board, as_of=ui.fmt_stamp(stamp), offset_ms=offset, reduce=reduce,
                        sample=snap.mode == "sample", stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
