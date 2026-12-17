@@ -148,13 +148,13 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def body(row: dict) -> str:
-    """What a line says after the program's name: '10 lessons · 7 ready · 3 staffing unknown', or
-    'all 6 lessons ready' when nothing is wrong. Parts that are zero are left out."""
+    """What a line says about the program, on its own: '10 lessons · 7 ready · 3 staffing unknown', or
+    'All 6 lessons ready' when nothing is wrong. Parts that are zero are left out."""
     n = row["lessons"]
     calm = n and row["ready"] == n and not row["on_time_off"] and not row["conflicts"]
     if calm:
-        return "1 lesson ready" if n == 1 else f"all {n} lessons ready"
-    parts = [_count(n, "lesson", "lessons") if n else "no lessons"]
+        return "1 lesson ready" if n == 1 else f"All {n} lessons ready"
+    parts = [_count(n, "lesson", "lessons") if n else "No lessons"]
     parts += [_count(row["no_instructor"], "needs an instructor", "need an instructor")] if row["no_instructor"] else []
     parts += [_count(row["need_people"], "needs people", "need people")] if row["need_people"] else []
     parts += [f"{row['ready']} ready"] if row["ready"] else []
@@ -166,6 +166,8 @@ def body(row: dict) -> str:
 
 def words(row: dict, when: str = "today") -> str:
     """'Recreation today: 10 lessons · 7 ready · 3 staffing unknown · 1 instructor on time off · 8 conflicts'.
-    `when` follows the program's name ("today", "tomorrow", "on Fri Dec 18"; "" for none)."""
+    `when` follows the program's name ("today", "tomorrow", "on Fri Dec 18"; "" for none). After the
+    colon the line runs on in lower case: 'Recreation today: all 6 lessons ready'."""
     head = f"{row['program']} {when}".strip() if when else row["program"]
-    return f"{head}: {body(row)}"
+    text = body(row)
+    return f"{head}: {text[:1].lower()}{text[1:]}"

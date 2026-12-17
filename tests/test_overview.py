@@ -151,6 +151,8 @@ def test_plurals():
 
 
 def test_nothing_wrong_says_so():
+    assert overview.body(line(lessons=6, ready=6)) == "All 6 lessons ready"  # on its own, under the name
+    assert overview.body(line("Lodge")) == "No lessons"
     assert overview.words(line(lessons=6, ready=6)) == "Recreation today: all 6 lessons ready"
     assert overview.words(line("Equestrian", lessons=1, ready=1)) == "Equestrian today: 1 lesson ready"
     # Something else wrong: the counts, so nothing is hidden.
