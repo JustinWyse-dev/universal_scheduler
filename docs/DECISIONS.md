@@ -24,7 +24,7 @@ is in [ASKS.md](ASKS.md).
 | Horses working in the Indoor Arena at once | 5; in Winter, lessons at the Equestrian Center count against it | `rules_catalog.toml`, `arena_horse_limit` | Equestrian |
 | More lessons at once than instructors who usually work then | checked for Equestrian | `rules_catalog.toml`, `staffable_capacity` | Equestrian |
 | Participants one staff member supports | 6 at support level I, 3 at level II, 1 at level III; Booking uses it to work out the staff a group needs | `config.py`, `SUPPORT_RATIO` | Program managers (Recreation, Groups & Military) |
-| Programs in one Recreation time block | 6 in Summer and Fall, 2 in Winter and Spring; individual lessons count | `rules_catalog.toml`, `block_capacity`; `config.py`, `SEASONS` and `BLOCK_CAP_CODES` | Recreation |
+| Programs in one Recreation time block | 6 in Summer and Fall, 2 in Winter and Spring; individual lessons count toward it, and whether they should is part of the question | `rules_catalog.toml`, `block_capacity`; `config.py`, `SEASONS` and `BLOCK_CAP_CODES` | Recreation |
 | Hourly staff's week | 41 hours at most | `rules_catalog.toml`, `weekly_hours` | Leadership |
 | Days off | at least 2 a week, volunteers aside | `rules_catalog.toml`, `days_off` | Leadership |
 | Program specialists' hours | 30 to 40 a week | `rules_catalog.toml`, `specialist_hours` | Leadership |
@@ -40,9 +40,11 @@ is in [ASKS.md](ASKS.md).
 
 Smaller settings are marked TO CONFIRM too: season boundaries and which programs run in which season,
 ski lesson and shift times, the hours behind Morning, Afternoon and Evening on My availability,
-instructor level names, the school-schedule codes, the TV board's timing, when a source counts as out of
-date (30 hours), and the share of NAC's daily Salesforce API allowance at which Roundup slows down (70%)
-and stops (85%). The README's "Still to confirm with NAC staff" and the About the data page list them.
+instructor level names, the school-schedule codes, Booking's group presets, the TV board's timing, when a
+source counts as out of date (30 hours), the share of NAC's daily Salesforce API allowance at which
+Roundup slows down (70%) and stops (85%), and the goals of the three one-department pilots (the
+`[[pilot]]` entries in `rules_catalog.toml`; none turns a check off). The README's "Still to confirm with
+NAC staff" and the About the data page list them.
 
 **To record one:** change the value, set the catalog rule's `status` to `"confirmed"` (or remove the TO
 CONFIRM note in `config.py`), and run the tests: `tests/test_catalog.py` checks every catalog entry. The
