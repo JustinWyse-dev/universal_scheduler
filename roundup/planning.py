@@ -17,7 +17,7 @@ The frames come from `store.Store.rows(...)`; tests build them by hand.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, replace
 from datetime import date, datetime, time
 
 import pandas as pd
@@ -69,6 +69,14 @@ class Plans:
     rule_settings: pd.DataFrame = field(default_factory=pd.DataFrame)   # rules changed on Conflicts > Rules
     confirmations: pd.DataFrame = field(default_factory=pd.DataFrame)   # shift answers (Home, My schedule)
     shift_offers: pd.DataFrame = field(default_factory=pd.DataFrame)    # open shifts offered to people
+    # Lookups worked out once per Plans (`_index`, `answers`) are kept in its __dict__. A copy made from that
+    # __dict__ (the Assign form's check for a duty) hands them back: they're taken and dropped, so the copy
+    # works out its own.
+    _avail_index: InitVar[object] = None
+    _answers: InitVar[object] = None
+
+    def __post_init__(self, _avail_index=None, _answers=None) -> None:
+        pass
 
     @classmethod
     def from_store(cls, store) -> "Plans":
