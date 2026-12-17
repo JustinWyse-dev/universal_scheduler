@@ -528,7 +528,7 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
         board = tv.board_for(snap.events, snap.staff, now, list(departments or []) or None, horses=horses)
         stamp, source, stale_from = snap.refreshed_at, "Schedule", snap.refreshed_at
         programs = list(departments or []) or None
-    # The board's own rows already say what each still needs ("! Needs 1 volunteer", "No instructor"), so the
+    # The board's own rows already say what each still needs ("! Needs 1 more staff", "No instructor"), so the
     # band lists the rest: duties planned in Roundup and the coming days. Shifts a program manager offered in
     # Roundup say so (read from the store, nothing written; never who was asked or who took one). One taken
     # is filled in the plans, so it leaves the band at the next reload.
