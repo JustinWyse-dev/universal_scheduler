@@ -7,15 +7,18 @@ Roundup keeps itself (who's assigned, duties, weekly hours and time off, the hor
 
 This is a **demo**. It never creates, edits or deletes anything in Outlook, Salesforce, GoMeddo,
 HandsOn Connect, Google or Metabase, and it has no login yet (a "View as" selector simulates roles).
-Its own plans live in one file on this computer (`data/raw/roundup.db`; in sample mode, a copy that
-lasts until the page is reloaded).
+Its own plans live in one file on this computer (`data/raw/roundup.db`). In sample mode they live in
+one shared copy in memory instead: everyone using the demo sees the same changes, and it starts over each
+night.
 Who it's for, and how it will read Salesforce live, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Running it day to day (start, refresh, change a rule, fix the usual problems) is in
 [docs/RUNBOOK.md](docs/RUNBOOK.md); connecting Salesforce, with the go / no-go checklist, is in
-[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md). A 15-minute walk-through of the sample data
-for showing it to a team is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Putting NAC's internal copy on
+[docs/SALESFORCE_CONNECT.md](docs/SALESFORCE_CONNECT.md). A 10-minute demo of four everyday tasks on the
+sample data is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md). Putting NAC's internal copy on
 Microsoft Azure (a container, a data share and Microsoft sign-in with roles) is in
-[docs/AZURE_DEPLOY.md](docs/AZURE_DEPLOY.md).
+[docs/AZURE_DEPLOY.md](docs/AZURE_DEPLOY.md). What Roundup still needs from NAC IT, the Salesforce admin
+and others, ready for the owner to send, is in [docs/ASKS.md](docs/ASKS.md); the decisions the owner
+still has to make, each with what Roundup does until then, are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Pages
 
@@ -226,9 +229,10 @@ for a 1920×1080 screen read from across the room: time, lesson, instructor, rid
 group's head count, and where (offsite lessons marked). Lessons starting soon are highlighted, lessons
 that need an instructor are pinned at the top, and flex and on-call instructors are along the bottom.
 
-- It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the data every five minutes
-  without reloading the page. With reduce motion on (the app setting, the screen's own setting or
-  `&motion=reduce` in the address) it steps from page to page instead of scrolling.
+- It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the schedule every 15 seconds
+  (`TV_REFRESH_SECONDS`) without reloading the page. With reduce motion on (the app setting, the
+  screen's own setting or `&motion=reduce` in the address) it steps from page to page instead of
+  scrolling.
 - It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only).
 - Only instructor names and rider initials appear: never notes, support needs, equipment or contact
   details, and volunteers are counted, not named.
@@ -337,7 +341,10 @@ Tests use only invented data (`tests/conftest.py` and `data/sample/`).
 ## The live sample copy (Streamlit Community Cloud)
 
 The sample-data version is live at https://nac-roundup-demo.streamlit.app. Every page shows the
-**Sample data** banner; the names and events are invented.
+**Sample data** banner; the names and events are invented. Everyone using it shares one copy of the
+demo's plans, so one tester's changes reach the next. It starts over each night, whenever the app
+restarts or loads new code, and when someone chooses **Start the demo over** under **Demo data** in the
+sidebar.
 
 It runs from the `main` branch of the GitHub repository. Streamlit Cloud pulls each push within a
 minute or two, and the app loads the new code on the next page load. If it still shows the old pages
@@ -445,7 +452,7 @@ The step-by-step guide for the Salesforce admin and IT, with the go / no-go chec
 | `roundup/eqsync.py` | Lines the Equestrian sheet up with the NAC Equestrian Outlook calendar (groups) and with GoMeddo (lessons and their readiness) |
 | `roundup/rules_catalog.toml` | Every rule's name, source, numbers, status (confirmed or TO CONFIRM) and the role that may approve an exception; plus allowed overlaps, shared equipment pools and pilots. `roundup/catalog.py` reads and checks it |
 | `roundup/groupsplan.py` | The Big Picture plan against what's reserved (by group and by night), and lodge turnovers |
-| `roundup/store.py` | Roundup's own store (SQLite at `data/raw/roundup.db`; in memory per visitor in sample mode): tables shaped like future Salesforce objects, who may change what (`RIGHTS`), and the change log |
+| `roundup/store.py` | Roundup's own store (SQLite at `data/raw/roundup.db`; in sample mode one shared copy in memory for everyone using the demo, which starts over each night): tables shaped like future Salesforce objects, who may change what (`RIGHTS`), and the change log |
 | `roundup/planning.py` | Lays the store's assignments and duties over the schedule, works out weekly hours and time off, and previews what a new assignment would break |
 | `roundup/sample_store.py` | Builds `data/sample/store_seed.json`, the sample's starting plans (with planted conflicts) |
 | `roundup/exports/` | The import files: shared checks and manifests (`common.py`), HandsOn Connect occurrences (`hoc.py`), GoMeddo blocks (`gomeddo.py`) and change requests for Salesforce (`change_requests.py`) |
@@ -466,3 +473,6 @@ per half day, and the school-schedule codes SSH (read as SS) and EQ (read as EAL
 Salesforce offering named `CXL …` is cancelled, and that ski lessons Salesforce lists at "National
 Ability Center" run at McGrath Mountain Center. The logo file
 `assets/nac_logo.png` isn't in the repository yet; until it is, the header shows the name in navy text.
+
+The owner's open decisions (these limits among them), each with what Roundup does until then and where
+it lives in the code, are in [docs/DECISIONS.md](docs/DECISIONS.md).

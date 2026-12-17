@@ -8,6 +8,9 @@ The public demo is a different thing and stays where it is: Streamlit Community 
 only (invented names), at https://nac-roundup-demo.streamlit.app. Never point the public demo at real
 data, and never give the Azure copy a public, sign-in-free address.
 
+The owner's short asks for IT that go with this guide (the display account, keeping volunteers out of
+sign-in, and this setup) are in [ASKS.md](ASKS.md).
+
 ## What gets deployed
 
 | Piece | What it is | Where it comes from |
@@ -200,8 +203,8 @@ Roundup sign-in > **App roles** > Create app role), one per row, allowed member 
 | `Roundup.Lodge` | Lodge & operations | Roundup - Lodge and operations |
 | `Roundup.VolunteerTeam` | Volunteer team | Roundup - Volunteer team |
 | `Roundup.Staff` | Staff member | Roundup - Staff |
-| `Roundup.Volunteer` | Volunteer | Roundup - Volunteers |
-| `Roundup.Display` | Display (TV board) | Roundup - TV displays |
+| `Roundup.Volunteer` | Volunteer | None for now: volunteers have no NAC accounts (ask 3 in [ASKS.md](ASKS.md)) |
+| `Roundup.Display` | Display (TV board) | One display account for the TV screens, holding this role only (ask 2 in [ASKS.md](ASKS.md)) |
 
 Or create all eight from PowerShell (the role IDs are new GUIDs; run it once, on a registration that
 has no Roundup roles yet):

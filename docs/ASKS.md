@@ -1,0 +1,177 @@
+# Asks: what Roundup needs from NAC IT, the Salesforce admin and others
+
+For the associate program director who owns Roundup (the owner). Live data and the Azure pilot wait on
+other people's setup, which takes longer than the code. Each ask below is a short paragraph to paste into
+an email or a ticket as it stands: what to do, why, and how to check it's done. The asks name roles,
+never people, and hold no secrets.
+
+**The owner sends these; Roundup sends nothing.** Roundup has no email or Teams of its own, and it never
+writes to Outlook, Salesforce, GoMeddo, HandsOn Connect, Google or Metabase. If an answer comes with a
+key or a secret, it goes straight onto the approved host: never into an email, a chat, a ticket or this
+repository, which is public.
+
+The owner's own open questions are in [DECISIONS.md](DECISIONS.md).
+
+## Where each ask stands
+
+Fill in the dates as you go.
+
+| Ask | To | Sent | Done |
+|---|---|---|---|
+| 1. Share the Ski & Snowboard calendar | NAC IT, or the calendar's owner | | |
+| 2. A display account for the TV boards | NAC IT | | |
+| 3. Keep volunteers out of sign-in for now | NAC IT | | |
+| 4. Azure and Microsoft sign-in for Roundup | NAC IT | | |
+| 5. A read-only integration user | Salesforce admin | | |
+| 6. Plans and data exports | HandsOn Connect's account contact | | |
+| 7. The ski volunteer and CE sheets | Ski & Snowboard team | | |
+| 8. The Big Picture workbook | Groups & Military and Adventure | | |
+
+## NAC IT
+
+### 1. Share the Ski & Snowboard Outlook calendar
+
+**To:** NAC IT, or the calendar's owner.
+
+> Please give the account that runs Roundup's data refresh **Can view all details** on the Ski &
+> Snowboard shared calendar (`nac.skiboard@nationalabilitycenter.org`). Roundup already reads NAC's other
+> shared program calendars this way, but this one was never shared, so ski session dates and first group
+> bookings are missing from what the ski program managers see. Roundup only reads the calendar; it never
+> changes it. To check: signed in as that account, Outlook on the web opens the calendar and shows each
+> event's details, not just "Busy".
+
+**Then (owner):** in `roundup/config.py`, uncomment the `"nac.skiboard"` line in `OUTLOOK_CALENDARS`, set
+`SKI_CALENDAR_SHARED = True` and run `/refresh-data`. The Ski & Snowboard page's **Calendar** tab then
+shows the calendar's events, and its "isn't shared with Roundup yet" note goes away.
+
+### 2. A display account for the TV boards
+
+**To:** NAC IT, together with ask 4.
+
+> When Roundup moves to Azure behind Microsoft sign-in, the TV screens (the ski lodge screen upstairs and
+> any lobby screen) will need to sign in too. Please create one display account for them that holds only
+> the `Roundup.Display` app role on "NAC Roundup sign-in", and agree with the owner how long its sign-in
+> lasts before someone has to sign the screens in again (App Service Authentication's session length, and
+> any Conditional Access sign-in frequency that covers the account). A screen on a wall runs unattended:
+> signed in as a person, it would offer that person's access to anyone walking past, while
+> `Roundup.Display` sees the board and nothing else, with no menus and nothing to click. To check: signed in
+> with that account, the TV shows the board (the Roundup address ending in `?board=ski-tv`, or `?board=tv`
+> for every program) and no menu or other page opens; the session length, and who signs the screens in
+> again when it runs out, are written down.
+
+### 3. Keep volunteers out of sign-in for now
+
+**To:** NAC IT.
+
+> Please leave the `Roundup.Volunteer` app role on "NAC Roundup sign-in" unassigned for now, and don't
+> create guest accounts for volunteers. Volunteers have no NAC Microsoft accounts, Roundup leaves people
+> outside NAC out of its data on purpose, and volunteers keep signing up for shifts in HandsOn Connect; the
+> volunteer team has its own role, `Roundup.VolunteerTeam`. To check: in the Entra admin center,
+> Enterprise applications > NAC Roundup sign-in > Users and groups lists nobody with `Roundup.Volunteer`.
+
+### 4. Azure and Microsoft sign-in for Roundup
+
+**To:** NAC IT. The step-by-step guide is [AZURE_DEPLOY.md](AZURE_DEPLOY.md); send it with the ask.
+
+> Please set up NAC's internal copy of Roundup on Azure App Service as the attached guide (AZURE_DEPLOY.md)
+> sets out in steps A1 to A6, with sample data (invented names) first: a resource group, a Linux App
+> Service plan with one instance, a container registry, a storage account with a file share and daily
+> backup, a deploy identity for GitHub that stores no password (or IT deploys by hand), and the "NAC
+> Roundup sign-in" app registration with Require authentication, Roundup's eight app roles, Assignment
+> required set to Yes and one test person per role. Please also tell us which IT role will look after the
+> registration and assign roles. Today the only copy several people can open is the public demo, where
+> anyone can pick any role and the change log can't tell testers apart; on Azure everyone signs in with
+> their NAC account and Entra decides their role. Real data comes later (step A7), only after sign-in
+> works and the owner signs off. To check: the guide's go-live checklist passes on sample data; a private
+> browser window is sent to the NAC sign-in page; each test person sees their own role's view; and someone
+> with no role sees only the notice that they don't have a Roundup role yet.
+
+Later asks for IT come with later steps; section 5 of
+[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md) lists them. With ask 5: the app's
+outbound IP addresses for the Salesforce admin, and a Key Vault for the Salesforce secret. For live
+calendars: a calendar-reading app limited to the shared calendar mailboxes. For a staff list: reading
+names, emails and departments from the directory.
+
+## The Salesforce admin
+
+### 5. A read-only integration user
+
+**To:** NAC's Salesforce admin. The step-by-step guide is [SALESFORCE_CONNECT.md](SALESFORCE_CONNECT.md);
+send it with the ask. Live reading runs only on a host NAC approves, such as the Azure copy in ask 4.
+
+> Please set up read-only access for Roundup as the attached guide (SALESFORCE_CONNECT.md) sets out, in a
+> sandbox first: a **Roundup Read Only** permission set (Read on the objects it lists, field-level security
+> on the listed fields only, API Enabled, nothing else); an integration user with the Salesforce
+> Integration license and the Minimum Access - API Only Integrations profile, its login IP ranges limited
+> to Roundup's host; and an External Client App using the client credentials flow with the `api` scope
+> only, running as that user. Please also name the objects and fields behind the offerings and group
+> estimates Roundup reads today from the Metabase copy, include Equestrian GoMeddo reservations and
+> resources, and tell us whether HandsOn Connect is in NAC's org or its own. Today Roundup's Salesforce
+> data is a copy pulled by hand, only as fresh as the last pull. Roundup sends only GET requests (plus the
+> one request for a sign-in token), reads only the listed fields, and stops the moment you deactivate the
+> user. The consumer key and secret go straight onto the approved host, never into an email or a chat.
+> To check: every box on the guide's go / no-go list is ticked, including the smoke test, a two-week
+> parallel run and one practice rollback.
+
+## HandsOn Connect's new owner
+
+### 6. Plans and data exports
+
+**To:** HandsOn Connect's account contact. The owner or the volunteer team sends it.
+
+> NAC uses HandsOn Connect for volunteer shifts. We understand that Better Impact, which bought Galaxy
+> Digital in March 2026, now offers HandsOn Connect. Could you tell us your plans for it over the next
+> year, especially anything that changes how it runs on Salesforce or what it can export? We would also
+> like to know how NAC can get a regular export of shifts (date and time, opportunity, place, volunteers
+> needed and signed up), as a scheduled report or through a read-only API user, and whether NAC's HandsOn
+> Connect is its own Salesforce org. We need counts only, never volunteers' names or contact details. A
+> short written answer and the export's list of columns would be all we need.
+
+**Why (for the owner):** Roundup reads volunteer shifts from a HandsOn Connect file dropped in by hand
+(`roundup/sources/manual.py`). If the tool or its export changes, Roundup needs a new reader, not a new
+system; knowing early keeps the volunteer views working. **Done when** the answer is filed here and the
+column list is in hand.
+
+## Files NAC still owes
+
+Real files hold names. Keep them in `data/raw/` on the owner's PC only (Git ignores that folder), and
+confirm each file's layout before anyone changes the reader for it.
+
+### 7. The ski volunteer and CE sheets
+
+**To:** the Ski & Snowboard team.
+
+> Please download one copy each of the ski volunteer-shift sheets (front and back of house) and the CE
+> training sheet, as Excel, and give them to the owner. On NAC's own copy of Roundup, the Front of house,
+> Back of house and CE trainings tabs still say what they need instead of showing counts, because Roundup
+> has never seen a real copy and their columns aren't confirmed. Roundup keeps only dates, shifts, roles
+> and how many spots are needed and filled (for CE: each training's time, title, seats and sign-ups), and
+> drops every name as it reads them. To check: once the owner has read them in, the three tabs show this
+> week's counts.
+
+**Then (owner):** check the columns against `roundup/sources/ski_extra.py` with the team, then:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-volunteers "<path to the volunteer sheet>"
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-ce "<path to the CE sheet>"
+```
+
+### 8. The Big Picture workbook
+
+**To:** Groups & Military and Adventure.
+
+> Please send the owner a copy of the Big Picture planning workbook, as Excel, and say where the team keeps
+> the live one. The **Plan vs reserved** tab on Roundup's Groups & Military page compares that plan with
+> what's reserved in GoMeddo and Salesforce; with real data it is empty, because Roundup has never seen the
+> workbook and its layout isn't confirmed. Roundup keeps only group names, dates, head counts and room
+> counts, never a person's name, a contact or a note. To check: once the owner has read it in, Plan vs
+> reserved lists the team's groups.
+
+**Then (owner):** check the layout against `roundup/sources/bigpicture.py` with the team, then:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule bigpicture "<path to the workbook>"
+```

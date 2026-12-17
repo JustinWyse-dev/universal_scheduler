@@ -1,134 +1,138 @@
-# Demo script: a 15-minute walk-through
+# Demo script: four everyday tasks in 10 minutes
 
-A route through Roundup for showing it to a team. It uses the **sample data only** (invented names,
-invented groups), so it is safe on a projector and on the public demo at
-https://nac-roundup-demo.streamlit.app. Every stop below is planted in the sample on purpose, so it is
-there every time.
+A route through Roundup for showing it to program managers, built on four tasks from
+[UX_TASKS.md](UX_TASKS.md): the morning check (task 1), a call-out (task 2), tomorrow's ski grid (task 6)
+and the big picture (task 8). It uses the **sample data only** (invented names and groups), so it is safe on
+a projector and on the public demo at https://nac-roundup-demo.streamlit.app. Everything below is planted
+in the sample, so it is there every time.
 
-The sample's "today" is **Tue Dec 15, 2026**; its data covers Nov 30, 2026 to Jan 4, 2027.
+**One shared demo.** Everyone using the public demo shares one invented schedule, so another tester's
+changes show up for you too. Step 0 puts it back to its starting point. It also starts over by itself each
+night, and whenever the live copy restarts or loads new code.
 
-**Switching roles.** There is no login in this draft. Pick a role under **View as** in the sidebar, or
-add `?as=` to the address: `leadership`, `manager`, `staff`, `volunteers`, `lodge`, `groups` or
-`display`. Each stop names the role to use.
+**Each scene starts from a link.** `as=` picks the role under **View as**, `programs=` a program
+manager's programs (`rec`, `ski`), and `day=` the day, so a scene looks the same whatever today's date is.
+The sample covers Nov 30, 2026 to Jan 4, 2027; its ski sheet covers Dec 7 to Dec 18.
 
-**Picking a day.** Every page shares one day. Change it in the date box at the top of a page, or add
-`&day=2026-12-12` to the address.
+| Step | Task | Role | Time |
+|---|---|---|---|
+| 0 | Start the demo over | Any | 30 seconds |
+| 1 | Morning check | Program manager, Recreation | 2.5 minutes |
+| 2 | Someone calls out | Program manager, Recreation | 2.5 minutes |
+| 3 | Tomorrow's ski grid | Program manager, Ski & Snowboard | 2 minutes |
+| 4 | The big picture | Leadership | 2 minutes |
+| Close | What it takes to go live | | 30 seconds |
 
 ---
 
-## 1. Home, as Leadership (2 minutes)
+## 0. Start the demo over (30 seconds)
 
-`/?as=leadership`
+https://nac-roundup-demo.streamlit.app
 
-- The menu is in the sidebar, with each role's own pages first; everything else is under **More pages**.
-- Point out **Data as of** in the line at the top: Roundup always says how fresh its picture is.
-- Four numbers for the day: programs, people working, what still needs someone, conflicts.
-- Beside the schedule, the three things that most need attention, each with a suggested fix: a horse
-  that's out with the vet or farrier is still booked for a 3:00 PM lesson.
-- The day is laid out in NAC's time blocks, so "is the 12:45 block full?" is one glance. An orange
-  edge says in words what a block still needs. **Only what needs attention** hides everything else.
-- **Tomorrow**, **Who's working** and **Vehicles & rooms** are tabs under the schedule: there when you
-  want them, out of the way when you don't.
+- In the sidebar (behind the menu button on a phone), open **Demo data**, choose **Start the demo over**,
+  then **Clear everyone's changes**. A note says the demo is back to its starting schedule.
+- This clears every tester's changes, not just yours. If a colleague is in the middle of a test on the
+  demo, tell them first.
 
-Say: Leadership sees the whole center and the problems, but changes nothing.
+Say: Everything here is invented. Roundup reads NAC's systems and never changes them.
 
-## 1b. Availability: asking, answering, approving (3 minutes)
+## 1. Morning check (2.5 minutes)
 
-`/team?as=manager`
+"Is my program covered today and tomorrow? What's red or orange?" As a Recreation program manager on
+Wednesday, December 16.
 
-- **Requests**: "Winter session availability" went to Recreation's instructors. The bar shows how many
-  have sent theirs, how many wait for approval and how many haven't answered; **Who has answered** names
-  them. **Ask for availability** sends a new request (dates and a due date); people see it on Home.
-- **To approve**: an instructor's week waiting for a program manager. **Coverage** shows how many are
-  free each morning, afternoon and evening, with gaps marked.
-- Switch **Who** to **Volunteers**: the same, but volunteers are counted, never named, and the reminder
-  list holds HandsOn Connect IDs only.
-- Now `/my-availability?as=volunteer`: what a volunteer sees. Tick mornings, afternoons and evenings,
-  add dates they can't make it, and send. A volunteer's answer needs no approval.
+https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-16
 
-## 2. Equestrian: the sheet and GoMeddo side by side (3 minutes)
+- The line under the header says **Data as of** (how fresh the picture is) and **Viewing as Program
+  manager · Recreation**.
+- The numbers across the top answer the question at a glance: 11 programs, groups and lessons, none
+  without an instructor, none needing more people, and 8 conflicts.
+- **Needs attention**, on the right, puts the most serious first: van V12 is booked for a school field trip
+  and a snowshoeing group at the same time, and room MPR3 is double-booked. Each has a **Details** button.
+  Click **5 more on this day** for the rest, each with a suggested fix, including an instructor on time off
+  who is still on the 9:00 AM snowshoeing group, and a pickleball club in an evening block meant for
+  overnight groups.
+- Switch **Show the day as** to **List**. Each line says its status in words, with an icon: ✓ Ready,
+  ⚠︎ Conflict or ? Staffing unknown. Color is never the only signal.
+- Open the **Tomorrow** tab under the schedule (Thursday: 7 Recreation programs) and click **Open
+  Thursday**: 0 conflicts, and each line again says Ready or Staffing unknown.
 
-`/programs?cal=equestrian&as=manager&day=2026-12-08`
+Say: Today's answer and what to fix first, in one place, without opening Outlook or a spreadsheet.
 
-- **Day sheet** is the lesson sheet the barn already works from: instructor, rider initials, horse,
-  arena. Riders are always initials, and volunteers are a count, never names.
-- The **GoMeddo** column shows how each lesson reads in GoMeddo, with a word and an icon:
-  ✓ Ready, ◐ Partly ready, ⚠ Needs work, ○ Open, ■ Unavailable.
-- Open the **Sheet and GoMeddo** tab. On Dec 8 one lesson's end time differs by 15 minutes, there is
-  an open slot in the evening (○ Open) and the arena is blocked early for footing (■ Unavailable).
-- Change the day to **Dec 15** and open **Horses**: the horse that's out that day says "Out · vet or
-  farrier", and the lesson it's still booked for is marked ⚠ "needs another horse".
-- The same day, Conflicts lists 7 horses working in the Indoor Arena at 5:00 PM, over the arena's
-  limit.
+## 2. Someone calls out (2.5 minutes)
 
-Say: Roundup doesn't replace the sheet or GoMeddo. It reads both and says where they disagree.
+"An instructor calls out at 7:30 AM. Find the lessons affected and who could cover them." As a Recreation
+program manager on Saturday, December 12.
 
-## 3. Conflicts, and approving an exception (3 minutes)
+https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec&day=2026-12-12
 
-`/conflicts?as=manager`
+1. Open the **Who's working** tab under the schedule. Tick the row of the instructor who is on three things
+   that day, 10:30 AM to 6:30 PM (in the sample, Harper Cirque, an invented name). Their day opens: a
+   10:30 AM Teambuilding group and a 12:45 PM Fat Tire Biking group, each with a second instructor, and a
+   5:15 PM Indoor Climbing lesson they teach alone.
+2. Close it. In the sidebar menu, under **Plan**, open **Open needs**, then its **Who's free** tab.
+3. Pick **Time block** 5:15–6:30 PM and **Program** Indoor Climbing (IC), the lesson with nobody else on
+   it: 11 people who can teach it are free then. Each row says whether asking them adds hours, their hours
+   this week, what they have just before and after, and their level.
+4. Pick 12:45–2:00 PM and Fat Tire Biking (FTB): 9 people are free, and the first is already at work and
+   free then, so asking them adds no hours.
 
-- **Show** splits conflicts (must fix), checks (worth a look) and approved exceptions. Each item
-  says what's wrong, the suggested fix, which rule it comes from and who may approve an exception.
-- Set **Dates** to start on Dec 7 and pick **Approved**: on Dec 9, **Ellis Heron** is on
-  *GF - Sample Veterans Retreat* and helps with *IC - Sample Scout Troop*. The rules catalog allows
-  that, so it is listed as approved and never counted as a conflict.
-- Back on **Conflicts**, find the Dec 16 evening program outside its time blocks and click
-  **Approve as an exception**, with a reason. It moves to Approved and the count drops by one.
-  **Withdraw** it to put it back. Every approval is logged.
-- Switch to `?as=leadership`: the same list, with no Approve buttons. Only the role named as approver
-  sees one.
+Say: Roundup leaves out anyone it would put over their hours, short of their days off, in two places at
+once, or on approved time off. It changes nothing in Outlook or Salesforce.
 
-Say: Some overlaps are fine. Saying so once, with a reason, keeps the list honest.
+## 3. Tomorrow's ski grid (2 minutes)
 
-## 4. Open needs and volunteers, as the Volunteer team (2 minutes)
+"Who's short, who's on flex, and what's offsite?" For tomorrow, as a Ski & Snowboard program manager on
+Friday, December 11: tomorrow is Saturday, December 12.
 
-`/needs?as=volunteers`
+https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski&day=2026-12-11
 
-- The page opens on the **Volunteers** tab for this role: bookings that still need volunteers, how
-  many spots are open and how many fall within the next 3 days. Volunteers are counted, never named.
-- Follow the link to **Prepare files**: Roundup drafts the HandsOn Connect file for a person to check
-  and upload. It never posts anything itself.
+- **Program schedules · Ski & Snowboard** opens on its **Today** tab for Friday. The two lines at the top
+  answer "what's short": **Short · Fri Dec 11** and **Short the day after · Sat Dec 12**. Saturday has
+  ✕ 2 lessons with no instructor, ! 2 afternoon bookings in Salesforce that aren't on the sheet, and
+  ! 3 volunteer spots short. Each count opens its list: the volunteer one names the spots (the check-in
+  desk and equipment fitting, both in the afternoon).
+- Click **Sat 12/12** in the row of days. The board sums the day up in words: 12 lessons, 7 instructors
+  on shift, 2 flex, 2 on call and 2 that need an instructor. Those two lessons have a row of their own near
+  the top, ✕ No instructor, just under what's booked in Salesforce. The two flex instructors are at the
+  bottom, both On call: free to cover. One lesson is marked At Canyons: it's offsite.
+- Lessons show the participant's initials only.
 
-## 5. Groups & Military: the plan against what's booked (2 minutes)
+Say: The ski sheet stays the team's own. Roundup reads it, lines it up with Salesforce by half day, and
+says what's short before the morning starts.
 
-`/programs?cal=groups&as=groups`, then the **Plan vs reserved** tab.
+## 4. The big picture (2 minutes)
 
-- **Demo Adaptive Ski Week** needs more lodge rooms than are reserved.
-- **Sample Military Family Camp** is in the plan but not booked in Salesforce yet.
-- **Demo Adult Day Program** reads "Plan says 16, Salesforce's estimate 12".
-- The **Lodge rooms by night** tab shows the same stays as rooms per night.
+"The whole day, every program, on one screen." As Leadership on Wednesday, December 16.
 
-Say: The plan and the booking system usually drift apart quietly. Here the gap has a name and a date.
+https://nac-roundup-demo.streamlit.app/?as=leadership&day=2026-12-16
 
-## 6. Lodge turnovers and shared equipment (1 minute)
+- Home opens on **Time blocks**: a row per calendar (Rec, Ski & Snowboard, Equestrian, Camps, SLC School
+  District) and a column per time block. What's wrong is written in the cell, with an orange edge:
+  "Conflict:" on Recreation's snowshoeing and pickleball bookings and on the Camps Winter Club, "needs
+  volunteers" on three Equestrian lessons.
+- The numbers across the top: 26 programs, groups and lessons, 26 people working, none without an
+  instructor, 3 needing more people and 8 conflicts.
+- Turn on **Only what needs attention**: only the programs with a conflict or a need stay.
+- Switch **Show the day as** to **Timeline**: every program across the day on one screen.
+- The **Tomorrow** tab counts Thursday, calendar by calendar.
 
-- `/programs?cal=lodge&as=lodge&day=2026-12-12`, **Turnovers** tab: on **Sat Dec 12**, 5 rooms check
-  out and housekeeping can turn 4. The cell says "1 over" with ⚠, not just a color.
-- `/resources?as=manager&day=2026-12-12`, the **Shared equipment** section: on Dec 12, fat tire bikes
-  are 8 needed at 12:45 PM, and there are 6.
+Say: Leadership sees the whole center and its problems in one place. Each fix belongs to the team that
+runs what it's about.
 
-## 7. The ski TV board (1 minute)
+## Close: what it takes to go live (30 seconds)
 
-`/?board=ski-tv&day=2026-12-12`
+To go live, Roundup would read Salesforce through a read-only integration user that NAC's Salesforce admin
+creates and controls, and NAC's own copy would run on Azure behind Microsoft sign-in. Until both are in
+place it runs on snapshot files, and the public demo stays on sample data.
 
-- The upstairs screen: no menus, nothing to click, large type for reading across the room.
-- Instructor names and rider initials only.
-
-## 8. About the data (1 minute)
-
-`/health?as=manager`
-
-- **Rules Roundup checks**: every rule in plain words with its numbers (horses per arena, rooms
-  housekeeping can turn, bikes in each pool), the overlaps that are allowed, and who approves an
-  exception. The numbers live in one file (`roundup/rules_catalog.toml`), so changing one is a
-  one-line edit.
-- Values marked **TO CONFIRM** still need NAC sign-off. This is the list to agree on.
-
-## Close: what it takes to go live
-
-End on the go/no-go list in [SALESFORCE_CONNECT.md](SALESFORCE_CONNECT.md). Roundup reads
-Salesforce with a read-only integration user that the Salesforce admin creates and controls. Until
-that is set up, it runs on the snapshot files, and the public demo stays on sample data.
+- The asks for IT and the Salesforce admin, ready to send: [ASKS.md](ASKS.md).
+- The go / no-go list for the Salesforce connection: the last section of
+  [SALESFORCE_CONNECT.md](SALESFORCE_CONNECT.md).
+- The decisions still open, each with what Roundup does until then: [DECISIONS.md](DECISIONS.md).
 
 The "three doors" picture in [ARCHITECTURE.md](ARCHITECTURE.md) (GoMeddo for bookings, HandsOn Connect
 for volunteers, Roundup for the whole picture) is a **proposal**, not an agreed plan.
+
+**If a number differs from this script,** someone has probably changed the demo since step 0: start it
+over and reload the link.

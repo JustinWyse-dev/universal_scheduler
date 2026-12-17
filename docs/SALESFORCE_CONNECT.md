@@ -8,6 +8,8 @@ Roundup runs today from snapshot files (`SF_MODE=snapshot`). Moving to live read
 things and no code change: an integration user, a filled-in mapping file, the connection's settings
 on an approved computer, and one setting, `SF_MODE=live`.
 
+The owner's short ask that goes with this guide is ask 5 in [ASKS.md](ASKS.md).
+
 ## What Roundup does and never does
 
 | Roundup does | Roundup never does |
