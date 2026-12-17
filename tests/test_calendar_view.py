@@ -229,11 +229,15 @@ def test_picking_chips_shows_only_those_cards():
 
 def test_each_chip_looks_like_the_cards_it_counts():
     css = cv.legend_css([NO_INSTRUCTOR, "conflict", READY, CANCELLED])
-    assert ('.st-key-cal_chips button[id$="-0"] { background: var(--st-no_instructor-fill) !important; '
+    # Streamlit's pill buttons carry no id, so each chip is found by its place in the row.
+    assert "[id" not in css
+    assert (".st-key-cal_chips button:nth-of-type(1) { background: var(--st-no_instructor-fill) !important; "
             "color: var(--st-no_instructor-text) !important; border: 2px solid var(--st-no_instructor-border)") in css
-    assert 'button[id$="-1"]' in css and "2px dashed var(--st-conflict-border)" in css
-    assert 'button[id$="-2"]' in css and "2px solid var(--st-ready-border)" in css
-    assert "2px solid var(--st-cancelled-mark)" in css
+    assert "button:nth-of-type(2) { background: var(--st-conflict-fill)" in css
+    assert "2px dashed var(--st-conflict-border)" in css
+    assert "button:nth-of-type(3) { background: var(--st-ready-fill)" in css and "2px solid var(--st-ready-border)" in css
+    assert "button:nth-of-type(4) { background: var(--st-cancelled-fill)" in css
+    assert "2px solid var(--st-cancelled-mark)" in css and "nth-of-type(5)" not in css
     assert "button[data-selected]" in css  # a picked chip gets a ring, not only a color
     assert set(cv.CHIP_LOOK) == set(cv.CHIPS)
 

@@ -482,16 +482,18 @@ def chip_colors(kind: str, dark: bool, high_contrast: bool, card: str, ink: str)
 
 
 def legend_css(options: list[str]) -> str:
-    """Colors for the chips, by their place in the row (Streamlit numbers a pill's button after it)."""
+    """Colors for the chips, by their place in the row: Streamlit gives a pill's button no id or name of its
+    own (its buttons are the only children of the row, in the order of the options)."""
     box = ".st-key-cal_chips"
     rules_ = [f"{box} button {{ font-weight: 600 !important; }}",
               f"{box} button p {{ color: inherit !important; font-weight: inherit !important; }}",
+              f"{box} button:hover {{ filter: brightness(.95); }}",
               # Picked: a ring around the chip as well as Streamlit's own pressed state.
               f"{box} button[data-selected] {{ box-shadow: 0 0 0 2px var(--rb-card), 0 0 0 4px var(--rb-heading) "
               "!important; font-weight: 800 !important; }"]
-    for i, kind in enumerate(options):
+    for i, kind in enumerate(options, start=1):
         name, edge, style = CHIP_LOOK[kind]
-        rules_.append(f'{box} button[id$="-{i}"] {{ background: var(--st-{name}-fill) !important; '
+        rules_.append(f"{box} button:nth-of-type({i}) {{ background: var(--st-{name}-fill) !important; "
                       f"color: var(--st-{name}-text) !important; border: 2px {style} var(--st-{name}-{edge}) !important; }}")
     return "<style>" + "\n".join(rules_) + "</style>"
 
