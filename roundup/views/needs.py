@@ -101,7 +101,8 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
     st.caption(f"{ui.plural(len(free), 'person', 'people')} {who} {'is' if len(free) == 1 else 'are'} free "
                f"then; {at_work} already at work. Ask them first: it adds no hours. Volunteers aren't listed: the "
                "volunteer team finds volunteer cover in HandsOn Connect. "
-               + ("Assigning someone below adds a draft in Roundup; it doesn't change Outlook or Salesforce."
+               + ("Assign and publish below puts them on everyone's Home and the TV board at once (or save it "
+                  "as a draft to publish later); it doesn't change Outlook or Salesforce."
                   if can_assign else "Program managers can assign someone in Roundup; Outlook and Salesforce "
                                      "change only in those systems."))
     if not free["usual"].astype(bool).any():

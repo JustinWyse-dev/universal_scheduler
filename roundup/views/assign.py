@@ -11,6 +11,7 @@ Who may change what is `store.RIGHTS`; the "View as" role stands in for a login 
 from __future__ import annotations
 
 import html
+from dataclasses import replace as dc_replace
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
@@ -201,7 +202,8 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     asg = {"event_id": str(ev["event_id"]), "kind": kind, "value": value, "replaces": instead}
     if duty:
         row = ctx.store.get("duties", int(str(ev["event_id"]).split("-", 1)[1]))
-        others = planning.Plans(**{**ctx.plans.__dict__, "duties": ctx.plans.duties[ctx.plans.duties["id"] != row["id"]]})
+        # replace() copies only the fields (Plans keeps a private cache in __dict__ that its __init__ refuses).
+        others = dc_replace(ctx.plans, duties=ctx.plans.duties[ctx.plans.duties["id"] != row["id"]])
         base = ctx.snap.events[ctx.snap.events["event_id"] != ev["event_id"]]
         found = planning.preview(base, ctx.snap.staff, ctx.snap.resources, others, duty={**row, "staff_id": value})
     else:
@@ -211,20 +213,45 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     what = ctx.staff_name(value) if kind == "staff" else ctx.resource_name(value)
     if instead:
         what += f" instead of {dict(current).get(instead, instead)}"
-    label = "Add as a draft anyway" if conflicts else "Add as a draft"
-    if st.button(label, key=f"{key}-add", type="secondary" if conflicts else "primary", icon=":material/add:",
-                 help="Drafts show only to people who plan; publish them on Assignments → Drafts."):
-        try:
-            if duty:
-                ctx.store.update("duties", int(row["id"]), ctx.view.role, f"Draft: {what} on {ev['title']} ({when(ev)})",
-                                 staff_id=value, status="draft")
-            else:
-                ctx.store.add("assignments", ctx.view.role, f"Draft: {what} on {ev['title']} ({when(ev)})",
-                              created_by_role=ctx.view.role, status="draft", **asg)
-        except NotAllowed as e:
-            st.error(str(e))
-            return
-        st.session_state.pop("_rb_assign", None)
+    summary = f"{what} on {ev['title']} ({when(ev)})"
+    # Covering a booking is often urgent (someone called out this morning): one click puts it everywhere, so
+    # Home, the Calendar and the TV board show it at once. A draft is for planning ahead; it reaches no one
+    # until it's published on Assignments → Drafts. With a conflict, only a draft (fix it or publish later).
+    publish = ctx.can("publish") and not conflicts
+    if publish:
+        now_col, later_col = st.columns(2)
+        go = now_col.button("Assign and publish", key=f"{key}-publish", type="primary", icon=":material/publish:",
+                            width="stretch",
+                            help="Puts it on everyone's Home and the Calendar now, and on the TV board within "
+                                 f"{C.TV_REFRESH_SECONDS} seconds.")
+        draft = later_col.button("Save as a draft", key=f"{key}-add", icon=":material/edit_note:",
+                                 width="stretch",
+                                 help="Only people who plan see a draft until it's published on Assignments → Drafts.")
+    else:
+        go = False
+        draft = st.button("Add as a draft anyway" if conflicts else "Add as a draft", key=f"{key}-add",
+                          type="secondary" if conflicts else "primary", icon=":material/add:",
+                          help="Drafts show only to people who plan; publish them on Assignments → Drafts.")
+    if not (go or draft):
+        return
+    try:
+        if duty:
+            table, new_id = "duties", int(row["id"])
+            ctx.store.update("duties", new_id, ctx.view.role, f"Draft: {summary}", staff_id=value, status="draft")
+        else:
+            table = "assignments"
+            new_id = ctx.store.add("assignments", ctx.view.role, f"Draft: {summary}",
+                                   created_by_role=ctx.view.role, status="draft", **asg)
+        if go:  # the store checks the right to publish again
+            ctx.store.publish(ctx.view.role, table, [new_id], f"Published: {summary}")
+    except NotAllowed as e:
+        st.error(str(e))
+        return
+    st.session_state.pop("_rb_assign", None)
+    if go:
+        done(f"Assigned: {what} on {ev['title']}. It's on Home and the Calendar now, and on the TV board within "
+             f"{C.TV_REFRESH_SECONDS} seconds.")
+    else:
         done(f"Draft added: {what} on {ev['title']}. Publish it from the Drafts tab.")
 
 
