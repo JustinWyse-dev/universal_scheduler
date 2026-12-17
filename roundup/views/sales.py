@@ -12,7 +12,7 @@ import streamlit as st
 
 from .. import catalog
 from .. import config as C
-from .. import data, rules, sales, ui
+from .. import data, help, rules, sales, ui
 from . import availability
 
 PAGE = "sales"
@@ -34,8 +34,12 @@ def _day(ts) -> str:
     return f"{ts:%a %b} {ts.day}"
 
 
+def _look_further() -> None:
+    st.session_state["sales_days"] = max(C.SALES_LOOK_AHEAD_DAYS)
+
+
 def render(ctx: ui.Context) -> None:
-    st.title("Sales", anchor=False)
+    help.title(PAGE, "Sales")
     st.caption("Where there's room to sell, what to push and which groups to call. From the Salesforce offerings "
                "and group bookings in the snapshot; nothing here changes Salesforce.")
     today = ui.today(ctx)
@@ -84,7 +88,12 @@ def render(ctx: ui.Context) -> None:
 def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
     ui.section("Open spots")
     if spots.empty:
-        st.info(f"Every Salesforce session in the next {days} days is full (or there are none).")
+        today = ui.today(ctx)
+        help.empty(f"No open spots from {help.dates(today, today + timedelta(days=days))}.",
+                   "Every Salesforce session then is full, or none is on. Look further ahead for room to sell.")
+        if days < max(C.SALES_LOOK_AHEAD_DAYS):
+            st.button(f"Look {max(C.SALES_LOOK_AHEAD_DAYS)} days ahead", key="sales_further", on_click=_look_further,
+                      icon=":material/date_range:")
         return
     programs = sorted(spots["program"].replace("", pd.NA).dropna().unique())
     picked = st.pills("Programs", programs, selection_mode="multi", key="sales_progs",

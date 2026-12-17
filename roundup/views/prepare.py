@@ -16,7 +16,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import data, icons, rules, ui
+from .. import data, help, icons, rules, ui
 from ..exports import change_requests as crq
 from ..exports import common, gomeddo, hoc
 from ..salesforce import settings as sf_settings
@@ -376,7 +376,7 @@ def _made_tab(ctx: ui.Context) -> None:
 def render(ctx: ui.Context) -> None:
     assign.show_done()
     day = ui.current_day(ctx)
-    ui.show_title("Prepare files", "Prepare files")
+    help.title(PAGE, "Prepare files")
     st.caption("Import files a person checks and uploads: Roundup never sends anything to another system. Each "
                "one is previewed, checked (sources not too old, no conflicts, every row fits the template), then "
                "made as a CSV with a manifest. IDs and initials only. Delete each file after you upload it, and never "

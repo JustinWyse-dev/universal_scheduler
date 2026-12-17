@@ -1,0 +1,216 @@
+"""Help on every page, the menu by task, the color key and a page that breaks (roundup/help.py).
+
+Invented data only: the pages run in sample mode with data/raw/ pointed at an empty folder.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from roundup import config as C
+from roundup import help, readiness, ui
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = str(ROOT / "tests" / "apps" / "page_runner.py")
+# The pages this package holds; the others get their Help with one line (ui.help_button) later.
+WITH_HELP = ["staff", "resources", "sales", "prepare", "health", "conflicts"]
+
+
+def app_pages() -> set[str]:
+    """Every page app.py registers, except the hidden "/home" address that only opens Home."""
+    keys = set(re.findall(r'"([\w-]+)": st\.Page\(', (ROOT / "app.py").read_text(encoding="utf-8")))
+    return keys - {"home-address"}
+
+
+# ---------------------------------------------------------------------------
+# The words
+# ---------------------------------------------------------------------------
+def test_help_covers_every_page():
+    assert app_pages() and set(help.HELP) == app_pages() == set(ui.MORE_ORDER)
+
+
+@pytest.mark.parametrize("page", sorted(help.HELP))
+def test_each_page_says_what_it_answers_what_to_do_and_where_the_data_comes_from(page):
+    h = help.HELP[page]
+    assert h.answers and h.source
+    assert 2 <= len(h.do) <= 3
+    for line in (h.answers, h.source, h.question, *h.do):
+        assert "(s)" not in line  # real plurals
+        assert not re.search(r"\b[A-Z]{2,}_[A-Z_]+\b", line), line  # no setting names
+        assert "#" not in line  # never a markdown heading
+        assert not line or line.rstrip().endswith((".", "?")), line
+
+
+def test_titles_that_are_questions():
+    assert help.HELP["conflicts"].question == "What must be fixed, and how?"
+    assert help.HELP["resources"].question == "Is it free?"
+    assert help.HELP["staff"].question == "Who is over their hours?"
+
+
+def test_the_color_key_is_icons_and_words_never_color_alone():
+    out = help.color_key_html()
+    for word in ("Ready", "Needs people", "No instructor", "Conflict", "Hold", "Draft"):
+        assert word in out
+    for mark in (readiness.ICONS[readiness.READY], readiness.ICONS[readiness.NEEDS],
+                 readiness.ICONS[readiness.NO_INSTRUCTOR], "⚠︎", C.STATUSES["hold"]["icon"],
+                 C.STATUSES["draft"]["icon"]):
+        assert mark in out
+    items = help.key_items()
+    assert len(items) == 6 and all(word and meaning and mark for _, mark, word, meaning in items)
+    assert "aria-hidden='true'" in out  # the mark is decoration: the word says it
+
+
+def test_dates_read_as_words():
+    from datetime import date
+    assert help.dates(date(2026, 12, 17), date(2026, 12, 17)) == "Dec 17"
+    assert help.dates(date(2026, 12, 17), date(2026, 12, 23)) == "Dec 17 to Dec 23"
+
+
+# ---------------------------------------------------------------------------
+# The menu, by task
+# ---------------------------------------------------------------------------
+def test_the_menu_groups_are_tasks():
+    assert ui.MENU_GROUPS == ("Today", "Fix", "Plan", "People")
+    used = set()
+    for role, sections in ui.MENUS.items():
+        names = [name for name, _ in sections]
+        assert set(names) <= set(ui.MENU_GROUPS), role
+        assert names == sorted(names, key=ui.MENU_GROUPS.index), role  # always in the same order
+        assert names[0] == "Today" and sections[0][1][0] == "home", role
+        used |= set(names)
+    assert used == set(ui.MENU_GROUPS)
+
+
+@pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])
+def test_every_page_stays_in_reach(role):
+    sections, more = ui.menu_for(role)
+    mine = [k for _, keys in sections for k in keys]
+    assert len(mine) == len(set(mine))  # no page twice
+    assert set(mine) <= set(ui.MORE_ORDER)
+    assert set(mine) | set(more) | ui.MENU_HIDE.get(role, set()) == set(ui.MORE_ORDER)
+
+
+def test_short_labels_name_real_pages():
+    assert set(ui.MENU_LABELS) <= set(ui.MORE_ORDER)
+    assert all(len(label) < 20 for label in ui.MENU_LABELS.values())
+
+
+# ---------------------------------------------------------------------------
+# A page that breaks
+# ---------------------------------------------------------------------------
+def _broken_app():
+    import streamlit as st
+
+    from roundup import help as page_help
+
+    class Broken:
+        url_path = "staff"
+
+        def run(self):
+            st.write("Half of the page")
+            raise ValueError("an invented failure")
+
+    page_help.run_page(Broken())
+    st.write("The footer still draws")
+
+
+def _stopping_app():
+    import streamlit as st
+
+    from roundup import help as page_help
+
+    class Stops:
+        url_path = "staff"
+
+        def run(self):
+            st.write("Drawn before stopping")
+            st.stop()
+
+    page_help.run_page(Stops())
+    st.write("Never drawn")
+
+
+def _texts(at: AppTest) -> str:
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_a_broken_page_says_so_in_plain_words(monkeypatch, caplog):
+    monkeypatch.setattr(ui, "PAGES", {})  # no app around it: no "Go to Home" link to draw
+    caplog.set_level(logging.ERROR, logger="roundup.help")
+    at = AppTest.from_function(_broken_app, default_timeout=60).run()
+    page = _texts(at)
+    assert help.BROKE in page
+    assert "The footer still draws" in page  # the rest of the app goes on
+    assert [b.label for b in at.button] == ["Try again"]
+    assert len(at.exception) == 1  # details, folded away, while error details are on (here and in tests)
+    assert "an invented failure" in caplog.text and "staff" in caplog.text
+
+
+def test_a_broken_page_hides_its_details_when_they_are_off(monkeypatch):
+    monkeypatch.setattr(ui, "PAGES", {})
+    monkeypatch.setattr(help, "_details_shown", lambda: False)
+    at = AppTest.from_function(_broken_app, default_timeout=60).run()
+    assert help.BROKE in _texts(at)
+    assert len(at.exception) == 0 and not at.expander
+
+
+def test_stop_and_rerun_still_work_inside_a_page():
+    at = AppTest.from_function(_stopping_app, default_timeout=60).run()
+    page = _texts(at)
+    assert "Drawn before stopping" in page
+    assert help.BROKE not in page and "Never drawn" not in page
+    assert len(at.exception) == 0
+
+
+def test_the_public_demo_never_shows_error_details(monkeypatch):
+    import streamlit as st
+
+    from roundup.salesforce import settings as host
+    calls = []
+    monkeypatch.setattr(st, "get_option", lambda key: "full")
+    monkeypatch.setattr(st, "set_option", lambda key, value: calls.append((key, value)))
+    monkeypatch.setattr(host, "on_streamlit_cloud", lambda: False)
+    help.quiet_errors_when_deployed()
+    assert calls == []  # locally the details stay on for whoever fixes it
+    monkeypatch.setattr(host, "on_streamlit_cloud", lambda: True)
+    help.quiet_errors_when_deployed()
+    assert calls == [("client.showErrorDetails", "none")]
+
+
+# ---------------------------------------------------------------------------
+# The pages this package holds: one h1, Help beside it (with the color key inside)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def sample_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+
+
+def _popovers(node) -> list[str]:
+    found = []
+    proto = getattr(node, "proto", None)
+    if proto is not None and hasattr(proto, "WhichOneof"):
+        try:
+            if proto.WhichOneof("type") == "popover":
+                found.append(proto.popover.label)
+        except (TypeError, ValueError):
+            pass
+    for child in getattr(node, "children", {}).values():
+        found += _popovers(child)
+    return found
+
+
+@pytest.mark.parametrize("page", WITH_HELP)
+def test_my_pages_have_help_beside_the_title(monkeypatch, sample_only, page):
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", page)
+    at = AppTest.from_file(RUNNER, default_timeout=120).run()
+    assert [str(e.value)[:300] for e in at.exception] == []
+    assert _popovers(at.main).count("Help") == 1
+    page_text = _texts(at)
+    assert "What the marks mean" in page_text and "No instructor" in page_text
+    assert help.HELP[page].answers in page_text

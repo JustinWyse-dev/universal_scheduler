@@ -1510,25 +1510,34 @@ def fmt_stamp(text: str) -> str:
 # ---------------------------------------------------------------------------
 # The page menu (sidebar), tailored to each role
 # ---------------------------------------------------------------------------
-# Each role sees the few pages it uses most, in sections; every other page is one click away under
-# "More pages". Keys are app.make_pages() keys. Pages a role never needs are left out of its "More".
+# Each role sees the few pages it uses most, grouped by task (MENU_GROUPS, in that order: what is on today,
+# what to fix, what to plan, and people's time); every other page is one click away under "More pages".
+# Keys are app.make_pages() keys. Pages a role never needs are left out of its "More".
+MENU_GROUPS = ("Today", "Fix", "Plan", "People")
 MENUS: dict[str, list[tuple[str, list[str]]]] = {
-    "Leadership": [("Overview", ["home", "calendar", "programs"]),
-                   ("Check", ["conflicts", "staff", "sales"])],
+    "Leadership": [("Today", ["home", "calendar", "programs"]),
+                   ("Fix", ["conflicts"]),
+                   ("Plan", ["sales"]),
+                   ("People", ["staff"])],
     "Program manager": [("Today", ["home", "programs", "calendar"]),
-                        ("Plan", ["assign", "needs", "team", "availability"]),
-                        ("Check", ["conflicts", "staff"])],
-    "Staff member": [("Me", ["home", "my", "my-availability"]),
-                     ("Schedules", ["calendar", "programs"])],
-    "Volunteer": [("Me", ["home", "my", "my-availability"]),
-                  ("Schedules", ["programs"])],
-    "Volunteer team": [("Volunteers", ["home", "needs", "team", "prepare"]),
-                       ("Schedules", ["programs", "calendar"])],
+                        ("Fix", ["conflicts", "needs"]),
+                        ("Plan", ["assign", "availability"]),
+                        ("People", ["team", "staff"])],
+    "Staff member": [("Today", ["home", "my", "calendar", "programs"]),
+                     ("Plan", ["my-availability"])],
+    "Volunteer": [("Today", ["home", "my", "programs"]),
+                  ("Plan", ["my-availability"])],
+    "Volunteer team": [("Today", ["home", "programs", "calendar"]),
+                       ("Fix", ["needs"]),
+                       ("Plan", ["prepare"]),
+                       ("People", ["team"])],
     "Lodge & operations": [("Today", ["home", "resources", "programs", "calendar"]),
-                           ("Check", ["conflicts"])],
-    "Group reservations": [("Groups", ["home", "availability", "sales"]),
-                           ("Schedules", ["programs", "calendar"])],
+                           ("Fix", ["conflicts"])],
+    "Group reservations": [("Today", ["home", "programs", "calendar"]),
+                           ("Plan", ["availability", "sales"])],
 }
+# Shorter words in the menu than the page's own title (a small change in app.py would make them the titles).
+MENU_LABELS = {"programs": "Programs"}
 # What "More pages" leaves out for a role (it has no use for them; a shared link still opens them).
 MENU_HIDE = {
     "Staff member": {"assign", "prepare", "sales", "team", "staff", "availability"},
@@ -1561,13 +1570,13 @@ def page_menu(box, ctx: Context, pages: dict, current: str) -> None:
                             unsafe_allow_html=True)
                 for k in keys:
                     if k in pages:
-                        st.page_link(pages[k])
+                        st.page_link(pages[k], label=MENU_LABELS.get(k))
             if more:
                 here = any(pages[k].url_path == current for k in more if k in pages)
                 with st.expander("More pages", expanded=here, key="rb_menu_more"):
                     for k in more:
                         if k in pages:
-                            st.page_link(pages[k])
+                            st.page_link(pages[k], label=MENU_LABELS.get(k))
         st.markdown("<hr class='rb-side-rule'>", unsafe_allow_html=True)
 
 
@@ -2153,6 +2162,12 @@ def page_title(name: str, visible: str = "") -> str:
 
 def show_title(name: str, visible: str = "") -> None:
     st.markdown(page_title(name, visible), unsafe_allow_html=True, anchors=False)
+
+
+def help_button(page: str) -> None:
+    """The page's Help pop-over: what it answers, what to do, where the data comes from, the color key."""
+    from . import help as page_help  # help.py imports ui, so not at the top
+    page_help.button(page)
 
 
 def plural(n: int, one: str, many: str | None = None) -> str:
