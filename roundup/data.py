@@ -299,8 +299,17 @@ def _handson_time(snap: "Snapshot") -> SourceTime:
 
 
 def _covers_to(snap: "Snapshot") -> dict[str, date | None]:
-    """The last day each source's copy covers. Outlook and Salesforce are copied for a window (/refresh-data's,
-    or the live reader's), so they stop where it ends; a sheet, plan or export stops on its last day."""
+    """The last day each source's copy covers. A loaded snapshot never changes (pages share one cached copy),
+    so this is worked out once per snapshot: a page asks several times a run."""
+    ends = getattr(snap, "_ends", None)
+    if ends is None:
+        ends = snap._ends = _find_ends(snap)
+    return ends
+
+
+def _find_ends(snap: "Snapshot") -> dict[str, date | None]:
+    """Outlook and Salesforce are copied for a window (/refresh-data's, or the live reader's), so they stop
+    where it ends; a sheet, plan or export stops on its last day."""
     ev = snap.events
     src = ev["source"] if not ev.empty else pd.Series(dtype=str)
     window_end = _day(snap.window[1])

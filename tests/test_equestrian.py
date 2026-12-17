@@ -1,7 +1,11 @@
-"""The Equestrian session sheet: reading the workbook, keeping only the schedule, and the Outlook comparison.
+"""The Equestrian session sheet: reading the workbook, keeping only the schedule, the Outlook comparison, and the
+page's Volunteer spots and Day sheet.
 
 Every name, horse and group here is invented.
 """
+import html
+import json
+import re
 from datetime import datetime, time
 
 import pandas as pd
@@ -267,3 +271,60 @@ def test_import_writes_only_the_cleaned_rows(workbook, tmp_path, monkeypatch):
     for word in PRIVATE_WORDS:
         assert word not in text, word
     assert list(pd.read_csv(raw / C.EQUESTRIAN_SCHEDULE_FILE).columns) == E.SNAPSHOT_COLUMNS
+
+
+# ---------------------------------------------------------------------------
+# The Equestrian page: Volunteer spots names the week it shows, and the Day sheet never cuts a volunteer line
+# ---------------------------------------------------------------------------
+NOW = datetime(2026, 12, 15, 9, 0)  # Tue Dec 15, 2026: inside the sample's copy; its session sheet ends Sat Dec 19
+
+
+@pytest.fixture
+def equestrian_page(monkeypatch, tmp_path):
+    """Opens the Equestrian program page on the invented sample data, with data/raw/ an empty folder and one fixed
+    "now", so nothing depends on the real date."""
+    from .test_pages import run_page
+
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)
+    return lambda **query: run_page(monkeypatch, "programs", "Leadership", {"cal": "equestrian", **query})
+
+
+def _h2s(at) -> list[str]:
+    return [html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
+            for m in at.markdown for h in re.findall(r"<h2[^>]*>(.*?)</h2>", m.value, re.S)]
+
+
+def test_volunteer_spots_name_the_week_shown(equestrian_page):
+    at = equestrian_page(tab="volunteer-spots", day="2026-12-15")
+    assert not at.exception
+    assert at.session_state["prog_tab_equestrian"] == "Volunteer spots"
+    assert "Week of Mon Dec 14" in _h2s(at)
+    # Next week: the heading says which week, the tab stays open, and a week past the sheet says it isn't out yet.
+    at.button(key="prog_next").click().run()
+    assert not at.exception
+    assert at.session_state["prog_tab_equestrian"] == "Volunteer spots"
+    assert "Week of Mon Dec 21" in _h2s(at) and "Week of Mon Dec 14" not in _h2s(at)
+    assert "No sheet yet for this week." in [i.value for i in at.info]
+    assert not any("asks for no volunteers" in i.value for i in at.info)
+
+
+def test_the_day_sheet_volunteers_column_fits_its_longest_line(equestrian_page):
+    at = equestrian_page(day="2026-12-15")
+    assert not at.exception
+    day_sheet = next(df for df in at.dataframe if {"Lesson", "Instructor", "Volunteers"} <= set(df.value.columns))
+    longest = max(len(str(v)) for v in day_sheet.value["Volunteers"])
+    width = json.loads(day_sheet.proto.columns)["Volunteers"]["width"]
+    assert longest * 7.5 > 215  # the sample day has a line the old fixed 215 pixels cut off ("· Leader…")
+    assert width >= longest * 7.5  # now the column is wide enough for it
+
+
+def test_a_column_is_as_wide_as_its_longest_text():
+    from roundup.views import programs
+
+    long = "1 of 4 filled · 2 Leaders, 2 Sidewalkers"
+    assert programs._fit([{"Volunteers": long}, {"Volunteers": "—"}], "Volunteers", 215) >= len(long) * 7.5
+    assert programs._fit([{"Volunteers": "—"}], "Volunteers", 215) == 215
+    assert programs._fit([], "Volunteers", 215) == 215

@@ -1481,13 +1481,17 @@ def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
 _TURN_DAYS = 14  # Turnovers lists this many days from today, across weeks
 
 
-def turnover_list(turns: pd.DataFrame, rooms: int) -> list[dict]:
-    """The days in `turns` (groupsplan.turnovers) with rooms checking out or in, each with what to watch: a day
-    all `rooms` lodge rooms check out is a whole-lodge turnover, and a day over what housekeeping can turn says by
-    how many."""
+def _lodge_room_count(ctx: ui.Context) -> int:
+    return int((ctx.snap.resources["resource_type"] == "lodge room").sum())
+
+
+def turnover_list(turns: pd.DataFrame, rooms: int, every_day: bool = False) -> list[dict]:
+    """The days in `turns` (groupsplan.turnovers) with rooms checking out or in (`every_day`: all of them), each
+    with what to watch: a day all `rooms` lodge rooms check out is a whole-lodge turnover, and a day over what
+    housekeeping can turn says by how many."""
     out = []
     for r in turns.to_dict("records"):
-        if not (r["out"] or r["in"]):
+        if not (r["out"] or r["in"] or every_day):
             continue
         whole = bool(rooms) and r["out"] >= rooms
         watch = [f"Whole lodge turns over (all {rooms} rooms)"] if whole else []
@@ -1500,7 +1504,7 @@ def turnover_list(turns: pd.DataFrame, rooms: int) -> list[dict]:
 def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
     """Turnovers across the next two weeks in one list, whatever week is showing (it ends on `week_last`)."""
     last = today + timedelta(days=_TURN_DAYS - 1)
-    rooms = int((ctx.snap.resources["resource_type"] == "lodge room").sum())
+    rooms = _lodge_room_count(ctx)
     cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
     ui.section(f"Next {_TURN_DAYS} days")
     line = data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], last)
@@ -1549,14 +1553,17 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
         return list(on["event_id"])
 
     rows_out, rows_in, rows_same, rows_cap = [], [], [], []
-    for r in turns.to_dict("records"):
+    rooms = _lodge_room_count(ctx)
+    for r in turnover_list(turns, rooms, every_day=True):
         d = r["day"]
         label = f"{d:%a %b} {d.day}"
         if r["out"]:
-            text = f"⚠︎ {r['out']}" if r["over"] else str(r["out"])
-            said = ui.plural(r["out"], "room") + " checking out" + (f"; housekeeping can turn {cap}" if r["over"] else "")
-            rows_out.append(_cell(text, "lodge", "rb-unstaffed" if r["over"] else "",
-                                  f"{r['out'] - cap} over" if r["over"] else "", said,
+            text = f"⚠︎ {r['out']}" if r["over"] or r["whole"] else str(r["out"])
+            said = (ui.plural(r["out"], "room") + " checking out" + ("; the whole lodge" if r["whole"] else "")
+                    + (f"; housekeeping can turn {cap}" if r["over"] else ""))
+            small = " · ".join(x for x in ("whole lodge" if r["whole"] else "",
+                                           f"{r['out'] - cap} over" if r["over"] else "") if x)
+            rows_out.append(_cell(text, "lodge", "rb-unstaffed" if r["over"] else "", small, said,
                                   ids=ids_for(d, "end"), heading=f"Checking out · {label}", ctx=ctx))
         else:
             rows_out.append("<span class='rb-muted'>—</span>")
@@ -1568,9 +1575,11 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
     _board("Lodge turnovers", [_day_head(d, today) for d in days],
            [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same),
             ("Housekeeping can turn", rows_cap, "rb-total")])
+    whole = f"the whole lodge checks out (all {rooms} rooms) or " if rooms else ""
     st.caption(f"A room that checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a "
                f"room checking out and in on one day. Housekeeping can turn {cap} rooms a day (rules catalog, "
-               "TO CONFIRM). Click a count to see the stays. Lodge & operations approves an exception on Conflicts.")
+               f"TO CONFIRM). ⚠︎ marks a day {whole}more rooms check out than housekeeping can turn. Click a count "
+               "to see the stays. Lodge & operations approves an exception on Conflicts.")
 
 
 def _clock(hhmm: str) -> str:
