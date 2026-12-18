@@ -18,7 +18,10 @@ it was before the move (the date less 7 x weeks_ahead).
   temp folder, and reused).
 - `seed_file(today)`: the store seed for that folder. A moved copy gets its own, built from the moved
   snapshot: ski, Equestrian and school event ids hash their dates, so a moved copy of the committed seed
-  would point at events that no longer exist.
+  would point at events that no longer exist. Its rule results (rule_results.json, roundup/rulecache.py) are
+  worked out then too, from the moved files and that seed, so a restart that week only reads them. The
+  committed results are never copied: moved, their hits would sit on days their keys weren't made for (they
+  would be refused). A failure there never stops the seed; the rules are then simply worked out.
 
 On by default; ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 shows the sample on its own dates (config.SAMPLE_FOLLOWS_TODAY).
 The tests run with it off. Only config and the standard library are imported here (the rest inside
@@ -171,15 +174,17 @@ def signature() -> str:
 
 
 def _build(dest: Path, days: int) -> None:
-    """Every sample file but the store seed, its dates moved, written into a temporary sibling folder that is
-    renamed into place once it is whole (so a copy that exists is always complete)."""
+    """Every sample file but the store seed and the rule results (seed_file makes the copy's own), its dates
+    moved, written into a temporary sibling folder that is renamed into place once it is whole (so a copy that
+    exists is always complete)."""
+    from .rulecache import RESULTS_FILE
     from .store import SEED_FILE
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.tmp-{os.getpid()}-{threading.get_ident()}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
     for src in sorted(C.SAMPLE_DIR.rglob("*")):
-        if not src.is_file() or src == C.SAMPLE_DIR / SEED_FILE:
+        if not src.is_file() or src in (C.SAMPLE_DIR / SEED_FILE, C.SAMPLE_DIR / RESULTS_FILE):
             continue
         out = tmp / src.relative_to(C.SAMPLE_DIR)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -233,7 +238,8 @@ def folder(today: date | None = None, root: Path | None = None) -> Path:
 
 def seed_file(today: date | None = None, root: Path | None = None) -> Path:
     """The store seed for folder(today): the committed one for data/sample/; for a moved copy, one built
-    once from the moved snapshot (sample_store.build_seed for the moved week) and kept in the copy."""
+    once from the moved snapshot (sample_store.build_seed for the moved week) and kept in the copy, with the
+    copy's own rule results beside it (best effort)."""
     from .store import SEED_FILE
     today = today or _today()
     where = folder(today, root)
@@ -251,4 +257,18 @@ def seed_file(today: date | None = None, root: Path | None = None) -> Path:
             tmp = where / f".{SEED_FILE}.{os.getpid()}-{threading.get_ident()}.tmp"
             tmp.write_text(json.dumps(seed, indent=1, default=str) + "\n", encoding="utf-8")
             os.replace(tmp, path)
+            _save_rule_results(snap, path, where)
     return path
+
+
+def _save_rule_results(snap, seed: Path, where: Path) -> None:
+    """The moved copy's rule results, as sample_data makes the committed ones (rulecache.save: the snapshot,
+    then the seed store's plans as a planner and as everyone else sees them), so the first page after a
+    restart that week reads them instead of working them out. Best effort: any failure leaves the rules to be
+    worked out as usual."""
+    try:
+        from . import rulecache
+        from .store import Store
+        rulecache.save(snap, Store.open("sample", seed=seed), where)
+    except Exception:  # noqa: BLE001 - a speed-up only: never fail the seed for it
+        pass

@@ -134,6 +134,55 @@ def test_the_moved_seed_fits_the_moved_snapshot(moved):
     assert sorted(new["rule_id"]) == ["horse_unavailable", "on_time_off", "vehicle_double_booked"]
 
 
+def test_the_moved_copy_has_its_own_rule_results_and_they_give_a_full_runs_answer(moved, monkeypatch):
+    """Built with the seed, from the moved files (the committed rule_results.json is never copied: moved, its
+    hits would sit on days their keys weren't made for). Read back in a fresh process, they answer as every
+    check over the whole schedule does, with nothing worked out again."""
+    from roundup import catalog, rulecache
+    assert (moved.folder / rulecache.RESULTS_FILE).exists()
+    rulecache.clear()  # as in a process that just started: only the file
+    assert rulecache.load(moved.folder) > 0  # a moved copy of the committed file would be refused (0)
+    s = moved.snap
+    plans = planning.Plans.from_store(Store.open("sample", seed=moved.seed))
+
+    def full_run(*args, plans=None):
+        with monkeypatch.context() as mp:
+            mp.setattr(rulecache, "ENABLED", False)
+            return rules.run_all_checks(*args, plans=plans, today=FAR)
+
+    for p in (None, plans, plans.published_only()):
+        if p is None:
+            args = (s.events, s.staff, s.resources, s.window)
+            with catalog.using({}):  # as the first page and rulecache.save run it
+                got, want = rules.run_all_checks(*args, today=FAR), full_run(*args)
+        else:
+            merged = planning.merge(s.events, p, s.staff)
+            args = (merged, s.staff, planning.resources_with(s.resources, merged, p), s.window)
+            got, want = rules.run_all_checks(*args, plans=p, today=FAR), full_run(*args, plans=p)
+        pd.testing.assert_frame_equal(got, want, check_exact=True)
+    assert rulecache.STATS["worked_out"] == 0 and rulecache.STATS["whole_runs"] == 0, rulecache.STATS
+    assert rulecache.STATS["fallbacks"] == 0 and rulecache.STATS["reused"] > 0
+
+
+def test_a_failure_saving_the_moved_rule_results_never_stops_the_seed(moved, monkeypatch, tmp_path):
+    from roundup import rulecache
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    for src in moved.folder.rglob("*"):
+        if src.is_file() and src.name not in (store.SEED_FILE, rulecache.RESULTS_FILE):
+            (copy / src.relative_to(moved.folder)).parent.mkdir(parents=True, exist_ok=True)
+            (copy / src.relative_to(moved.folder)).write_bytes(src.read_bytes())
+    monkeypatch.setattr(sampleshift, "folder", lambda today=None, root=None: copy)
+
+    def broken(*a, **k):
+        raise OSError("invented failure: the disk is full")
+
+    monkeypatch.setattr(rulecache, "save", broken)
+    seed = sampleshift.seed_file(FAR)
+    assert seed == copy / store.SEED_FILE and seed.read_bytes() == moved.seed.read_bytes()
+    assert not (copy / rulecache.RESULTS_FILE).exists()  # the rules are then simply worked out
+
+
 def test_the_copy_is_built_once_and_reused(moved, monkeypatch):
     monkeypatch.setattr(sampleshift, "_build", lambda *a: pytest.fail("built the copy again"))
     assert sampleshift.folder(FAR, root=moved.root) == moved.folder
