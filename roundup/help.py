@@ -5,9 +5,11 @@ things to do there, and where its data comes from. A page shows it with `title(P
 with "Help" beside it) or, under a title it draws itself, `ui.help_button(PAGE)`. The pop-over ends with
 the color key, so every page explains its marks the same way.
 
-`run_page(nav)` runs the page picked in the menu: if the page breaks, the person sees "This page couldn't
-load. Your work is saved." with Go to Home and Try again, and the details go to the log. On a deployed copy
-(the public demo, or NAC's server with sign-in on) error details are never shown in the browser.
+`run_page(nav)` runs the page picked in the menu (once app.py calls it in place of nav.run()): if the page
+breaks, the person sees "This page couldn't load. Your work is saved." with Go to Home and Try again, and the
+details go to the log. On a deployed copy (the public demo, or NAC's server with sign-in on) the page's error
+details aren't shown in the browser. An error outside the page (the header, the sidebar, a fragment's rerun)
+is quiet there only once a page has run on that server, which sets the option for the whole server.
 """
 from __future__ import annotations
 
@@ -45,7 +47,7 @@ HELP: dict[str, Help] = {
         "changes made in Roundup."),
     "calendar": Help(
         "What is on, when and where, on every calendar you pick.",
-        ("Pick the calendars and the view (day, week, month or list).",
+        ("Pick the calendars and the view: Day, Work week, Week, Month or Agenda.",
          "Click an event for who is on it and what it still needs."),
         "The shared Outlook calendars and Salesforce bookings, as of the time in the header."),
     "programs": Help(
@@ -62,7 +64,7 @@ HELP: dict[str, Help] = {
         "Worked out from the schedule: what each lesson needs against who is on it."),
     "my": Help(
         "Your shifts and lessons, today and ahead.",
-        ("Confirm each shift, or tell your manager you can't make it.",
+        ("Answer each shift with Confirm or Can't make it.",
          "Check where and when, and who you're working with."),
         "The shared calendars and program sheets, plus shifts you were given in Roundup."),
     "my-availability": Help(
@@ -105,7 +107,7 @@ HELP: dict[str, Help] = {
         "What breaks a scheduling rule, what to do about each one, and by when.",
         ("Start with Fix first at the top.",
          "Open a card for the ways to fix it.",
-         "Say I'm on it, or Not a problem if it's fine as it is."),
+         "Say I'm on it, or Not a problem if it's fine as it is and the call is yours."),
         "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them).",
         question="What must be fixed, and how?"),
     "staff": Help(
@@ -118,7 +120,7 @@ HELP: dict[str, Help] = {
     "resources": Help(
         "Whether a vehicle, room or lodge room is free, and what is double-booked.",
         ("Pick the dates and what to show.",
-         "A gap in a row is free time.",
+         "A gap in a row (or a time not listed) is free time.",
          "Fix anything double-booked: its details show both bookings."),
         "Bookings on the shared Outlook calendars and in Salesforce.",
         question="Is it free?"),
@@ -229,6 +231,16 @@ def _details_shown() -> bool:
     return str(st.get_option("client.showErrorDetails")).lower() in ("full", "true")
 
 
+def _in_app_test() -> bool:
+    """Run by Streamlit's AppTest (tests). AppTest patches streamlit.config.get_option, which st.get_option
+    doesn't see, so this asks the config module itself."""
+    from streamlit import config as st_config
+    try:
+        return bool(st_config.get_option("global.appTest"))
+    except Exception:  # noqa: BLE001 - an unknown option means a real server
+        return False
+
+
 def deployed() -> bool:
     """A copy other people use: the public demo (Streamlit Community Cloud) or NAC's server (sign-in on)."""
     from . import auth
@@ -239,8 +251,10 @@ def deployed() -> bool:
 def quiet_errors_when_deployed() -> None:
     """On a deployed copy an error shows a plain message, never its details: those go to the app's log
     (Streamlit Community Cloud: Manage app). Locally and in tests the details stay on, for whoever fixes it.
-    Done here rather than in .streamlit/config.toml, which would hide them locally and in tests too."""
-    if deployed() and _details_shown():
+    Done here rather than in .streamlit/config.toml, which would hide them locally and in tests too. Never in
+    a test: the option is the whole process's, so it would leak into every test after it (broke() still hides
+    the details there, as it decides for each error)."""
+    if deployed() and _details_shown() and not _in_app_test():
         st.set_option("client.showErrorDetails", "none")
 
 
@@ -255,7 +269,7 @@ def broke(ex: BaseException, here: str = "") -> None:
             st.page_link(home, label="Go to Home", icon=":material/home:")
         st.button("Try again", icon=":material/refresh:", key="rb_try_again",
                   help="Load this page again. Nothing you saved is lost.")
-    if _details_shown():
+    if _details_shown() and not deployed():
         with st.expander("Details for whoever looks after Roundup"):
             st.exception(ex)
 

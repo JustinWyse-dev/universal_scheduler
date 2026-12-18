@@ -15,8 +15,8 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    deployed publicly (Streamlit Community Cloud).
 3. **Writes nothing to any other system.** Roundup never creates, edits or deletes anything in
    Outlook, Salesforce, GoMeddo, HandsOn Connect, Google or Metabase. It writes to two places only:
-   - its own store, `data/raw/roundup.db` (in sample mode, a throwaway in-memory copy seeded from
-     `data/sample/`)
+   - its own store, `data/raw/roundup.db` (in sample mode, an in-memory copy seeded from `data/sample/`,
+     shared by everyone on that server and started over each day and on every restart)
    - export files under `data/raw/exports/`, which a person checks and uploads themselves
 
    Claude calls connectors only inside `/refresh-data`, and only to read. The Python app reads files,
@@ -137,7 +137,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
-- **Loading**: `roundup/data.py` is the only module pages call for data.
+- **Loading**: `roundup/data.py` is the only module pages call for data. Where each source's copy stops
+  is `SourceTime.covers_to`; `data.where_data_stops(snap, keys, last)` gives the one plain line a page
+  shows when its dates run past it.
+- **Sample follows today**: the sample is made for the week of `config.SAMPLE_ANCHOR_DATE` (Mon Dec 7,
+  2026). Sample mode reads a copy of `data/sample/` moved forward by whole weeks, so today always falls
+  in that week (`roundup/sampleshift.py`), built once per week in `<temp>/roundup-sample/` with its own
+  store seed rebuilt from the moved snapshot. Turn it off with `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`
+  (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it off, so tests see the committed dates.
+  Tests: `tests/test_sampleshift.py`.
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
   `roundup.sample_data`), `snapshot.py` (today's Metabase CSVs, renamed through the mapping) and
@@ -154,6 +162,25 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header on every page
   is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
+- **One booking, one row; the program overview**: `roundup/twins.py` (pure). `pairs` finds a Salesforce
+  offering's Outlook or sheet twin (`rules.same_booking`; in Ski & Snowboard and Equestrian (one program
+  code for the whole department) the titles must name the same program too, `rules.same_activity`); two
+  offerings sold for one session share it. `fold` keeps the row that says who teaches and carries the
+  twin's sign-ups (`booked_of`, "6 of 8"); `cautious` gives it the more cautious status of the two;
+  `hidden` also leaves out the Salesforce ski lesson offerings on sheet days (`skisync.duplicate_ids`),
+  which are no one lesson's twin. `roundup/overview.py` (pure): one line per program for a day
+  (`program_lines`, `words`, `parts`: lessons, no instructor, need people, ready, staffing unknown, on
+  time off, conflicts), each count with the ids it opens. Tests: `tests/test_twins.py`,
+  `tests/test_overview.py`.
+- **Instructors short ahead**: `roundup/forecast.py` (pure): for each program and half day of the next 14
+  days, the instructors needed at the busiest moment (Salesforce offerings and the ski and Equestrian
+  sheets, each lesson once, plus bookings Salesforce has beyond the sheet, for Equestrian at the times
+  the sheet doesn't cover; two offerings sold for one session are one booking) against the instructors
+  free then (availability on file, time off, the sheets' shifts and on call, what else is on their
+  calendars; an offering's Outlook twin's staff teach it). Lessons that have ended today drop out.
+  Volunteers are never counted or named; a program with nobody listed comes last; a camp or team
+  training is "instructors needed", not lessons. Shown first on Team availability > Coverage, each line
+  opening its lessons. Tests: `tests/test_forecast.py`.
 - **Calendars**: `CALENDARS` in `roundup/config.py` (label, group, color family, tailored view);
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
@@ -186,12 +213,22 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   totals, never booking by booking (that would take participant records). Never add instructors to a
   Salesforce offering's `staff`: the same person would then look double-booked. Home and Calendar show
   each lesson once (`ui.Context.fold_ski`). Tests: `tests/test_skisync.py`.
-- **Ski section and TV board**: `view_ski` in `views/programs.py` has Today, Week at a glance, Season,
-  Volunteers, CE trainings, Calendar and Salesforce match. Volunteer shifts and CE sign-ups come in as
-  counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file says what's
-  needed); the season sums are in `roundup/skiseason.py`. The TV board (`?board=ski-tv`, or "View as:
-  Display (TV board)") is `roundup/tv.py` (what it shows) and `views/tv.py` (drawing, clock, paging,
-  refresh); `app.py` sends both there before the page menu. Settings `TV_*` in `config.py`. Only
+- **Program schedules boards**: `views/programs.py`. Each program's tabs come from `_tabs(view, labels)`,
+  which keeps the open tab per program and in the address (`?tab=`). Lodge & operations opens on Lodge,
+  Group reservations on Groups & Military, a program manager on My programs. A booking's status mark
+  needs the session's context (`_cell(..., ctx=ctx)`; never a module-level copy). A week that runs past
+  where a board's sources stop (`programs._VIEW_SOURCES`) says so in one line. Lodge's Turnovers tab
+  lists the next 14 days and flags a day the whole lodge turns over. Tests: `tests/test_programs_board.py`.
+- **Ski section and TV board**: `view_ski` in `views/programs.py` has Day, Week at a glance, Season,
+  Front of house, Back of house, CE trainings, Calendar and Salesforce match. Volunteer shifts and CE
+  sign-ups come in as counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file
+  says what's needed); the season sums are in `roundup/skiseason.py`. The TV board (`?board=ski-tv`, or
+  "View as: Display (TV board)") is `roundup/tv.py` (what it shows) and `views/tv.py` (drawing, clock,
+  paging, refresh); `app.py` sends both there before the page menu. Each booking shows once
+  (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
+  still needs. Only horses on the roster are named as horses (`tv.horse_names`). The band shows Home's
+  short address: `TV_HOME_ADDRESS` (env `ROUNDUP_TV_HOME_ADDRESS`), else the board's own address (with
+  sample data or sign-in on only), never this computer's. Settings `TV_*` in `config.py`. Only
   instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
 - **Roundup's own store and plans**: `roundup/store.py` (SQLite tables shaped like future Salesforce
   objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
@@ -225,11 +262,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. Every page is registered
   with `st.navigation(position="hidden")`; the menu is `ui.page_menu` in the sidebar: each role's own
-  sections (`ui.MENUS`), then "More pages" (`ui.MENU_HIDE` leaves out what a role never needs). On a
+  sections, grouped by task (`ui.MENUS`; `ui.MENU_GROUPS`: Today, Fix, Plan, People; short labels in
+  `ui.MENU_LABELS`), then "More pages" (`ui.MENU_HIDE` leaves out what a role never needs). On a
   phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
   badge, Data as of, Viewing as); the attention strip shows only for planning roles on
   `ui.STRIP_PAGES`.
+- **Help on every page**: `roundup/help.py`. `HELP` holds each page's help (what it answers, two or three
+  things to do, where the data comes from; a new page needs an entry, `tests/test_help.py` checks) and the
+  color key, built from `readiness` and `config.STATUSES`. A page draws its h1 with Help beside it with
+  `help.title(PAGE, name)` (a question as the title keeps the page's name for screen readers), or adds
+  `ui.help_button(PAGE)` under a title it draws itself; `help.empty` is an empty list that says what is
+  empty, for which dates and what to do. `help.run_page(nav)` shows "This page couldn't load" instead of
+  a broken page (app.py calls it in place of `nav.run()` once wired) and hides error details on a
+  deployed copy, never inside a test. Import it as `help as page_help`: a bare `help` hides Python's own.
 - **Home**: `views/home.py`. Every role starts with "To do" (below). Planning roles then get "Shifts you
   offered", tiles for the day (per role), filters (calendars in a
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
@@ -310,7 +356,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   the sidebar button. Pages ask `ui.use_lists()` (show a list or table instead of a
   timeline or chart), `ui.is_phone()`, `ui.text_scale()` (size charts and fixed widths by it) and
   `ui.pal()` (colors, high-contrast aware); style Altair charts with `ui.style_chart` and give each an
-  `alt=`. Every page has one h1 (`ui.page_title`/`ui.show_title`, or `st.title(..., anchor=False)`),
+  `alt=`. Every page has one h1 (`help.title`, `ui.page_title`/`ui.show_title`, or `st.title(..., anchor=False)`),
   `ui.section` for h2s and `ui.subsection` for h3s; never markdown `###`. An icon-only
   `st.button("", key=...)` needs a spoken name in `ui.BUTTON_NAMES`. Don't add `role="status"`/`alert`
   to things that redraw on every rerun (screen readers repeat them). Side lists (programs, "My
