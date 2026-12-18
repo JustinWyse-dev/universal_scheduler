@@ -565,7 +565,8 @@ def _personal(ctx: ui.Context) -> None:
     day = ui.current_day(ctx)
     today = ui.today(ctx)
     person = ctx.snap.staff[ctx.snap.staff["staff_id"] == ctx.view.staff_id]
-    name = person.iloc[0]["name"] if not person.empty else ""
+    # Not greeted by name when "View as" picked them by number (real data with volunteer names off).
+    name = person.iloc[0]["name"] if not person.empty and not ctx.view.hide_name else ""
     first = name.split()[0] if name else ""
     _toolbar(ctx, day, title="My day")
     if not ctx.view.staff_id:

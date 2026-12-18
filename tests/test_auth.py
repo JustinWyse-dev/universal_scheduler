@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import json
+import shutil
 import subprocess
 import sys
 from datetime import datetime
@@ -236,6 +237,9 @@ def test_an_admins_store_is_the_same_store_and_marks_only_the_log(tmp_path, monk
     face = ui.admin_store(db)
     assert isinstance(face, rstore.Store) and face is not db
     assert face.conn is db.conn and face._lock is db._lock  # one store: writes take turns with everyone's
+    db.state_added_later = "kept in step"  # a cache the store keeps for itself, say: shared, never a stale copy
+    assert face.state_added_later == "kept in step"
+    del db.state_added_later
     assert ui.admin_store(face) is face and ui.admin_store(None) is None
     duty = dict(kind="barn", day="2026-12-09", start_time="08:00", end_time="09:00")
     face.add("duties", "Program manager", "Added Barn chores, Wed Dec 9", title="Barn chores", **duty)
@@ -245,6 +249,206 @@ def test_an_admins_store_is_the_same_store_and_marks_only_the_log(tmp_path, monk
     assert list(log["summary"]) == ["Added Barn chores, Wed Dec 9 (admin)", "Added Opening, Wed Dec 9"]
     with pytest.raises(rstore.NotAllowed):  # rights are the viewed-as role's: a staff member adds no duty
         face.add("duties", "Staff member", "Added Closing", title="Closing", **duty)
+
+
+def test_every_audit_line_goes_through_store_audit():
+    """AdminStore marks an admin's changes by overriding Store._audit. A write that put its line in the audit
+    log any other way would lose the mark without a word, so there is no other way."""
+    import inspect
+    from roundup import store as rstore
+    assert inspect.getsource(rstore).count("INTO audit_log") == 1
+    assert "INSERT INTO audit_log" in inspect.getsource(rstore.Store._audit)
+
+
+def test_volunteers_are_numbered_not_named_where_names_are_off(monkeypatch):
+    """Real data names volunteers only with SHOW_VOLUNTEER_NAMES on. "View as" follows the same rule: off, a
+    volunteer picked there is "Volunteer" in the header and in their calendar file, never their name."""
+    from types import SimpleNamespace
+
+    from roundup import config as C
+    from roundup import ui
+    from roundup.views import my_schedule
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", False)
+    assert ui.volunteer_names_shown("sample") and not ui.volunteer_names_shown("real")
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", True)
+    assert ui.volunteer_names_shown("real")
+    hidden = ui.View(role="Volunteer", staff_id="v9", staff_name="Wren Example", admin=True, hide_name=True)
+    assert hidden.label == "Volunteer" and hidden.viewing_as == "Admin viewing as Volunteer"
+    assert my_schedule._person(SimpleNamespace(view=hidden)) == ("v9", "Volunteer")
+    named = ui.View(role="Volunteer", staff_id="v9", staff_name="Wren Example", admin=True)
+    assert named.viewing_as == "Admin viewing as Volunteer · Wren E."
+    assert my_schedule._person(SimpleNamespace(view=named)) == ("v9", "Wren Example")
+
+
+def test_a_sign_in_tag_is_short_one_way_and_the_same_for_the_same_person():
+    """What a page says about whom it was opened for (auth.signin_key): never a name or an address."""
+    pat = auth.signin_key(auth.User("Pat Example", "pat.example@example.org", [ADMIN]))
+    assert len(pat) == 16 and all(c in "0123456789abcdef" for c in pat)
+    assert pat == auth.signin_key(auth.User("Pat E.", " Pat.Example@Example.org ", ["Roundup.Staff"]))  # same person
+    assert pat != auth.signin_key(auth.User("Sam Sample", "sam.sample@example.org", [ADMIN]))
+    assert auth.signin_key(None) == "" and auth.signin_key(auth.User("Wren Example", "", [])) != ""
+
+
+def test_the_page_scripts_only_ask_whether_the_app_still_answers_and_carry_no_name():
+    """The scripts an admin's page carries: the sign-in check asks for Streamlit's health page without following a
+    redirect, and reloads once App Service answers that nobody is signed in, or once another Roundup page in this
+    browser announces someone else's tag. They send and read no header, claim, name or address, set themselves up
+    once per page, and can't reload over and over (tests below run them)."""
+    me = auth.signin_key(auth.signed_in_user(headers(ADMIN)))
+    js = auth.session_check_script(me)
+    assert js.startswith("<script>") and js.rstrip().endswith("</script>")
+    assert '"/_stcore/health"' in js and "redirect: 'manual'" in js and "cache: 'no-store'" in js
+    assert "opaqueredirect" in js and "r.status === 401" in js and "r.status === 403" in js
+    assert "window.location.reload()" in js and "visibility = 'hidden'" in js
+    assert "visibilitychange" in js and "'focus'" in js and "window.__rbSessionCheck" in js
+    assert "sessionStorage" in js and "120000" in js  # reloaded a moment ago and still here: stop, never loop
+    assert "setInterval(check, every)" in js and f"every = {auth.SESSION_CHECK_SECONDS * 1000}" in js
+    assert f"me = {json.dumps(me)}" in js and json.dumps(auth.SIGNIN_CHANNEL) in js and "e.data !== me" in js
+    assert 0 < auth.SESSION_CHECK_SECONDS <= 60
+    told = auth.announce_script(me)
+    assert "window.__rbSignIn" in told and "postMessage(" + json.dumps(me) + ")" in told
+    assert json.dumps(auth.SIGNIN_CHANNEL) in told and "__rbSessionCheck" not in told
+    for script in (js, told):
+        assert "X-MS" not in script and "headers" not in script and "claims" not in script
+        assert "@" not in script and "Pat" not in script and "example" not in script
+        assert "__WHO__" not in script and "__CHANNEL__" not in script
+    assert "__URL__" not in js and "__MS__" not in js
+    assert "every = 5000" in auth.session_check_script(me, seconds=1)  # never more often than every 5 seconds
+
+
+def test_only_an_admins_page_checks_its_sign_in_and_every_signed_in_page_says_whom_it_is_for(monkeypatch):
+    from roundup import config as C
+    from roundup import ui
+    monkeypatch.setattr(C, "ADMIN_VIEW_AS", True)
+    monkeypatch.setattr(auth, "request_headers", lambda: headers(ADMIN))
+    monkeypatch.delenv(auth.AUTH_ENV, raising=False)
+    assert ui._admin_session_check() == ""  # sign-in off: this computer and the public demo
+    monkeypatch.setenv(auth.AUTH_ENV, "azure")
+    me = auth.signin_key(auth.current_user())
+    assert ui._admin_session_check() == auth.announce_script(me) + auth.session_check_script(me)
+    for roles in (["Roundup.Leadership"], ["Roundup.Staff"], []):  # no check, but they say whom they're for
+        monkeypatch.setattr(auth, "request_headers", lambda roles=roles: headers(*roles))
+        assert ui._admin_session_check() == auth.announce_script(auth.signin_key(auth.current_user()))
+    monkeypatch.setattr(auth, "request_headers", lambda: {})  # nobody signed in
+    assert ui._admin_session_check() == ""
+    monkeypatch.setattr(auth, "request_headers", lambda: headers(ADMIN))
+    monkeypatch.setattr(C, "ADMIN_VIEW_AS", False)  # admins locked to their own role: nothing on any page
+    assert ui._admin_session_check() == ""
+
+
+# The page scripts themselves, run in Windows Script Host's JScript with a made-up browser: no network, no real
+# clock. fresh() makes a new page; answer() queues what the health page answers next; tick() is the timer.
+CSCRIPT = shutil.which("cscript")
+_BROWSER_JS = r"""
+var NOW = 1797000000000;
+Date = function () { return { getTime: function () { return NOW; } }; };
+var out = [], CHANNELS, STORE, TIMERS, WIN, DOC, QUEUE, ASKED, RELOADED, window, document;
+function say(s) { out.push(s); }
+function Channel(name) { this.name = name; this.onmessage = null; CHANNELS.push(this); }
+Channel.prototype.postMessage = function (data) {
+  say('posted ' + data);
+  for (var i = 0; i < CHANNELS.length; i++) {
+    if (CHANNELS[i] !== this && CHANNELS[i].name === this.name && CHANNELS[i].onmessage) {
+      CHANNELS[i].onmessage({data: data});
+    }
+  }
+};
+function fresh(stamp) {
+  CHANNELS = []; STORE = {}; TIMERS = []; WIN = {}; DOC = {}; QUEUE = []; ASKED = 0; RELOADED = 0;
+  if (stamp) { STORE.rbSessionReloadAt = String(stamp); }
+  window = {
+    sessionStorage: {getItem: function (k) { return STORE.hasOwnProperty(k) ? STORE[k] : null; },
+                     setItem: function (k, v) { STORE[k] = String(v); },
+                     removeItem: function (k) { delete STORE[k]; }},
+    fetch: function (url, o) {
+      ASKED += 1;
+      if (url !== '/_stcore/health' || o.redirect !== 'manual' || o.credentials !== 'same-origin') { say('bad ask'); }
+      var next = QUEUE.shift();
+      return {then: function (ok, bad) { if (next === 'offline') { bad(new Error('offline')); } else { ok(next); } }};
+    },
+    location: {reload: function () { RELOADED += 1; }},
+    setInterval: function (f, ms) { TIMERS.push(f); if (ms !== 30000) { say('every ' + ms); } },
+    addEventListener: function (t, f) { if (!WIN[t]) { WIN[t] = []; } WIN[t].push(f); },
+    BroadcastChannel: Channel
+  };
+  document = {hidden: false, documentElement: {style: {visibility: ''}},
+              addEventListener: function (t, f) { if (!DOC[t]) { DOC[t] = []; } DOC[t].push(f); }};
+}
+function fire(list) { for (var i = 0; list && i < list.length; i++) { list[i](); } }
+function tick() { fire(TIMERS); }
+function answer(r) { QUEUE.push(r); }
+var OK = {type: 'basic', status: 200, ok: true}, GONE = {type: 'opaqueredirect', status: 0, ok: false};
+function show(name) {
+  say(name + ': asked ' + ASKED + ', reloaded ' + RELOADED + ', hidden ' +
+      (document.documentElement.style.visibility === 'hidden' ? 'yes' : 'no'));
+}
+fresh(NOW - 600000); eval(CHECK); eval(CHECK); answer(OK); tick();
+say('signed in: timers ' + TIMERS.length + ', stamp ' + (STORE.rbSessionReloadAt ? 'kept' : 'cleared'));
+answer(GONE); tick(); tick(); show('signed out');
+fresh(); eval(CHECK); answer({type: 'basic', status: 401, ok: false}); tick(); show('401');
+fresh(); eval(CHECK); answer({type: 'basic', status: 403, ok: false}); tick(); show('403');
+fresh(); eval(CHECK); answer({type: 'basic', status: 503, ok: false}); tick(); answer('offline'); tick();
+answer(OK); tick(); show('restarting, offline, then signed in');
+fresh(); eval(CHECK); document.hidden = true; fire(DOC.visibilitychange); show('hidden tab');
+document.hidden = false; answer(GONE); fire(DOC.visibilitychange); show('back in view');
+fresh(); eval(CHECK); answer(GONE); fire(WIN.focus); show('focus');
+fresh(NOW - 30000); eval(CHECK); answer(GONE); tick(); answer(GONE); tick(); show('reloaded a moment ago');
+fresh(NOW - 600000); eval(CHECK); answer(GONE); tick(); show('reloaded long ago');
+fresh(); eval(CHECK); eval(MINE); show('my own new tab');
+window.__rbSignIn = false; eval(THEIRS); show('someone else signs in');
+fresh(); eval(CHECK); CHANNELS[0].onmessage({data: 42}); CHANNELS[0].onmessage(null); show('odd messages');
+fresh(); eval(MINE); eval(MINE); say('announced: channels ' + CHANNELS.length);
+fresh(); window.BroadcastChannel = undefined; eval(MINE); eval(CHECK); answer(GONE); tick(); show('no channels');
+fresh(); window.fetch = undefined; eval(CHECK); tick(); show('no fetch');
+WScript.Echo(out.join('\n'));
+"""
+
+
+def _js_text(script: str) -> str:
+    """A page script as a JScript string literal."""
+    body = script.replace("<script>", "").replace("</script>", "")
+    return '"' + body.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "\\n") + '"'
+
+
+def _jscript(path: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([CSCRIPT, "//nologo", "//E:jscript", str(path)], capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.skipif(CSCRIPT is None, reason="runs the page scripts in Windows Script Host, which only Windows has")
+def test_an_admins_tab_reloads_once_its_sign_in_ends_or_someone_else_signs_in(tmp_path):
+    probe = tmp_path / "probe.js"
+    probe.write_text("WScript.Echo('ready');", encoding="ascii")
+    if _jscript(probe).stdout.strip() != "ready":
+        pytest.skip("Windows Script Host is turned off on this computer")
+    me = auth.signin_key(auth.signed_in_user(headers(ADMIN)))
+    them = auth.signin_key(auth.User("Sam Sample", "sam.sample@example.org", ["Roundup.Staff"]))
+    page = tmp_path / "browser.js"
+    page.write_text(f"var CHECK = {_js_text(auth.session_check_script(me))};\n"
+                    f"var MINE = {_js_text(auth.announce_script(me))};\n"
+                    f"var THEIRS = {_js_text(auth.announce_script(them))};\n" + _BROWSER_JS, encoding="ascii")
+    run = _jscript(page)
+    assert run.returncode == 0 and run.stderr.strip() == ""
+    assert run.stdout.splitlines() == [
+        "signed in: timers 1, stamp cleared",  # set up once however often the page draws it
+        "signed out: asked 2, reloaded 1, hidden yes",  # App Service sends the browser to sign in: once, no more
+        "401: asked 1, reloaded 1, hidden yes",
+        "403: asked 1, reloaded 1, hidden yes",
+        "restarting, offline, then signed in: asked 3, reloaded 0, hidden no",
+        "hidden tab: asked 0, reloaded 0, hidden no",
+        "back in view: asked 1, reloaded 1, hidden yes",
+        "focus: asked 1, reloaded 1, hidden yes",
+        "reloaded a moment ago: asked 1, reloaded 0, hidden no",  # still signed out after a reload: stop
+        "reloaded long ago: asked 1, reloaded 1, hidden yes",
+        f"posted {me}",
+        "my own new tab: asked 0, reloaded 0, hidden no",
+        f"posted {them}",
+        "someone else signs in: asked 0, reloaded 1, hidden yes",
+        "odd messages: asked 0, reloaded 0, hidden no",
+        f"posted {me}",
+        "announced: channels 1",  # once per page
+        "no channels: asked 1, reloaded 1, hidden yes",  # an older browser still gets the sign-in check
+        "no fetch: asked 0, reloaded 0, hidden no",
+    ]
 
 
 # The app itself, with sign-in on and fake principal headers (sample data, the clock pinned).
@@ -283,6 +487,20 @@ def _picks(at) -> list[str]:
     return [s.label for s in at.sidebar.selectbox]
 
 
+def _html(at) -> str:
+    """Every st.html block on the page (styles and scripts), as sent to the browser."""
+    return "".join(str(getattr(e, "proto", "")) for e in at.get("html"))
+
+
+def _shown(at) -> str:
+    """The words on the page and in the sidebar: text, headings, captions, notes, buttons and picker choices."""
+    parts = [m.value for m in at.markdown] + [c.value for c in at.caption]
+    for kind in ("title", "header", "subheader", "info", "warning", "success", "error"):
+        parts += [str(e.value) for e in at.get(kind)]
+    parts += [b.label for b in at.button] + [o for s in at.selectbox for o in s.options]
+    return " ".join(parts)
+
+
 def _sample_name(staff_id: str) -> str:
     from roundup import data
     staff = data.load_snapshot("sample").staff
@@ -297,6 +515,11 @@ def test_an_admin_views_as_anyone_starting_as_leadership(azure):
     assert "Admin viewing as Leadership" in _text(at)
     assert any("Pat Example" in m.value and "Admin" in m.value for m in at.sidebar.markdown)
     assert any("marked (admin) in the change log" in c.value for c in at.sidebar.caption)  # told before they act
+    # The page reloads once their sign-in ends or someone else signs in here (auth.session_check_script), and
+    # says whom it is for by a tag, never the address.
+    scripts = _html(at)
+    assert "__rbSessionCheck" in scripts and "__rbSignIn" in scripts
+    assert auth.signin_key(auth.signed_in_user(headers(ADMIN))) in scripts and "pat.example@" not in scripts
     at.selectbox(key="view_role").set_value("Staff member").run()
     assert not at.exception
     name = _sample_name(at.session_state["view_person"])
@@ -310,13 +533,18 @@ def test_everyone_else_stays_locked(azure, role, shown):
     assert "View as" not in _picks(at)
     assert f"Viewing as {shown}" in _text(at) and "Admin viewing" not in _text(at)
     assert not any("(admin)" in c.value for c in at.sidebar.caption)
+    # Nothing to switch, so no sign-in check on the page; it only says whom it is for, so an admin's tab left
+    # open in the same browser reloads.
+    assert "__rbSessionCheck" not in _html(at) and "__rbSignIn" in _html(at)
 
 
 def test_no_role_and_nobody_signed_in_still_see_nothing(azure):
     at = azure("home", [], state={"view_role": "Leadership"})
     assert any("doesn't have a Roundup role" in e.value for e in at.error) and not at.sidebar.selectbox
+    assert "__rbSignIn" in _html(at) and "__rbSessionCheck" not in _html(at)  # an admin's old tab here reloads
     at = azure("home", None, query={"as": "leadership"})
     assert any("sign in" in e.value.lower() for e in at.error) and not at.sidebar.selectbox
+    assert "__rbSignIn" not in _html(at)
 
 
 def test_the_setting_off_locks_an_admin_too(azure, monkeypatch):
@@ -325,6 +553,7 @@ def test_the_setting_off_locks_an_admin_too(azure, monkeypatch):
     at = azure("home", [ADMIN, "Roundup.ProgramManager"], state={"view_role": "Leadership"})
     assert "View as" not in _picks(at)
     assert "Viewing as Program manager" in _text(at) and "Admin viewing" not in _text(at)
+    assert "__rbSessionCheck" not in _html(at) and "__rbSignIn" not in _html(at)  # no admin tabs to look after
     at = azure("home", [ADMIN])  # an admin with no Roundup role of their own: nothing, as for anyone
     assert any("doesn't have a Roundup role" in e.value for e in at.error) and not at.sidebar.selectbox
 
@@ -336,9 +565,32 @@ def test_an_admins_change_is_saved_as_the_role_viewed_as_and_marked(azure):
     at.button(key="my-o-save").click().run()  # "Ask for time off", as that staff member
     assert not at.exception
     db = at.session_state["_rb_store_sample"]
-    asked = db.rows("availability_exceptions", staff_id=who)
-    assert list(asked["status"]) == ["proposed"] and list(asked["proposed_by_role"]) == ["Staff member"]
     last = db.rows("audit_log").iloc[-1]
     assert last["role"] == "Staff member" and last["table_name"] == "availability_exceptions"
     assert last["summary"].endswith("(admin)")
     assert "example.org" not in last["summary"] and "Pat Example" not in last["summary"]
+    # The row this press added: whatever time off the seed (or an earlier test) gave this person stays out of it.
+    asked = db.get("availability_exceptions", int(last["record_id"]))
+    assert asked["staff_id"] == who and asked["status"] == "proposed" and asked["proposed_by_role"] == "Staff member"
+
+
+def test_an_admin_sees_no_volunteers_name_where_names_are_off(azure, monkeypatch):
+    """The Azure copy reads real data, where volunteers are named only with SHOW_VOLUNTEER_NAMES on. An admin
+    viewing as a volunteer there picks "Volunteer 1", "Volunteer 2"..., the header says "Admin viewing as
+    Volunteer" and Home doesn't greet them by name: nothing for a screenshot to carry off."""
+    from roundup import config as C
+    from roundup import data, people, ui
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", False)
+    # As real data is treated with names off; this test itself reads only the invented sample.
+    monkeypatch.setattr(ui, "volunteer_names_shown", lambda mode: False)
+    at = azure("home", [ADMIN], state={"view_role": "Volunteer"})
+    choices = at.selectbox(key="view_volunteer").options
+    assert choices and choices == [f"Volunteer {n}" for n in range(1, len(choices) + 1)]
+    staff = data.load_snapshot("sample").staff
+    vols = staff[staff["role"] == "volunteer"]
+    vols = dict(zip(vols["staff_id"], vols["name"]))
+    me = vols[at.session_state["view_volunteer"]]
+    page = _shown(at)
+    assert "Admin viewing as Volunteer" in page and "Admin viewing as Volunteer ·" not in page
+    assert "Today" in page and f"Today, {me.split()[0]}" not in page
+    assert [n for n in vols.values() if n in page or people.short_name(n) in page] == []

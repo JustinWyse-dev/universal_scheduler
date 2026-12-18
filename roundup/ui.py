@@ -117,6 +117,9 @@ class View:
     # An admin on the Azure copy (roundup/auth.py) viewing as this role: the header says so, and what they
     # change is marked "(admin)" in the audit log (AdminStore).
     admin: bool = False
+    # A volunteer picked under "View as" by number, not by name (real data with volunteer names off, see
+    # volunteer_names_shown): the label says only "Volunteer", and pages don't greet them by name.
+    hide_name: bool = False
 
     def __post_init__(self) -> None:
         if self.department and not self.departments:
@@ -135,7 +138,7 @@ class View:
             return f"Program manager · {programs_phrase(self.programs)}"
         if self.role == "Staff member" and self.staff_name:
             return f"Staff member · {self.staff_name}"
-        if self.role == "Volunteer" and self.staff_name:
+        if self.role == "Volunteer" and self.staff_name and not self.hide_name:
             return f"Volunteer · {people.short_name(self.staff_name)}"
         return self.role
 
@@ -337,7 +340,14 @@ class Context:
         """Confirmed volunteers may be named (first name, last initial) in Day, Agenda and details:
         always with the invented sample names, and with real data only when SHOW_VOLUNTEER_NAMES is on
         (approved Dec 16, 2026). Never on the TV board or in exports."""
-        return self.snap.mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
+        return volunteer_names_shown(self.snap.mode)
+
+
+def volunteer_names_shown(mode: str) -> bool:
+    """May volunteers be named (first name, last initial) with this data? Always with the invented sample
+    names; with real data only when SHOW_VOLUNTEER_NAMES is on. "View as" follows it too: with real data and
+    names off, its Volunteer choices are "Volunteer 1", "Volunteer 2" and so on."""
+    return mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
 
 
 def _start_demo_over() -> None:
@@ -539,7 +549,9 @@ class AdminStore(rstore.Store):
     """Roundup's store as an admin's session writes to it: the same store, not a copy. It shares the store's
     own attributes (connection, lock and anything added later), so its writes take turns with everyone
     else's. Rights are checked against the role the admin views as, as for anyone; the one difference is
-    the audit log, whose summary ends "(admin)". A column of its own would need a store schema change."""
+    the audit log, whose summary ends "(admin)". That mark is a hint, not proof (auth.ADMIN_MARK): a column of
+    its own (a store schema change) would make it one. Every audit line goes through Store._audit, so none
+    escapes the mark (tests/test_auth.py checks)."""
 
     def _audit(self, role, action, table, record_id, summary, *args, **kwargs):
         super()._audit(role, action, table, record_id, auth.admin_summary(summary), *args, **kwargs)
@@ -554,7 +566,9 @@ def admin_store(db: rstore.Store | None) -> rstore.Store | None:
     return face
 
 
-def _sidebar_view(staff: pd.DataFrame) -> View:
+def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
+    """"View as" in the sidebar. `mode`: the data's (real or sample), which decides whether volunteers may be
+    named in the picker (volunteer_names_shown)."""
     admin = False
     if auth.auth_mode() == auth.AZURE:
         user = auth.current_user()
@@ -594,10 +608,14 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
         if vols.empty:
             st.caption("No volunteers found on the shared calendars.")
         else:
-            # Shown by first name and initial, as everywhere else a volunteer is named.
-            labels = dict(zip(vols["staff_id"], vols["name"].map(people.short_name)))
+            # Shown by first name and initial, as everywhere else a volunteer is named. Real data with volunteer
+            # names off (an admin on the Azure copy, say): numbered instead, and the header says only "Volunteer".
+            named = volunteer_names_shown(mode)
+            labels = (dict(zip(vols["staff_id"], vols["name"].map(people.short_name))) if named else
+                      {sid: f"Volunteer {n}" for n, sid in enumerate(vols["staff_id"], start=1)})
             sid = st.selectbox("Volunteer", list(labels), format_func=labels.get, key="view_volunteer")
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
+            view.hide_name = not named
     elif role == C.DISPLAY_ROLE:
         st.caption("Shows only the ski TV board, as the screen upstairs does. On the TV itself, add "
                    "`?board=ski-tv` to the address: no menus, nothing to click.")
@@ -626,7 +644,7 @@ def context() -> Context:
     base, _, _ = _load(mode, data.snapshot_stamp(mode), _today_key())
     try:
         with view_box:
-            view = _sidebar_view(base.staff)
+            view = _sidebar_view(base.staff, base.mode)
     except NoAccess as e:
         st.title(C.APP_NAME, anchor=False)
         st.error(str(e), icon=":material/lock:")
@@ -1361,7 +1379,23 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 </style>
 <style>
 {access.css(s)}
-</style>{_theme_marker()}""", unsafe_allow_javascript=True)
+</style>{_theme_marker()}{_admin_session_check()}""", unsafe_allow_javascript=True)
+
+
+def _admin_session_check() -> str:
+    """So a tab left open can't be used to view as anyone: on the Azure copy, while admin viewing is on, every
+    signed-in page tells the other Roundup tabs in this browser whom it was opened for (auth.announce_script), and
+    an admin's page also reloads once their App Service sign-in ends or someone else opens Roundup here
+    (auth.session_check_script). Nothing otherwise: sign-in off (this computer, the public demo), nobody signed
+    in, or admin viewing turned off."""
+    user = auth.current_user()
+    if user is None or not C.ADMIN_VIEW_AS:
+        return ""
+    key = auth.signin_key(user)
+    out = auth.announce_script(key)
+    if auth.may_view_as_anyone(user, C.ADMIN_VIEW_AS):
+        out += auth.session_check_script(key)
+    return out
 
 
 # ---------------------------------------------------------------------------
