@@ -1442,7 +1442,7 @@ def _admin_session_check() -> str:
 # sets it for every page, then reloads so the new theme applies everywhere.
 PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/my-availability", "/team", "/assign", "/prepare",
               "/availability", "/sales",
-              "/conflicts", "/staff", "/resources", "/health"]
+              "/conflicts", "/staff", "/resources", "/health", "/find"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -1661,8 +1661,8 @@ MENU_HIDE = {
     "Volunteer": {"assign", "prepare", "sales", "team", "staff", "availability", "needs", "conflicts", "resources",
                   "calendar"},
 }
-MORE_ORDER = ["home", "calendar", "programs", "my", "my-availability", "needs", "assign", "team", "availability",
-              "sales", "conflicts", "staff", "resources", "prepare", "health"]
+MORE_ORDER = ["home", "find", "calendar", "programs", "my", "my-availability", "needs", "assign", "team",
+              "availability", "sales", "conflicts", "staff", "resources", "prepare", "health"]
 
 
 def menu_for(role: str) -> tuple[list[tuple[str, list[str]]], list[str]]:

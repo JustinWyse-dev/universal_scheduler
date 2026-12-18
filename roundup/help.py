@@ -45,6 +45,13 @@ HELP: dict[str, Help] = {
          "Click any lesson for who is on it and what it still needs."),
         "The shared Outlook calendars, the program sheets and Salesforce, as of the time in the header, plus "
         "changes made in Roundup."),
+    "find": Help(
+        "A person, a group, a horse, a room, a vehicle or a day, and when each is next.",
+        ("Type a name, a group, a horse, a room or vehicle, or a day.",
+         "Add a day or a week to narrow it: tomorrow, Saturday or next week.",
+         "Pick a result to open its details, a person's schedule or the day on Home."),
+        "The shared calendars, the program sheets and Salesforce, as of the time in the header, plus changes made "
+        "in Roundup. Riders, participants and notes are never searched."),
     "calendar": Help(
         "What is on, when and where, on every calendar you pick.",
         ("Pick the calendars and the view: Day, Work week, Week, Month or Agenda.",

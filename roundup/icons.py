@@ -39,6 +39,9 @@ ICONS = {
     "requests": "schedule_send",
     "approve": "task_alt",
     "people": "diversity_3",
+    "equipment": "build",           # shared equipment (a bike fleet)
+    "day": "calendar_month",        # a day on the calendar
+    "search": "search",
 }
 
 

@@ -17,7 +17,10 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF✅➕-➗⏰-⏳⛔❌❎❓-❕"
 CHECKED = {"co_present", "volunteer_activism", "groups", "badge", "pets", "warning", "info", "check_circle",
            "block", "schedule", "event", "meeting_room", "airport_shuttle", "hotel", "campaign", "add_circle",
            "trending_up", "hourglass_top", "event_available", "event_busy", "person", "person_search",
-           "schedule_send", "task_alt", "diversity_3"}
+           "schedule_send", "task_alt", "diversity_3",
+           # Already on screen through Streamlit's own icons: the Calendar page's menu icon (calendar_month),
+           # Conflicts' "Fix it" button (build) and the Calendar page's search box (search).
+           "build", "calendar_month", "search"}
 
 
 def test_no_emoji_in_the_app():

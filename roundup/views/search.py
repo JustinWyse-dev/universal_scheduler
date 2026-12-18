@@ -1,0 +1,251 @@
+"""Find: one box for a person, a group, a booking, a horse, a room or vehicle, or a day.
+
+Type and the answer is there, in words ("Teaches 3 lessons in the next 7 days · next: Thu 2:15 PM"). Picking
+a booking opens its details; a person opens their schedule (My schedule, from the day asked about); a horse,
+room, vehicle or piece of equipment opens its bookings; a day opens on Home. The search itself is
+roundup/search.py (pure); this page only draws it. The box and its results rerun on their own while you type
+(a fragment), so the rest of the page stays still.
+"""
+from __future__ import annotations
+
+import html
+from datetime import date, timedelta
+
+import streamlit as st
+
+from .. import config as C
+from .. import icons, search, todo, ui
+
+PAGE = "find"
+KEY = "find_q"            # the box
+LAST = "_rb_find_last"    # what was typed, kept while another page is open
+GO = "_rb_find_go"        # the page a click asked for (opened on the next run of the whole page)
+WHOLE = "_rb_find_whole"  # a click in the box's fragment that needs the whole page (a pop-up, another page)
+FINDER = "_rb_finder"     # (role, the events, Finder): kept for this session, so each keystroke is quick
+
+LABEL = "Find a person, a group, a horse, a room or vehicle, or a day"
+PLACEHOLDER = "A name, a group, a horse, a room, a van, or a day like Saturday"
+# Each kind of result -> its icon (keys of icons.ICONS, whose names are checked in tests/test_icons.py).
+ICONS = {"person": "person", "volunteer": "volunteer", "booking": "date", "horse": "horse", "room": "room",
+         "vehicle": "vehicle", "equipment": "equipment", "date": "day"}
+SEARCH_ICON = icons.md("search")
+
+# Result rows: one full-width button each, at least 2.75rem tall, the name on its own line above what it is
+# and when; colors from the page's variables, so they follow dark mode and high contrast.
+_CSS = f"""
+<style>
+.st-key-rb_find_results {{ gap:.45rem; }}
+.st-key-rb_find_results button {{ min-height:2.75rem; justify-content:flex-start; text-align:left;
+  padding:.5rem .9rem; border:1px solid var(--rb-border); border-radius:10px; background:var(--rb-card);
+  gap:.7rem; }}
+.st-key-rb_find_results button > div {{ justify-content:flex-start !important; }}
+.st-key-rb_find_results button p {{ white-space:normal; text-align:left; margin:0; color:var(--rb-muted);
+  font-family:{C.BODY_FONT_STACK}; font-weight:400; letter-spacing:0; font-size:.9rem; line-height:1.35; }}
+.st-key-rb_find_results button p strong {{ display:block; color:var(--rb-ink); font-family:{C.HEADING_FONT_STACK};
+  font-weight:700; font-size:1rem; letter-spacing:.01em; }}
+.st-key-rb_find_results button [data-testid="stIconMaterial"] {{ color:var(--rb-heading); font-size:1.4rem; }}
+.st-key-rb_find_results button:hover {{ border-color:var(--rb-heading); background:var(--rb-surface); }}
+.rb-find-still {{ display:flex; gap:.7rem; align-items:center; min-height:2.75rem; padding:.5rem .9rem;
+  border:1px dashed var(--rb-border); border-radius:10px; color:var(--rb-muted); font-size:.9rem; line-height:1.35; }}
+.rb-find-still strong {{ display:block; color:var(--rb-ink); font-family:{C.HEADING_FONT_STACK}; font-size:1rem; }}
+.rb-find-still .rb-ms {{ color:var(--rb-heading); font-size:1.4rem; }}
+.st-key-rb_find_examples button {{ min-height:2.5rem; }}
+</style>
+"""
+# The box has the focus when the page opens (unless you're already typing somewhere else), once per visit.
+_FOCUS = """
+<script>
+(function () {
+  var tries = 0;
+  function focusBox() {
+    var box = document.querySelector('.st-key-find_q input');
+    if (!box) { if (tries++ < 60) setTimeout(focusBox, 50); return; }
+    if (box.dataset.rbFocused) return;
+    box.dataset.rbFocused = '1';
+    var a = document.activeElement;
+    if (a && a !== box && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    box.focus();
+  }
+  focusBox();
+})();
+</script>
+"""
+
+
+def render(ctx: ui.Context) -> None:
+    target = st.session_state.pop(GO, None)
+    if target and ui.PAGES.get(target) is not None:
+        st.switch_page(ui.PAGES[target])
+    st.title("Find", anchor=False)
+    st.caption("A person, a group, a booking, a horse, a room, a vehicle or a day. Words can come in any order, "
+               "and part of a word is enough.")
+    st.html(_CSS + _FOCUS, unsafe_allow_javascript=True)
+    _find(ctx)
+    ui.show_details(ctx, PAGE)
+
+
+def _viewer(ctx: ui.Context) -> search.Viewer:
+    """Who is searching. Volunteers are never found by name here (only a volunteer finds themselves), so
+    whether names may be shown elsewhere (ctx.volunteer_names_ok) doesn't come into it."""
+    return search.Viewer(ctx.view.role, str(ctx.view.staff_id or ""))
+
+
+def _finder(ctx: ui.Context, viewer: search.Viewer) -> search.Finder:
+    """One Finder per snapshot and role, kept for the session: the snapshot is cached, so it stays the same
+    object until the data or the plans in it change, and then a new Finder is made."""
+    held = st.session_state.get(FINDER)
+    # (Not a Finder of this code: the app reloaded new code, roundup/code_reload.py, so make a new one.)
+    if held and held[0] == viewer and held[1] is ctx.snap.events and isinstance(held[2], search.Finder):
+        return held[2]
+    finder = search.Finder(ctx.fold_ski(ctx.snap.events), ctx.snap.staff, ctx.snap.resources, viewer)
+    st.session_state[FINDER] = (viewer, ctx.snap.events, finder)
+    return finder
+
+
+@st.fragment
+def _find(ctx: ui.Context) -> None:
+    if st.session_state.pop(WHOLE, False):
+        st.rerun(scope="app")  # a pop-up or another page: the whole page draws it
+    if KEY not in st.session_state and st.session_state.get(LAST):
+        st.session_state[KEY] = st.session_state[LAST]  # back from another page: what you typed is still there
+    try:
+        query = st.text_input(LABEL, key=KEY, placeholder=PLACEHOLDER, label_visibility="collapsed",
+                              type="search", live=True, max_chars=120)
+    except TypeError:  # an older Streamlit: no search type, no searching while typing (Enter still works)
+        query = st.text_input(LABEL, key=KEY, placeholder=PLACEHOLDER, label_visibility="collapsed",
+                              max_chars=120)
+    query = (query or "").strip()
+    st.session_state[LAST] = query
+    viewer = _viewer(ctx)
+    finder = _finder(ctx, viewer)
+    today = ui.today(ctx)
+    now = todo.now_for(ctx.snap.mode, today)
+    covered = ui.covered_dates(ctx)
+    if not query:
+        _examples(finder.examples(today, now=now), "Try one of these")
+        _what_you_find(viewer, _date_hint(today, covered))
+        return
+    found = finder.search(query, today, now=now, covered=covered, limit=search.LIMIT + 1)
+    if not found:
+        _nothing(query, viewer, finder.examples(today, now=now), _date_hint(today, covered))
+        return
+    shown = found[:search.LIMIT]
+    if len(found) > search.LIMIT:
+        ui.section(f"The first {search.LIMIT} results")
+        st.caption("There are more. Add a word or a day to narrow it down.")
+    else:
+        ui.section(ui.plural(len(shown), "result"))
+    with st.container(key="rb_find_results"):
+        for i, r in enumerate(shown):
+            _row(i, r, viewer, today)
+
+
+# ---------------------------------------------------------------------------
+# A result
+# ---------------------------------------------------------------------------
+def _icon(r: search.Result) -> str:
+    return icons.md(ICONS["volunteer" if r.volunteer else r.kind])
+
+
+def _opens(r: search.Result, viewer: search.Viewer) -> bool:
+    """Whether picking it opens something: a booking, a person's schedule, a day, or some bookings."""
+    if r.kind in ("booking", "date"):
+        return True
+    if r.kind == "person" and not r.volunteer:
+        return True
+    if r.kind == "person" and viewer.role in search.PERSONAL and r.key == viewer.staff_id:
+        return True  # yourself: My schedule
+    return bool(r.event_ids)
+
+
+def _row(i: int, r: search.Result, viewer: search.Viewer, today) -> None:
+    if not _opens(r, viewer):  # nothing to open: the answer is the row itself
+        name = "volunteer" if r.volunteer else r.kind
+        st.markdown(f"<div class='rb-find-still'>{icons.icon(ICONS[name])}<span><strong>{html.escape(r.title)}"
+                    f"</strong>{html.escape(r.what)} · {html.escape(r.detail)}</span></div>", unsafe_allow_html=True)
+        return
+    label = f"**{ui._md(r.title)}** {ui._md(r.what)} · {ui._md(r.detail)}"
+    st.button(label, key=f"rb_find_r{i}_{ui.wkey(r.kind, r.key, r.day)}", icon=_icon(r), width="stretch",
+              on_click=_pick, args=(r, viewer, today), help=_hint(r, viewer))
+
+
+def _hint(r: search.Result, viewer: search.Viewer) -> str:
+    if r.kind == "booking":
+        return "Open its details"
+    if r.kind == "date":
+        return "Open this day on Home"
+    if r.kind == "person" and (not r.volunteer or r.key == viewer.staff_id):
+        return "Open their schedule" if r.key != viewer.staff_id else "Open your schedule"
+    return "Open these bookings"
+
+
+def _pick(r: search.Result, viewer: search.Viewer, today) -> None:
+    """What a click on a result opens (a callback: it only notes it; the whole page then opens it)."""
+    st.session_state[WHOLE] = True
+    if r.kind == "booking":
+        ui.open_details(r.event_ids, PAGE, r.title)
+    elif r.kind == "date":
+        ui.set_day(r.day)
+        st.session_state[GO] = "home"
+    elif r.kind == "person" and (not r.volunteer or r.key == viewer.staff_id):
+        if viewer.role not in search.PERSONAL:
+            st.session_state["my_person"] = r.key  # My schedule's "Whose schedule"
+        ui.set_day(r.day or today)
+        st.session_state[GO] = "my"
+    elif r.event_ids:
+        ui.open_details(r.event_ids, PAGE, r.heading or r.title)
+
+
+# ---------------------------------------------------------------------------
+# Before you type, and when nothing matches
+# ---------------------------------------------------------------------------
+def _fill(text: str) -> None:
+    st.session_state[KEY] = text
+
+
+def _examples(texts: list[str], heading: str) -> None:
+    if not texts:
+        return
+    ui.section(heading)
+    with st.container(key="rb_find_examples", horizontal=True, gap="small"):
+        for i, text in enumerate(texts):
+            st.button(text, key=f"rb_find_ex{i}", icon=SEARCH_ICON, on_click=_fill, args=(text,))
+
+
+def _personal_tip(viewer: search.Viewer) -> str:
+    """What a staff member or a volunteer can find: themselves only when Roundup knows who they are (not, say,
+    someone signed in with an address that isn't on the shared calendars)."""
+    if viewer.staff_id:
+        return "You can find yourself, your own bookings, and any horse, room, vehicle or day."
+    return "You can find any horse, room, vehicle or day."
+
+
+def _date_hint(today: date, covered: tuple[date, date] | None) -> str:
+    """A date to suggest typing, as a person would ("12/21"): a week from today, kept inside the days the data
+    covers."""
+    day = today + timedelta(days=7)
+    if covered is not None:
+        day = min(max(day, covered[0]), covered[1])
+    return f"{day.month}/{day.day}"
+
+
+def _what_you_find(viewer: search.Viewer, hint: str) -> None:
+    if viewer.role in search.PERSONAL:
+        st.caption(f"{_personal_tip(viewer)} Try \"tomorrow\", \"Saturday\", \"next week\" or a date like {hint}.")
+    else:
+        st.caption(f"Add a day or a week to any search to see just those days: \"tomorrow\", \"Saturday\", {hint} "
+                   "or \"next week\". A program code such as \"IC\" works too.")
+
+
+def _nothing(query: str, viewer: search.Viewer, examples: list[str], hint: str) -> None:
+    st.markdown(f"<div class='rb-empty-state'>{icons.icon('info')}<span>Nothing matches "
+                f"“{html.escape(query)}”.</span></div>", unsafe_allow_html=True)
+    if search.has_initials(query):
+        tips = "Riders and participants are never searched. Try the instructor, the horse or the program instead."
+    else:
+        tips = ("Check the spelling, or try fewer words or the start of a name (\"scou\" finds Scout). "
+                f"A day works too: \"tomorrow\", \"Saturday\" or {hint}.")
+    if viewer.role in search.PERSONAL:
+        tips += " " + _personal_tip(viewer)
+    st.caption(tips)
+    _examples(examples, "Or try one of these")
