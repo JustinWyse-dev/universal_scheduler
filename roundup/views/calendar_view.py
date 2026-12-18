@@ -687,8 +687,8 @@ def _time_controls(wide: bool) -> None:
                        "calendar.")
     row[2].toggle("Fit to screen", key="cal_fit", on_change=_keep, args=("cal_fit",),
                   help="The whole day and week on the screen, with smaller rows and no scrolling sideways. Off: "
-                       "every hour and day gets room, and a week wider than the screen scrolls sideways (Shift "
-                       "and the mouse wheel).")
+                       + ("every hour and day gets room, and a week wider than the screen scrolls sideways (Shift "
+                          "and the mouse wheel)." if _roomy() else "rows keep their height, and a long day scrolls."))
 
 
 # ---------------------------------------------------------------------------
