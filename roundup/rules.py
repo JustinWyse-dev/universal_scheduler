@@ -120,7 +120,8 @@ def program_rows(events: pd.DataFrame) -> pd.DataFrame:
     df = df[df["event_type"].isin(C.PROGRAM_EVENT_TYPES)].copy()
     if df.empty:
         return df.assign(code=pd.Series(dtype=str))
-    df["code"] = df.apply(codes_of, axis=1)
+    # codes_of for each row, reading only its program code (a row-by-row apply is many times slower)
+    df["code"] = pd.Series([codes_of({"program_code": c}) for c in df["program_code"]], index=df.index, dtype=object)
     df = df.explode("code")
     return df[df["code"].notna()]
 
@@ -573,6 +574,17 @@ def _work(events: pd.DataFrame) -> pd.DataFrame:
     return df[~df["all_day"].astype(bool) & (df["event_type"] != "time off")]
 
 
+def _groups(df: pd.DataFrame, column: str) -> list[tuple]:
+    """What df.groupby(column) gives, as records: keys sorted, each group's rows in order, no empty key. One
+    to_dict for them all instead of one per group (the slow part of the staff checks)."""
+    codes, keys = pd.factorize(df[column], sort=True)
+    groups: list[list[dict]] = [[] for _ in range(len(keys))]
+    for code, rec in zip(codes.tolist(), df.to_dict("records")):
+        if code >= 0:
+            groups[code].append(rec)
+    return list(zip(keys, groups))
+
+
 def check_staff_double_booking(events: pd.DataFrame, staff: pd.DataFrame | None = None) -> list[Violation]:
     """Never double-book a person (buffers count), or schedule them during their time off.
 
@@ -583,9 +595,11 @@ def check_staff_double_booking(events: pd.DataFrame, staff: pd.DataFrame | None 
     names = _staff_names(staff)
     out = []
     work = _work(events)
-    gatherings = {e["event_id"] for e in active(events).to_dict("records") if is_gathering(e)}
-    for sid, grp in work.groupby("staff_id"):
-        for a, b in _pairs(grp.to_dict("records"), staff_overlap, padded=True):
+    meetings = active(events)
+    meetings = meetings[meetings["event_type"] == "meeting"]  # only a meeting can be a gathering
+    gatherings = {e["event_id"] for e in meetings.to_dict("records") if is_gathering(e)}
+    for sid, recs in _groups(work, "staff_id"):
+        for a, b in _pairs(recs, staff_overlap, padded=True):
             if (a["event_type"] in C.SHIFT_EVENT_TYPES) != (b["event_type"] in C.SHIFT_EVENT_TYPES):
                 continue
             if same_booking(a, b) or same_activity(a, b):
@@ -646,8 +660,10 @@ def staff_daily_hours(events: pd.DataFrame) -> pd.DataFrame:
     df = _work(events)
     if df.empty:
         return pd.DataFrame(columns=["staff_id", "date", "hours"])
-    windows = df.apply(padded_window, axis=1, result_type="expand")
-    df = df.assign(pad_start=windows[0], pad_end=windows[1], date=df["start"].dt.date)
+    # padded_window for every row at once (whole minutes, as int() takes them)
+    df = df.assign(pad_start=df["start"] - pd.to_timedelta(df["buffer_before_min"].astype(int), unit="m"),
+                   pad_end=df["end"] + pd.to_timedelta(df["buffer_after_min"].astype(int), unit="m"),
+                   date=df["start"].dt.date)
     rows = [{"staff_id": sid, "date": d, "hours": _merged_hours(zip(g["pad_start"], g["pad_end"]))}
             for (sid, d), g in df.groupby(["staff_id", "date"])]
     return pd.DataFrame(rows)
@@ -820,16 +836,19 @@ def _resource_double_booking(events, resources, types, rule_id) -> list[Violatio
             by_res.setdefault(rid, []).append(ev)
     out = []
     for rid, evs in by_res.items():
-        # A program carried by a vehicle booking is judged through that booking only.
-        trips = [e for e in evs if e["event_type"] == "vehicle"]
-        evs = [e for e in evs if not any(same_trip(t, e) for t in trips)]
-        for a, b in _pairs(evs, lambda x, y: raw_overlap(x, y) and not same_trip(x, y)
-                           and not same_booking(x, y) and not same_activity(x, y)):
-            label = names.get(rid, rid)
-            out.append(Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]),
-                                 label, f"{label} is booked for {describe(a)} and {describe(b)}.",
-                                 recommend_resolution(a, b)))
+        out += _resource_hits(evs, names.get(rid, rid), rule_id)
     return out
+
+
+def _resource_hits(evs: list[dict], label: str, rule_id: str) -> list[Violation]:
+    """One vehicle, room or horse: its active bookings (in schedule order) that overlap."""
+    # A program carried by a vehicle booking is judged through that booking only.
+    trips = [e for e in evs if e["event_type"] == "vehicle"]
+    evs = [e for e in evs if not any(same_trip(t, e) for t in trips)]
+    return [Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]),
+                      label, f"{label} is booked for {describe(a)} and {describe(b)}.", recommend_resolution(a, b))
+            for a, b in _pairs(evs, lambda x, y: raw_overlap(x, y) and not same_trip(x, y)
+                               and not same_booking(x, y) and not same_activity(x, y))]
 
 
 def check_vehicle_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
@@ -1137,15 +1156,18 @@ def check_two_departments(events: pd.DataFrame, staff: pd.DataFrame) -> list[Vio
     people = staff[staff["role"] != "volunteer"]
     full = people[people["name"].str.split().str.len() >= 2]
     first_names = full["name"].str.split().str[0].str.lower()
-    work = explode_staff(active(events))
     out = []
+    staffed = None  # active bookings with someone on them, looked up only when there's a match
     for p in people[people["name"].str.split().str.len() == 1].to_dict("records"):
         match = full[(first_names == p["name"].lower()) & (full["department"] != p["department"])]
         if len(match) != 1:
             continue
         m = match.iloc[0]
-        mine = work[work["staff_id"] == p["staff_id"]]
-        d = mine["start"].min().date() if not mine.empty else date.today()
+        if staffed is None:
+            staffed = active(events)
+            staffed = staffed[staffed["staff"].apply(len) > 0]
+        mine = staffed["start"][[p["staff_id"] in ids for ids in staffed["staff"]]]
+        d = mine.min().date() if not mine.empty else date.today()
         out.append(Violation(
             "two_departments", RULE_NAMES["two_departments"], d, (), p["name"],
             f"“{p['name']}” ({p['department']}) may be {m['name']} ({m['department']}). If so, their hours are "
@@ -1164,11 +1186,13 @@ def check_allowed_overlaps(events: pd.DataFrame, staff: pd.DataFrame | None = No
     names = _staff_names(staff)
     work = _work(events)
     out = []
+    people = None  # each person's bookings, worked out once for every allowed pair
     for rule_ok in catalog.allowed():
         if rule_ok.rule != "staff_double_booked":
             continue
-        for sid, grp in work.groupby("staff_id"):
-            recs = grp.to_dict("records")
+        if people is None:
+            people = _groups(work, "staff_id")
+        for sid, recs in people:
             for a in recs:
                 if a["event_type"] not in rule_ok.first_types:
                     continue
@@ -1279,29 +1303,72 @@ def violations_frame(found: list[Violation]) -> pd.DataFrame:
     return df.drop_duplicates("key").sort_values(["date", "rule"]).reset_index(drop=True) if not df.empty else df
 
 
+@dataclass(frozen=True)
+class Check:
+    """One check as run_all_checks runs it. `reads`: what it takes after the events, in order ("staff",
+    "resources", "summary" (staff_week_summary), "today", "plans"). `split`: how its hits divide, so
+    roundup/rulecache.py can work out only the part a change touched: "day" (each hit is dated on a timed
+    booking that starts that day), "weekly" (the week a summary row judges), "horses" (the week of the
+    booking), "resource" (one vehicle, room or horse: `resource` gives its types and rule id) or "whole"
+    (it reads everything, or today's date: run every time)."""
+    fn: Callable
+    reads: tuple[str, ...] = ()
+    split: str = "day"
+    plans_only: bool = False
+    resource: tuple[tuple[str, ...], str] | None = None
+
+    @property
+    def name(self) -> str:
+        return self.fn.__name__
+
+    @property
+    def live(self) -> Callable:
+        """The check as this module holds it now, looked up by name on every run: a stand-in put in its place
+        (as a test may do with monkeypatch) is what runs. roundup/rulecache.py runs a stand-in over everything
+        and keeps none of its hits. A helper replaced the same way isn't seen by kept results: a test that
+        replaces one turns them off (rulecache.ENABLED)."""
+        return globals().get(self.name, self.fn)
+
+
+# Every check, in the order its hits are listed (hits with the same date and rule keep this order). Each run
+# calls Check.live, so the functions held here are only the originals, never a test's stand-in.
+CHECKS = (
+    Check(check_no_double_booked_programs),
+    Check(check_bike_sharing),
+    Check(check_program_vs_session),
+    Check(check_block_capacity),
+    Check(check_time_blocks),
+    Check(check_weekdays_only),
+    Check(check_oc_groups_by_request),
+    Check(check_staff_double_booking, ("staff",)),
+    Check(check_weekly_hours, ("staff", "summary"), "weekly"),
+    Check(check_days_off, ("staff", "summary"), "weekly"),
+    Check(check_specialist_hours, ("staff", "summary"), "weekly"),
+    Check(check_vehicle_double_booking, ("resources",), "resource", resource=(("vehicle",), "vehicle_double_booked")),
+    Check(check_room_double_booking, ("resources",), "resource",
+          resource=(("room", "lodge room"), "room_double_booked")),
+    Check(check_horse_double_booking, ("resources",), "resource", resource=(("horse",), "horse_double_booked")),
+    Check(check_arena_horse_limit, ("resources",)),
+    Check(check_equipment_pools),
+    Check(check_lodge_turnover, split="whole"),
+    Check(check_two_departments, ("staff",), "whole"),
+    Check(check_volunteer_unfilled, ("today",), "whole"),
+    Check(check_allowed_overlaps, ("staff",)),
+    Check(check_availability, ("staff", "plans"), plans_only=True),
+    Check(check_horses, ("resources", "plans"), "horses", plans_only=True),
+    Check(check_staffable_capacity, ("staff", "plans"), plans_only=True),
+)
+
+
 def _all_hits(events, staff, resources, window, plans, today) -> list[Violation]:
-    summary = staff_week_summary(events, staff, snapshot_weeks(events, window))
+    """Every check over the whole schedule at once (rulecache.all_hits gives the same, worked out in parts)."""
+    given = {"staff": staff, "resources": resources, "plans": plans, "today": today,
+             "summary": staff_week_summary(events, staff, snapshot_weeks(events, window))}
     found: list[Violation] = []
-    for check in (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,
-                  check_block_capacity, check_time_blocks, check_weekdays_only, check_oc_groups_by_request):
-        found += check(events)
-    found += check_staff_double_booking(events, staff)
-    found += check_weekly_hours(events, staff, summary)
-    found += check_days_off(events, staff, summary)
-    found += check_specialist_hours(events, staff, summary)
-    found += check_vehicle_double_booking(events, resources)
-    found += check_room_double_booking(events, resources)
-    found += check_horse_double_booking(events, resources)
-    found += check_arena_horse_limit(events, resources)
-    found += check_equipment_pools(events)
-    found += check_lodge_turnover(events)
-    found += check_two_departments(events, staff)
-    found += check_volunteer_unfilled(events, today)
-    found += check_allowed_overlaps(events, staff)
-    if plans is not None:
-        found += check_availability(events, staff, plans)
-        found += check_horses(events, resources, plans)
-        found += check_staffable_capacity(events, staff, plans)
+    for check in CHECKS:
+        if check.plans_only and plans is None:
+            continue
+        found += check.live(events, *(given[r] for r in check.reads))
     return found
 
 
@@ -1311,11 +1378,14 @@ def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.Data
     (planning.Plans) adds the checks that read Roundup's own availability, horse roster and approved
     exceptions, and brings the rules as changed on Conflicts > Rules (`rule_settings`) and the reviews
     (`reviews`). Without plans, the rules in effect here (catalog.overrides()). `today` adds
-    "volunteers still needed soon"."""
-    from . import rulesettings
+    "volunteers still needed soon".
+
+    The answer is the same as running every check over everything; roundup/rulecache.py only works out
+    again the days, weeks and resources whose bookings or settings changed since they were last checked."""
+    from . import rulecache, rulesettings
     in_effect = rulesettings.overrides(plans) if plans is not None else catalog.overrides()
     with catalog.using(in_effect):
-        found = apply_rule_settings(_all_hits(events, staff, resources, window, plans, today))
+        found = apply_rule_settings(rulecache.all_hits(events, staff, resources, window, plans, today))
     out = drop_pilot_checks(violations_frame(found), events)
     out = apply_approvals(out, getattr(plans, "overrides", None))
     return apply_reviews(out, getattr(plans, "reviews", None))

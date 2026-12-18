@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -218,6 +217,7 @@ def _hit_card(ctx: ui.Context, row: dict) -> None:
 
 def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int) -> None:
     """Bookings as bars on a row per vehicle or room."""
+    import altair as alt  # loaded when a chart is drawn, not with the app (it takes about a second)
     k = ui.text_scale()
     chart = alt.Chart(book).mark_bar(cornerRadius=3, height=alt.RelativeBandSize(0.7)).encode(
         x=alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),

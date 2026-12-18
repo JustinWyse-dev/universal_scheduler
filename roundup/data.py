@@ -205,6 +205,8 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
     events = calendars.assign(events, staff)
     if mode == "sample":
         events["web_link"] = ""  # invented events aren't in Outlook or Salesforce: nothing to open
+    from . import rulecache
+    rulecache.load(folder)  # rule results saved with these files (refresh.py, sample_data): read, not redone
     return Snapshot(mode, folder, events, staff, build_resources(events), refreshed, window, messages, missing,
                     skisync.build(events, staff), _imported_at(folder / C.SKI_SCHEDULE_FILE) if mode == "real" else "",
                     eq_sync, _imported_at(folder / C.EQUESTRIAN_SCHEDULE_FILE) if mode == "real" else "",

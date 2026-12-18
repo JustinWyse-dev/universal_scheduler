@@ -324,6 +324,8 @@ class Store:
 
     def __post_init__(self) -> None:
         self._lock = threading.RLock()
+        # ((version, rows changed), fingerprint) as last worked out
+        self._fingerprint: tuple[tuple[int, int], str] | None = None
 
     # -- opening ---------------------------------------------------------------
     @classmethod
@@ -375,6 +377,7 @@ class Store:
                     self.conn.execute(f"INSERT INTO {table} ({keys}) VALUES ({', '.join('?' * len(row))})",
                                       list(row.values()))
             self.conn.commit()
+            self._fingerprint = None  # rows went in without a version bump
 
     # -- reading ---------------------------------------------------------------
     def rows(self, table: str, **where) -> pd.DataFrame:
@@ -408,16 +411,25 @@ class Store:
         """Changes whenever anything the schedule reads changes (for caching the merged schedule).
 
         Of the shift answers only the ones that aren't a plain "confirmed" count: a confirmation changes
-        nothing in the schedule (so it doesn't redo every check), a "can't make it" takes the person off."""
-        h = hashlib.sha256()
-        for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
-                      "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
-                      "availability_requests", "availability_responses", "reviews", "rule_settings",
-                      "shift_offers"):
-            h.update(self.rows(table).to_csv(index=False).encode())
-        answers = self.rows("confirmations")
-        h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
-        return h.hexdigest()[:16]
+        nothing in the schedule (so it doesn't redo every check), a "can't make it" takes the person off.
+
+        Worked out again only after a write: every write moves version() on (and this connection's count of
+        changed rows, so even a write that skipped the version counts), so a page view that changed nothing
+        reads two numbers instead of every table."""
+        with self._lock:
+            version = (self.version(), self.conn.total_changes)
+            if self._fingerprint is not None and self._fingerprint[0] == version:
+                return self._fingerprint[1]
+            h = hashlib.sha256()
+            for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
+                          "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
+                          "availability_requests", "availability_responses", "reviews", "rule_settings",
+                          "shift_offers"):
+                h.update(self.rows(table).to_csv(index=False).encode())
+            answers = self.rows("confirmations")
+            h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
+            self._fingerprint = (version, h.hexdigest()[:16])
+            return self._fingerprint[1]
 
     # -- writing (every write checks the role and lands in the audit log) -------
     def _bump(self) -> None:

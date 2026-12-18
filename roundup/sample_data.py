@@ -1,21 +1,24 @@
 """Seeded fake data shaped exactly like the real snapshot.
 
     .\\.venv\\Scripts\\python.exe -m roundup.sample_data
+    .\\.venv\\Scripts\\python.exe -m roundup.sample_data --rule-results   (only rule_results.json)
 
 Writes data/sample/: outlook_events.csv, portal_offerings.csv, lodge.csv,
 group_estimates.csv, group_history.csv, staff_overrides.csv, ski_schedule.csv,
 equestrian_schedule.csv, school_district.csv and refreshed_at.txt, with the same
 columns and conventions /refresh-data produces (calendar times include staff
 buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
-room mailboxes as attendees). Every name is invented; addresses use
-example.org. A handful of rule violations are planted on purpose so the
-Conflicts page has something to show.
+room mailboxes as attendees), then the demo store's seed and the rule results
+(rule_results.json, so the demo's first page only reads them). Every name is
+invented; addresses use example.org. A handful of rule violations are planted
+on purpose so the Conflicts page has something to show.
 """
 from __future__ import annotations
 
 import json
 import re
 import random
+import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -939,9 +942,31 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
         # Roundup's own store for the demo (availability, duties, drafts), built from the files above.
         from .sample_store import write_seed
         counts.update(write_seed(folder))
+        counts[rulecache_file()] = save_rule_results()
     return counts
 
 
+def rulecache_file() -> str:
+    from .rulecache import RESULTS_FILE
+    return RESULTS_FILE
+
+
+def save_rule_results() -> int:
+    """The sample's rule results (roundup/rulecache.py), so a first page on the sample's own dates only reads
+    them. Made from data/sample/ and its committed store seed, named outright, never left to sample mode's
+    defaults: those follow today with a copy of the sample moved forward by whole weeks (roundup/sampleshift.py),
+    and results made from it would match neither the tests nor any later week. Rerun after changing a rule, the
+    rules catalog or the sample files:
+    .\\.venv\\Scripts\\python.exe -m roundup.sample_data --rule-results"""
+    from . import data, rulecache
+    from .store import SEED_FILE, Store
+    snap = data.load_snapshot("sample", folder=C.SAMPLE_DIR)
+    return rulecache.save(snap, Store.open("sample", seed=C.SAMPLE_DIR / SEED_FILE), C.SAMPLE_DIR)
+
+
 if __name__ == "__main__":
-    for name, count in generate().items():
-        print(f"  {name}: {count} rows")
+    if "--rule-results" in sys.argv[1:]:  # only the rule results, from the sample files as they are
+        print(f"  {rulecache_file()}: {save_rule_results()} parts")
+    else:
+        for name, count in generate().items():
+            print(f"  {name}: {count} rows")
