@@ -257,6 +257,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
 
 def _open_assign(event_id: str, kind: str, replaces: str = "") -> None:
     """Open the Assign pop-up for one event on the kind given, with "Instead of" preset (Conflicts' Fix it)."""
+    ui._close_details()  # one pop-up at a time: Details' "Assign someone" link may come back to this page
     st.session_state["_rb_assign"] = {"event_id": event_id, "kind": kind, "replaces": replaces or ""}
     prefix = f"dlg-{event_id}-"
     for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(prefix)]:
@@ -289,7 +290,20 @@ def assign_dialog_if_asked(ctx: ui.Context) -> None:
 # ---------------------------------------------------------------------------
 # Tab: Needs someone
 # ---------------------------------------------------------------------------
+def _behind_pop_up(ctx: ui.Context):
+    """The booking the Assign pop-up is open for, or opens for on this run (the address's ?event=, from an
+    event's Details), or None."""
+    a = st.session_state.get("_rb_assign")
+    eid = (a.get("event_id") if a else None) or st.query_params.get("event")  # ?event= is used once (above)
+    return ctx.by_id.get(eid) if eid else None
+
+
 def _needs_tab(ctx: ui.Context, day: date) -> None:
+    behind = _behind_pop_up(ctx)
+    if behind is not None:  # the page behind the pop-up names its booking, never "nothing needs a person"
+        st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>"
+                    f"{html.escape(needs_mod.focus_line(needs_mod.booking_focus(behind)))}</span></div>",
+                    unsafe_allow_html=True)
     c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
     span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span") \
         or "Next 14 days"
@@ -301,8 +315,8 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
     found = needs_mod.open_needs(events, day, last)
     found = found[found["kind"].isin(["instructor", "staff", "horse"])]
     if found.empty:
-        st.markdown(f"<div class='rb-ok'>✔︎ Nothing needs a person or a horse {day:%b} {day.day} – {last:%b} "
-                    f"{last.day}.</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-ok'>✔︎ Nothing {'else ' if behind is not None else ''}needs a person or a "
+                    f"horse {day:%b} {day.day} – {last:%b} {last.day}.</div>", unsafe_allow_html=True)
         return
     st.caption(f"{ui.plural(int(found['event_id'].nunique()), 'booking')} still need someone. Volunteer needs "
                "are on Open needs: the volunteer team fills them in HandsOn Connect.")

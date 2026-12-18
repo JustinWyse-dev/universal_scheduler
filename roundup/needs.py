@@ -11,16 +11,20 @@ fast when someone calls out. Everything here is worked out from what's already l
 - **Needs a horse**: an Equestrian lesson with more riders than horses assigned.
 
 Volunteers are counted, never named. Riders are a number.
+
+Also here, so the page (views/needs.py) only draws: the ranges it shows, what it says when nothing is open,
+one list of every short volunteer spot (the ski team's front- and back-of-house shifts too), what Who's free
+offers to pick and assign to, and the sources each answer reads (for data.where_data_stops' one plain line).
 """
 from __future__ import annotations
 
-from collections import defaultdict
-from datetime import date
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 
 from . import config as C
-from . import people, rules
+from . import people, rules, skiseason
 
 KINDS = {
     "instructor": {"icon": "teach", "one": "needs an instructor", "many": "need an instructor",
@@ -113,6 +117,120 @@ def phrase(kind: str, n: int) -> str:
     return f"{n} {k['one'] if n == 1 else k['many']}"
 
 
+def focus_line(need: dict) -> str:
+    """What the page behind a pop-up opened for one booking says about it, so the page never reads as if
+    nothing needed anyone: 'In the pop-up: AR - Demo Group · Thu Dec 17, 9:00 AM–10:15 AM · needs an
+    instructor.'"""
+    start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
+    kind = need.get("kind") or ""
+    words = f" · {KINDS[kind]['one']}" if kind in KINDS else ""
+    return f"In the pop-up: {need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}{words}."
+
+
+def booking_focus(ev) -> dict:
+    """A booking as focus_line takes it, with what it still needs from a person or a horse (an instructor, staff,
+    a horse; nothing when it's covered): the Assign pop-up on Assignments is open for one."""
+    kind = next((k for k, _, _ in needs_of(ev) if k in ("instructor", "staff", "horse")), "")
+    return {"event_id": ev["event_id"], "title": ev["title"], "start": ev["start"], "end": ev["end"], "kind": kind}
+
+
+def nothing_open(behind: bool = False, filtered: bool = False) -> str:
+    """What 'What needs people' says when nothing is open. Behind a pop-up opened for one booking (named above
+    the tabs) it's "nothing else"; with some programs or kinds of need left out it says only what was checked,
+    so "every program has its instructor" is said only when every program and kind was."""
+    if behind:
+        return ("Nothing else is open in this range for the programs and kinds of need picked." if filtered
+                else "Nothing else is open in this range.")
+    if filtered:
+        return "Nothing open in this range for the programs and kinds of need picked."
+    return "Nothing open in this range: every program has its instructor, staff, volunteers and horses."
+
+
+def no_spots(behind_kind: str = "") -> str:
+    """What the Volunteers tab says when no spot is short. "Nothing else" only behind the pop-up for a booking's
+    own volunteer spots: behind one for an instructor or staff, "else" would say that booking needs volunteers."""
+    return "Nothing else needs volunteers then." if behind_kind == "volunteers" else "No volunteer spots to fill then."
+
+
+# ---------------------------------------------------------------------------
+# Ranges (both ends included), from the day picked at the top of Open needs
+# ---------------------------------------------------------------------------
+RANGES = ("The day", "This week", "Next week", "Next 14 days")
+
+
+def range_days(span: str, day: date) -> tuple[date, date]:
+    """First and last day of a range: "This week" runs from the day to its Sunday, "Next week" is the Monday
+    to Sunday after it, "Next 14 days" is the day and the 13 after it, anything else the day alone."""
+    if span == "This week":
+        return day, day + timedelta(days=6 - day.weekday())
+    if span == "Next week":
+        monday = day + timedelta(days=7 - day.weekday())
+        return monday, monday + timedelta(days=6)
+    if span == "Next 14 days":
+        return day, day + timedelta(days=13)
+    return day, day
+
+
+# ---------------------------------------------------------------------------
+# Every short volunteer spot, once
+# ---------------------------------------------------------------------------
+SPOT_COLUMNS = ["date", "start", "end", "when", "what", "program", "spots", "event_id", "area", "shift", "role"]
+SHIFT_WORDS = {"AM": "AM shift", "PM": "PM shift", "Day": "All day"}
+
+
+def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, first: date,
+                    last: date) -> pd.DataFrame:
+    """Every volunteer spot still to fill from first to last (both included), each once, soonest first.
+
+    - Bookings that ask for volunteers (needs_of, kind "volunteers"): a note line such as
+      "Interns/Volunteer: 2 needed", the Equestrian session sheet's open spots, less any picked up in Roundup.
+      A booking that runs over several days counts once, on its first day inside the range, so one that
+      started before `first` and is still on is listed too.
+    - The Ski & Snowboard team's front- and back-of-house shifts that are short: skiseason.short, the same
+      rows the ski page shows. A shift isn't a booking, so it has no event_id; its time is the sheet's own
+      word (AM, PM, all day), and start and end are the ski sheet's half days (config.SKI_SHIFT_HALVES), to
+      sort by.
+
+    Counts only, never who. Pure, so the TV board can use it too.
+    """
+    rows = []
+    on = (events[(events["end"] > pd.Timestamp(first)) & (events["start"].dt.date <= last)]
+          if events is not None and not events.empty else None)
+    found = open_needs(on) if on is not None and not on.empty else pd.DataFrame(columns=COLUMNS)
+    for r in found[found["kind"] == "volunteers"].to_dict("records"):
+        whole = (r["end"] - r["start"]) >= pd.Timedelta(hours=14)
+        rows.append({"date": max(r["date"], first), "start": r["start"], "end": r["end"],
+                     "when": "All day" if whole else rules.fmt_range(r["start"], r["end"]), "what": r["title"],
+                     "program": r["department"], "spots": int(r["count"]), "event_id": str(r["event_id"]),
+                     "area": "", "shift": "", "role": ""})
+    am, pm = C.SKI_SHIFT_HALVES["AM"], C.SKI_SHIFT_HALVES["PM"]
+    for r in skiseason.short(ski_volunteers, first, last).to_dict("records"):
+        a, b = {"AM": am, "PM": pm}.get(r["shift"], (am[0], pm[1]))
+        role = str(r["role"] or "Volunteer")
+        rows.append({"date": r["date"], "start": pd.Timestamp(datetime.combine(r["date"], a)),
+                     "end": pd.Timestamp(datetime.combine(r["date"], b)),
+                     "when": SHIFT_WORDS.get(r["shift"], f"{r['shift']} shift"),
+                     "what": f"{str(r['area']).capitalize()}: {role}", "program": C.PROGRAM_DEPARTMENTS["SKI"],
+                     "spots": int(r["short"]), "event_id": "", "area": r["area"], "shift": r["shift"],
+                     "role": r["role"]})
+    out = pd.DataFrame(rows, columns=SPOT_COLUMNS)
+    if out.empty:
+        return out
+    return out.sort_values(["date", "start"], kind="stable").reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------
+# The sources each answer reads
+# ---------------------------------------------------------------------------
+# data.SourceTime keys, for the one plain line that says where a source's data stops (data.where_data_stops,
+# the words Program schedules uses). What needs people reads the bookings, both program sheets and the
+# volunteer shifts. Who's free reads only what says who is busy when: volunteer shifts never change that.
+# Volunteer spots read the bookings that ask for volunteers, the session sheet and the volunteer shifts.
+NEEDS_SOURCES = ("outlook", "sf:offerings", "ski", "equestrian", "ski_volunteers", "handson")
+FREE_SOURCES = ("outlook", "sf:offerings", "ski", "equestrian")
+SPOT_SOURCES = ("outlook", "equestrian", "ski_volunteers", "handson")
+
+
 # ---------------------------------------------------------------------------
 # Who's free
 # ---------------------------------------------------------------------------
@@ -125,6 +243,91 @@ STATUS_ORDER = {AT_WORK: 0, BETWEEN: 1, OFF_SHIFT: 2}
 USUAL_YES = "Usually works then"
 USUAL_NO = "Outside their weekly hours"
 USUAL_ORDER = {USUAL_YES: 0, "": 1, USUAL_NO: 2}
+ANY_PROGRAM = "Any program"
+
+
+def _codes_by_department() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for code in C.PROGRAMS:
+        out.setdefault(C.PROGRAM_DEPARTMENTS.get(code, C.UNASSIGNED), []).append(code)
+    return out
+
+
+def program_choices(mine: list[str] | None = None) -> tuple[list[str], int]:
+    """What Who's free can be asked about, and the one it opens on.
+
+    Each department that runs programs (its programs share one staff pool), then each of its programs when
+    it has more than one. A program manager's own programs ("My programs") come first, and the list opens on
+    the first of them that runs programs; anyone else's opens on "Any program".
+    """
+    by_dept = _codes_by_department()
+    mine = [d for d in (mine or []) if d in by_dept]
+    out = [ANY_PROGRAM]
+    for dept in [*mine, *(d for d in by_dept if d not in mine)]:
+        out += [dept] + (by_dept[dept] if len(by_dept[dept]) > 1 else [])
+    return out, (out.index(mine[0]) if mine else 0)
+
+
+def program_label(choice: str) -> str:
+    """'Archery (AR)' for a program, the department's own name for a department."""
+    if choice in C.PROGRAMS:
+        return f"{C.PROGRAMS[choice]['name']} ({choice})"
+    return choice if choice in C.DEPARTMENTS else ANY_PROGRAM
+
+
+def pool_code(choice: str) -> str:
+    """The program code whose staff pool who_is_free uses: the program itself, a department's first program
+    (a department's programs share one pool), or "" (everyone on staff) for any program."""
+    if choice in C.PROGRAMS:
+        return choice
+    return next((c for c in _codes_by_department().get(choice, []) if c in C.STAFF_POOLS), "")
+
+
+def who_words(choice: str) -> str:
+    """'who can teach Archery', 'who can teach Equestrian programs', 'on staff'."""
+    if choice in C.PROGRAMS:
+        return f"who can teach {C.PROGRAMS[choice]['name']}"
+    return f"who can teach {choice} programs" if choice in C.DEPARTMENTS else "on staff"
+
+
+def time_blocks(choice: str) -> list[dict]:
+    """The picked program's own time blocks, lunch left out: a department's are the ones most of its
+    programs use, any program's the Recreation blocks."""
+    if choice in C.PROGRAMS:
+        name = C.PROGRAMS[choice]["blocks"]
+    else:
+        sets = Counter(C.PROGRAMS[c]["blocks"] for c in _codes_by_department().get(choice, []))
+        name = sets.most_common(1)[0][0] if sets else "rec"
+    return [b for b in C.BLOCK_SETS[name] if b["kind"] != "lunch"]
+
+
+BOOKING_COLUMNS = ["event_id", "title", "start", "end", "department", "need"]
+
+
+def bookings_at(events: pd.DataFrame, start, end, choice: str = "") -> pd.DataFrame:
+    """What someone free from start to end could be assigned to: lessons, programs and Roundup duties that
+    overlap that time, in the program or department picked. The ones that still need an instructor or staff
+    come first ("need" says so in words), then by start time."""
+    if events is None or events.empty:
+        return pd.DataFrame(columns=BOOKING_COLUMNS)
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    act = rules.active(events)
+    act = act[~act["all_day"].astype(bool) & (act["start"] < end) & (act["end"] > start)
+              & (act["event_type"].isin(C.PROGRAM_EVENT_TYPES) | (act["event_type"] == "duty"))]
+    if choice in C.PROGRAMS:
+        act = act[act["program_code"].astype(str).str.split("/").apply(lambda codes: choice in codes)]
+    elif choice in C.DEPARTMENTS:
+        act = act[act["department"] == choice]
+    rows = []
+    for ev in act.to_dict("records"):
+        need = next((KINDS[k]["head"] for k, _, _ in needs_of(ev) if k in ("instructor", "staff")), "")
+        rows.append({"event_id": ev["event_id"], "title": ev["title"], "start": ev["start"], "end": ev["end"],
+                     "department": ev["department"], "need": need})
+    out = pd.DataFrame(rows, columns=BOOKING_COLUMNS)
+    if out.empty:
+        return out
+    return (out.assign(_met=out["need"].eq("")).sort_values(["_met", "start", "title"], kind="stable")
+            .drop(columns="_met").reset_index(drop=True))
 
 
 def _pool(staff: pd.DataFrame, code: str = "") -> pd.DataFrame:

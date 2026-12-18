@@ -1,15 +1,24 @@
 """Phase 2's read-only wins: open needs, who's free, Salesforce vs the Adventure Schedule, the time-block
-overlay and each source's "as of". Invented data only."""
+overlay and each source's "as of"; and the Open needs page itself (its ranges, one list of volunteer spots,
+assigning from Who's free, the booking behind a pop-up, where data stops). Invented data only: the page
+runs on the invented sample, with data/raw/ pointed at an empty folder and the clock pinned."""
 from __future__ import annotations
 
-from datetime import date, datetime
+import html
+from collections import Counter
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 
 import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
 
-from roundup import calendars, data, ics, needs, overlay, reconcile
+from roundup import calendars, data, ics, needs, overlay, people, planning, reconcile, rules, skiseason, ui
+from roundup import config as C
 from roundup.salesforce.gateway import SourceStatus
 
 from .conftest import WED, ev, events, person, staff_df
+from .test_pages import RUNNER, errors
 
 
 # ---------------------------------------------------------------------------
@@ -185,3 +194,406 @@ def test_ics_lists_vehicles_and_equipment():
                              ev("Private lesson", source="equestrian_schedule", equipment=["Dusty"])))
     text = text.replace("\r\n ", "")  # unfold long lines
     assert "Vehicles: B05" in text and "Equipment: BIKE-ADAPT" in text and "Horses: Dusty" in text
+
+
+# ---------------------------------------------------------------------------
+# Open needs: the ranges
+# ---------------------------------------------------------------------------
+TODAY = date(2026, 12, 16)  # a Wednesday inside the invented sample's weeks
+PM, VT = "Program manager", "Volunteer team"
+
+
+def test_this_week_runs_to_sunday_and_next_week_is_monday_to_sunday():
+    sun, mon = date(2026, 12, 20), date(2026, 12, 21)
+    assert needs.RANGES == ("The day", "This week", "Next week", "Next 14 days")
+    assert needs.range_days("The day", TODAY) == (TODAY, TODAY)
+    assert needs.range_days("This week", TODAY) == (TODAY, sun)
+    assert needs.range_days("Next week", TODAY) == (mon, date(2026, 12, 27))
+    assert needs.range_days("Next 14 days", TODAY) == (TODAY, date(2026, 12, 29))
+    # On a Sunday this week is the day itself; from a Monday, next week is the Monday after.
+    assert needs.range_days("This week", sun) == (sun, sun) and needs.range_days("Next week", sun)[0] == mon
+    assert needs.range_days("Next week", mon) == (date(2026, 12, 28), date(2027, 1, 3))
+
+
+# ---------------------------------------------------------------------------
+# Open needs: one list of every short volunteer spot
+# ---------------------------------------------------------------------------
+def _ski_sheets() -> pd.DataFrame:
+    """The ski team's front- and back-of-house sheets as Roundup reads them: counts per shift, never a name."""
+    rows = [("2026-12-17", "front of house", "AM", "Lift assist", 3, 1),
+            ("2026-12-17", "back of house", "Day", "Lodge set-up", 1, 0),
+            ("2026-12-17", "front of house", "PM", "Greeter", 2, 2),   # full
+            ("2026-12-18", "front of house", "PM", "", 1, 0),
+            ("2027-01-05", "front of house", "AM", "Greeter", 1, 0)]   # after the range
+    return pd.DataFrame([{"date": date.fromisoformat(d), "area": a, "shift": s, "role": r, "needed": n, "filled": f}
+                         for d, a, s, r, n, f in rows])
+
+
+def test_volunteer_spots_lists_every_short_spot_once_counted_never_named():
+    df = events(
+        ev("Private lesson · C.D.", source="equestrian_schedule", department="Equestrian", event_type="session",
+           start="2026-12-17 15:00", end="2026-12-17 15:50", notes="Volunteers: 2 needed", event_id="eq"),
+        ev("AR - Helpers", start="2026-12-18 08:00", end="2026-12-18 11:00", notes="Volunteers: 1 needed",
+           event_id="ar"),
+        ev("CY - Called off", start="2026-12-18 09:00", end="2026-12-18 10:00", notes="Volunteers: 4 needed",
+           status="cancelled"),
+        ev("PB - Needs staff", start="2026-12-17 09:00", end="2026-12-17 10:00", notes="NOT STAFFED"),
+    )
+    spots = needs.volunteer_spots(df, _ski_sheets(), TODAY, date(2026, 12, 29))
+
+    def when(a, b):
+        return rules.fmt_range(pd.Timestamp(a), pd.Timestamp(b))
+
+    assert [(r["date"].day, r["when"], r["what"], r["program"], r["spots"], r["event_id"])
+            for r in spots.to_dict("records")] == [
+        (17, "AM shift", "Front of house: Lift assist", "Ski & Snowboard", 2, ""),
+        (17, "All day", "Back of house: Lodge set-up", "Ski & Snowboard", 1, ""),
+        (17, when("2026-12-17 15:00", "2026-12-17 15:50"), "Private lesson · C.D.", "Equestrian", 2, "eq"),
+        (18, when("2026-12-18 08:00", "2026-12-18 11:00"), "AR - Helpers", "Recreation", 1, "ar"),
+        (18, "PM shift", "Front of house: Volunteer", "Ski & Snowboard", 1, "")]
+    assert list(spots.columns) == needs.SPOT_COLUMNS  # how many, when and where: nothing about who
+    # Nothing booked and no ski sheet imported: an empty list, not an error.
+    assert needs.volunteer_spots(df.iloc[0:0], None, TODAY, TODAY).empty
+
+
+def test_every_short_ski_spot_on_the_ski_page_is_on_open_needs_once(sample_snapshot):
+    vols = sample_snapshot.ski_volunteers
+    shown = skiseason.short(vols, TODAY, TODAY + timedelta(days=13))  # the ski page: short in the next two weeks
+    assert not shown.empty
+    spots = needs.volunteer_spots(sample_snapshot.events, vols, *needs.range_days("Next 14 days", TODAY))
+    ski = spots[spots["event_id"] == ""]
+
+    def each(df, n):
+        return Counter(zip(df["date"], df["area"], df["shift"], df["role"], df[n]))
+
+    assert each(ski, "spots") == each(shown, "short")
+
+
+# ---------------------------------------------------------------------------
+# Open needs: Who's free and assigning from it
+# ---------------------------------------------------------------------------
+def test_whos_free_offers_my_programs_first_each_with_its_own_time_blocks():
+    options, i = needs.program_choices(["Equestrian", "Recreation"])
+    assert options[0] == needs.ANY_PROGRAM and options[i] == "Equestrian"
+    assert options.index("Recreation") < options.index("AR") < options.index("Adventure")
+    assert "EAL" not in options  # a department's only program isn't listed twice
+    assert needs.program_choices([])[1] == 0 and needs.program_choices(["Volunteers"])[1] == 0
+    assert [needs.program_label(o) for o in ("AR", "Equestrian", needs.ANY_PROGRAM)] == [
+        f"{C.PROGRAMS['AR']['name']} (AR)", "Equestrian", "Any program"]
+
+    def labels(choice):
+        return [b["label"] for b in needs.time_blocks(choice)]
+
+    def block_set(name):
+        return [b["label"] for b in C.BLOCK_SETS[name] if b["kind"] != "lunch"]
+
+    assert labels("Equestrian") == block_set("eal") and labels("SKI") == block_set("ski")
+    assert labels("CC") == block_set("cc") and labels("Adventure") == labels("AR") == block_set("rec")
+    assert labels(needs.ANY_PROGRAM) == block_set("rec")
+    assert [needs.pool_code(c) for c in ("Equestrian", "AR", needs.ANY_PROGRAM)] == ["EAL", "AR", ""]
+    assert needs.who_words("Equestrian") == "who can teach Equestrian programs" and needs.who_words("") == "on staff"
+
+
+def test_bookings_then_put_what_still_needs_someone_first():
+    df = events(
+        ev("AR - Covered", start=f"{WED} 09:00", end=f"{WED} 10:15", staff=["ana"], event_id="cov"),
+        ev("AR - Open", start=f"{WED} 09:30", end=f"{WED} 10:15", notes="NOT STAFFED", event_id="open"),
+        ev("CY - Club", start=f"{WED} 09:00", end=f"{WED} 10:15", staff=["ben"], event_id="cy"),
+        ev("Ski lesson · A.B.", source="ski_schedule", department="Ski & Snowboard", program_code="SKI",
+           event_type="individual lesson", start=f"{WED} 09:00", end=f"{WED} 11:30", event_id="ski"),
+        ev("AR - Later", start=f"{WED} 12:45", end=f"{WED} 14:00", event_id="later"),
+        ev("AR - Off", start=f"{WED} 09:00", end=f"{WED} 10:15", status="cancelled", event_id="off"),
+        ev("Staff shift", event_type="staff shift", staff=["cal"], start=f"{WED} 08:00", end=f"{WED} 16:00"),
+    )
+    then = (pd.Timestamp(f"{WED} 09:00"), pd.Timestamp(f"{WED} 10:15"))
+    got = needs.bookings_at(df, *then, "AR")
+    assert list(got["event_id"]) == ["open", "cov"] and list(got["need"]) == ["Needs staff", ""]
+    assert list(needs.bookings_at(df, *then, "Recreation")["event_id"]) == ["open", "cov", "cy"]
+    assert set(needs.bookings_at(df, *then, needs.ANY_PROGRAM)["event_id"]) == {"open", "cov", "cy", "ski"}
+    assert needs.bookings_at(df.iloc[0:0], *then).empty
+
+
+# ---------------------------------------------------------------------------
+# Open needs: the booking behind a pop-up, and where data stops
+# ---------------------------------------------------------------------------
+def test_the_page_behind_a_pop_up_names_its_booking():
+    start, end = pd.Timestamp("2026-12-17 09:00"), pd.Timestamp("2026-12-17 10:15")
+    need = {"event_id": "e1", "title": "AR - Demo Group", "start": start, "end": end, "kind": "instructor"}
+    assert needs.focus_line(need) == (f"In the pop-up: AR - Demo Group · Thu Dec 17, {rules.fmt_range(start, end)}"
+                                      " · needs an instructor.")
+    assert needs.focus_line({**need, "kind": ""}).endswith(f"{rules.fmt_range(start, end)}.")
+
+
+def test_the_messages_say_only_what_was_checked():
+    assert needs.nothing_open() == ("Nothing open in this range: every program has its instructor, staff, "
+                                    "volunteers and horses.")
+    assert needs.nothing_open(filtered=True) == "Nothing open in this range for the programs and kinds of need picked."
+    assert needs.nothing_open(behind=True) == "Nothing else is open in this range."
+    # "Nothing else needs volunteers" only behind a booking's own volunteer spots, never behind a staffing need.
+    assert needs.no_spots("volunteers") == "Nothing else needs volunteers then."
+    assert needs.no_spots("staff") == needs.no_spots() == "No volunteer spots to fill then."
+
+
+def test_a_booking_already_on_counts_its_volunteer_spots_from_the_first_day_shown():
+    df = events(ev("CY - Winter camp", start="2026-12-14 09:00", end="2026-12-18 15:00", notes="Volunteers: 3 needed",
+                   event_id="camp"))
+    spots = needs.volunteer_spots(df, None, TODAY, date(2026, 12, 20))
+    assert [(r["event_id"], r["date"], r["when"], r["spots"]) for r in spots.to_dict("records")] == [
+        ("camp", TODAY, "All day", 3)]
+    assert needs.volunteer_spots(df, None, date(2026, 12, 19), date(2026, 12, 20)).empty  # over by then
+
+
+# ---------------------------------------------------------------------------
+# The Open needs page (AppTest, sample mode, clock pinned)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def needs_page(monkeypatch, tmp_path):
+    """Open needs (or another page) as a role, on the invented sample (data/raw/ pointed at an empty folder), at
+    7 AM on Wednesday, December 16. `state` goes in the session first: what an earlier click left there."""
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 7, 0))
+    monkeypatch.setattr(data, "mountain_today", lambda: TODAY)
+
+    def run(role, query=None, state=None, page="needs"):
+        monkeypatch.setenv("ROUNDUP_TEST_PAGE", page)
+        at = AppTest.from_file(RUNNER, default_timeout=120)
+        at.session_state["view_role"] = role
+        for k, v in (state or {}).items():
+            at.session_state[k] = v
+        for k, v in (query or {}).items():
+            at.query_params[k] = v
+        at.run()
+        return at
+    return run
+
+
+def _tab(at, label: str):
+    return next(t for t in at.tabs if t.label == label)
+
+
+def _details(eid: str, page: str = "needs") -> dict:
+    """Session state with Details open on `page` for one booking (what ui.open_details leaves)."""
+    return {"_rb_dialog": {"ids": [eid], "page": page, "heading": ""}}
+
+
+def _store(at):
+    try:
+        return at.session_state["_rb_store_sample"]
+    except KeyError:
+        return ui.open_store("sample")
+
+
+def _buttons(at, label: str) -> list:
+    """Buttons with this label on the page and in its pop-up (a pop-up isn't part of at.main)."""
+    return [b for b in at.button if b.label == label]
+
+
+def test_whos_free_opens_on_the_first_of_my_programs_with_its_time_blocks(needs_page):
+    at = needs_page(PM, {"programs": "equestrian"})
+    assert errors(at) == []
+    assert at.selectbox(key="free_code").value == "Equestrian"
+    assert list(at.selectbox(key="free_block").options) == [
+        *[b["label"] for b in needs.time_blocks("Equestrian")], "Another time"]
+    at.selectbox(key="free_code").set_value("Recreation").run()
+    assert errors(at) == []
+    assert list(at.selectbox(key="free_block").options) == [
+        *[b["label"] for b in needs.time_blocks("Recreation")], "Another time"]
+    # Next week is the Monday to Sunday after the day shown.
+    at.segmented_control(key="needs_span").set_value("Next week").run()
+    assert errors(at) == []
+    assert "Next week: Mon Dec 21 to Sun Dec 27." in [c.value for c in at.main.caption]
+
+
+def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
+    at = needs_page(PM)
+    at.selectbox(key="free_code").set_value(needs.ANY_PROGRAM).run()  # 9:00 AM: lessons on, people free
+    assert errors(at) == []
+    _buttons(at, "Assign")[0].click().run()
+    assert errors(at) == []
+    sid = at.session_state["needs_free_asg"]["staff_id"]
+    assert at.selectbox(key="free-asg-who").value == sid  # the form opens on the person picked
+    db = _store(at)
+    before = len(db.rows("assignments"))
+    at.button(key="free-asg-add").click().run()
+    assert errors(at) == []
+    new = db.rows("assignments").iloc[before:]
+    assert len(new) == 1 and (new.iloc[0]["value"], new.iloc[0]["status"]) == (sid, "draft")
+    assert "needs_free_asg" not in at.session_state  # the pop-up closed, and said what it did
+    assert any("Draft added" in t.value for t in at.toast)
+
+
+def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sample_snapshot):
+    at = needs_page(PM)
+    at.selectbox(key="needs_dept").set_value("All programs").run()
+    for i in range(len(_buttons(at, "Who could cover"))):
+        _buttons(at, "Who could cover")[i].click().run()
+        assert errors(at) == []
+        need = at.session_state["needs_cover"]
+        # The pop-up's own Assign buttons (Who's free, behind it, has its own).
+        mine = {ui.wkey(f"cover-{need['event_id']}", "assign", s): s for s in sample_snapshot.staff["staff_id"]}
+        picks = [b for b in _buttons(at, "Assign") if b.key in mine]
+        if picks:
+            break
+    else:  # the committed sample has staffing gaps with people free for them: losing them is a failure
+        pytest.fail("No staffing need in the sample's next two weeks lists anyone free to assign")
+    picks[0].click().run()
+    assert errors(at) == []
+    assert at.selectbox(key=f"cover-asg-{need['event_id']}-who").value == mine[picks[0].key]
+
+
+def test_a_duty_can_be_assigned_once_the_plans_lookups_are_worked_out():
+    # The Assign form checks a duty against a copy of the plans (dataclasses.replace) made after Who's free has
+    # worked out its lookups (planning._index, planning.answers), which Plans keeps in its __dict__: the copy
+    # copies only the fields and works out its own.
+    plans = planning.Plans()
+    planning._index(plans), planning.answers(plans)
+    copy = replace(plans, duties=pd.DataFrame())
+    assert "_avail_index" not in copy.__dict__ and "_answers" not in copy.__dict__
+    assert "_avail_index" not in plans.published_only().__dict__
+
+
+def test_the_page_behind_an_offer_names_the_booking(needs_page, sample_snapshot):
+    found = needs.open_needs(sample_snapshot.events, TODAY + timedelta(days=1), TODAY + timedelta(days=13))
+    eid = found.loc[found["kind"] == "volunteers", "event_id"].iloc[0]
+    at = needs_page(VT, {"offer": eid})  # Details' "Offer this shift to volunteers"
+    assert errors(at) == []
+    need = at.session_state["needs_cover"]
+    assert need["event_id"] == eid
+    at.pills(key="needs_kinds").set_value([]).run()  # nothing else listed behind the pop-up
+    assert errors(at) == []
+    text = " ".join(m.value for m in at.main.markdown)
+    assert html.escape(needs.focus_line(need)) in text
+    assert html.escape(needs.nothing_open(behind=True, filtered=True)) in text
+    assert "every program has its instructor" not in text
+
+
+def test_the_offer_link_in_details_on_this_page_opens_only_the_offer(needs_page, sample_snapshot):
+    # Details opened on Open needs, then its "Offer this shift" link, back to this page: Details closes, so only
+    # the offer's pop-up opens (Streamlit refuses two at once).
+    found = needs.open_needs(sample_snapshot.events, TODAY + timedelta(days=1), TODAY + timedelta(days=13))
+    eid = found.loc[found["kind"] == "volunteers", "event_id"].iloc[0]
+    at = needs_page(VT, {"offer": eid}, _details(eid))
+    assert errors(at) == []
+    assert at.session_state["needs_cover"]["event_id"] == eid and "_rb_dialog" not in at.session_state
+    # Whatever left both asked for, the page opens one pop-up: its own.
+    at = needs_page(VT, state={**_details(eid), "needs_cover": at.session_state["needs_cover"]})
+    assert errors(at) == []
+
+
+def test_each_tab_says_where_the_data_it_reads_stops(needs_page, monkeypatch):
+    # One plain line in Program schedules' words (data.where_data_stops), for the sources each tab reads.
+    def stops(snap, keys, last):
+        return f"Stops: {' '.join(keys)} by {last:%b} {last.day}."
+
+    monkeypatch.setattr(data, "where_data_stops", stops)
+    at = needs_page(PM)
+    assert errors(at) == []
+    last = needs.range_days("Next 14 days", TODAY)[1]
+    for label, keys, end in (("What needs people", needs.NEEDS_SOURCES, last), ("Who's free", needs.FREE_SOURCES, TODAY),
+                             ("Volunteers", needs.SPOT_SOURCES, last)):
+        assert stops(None, keys, end) in " ".join(m.value for m in _tab(at, label).markdown), label
+    # Volunteer shifts never change who is free, so Who's free doesn't wait on them.
+    assert not {"ski_volunteers", "handson"} & set(needs.FREE_SOURCES)
+
+
+def test_where_data_stops_reads_as_on_program_schedules(needs_page, sample_snapshot):
+    at = needs_page(PM)
+    assert errors(at) == []
+    last = needs.range_days("Next 14 days", TODAY)[1]
+    lines = {"What needs people": data.where_data_stops(sample_snapshot, needs.NEEDS_SOURCES, last),
+             "Who's free": data.where_data_stops(sample_snapshot, needs.FREE_SOURCES, TODAY),
+             "Volunteers": data.where_data_stops(sample_snapshot, needs.SPOT_SOURCES, last)}
+    assert any(lines.values())  # the sample's sheets stop inside the next two weeks
+    for label, line in lines.items():
+        if line:
+            assert html.escape(line) in " ".join(m.value for m in _tab(at, label).markdown), label
+
+
+def _covered(snapshot, dept: str) -> dict:
+    """A booking in the next two weeks that needs nobody."""
+    act = rules.active(snapshot.events)
+    act = act[(act["department"] == dept) & act["event_type"].isin(C.PROGRAM_EVENT_TYPES)
+              & (act["start"].dt.date >= TODAY) & (act["start"].dt.date <= TODAY + timedelta(days=13))]
+    return next(r for r in act.to_dict("records") if not needs.needs_of(r))
+
+
+def test_assignments_names_the_booking_behind_its_assign_pop_up(needs_page, sample_snapshot):
+    # Details' "Assign someone or something to this" opens Assignments at ?event=. Behind its pop-up the Needs
+    # someone tab names that booking and never says nothing needs a person (Adventure has no gap in the sample's
+    # next two weeks, so the tab is otherwise empty).
+    ev_ = _covered(sample_snapshot, "Adventure")
+    eid = ev_["event_id"]
+    at = needs_page(PM, {"event": eid, "programs": "adventure"}, page="assign")
+    assert errors(at) == []
+    assert at.session_state["_rb_assign"]["event_id"] == eid
+    text = " ".join(m.value for m in _tab(at, "Needs someone").markdown)
+    assert html.escape(needs.focus_line(needs.booking_focus(ev_))) in text
+    assert "Nothing else needs a person or a horse" in text and "Nothing needs a person" not in text
+
+
+def test_the_assign_link_in_details_on_assignments_opens_only_the_assign_pop_up(needs_page, sample_snapshot):
+    # Details opened on Assignments itself, then its "Assign someone or something to this" link, back to the same
+    # page: Details closes, so only the Assign pop-up opens (Streamlit refuses two at once).
+    eid = _covered(sample_snapshot, "Adventure")["event_id"]
+    at = needs_page(PM, {"event": eid}, _details(eid, "assign"), page="assign")
+    assert errors(at) == []
+    assert at.session_state["_rb_assign"]["event_id"] == eid and "_rb_dialog" not in at.session_state
+
+
+def test_what_needs_people_opens_on_the_next_14_days_even_on_a_sunday(needs_page):
+    sun = date(2026, 12, 20)
+    at = needs_page(PM, {"day": sun.isoformat()})
+    at.selectbox(key="needs_dept").set_value("All programs").run()
+    assert errors(at) == []
+    assert "Next 14 days: Sun Dec 20 to Sat Jan 2." in [c.value for c in at.main.caption]
+    text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
+    later = [sun + timedelta(days=i) for i in range(1, 14)]
+    assert any(f"{d:%A, %B} {d.day}" in text for d in later)  # the gaps ahead, not Sunday alone
+
+
+def test_with_kinds_left_out_the_all_clear_says_only_what_was_checked(needs_page):
+    at = needs_page(PM)
+    at.selectbox(key="needs_dept").set_value("All programs").run()
+    at.pills(key="needs_kinds").set_value([needs.KINDS["horse"]["head"]]).run()  # no horse short in the sample
+    assert errors(at) == []
+    text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
+    assert html.escape(needs.nothing_open(filtered=True)) in text
+    assert "every program has its instructor" not in text
+
+
+def test_behind_a_staffing_pop_up_the_volunteers_tab_never_says_else(needs_page, sample_snapshot):
+    day = date(2026, 12, 29)  # a staffing gap on a day with no volunteer spot to fill
+    assert needs.volunteer_spots(sample_snapshot.events, sample_snapshot.ski_volunteers, day, day).empty
+    found = needs.open_needs(sample_snapshot.events, day, day)
+    need = found[found["kind"] == "staff"].iloc[0].to_dict()
+    keys = ("event_id", "title", "start", "end", "program_code", "kind", "count")
+    at = needs_page(PM, {"day": day.isoformat()}, {"needs_cover": {k: need[k] for k in keys}})
+    at.segmented_control(key="vol_span").set_value("The day").run()
+    assert errors(at) == []
+    text = " ".join(m.value for m in _tab(at, "Volunteers").markdown)
+    assert needs.no_spots("staff") in text and "Nothing else needs volunteers" not in text
+
+
+def test_the_ski_sheets_link_says_where_it_lands(needs_page):
+    at = needs_page(VT)
+    assert errors(at) == []
+    (link,) = [p for p in at.get("page_link") if "Ski & Snowboard" in p.value]
+    assert "Front of house and Back of house" in link.value
+    assert "cal=ski" in link.proto.query_string and "tab=front-of-house" in link.proto.query_string
+
+
+def test_the_volunteer_team_sees_every_short_spot_once_and_no_volunteer_names(needs_page, sample_snapshot):
+    at = needs_page(VT)
+    assert errors(at) == []
+    (table,) = [d.value for d in at.main.dataframe]
+    short = skiseason.short(sample_snapshot.ski_volunteers, TODAY, TODAY + timedelta(days=13))
+    ski = table[table["What"].str.startswith(("Front of house:", "Back of house:"))]
+    assert len(ski) == len(short) and int(ski["Spots to fill"].sum()) == int(short["short"].sum())
+    assert "Volunteer spots to fill · Wed Dec 16 to Tue Dec 29" in " ".join(m.value for m in at.main.markdown)
+    shown = " ".join([m.value for m in at.main.markdown] + [c.value for c in at.main.caption]
+                     + [str(o) for s in at.main.selectbox for o in s.options] + [table.to_string()])
+    staff = sample_snapshot.staff
+    vols = [n for n in staff.loc[staff["role"] == "volunteer", "name"] if n]
+    assert vols and not [n for n in vols if n in shown or people.short_name(n) in shown]  # "Sam R." too
