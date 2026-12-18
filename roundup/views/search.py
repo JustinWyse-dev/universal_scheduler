@@ -9,6 +9,7 @@ roundup/search.py (pure); this page only draws it. The box and its results rerun
 from __future__ import annotations
 
 import html
+from datetime import date, timedelta
 
 import streamlit as st
 
@@ -24,8 +25,10 @@ FINDER = "_rb_finder"     # (role, the events, Finder): kept for this session, s
 
 LABEL = "Find a person, a group, a horse, a room or vehicle, or a day"
 PLACEHOLDER = "A name, a group, a horse, a room, a van, or a day like Saturday"
+# Each kind of result -> its icon (keys of icons.ICONS, whose names are checked in tests/test_icons.py).
 ICONS = {"person": "person", "volunteer": "volunteer", "booking": "date", "horse": "horse", "room": "room",
-         "vehicle": "vehicle", "equipment": "build", "date": "calendar_month"}
+         "vehicle": "vehicle", "equipment": "equipment", "date": "day"}
+SEARCH_ICON = icons.md("search")
 
 # Result rows: one full-width button each, at least 2.75rem tall, the name on its own line above what it is
 # and when; colors from the page's variables, so they follow dark mode and high contrast.
@@ -82,7 +85,9 @@ def render(ctx: ui.Context) -> None:
 
 
 def _viewer(ctx: ui.Context) -> search.Viewer:
-    return search.Viewer(ctx.view.role, str(ctx.view.staff_id or ""), bool(ctx.volunteer_names_ok))
+    """Who is searching. Volunteers are never found by name here (only a volunteer finds themselves), so
+    whether names may be shown elsewhere (ctx.volunteer_names_ok) doesn't come into it."""
+    return search.Viewer(ctx.view.role, str(ctx.view.staff_id or ""))
 
 
 def _finder(ctx: ui.Context, viewer: search.Viewer) -> search.Finder:
@@ -115,13 +120,14 @@ def _find(ctx: ui.Context) -> None:
     finder = _finder(ctx, viewer)
     today = ui.today(ctx)
     now = todo.now_for(ctx.snap.mode, today)
+    covered = ui.covered_dates(ctx)
     if not query:
         _examples(finder.examples(today, now=now), "Try one of these")
-        _what_you_find(viewer)
+        _what_you_find(viewer, _date_hint(today, covered))
         return
-    found = finder.search(query, today, now=now, covered=ui.covered_dates(ctx), limit=search.LIMIT + 1)
+    found = finder.search(query, today, now=now, covered=covered, limit=search.LIMIT + 1)
     if not found:
-        _nothing(query, viewer, finder.examples(today, now=now))
+        _nothing(query, viewer, finder.examples(today, now=now), _date_hint(today, covered))
         return
     shown = found[:search.LIMIT]
     if len(found) > search.LIMIT:
@@ -203,27 +209,43 @@ def _examples(texts: list[str], heading: str) -> None:
     ui.section(heading)
     with st.container(key="rb_find_examples", horizontal=True, gap="small"):
         for i, text in enumerate(texts):
-            st.button(text, key=f"rb_find_ex{i}", icon=":material/search:", on_click=_fill, args=(text,))
+            st.button(text, key=f"rb_find_ex{i}", icon=SEARCH_ICON, on_click=_fill, args=(text,))
 
 
-def _what_you_find(viewer: search.Viewer) -> None:
+def _personal_tip(viewer: search.Viewer) -> str:
+    """What a staff member or a volunteer can find: themselves only when Roundup knows who they are (not, say,
+    someone signed in with an address that isn't on the shared calendars)."""
+    if viewer.staff_id:
+        return "You can find yourself, your own bookings, and any horse, room, vehicle or day."
+    return "You can find any horse, room, vehicle or day."
+
+
+def _date_hint(today: date, covered: tuple[date, date] | None) -> str:
+    """A date to suggest typing, as a person would ("12/21"): a week from today, kept inside the days the data
+    covers."""
+    day = today + timedelta(days=7)
+    if covered is not None:
+        day = min(max(day, covered[0]), covered[1])
+    return f"{day.month}/{day.day}"
+
+
+def _what_you_find(viewer: search.Viewer, hint: str) -> None:
     if viewer.role in search.PERSONAL:
-        st.caption("You can find yourself, your own bookings, and any horse, room, vehicle or day. "
-                   "Try \"tomorrow\", \"Saturday\" or a date like 12/19.")
+        st.caption(f"{_personal_tip(viewer)} Try \"tomorrow\", \"Saturday\", \"next week\" or a date like {hint}.")
     else:
-        st.caption("Add a day to any search to see just that day: \"tomorrow\", \"Saturday\" or 12/19. "
-                   "A program code such as \"IC\" works too.")
+        st.caption(f"Add a day or a week to any search to see just those days: \"tomorrow\", \"Saturday\", {hint} "
+                   "or \"next week\". A program code such as \"IC\" works too.")
 
 
-def _nothing(query: str, viewer: search.Viewer, examples: list[str]) -> None:
+def _nothing(query: str, viewer: search.Viewer, examples: list[str], hint: str) -> None:
     st.markdown(f"<div class='rb-empty-state'>{icons.icon('info')}<span>Nothing matches "
                 f"“{html.escape(query)}”.</span></div>", unsafe_allow_html=True)
     if search.has_initials(query):
         tips = "Riders and participants are never searched. Try the instructor, the horse or the program instead."
     else:
         tips = ("Check the spelling, or try fewer words or the start of a name (\"scou\" finds Scout). "
-                "A day works too: \"tomorrow\", \"Saturday\" or 12/19.")
+                f"A day works too: \"tomorrow\", \"Saturday\" or {hint}.")
     if viewer.role in search.PERSONAL:
-        tips += " You can find yourself, your own bookings, and any horse, room or vehicle."
+        tips += " " + _personal_tip(viewer)
     st.caption(tips)
     _examples(examples, "Or try one of these")

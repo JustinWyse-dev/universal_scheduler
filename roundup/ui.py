@@ -1535,8 +1535,8 @@ MENU_HIDE = {
     "Volunteer": {"assign", "prepare", "sales", "team", "staff", "availability", "needs", "conflicts", "resources",
                   "calendar"},
 }
-MORE_ORDER = ["home", "calendar", "programs", "my", "my-availability", "needs", "assign", "team", "availability",
-              "sales", "conflicts", "staff", "resources", "prepare", "health"]
+MORE_ORDER = ["home", "find", "calendar", "programs", "my", "my-availability", "needs", "assign", "team",
+              "availability", "sales", "conflicts", "staff", "resources", "prepare", "health"]
 
 
 def menu_for(role: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
