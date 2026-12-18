@@ -60,7 +60,9 @@ def test_titles_that_are_questions():
 
 def test_the_color_key_is_icons_and_words_never_color_alone():
     out = help.color_key_html()
-    for word in ("Ready", "Needs people", "No instructor", "Conflict", "Hold", "Draft"):
+    words = readiness.WORDS
+    for word in (words[readiness.READY], words[readiness.NEEDS], words[readiness.NO_INSTRUCTOR], "Conflict",
+                 C.STATUSES["hold"]["label"], C.STATUSES["draft"]["label"]):
         assert word in out
     for mark in (readiness.ICONS[readiness.READY], readiness.ICONS[readiness.NEEDS],
                  readiness.ICONS[readiness.NO_INSTRUCTOR], "⚠︎", C.STATUSES["hold"]["icon"],
@@ -92,13 +94,21 @@ def test_the_menu_groups_are_tasks():
     assert used == set(ui.MENU_GROUPS)
 
 
+# What each role could reach before the menu went by task (cd4d1e2): its own pages plus More pages.
+EVERY_PAGE = {"home", "calendar", "programs", "my", "my-availability", "needs", "assign", "team", "availability",
+              "sales", "conflicts", "staff", "resources", "prepare", "health"}
+REACHED = {"Staff member": {"home", "my", "my-availability", "calendar", "programs", "needs", "conflicts",
+                            "resources", "health"},
+           "Volunteer": {"home", "my", "my-availability", "programs", "health"}}
+
+
 @pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])
 def test_every_page_stays_in_reach(role):
     sections, more = ui.menu_for(role)
     mine = [k for _, keys in sections for k in keys]
     assert len(mine) == len(set(mine))  # no page twice
     assert set(mine) <= set(ui.MORE_ORDER)
-    assert set(mine) | set(more) | ui.MENU_HIDE.get(role, set()) == set(ui.MORE_ORDER)
+    assert REACHED.get(role, EVERY_PAGE) <= set(mine) | set(more)  # nothing a role reached before is hidden now
 
 
 def test_short_labels_name_real_pages():
@@ -141,6 +151,23 @@ def _stopping_app():
     st.write("Never drawn")
 
 
+def _rerunning_app():
+    import streamlit as st
+
+    from roundup import help as page_help
+
+    class Reruns:
+        url_path = "staff"
+
+        def run(self):
+            if not st.session_state.get("ran_once"):
+                st.session_state["ran_once"] = True
+                st.rerun()
+            st.write("Drawn after a rerun")
+
+    page_help.run_page(Reruns())
+
+
 def _texts(at: AppTest) -> str:
     return " ".join(m.value for m in at.markdown)
 
@@ -171,6 +198,24 @@ def test_stop_and_rerun_still_work_inside_a_page():
     assert "Drawn before stopping" in page
     assert help.BROKE not in page and "Never drawn" not in page
     assert len(at.exception) == 0
+    at = AppTest.from_function(_rerunning_app, default_timeout=60).run()
+    assert "Drawn after a rerun" in _texts(at) and help.BROKE not in _texts(at)
+    assert len(at.exception) == 0
+
+
+def test_a_deployed_copy_in_a_test_leaves_the_error_option_alone(monkeypatch):
+    """The option is the whole process's: set in one test, it would hide page errors from every test after it."""
+    import streamlit as st
+    monkeypatch.setattr(ui, "PAGES", {})
+    monkeypatch.setenv("ROUNDUP_AUTH", "azure")  # NAC's own server, with sign-in on
+    before = st.get_option("client.showErrorDetails")
+    try:
+        at = AppTest.from_function(_broken_app, default_timeout=60).run()
+        assert help.BROKE in _texts(at)
+        assert len(at.exception) == 0 and not at.expander  # still no details on a deployed copy
+        assert st.get_option("client.showErrorDetails") == before
+    finally:
+        st.set_option("client.showErrorDetails", before)
 
 
 def test_a_deployed_copy_never_shows_error_details(monkeypatch):
@@ -178,7 +223,7 @@ def test_a_deployed_copy_never_shows_error_details(monkeypatch):
 
     from roundup.salesforce import settings as host
     calls = []
-    monkeypatch.setattr(st, "get_option", lambda key: "full")
+    monkeypatch.setattr(st, "get_option", lambda key: "full")  # help._in_app_test asks streamlit.config itself
     monkeypatch.setattr(st, "set_option", lambda key, value: calls.append((key, value)))
     monkeypatch.setattr(host, "on_streamlit_cloud", lambda: False)
     monkeypatch.delenv("ROUNDUP_AUTH", raising=False)
@@ -223,5 +268,54 @@ def test_my_pages_have_help_beside_the_title(monkeypatch, sample_only, page):
     assert [str(e.value)[:300] for e in at.exception] == []
     assert _popovers(at.main).count("Help") == 1
     page_text = _texts(at)
-    assert "What the marks mean" in page_text and "No instructor" in page_text
+    assert "What the marks mean" in page_text and readiness.WORDS[readiness.NO_INSTRUCTOR] in page_text
     assert help.HELP[page].answers in page_text
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: the answers under the questions, and empty lists that lead somewhere
+# ---------------------------------------------------------------------------
+def test_is_it_free_counts_only_double_bookings_of_what_is_shown():
+    import pandas as pd
+    from datetime import date
+
+    from roundup.views import resources as page
+    things = pd.DataFrame({"resource_id": ["V1", "L1"], "name": ["Van One", "Lodge Room A"],
+                           "resource_type": ["vehicle", "lodge room"]})
+    hits = pd.DataFrame({"rule_id": ["vehicle_double_booked", "room_double_booked", "lodge_turnover",
+                                     "equipment_pool"],
+                         "subject": ["Van One", "Lodge Room A", "Lodge Room A", "Adaptive bikes"]})
+    double, other = page.split_hits(hits, things, ["lodge room"])
+    assert list(double["rule_id"]) == ["room_double_booked"]  # the van isn't shown
+    assert list(other["rule_id"]) == ["lodge_turnover", "equipment_pool"]  # checks, never double-bookings
+    day = date(2026, 12, 17)
+    text = page._answer(5, 2, len(double), len(other), day, day)
+    assert "1 double-booking to fix and 2 other things to check, below." in text
+    assert "a gap in its row below is free time" in text
+    assert "times not listed below are free" in page._answer(5, 2, 0, 0, day, day, lists=True)
+    # Nothing booked, so nothing listed below: the page sends you to Conflicts instead.
+    text = page._answer(5, 0, 0, 1, day, day, below=False)
+    assert "Nothing is double-booked; 1 other thing to check on Conflicts." in text and "below" not in text
+
+
+def test_staff_hours_says_the_week_picked():
+    import pandas as pd
+    from datetime import date
+
+    from roundup.views import staff as page
+    people = pd.DataFrame({"name": ["Ash Ridge"], "flags": [["Over 41 h"]]})
+    assert "Ash Ridge is flagged in the week of Dec 14" in page._answer(people, True, date(2026, 12, 14))
+    clear = pd.DataFrame({"name": ["Ash Ridge"], "flags": [[]]})
+    assert "Nobody in the week of Dec 7" in page._answer(clear, True, date(2026, 12, 7))
+
+
+def test_staff_hours_with_nobody_in_my_programs_points_to_my_programs(monkeypatch, sample_only):
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "staff")
+    at = AppTest.from_file(RUNNER, default_timeout=120)
+    at.session_state["view_role"] = "Program manager"
+    at.session_state[ui.MY_PROGRAMS_KEY] = ["Competition"]  # no staff on the sample's calendars
+    at.run()
+    assert [str(e.value)[:300] for e in at.exception] == []
+    assert "Nobody on the shared calendars works in Competition" in _texts(at)
+    assert "My programs" in _texts(at)
+    assert not [b for b in at.button if b.label == "Clear filters"]  # it would change nothing

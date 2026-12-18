@@ -8,13 +8,18 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, help, rules, ui
+from .. import catalog
+from .. import help as page_help
+from .. import rules, ui
 from .. import config as C
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
 CLASH = "⚠︎ Double-booked"
 PAGE = "resources"
+# A vehicle, room or horse with two bookings at once. Other resource hits (bike sharing, the equipment pools,
+# the arena's horse limit, lodge turnovers) are things to check, never called double-bookings.
+DOUBLE_BOOKED = ("vehicle_double_booked", "room_double_booked", "horse_double_booked")
 
 
 def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> pd.DataFrame:
@@ -40,23 +45,51 @@ def _show_defaults(present: list[str]) -> None:
     st.session_state["res_types"] = _default_types(present)
 
 
+def _four_weeks(first, hi):
+    """The last day "Look 4 weeks ahead" shows."""
+    return min(hi, first + timedelta(days=27))
+
+
 def _look_further(first, hi) -> None:
-    st.session_state["res_dates"] = (first, min(hi, first + timedelta(days=27)))
+    st.session_state["res_dates"] = (first, _four_weeks(first, hi))
 
 
-def _answer(n_total: int, n_used: int, n_double: int, first, last) -> str:
-    """The answer under "Is it free?": how many are free the whole time, and whether any is double-booked."""
+def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(double-bookings, other things to check) among the resource hits, for what Show picks: a hit that names
+    a vehicle, room or horse of a type Show leaves out is left out too."""
+    if hits.empty:
+        return hits, hits
+    kind = {**dict(zip(resources["resource_id"], resources["resource_type"])),
+            **dict(zip(resources["name"], resources["resource_type"]))}
+    of = hits["subject"].map(kind)
+    shown = of.isna() | of.isin(types)
+    double = hits["rule_id"].isin(DOUBLE_BOOKED)
+    return hits[shown & double], hits[shown & ~double]
+
+
+def _answer(n_total: int, n_used: int, n_double: int, n_check: int, first, last, below: bool = True,
+            lists: bool = False) -> str:
+    """The answer under "Is it free?": how many are free the whole time, and what is double-booked or worth a
+    check. below: the page lists them under it (else they're on Conflicts); lists: bookings are a table."""
     free = n_total - n_used
-    span = f"{'on' if first == last else 'from'} {help.dates(first, last)}"
+    span = f"{'on' if first == last else 'from'} {page_help.dates(first, last)}"
+    rest = "times not listed below are free" if lists else "a gap in its row below is free time"
     text = (f"{free} of {n_total} {'is' if free == 1 else 'are'} free the whole time {span}"
-            + ("; for the rest, a gap in its row below is free time." if n_used else "."))
+            + (f"; for the rest, {rest}." if n_used else "."))
+    where = ", below" if below else " on Conflicts"
     if n_double:
-        return help.answer(f"{text} {ui.plural(n_double, 'double-booking')} to fix, below.", ok=False)
-    return help.answer(f"{text} Nothing is double-booked.", ok=True)
+        todo = f"{ui.plural(n_double, 'double-booking')} to fix"
+        if n_check:
+            todo += f" and {ui.plural(n_check, 'other thing')} to check"
+        return page_help.answer(f"{text} {todo}{where}.", ok=False)
+    if n_check:
+        return page_help.answer(f"{text} Nothing is double-booked; {ui.plural(n_check, 'other thing')} to check"
+                                f"{where}.", ok=False)
+    return page_help.answer(f"{text} Nothing is double-booked.", ok=True)
 
 
 def render(ctx: ui.Context) -> None:
-    help.title(PAGE, "Vehicles & rooms")
+    page_help.title(PAGE, "Vehicles & rooms")
     answer = st.container()  # filled once the dates are read, so the answer sits under the question
     st.caption("Vehicles, bookable rooms and lodge rooms take one booking at a time: two at once means it is "
                "double-booked. Shared areas (The Hub, Observation Room…) can hold several groups. Horses and bike "
@@ -68,7 +101,7 @@ def render(ctx: ui.Context) -> None:
     types = c[1].multiselect("Show", present, default=_default_types(present),
                              format_func=_TYPE_LABELS.get, key="res_types")
     if not types:
-        help.empty("Nothing is picked to show.", "Pick vehicles, rooms or lodge rooms under Show.")
+        page_help.empty("Nothing is picked to show.", "Pick vehicles, rooms or lodge rooms under Show.")
         st.button("Show vehicles and rooms", key="res_defaults", on_click=_show_defaults, args=(present,),
                   icon=":material/restart_alt:")
         return
@@ -80,21 +113,24 @@ def render(ctx: ui.Context) -> None:
     res_v = res_v[~res_v["key"].isin(ui.dismissed()) & ~res_v["severity"].isin(rules.QUIET)] \
         if not res_v.empty else res_v
     res_v = res_v[(res_v["date"] >= first) & (res_v["date"] <= last)] if not res_v.empty else res_v
-    clash_pairs = {(s, e) for s, ids in zip(res_v["subject"], res_v["event_ids"]) for e in ids} if not res_v.empty else set()
+    double, others = split_hits(res_v, ctx.snap.resources, types)
+    clash_pairs = {(s, e) for s, ids in zip(double["subject"], double["event_ids"]) for e in ids} \
+        if not double.empty else set()
 
     n_total = int(ctx.snap.resources["resource_type"].isin(types).sum())
     n_used = book["resource_id"].nunique() if not book.empty else 0
-    answer.markdown(_answer(n_total, n_used, len(res_v), first, last), unsafe_allow_html=True)
+    answer.markdown(_answer(n_total, n_used, len(double), len(others), first, last, below=not book.empty,
+                            lists=ui.use_lists()), unsafe_allow_html=True)
     m = st.columns(3)
     m[0].metric("Vehicles & rooms in use", n_used)
     m[1].metric("Bookings", len(book))
-    m[2].metric("Double-booked", len(res_v), help="Times a vehicle or room has two bookings at once")
+    m[2].metric("Double-booked", len(double), help="Times a vehicle or room has two bookings at once")
     if book.empty:
         shown = ", ".join(_TYPE_LABELS.get(t, t).lower() for t in types)
-        help.empty(f"Nothing is booked {'on' if first == last else 'from'} {help.dates(first, last)}.",
-                   f"Every one of these ({shown}) is free then. Look further ahead to find the next booking.")
+        page_help.empty(f"Nothing is booked {'on' if first == last else 'from'} {page_help.dates(first, last)}.",
+                        f"Every one of these ({shown}) is free then. Look further ahead to find the next booking.")
         hi = ui.covered_dates(ctx)[1]
-        if last < hi:
+        if last < _four_weeks(first, hi):  # only when it looks further than the dates already picked
             st.button("Look 4 weeks ahead", key="res_further", on_click=_look_further, args=(first, hi),
                       icon=":material/date_range:")
         return
@@ -112,32 +148,19 @@ def render(ctx: ui.Context) -> None:
         ui.section("Bookings")
         ui.event_table(table, book["event_id"], "res-book", PAGE)
     else:
-        _chart(book, lo, hi, len(res_v))
+        _chart(book, lo, hi, len(double))
         with st.expander("All bookings in this range (table)"):
             ui.event_table(table, book["event_id"], "res-book", PAGE)
 
     ui.section("Double-booked")
-    if res_v.empty:
+    if double.empty:
         st.success("✔︎ No vehicle, room or lodge room is double-booked in this range.")
-    for row in res_v.to_dict("records"):
-        with st.container(border=True):
-            st.markdown(f"<div class='rb-alert'><strong>⚠︎ {row['rule']}</strong> · {row['message']}</div>",
-                        unsafe_allow_html=True)
-            if row["recommendation"]:
-                st.markdown(f"**Suggested:** {ui._md(row['recommendation'])}")
-            for eid in row["event_ids"]:
-                ev = ctx.event(eid)
-                if ev is None:
-                    continue
-                st.markdown(f"**{ui._md(ev['title'])}** · {ui.when_text(ev)}")
-                with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-                    st.button("Details", key=ui.wkey("res-det", row["key"], eid), on_click=ui.open_details,
-                              args=([eid], PAGE), icon=":material/open_in_new:",
-                              help=f"Everything about “{ev['title']}”")
-                    ui.name_button(ui.wkey("res-det", row["key"], eid), f"Details: {ev['title']}")
-                    if ev["web_link"]:
-                        st.link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}",
-                                       ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
+    for row in double.to_dict("records"):
+        _hit_card(ctx, row)
+    if not others.empty:
+        ui.section("Other things to check")
+        for row in others.to_dict("records"):
+            _hit_card(ctx, row)
 
     _pools(ctx, events, first, last)
 
@@ -147,6 +170,28 @@ def render(ctx: ui.Context) -> None:
                                                               "resource_type": "Type", "location": "Location",
                                                               "source": "From"}), hide_index=True)
     ui.show_details(ctx, PAGE)
+
+
+def _hit_card(ctx: ui.Context, row: dict) -> None:
+    """One hit: the rule, what happened, what to do, and each booking with its details."""
+    with st.container(border=True):
+        st.markdown(f"<div class='rb-alert'><strong>⚠︎ {row['rule']}</strong> · {row['message']}</div>",
+                    unsafe_allow_html=True)
+        if row["recommendation"]:
+            st.markdown(f"**Suggested:** {ui._md(row['recommendation'])}")
+        for eid in row["event_ids"]:
+            ev = ctx.event(eid)
+            if ev is None:
+                continue
+            st.markdown(f"**{ui._md(ev['title'])}** · {ui.when_text(ev)}")
+            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                st.button("Details", key=ui.wkey("res-det", row["key"], eid), on_click=ui.open_details,
+                          args=([eid], PAGE), icon=":material/open_in_new:",
+                          help=f"Everything about “{ev['title']}”")
+                ui.name_button(ui.wkey("res-det", row["key"], eid), f"Details: {ev['title']}")
+                if ev["web_link"]:
+                    st.link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}",
+                                   ev["web_link"], key=ui.wkey("res-src", row["key"], eid))
 
 
 def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int) -> None:

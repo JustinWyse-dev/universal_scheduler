@@ -12,7 +12,9 @@ import streamlit as st
 
 from .. import catalog
 from .. import config as C
-from .. import data, help, rules, sales, ui
+from .. import data
+from .. import help as page_help
+from .. import rules, sales, ui
 from . import availability
 
 PAGE = "sales"
@@ -39,7 +41,7 @@ def _look_further() -> None:
 
 
 def render(ctx: ui.Context) -> None:
-    help.title(PAGE, "Sales")
+    page_help.title(PAGE, "Sales")
     st.caption("Where there's room to sell, what to push and which groups to call. From the Salesforce offerings "
                "and group bookings in the snapshot; nothing here changes Salesforce.")
     today = ui.today(ctx)
@@ -89,8 +91,9 @@ def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
     ui.section("Open spots")
     if spots.empty:
         today = ui.today(ctx)
-        help.empty(f"No open spots from {help.dates(today, today + timedelta(days=days))}.",
-                   "Every Salesforce session then is full, or none is on. Look further ahead for room to sell.")
+        # upcoming_offerings keeps starts before today + days, so the last day looked at is the day before.
+        page_help.empty(f"No open spots from {page_help.dates(today, today + timedelta(days=days - 1))}.",
+                        "Every Salesforce session then is full, or none is on. Look further ahead for room to sell.")
         if days < max(C.SALES_LOOK_AHEAD_DAYS):
             st.button(f"Look {max(C.SALES_LOOK_AHEAD_DAYS)} days ahead", key="sales_further", on_click=_look_further,
                       icon=":material/date_range:")
