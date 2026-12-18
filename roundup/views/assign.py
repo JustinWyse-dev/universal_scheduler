@@ -19,7 +19,7 @@ import streamlit as st
 from .. import config as C
 from .. import needs as needs_mod
 from .. import avail, icons, planning, rules, todo, ui
-from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, NotAllowed
+from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, SELF_APPROVED, NotAllowed
 
 PAGE = "assign"
 KIND_WORDS = {"staff": "A person", "horse": "A horse", "room": "A room", "vehicle": "A vehicle",
@@ -429,8 +429,17 @@ def _t12(text) -> str:
     return rules.fmt_time(t) if t else ""
 
 
+def asker(ctx: ui.Context, staff_id: str) -> str:
+    """Whose it is, as a shared page may say it: staff in full; a volunteer is "A volunteer" to anyone but
+    themselves (volunteers are never named on shared pages)."""
+    sid = str(staff_id)
+    if sid in ctx.volunteer_ids and sid != ctx.view.staff_id:
+        return "A volunteer"
+    return ctx.staff_name(sid)
+
+
 def proposal_text(ctx: ui.Context, row: dict, table: str) -> str:
-    who = ctx.staff_name(row["staff_id"])
+    who = asker(ctx, row["staff_id"])
     if table == "availability_patterns":
         start = date.fromisoformat(str(row["effective_from"])[:10])
         return (f"{who}: {WEEKDAYS[int(row['weekday'])]}s, {_t12(row['start_time'])}–{_t12(row['end_time'])}, "
@@ -556,8 +565,15 @@ def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> Non
         done("Weekly hours saved." if manager else "Sent: a program manager will approve or decline it.")
 
 
+def time_off_at_once(ctx: ui.Context) -> bool:
+    """Is time off entered here saved at once? A program manager's is, and a volunteer's own (nobody's yes
+    needed, as with the weeks they send: store.SELF_APPROVED). A staff member's own waits for a program manager."""
+    return ctx.can("availability") or ctx.view.role in SELF_APPROVED
+
+
 def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
-    """Time off: never asks why (it shows as "Time off")."""
+    """Time off: never asks why (it shows as "Time off"). The change log is shared, so it never names a
+    volunteer."""
     if staff_id is None:
         people = _people(ctx, None)
         staff_id = st.selectbox("Person", list(people["staff_id"]),
@@ -574,17 +590,18 @@ def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> 
             st.warning("The end time is before the start time.")
             return
     st.caption("No reason is asked for or kept: it shows as “Time off”.")
-    manager = ctx.can("availability")
-    if st.button("Add time off" if manager else "Ask for time off", key=f"{key}-save", type="primary",
+    at_once = time_off_at_once(ctx)
+    if st.button("Add time off" if at_once else "Ask for time off", key=f"{key}-save", type="primary",
                  icon=":material/event_busy:"):
-        who = ctx.staff_name(staff_id)
         span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
-        text = f"{who}: time off, {first:%a %b} {first.day}, {span}"
+        day = f"{first:%a %b} {first.day}, {span}"
+        text = (f"a volunteer's time off, {day}" if str(staff_id) in ctx.volunteer_ids
+                else f"{ctx.staff_name(staff_id)}: time off, {day}")
         ctx.store.propose_availability(
-            ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if manager else "Asked for ") + text,
+            ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if at_once else "Asked for ") + text,
             "availability_exceptions", day=first.isoformat(), kind="off",
             start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
-        done("Time off added." if manager else "Asked: a program manager will approve or decline it.")
+        done("Time off added." if at_once else "Asked: a program manager will approve or decline it.")
 
 
 def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = None) -> None:
@@ -836,16 +853,18 @@ def draft_items(ctx: ui.Context) -> list[dict]:
 
 def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]] | None = None) -> None:
     """Every draft. `counted` ((table, id)): the ones Home's To do and this page's note count (avail.waiting:
-    My programs, from today on) come first; the rest are under "Other drafts"."""
+    My programs, from today on) come first, and only they are published all at once; the rest are under
+    "Other drafts", each published from its own card."""
     if not items:
         st.markdown("<div class='rb-ok'>✔︎ No drafts. Everything planned in Roundup is published.</div>",
                     unsafe_allow_html=True)
         return
-    clean = [it for it in items if not it["conflicts"]]
+    clean = [it for it in items if not it["conflicts"] and (counted is None or (it["table"], it["id"]) in counted)]
     st.caption("Drafts show only to people who plan. Publishing shows them to everyone in Roundup (Home, Calendar, "
                "My schedule, the TV board). A draft with a conflict needs a tick before it can be published.")
     if ctx.can("publish") and clean:
-        if st.button(f"Publish the {ui.plural(len(clean), 'draft')} with no conflicts", key="pub_clean",
+        where = f" in {ui.programs_phrase(ctx.view.programs)}" if counted is not None and ctx.view.programs else ""
+        if st.button(f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts", key="pub_clean",
                      type="primary", icon=":material/publish:"):
             for t in ("assignments", "duties"):
                 ids = [it["id"] for it in clean if it["table"] == t]
@@ -860,7 +879,8 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
     if rest:
         ui.subsection("Other drafts")
         where = f"in programs other than {ui.programs_phrase(ctx.view.programs)}, or " if ctx.view.programs else ""
-        st.caption(f"Drafts {where}on a day already past. Home's To do doesn't count them.")
+        st.caption(f"Drafts {where}on a day already past. Home's To do doesn't count them, and each is "
+                   "published from its own card.")
         _draft_cards(ctx, rest)
 
 

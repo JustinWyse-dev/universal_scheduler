@@ -7,14 +7,15 @@ and the clock is pinned, so nothing depends on the real time of day."""
 from __future__ import annotations
 
 import html
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import avail, data, people, planning, rules, store, todo, ui
+from roundup import access, avail, data, people, planning, rules, store, todo, ui
 from roundup import config as C
 from roundup.store import Store
 
@@ -338,7 +339,12 @@ def test_coverage_names_staff_and_only_counts_volunteers(monkeypatch):
     assert errors(at) == []
     name = staff.set_index("staff_id").loc[inside, "name"]
     [board] = [m.value for m in at.markdown if "rb-cov" in m.value and "<table" in m.value]
-    assert "<div class='rb-sub'>" in board and html.escape(people.short_name(name)) in board
+    # The names stay on a phone (RESPONSIVE_CSS hides .rb-sub there), and so does which part of the day each
+    # number is (the head row is hidden there: each cell says its part).
+    who = re.search(r"<div class='([^']+)'[^>]*>[^<]*" + re.escape(html.escape(people.short_name(name))), board)
+    assert who, "the staff member's short name is under a number"
+    assert hidden_on_phones("rb-sub") and not [c for c in who.group(1).split() if hidden_on_phones(c)]
+    assert all(f"data-label='{part}'" in board for part in avail.PARTS)
     # The volunteer team sees volunteers: a number in each cell, never a name.
     at = run_as(monkeypatch, "team", "Volunteer team")
     assert errors(at) == []
@@ -365,3 +371,179 @@ def test_the_assign_pop_up_uses_the_event_in_the_address_once(monkeypatch):
     at.run()
     assert errors(at) == []
     assert at.session_state["_rb_assign"]["event_id"] == eid and "event" not in at.query_params
+
+
+# ---------------------------------------------------------------------------
+# Volunteers wait for nobody's yes and are never named; "Publish the N drafts" stays in My programs;
+# Coverage keeps its names on a phone and says who isn't counted in real plurals
+# ---------------------------------------------------------------------------
+def hidden_on_phones(cls: str) -> bool:
+    """Does access.RESPONSIVE_CSS hide an element of this class on a phone (a rule whose subject it is)?"""
+    css = re.sub(r":has\([^)]*\)", "", access.RESPONSIVE_CSS)
+    for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        if re.search(r"display:\s*none", body):
+            for sel in selectors.split(","):
+                subject = (sel.split() or [""])[-1]
+                if re.fullmatch(rf"\.{re.escape(cls)}(:[\w-]+)*", subject):
+                    return True
+    return False
+
+
+def first_volunteer(staff: pd.DataFrame) -> dict:
+    return staff.loc[staff["role"] == "volunteer"].sort_values("staff_id").iloc[0].to_dict()
+
+
+def name_parts(rows) -> set[str]:
+    """Each part of these people's names, and their ids (3 letters or more), to look for on a page."""
+    return {p for r in rows for p in [*re.split(r"[\s.\-]+", str(r["name"])), str(r["staff_id"])] if len(p) >= 3}
+
+
+def named(text: str, parts: set[str]) -> list[str]:
+    """The parts that appear in the text as words of their own."""
+    return sorted(p for p in parts if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", text, flags=re.I))
+
+
+def main_text(at: AppTest) -> str:
+    """What the page shows or says aloud, the sidebar aside (spoken button names are in the main area's markdown)."""
+    m = at.main
+    return " ".join([x.value for x in m.markdown] + [x.value for x in m.caption] + [x.label for x in m.button]
+                    + [x.value for x in m.info] + [str(x.proto) for x in m.get("html")])
+
+
+def test_a_volunteer_is_never_counted_as_waiting_and_an_empty_staff_list_counts_nothing():
+    """A volunteer's availability needs nobody's yes (store.SELF_APPROVED), so a row of theirs left waiting from
+    before never counts: To approve lists staff only. Nobody on the staff list: nothing to count either."""
+    db = fresh()
+    send_things(db)
+    db.add("availability_exceptions", PM, "Time off", staff_id="dee-fern", day=date(2027, 1, 12), kind="off",
+           status="proposed", proposed_by_role=VOL)
+    plans, staff = planning.Plans.from_store(db), team()
+    assert avail.to_approve(avail.waiting(plans, staff, [])) == 5  # everyone's but the volunteer's
+    assert avail.to_approve(avail.waiting(plans, staff, ["Volunteers"])) == 0
+    assert avail.to_approve(avail.waiting(plans, staff.iloc[0:0], [])) == 0
+
+
+def test_a_volunteers_own_time_off_is_saved_at_once():
+    """Like the weeks a volunteer sends (store.submit_availability), a day off they ask for on My schedule needs
+    nobody's yes. A staff member's still waits for a program manager, and nobody asks for someone else."""
+    db = fresh()
+    vol = db.propose_availability(VOL, "dee-fern", "dee-fern", "Time off", "availability_exceptions",
+                                  day=date(2027, 1, 12), kind="off")
+    worker = db.propose_availability(STAFF, "bay-cedar", "bay-cedar", "Time off", "availability_exceptions",
+                                     day=date(2027, 1, 12), kind="off")
+    assert db.get("availability_exceptions", vol)["status"] == "approved"
+    assert db.get("availability_exceptions", worker)["status"] == "proposed"
+    with pytest.raises(store.NotAllowed):
+        db.propose_availability(VOL, "dee-fern", "bay-cedar", "Time off", "availability_exceptions",
+                                day=date(2027, 1, 12), kind="off")
+    # Weekly hours saved at once take over as an approved change does: the earlier ones end the day before.
+    first = db.propose_availability(VOL, "dee-fern", "dee-fern", "Mondays", "availability_patterns", weekday=0,
+                                    start_time="08:00", end_time="12:00", effective_from=MON)
+    later = db.propose_availability(VOL, "dee-fern", "dee-fern", "Mondays", "availability_patterns", weekday=0,
+                                    start_time="13:00", end_time="17:00", effective_from=MON + timedelta(days=14))
+    assert [db.get("availability_patterns", i)["status"] for i in (first, later)] == ["approved", "approved"]
+    assert str(db.get("availability_patterns", first)["effective_to"])[:10] == str(MON + timedelta(days=13))
+    with pytest.raises(store.NotAllowed):  # a staff member's own still needs a program manager's yes
+        db.decide("availability_exceptions", worker, STAFF, True, "Approved")
+
+
+def test_the_number_is_the_rows_to_approve_lists_and_a_volunteers_time_off_waits_for_nobody(monkeypatch):
+    """The menu's number is the rows To approve lists for the same programs (Who: Staff, the default). A
+    volunteer's own day off counts at once: it never sits in a list nobody opens."""
+    staff = data.load_snapshot("sample").staff
+    vol = first_volunteer(staff)
+    progs = [vol["department"]]  # a manager of the volunteers' own program
+    workers = staff[(staff["role"] != "volunteer") & (staff["department"] == vol["department"])]
+    worker = workers.sort_values("staff_id").iloc[0]["staff_id"]
+    at = run_as(monkeypatch, "team", PM, state={ui.MY_PROGRAMS_KEY: progs}, query={"tab": "approve"})
+    db = page_store(at)
+    rid = db.propose_availability(VOL, vol["staff_id"], vol["staff_id"], "Time off", "availability_exceptions",
+                                  day=date(2026, 12, 30), kind="off")
+    ask_time_off(db, worker, date(2026, 12, 30))
+    at.run()
+    assert errors(at) == []
+    assert db.get("availability_exceptions", rid)["status"] == "approved"
+    n = avail.to_approve(avail.waiting(planning.Plans.from_store(db), staff, progs))
+    assert n == len([b for b in at.button if b.label == "Approve"]) == 1
+    assert menu_label(at, "Team availability") == f"Team availability ({n})"
+
+
+def test_to_approve_never_names_a_volunteer(monkeypatch):
+    """Volunteers' availability needs no approval: To approve says so, and lists none, so nothing there names
+    one (not even a row left waiting from before), on screen or in a button's spoken name."""
+    staff = data.load_snapshot("sample").staff
+    vol = first_volunteer(staff)
+    at = run_as(monkeypatch, "team", PM, state={ui.MY_PROGRAMS_KEY: [], "team_who": "Volunteers"},
+                query={"tab": "approve"})
+    db = page_store(at)
+    db.add("availability_exceptions", PM, "Time off", staff_id=vol["staff_id"], day=date(2026, 12, 30), kind="off",
+           status="proposed", proposed_by_role=VOL)
+    at.run()
+    assert errors(at) == []
+    shown = main_text(at)
+    assert "need no approval" in shown
+    assert named(shown, name_parts(staff.loc[staff["role"] == "volunteer"].to_dict("records"))) == []
+    assert not [b for b in at.button if b.label in ("Approve", "Decline")]
+
+
+def test_a_volunteers_time_off_on_my_schedule_is_added_and_the_change_log_never_names_them(monkeypatch):
+    staff = data.load_snapshot("sample").staff
+    vol = first_volunteer(staff)
+    at = run_as(monkeypatch, "my", VOL, state={"view_volunteer": vol["staff_id"]})
+    assert errors(at) == []
+    db = page_store(at)
+    assert [e.label for e in at.expander if "time off" in e.label.lower()] == ["Add time off"]
+    add = at.button(key="my-o-save")
+    assert add.label == "Add time off"
+    add.click().run()
+    assert errors(at) == []
+    mine = db.rows("availability_exceptions", staff_id=vol["staff_id"])
+    assert list(mine["status"]) == ["approved"] and list(mine["kind"]) == ["off"]
+    line = db.rows("audit_log").iloc[-1]["summary"]
+    assert "a volunteer" in line.lower() and named(line, name_parts([vol])) == []
+    assert "program manager will approve" not in main_text(at)
+
+
+def test_publish_all_publishes_only_the_drafts_the_note_counts(monkeypatch):
+    """"Publish the N drafts with no conflicts" covers what the note above it counts (My programs, from today
+    on) and says where. Drafts in another program, or on a day already past, keep their own Publish button."""
+    at = run_as(monkeypatch, "assign", PM, state={ui.MY_PROGRAMS_KEY: ["Recreation"]}, query={"tab": "drafts"})
+    db = page_store(at)
+    evs = data.load_snapshot("sample").events
+    evs = evs[(evs["source"] != planning.SOURCE) & ~evs["all_day"].astype(bool)].sort_values("start")
+    later, before = evs[evs["start"] >= pd.Timestamp(NOW)], evs[evs["start"] < pd.Timestamp(TODAY)]
+    picks = {"mine": later[later["department"] == "Recreation"].iloc[0],
+             "another program": later[later["department"] == "Equestrian"].iloc[0],
+             "past": before[before["department"] == "Recreation"].iloc[-1]}
+    ids = {k: db.add("assignments", PM, "Invented draft", event_id=e["event_id"], kind="equipment",
+                     value="Invented kit", status="draft", created_by_role=PM) for k, e in picks.items()}
+    at.run()
+    assert errors(at) == []
+    bulk = at.button(key="pub_clean")
+    assert bulk.label == "Publish the 1 draft in Recreation with no conflicts"
+
+    def drafts() -> set[tuple[str, int]]:
+        return {(t, int(i)) for t in ("assignments", "duties") for i in db.rows(t, status="draft")["id"]}
+
+    waiting = drafts()
+    bulk.click().run()
+    assert errors(at) == []
+    assert waiting - drafts() == {("assignments", ids["mine"])}  # the seed's Equestrian draft stays one too
+
+
+def test_coverage_says_who_isnt_counted_in_real_plurals():
+    """Nothing on file at all, or only for some of the days shown: each said apart, with real plurals."""
+    from roundup.views import team_availability as ta
+    db = fresh()
+    db.submit_availability(PM, "", "bay-cedar", spans=[(wd, "08:00", "17:00") for wd in range(7)], off_days=[],
+                           effective_from=MON, effective_to=MON + timedelta(days=1))
+    ids = ["ash-ridge", "bay-cedar", "cy-dune"]
+    cov = avail.coverage(planning.Plans.from_store(db), ids, MON, MON + timedelta(days=3))
+    short = {"ash-ridge": "Ash R.", "bay-cedar": "Bay C.", "cy-dune": "Cy D."}
+    assert ta.not_on_file(cov, ids, short) == (
+        "2 people have nothing on file and aren't counted: Ash R., Cy D. 1 person has nothing on file for some of "
+        "these days and isn't counted on those: Bay C.")
+    one = avail.coverage(planning.Plans.from_store(db), ["ash-ridge"], MON, MON)
+    assert ta.not_on_file(one, ["ash-ridge"], {}) == "1 person has nothing on file and isn't counted."
+    assert ta.not_on_file(avail.coverage(planning.Plans.from_store(db), ["bay-cedar"], MON, MON), ["bay-cedar"],
+                          short) == ""

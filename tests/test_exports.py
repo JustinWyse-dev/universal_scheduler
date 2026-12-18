@@ -214,7 +214,24 @@ def test_the_volunteer_reminder_holds_no_ids_made_from_names(monkeypatch, tmp_pa
     assert "volunteers haven't answered yet" in shown or "volunteer hasn't answered yet" in shown
     assert "send the reminder to every volunteer from HandsOn Connect" in shown
     assert not [b for b in at.get("download_button") if "Reminder" in b.proto.label]
-    parts = {p for v in vols.to_dict("records") for p in [*str(v["name"]).split(), str(v["staff_id"])] if len(p) > 2}
-    for label, value in got:
-        text = value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
-        assert not [p for p in parts if p.lower() in text.lower()], label
+    assert got == []  # nothing to download on the page at all
+
+
+def test_the_volunteer_file_that_exists_holds_no_part_of_a_volunteers_name(sample_snapshot):
+    """The one file made for the volunteer team (HandsOn Connect occurrences, on Prepare files), made from the
+    whole sample: no part of a volunteer's name and no Roundup id (ids are made from names)."""
+    import re
+
+    from roundup.salesforce import settings as sf
+    s = sample_snapshot
+    reader, _ = sf.get_reader("sample", s.folder, s.refreshed_at)
+    first, last = (date.fromisoformat(d) for d in s.window)
+    built = hoc.build(s.eq_rows, reader.volunteer_occurrences(), first, last, hoc.template_columns("sample"),
+                      pd.DataFrame(), {"Sheet": s.refreshed_at}, hoc.opportunities("sample"))
+    text = built.csv_bytes().decode("utf-8")
+    assert len(built.rows)
+    vols = s.staff[s.staff["role"] == "volunteer"]
+    parts = {p for v in vols.to_dict("records") for p in [*re.split(r"[\s.\-]+", str(v["name"])), str(v["staff_id"])]
+             if len(p) >= 3}
+    assert parts
+    assert [p for p in parts if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", text, flags=re.I)] == []

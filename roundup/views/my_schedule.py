@@ -246,7 +246,7 @@ def render(ctx: ui.Context) -> None:
         else:
             st.dataframe(off, hide_index=True, key="my_off")
         if ctx.can("availability") or own:
-            with st.expander("Add time off" if ctx.can("availability") else "Ask for time off",
+            with st.expander("Add time off" if assign.time_off_at_once(ctx) else "Ask for time off",
                              icon=":material/event_busy:"):
                 assign.time_off_form(ctx, staff_id, "my-o", first)
         ui.section("Waiting for approval")

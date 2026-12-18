@@ -469,20 +469,24 @@ class Store:
     def propose_availability(self, role: str, own_staff_id: str, staff_id: str, summary: str, table: str,
                              **values) -> int:
         """A staff member proposes their own availability (a manager approves); a manager's change is
-        approved at once."""
+        approved at once. So is a volunteer's own (SELF_APPROVED, as with the weeks they send): nobody is ever
+        asked to approve it, so it would otherwise never count."""
         status = values.pop("status", "approved")
         if can(role, "availability"):
             return self.add(table, role, summary, staff_id=staff_id, status=status, proposed_by_role=role, **values)
         if can(role, "own_availability") and staff_id == own_staff_id:
-            return self.add(table, role, summary, check=False, staff_id=staff_id, status="proposed",
-                            proposed_by_role=role, **values)
+            row_id = self.add(table, role, summary, check=False, staff_id=staff_id, status="proposed",
+                              proposed_by_role=role, **values)
+            if role in SELF_APPROVED:
+                self.decide(table, row_id, role, True, summary, check=False)
+            return row_id
         raise NotAllowed(f"{role} can only propose their own availability")
 
-    def decide(self, table: str, row_id: int, role: str, approve: bool, summary: str) -> None:
+    def decide(self, table: str, row_id: int, role: str, approve: bool, summary: str, check: bool = True) -> None:
         """Approve or decline a proposal. An approved weekly pattern takes over the person's hours for
         that weekday from its start date: an earlier pattern ends the day before; one starting the
-        same day or later is replaced."""
-        if not can(role, "approve"):
+        same day or later is replaced. check=False: a volunteer's own, which needs nobody's yes."""
+        if check and not can(role, "approve"):
             raise NotAllowed(f"{role} can't approve availability")
         row = self.get(table, row_id)
         if row is None:

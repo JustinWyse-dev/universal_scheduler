@@ -129,7 +129,9 @@ def test_assignments_lets_a_program_manager_plan_and_others_only_look(monkeypatc
     at = run_page(monkeypatch, "assign", "Program manager")
     assert errors(at) == []
     labels = [b.label for b in at.button]
-    assert any(x.startswith("Publish the") for x in labels)  # the seed's clean drafts, one click
+    # Each of the seed's drafts can be published (publishing all at once is for My programs only, from today on:
+    # tests/test_approvals_count.py).
+    assert "Publish" in labels
     assert "draft" in _texts(at)
     # Availability waiting for approval is on Team availability, linked from here.
     assert any("waiting for approval" in str(pl.proto) for pl in at.get("page_link"))
@@ -155,7 +157,7 @@ def test_the_address_can_pick_the_view_as_role(monkeypatch):
     at = run_page(monkeypatch, "assign", query={"as": "manager"})
     assert errors(at) == []
     assert at.session_state["view_role"] == "Program manager"
-    assert any(b.label.startswith("Publish the") for b in at.button)
+    assert "Publish" in [b.label for b in at.button]  # only a role that publishes sees drafts
     at = run_page(monkeypatch, "home", query={"as": "not-a-role"})
     assert errors(at) == [] and at.session_state["view_role"] == "Leadership"
 

@@ -7,9 +7,10 @@ Tabs, so only one thing is on screen at a time:
   and an ID made from a name would name them), and a form to ask for more.
 - **To approve**: instructors' weeks, time off and hours waiting for a program manager. Approve and
   Decline show only for people in My programs (anyone when none are picked). The note above the tabs
-  and the page menu count the same (avail.waiting).
+  and the page menu count the same (avail.waiting). Nothing of a volunteer's waits here: what they send
+  counts at once (store.SELF_APPROVED), so no volunteer is ever listed.
 - **Coverage**: how many people are free in each part of each day, with gaps marked, and which staff
-  they are.
+  they are (on a phone too, where each cell also says its part of the day), and who isn't counted.
 - **Weekly hours**: the hours on file for a team, time off coming up, and instructor levels.
 
 Volunteers are never named here: counts only.
@@ -161,7 +162,13 @@ def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: dat
 # ---------------------------------------------------------------------------
 # Approvals
 # ---------------------------------------------------------------------------
-def _approve_tab(ctx: ui.Context, people: pd.DataFrame) -> None:
+def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str) -> None:
+    if who == "Volunteers":
+        # Never a list here: a row left waiting from before would name a volunteer, and none needs a yes.
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('approve')}<span>Volunteers' availability and time "
+                    "off need no approval: what a volunteer sends counts at once.</span></div>",
+                    unsafe_allow_html=True)
+        return
     ids = set(people["staff_id"])
     found = avail.pending(ctx.plans, ids)
     mine = avail.team(ctx.snap.staff, ctx.view.programs)  # who this role approves (None: anyone)
@@ -213,10 +220,11 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) 
         st.info(f"No {who.lower()} in this program.")
         return
     cov = avail.coverage(ctx.plans, ids, start, start + timedelta(days=n_days - 1))
-    # Staff are named under each number (short names, as on Home); volunteers are counted, never named.
+    # Staff are named under each number (short names, as on Home); volunteers are counted, never named. The
+    # names are muted text, not .rb-sub (hidden on a phone); data-label says the part of the day on a phone,
+    # where the board's head row is hidden (access.RESPONSIVE_CSS).
     named = who == "Staff"
     short = {sid: people_mod.short_name(ctx.staff_name(sid)) for sid in ids} if named else {}
-    unknown = [sid for sid in ids if any(sid in found for found in cov["unknown_ids"])]
     head = "".join(f"<th scope='col'>{html.escape(p)}</th>" for p in avail.PARTS)
     body = []
     for d, grp in cov.groupby("day", sort=True):
@@ -225,10 +233,10 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) 
             r = grp[grp["part"] == part].iloc[0]
             level = "rb-cov-none" if r["free"] == 0 else ("rb-cov-low" if r["free"] <= 2 else "rb-cov-ok")
             word = "nobody free" if r["free"] == 0 else f"{r['free']} free"
-            names = (f"<div class='rb-sub'>{html.escape(', '.join(short[s] for s in r['free_ids']))}</div>"
-                     if named and r["free"] else "")
-            cells.append(f"<td><span class='rb-cov-cell {level}'>{r['free']}</span><span class='rb-sr'> {word}</span>"
-                         f"{names}</td>")
+            names = (f"<div class='rb-muted' style='font-size:.8rem'>"
+                     f"{html.escape(', '.join(short[s] for s in r['free_ids']))}</div>" if named and r["free"] else "")
+            cells.append(f"<td data-label='{html.escape(part)}'><span class='rb-cov-cell {level}'>{r['free']}</span>"
+                         f"<span class='rb-sr'> {word}</span>{names}</td>")
         today_cls = " class='rb-is-today'" if d == today else ""
         body.append(f"<tr{today_cls}><th scope='row' class='rb-name'>{d:%a %b} {d.day}</th>{''.join(cells)}</tr>")
     name = f"{who} free by part of the day"
@@ -236,13 +244,35 @@ def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) 
                 f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption><thead><tr>"
                 f"<th scope='col'>Day</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>",
                 unsafe_allow_html=True)
-    not_on_file = ""
-    if unknown:
-        not_on_file = f" {ui.plural(len(unknown), 'person has', 'people have')} nothing on file and aren't counted"
-        not_on_file += f": {', '.join(short[s] for s in unknown)}." if named else "."
+    left_out = not_on_file(cov, ids, short)
     st.caption(f"How many of {ui.plural(len(ids), 'person', 'people')} can work then"
                + (", and who" if named else "") + ", from the availability on file (time off taken out). "
-               "Bold outline = nobody free; dashed = 2 or fewer." + not_on_file)
+               "Bold outline = nobody free; dashed = 2 or fewer." + (f" {left_out}" if left_out else ""))
+
+
+def not_on_file(cov: pd.DataFrame, ids: list[str], short: dict[str, str]) -> str:
+    """Who Coverage leaves out, in real plurals: people with nothing on file for any day shown, then people
+    with nothing on file for some of the days (counted on the others). Named by `short` (staff); with no
+    names (volunteers), only how many. '' when everyone is counted every day."""
+    days: dict[date, set[str]] = {}
+    for day, found in zip(cov["day"], cov["unknown_ids"]):
+        days.setdefault(day, set()).update(found)
+    gaps = {sid: sum(sid in found for found in days.values()) for sid in ids}
+    never = [sid for sid in ids if days and gaps[sid] == len(days)]
+    some = [sid for sid in ids if 0 < gaps[sid] < len(days)]
+
+    def line(who: list[str], one: str, many: str) -> str:
+        if not who:
+            return ""
+        text = f"{ui.plural(len(who), 'person has', 'people have')} {one if len(who) == 1 else many}"
+        if short:
+            text += ": " + ", ".join(short.get(s, s) for s in who)
+        return text if text.endswith(".") else text + "."  # a short name ends in its initial's period
+
+    return " ".join(x for x in (
+        line(never, "nothing on file and isn't counted", "nothing on file and aren't counted"),
+        line(some, "nothing on file for some of these days and isn't counted on those",
+             "nothing on file for some of these days and aren't counted on those")) if x)
 
 
 def rules_week(d: date) -> date:
@@ -273,7 +303,7 @@ def render(ctx: ui.Context) -> None:
     with tabs[0]:
         _requests_tab(ctx, who, dept, today)
     with tabs[1]:
-        _approve_tab(ctx, people)
+        _approve_tab(ctx, people, who)
     with tabs[2]:
         _coverage_tab(ctx, people, who, today)
     with tabs[3]:

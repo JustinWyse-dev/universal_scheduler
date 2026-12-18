@@ -11,7 +11,8 @@
 - `waiting()` counts what is waiting for a planner's yes, by kind, in their programs: the one count
   Home's To do, Team availability, Assignments and the page menu all show (`to_approve()`, `label()`).
 
-Volunteers are counted, never named, on any page other than their own (status_table(names=False)).
+Volunteers are counted, never named, on any page other than their own (status_table(names=False)), and
+nothing of theirs waits for approval: a volunteer's availability is an offer (store.SELF_APPROVED).
 Time off never has a reason: none is asked for or kept.
 """
 from __future__ import annotations
@@ -225,6 +226,17 @@ def may_approve(staff_id: str, people: set[str] | None) -> bool:
     return people is None or str(staff_id) in people
 
 
+def asking(staff: pd.DataFrame, programs=()) -> set[str]:
+    """Whose availability can wait for a planner's yes: the staff in these programs, or everyone on the staff
+    list when none are picked. Never a volunteer: theirs needs nobody's yes (store.SELF_APPROVED), so To approve
+    lists staff only. Someone no longer on the staff list is on no page to approve, so isn't counted either."""
+    workers = staff[staff["role"] != "volunteer"] if not staff.empty else staff
+    found = team(workers, programs)
+    if found is None:
+        found = set(workers["staff_id"]) if not workers.empty else set()
+    return found
+
+
 def scope(events: pd.DataFrame, staff: pd.DataFrame, programs=()) -> pd.DataFrame:
     """A program manager's events: in their programs, or with one of their people on it (the same rule as
     ui.View.scope). Every event when no program is picked."""
@@ -338,8 +350,9 @@ def waiting(plans: planning.Plans, staff: pd.DataFrame, programs=(), *, events: 
     """Everything waiting for a planner's yes, by kind (KINDS), in `programs` (their people and their
     events; every program when none are given, as for Leadership):
 
-    - "answers", "time_off", "hours": availability sent in and waiting for approval (pending()). Their sum,
-      to_approve(), is the number on To do, Team availability, Assignments and the page menu.
+    - "answers", "time_off", "hours": availability sent in and waiting for approval (pending()), staff's only
+      (asking(): a volunteer's needs no approval). Their sum, to_approve(), is the number on To do, Team
+      availability, Assignments and the page menu, and the rows To approve lists for the same programs.
     - "drafts": drafts to publish from `now`'s day on; "cover": shifts someone can't make that need
       someone else. Both need the merged schedule (`events`) and `now`; without them they're empty.
     - "pickups": always empty. A shift offered to people goes to the first who picks it up
@@ -348,9 +361,7 @@ def waiting(plans: planning.Plans, staff: pd.DataFrame, programs=(), *, events: 
     What a role may do about them (approve, publish) is the caller's business: store.RIGHTS."""
     people = team(staff, programs)
     found: dict[str, list] = {k: [] for k in KINDS}
-    # Every program: everyone on the staff list (a row for someone no longer on it is on no page to approve).
-    known = people if people is not None or staff.empty else set(staff["staff_id"])
-    found.update(pending(plans, known))
+    found.update(pending(plans, asking(staff, programs)))
     if events is not None and now is not None and not events.empty:
         mine = scope(events, staff, programs)
         found["drafts"] = drafts(plans, mine, now.date() if isinstance(now, datetime) else now, stale)
