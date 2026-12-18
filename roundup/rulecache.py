@@ -158,9 +158,11 @@ _KNOWN_CODE: dict[str, tuple[bytes, bytes, frozenset]] = {}
 
 
 def _sources() -> str:
-    """A digest of the files _code() reads, byte for byte (any edit at all gives another)."""
+    """A digest of the files _code() reads, byte for byte (any edit at all gives another), with Windows line
+    endings read as plain ones, so a checkout on another system finds the same digest."""
     from . import planning
-    return _h(*(Path(m.__file__).read_bytes() for m in (rules, planning, sys.modules[__name__], catalog))).hex()
+    return _h(*(Path(m.__file__).read_bytes().replace(b"\r\n", b"\n")
+                for m in (rules, planning, sys.modules[__name__], catalog))).hex()
 
 
 def _code() -> tuple[bytes, bytes, frozenset]:
