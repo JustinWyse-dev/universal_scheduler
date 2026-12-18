@@ -1,4 +1,6 @@
-streamlit>=1.50,<2
+# 1.59 or later: Booking works out only its open tab (st.tabs with key and on_change="rerun", 1.55; tab.open
+# reliable from 1.59)
+streamlit>=1.59,<2
 streamlit-calendar>=1.2,<2
 pandas>=2.1,<3
 altair>=5.1,<7

@@ -4,8 +4,13 @@ Altair only when a chart is drawn. Invented data only (the sample files and stor
 data/raw/."""
 from __future__ import annotations
 
+import ast
+import importlib.util
+import inspect
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -219,7 +224,7 @@ def test_saved_rule_results_are_read_back_instead_of_worked_out(sample_snapshot,
 
 
 def test_a_damaged_results_file_is_skipped(tmp_path):
-    (tmp_path / rulecache.RESULTS_FILE).write_text('{"format": 1, "entries": {"zz": [', encoding="utf-8")
+    (tmp_path / rulecache.RESULTS_FILE).write_text('{"format": 2, "entries": {"zz": [', encoding="utf-8")
     assert rulecache.load(tmp_path) == 0  # the rules are then simply worked out
 
 
@@ -243,7 +248,7 @@ def test_the_sample_rule_results_are_up_to_date(sample_snapshot):
     payload = json.loads(path.read_text(encoding="utf-8"))
     rulecache.clear()
     rulecache.load(C.SAMPLE_DIR)
-    plans = planning.Plans.from_store(rstore.Store.open("sample"))
+    plans = planning.Plans.from_store(rstore.Store.open("sample", seed=C.SAMPLE_DIR / rstore.SEED_FILE))
     for p in (None, plans, plans.published_only()):
         _same_answer(sample_snapshot, p)  # whatever the file holds, the answers are the full run's
     if payload.get("made_with") != rulecache.made_with():
@@ -258,6 +263,202 @@ def test_the_snapshot_reads_the_saved_rule_results(sample_snapshot, monkeypatch)
     monkeypatch.setattr(rulecache, "load", lambda folder: read.append(Path(folder)) or 0)
     data.load_snapshot("sample")
     assert read == [C.SAMPLE_DIR]
+
+
+def _move_dates(text: str, days: int) -> str:
+    """Every ISO date in a file's text moved by `days`, as roundup/sampleshift.py (on main) moves the sample."""
+    return re.sub(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)",
+                  lambda m: (date(int(m[1]), int(m[2]), int(m[3])) + timedelta(days=days)).isoformat(), text)
+
+
+def _sample_copy(dest: Path, days: int = 0) -> Path:
+    """data/sample/ copied without its rule results, every date in it moved by `days` (invented data only)."""
+    shutil.copytree(C.SAMPLE_DIR, dest, ignore=shutil.ignore_patterns(rulecache.RESULTS_FILE))
+    if days:
+        for path in dest.rglob("*"):
+            if path.is_file():
+                path.write_text(_move_dates(path.read_text(encoding="utf-8"), days), encoding="utf-8")
+    return dest
+
+
+def test_the_sample_rule_results_are_made_from_data_sample_itself(monkeypatch):
+    """Named outright, never left to defaults: on main, sample mode's default folder and store seed are a copy
+    of data/sample/ moved forward to follow today (roundup/sampleshift.py). Results made from that copy would
+    never match the sample the tests use, and every later move would list their hits on the wrong days."""
+    from roundup import sample_data
+    asked: dict = {}
+    load, opened = data.load_snapshot, rstore.Store.open
+
+    def snapshot(mode=None, folder=None):
+        asked["folder"] = folder
+        return load(mode) if folder is None else load(mode, folder=folder)
+
+    def store(cls, mode, folder=None, seed=None):
+        asked["seed"] = seed
+        return opened(mode, folder, seed)
+
+    monkeypatch.setattr(data, "load_snapshot", snapshot)
+    monkeypatch.setattr(rstore.Store, "open", classmethod(store))
+    # Nothing is written to data/sample/ here: only what the results would be made from is noted.
+    monkeypatch.setattr(rulecache, "save", lambda snap, db, folder: asked.update(made_from=snap.folder,
+                                                                                 to=Path(folder)) or 0)
+    sample_data.save_rule_results()
+    assert asked == {"folder": C.SAMPLE_DIR, "seed": C.SAMPLE_DIR / rstore.SEED_FILE, "made_from": C.SAMPLE_DIR,
+                     "to": C.SAMPLE_DIR}
+
+
+def _read_sample_from(monkeypatch, folder: Path) -> None:
+    monkeypatch.setattr(C, "SAMPLE_DIR", folder)
+    monkeypatch.setattr(C, "SF_SAMPLE_DIR", folder / "salesforce")
+
+
+@pytest.mark.parametrize("rows_moved", [False, True], ids=["read with the rows it was made from",
+                                                            "read with the rows moved too"])
+def test_a_results_file_whose_dates_were_moved_is_never_used(sample_snapshot, tmp_path, monkeypatch, rows_moved):
+    """roundup/sampleshift.py (on main) copies every sample file with its dates moved by whole weeks, the rule
+    results too. That moves each hit's day but not its key (a hex digest). Read with the rows the keys were made
+    from, every hit would be listed a week late; read with the moved rows, the keys simply don't match. Either
+    way the file's entries no longer match their digest, so a moved copy is never used."""
+    made = tmp_path / "made"
+    made.mkdir()
+    rulecache.clear()
+    rulecache.save(sample_snapshot, rstore.Store.open("sample"), made)  # from data/sample/, as sample_data does
+    text = (made / rulecache.RESULTS_FILE).read_text(encoding="utf-8")
+    moved = _move_dates(text, 7)
+    assert moved != text
+    folder = _sample_copy(tmp_path / "sample", days=7 if rows_moved else 0)
+    (folder / rulecache.RESULTS_FILE).write_text(moved, encoding="utf-8")
+    rulecache.clear()
+    assert rulecache.load(folder) == 0
+    _read_sample_from(monkeypatch, folder)
+    rulecache.clear()
+    snap = data.load_snapshot("sample")
+    assert (snap.window != sample_snapshot.window) == rows_moved
+    _same_answer(snap)  # every hit on its own day
+    _same_answer(snap, planning.Plans.from_store(rstore.Store.open("sample")))
+
+
+def test_rule_results_written_after_the_snapshot_was_read_are_still_used(sample_snapshot, tmp_path, monkeypatch):
+    """/refresh-data writes the CSVs first and the rule results last. A page that reads the new snapshot in
+    between (the TV board reloads every few seconds) finds the results file as it was then. The new one is read
+    when it lands, the next time a part isn't kept, without reading the snapshot again."""
+    made = tmp_path / "made"
+    made.mkdir()
+    rulecache.clear()
+    rulecache.save(sample_snapshot, rstore.Store.open("sample"), made)  # what the refresh writes last
+    folder = _sample_copy(tmp_path / "sample")
+    old = folder / rulecache.RESULTS_FILE
+    old.write_text('{"format": 0, "entries": {}}\n', encoding="utf-8")  # the last refresh's, in a format gone by
+    _read_sample_from(monkeypatch, folder)
+    rulecache.clear()  # a page process that has worked nothing out yet
+    snap = data.load_snapshot("sample")  # read before the refresh's results land
+    shutil.copyfile(made / rulecache.RESULTS_FILE, old)  # they land
+    later = old.stat().st_mtime + 60
+    os.utime(old, (later, later))
+    db = rstore.Store.open("sample")
+    _reset_stats()
+    _same_answer(snap)
+    _same_answer(snap, planning.Plans.from_store(db))
+    _same_answer(snap, planning.Plans.from_store(db).published_only())
+    assert rulecache.STATS["worked_out"] == 0 and rulecache.STATS["whole_runs"] == 0, rulecache.STATS
+
+
+def test_the_results_file_pairs_the_code_digest_with_the_sources_it_came_from(tmp_path, monkeypatch):
+    """If Roundup's files change on disk while a refresh runs (a pull or a merge), the results file still names
+    the sources the code digest was worked out from, so a process with the new code never trusts old parts."""
+    monkeypatch.setattr(rulecache, "_CODE", None)
+    check, _, _ = rulecache._code()
+    sources = rulecache._sources()
+    monkeypatch.setattr(rulecache, "_sources", lambda: "changed on disk since")
+    rulecache.write(tmp_path, {})
+    code = json.loads((tmp_path / rulecache.RESULTS_FILE).read_text(encoding="utf-8"))["code"]
+    assert list(code) == [sources] and code[sources][0] == check.hex()
+
+
+# ---------------------------------------------------------------------------
+# What the keys cover, and checks looked up by name
+# ---------------------------------------------------------------------------
+def _is_module(name: str) -> bool:
+    try:
+        importlib.import_module(name)
+    except ImportError:
+        return False
+    return True
+
+
+def _reached_elsewhere(module, roots) -> set[tuple[str | None, str]]:
+    """What the code reachable from `roots` in `module` (as rulecache._reachable walks it) takes from another
+    Roundup module: (the name it is used by, "roundup.module.name")."""
+    tree = ast.parse(inspect.getsource(module))
+    named: dict[str, ast.AST] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            named[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                named.update({n.id: node for n in ast.walk(t) if isinstance(n, ast.Name)})
+    imported: dict[str, tuple[bool, str]] = {}  # name -> (a module?, full name)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.level:
+            base = importlib.util.resolve_name("." * n.level + (n.module or ""), module.__package__)
+            for a in n.names:
+                imported[a.asname or a.name] = (_is_module(f"{base}.{a.name}"), f"{base}.{a.name}")
+    seen, todo = set(), list(roots)
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in named:
+            continue
+        seen.add(name)
+        todo += [n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(named[name])
+                 if isinstance(n, (ast.Name, ast.Attribute))]
+    used = set()
+    for name in seen:
+        for n in ast.walk(named[name]):
+            if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                    and imported.get(n.value.id, (False,))[0]):
+                used.add((n.value.id, f"{imported[n.value.id][1]}.{n.attr}"))
+            elif isinstance(n, ast.Name) and n.id in imported and not imported[n.id][0]:
+                used.add((None, imported[n.id][1]))
+    return used
+
+
+def test_kept_checks_reach_only_code_their_keys_cover():
+    """A check whose hits are kept (split by day, week or resource) is keyed on its own code in rules.py, the plan
+    functions in rulecache.PLAN_FUNCTIONS, the whole rules catalog module, and the constants that code reads
+    (Module.UPPERCASE). If it called anything else in another Roundup module, or read a lowercase setting,
+    saved results could outlive a change there: this fails first. ("Whole" checks run every time.)"""
+    kept = [c.name for c in rules.CHECKS if c.split != "whole"]
+    used = _reached_elsewhere(rules, kept + list(rulecache.RULE_HELPERS))
+    used |= _reached_elsewhere(planning, list(rulecache.PLAN_FUNCTIONS))
+    covered = {f"roundup.planning.{f}" for f in rulecache.PLAN_FUNCTIONS}
+    loose = []
+    for alias, full in sorted(used, key=lambda u: u[1]):
+        module, _, attr = full.rpartition(".")
+        if module == "roundup.catalog" or full in covered:
+            continue
+        if alias and attr.isupper() and rulecache._constants({(alias, attr)}) != rulecache._constants(set()):
+            continue  # a constant: its value is part of every key
+        loose.append(full)
+    assert not loose, (f"Kept checks use {loose}, which their keys don't cover: add it to rulecache's code "
+                       f"digest, or make the check \"whole\" in rules.CHECKS")
+    assert any(full.startswith("roundup.config.") for _, full in used)  # the walk does see other modules
+
+
+def test_a_check_replaced_while_running_is_what_runs(sample_snapshot, monkeypatch):
+    """rules.CHECKS names each check, and each run looks it up by that name, so a stand-in put in its place (as a
+    test may do) is what runs: never the real one, nor the hits kept from it."""
+    snap = sample_snapshot
+    rulecache.clear()
+    with catalog.using({}):
+        kept = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window, today=TODAY)
+    assert "bike_sharing" in set(kept["rule_id"])
+    monkeypatch.setattr(rules, "check_bike_sharing", lambda events: [])
+    for enabled in (True, False):
+        monkeypatch.setattr(rulecache, "ENABLED", enabled)
+        with catalog.using({}):
+            found = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window, today=TODAY)
+        assert "bike_sharing" not in set(found["rule_id"]), enabled
+        assert {"double_booked_program", "staff_double_booked"} <= set(found["rule_id"])
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +501,13 @@ def test_booking_keeps_what_find_a_time_shows_after_a_visit_to_the_other_tab(mon
         at.session_state["booking_tab"] = tab
         at.run()
     assert not at.exception and at.segmented_control(key="avail_show").value == ["Blocked"]
+
+
+def test_requirements_ask_for_a_streamlit_whose_tabs_say_which_is_open():
+    """Booking gives st.tabs a key and on_change="rerun" (Streamlit 1.55) and reads each tab's .open, which works
+    out only the open tab reliably from 1.59: an older Streamlit would fail on Booking."""
+    floor = re.search(r"^streamlit>=([\d.]+)", (C.ROOT / "requirements.txt").read_text(encoding="utf-8"), re.M)
+    assert floor and tuple(int(x) for x in floor[1].split(".")) >= (1, 59), floor
 
 
 # ---------------------------------------------------------------------------

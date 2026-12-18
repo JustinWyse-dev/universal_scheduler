@@ -178,9 +178,9 @@ def build_resources(events: pd.DataFrame) -> pd.DataFrame:
     return normalize_resources(df)
 
 
-def load_snapshot(mode: str | None = None) -> Snapshot:
+def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapshot:
     mode = resolve_mode(mode)
-    folder = C.RAW_DIR if mode == "real" else C.SAMPLE_DIR
+    folder = C.RAW_DIR if mode == "real" else Path(folder or C.SAMPLE_DIR)  # `folder`: sample mode only
     refreshed, window = _read_refresh_info(folder)
     # Salesforce bookings come through roundup/salesforce/ only (sample, snapshot or live backend).
     reader, messages = sf_settings.get_reader(mode, folder, refreshed)

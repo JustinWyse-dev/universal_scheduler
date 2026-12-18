@@ -17,10 +17,18 @@ it on the sample data, before and after many kinds of change). How:
   days, weeks and resources it touched.
 - Hits with the same date and rule come from one part, in the order the full run lists them, so the results
   frame (sorted by date and rule, first of each key kept) comes out identical.
+- A check is run by name (rules.Check.live): a stand-in put in its place (a test's) runs over everything and
+  none of its hits are kept.
 
 /refresh-data saves the day's parts beside the CSVs (`rule_results.json`, written by roundup/refresh.py),
 sample_data saves the sample copy, and data.load_snapshot reads them back, so the first page after a start
 only reads them. Real results stay in data/raw/ with the rest of the real data.
+
+- The file carries a digest of its own entries. A copy whose text was changed after it was written is never
+  used: roundup/sampleshift.py copies the sample's files with every date moved, which would move each hit's
+  day but not its key (a hex digest), so a hit could be listed a week off.
+- /refresh-data writes the CSVs first and this file last, so a page can read the new snapshot before the file
+  lands: a file that changed since it was looked at is read again the next time a part isn't kept.
 """
 from __future__ import annotations
 
@@ -46,7 +54,7 @@ from . import config as C
 from . import rules
 
 RESULTS_FILE = "rule_results.json"
-FORMAT = 1
+FORMAT = 2  # 2: the file carries its entries' digest
 MAX_ENTRIES = 50_000
 # When more than this share of a check's parts must be worked out, one run over everything is quicker.
 WHOLE_RUN_SHARE = 0.4
@@ -56,13 +64,24 @@ NEEDED_COLUMNS = ("event_id", "start", "end", "all_day", "status", "buffer_befor
 # Roundup's own tables the plan checks read (availability and the horse roster); `created_at` never counts.
 PLAN_FRAMES = ("availability_patterns", "availability_exceptions", "availability_responses", "horses",
                "horse_unavailable")
+# The code each key covers besides the checks themselves: the rules.py helpers the parts use, and the
+# planning.py functions the plan checks call. A kept check may use nothing else from another Roundup module
+# but the rules catalog module and constants (tests/test_perf.py checks it).
+RULE_HELPERS = ("staff_week_summary", "snapshot_weeks", "_resource_hits", "resource_lookup", "event_resource_ids")
+PLAN_FUNCTIONS = ("time_off", "hours_on", "available", "horse_out", "horse_limits")
 _DAY_NS = 86_400 * 10**9
 _EPOCH = date(1970, 1, 1)
 
 _CACHE: OrderedDict[bytes, tuple] = OrderedDict()
 _LOCK = threading.Lock()
 _RECORDERS: list[dict] = []
-_LOADED: dict[str, float] = {}
+# Results files looked at with a snapshot: path -> the file's change time then (None: there was none). One that
+# changes later is read again when a part isn't kept (_reread).
+_FILES: dict[str, float | None] = {}
+_UNSEEN = object()
+# How the file's entries are set out (write), so load can check their digest before reading them.
+_ENTRIES = ',"entries":{\n'
+_END = "\n}}\n"
 # How the last runs went (tests and tests/time_pages.py read it): parts reused or worked out, checks run over
 # everything at once, and runs that skipped the parts entirely.
 STATS = {"reused": 0, "worked_out": 0, "whole_runs": 0, "fallbacks": 0}
@@ -151,7 +170,10 @@ def _reachable(module, roots) -> tuple[str, set[tuple[str, str]]]:
     return "\n".join(sorted(set(code))), consts
 
 
-_CODE: tuple[bytes, bytes, frozenset] | None = None
+# (digest of the source files, _code()) as first worked out in this process. The results file names this
+# sources digest, not the files as they are on disk when it is written (a pull or a merge while a refresh
+# runs), so the pairing it records always holds.
+_CODE: tuple[str, tuple[bytes, bytes, frozenset]] | None = None
 # _code() as worked out before for these exact source files (saved with the results): reading the syntax
 # trees takes a good part of a second, reading the files a few milliseconds.
 _KNOWN_CODE: dict[str, tuple[bytes, bytes, frozenset]] = {}
@@ -167,21 +189,23 @@ def _sources() -> str:
 
 def _code() -> tuple[bytes, bytes, frozenset]:
     """(digest of the checks' code, of the plan checks' code in planning.py, constants they read)."""
+    return _code_and_sources()[1]
+
+
+def _code_and_sources() -> tuple[str, tuple[bytes, bytes, frozenset]]:
     global _CODE
     if _CODE is None:
         src = _sources()
-        _CODE = _KNOWN_CODE.get(src) or _work_out_code()
-        _KNOWN_CODE[src] = _CODE
+        code = _KNOWN_CODE.get(src) or _work_out_code()
+        _KNOWN_CODE[src] = code
+        _CODE = (src, code)
     return _CODE
 
 
 def _work_out_code() -> tuple[bytes, bytes, frozenset]:
     from . import planning
-    names = [c.name for c in rules.CHECKS] + ["CHECKS", "staff_week_summary", "snapshot_weeks",
-                                              "_resource_hits", "resource_lookup", "event_resource_ids"]
-    check_code, consts = _reachable(rules, names)
-    plan_code, plan_consts = _reachable(planning, ["time_off", "hours_on", "available", "horse_out",
-                                                   "horse_limits"])
+    check_code, consts = _reachable(rules, [c.name for c in rules.CHECKS] + ["CHECKS", *RULE_HELPERS])
+    plan_code, plan_consts = _reachable(planning, list(PLAN_FUNCTIONS))
     engine = ast.dump(_strip(ast.parse(inspect.getsource(sys.modules[__name__]))))
     cat = ast.dump(_strip(ast.parse(inspect.getsource(catalog))))
     return _h(FORMAT, check_code, engine, cat), _h(plan_code), frozenset(consts | plan_consts)
@@ -250,7 +274,7 @@ def clear() -> None:
     """Forget every kept result (tests)."""
     with _LOCK:
         _CACHE.clear()
-        _LOADED.clear()
+        _FILES.clear()
     for k in STATS:
         STATS[k] = 0
 
@@ -349,6 +373,7 @@ class _Run:
         self._summaries: dict[int, pd.DataFrame] = {}
         self._summary = None
         self._start_week = None
+        self._looked_again = False  # results files read again this run (_kept)
 
     # what a check reads besides the events, and its digest
     def arg(self, name: str):
@@ -425,15 +450,28 @@ class _Run:
                 args.append(self.arg(r))
         return check.fn(sub, *args)
 
+    def _kept(self, keys: list[bytes]) -> list:
+        """Each key's kept hits (None: not kept). At the first part not kept, results files that changed since
+        their snapshot was read are read again (once a run): /refresh-data writes them after the CSVs."""
+        found = [_get(k) for k in keys]
+        if not self._looked_again and any(f is None for f in found):
+            self._looked_again = True
+            if _reread():
+                found = [f if f is not None else _get(k) for k, f in zip(keys, found)]
+        return found
+
     def hits(self, check) -> list:
-        if check.split == "whole":
-            return check.fn(self.events, *(self.arg(r) for r in check.reads))
+        fn = check.live
+        if check.split == "whole" or fn is not check.fn:
+            # Every time, over everything: a "whole" check, or a stand-in put in a check's place (a test's),
+            # whose hits are never kept.
+            return fn(self.events, *(self.arg(r) for r in check.reads))
         if check.split == "resource":
             return self._resource_hits(check)
         parts = self.parts(check.split)
         ctx = self.ctx(check)
         keys = [_h(ctx, p.digest) for p in parts]
-        found = [_get(k) for k in keys]
+        found = self._kept(keys)
         missing = [i for i, f in enumerate(found) if f is None]
         STATS["reused"] += len(parts) - len(missing)
         STATS["worked_out"] += len(missing)
@@ -474,10 +512,9 @@ class _Run:
             for rid in mine:
                 members.setdefault(rid, []).append(i)
         ctx = self.ctx(check)
+        keys = [_h(ctx, "resource", rid, *(self.rows[i] for i in positions)) for rid, positions in members.items()]
         out: list = []
-        for rid, positions in members.items():
-            key = _h(ctx, "resource", rid, *(self.rows[i] for i in positions))
-            hits = _get(key)
+        for (rid, positions), key, hits in zip(members.items(), keys, self._kept(keys)):
             if hits is None:
                 STATS["worked_out"] += 1
                 hits = tuple(rules._resource_hits(ev.iloc[positions].to_dict("records"), names.get(rid, rid), rule_id))
@@ -533,42 +570,56 @@ def _undump(x: list) -> rules.Violation:
 
 def write(folder: Path, entries: dict[bytes, tuple]) -> int:
     """Write the parts to `folder`/rule_results.json (one line each, sorted, so the file only changes when they
-    do). Returns how many were written."""
+    do), with a digest of those lines. Returns how many were written."""
     lines = []
     for key in sorted(entries):
         dumped = [_dump(v) for v in entries[key]]
         if all(d is not None for d in dumped):
             lines.append(json.dumps(key.hex()) + ":" + json.dumps(dumped, ensure_ascii=False, separators=(",", ":")))
+    body = ",\n".join(lines)
     path = Path(folder) / RESULTS_FILE
     tmp = path.with_name(path.name + ".tmp")
-    check, plan, consts = _code()
-    code = {_sources(): [check.hex(), plan.hex(), sorted(list(c) for c in consts)]}
-    head = json.dumps({"format": FORMAT, "made_with": made_with(), "code": code})[:-1]
-    tmp.write_text(head + ',"entries":{\n' + ",\n".join(lines) + "\n}}\n", encoding="utf-8")
+    sources, (check, plan, consts) = _code_and_sources()
+    code = {sources: [check.hex(), plan.hex(), sorted(list(c) for c in consts)]}
+    head = json.dumps({"format": FORMAT, "made_with": made_with(), "code": code, "entries_digest": _h(body).hex()})
+    tmp.write_text(head[:-1] + _ENTRIES + body + _END, encoding="utf-8")
     os.replace(tmp, path)
     return len(lines)
 
 
 def load(folder: Path) -> int:
     """Read `folder`/rule_results.json into the cache (once per version of the file). Returns how many parts.
-    A missing or unreadable file is skipped: the rules are then simply worked out."""
+    A missing or unreadable file, or one whose entries changed after it was written, is skipped: the rules are
+    then simply worked out. Whatever it was, the file is looked at again when a part isn't kept (_reread), so
+    results written after the snapshot was read are still used."""
     path = Path(folder) / RESULTS_FILE
     try:
         stamp = path.stat().st_mtime
     except OSError:
-        return 0
-    if _LOADED.get(str(path)) == stamp:
+        stamp = None
+    with _LOCK:
+        if _FILES.get(str(path), _UNSEEN) == stamp:
+            return 0
+        _FILES[str(path)] = stamp
+    if stamp is None:
         return 0
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("format") != FORMAT:
+        text = path.read_text(encoding="utf-8")
+        at = text.find(_ENTRIES)
+        if at < 0 or not text.endswith(_END):
             return 0
-        entries = {bytes.fromhex(k): tuple(_undump(v) for v in hits) for k, hits in payload["entries"].items()}
+        head = json.loads(text[:at] + "}")
+        if head.get("format") != FORMAT:
+            return 0
         code = {src: (bytes.fromhex(check), bytes.fromhex(plan), frozenset(tuple(c) for c in consts))
-                for src, (check, plan, consts) in (payload.get("code") or {}).items()}
+                for src, (check, plan, consts) in (head.get("code") or {}).items()}
+        body = text[at + len(_ENTRIES):-len(_END)]
+        # Entries as written, or none: a hit's day must be the one its key was worked out for.
+        entries = ({bytes.fromhex(k): tuple(_undump(v) for v in hits) for k, hits in json.loads("{" + body + "}").items()}
+                   if _h(body).hex() == head.get("entries_digest") else {})
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return 0
-    for src, known in code.items():
+    for src, known in code.items():  # the code's digests have no dates: they hold whatever happened to the entries
         _KNOWN_CODE.setdefault(src, known)
     with _LOCK:
         for key, hits in entries.items():
@@ -577,8 +628,24 @@ def load(folder: Path) -> int:
                 _CACHE.move_to_end(key, last=False)  # oldest first: live results outlast saved ones
         while len(_CACHE) > MAX_ENTRIES:
             _CACHE.popitem(last=False)
-    _LOADED[str(path)] = stamp
     return len(entries)
+
+
+def _reread() -> int:
+    """Read again each results file that changed since it was read with its snapshot: /refresh-data writes the
+    CSVs first and the results last, so a page can read the new snapshot before they land. Returns how many
+    parts were read."""
+    with _LOCK:
+        files = list(_FILES.items())
+    found = 0
+    for path, stamp in files:
+        try:
+            changed = Path(path).stat().st_mtime != stamp
+        except OSError:
+            continue
+        if changed:
+            found += load(Path(path).parent)
+    return found
 
 
 def save(snap, store=None, folder: Path | None = None) -> int:

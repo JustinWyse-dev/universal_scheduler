@@ -1321,8 +1321,17 @@ class Check:
     def name(self) -> str:
         return self.fn.__name__
 
+    @property
+    def live(self) -> Callable:
+        """The check as this module holds it now, looked up by name on every run: a stand-in put in its place
+        (as a test may do with monkeypatch) is what runs. roundup/rulecache.py runs a stand-in over everything
+        and keeps none of its hits. A helper replaced the same way isn't seen by kept results: a test that
+        replaces one turns them off (rulecache.ENABLED)."""
+        return globals().get(self.name, self.fn)
 
-# Every check, in the order its hits are listed (hits with the same date and rule keep this order).
+
+# Every check, in the order its hits are listed (hits with the same date and rule keep this order). Each run
+# calls Check.live, so the functions held here are only the originals, never a test's stand-in.
 CHECKS = (
     Check(check_no_double_booked_programs),
     Check(check_bike_sharing),
@@ -1359,7 +1368,7 @@ def _all_hits(events, staff, resources, window, plans, today) -> list[Violation]
     for check in CHECKS:
         if check.plans_only and plans is None:
             continue
-        found += check.fn(events, *(given[r] for r in check.reads))
+        found += check.live(events, *(given[r] for r in check.reads))
     return found
 
 

@@ -952,12 +952,16 @@ def rulecache_file() -> str:
 
 
 def save_rule_results() -> int:
-    """The sample's rule results (roundup/rulecache.py), so the demo's first page only reads them. Rerun
-    after changing a rule, the rules catalog or the sample files:
+    """The sample's rule results (roundup/rulecache.py), so a first page on the sample's own dates only reads
+    them. Made from data/sample/ and its committed store seed, named outright, never left to sample mode's
+    defaults: those follow today with a copy of the sample moved forward by whole weeks (roundup/sampleshift.py),
+    and results made from it would match neither the tests nor any later week. Rerun after changing a rule, the
+    rules catalog or the sample files:
     .\\.venv\\Scripts\\python.exe -m roundup.sample_data --rule-results"""
     from . import data, rulecache
-    from .store import Store
-    return rulecache.save(data.load_snapshot("sample"), Store.open("sample"), C.SAMPLE_DIR)
+    from .store import SEED_FILE, Store
+    snap = data.load_snapshot("sample", folder=C.SAMPLE_DIR)
+    return rulecache.save(snap, Store.open("sample", seed=C.SAMPLE_DIR / SEED_FILE), C.SAMPLE_DIR)
 
 
 if __name__ == "__main__":
