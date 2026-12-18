@@ -1632,25 +1632,25 @@ def fmt_stamp(text: str) -> str:
 # Keys are app.make_pages() keys. Pages a role never needs are left out of its "More".
 MENU_GROUPS = ("Today", "Fix", "Plan", "People")
 MENUS: dict[str, list[tuple[str, list[str]]]] = {
-    "Leadership": [("Today", ["home", "calendar", "programs"]),
+    "Leadership": [("Today", ["home", "find", "calendar", "programs"]),
                    ("Fix", ["conflicts"]),
                    ("Plan", ["sales"]),
                    ("People", ["staff"])],
-    "Program manager": [("Today", ["home", "programs", "calendar"]),
+    "Program manager": [("Today", ["home", "find", "programs", "calendar"]),
                         ("Fix", ["conflicts", "needs"]),
                         ("Plan", ["assign", "availability"]),
                         ("People", ["team", "staff"])],
-    "Staff member": [("Today", ["home", "my", "calendar", "programs"]),
+    "Staff member": [("Today", ["home", "find", "my", "calendar", "programs"]),
                      ("Plan", ["my-availability"])],
-    "Volunteer": [("Today", ["home", "my", "programs"]),
+    "Volunteer": [("Today", ["home", "find", "my", "programs"]),
                   ("Plan", ["my-availability"])],
-    "Volunteer team": [("Today", ["home", "programs", "calendar"]),
+    "Volunteer team": [("Today", ["home", "find", "programs", "calendar"]),
                        ("Fix", ["needs"]),
                        ("Plan", ["prepare"]),
                        ("People", ["team"])],
-    "Lodge & operations": [("Today", ["home", "resources", "programs", "calendar"]),
+    "Lodge & operations": [("Today", ["home", "find", "resources", "programs", "calendar"]),
                            ("Fix", ["conflicts"])],
-    "Group reservations": [("Today", ["home", "programs", "calendar"]),
+    "Group reservations": [("Today", ["home", "find", "programs", "calendar"]),
                            ("Plan", ["availability", "sales"])],
 }
 # Shorter words in the menu than the page's own title (a small change in app.py would make them the titles).

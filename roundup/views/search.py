@@ -14,6 +14,7 @@ from datetime import date, timedelta
 import streamlit as st
 
 from .. import config as C
+from .. import help as page_help
 from .. import icons, search, todo, ui
 
 PAGE = "find"
@@ -76,7 +77,7 @@ def render(ctx: ui.Context) -> None:
     target = st.session_state.pop(GO, None)
     if target and ui.PAGES.get(target) is not None:
         st.switch_page(ui.PAGES[target])
-    st.title("Find", anchor=False)
+    page_help.title(PAGE, "Find")
     st.caption("A person, a group, a booking, a horse, a room, a vehicle or a day. Words can come in any order, "
                "and part of a word is enough.")
     st.html(_CSS + _FOCUS, unsafe_allow_javascript=True)

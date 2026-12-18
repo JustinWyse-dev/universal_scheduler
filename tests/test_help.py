@@ -16,8 +16,8 @@ from roundup import help, readiness, ui
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = str(ROOT / "tests" / "apps" / "page_runner.py")
-# The pages this package holds; the others get their Help with one line (ui.help_button) later.
-WITH_HELP = ["staff", "resources", "sales", "prepare", "health", "conflicts"]
+# The pages this package holds, and Find; the others get their Help with one line (ui.help_button) later.
+WITH_HELP = ["staff", "resources", "sales", "prepare", "health", "conflicts", "find"]
 
 
 @pytest.fixture(autouse=True)
