@@ -282,10 +282,16 @@ def _shortages(ctx: ui.Context, who: str, depts: list[str] | None, today: date) 
     are never counted or named. Then a heading for the coverage grid that follows."""
     if who != "Staff":
         return
-    from .. import forecast
-    fc = forecast.forecast(ctx.snap.events, ctx.snap.staff, ctx.plans, today, depts=depts)
+    from .. import data, forecast
+    now = data.mountain_now()  # today's half days that are over drop off the list
+    fc = forecast.forecast(ctx.snap.events, ctx.snap.staff, ctx.plans, today, depts=depts,
+                           now=now if now.date() == today else None)
     worst = forecast.shortages(fc)
     ui.section(f"Instructors short in the next {forecast.DAYS} days")
+    stops = data.where_data_stops(ctx.snap, forecast.source_keys(depts),
+                                  today + timedelta(days=forecast.DAYS - 1))
+    if stops:  # past it, lessons aren't counted: say so, so "enough" isn't read as the whole two weeks
+        st.caption(stops)
     if worst.empty:
         text = (f"Enough instructors for all {ui.plural(len(fc), 'half day')} with lessons booked." if len(fc)
                 else f"No lessons booked in the next {forecast.DAYS} days.")
@@ -301,11 +307,13 @@ def _shortages(ctx: ui.Context, who: str, depts: list[str] | None, today: date) 
             if r["unknown"]:
                 st.caption(f"{ui.plural(int(r['unknown']), 'instructor has', 'instructors have')} no availability "
                            "on file: ask for it under Requests.")
-            table = forecast.lesson_rows(ctx.snap.events, r["event_ids"], ctx.snap.staff)
+            table = forecast.lesson_rows(ctx.snap.events, r["event_ids"], ctx.snap.staff, twins=r["twins"],
+                                         extra=r["extra"])
             ui.event_table(table.drop(columns="event_id"), table["event_id"],
                            key=ui.wkey("team_short", d, r["half"], r["department"]), page=PAGE,
                            headings=list(table["Lesson"]))
     st.caption("Lessons booked in Salesforce and on the ski and Equestrian sheets (each lesson once), at the "
                "busiest time of each half day, against the instructors free then: availability on file, time "
-               "off, and what else is on their calendars. Volunteers aren't counted.")
+               "off, the sheets' shifts and what else is on their calendars. Volunteers aren't counted. "
+               "Programs with no instructors listed come last.")
     ui.section("Free by part of the day")
