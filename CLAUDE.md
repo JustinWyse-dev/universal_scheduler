@@ -231,12 +231,26 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `tests/test_tv.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
-  `store.decide_submission`; a volunteer's answer needs no approval). Pages: `views/my_availability.py`
-  (an instructor or volunteer ticks mornings / afternoons / evenings for a request's dates or their
-  regular week; `AVAILABILITY_PARTS` in `config.py`) and `views/team_availability.py` (program managers
-  and the volunteer team ask, follow who has answered, approve, and see coverage). Volunteers are counts
-  or first name and initial, never full names, on shared pages; reminder lists carry IDs only. Tests:
-  `tests/test_availability_requests.py`.
+  `store.decide_submission`). A volunteer's availability needs no approval: the weeks they send and the
+  time off they add count at once (`store.SELF_APPROVED`), so To approve never lists a volunteer. Pages:
+  `views/my_availability.py` (an instructor or volunteer ticks mornings / afternoons / evenings for a
+  request's dates or their regular week; `AVAILABILITY_PARTS` in `config.py`) and
+  `views/team_availability.py` (program managers and the volunteer team ask, follow who has answered,
+  approve, and see coverage: how many are free in each part of each day, which staff, and who has nothing
+  on file). Volunteers are counts or first name and initial, never full names, on shared pages. There is
+  no reminder list to download (Roundup has no HandsOn Connect IDs, and its own ids are made from names):
+  the page says how many volunteers haven't answered, and the volunteer team reminds them from HandsOn
+  Connect. Tests: `tests/test_availability_requests.py`.
+- **One approvals count**: `avail.waiting` / `avail.waiting_for(ctx)` (pure) count what waits for a
+  planner's yes, by kind: availability answers, time off and hours to approve (`avail.to_approve`; in words
+  `avail.label` / `avail.phrase`), drafts to publish from today on, and shifts someone can't make. A
+  program manager's count covers My programs (their staff, and events in those programs or staffed by
+  them); with none picked, everyone on the staff list. Home's To do, Team availability's note,
+  Assignments' link and the menu's "Team availability (N)" all show this one number. Approve and Decline
+  show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked); the
+  store doesn't check programs until there is a sign-in. "Publish the N drafts" on Assignments publishes
+  only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership has
+  no `approve` right yet (`store.RIGHTS`), so it gets no count. Tests: `tests/test_approvals_count.py`.
 - **Icons, never emoji**: `roundup/icons.py` gives Material Symbols (the font Streamlit loads) as HTML
   (`icons.icon`) or `:material/name:` (`icons.md`). A new name goes in `tests/test_icons.py`'s `CHECKED`
   only after checking it shows in a browser. `tests/test_icons.py` fails on any emoji in the app.

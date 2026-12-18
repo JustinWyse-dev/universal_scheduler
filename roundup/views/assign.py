@@ -19,8 +19,8 @@ import streamlit as st
 
 from .. import config as C
 from .. import needs as needs_mod
-from .. import icons, planning, rules, ui
-from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, NotAllowed
+from .. import avail, icons, planning, rules, todo, ui
+from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, SELF_APPROVED, NotAllowed
 
 PAGE = "assign"
 KIND_WORDS = {"staff": "A person", "horse": "A horse", "room": "A room", "vehicle": "A vehicle",
@@ -274,10 +274,12 @@ def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
 
 
 def assign_dialog_if_asked(ctx: ui.Context) -> None:
-    """Open the Assign pop-up if a button on this run asked for it (or the address names an event)."""
+    """Open the Assign pop-up if a button on this run asked for it (or the address names an event). The
+    address's ?event= is used once: it comes out of the address, so a reload or a later visit doesn't open
+    the pop-up again, and the same link followed again does."""
     asked = st.query_params.get("event")
-    if asked and asked != st.session_state.get("_rb_assign_qp"):
-        st.session_state["_rb_assign_qp"] = asked
+    if asked:
+        del st.query_params["event"]
         _open_assign(asked, "staff")
     a = st.session_state.get("_rb_assign")
     if a:
@@ -454,8 +456,17 @@ def _t12(text) -> str:
     return rules.fmt_time(t) if t else ""
 
 
+def asker(ctx: ui.Context, staff_id: str) -> str:
+    """Whose it is, as a shared page may say it: staff in full; a volunteer is "A volunteer" to anyone but
+    themselves (volunteers are never named on shared pages)."""
+    sid = str(staff_id)
+    if sid in ctx.volunteer_ids and sid != ctx.view.staff_id:
+        return "A volunteer"
+    return ctx.staff_name(sid)
+
+
 def proposal_text(ctx: ui.Context, row: dict, table: str) -> str:
-    who = ctx.staff_name(row["staff_id"])
+    who = asker(ctx, row["staff_id"])
     if table == "availability_patterns":
         start = date.fromisoformat(str(row["effective_from"])[:10])
         return (f"{who}: {WEEKDAYS[int(row['weekday'])]}s, {_t12(row['start_time'])}–{_t12(row['end_time'])}, "
@@ -467,28 +478,40 @@ def proposal_text(ctx: ui.Context, row: dict, table: str) -> str:
 
 
 def _pending(ctx: ui.Context, staff_ids: set[str] | None = None) -> list[tuple[str, dict]]:
-    out = []
-    for table in ("availability_patterns", "availability_exceptions"):
-        df = ctx.store.rows(table, status="proposed")
-        if not df.empty and "submission_id" in df.columns:
-            df = df[df["submission_id"].fillna("").astype(str) == ""]  # a sent week is approved as one (Availability)
-        if staff_ids is not None and not df.empty:
-            df = df[df["staff_id"].isin(staff_ids)]
-        out += [(table, r) for r in df.to_dict("records")]
-    return out
+    """Hours and time off asked for one at a time and waiting for approval (a sent week is approved as one,
+    on Team availability): weekly hours first, then days, oldest first."""
+    return avail.one_at_a_time(avail.pending(ctx.plans, staff_ids))
 
 
-def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = "pend") -> None:
+OUTSIDE = "Not in My programs"
+
+
+def outside_note(ctx: ui.Context) -> None:
+    """Why some rows waiting for approval have no Approve or Decline."""
+    st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>Approve and Decline show only for people in My "
+                f"programs ({html.escape(ui.programs_phrase(ctx.view.programs))}): the others are for their own "
+                "program manager.</span></div>", unsafe_allow_html=True)
+
+
+def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = "pend", explain: bool = True) -> None:
+    """Approve or Decline each one, for a role that approves and only for people in its programs (anyone
+    when none are picked). `explain`: say why a row has no buttons (Team availability says it once above)."""
     items = _pending(ctx, staff_ids)
     if not items:
         st.caption("Nothing waiting for approval.")
         return
+    mine = avail.team(ctx.snap.staff, ctx.view.programs)
+    if explain and ctx.can("approve") and any(not avail.may_approve(row["staff_id"], mine) for _, row in items):
+        outside_note(ctx)
     for n, (table, row) in enumerate(items):
         c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
         c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
                     f"{html.escape(proposal_text(ctx, row, table))}</div>", unsafe_allow_html=True)
         if not ctx.can("approve"):
             c2.caption("Waiting for a program manager")
+            continue
+        if not avail.may_approve(row["staff_id"], mine):
+            c2.caption(OUTSIDE)
             continue
         text = proposal_text(ctx, row, table)
         k = ui.wkey(key, "ok", table, row["id"], n)
@@ -569,8 +592,15 @@ def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> Non
         done("Weekly hours saved." if manager else "Sent: a program manager will approve or decline it.")
 
 
+def time_off_at_once(ctx: ui.Context) -> bool:
+    """Is time off entered here saved at once? A program manager's is, and a volunteer's own (nobody's yes
+    needed, as with the weeks they send: store.SELF_APPROVED). A staff member's own waits for a program manager."""
+    return ctx.can("availability") or ctx.view.role in SELF_APPROVED
+
+
 def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
-    """Time off: never asks why (it shows as "Time off")."""
+    """Time off: never asks why (it shows as "Time off"). The change log is shared, so it never names a
+    volunteer."""
     if staff_id is None:
         people = _people(ctx, None)
         staff_id = st.selectbox("Person", list(people["staff_id"]),
@@ -587,17 +617,18 @@ def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> 
             st.warning("The end time is before the start time.")
             return
     st.caption("No reason is asked for or kept: it shows as “Time off”.")
-    manager = ctx.can("availability")
-    if st.button("Add time off" if manager else "Ask for time off", key=f"{key}-save", type="primary",
+    at_once = time_off_at_once(ctx)
+    if st.button("Add time off" if at_once else "Ask for time off", key=f"{key}-save", type="primary",
                  icon=":material/event_busy:"):
-        who = ctx.staff_name(staff_id)
         span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
-        text = f"{who}: time off, {first:%a %b} {first.day}, {span}"
+        day = f"{first:%a %b} {first.day}, {span}"
+        text = (f"a volunteer's time off, {day}" if str(staff_id) in ctx.volunteer_ids
+                else f"{ctx.staff_name(staff_id)}: time off, {day}")
         ctx.store.propose_availability(
-            ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if manager else "Asked for ") + text,
+            ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if at_once else "Asked for ") + text,
             "availability_exceptions", day=first.isoformat(), kind="off",
             start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
-        done("Time off added." if manager else "Asked: a program manager will approve or decline it.")
+        done("Time off added." if at_once else "Asked: a program manager will approve or decline it.")
 
 
 def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = None) -> None:
@@ -847,22 +878,40 @@ def draft_items(ctx: ui.Context) -> list[dict]:
     return sorted(items, key=lambda x: (x["start"], x["text"]))
 
 
-def _drafts_tab(ctx: ui.Context, items: list[dict]) -> None:
+def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]] | None = None) -> None:
+    """Every draft. `counted` ((table, id)): the ones Home's To do and this page's note count (avail.waiting:
+    My programs, from today on) come first, and only they are published all at once; the rest are under
+    "Other drafts", each published from its own card."""
     if not items:
         st.markdown("<div class='rb-ok'>✔︎ No drafts. Everything planned in Roundup is published.</div>",
                     unsafe_allow_html=True)
         return
-    clean = [it for it in items if not it["conflicts"]]
+    clean = [it for it in items if not it["conflicts"] and (counted is None or (it["table"], it["id"]) in counted)]
     st.caption("Drafts show only to people who plan. Publishing shows them to everyone in Roundup (Home, Calendar, "
                "My schedule, the TV board). A draft with a conflict needs a tick before it can be published.")
     if ctx.can("publish") and clean:
-        if st.button(f"Publish the {ui.plural(len(clean), 'draft')} with no conflicts", key="pub_clean",
+        where = f" in {ui.programs_phrase(ctx.view.programs)}" if counted is not None and ctx.view.programs else ""
+        if st.button(f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts", key="pub_clean",
                      type="primary", icon=":material/publish:"):
             for t in ("assignments", "duties"):
                 ids = [it["id"] for it in clean if it["table"] == t]
                 if ids:
                     ctx.store.publish(ctx.view.role, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
             done(f"Published {ui.plural(len(clean), 'draft')}.")
+    if counted is None:
+        _draft_cards(ctx, items)
+        return
+    _draft_cards(ctx, [it for it in items if (it["table"], it["id"]) in counted])
+    rest = [it for it in items if (it["table"], it["id"]) not in counted]
+    if rest:
+        ui.subsection("Other drafts")
+        where = f"in programs other than {ui.programs_phrase(ctx.view.programs)}, or " if ctx.view.programs else ""
+        st.caption(f"Drafts {where}on a day already past. Home's To do doesn't count them, and each is "
+                   "published from its own card.")
+        _draft_cards(ctx, rest)
+
+
+def _draft_cards(ctx: ui.Context, items: list[dict]) -> None:
     for n, it in enumerate(items):
         with st.container(border=True, key=f"draft-{it['table']}-{it['id']}"):
             st.markdown(f"{ui.status_badge('draft')} **{ui._md(it['kind'])}:** {ui._md(it['text'])} · "
@@ -936,15 +985,17 @@ def render(ctx: ui.Context) -> None:
         st.button("", key="asg_next", on_click=ui.shift_day, args=(7,), icon=":material/chevron_right:")
         st.markdown(f"**From {day:%A, %B} {day.day}**")
     items = draft_items(ctx) if ctx.can("publish") else []
-    n_pending = len(_pending(ctx))
-    r = ctx.plans.availability_responses
-    n_pending += int((r["status"] == "proposed").sum()) if r is not None and not r.empty else 0
-    if items:
-        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(len(items), 'draft')}</strong>"
-                    " to publish: see <em>Drafts</em>.</span></div>", unsafe_allow_html=True)
-    if n_pending and ui.PAGES.get("team") is not None:
-        st.page_link(ui.PAGES["team"], label=f"{ui.plural(n_pending, 'availability answer')} waiting for approval",
-                     icon=":material/hourglass_top:")
+    # The same counts as Home's To do, Team availability and the page menu (My programs; drafts from today on).
+    found = avail.waiting_for(ctx, todo.now_for(ctx.snap.mode, ui.today(ctx)))
+    counted = {(t, int(r["id"])) for t, r in found["drafts"]}
+    n_drafts = len(counted) if ctx.can("publish") else 0
+    if n_drafts:
+        where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
+        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>{ui.plural(n_drafts, 'draft')}</strong>"
+                    f" to publish{html.escape(where)}: see <em>Drafts</em>.</span></div>", unsafe_allow_html=True)
+    if avail.to_approve(found) and ctx.can("approve") and ui.PAGES.get("team") is not None:
+        st.page_link(ui.PAGES["team"], label=avail.label(found, "waiting for approval"),
+                     icon=":material/hourglass_top:", query_params={"tab": "approve"})
     stale_moves_box(ctx)
     # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
     tabs = ["Needs someone", "Duties", "Horses"]
@@ -962,7 +1013,7 @@ def render(ctx: ui.Context) -> None:
         _horses_tab(ctx, day)
     if ctx.can("publish"):
         with shown[3]:
-            _drafts_tab(ctx, items)
+            _drafts_tab(ctx, items, counted)
     with shown[-1]:
         _log_tab(ctx)
     assign_dialog_if_asked(ctx)

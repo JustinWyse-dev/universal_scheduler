@@ -186,3 +186,52 @@ def test_change_requests_stop_on_a_bad_target_a_free_text_reason_or_an_email():
     assert rows == [1, 2, 3]
     assert crq.target_of({"source": "portal", "source_id": "a1WT00000000000001"}) == ("Offering", "a1WT00000000000001")
     assert crq.target_of({"source": "outlook", "source_id": "x"}) is None
+
+
+# ---------------------------------------------------------------------------
+# The volunteer reminder (Team availability)
+# ---------------------------------------------------------------------------
+def test_the_volunteer_reminder_holds_no_ids_made_from_names(monkeypatch, tmp_path):
+    """Roundup's staff ids are made from names, and it has no HandsOn Connect IDs: the volunteer team gets a
+    count and what to do, never a file of IDs. Nothing the page lets anyone download holds part of a name."""
+    from roundup import data
+    from roundup.store import Store
+
+    from .test_approvals_count import captured_downloads, run_as, use_sample
+    from .test_pages import errors
+    use_sample(monkeypatch, tmp_path)
+    got = captured_downloads(monkeypatch)
+    at = run_as(monkeypatch, "team", "Volunteer team")
+    db: Store = at.session_state["_rb_store_sample"]
+    db.add("availability_requests", "Volunteer team", "Asked volunteers for January", title="January volunteers",
+           audience="volunteers", department="", first_day=date(2027, 1, 4), last_day=date(2027, 1, 31),
+           due_day=date(2026, 12, 23), status="open", created_by_role="Volunteer team")
+    at.run()
+    assert errors(at) == []
+    vols = data.load_snapshot("sample").staff.query("role == 'volunteer'")
+    assert len(vols)
+    shown = " ".join([c.value for c in at.caption] + [m.value for m in at.markdown])
+    assert "volunteers haven't answered yet" in shown or "volunteer hasn't answered yet" in shown
+    assert "send the reminder to every volunteer from HandsOn Connect" in shown
+    assert not [b for b in at.get("download_button") if "Reminder" in b.proto.label]
+    assert got == []  # nothing to download on the page at all
+
+
+def test_the_volunteer_file_that_exists_holds_no_part_of_a_volunteers_name(sample_snapshot):
+    """The one file made for the volunteer team (HandsOn Connect occurrences, on Prepare files), made from the
+    whole sample: no part of a volunteer's name and no Roundup id (ids are made from names)."""
+    import re
+
+    from roundup.salesforce import settings as sf
+    s = sample_snapshot
+    reader, _ = sf.get_reader("sample", s.folder, s.refreshed_at)
+    first, last = (date.fromisoformat(d) for d in s.window)
+    built = hoc.build(s.eq_rows, reader.volunteer_occurrences(), first, last, hoc.template_columns("sample"),
+                      pd.DataFrame(), {"Sheet": s.refreshed_at}, hoc.opportunities("sample"))
+    text = built.csv_bytes().decode("utf-8")
+    assert len(built.rows)
+    vols = s.staff[s.staff["role"] == "volunteer"]
+    parts = {p for v in vols.to_dict("records") for p in [*re.split(r"[\s.\-]+", str(v["name"])), str(v["staff_id"])]
+             if len(p) >= 3}
+    assert parts
+    assert [p for p in parts if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", text, flags=re.I)] == []

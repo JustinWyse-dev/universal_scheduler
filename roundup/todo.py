@@ -8,10 +8,11 @@ Each role gets the few things that are theirs, most urgent first:
   sent back), confirm the shifts in the next two weeks or say they can't make one, cover a shift they
   were asked to take over, and for their information: time off they asked for that's still waiting, and
   an offered shift someone else took first.
-- **Program manager** (their programs; every program when none are picked): availability answers to
-  approve, drafts to publish, someone who can't make a shift (find someone else), lessons with nobody to
-  teach them in the next 7 days, volunteer spots still open in the next 3 days, people who haven't
-  answered an availability request that's nearly due, and conflicts this week.
+- **Program manager** (their programs; every program when none are picked): availability answers, time
+  off and hours to approve, drafts to publish, someone who can't make a shift (find someone else); all
+  three counted by avail.waiting, as Team availability, Assignments and the page menu count them. Then
+  lessons with nobody to teach them in the next 7 days, volunteer spots still open in the next 3 days,
+  people who haven't answered an availability request that's nearly due, and conflicts this week.
 - **Leadership**: conflicts only Leadership can approve as an exception, the rest of this week's
   conflicts, and lessons with no instructor today and tomorrow.
 - **Volunteer team**: volunteer spots open in the next 3 days, a volunteer who can't make a shift (never
@@ -410,85 +411,43 @@ def _scoped(ctx) -> pd.DataFrame:
     return ctx.view.scope(ctx.snap.events, ctx.snap.staff) if not ctx.snap.events.empty else ctx.snap.events
 
 
-def _team(ctx) -> set[str]:
-    """A program manager's people (everyone when no programs are picked)."""
-    staff = ctx.snap.staff
-    progs = list(ctx.view.programs)
-    return set(staff.loc[staff["department"].isin(progs), "staff_id"]) if progs else set(staff["staff_id"])
-
-
-def _waiting_approval(ctx, team: set[str]) -> Todo | None:
-    """Weeks sent in, and hours or time off asked for one at a time, waiting for a program manager."""
-    plans = ctx.plans
-    sent: list[str] = []
-    r = plans.availability_responses
-    if r is not None and not r.empty:
-        r = r[(r["status"] == "proposed") & r["staff_id"].isin(team)]
-        sent += [str(x) for x in r.get("created_at", pd.Series(dtype=str)).fillna("")]
-    for table in ("availability_patterns", "availability_exceptions"):
-        df = getattr(plans, table)
-        if df is None or df.empty:
-            continue
-        lone = df["submission_id"].fillna("").astype(str) == "" if "submission_id" in df.columns else True
-        df = df[(df["status"] == "proposed") & lone & df["staff_id"].isin(team)]
-        sent += [str(x) for x in df.get("created_at", pd.Series(dtype=str)).fillna("")]
-    if not sent:
+def _approvals(ctx, found: dict) -> Todo | None:
+    """Weeks sent in, and hours or time off asked for one at a time, waiting for the planner's yes: the
+    number Team availability, Assignments and the page menu show too (avail.to_approve)."""
+    n = avail.to_approve(found)
+    if not n:
         return None
+    sent = [str(row.get("created_at") or "") for kind in avail.APPROVALS for _, row in found[kind]]
     oldest = min((s for s in sent if s), default="")
     since = f"waiting since {_short_date(pd.Timestamp(oldest).date())}" if oldest else ""
-    return Todo(key="approve", title=f"Approve {plural(len(sent), 'availability answer')}",
-                detail="Weeks and time off your team sent in", when=since, urgency=1, count=len(sent),
-                icon="approve", page="team", params={"tab": "approve"}, label="Approve")
+    return Todo(key="approve", title=f"Approve {avail.phrase(found)}",
+                detail="Sent in by your team" if ctx.view.programs else "Sent in by people in every program",
+                when=since, urgency=1, count=n, icon="approve", page="team", params={"tab": "approve"},
+                label="Approve")
 
 
-def _drafts(ctx, scoped: pd.DataFrame, today: date) -> Todo | None:
-    plans = ctx.plans
-    ids = set(scoped["event_id"]) if not scoped.empty else set()
-    starts = dict(zip(ctx.snap.events["event_id"], ctx.snap.events["start"])) if not ctx.snap.events.empty else {}
-    found: list[pd.Timestamp] = []
-    a = plans.assignments
-    if a is not None and not a.empty:
-        for r in a[a["status"] == "draft"].to_dict("records"):
-            if r["event_id"] in ids and r["event_id"] in starts:
-                found.append(starts[r["event_id"]])
-    d = plans.duties
-    if d is not None and not d.empty:
-        for r in d[d["status"] == "draft"].to_dict("records"):
-            eid = f"duty-{int(r['id'])}"
-            if eid in ids and eid in starts:
-                found.append(starts[eid])
-    found = [s for s in found if pd.Timestamp(s).date() >= today]
-    if not found:
+def _drafts(found: dict, today: date) -> Todo | None:
+    """Drafts to publish in the planner's programs, from today on (avail.waiting; Assignments counts the same)."""
+    items = found.get("drafts") or []
+    if not items:
         return None
-    first = min(found).date()
-    return Todo(key="drafts", title=f"Publish {plural(len(found), 'draft')}",
+    n = len(items)
+    first = pd.Timestamp(items[0][1]["start"]).date()
+    return Todo(key="drafts", title=f"Publish {plural(n, 'draft')}",
                 detail="Only people who plan see a draft until it's published.", due=first,
-                when=_first(len(found), day_words(first, today)), urgency=urgency(first, today), count=len(found),
+                when=_first(n, day_words(first, today)), urgency=urgency(first, today), count=n,
                 icon="promote", page="assign", params={"tab": "drafts"}, label="Review drafts")
 
 
-def _declined(ctx, scoped_ids: set[str], team: set[str], now: datetime, volunteers: bool) -> list[Todo]:
-    """Someone who can't make a shift: find someone else. Resolved once someone else is put on it after
-    (or the person says they can make it after all). `volunteers`: the volunteer team's (never named)."""
-    plans = ctx.plans
+def _declined(ctx, found: list[tuple[dict, dict]], now: datetime, volunteers: bool) -> list[Todo]:
+    """Someone who can't make a shift (avail.cover): find someone else. Resolved once someone else is put on
+    it after (or the person says they can make it after all). `volunteers`: the volunteer team's (never
+    named)."""
     today = now.date()
     vols = _volunteers(ctx)
-    by_id = {e["event_id"]: e for e in ctx.snap.events.to_dict("records")} if not ctx.snap.events.empty else {}
-    a = plans.assignments
     out = []
-    for r in planning.declines(plans).to_dict("records"):
+    for r, ev in found:
         eid, sid = str(r["event_id"]), str(r["staff_id"])
-        ev = by_id.get(eid)
-        if ev is None or pd.Timestamp(ev["start"]) < pd.Timestamp(now) or (sid in vols) != volunteers:
-            continue
-        if not volunteers and eid not in scoped_ids and sid not in team:
-            continue
-        if a is not None and not a.empty:
-            later = a[(a["event_id"] == eid) & (a["kind"] == "staff") & (a["value"] != sid)
-                      & a["status"].isin(["draft", "published"])
-                      & (a["created_at"].astype(str) >= str(r.get("created_at") or ""))]
-            if not later.empty:
-                continue
         d = pd.Timestamp(ev["start"]).date()
         # The note is for planners only (the "confirmations" right); the volunteer team never sees it.
         note = ("" if _blank(r.get("note")) or not ctx.can("confirmations")
@@ -602,7 +561,7 @@ def _follow_up(ctx, audience: str, team: set[str] | None, today: date) -> list[T
         missing = table[table["status"].isin(["missing", "declined"])]
         if volunteers:
             title = f"Remind {plural(p['missing'], 'volunteer')} to send availability"
-            detail = f"{req['title']} · {p['sent']} of {p['total']} sent · a list of their HandsOn Connect IDs is on Team availability"
+            detail = f"{req['title']} · {p['sent']} of {p['total']} sent · send the reminder from HandsOn Connect"
         else:
             title = f"Follow up with {plural(p['missing'], 'person', 'people')} about {req['title']}"
             names = [people.short_name(n) for n in missing["Person"]]
@@ -627,16 +586,16 @@ def _conflicts(v: pd.DataFrame, today: date, key: str, title: str, detail: str =
 def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     today = now.date()
     scoped = _scoped(ctx)
-    team = _team(ctx)
-    ids = set(scoped["event_id"]) if not scoped.empty else set()
-    out = [t for t in (_waiting_approval(ctx, team), _drafts(ctx, scoped, today)) if t is not None]
-    found = _declined(ctx, ids, team, now, volunteers=False)
+    waiting = avail.waiting_for(ctx, now)
+    out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None, _drafts(waiting, today))
+           if t is not None]
+    found = _declined(ctx, waiting["cover"], now, volunteers=False)
     out += found
     skip = {i for t in found for i in t.event_ids}
     out += _no_instructor(ctx, scoped, now, NO_INSTRUCTOR_DAYS, skip, manager=True)
     spots = _volunteer_spots(ctx, scoped, now, team=False)
     out += [spots] if spots else []
-    out += _follow_up(ctx, "instructors", team if ctx.view.programs else None, today)
+    out += _follow_up(ctx, "instructors", avail.team(ctx.snap.staff, ctx.view.programs), today)
     v = _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), dismissed), today)
     found_c = _conflicts(v, today, "conflicts", f"Review {plural(len(v), 'conflict')} this week")
     out += [found_c] if found_c else []
@@ -646,7 +605,9 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
 def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     today = now.date()
     v = _this_week(_open_conflicts(ctx.violations, dismissed), today)
-    out = []
+    # Leadership may approve anyone's availability (every program) once store.RIGHTS gives it the right.
+    found = _approvals(ctx, avail.waiting_for(ctx)) if ctx.can("approve") else None
+    out = [found] if found else []
     if not v.empty:
         mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
         ask, rest = v[mine.astype(bool)], v[~mine.astype(bool)]
@@ -692,7 +653,8 @@ def _volunteer_team(ctx, now: datetime) -> list[Todo]:
     out = []
     spots = _volunteer_spots(ctx, scoped, now, team=True)
     out += [spots] if spots else []
-    out += _declined(ctx, set(), set(), now, volunteers=True)
+    out += _declined(ctx, avail.cover(ctx.plans, ctx.snap.events, now, volunteer_ids=_volunteers(ctx),
+                                      volunteers=True), now, volunteers=True)
     # (Nothing to approve: a volunteer's availability is an offer and needs no approval, store.SELF_APPROVED.)
     out += _follow_up(ctx, "volunteers", None, today)
     hoc = _hoc_file(ctx, ctx.snap.events, today)

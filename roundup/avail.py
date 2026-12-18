@@ -6,9 +6,13 @@
 - A program manager (or the volunteer team) sends a request: "your availability for Jan 4 – Mar 28,
   due Dec 20" to a program's instructors or to every volunteer. `status_table()` says who has sent
   theirs, who is waiting for approval and who hasn't yet; `progress()` counts them.
-- `coverage()` counts how many people are free in each part of each day, for the Team availability page.
+- `coverage()` counts how many people are free in each part of each day, for the Team availability page,
+  and says who they are.
+- `waiting()` counts what is waiting for a planner's yes, by kind, in their programs: the one count
+  Home's To do, Team availability, Assignments and the page menu all show (`to_approve()`, `label()`).
 
-Volunteers are counted, never named, on any page other than their own (status_table(names=False)).
+Volunteers are counted, never named, on any page other than their own (status_table(names=False)), and
+nothing of theirs waits for approval: a volunteer's availability is an offer (store.SELF_APPROVED).
 Time off never has a reason: none is asked for or kept.
 """
 from __future__ import annotations
@@ -189,24 +193,251 @@ def period_text(req: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# What waits for a planner's yes: one count for To do, Team availability, Assignments and the menu
+# ---------------------------------------------------------------------------
+APPROVALS = ("answers", "time_off", "hours")  # approved or declined on Team availability > To approve
+KINDS = (*APPROVALS, "drafts", "cover", "pickups")
+NOUNS = {"answers": ("availability answer", "availability answers"),
+         "time_off": ("time-off request", "time-off requests"),
+         "hours": ("change to hours", "changes to hours"),
+         "drafts": ("draft to publish", "drafts to publish"),
+         "cover": ("shift to cover", "shifts to cover"),
+         "pickups": ("shift pickup", "shift pickups")}
+
+
+def _plural(n: int, kind: str) -> str:
+    one, many = NOUNS[kind]
+    return f"{n} {one if n == 1 else many}"
+
+
+def team(staff: pd.DataFrame, programs=()) -> set[str] | None:
+    """The people in these programs (by their department), or None for everyone when no program is picked.
+
+    It is also who a planner may approve: a program manager approves their own programs' people; with no
+    programs picked (or as Leadership, whose programs are every program) anyone."""
+    progs = [p for p in (programs or ()) if p]
+    if not progs:
+        return None
+    return set(staff.loc[staff["department"].isin(progs), "staff_id"]) if not staff.empty else set()
+
+
+def may_approve(staff_id: str, people: set[str] | None) -> bool:
+    """Is this person one of `people` (team(); None: anyone)?"""
+    return people is None or str(staff_id) in people
+
+
+def asking(staff: pd.DataFrame, programs=()) -> set[str]:
+    """Whose availability can wait for a planner's yes: the staff in these programs, or everyone on the staff
+    list when none are picked. Never a volunteer: theirs needs nobody's yes (store.SELF_APPROVED), so To approve
+    lists staff only. Someone no longer on the staff list is on no page to approve, so isn't counted either."""
+    workers = staff[staff["role"] != "volunteer"] if not staff.empty else staff
+    found = team(workers, programs)
+    if found is None:
+        found = set(workers["staff_id"]) if not workers.empty else set()
+    return found
+
+
+def scope(events: pd.DataFrame, staff: pd.DataFrame, programs=()) -> pd.DataFrame:
+    """A program manager's events: in their programs, or with one of their people on it (the same rule as
+    ui.View.scope). Every event when no program is picked."""
+    people = team(staff, programs)
+    if people is None or events is None or events.empty:
+        return events
+    return events[events["department"].isin(list(programs))
+                  | events["staff"].apply(lambda s: bool(people & set(s))).astype(bool)]
+
+
+def _lone(df: pd.DataFrame | None) -> pd.DataFrame:
+    """Proposed rows asked for one at a time (a row that came with a sent week is approved with the week)."""
+    if df is None or df.empty:
+        return pd.DataFrame()
+    df = df[df["status"] == "proposed"]
+    if "submission_id" in df.columns:
+        df = df[df["submission_id"].fillna("").astype(str) == ""]
+    return df
+
+
+def pending(plans: planning.Plans, staff_ids: set[str] | None = None) -> dict[str, list[tuple[str, dict]]]:
+    """Availability waiting for approval, by kind, each as (store table, row), oldest first: "answers"
+    (weeks sent in, availability_responses), "time_off" (a day off asked for on its own) and "hours"
+    (weekly hours, or an extra working day, asked for on its own). Only `staff_ids`' (None: everyone's)."""
+    out: dict[str, list[tuple[str, dict]]] = {k: [] for k in APPROVALS}
+    r = plans.availability_responses
+    if r is not None and not r.empty:
+        r = r[r["status"] == "proposed"]
+        if staff_ids is not None:
+            r = r[r["staff_id"].isin(staff_ids)]
+        out["answers"] = [("availability_responses", x) for x in r.sort_values("id").to_dict("records")]
+    for table in ("availability_patterns", "availability_exceptions"):
+        df = _lone(getattr(plans, table))
+        if staff_ids is not None and not df.empty:
+            df = df[df["staff_id"].isin(staff_ids)]
+        for x in (df.sort_values("id").to_dict("records") if not df.empty else []):
+            off = table == "availability_exceptions" and x.get("kind") == "off"
+            out["time_off" if off else "hours"].append((table, x))
+    return out
+
+
+def one_at_a_time(found: dict) -> list[tuple[str, dict]]:
+    """The hours and time off asked for one at a time, as the store lists them: weekly hours first, then
+    days (time off and extra days), oldest first."""
+    rows = [*found.get("hours", []), *found.get("time_off", [])]
+    return sorted(rows, key=lambda x: (x[0] != "availability_patterns", int(x[1]["id"])))
+
+
+def drafts(plans: planning.Plans, events: pd.DataFrame, today: date | None = None,
+           stale=()) -> list[tuple[str, dict]]:
+    """Drafts to publish on these events (assignments and duties), from `today` on (None: any day), soonest
+    first, each as (store table, row with the event's "event_id" and "start"). A move left out because the
+    booking's time changed in its source (an id in `stale`, planning.stale_moves) isn't one."""
+    if events is None or events.empty:
+        return []
+    starts = dict(zip(events["event_id"], events["start"]))
+    stale = {int(x) for x in stale}
+    out = []
+    a = plans.assignments
+    if a is not None and not a.empty:
+        for r in a[a["status"] == "draft"].sort_values("id").to_dict("records"):
+            if r["event_id"] in starts and int(r["id"]) not in stale:
+                out.append(("assignments", {**r, "start": starts[r["event_id"]]}))
+    d = plans.duties
+    if d is not None and not d.empty:
+        for r in d[d["status"] == "draft"].sort_values("id").to_dict("records"):
+            eid = f"duty-{int(r['id'])}"
+            if eid in starts:
+                out.append(("duties", {**r, "event_id": eid, "start": starts[eid]}))
+    if today is not None:
+        out = [x for x in out if pd.Timestamp(x[1]["start"]).date() >= today]
+    return sorted(out, key=lambda x: pd.Timestamp(x[1]["start"]))
+
+
+def cover(plans: planning.Plans, events: pd.DataFrame, now: datetime, *, volunteer_ids=frozenset(),
+          volunteers: bool = False, event_ids: set[str] | None = None,
+          staff_ids: set[str] | None = None) -> list[tuple[dict, dict]]:
+    """Shifts someone said they can't make ("Can't make it") that haven't started and that nobody else has
+    been put on since: (the answer, the event) pairs, oldest answer first. `events` is the whole schedule.
+
+    A planner's are the ones on their events (`event_ids`) or about their people (`staff_ids`); None:
+    every one. `volunteers` gives the volunteer team's instead: a volunteer who can't make it (never named)."""
+    found = planning.declines(plans)
+    if found.empty or events is None or events.empty:
+        return []
+    asked = set(found["event_id"].astype(str))
+    by_id = {e["event_id"]: e for e in events[events["event_id"].isin(asked)].to_dict("records")}
+    vols = set(volunteer_ids)
+    a = plans.assignments
+    out = []
+    for r in found.to_dict("records"):
+        eid, sid = str(r["event_id"]), str(r["staff_id"])
+        ev = by_id.get(eid)
+        if ev is None or pd.Timestamp(ev["start"]) < pd.Timestamp(now) or (sid in vols) != volunteers:
+            continue
+        mine = (event_ids is None or eid in event_ids) or (staff_ids is None or sid in staff_ids)
+        if not volunteers and not mine:
+            continue
+        if a is not None and not a.empty:
+            later = a[(a["event_id"] == eid) & (a["kind"] == "staff") & (a["value"] != sid)
+                      & a["status"].isin(["draft", "published"])
+                      & (a["created_at"].astype(str) >= str(r.get("created_at") or ""))]
+            if not later.empty:
+                continue
+        out.append((r, ev))
+    return out
+
+
+def waiting(plans: planning.Plans, staff: pd.DataFrame, programs=(), *, events: pd.DataFrame | None = None,
+            now: datetime | None = None, stale=(), volunteer_ids=None) -> dict[str, list]:
+    """Everything waiting for a planner's yes, by kind (KINDS), in `programs` (their people and their
+    events; every program when none are given, as for Leadership):
+
+    - "answers", "time_off", "hours": availability sent in and waiting for approval (pending()), staff's only
+      (asking(): a volunteer's needs no approval). Their sum, to_approve(), is the number on To do, Team
+      availability, Assignments and the page menu, and the rows To approve lists for the same programs.
+    - "drafts": drafts to publish from `now`'s day on; "cover": shifts someone can't make that need
+      someone else. Both need the merged schedule (`events`) and `now`; without them they're empty.
+    - "pickups": always empty. A shift offered to people goes to the first who picks it up
+      (store.take_offer), so a pickup never waits for a planner.
+
+    What a role may do about them (approve, publish) is the caller's business: store.RIGHTS."""
+    people = team(staff, programs)
+    found: dict[str, list] = {k: [] for k in KINDS}
+    found.update(pending(plans, asking(staff, programs)))
+    if events is not None and now is not None and not events.empty:
+        mine = scope(events, staff, programs)
+        found["drafts"] = drafts(plans, mine, now.date() if isinstance(now, datetime) else now, stale)
+        vols = (set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if volunteer_ids is None and not staff.empty
+                else set(volunteer_ids or ()))
+        found["cover"] = cover(plans, events, now, volunteer_ids=vols, staff_ids=people,
+                               event_ids=None if people is None else set(mine["event_id"]))
+    return found
+
+
+def waiting_for(ctx, now: datetime | None = None) -> dict[str, list]:
+    """waiting() for the current "View as" role (a ui.Context): their programs (ctx.view.programs: a
+    program manager's My programs, every program for anyone else) and the schedule as they see it.
+    Without `now` only the approvals are worked out (enough for the menu's number)."""
+    plans, staff = ctx.plans, ctx.snap.staff
+    if now is None:
+        return waiting(plans, staff, ctx.view.programs)
+    a = plans.assignments
+    moves = a is not None and not a.empty and bool((a["kind"] == planning.MOVE).any())
+    stale = {m["id"] for m in getattr(ctx, "stale_moves", [])} if moves else set()
+    return waiting(plans, staff, ctx.view.programs, events=ctx.snap.events, now=now, stale=stale,
+                   volunteer_ids=getattr(ctx, "volunteer_ids", None))
+
+
+def counts(found: dict) -> dict[str, int]:
+    return {k: len(found.get(k, ())) for k in KINDS}
+
+
+def to_approve(found: dict) -> int:
+    """Availability answers, time off and hours waiting for approval: the number To do, Team availability,
+    Assignments and the page menu show."""
+    return sum(len(found.get(k, ())) for k in APPROVALS)
+
+
+def phrase(found: dict, kinds=APPROVALS) -> str:
+    """'1 availability answer, 2 time-off requests and 1 change to hours' (only the kinds there are)."""
+    bits = [_plural(len(found[k]), k) for k in kinds if found.get(k)]
+    if len(bits) < 2:
+        return "".join(bits)
+    return ", ".join(bits[:-1]) + " and " + bits[-1]
+
+
+def label(found: dict, tail: str = "to approve") -> str:
+    """'1 availability answer to approve', or for several kinds the total first: '3 to approve: 1
+    availability answer, 1 time-off request and 1 change to hours'. '' when nothing is waiting."""
+    n = to_approve(found)
+    if not n:
+        return ""
+    if sum(1 for k in APPROVALS if found.get(k)) == 1:
+        return f"{phrase(found)} {tail}"
+    return f"{n} {tail}: {phrase(found)}"
+
+
+# ---------------------------------------------------------------------------
 # Coverage: how many are free in each part of each day
 # ---------------------------------------------------------------------------
 def coverage(plans: planning.Plans, staff_ids: list[str], first: date, last: date) -> pd.DataFrame:
-    """Rows: day, part, free (available then), off (time off or not available), unknown (nothing on file)."""
+    """Rows: day, part, free (available then), off (time off or not available), unknown (nothing on file),
+    and who: free_ids and unknown_ids (staff ids, in the order given; a page names them only for staff)."""
     rows = []
     d = first
     while d <= last:
         for part in PARTS:
             m = _mid(part)
-            free = off = unknown = 0
+            free: list[str] = []
+            unknown: list[str] = []
+            off = 0
             for sid in staff_ids:
                 spans = planning.hours_on(plans, sid, d)
                 if spans is None:
-                    unknown += 1
+                    unknown.append(sid)
                 elif any(a and b and a <= m < b for a, b in spans):
-                    free += 1
+                    free.append(sid)
                 else:
                     off += 1
-            rows.append({"day": d, "part": part, "free": free, "off": off, "unknown": unknown})
+            rows.append({"day": d, "part": part, "free": len(free), "off": off, "unknown": len(unknown),
+                         "free_ids": free, "unknown_ids": unknown})
         d += timedelta(days=1)
-    return pd.DataFrame(rows, columns=["day", "part", "free", "off", "unknown"])
+    return pd.DataFrame(rows, columns=["day", "part", "free", "off", "unknown", "free_ids", "unknown_ids"])
