@@ -26,9 +26,16 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    `aa.month_totals` or `aa.month_totals_v2`.
 6. **Roles.** Locally and on the public demo there is no login: the sidebar "View as" selector simulates
    roles (`?as=manager` in the address picks one). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
-   the role comes from the person's Microsoft Entra app role and "View as" is locked; with sign-in on and
-   no signed-in person or no Roundup role, nothing is shown. Either way the role decides what may change
-   in Roundup's own store, nothing more. See `docs/AZURE_DEPLOY.md`.
+   the role comes from the person's Microsoft Entra app role and "View as" is locked, except for an admin
+   (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or person (starting as
+   Leadership): the header says "Admin viewing as …", and what they change is saved as that role and
+   marked "(admin)" in the audit log (`ui.AdminStore`; a hint, not proof: typed text can end "(admin)"
+   too). `ROUNDUP_ADMIN_VIEW_AS=off` (`config.ADMIN_VIEW_AS`) locks admins too, and `?as=` is ignored on
+   Azure, for admins too. An admin's tab reloads once its sign-in ends or someone else opens Roundup in
+   that browser (`auth.session_check_script`; every signed-in page sends a one-way tag, `auth.signin_key`,
+   never a name or address). With sign-in on and no signed-in person or no Roundup role, nothing is
+   shown. Either way the role decides what may change in Roundup's own store, nothing more. See
+   `docs/AZURE_DEPLOY.md`.
 7. The header always shows **Data as of <time>**.
 8. Tests use only invented data. No real names, addresses or events in `tests/`, `data/sample/`,
    `roundup/config.py` or any other committed file.
@@ -61,10 +68,12 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 - Program sheets' health, disability, age and notes columns: never read, in any mode
 
 **Volunteer names (approved Dec 16, 2026).** Roundup is an inward-facing tool, so confirmed volunteers
-may appear as first name plus last initial ("Sam R.") in Day and Agenda views and in the Details
-panel. Sample mode always uses invented names. Real mode shows them only when `SHOW_VOLUNTEER_NAMES`
-(env `ROUNDUP_SHOW_VOLUNTEER_NAMES`, off by default) is on; otherwise it shows counts ("Vols 2/3").
-Never on the TV board, in exports, in screenshots or in committed files.
+may appear as first name plus last initial ("Sam R.") in Day and Agenda views, the Week card's hover
+text and the Details panel. Sample mode always uses invented names. Real mode shows them only when
+`SHOW_VOLUNTEER_NAMES` (env `ROUNDUP_SHOW_VOLUNTEER_NAMES`, off by default) is on; otherwise it shows
+counts ("2 of 3 volunteers"). An admin's "View as" follows the same switch: with it off, volunteers are
+"Volunteer 1", "Volunteer 2" and so on, and the header says only "Volunteer" (`ui.volunteer_names_shown`,
+`View.hide_name`). Never on the TV board, in exports, in screenshots or in committed files.
 
 **Status colors (approved Dec 16, 2026).** One status per event, from `roundup/readiness.py`
 (`status_of`), colors from `roundup/theme.py`: red "No instructor" (filled, ✕) beats orange "Needs
@@ -108,8 +117,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   a hit about people's time, and those hits take no free-text note (no reason for time off is ever
   kept). Ready-made fixes show only to roles that plan, and Leadership. The owner decided (Dec 16,
   2026) that Leadership, Lodge & operations and the Volunteer team review and edit (hits, rule
-  settings, exceptions) for what they answer for: Leadership is not view-only. Tests:
-  `tests/test_conflict_controls.py`.
+  settings, exceptions) for what they answer for: Leadership is not view-only. A review keeps a
+  fingerprint of the hit it saw (`rulesettings.fingerprint`): once the hit's bookings, times or numbers
+  change, the review stops applying (state `changed`, "Changed since it was reviewed") and the hit counts
+  again. Until `reviews` has a `fingerprint` column it rides after the key (`<key>|fp=<12 hex>`), so read
+  reviews only through `rulesettings.apply_reviews` or `split_key`, never by matching `violation_key`.
+  Reopen follows the review it undoes: a "Not a problem" only by a role that may clear the hit, an "I'm
+  on it" also by one that may take it on. A hit is `waiting` (in hand, "Move … in Salesforce too", no
+  "Ways to fix it") only when a published move whose copy in another system still has the old time would
+  settle it once that copy catches up (`fixes.mark_waiting` runs the week's checks again). Decide-by is
+  overdue once its time has passed (`todo.now_for`); a weekly hit is due at the person's next booking that
+  hasn't started. The tiles follow the Rules filter; the bottom line and the menu badge
+  (`ui.decisions_due`) count every rule. Tests: `tests/test_conflict_controls.py`.
 - **TV board live**: `views/tv.py` reloads every `TV_REFRESH_SECONDS`; `tv.track` compares each reload
   with the last, so a lesson or shift changed in Roundup says "Just updated" and a shift picked up says
   "Just filled" (never by whom) for `TV_UPDATED_MINUTES`; under the clock, "Last change in Roundup"
@@ -139,6 +158,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
   dark (contrast, color-blind separation, never mistaken for Moab Orange); see `docs/BRANDING.md`.
+- **Calendar page**: `roundup/views/calendar_view.py`. Chips above the calendar count what is on screen
+  ("✕ 2 need an instructor", "! 3 need people", "⚠︎ 1 with a conflict", "✓ 9 ready") and are its key;
+  picking chips shows only those cards (session key `cal_show`; Show all clears it). In Day, Work week
+  and Week one line under each day's name sums it up (`DayLine`: "14 lessons · ✕ 2 need an instructor ·
+  18 of 24 volunteers", or "✓ All ready"), and a day with problems gets a "3 to fix" chip at the top of
+  its all-day row, as in Month, that lists them (`fix_chips`). Every card leads with its status in an
+  icon and words and keeps its calendar's color bar. A Week card's hover text opens on pointer hover
+  only, never on focus, and names volunteers only where `ctx.volunteer_names_ok` allows. Rows of 15
+  minutes, 30 minutes or 1 hour; hours fitted to what is on screen (`fit_hours`; an overnight event
+  shows only its ends), All hours, Fit to screen. Volunteers still needed count whatever status wins
+  (`readiness.volunteers_needed`). Tests: `tests/test_calendar_view.py`, `tests/test_calendar_page.py`
+  (AppTest).
 - **Program schedule files**: `roundup/sources/ski.py` (the ski sheet, a Google Sheet downloaded as
   Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and
   `roundup/sources/school.py` (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
@@ -209,11 +240,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Home's To do panel. "Confirm" / "Can't make it" buttons are `views/answer.py` (Home and My schedule);
   answers live in store table `confirmations` (`store.confirm_shift`; right `confirm` answers for
   yourself, `confirmations` for anyone). "Can't make it" takes the person off the event
-  (`planning._apply_declines`), so it needs someone again; no reason is asked, and the optional note is
-  one of a few fixed choices (`store.ANSWER_NOTES`; free text is never kept, so no health or personal
-  reason can be), shown to planners only and never written to the audit log. A sub (a published
-  assignment whose `replaces` names the person they stand in for) is asked to confirm "Cover … for
-  Pat E.". Tests: `tests/test_todo.py`.
+  (`planning._apply_declines`), so it needs someone again, and off every list of who is on it: no note
+  line names them back on (`people.who`), and the Assign form says "Pat E. can't make it" instead
+  (`assign.on_it_now`). No reason is asked, and the optional note is one of a few fixed choices
+  (`store.ANSWER_NOTES`; free text is never kept, so no health or personal reason can be), shown to
+  planners only and never written to the audit log. A sub (a published assignment whose `replaces` names
+  the person they stand in for) is asked to confirm "Cover … for Pat E.". Tests: `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
@@ -225,10 +257,24 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   volunteer in the event's `staff` (find a person's own spots with `planning.on_it` / `on_mask`, never
   `staff` alone). Volunteers are offered spots only as "Everyone free then", counted, never picked or
   named ("Taken by a volunteer"; the audit log says "A volunteer"). Someone who said they can't make a
-  shift is never offered it again nor listed in "Who could cover" for it (`offers.decliners`). A draft
+  shift is never offered it again nor listed for it in "Who could cover" or the Assign form's Person
+  picker (`offers.decliners`): put back on, they'd come straight off until they confirm it. A draft
   can't be offered (publish it first). The TV board's "Shifts to pick up" band tags an offered shift
   "Offered on Home", never to whom, and drops it once it's taken. Tests: `tests/test_offers.py`,
   `tests/test_tv.py`.
+- **Open needs page**: `views/needs.py` draws what `roundup/needs.py` works out. Ranges are
+  `needs.RANGES` (The day, This week to Sunday, Next week Monday to Sunday, Next 14 days; `range_days`);
+  What needs people and Volunteers open on Next 14 days. The Volunteers tab lists every short volunteer
+  spot once (`needs.volunteer_spots`: bookings that ask for volunteers, counted on their first day in the
+  range, the session sheet, and the ski team's front- and back-of-house shifts, `skiseason.short`),
+  counted and never named. Who's free opens on the first of My programs with that program's time blocks
+  and staff pool (`program_choices`, `time_blocks`, `pool_code`), one row per person; a program manager's
+  Assign beside a name opens `assign.assign_form` on that person for what's booked then (`bookings_at`).
+  Behind a pop-up opened for one booking, Open needs and Assignments name it (`needs.focus_line`,
+  `booking_focus`) and never say nothing needs anyone; an all-clear says only what was checked
+  (`nothing_open`, `no_spots`). Each tab's "where data stops" line is `data.where_data_stops` with
+  `needs.NEEDS_SOURCES`, `FREE_SOURCES` (no volunteer shifts) or `SPOT_SOURCES`. One pop-up at a time: a
+  page that opens its own pop-up closes Details first (`ui._close_details`). Tests: `tests/test_needs.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`). A volunteer's availability needs no approval: the weeks they send and the
