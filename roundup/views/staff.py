@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -97,6 +96,7 @@ def render(ctx: ui.Context) -> None:
     chart_df = summary[summary["hours"] > 0].copy()
     # The table above already has every number; the chart is a picture of it, left out when lists are chosen.
     if not chart_df.empty and not ui.use_lists():
+        import altair as alt  # loaded when a chart is drawn, not with the app (it takes about a second)
         k, p = ui.text_scale(), ui.pal()
         chart_df["Status"] = chart_df["flags"].apply(lambda f: "Flagged" if f else "OK")
         chart_df["label"] = chart_df.apply(lambda r: f"{r['hours']:.1f} h" + (" ⚠︎" if r["flags"] else ""), axis=1)

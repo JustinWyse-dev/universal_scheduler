@@ -5,7 +5,9 @@
 Reads data/raw/staging/outlook/<calendar>/*.jsonl and
 data/raw/staging/metabase/<name>*.json, cleans everything a second time,
 writes the snapshot CSVs plus refreshed_at.txt, then deletes staging (unless
---keep-staging). It never calls a connector.
+--keep-staging). Last it works the rules out once and keeps them beside the CSVs
+(rule_results.json, roundup/rulecache.py), so the app's first page only reads
+them. It never calls a connector.
 """
 from __future__ import annotations
 
@@ -172,6 +174,25 @@ def main(argv: list[str] | None = None) -> None:
     if not args.keep_staging:
         shutil.rmtree(staging)
         print("  staging deleted")
+    save_rule_results(raw)
+
+
+def save_rule_results(raw: Path) -> None:
+    """Work the rules out once here and keep them beside the CSVs (roundup/rulecache.py), so the app's first
+    page after a refresh only reads them. Skipped (the app then works them out itself) when the app reads
+    another folder or reads Salesforce live; a failure never fails the refresh."""
+    from . import data, rulecache
+    from .salesforce import settings as sf_settings
+    from .store import DB_FILE, Store
+    if raw.resolve() != Path(C.RAW_DIR).resolve() or sf_settings.sf_mode("real") == "live":
+        print(f"  {rulecache.RESULTS_FILE}: not saved (the app reads another folder, or Salesforce live)")
+        return
+    try:
+        snap = data.load_snapshot("real")
+        store = Store.open("real", raw) if (raw / DB_FILE).exists() else None
+        print(f"  {rulecache.RESULTS_FILE}: {rulecache.save(snap, store, raw)} parts")
+    except Exception as e:  # noqa: BLE001 - the snapshot is written; the app can work the rules out itself
+        print(f"  {rulecache.RESULTS_FILE}: not saved ({type(e).__name__}); the app works the rules out itself")
 
 
 if __name__ == "__main__":

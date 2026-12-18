@@ -324,7 +324,8 @@ class Store:
 
     def __post_init__(self) -> None:
         self._lock = threading.RLock()
-        self._fingerprint: tuple[int, str] | None = None  # (version, fingerprint) as last worked out
+        # ((version, rows changed), fingerprint) as last worked out
+        self._fingerprint: tuple[tuple[int, int], str] | None = None
 
     # -- opening ---------------------------------------------------------------
     @classmethod
@@ -409,10 +410,11 @@ class Store:
         Of the shift answers only the ones that aren't a plain "confirmed" count: a confirmation changes
         nothing in the schedule (so it doesn't redo every check), a "can't make it" takes the person off.
 
-        Worked out again only after a write: every write moves version() on, so a page view that changed
-        nothing reads one number instead of every table."""
+        Worked out again only after a write: every write moves version() on (and this connection's count of
+        changed rows, so even a write that skipped the version counts), so a page view that changed nothing
+        reads two numbers instead of every table."""
         with self._lock:
-            version = self.version()
+            version = (self.version(), self.conn.total_changes)
             if self._fingerprint is not None and self._fingerprint[0] == version:
                 return self._fingerprint[1]
             h = hashlib.sha256()

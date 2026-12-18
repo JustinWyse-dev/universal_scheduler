@@ -8,6 +8,9 @@ opens Home the way tests/test_pages.py does (Streamlit's AppTest), then a progra
 to Roundup's store (someone put on a lesson), then Home opens again. Streamlit itself is loaded before the
 clock starts (a server has it loaded already). data/raw/ is pointed at an empty folder, so it never reads
 real data. Not a test: pytest doesn't collect it.
+
+Each time is given twice: on the clock, and in processor time ("cpu"), which other programs running on the
+same computer disturb less.
 """
 from __future__ import annotations
 
@@ -23,6 +26,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = str(ROOT / "tests" / "apps" / "page_runner.py")
+STEPS = ("first_home", "home_again", "after_change")
+LABELS = {"first_home": "first Home", "home_again": "Home again", "after_change": "after a change"}
+
+
+def _timed(out: dict, step: str, fn) -> None:
+    wall, cpu = time.perf_counter(), time.process_time()
+    fn()
+    out[step] = time.perf_counter() - wall
+    out[step + "_cpu"] = time.process_time() - cpu
 
 
 def _child() -> dict:
@@ -34,14 +46,9 @@ def _child() -> dict:
 
     out: dict = {}
     at = AppTest.from_file(RUNNER, default_timeout=300)
-    t = time.perf_counter()
-    at.run()
-    out["first_home"] = time.perf_counter() - t
+    _timed(out, "first_home", at.run)
     out["errors"] = [str(e.value)[:200] for e in at.exception]
-
-    t = time.perf_counter()
-    at.run()
-    out["home_again"] = time.perf_counter() - t
+    _timed(out, "home_again", at.run)
 
     # One change, as a program manager would make it on Assignments: someone put on a lesson that day.
     from roundup import config as C
@@ -57,11 +64,13 @@ def _child() -> dict:
     db.add("assignments", "Program manager", "Timing: someone put on a lesson", event_id=event["event_id"],
            kind="staff", value=who, status="published", created_by_role="Program manager")
 
-    t = time.perf_counter()
-    at.run()
-    out["after_change"] = time.perf_counter() - t
+    _timed(out, "after_change", at.run)
     out["errors"] += [str(e.value)[:200] for e in at.exception]
     return out
+
+
+def _line(r: dict) -> str:
+    return " · ".join(f"{LABELS[k]} {r[k]:.2f} s (cpu {r[k + '_cpu']:.2f} s)" for k in STEPS)
 
 
 def main() -> None:
@@ -82,11 +91,8 @@ def main() -> None:
         if r["errors"]:
             sys.exit(f"Run {i + 1}: the page had errors: {r['errors']}")
         results.append(r)
-        print(f"run {i + 1}: first Home {r['first_home']:.2f} s · Home again {r['home_again']:.2f} s · "
-              f"after a change {r['after_change']:.2f} s")
-    med = {k: statistics.median(r[k] for r in results) for k in ("first_home", "home_again", "after_change")}
-    print(f"median: first Home {med['first_home']:.2f} s · Home again {med['home_again']:.2f} s · "
-          f"after a change {med['after_change']:.2f} s")
+        print(f"run {i + 1}: {_line(r)}")
+    print(f"median: {_line({k: statistics.median(r[k] for r in results) for k in results[0] if k != 'errors'})}")
 
 
 if __name__ == "__main__":

@@ -38,14 +38,16 @@ _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some s
 
 def render(ctx: ui.Context) -> None:
     st.title("Booking", anchor=False)
-    group_tab, time_tab = st.tabs(["Build a group schedule", "Find a time"])
+    # Only the open tab is worked out (picking the other one reruns the page). Both forms are always drawn,
+    # so what someone filled in on one tab is still there when they come back to it.
+    group_tab, time_tab = st.tabs(["Build a group schedule", "Find a time"], key="booking_tab", on_change="rerun")
     with group_tab:
-        _group_schedule(ctx)
+        _group_schedule(ctx, shown=group_tab.open)
     with time_tab:
-        _find_a_time(ctx)
+        _find_a_time(ctx, shown=time_tab.open)
 
 
-def _find_a_time(ctx: ui.Context) -> None:
+def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
     ui.section("Find a time")
     st.caption("Pick a program, dates and group size. Open time blocks come first, and every closed block says "
                "why. It only suggests times: nothing is booked.")
@@ -66,6 +68,8 @@ def _find_a_time(ctx: ui.Context) -> None:
                                  key="avail_support")
         btype = c[2].selectbox("Booking type", C.BOOKING_TYPES, key="avail_type")
         st.form_submit_button("Find open times", type="primary")
+    if not shown:
+        return
     if isinstance(dates, (list, tuple)) and len(dates) == 2:
         first, last = dates
     else:
@@ -98,8 +102,10 @@ def _find_a_time(ctx: ui.Context) -> None:
     m[3].metric("Staff needed", int(result["staff_needed"].iloc[0]),
                 help=f"{ui.plural(int(size), 'participant')} at support level {support}: one staff member per "
                      f"{C.SUPPORT_RATIO[support]} (this ratio is still to be confirmed)")
-    show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi",
-                                default=["Open", "Request only"], key="avail_show")
+    if "avail_show" not in st.session_state:  # first time, or back from the other tab: the last choice
+        st.session_state["avail_show"] = st.session_state.get("avail_show_kept", ["Open", "Request only"])
+    show = st.segmented_control("Show", ["Open", "Request only", "Blocked"], selection_mode="multi", key="avail_show")
+    st.session_state["avail_show_kept"] = show
     view = result[result["status"].isin(show or ["Open", "Request only", "Blocked"])].copy()
     if view.empty:
         hidden = ", ".join(f"{int(counts.get(k, 0))} {k.lower()}" for k in ("Open", "Request only", "Blocked")
@@ -212,7 +218,7 @@ def _board(placed: pd.DataFrame, days: list) -> None:
                     _card(p)
 
 
-def _group_schedule(ctx: ui.Context) -> None:
+def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
     ui.section("Build a group schedule")
     st.caption("Say what the group needs and Roundup places each activity in an open time block, with the same "
                "checks as Find a time. Then it checks the whole draft against every rule. Nothing is booked: you "
@@ -256,6 +262,8 @@ def _group_schedule(ctx: ui.Context) -> None:
                                                          help="Morning starts before noon; evening from 5 PM"),
             })
         st.form_submit_button("Build the schedule", type="primary")
+    if not shown:
+        return
 
     if isinstance(dates, (list, tuple)) and len(dates) == 2:
         first, last = dates
