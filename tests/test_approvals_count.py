@@ -1,6 +1,6 @@
-"""One count of what waits for a planner's yes (avail.waiting), the same on Home's To do, Team availability,
-Assignments and the page menu; Approve and Decline only for people in My programs; Coverage names the staff
-behind each number (volunteers stay counts); the Assign pop-up uses ?event= once.
+"""One count of what waits for a planner's yes (avail.waiting), the same on Home's To do and approvals tile,
+Team availability, Assignments and the page menu; Approve and Decline only for people in My programs;
+Coverage names the staff behind each number (volunteers stay counts); the Assign pop-up uses ?event= once.
 
 Invented people and events only. The pages run in sample mode with data/raw/ pointed at an empty folder,
 and the clock is pinned, so nothing depends on the real time of day."""
@@ -285,6 +285,13 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     assert errors(at) == []
     labels = [p.proto.label for p in at.get("page_link")]
     assert avail.label(found, "waiting for approval") in labels and f"Team availability ({n})" in labels
+    # Home: the approvals tile ("**1** time-off request to approve") and the line in the rail beside the
+    # schedule say the same number in the same words.
+    go(monkeypatch, at, "home")
+    assert errors(at) == []
+    assert avail.label(found) in [b.label.replace("**", "") for b in at.button]
+    rail = [re.sub(r"<[^>]+>", " ", m.value) for m in at.markdown if "waiting for approval" in m.value]
+    assert any(" ".join(avail.label(found, "waiting for approval").split()) in " ".join(r.split()) for r in rail)
     # Home's To do.
     snap = data.load_snapshot("sample")
     plans = planning.Plans.from_store(db)

@@ -396,23 +396,19 @@ def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, on: set[str]) ->
 # ---------------------------------------------------------------------------
 # The numbers for the day (tiles), per role
 # ---------------------------------------------------------------------------
-def _waiting_answers(ctx: ui.Context) -> int:
-    """Availability waiting for a program manager, counted as To do counts it: each week sent in, and each
-    time off or change of hours asked for on its own (a week's own rows count once, as the week). Only the
-    manager's programs, when they've picked any."""
-    staff = ctx.snap.staff
-    team = (set(staff.loc[staff["department"].isin(ctx.view.programs), "staff_id"]) if ctx.view.programs
-            else set(staff["staff_id"]))
-    n = 0
-    for table in ("availability_responses", "availability_patterns", "availability_exceptions"):
-        df = getattr(ctx.plans, table, None)
-        if df is None or df.empty:
-            continue
-        keep = (df["status"] == "proposed") & df["staff_id"].isin(team)
-        if table != "availability_responses" and "submission_id" in df.columns:
-            keep &= df["submission_id"].fillna("").astype(str) == ""
-        n += int(keep.sum())
-    return n
+def _waiting(ctx: ui.Context) -> dict[str, list]:
+    """What waits for this role's yes: the one count To do, Team availability, Assignments and the menu show
+    (avail.waiting_for; avail.to_approve is the number), so Home says the same. A role that can't approve
+    (store.RIGHTS) has nothing waiting for it."""
+    return avail.waiting_for(ctx) if ctx.can("approve") else {}
+
+
+def _after_number(found: dict, tail: str) -> str:
+    """avail.label's words without the number in front, for a tile or line that shows the number first:
+    "availability answers to approve", or for several kinds "to approve: 1 availability answer and 1
+    time-off request"."""
+    words = avail.label(found, tail)
+    return words.split(" ", 1)[1] if words else tail
 
 
 def _go_team() -> None:
@@ -483,9 +479,9 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
         second = {"n": working, "label": "people working" if working != 1 else "person working", "icon": "staff",
                   "ids": list(work["event_id"]) if not work.empty else []}
         if role == "Program manager":
-            waiting = _waiting_answers(ctx)
-            second = {"n": waiting, "icon": "approve",
-                      "label": "availability answer to approve" if waiting == 1 else "availability answers to approve",
+            found = _waiting(ctx)
+            waiting = avail.to_approve(found)
+            second = {"n": waiting, "icon": "approve", "label": _after_number(found, "to approve"),
                       "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
         tiles = [programs, second, red, orange, conf]
     with st.container(key="rb_kpis", horizontal=True):
@@ -515,7 +511,8 @@ def _rail_duty(ctx: ui.Context, day: date) -> None:
 
 
 def _rail_availability(ctx: ui.Context) -> None:
-    """Program managers and the volunteer team: answers waiting and how open requests are going."""
+    """Program managers, the volunteer team and Leadership: how open requests are going, and for a role that
+    approves (a program manager) what waits for its yes, counted as the tile and To do count it."""
     if ctx.view.role not in ("Program manager", "Volunteer team", "Leadership"):
         return
     reqs = ctx.plans.availability_requests
@@ -525,7 +522,8 @@ def _rail_availability(ctx: ui.Context) -> None:
     if ctx.view.role == "Program manager" and not reqs.empty:
         reqs = reqs[(reqs["audience"] == "instructors")
                     & reqs["department"].fillna("").isin([*ctx.view.programs, ""])]
-    waiting = _waiting_answers(ctx) if ctx.view.role != "Volunteer team" else 0
+    found = _waiting(ctx)
+    waiting = avail.to_approve(found)
     if reqs.empty and not waiting:
         return
     st.markdown(f"<div class='rb-rail-head'>{icons.icon('available')}Availability</div>", unsafe_allow_html=True)
@@ -536,8 +534,8 @@ def _rail_availability(ctx: ui.Context) -> None:
                      f"<span class='rb-muted'>{p['sent']} of {p['total']} sent · "
                      f"{html.escape(avail.due_text(r, ui.today(ctx)))}</span></div>")
     if waiting:
-        lines.append(f"<div class='rb-line'>{icons.icon('waiting')}<strong>{ui.plural(waiting, 'answer')}</strong> "
-                     "waiting for approval</div>")
+        lines.append(f"<div class='rb-line'>{icons.icon('waiting')}<strong>{waiting}</strong> "
+                     f"{html.escape(_after_number(found, 'waiting for approval'))}</div>")
     st.markdown("".join(lines), unsafe_allow_html=True)
     if ui.PAGES.get("team") is not None:
         st.page_link(ui.PAGES["team"], label="Team availability", icon=":material/arrow_forward:")

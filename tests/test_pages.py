@@ -410,9 +410,9 @@ def test_someone_roundup_cant_match_sees_no_colleagues_hours_on_conflicts():
                                                                                     "vehicle_double_booked"]
 
 
-def _to_do_count(db, programs: list[str]) -> int:
-    """To do's own count of what waits for a program manager's yes (its "approve" item's Todo.count), worked
-    out from the same store for the same programs, whatever words To do says it in."""
+def _to_do_approve(db, programs: list[str]):
+    """To do's own item for what waits for a program manager's yes (key "approve"; None when nothing waits),
+    worked out from the same store for the same programs."""
     from dataclasses import replace
 
     import pandas as pd
@@ -425,20 +425,23 @@ def _to_do_count(db, programs: list[str]) -> int:
     ctx = rui.Context(snap=snap, violations=pd.DataFrame(columns=rules.VIOLATION_COLUMNS), attention=pd.DataFrame(),
                       view=rui.View(role="Program manager", departments=list(programs)),
                       default_day=PINNED.date(), store=db, plans=plans)
-    return next((t.count for t in todo.items(ctx, now=PINNED) if t.key == "approve"), 0)
+    return next((t for t in todo.items(ctx, now=PINNED) if t.key == "approve"), None)
 
 
 def _approve_tile(at: AppTest) -> tuple[int, str]:
+    """Home's approvals tile: its number and the words after it ("availability answers to approve", or for
+    several kinds "to approve: 1 availability answer and 1 time-off request")."""
     for b in at.button:
-        found = re.fullmatch(r"\*\*(\d+)\*\* (availability answers? to approve)", b.label)
+        found = re.fullmatch(r"\*\*(\d+)\*\* ((?:[\w -]+ )?to approve(?:: [^*]+)?)", b.label)
         if found:
             return int(found.group(1)), found.group(2)
-    raise AssertionError("no availability tile on Home")
+    raise AssertionError("no approvals tile on Home")
 
 
 def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinned):
     """Run D: the manager's Home tile counted weeks sent in but not time off asked for on its own, and said
-    "1 availability answers to approve"."""
+    "1 availability answers to approve". It now shows the one count To do, Team availability, Assignments
+    and the menu show (avail.waiting_for), in the same words."""
     from roundup import data
     staff = run_page(monkeypatch, "my", "Staff member")
     who = staff.session_state["view_person"]
@@ -452,9 +455,14 @@ def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinne
     assert errors(manager) == []
     after, words = _approve_tile(manager)
     assert after == before + 1
-    assert words == ("availability answer to approve" if after == 1 else "availability answers to approve")
-    # The same number To do counts (Todo.count), not To do's words, which say what kind of answer it is.
-    assert after == _to_do_count(staff.session_state["_rb_store_sample"], [dept])
+    # The time off is named as what it is, with real plurals ("1 time-off request", never "1 ... requests").
+    assert "time-off request" in words
+    assert not re.search(r"\b1 (availability answers|time-off requests|changes to hours)\b", f"{after} {words}")
+    # The same number as To do (Todo.count), and the same kinds in the same words: To do says "Approve 1
+    # time-off request", the tile "1 time-off request to approve" (or the total first for several kinds).
+    item = _to_do_approve(staff.session_state["_rb_store_sample"], [dept])
+    assert item is not None and after == item.count
+    assert item.title.removeprefix("Approve ") in f"{after} {words}"
 
 
 def test_run_b_what_staff_send_reaches_a_manager_in_another_browser(monkeypatch, pinned):
@@ -519,10 +527,10 @@ def test_run_j_a_volunteers_answer_is_saved_at_once_and_counted(monkeypatch, pin
     assert errors(team) == [] and _sent_of(team, req["title"]) == (sent + 1, total)
 
 
-@pytest.mark.xfail(strict=False, reason="Run J, still open: the volunteer reminder list holds IDs made from names. "
-                   "The fix (a count, not IDs) belongs in roundup/views/team_availability.py; take this mark off "
-                   "when it lands.")
 def test_run_j_no_value_in_the_reminder_list_holds_part_of_a_name(monkeypatch, pinned):
+    """Run J: the volunteer reminder list held IDs made from names. Team availability now says how many
+    volunteers haven't answered and has no reminder list to download (Roundup has no HandsOn Connect IDs);
+    should one come back, no value in it may hold part of a volunteer's name."""
     import streamlit as st
 
     from roundup import data
