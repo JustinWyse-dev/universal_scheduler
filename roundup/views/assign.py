@@ -21,6 +21,7 @@ from .. import config as C
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
 from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, SELF_APPROVED, NotAllowed
+from . import offer as offer_view
 
 PAGE = "assign"
 KIND_WORDS = {"staff": "A person", "horse": "A horse", "room": "A room", "vehicle": "A vehicle",
@@ -47,6 +48,26 @@ def done(message: str) -> None:
     """Say what happened (it survives the rerun) and redraw with the change in the schedule."""
     st.session_state["_rb_assign_done"] = message
     st.rerun()
+
+
+def publish_drafts(ctx: ui.Context, table: str, ids: list[int], summary: str) -> int:
+    """Publish these drafts (the store checks the right again), then close the offers they fill
+    (views/offer.close_filled): someone asked to pick up a shift a published assignment or duty now covers
+    sees "Filled" instead of "Pick it up", and the manager's Home says "Filled another way". A draft fills
+    nothing, so only publishing closes an offer. Returns how many people's offers closed."""
+    ctx.store.publish(ctx.view.role, table, ids, summary)
+    return close_offers(ctx.store, ctx.view.role, ctx.snap.mode, table, ids)
+
+
+def close_offers(store, role: str, mode: str, table: str, ids: list[int]) -> int:
+    """Close the offers still open for the shifts these published rows fill: an assignment's event, or the
+    duty itself (its event is `duty-<id>`)."""
+    if table == "duties":
+        event_ids = [f"duty-{int(i)}" for i in ids]
+    else:
+        rows = [store.get(table, int(i)) for i in ids]
+        event_ids = [str(r["event_id"]) for r in rows if r is not None and r.get("event_id")]
+    return offer_view.close_filled(store, role, mode, event_ids) if event_ids else 0
 
 
 def show_done() -> None:
@@ -256,7 +277,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
             new_id = ctx.store.add("assignments", ctx.view.role, f"Draft: {summary}",
                                    created_by_role=ctx.view.role, status="draft", **asg)
         if go:  # the store checks the right to publish again
-            ctx.store.publish(ctx.view.role, table, [new_id], f"Published: {summary}")
+            publish_drafts(ctx, table, [new_id], f"Published: {summary}")
     except NotAllowed as e:
         st.error(str(e))
         return
@@ -462,7 +483,7 @@ def _duties_tab(ctx: ui.Context, day: date) -> None:
     drafts = [i for i in picked if ctx.store.get("duties", i)["status"] == "draft"]
     if c1.button(f"Publish {ui.plural(len(drafts), 'draft')}", key="duty_pub", disabled=not drafts or not ctx.can("publish"),
                  icon=":material/publish:", type="primary"):
-        ctx.store.publish(ctx.view.role, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
+        publish_drafts(ctx, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
         ui.bump("duty_pick")
         done(f"Published {ui.plural(len(drafts), 'duty', 'duties')}: everyone in Roundup sees them now.")
     if c2.button("Open", key="duty_open", icon=":material/open_in_new:"):
@@ -923,7 +944,7 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
             for t in ("assignments", "duties"):
                 ids = [it["id"] for it in clean if it["table"] == t]
                 if ids:
-                    ctx.store.publish(ctx.view.role, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
+                    publish_drafts(ctx, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
             done(f"Published {ui.plural(len(clean), 'draft')}.")
     if counted is None:
         _draft_cards(ctx, items)
@@ -954,8 +975,8 @@ def _draft_cards(ctx: ui.Context, items: list[dict]) -> None:
             k = ui.wkey("pub", it["table"], it["id"])
             if c1.button("Publish", key=k, icon=":material/publish:", disabled=not (anyway and ctx.can("publish")),
                          type="primary" if not it["conflicts"] else "secondary"):
-                ctx.store.publish(ctx.view.role, it["table"], [it["id"]], f"Published: {it['text']} ({it['when']})"
-                                  + (" despite a conflict" if it["conflicts"] else ""))
+                publish_drafts(ctx, it["table"], [it["id"]], f"Published: {it['text']} ({it['when']})"
+                               + (" despite a conflict" if it["conflicts"] else ""))
                 done(f"Published: {it['text']}.")
             ui.name_button(k, f"Publish: {it['text']}")
             k = ui.wkey("discard", it["table"], it["id"])

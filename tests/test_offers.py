@@ -151,13 +151,21 @@ def test_the_first_to_confirm_gets_it_and_the_others_see_it_taken():
     assert not any(t.title == "Find an instructor for AR - Open Group" for t in todo.items(pm, now=NOW))
 
 
-def test_filled_another_way_shows_as_taken_too():
+def test_filled_another_way_says_filled_not_taken():
+    """Nobody asked picked it up, so it isn't "Taken": still open with its need filled another way (a
+    published assignment), or closed as filled, it says "Filled", for the person's information."""
     db = fresh()
     db.offer_shift(PM, "open", "staff", ["sky-larch"])
     db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
            status="published", created_by_role=PM)
     [t] = picks(db, STAFF, "sky-larch")
-    assert t.title == "Taken: AR - Open Group" and t.info
+    assert (t.title, t.info, t.action, t.offer_id) == ("Filled: AR - Open Group", True, "details", 0)
+    assert t.detail.endswith("filled another way, so it doesn't need anyone now") and "Taken" not in t.title
+    # Closed as filled (store.close_filled_offers), it reads the same: it never drops out unexplained.
+    assert db.close_filled_offers(PM, "open", "staff", "Closed the offer of AR - Open Group") == 1
+    assert db.rows("shift_offers").iloc[0]["status"] == store.OFFER_FILLED
+    assert [(x.key, x.title) for x in picks(db, STAFF, "sky-larch")] == [
+        (f"offer-filled-{offer_id(db, 'sky-larch', 'open')}", "Filled: AR - Open Group")]
 
 
 def test_no_thanks_clears_it_and_the_manager_can_withdraw_the_rest():
@@ -369,7 +377,8 @@ def test_an_offer_for_a_need_filled_another_way_closes_and_says_why(planner_view
     assert got == store.TAKE_FILLED and set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
     assert offer_view.TAKE_WORDS[got].format(w="AR - Open Group") == (
         "Sorry, AR - Open Group was filled another way, so it doesn't need anyone now.")
-    assert len(db.rows("assignments")) == 1 and picks(db, STAFF, "sky-larch") == []
+    assert len(db.rows("assignments")) == 1
+    assert [(t.title, t.info) for t in picks(db, STAFF, "sky-larch")] == [("Filled: AR - Open Group", True)]
     # The manager's Home says so too.
     [b] = offers.batches(ctx_for(db, PM).plans)
     assert b["state"] == "filled" and offers.status_words(b, str) == "Filled another way"
@@ -387,7 +396,9 @@ def test_back_on_a_shift_the_offers_made_while_it_was_open_close(planner_view):
     assert offer_view.close_filled(db, STAFF, "sample") == 1
     status = db.rows("shift_offers").set_index("event_id")["status"]
     assert status["pat"] == store.OFFER_FILLED and status["open"] == store.OFFER_OPEN
-    assert [t.title for t in picks(db, STAFF, "ash-cedar")] == ["Pick up AR - Open Group"]
+    # Ash keeps the open group to pick up; the closed one stays, for information, as filled.
+    assert [(t.title, t.info) for t in picks(db, STAFF, "ash-cedar")] == [
+        ("Pick up AR - Open Group", False), ("Filled: AR - Pat Group", True)]
     log = db.rows("audit_log").iloc[-1]
     assert log["summary"].startswith("Closed the offer of AR - Pat Group: it was filled another way")
     # A manager's still-open offer for a need filled since reads as filled, with nothing to withdraw.
@@ -433,6 +444,38 @@ def test_a_draft_fills_nothing_so_the_offer_stays_open_and_can_be_taken(planner_
     [b] = [b for b, _ in offer_view.mine(ctx_for(db, PM)) if b["event_id"] == "open"]
     assert (b["state"], b["open"]) == ("filled", [])
     assert offer_view.close_filled(db, PM, "sample") == 1
+
+
+def test_publishing_on_assignments_closes_the_offers_it_fills(planner_view):
+    """Every Publish on Assignments (the Assign pop-up's "Assign and publish", the Drafts tab, a draft's card,
+    the Duties tab) goes through assign.publish_drafts, which closes the offers the published plan fills: the
+    people asked see "Filled" at once, not a "Pick it up" that take_offer would only refuse."""
+    from roundup.views import assign
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch", "ash-cedar"])
+    draft = db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
+                   status="draft", created_by_role=PM)
+    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up AR - Open Group"]  # a draft fills nothing
+    assert assign.publish_drafts(ctx_for(db, PM), "assignments", [draft], "Published: Ash on the open group") == 2
+    assert db.get("assignments", draft)["status"] == "published"
+    assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
+    assert [(t.title, t.info) for t in picks(db, STAFF, "sky-larch")] == [("Filled: AR - Open Group", True)]
+    assert picks(db, STAFF, "ash-cedar") == []  # Ash is on it now
+    [b] = offers.batches(ctx_for(db, PM).plans)
+    assert b["state"] == "filled" and offers.status_words(b, str) == "Filled another way"
+    # A duty is its own shift ("duty-<id>"): someone put on it in a draft, then published, closes its offer too.
+    duty = db.add("duties", PM, "Barn chores", title="Barn chores", kind="barn", department="Recreation",
+                  day="2026-12-18", start_time="13:00", end_time="14:00", staff_id="", location="Barn",
+                  status="published", created_by_role=PM)
+    db.offer_shift(PM, f"duty-{duty}", "staff", ["sky-larch"])
+    db.update("duties", duty, PM, "Draft: Ash on Barn chores", staff_id="ash-cedar", status="draft")
+    assert assign.close_offers(db, PM, "sample", "duties", [duty]) == 0  # still a draft: nothing closes
+    assert assign.publish_drafts(ctx_for(db, PM), "duties", [duty], "Published 1 duty") == 1
+    assert db.get("shift_offers", offer_id(db, "sky-larch", f"duty-{duty}"))["status"] == store.OFFER_FILLED
+    # Publishing what fills no offered shift closes nothing.
+    other = db.add("assignments", PM, "Sky on Pat's group", event_id="pat", kind="staff", value="sky-larch",
+                   status="draft", created_by_role=PM)
+    assert assign.publish_drafts(ctx_for(db, PM), "assignments", [other], "Published: Sky on Pat's group") == 0
 
 
 def test_someone_roundup_doesnt_know_is_someone_never_an_id():

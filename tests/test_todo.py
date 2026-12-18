@@ -245,6 +245,27 @@ def test_a_sub_is_asked_to_confirm_covering_for_someone():
     assert not any(t.key.startswith("cover-") for t in todo.items(context(db, STAFF, "sky-larch"), now=NOW))
 
 
+def test_someone_not_on_the_staff_list_is_someone_never_an_id():
+    """A person the staff list no longer has (off the shared calendars, say) is "Someone", as
+    ui.name_or_someone says it: in the manager's "can't make it" and in a sub's "Cover … for", never a raw id."""
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED)
+    without_pat = staff_df(person("sky-larch", name="Sky Larch"),
+                           person("wren-vale", role="volunteer", name="Wren Vale", hourly=False))
+    manager = todo.items(context(db, PM, programs=["Recreation"], staff=without_pat), now=NOW)
+    ask = next(t for t in manager if t.key == "declined-tomorrow-pat-ember")
+    assert ask.detail == "Someone can't make it"
+    db.add("assignments", PM, "Sky in place of Pat", event_id="tomorrow", kind="staff", value="sky-larch",
+           replaces="pat-ember", status="published", created_by_role=PM)
+    cover = next(t for t in todo.items(context(db, STAFF, "sky-larch", staff=without_pat), now=NOW)
+                 if t.key.startswith("cover-"))
+    assert cover.title == "Cover Thu Dec 17, 12:45 PM AR - Afternoon Group for someone"
+    assert not any("pat-ember" in f"{t.title} {t.detail}" for t in [*manager, cover])
+    # On the staff list, they're named as before.
+    assert todo._who(context(db, PM), "pat-ember", set()) == "Pat E."
+    assert todo._who(context(db, PM), "wren-vale", {"wren-vale"}, start=False) == "a volunteer"
+
+
 def test_a_volunteer_who_cant_make_it_is_never_named_to_the_volunteer_team():
     db = fresh()
     evs = events(ev("HR - Sample Lesson", start="2026-12-17 10:00", end="2026-12-17 11:00", event_type="session",

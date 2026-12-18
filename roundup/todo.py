@@ -35,7 +35,7 @@ import pandas as pd
 from . import avail, catalog, groupsplan, offers, people, planning, readiness, rules, skisync
 from . import config as C
 from . import needs as needs_mod
-from .store import OFFER_GONE, OFFER_OPEN
+from .store import OFFER_FILLED, OFFER_GONE, OFFER_OPEN
 
 SHIFT_DAYS = C.MY_SCHEDULE_DAYS   # shifts to confirm: the next two weeks, as My schedule shows
 NO_INSTRUCTOR_DAYS = 7            # a program manager's lessons with nobody to teach them
@@ -188,11 +188,15 @@ def _names(ctx) -> dict[str, str]:
     return dict(zip(staff["staff_id"], staff["name"])) if not staff.empty else {}
 
 
-def _who(ctx, staff_id: str, vols: set[str]) -> str:
-    """'Pat E.', or 'A volunteer' (volunteers are never named to others)."""
-    if staff_id in vols:
-        return "A volunteer"
-    return people.short_name(_names(ctx).get(staff_id, staff_id))
+def _who(ctx, staff_id: str, vols: set[str], start: bool = True) -> str:
+    """'Pat E.'; 'A volunteer' (volunteers are never named to others); 'Someone' for a person not on the staff
+    list (no longer on the shared calendars, say), as ui.name_or_someone says it: never a raw id. Inside a
+    sentence (start=False): 'a volunteer', 'someone'."""
+    name = _names(ctx).get(staff_id) if staff_id not in vols else None
+    if isinstance(name, str) and name.strip():
+        return people.short_name(name)
+    who = "A volunteer" if staff_id in vols else "Someone"
+    return who if start else who[:1].lower() + who[1:]
 
 
 def _upcoming(events: pd.DataFrame, now: datetime, days: int) -> pd.DataFrame:
@@ -317,7 +321,8 @@ def _shifts(ctx, staff_id: str, now: datetime) -> list[Todo]:
             item = _shift(ev, staff_id, today)
             item.key = f"cover-{ev['event_id']}-{staff_id}"
             item.icon = "people"
-            item.title = f"Cover {d:%a %b} {d.day}, {at_words(ev, today).split(', ')[-1]} {ev['title']} for {_who(ctx, instead, vols)}"
+            item.title = (f"Cover {d:%a %b} {d.day}, {at_words(ev, today).split(', ')[-1]} {ev['title']} "
+                          f"for {_who(ctx, instead, vols, start=False)}")
             item.detail = f"{_event_line(ev)} · you're taking it over"
             out.append(item)
         elif d <= today + timedelta(days=1):
@@ -357,8 +362,8 @@ def _time_off_waiting(plans: planning.Plans, staff_id: str, today: date) -> list
 
 
 def _offers(ctx, staff_id: str, now: datetime) -> list[Todo]:
-    """Open shifts a manager offered this person ("Pick it up"). One someone else took first (or that was
-    filled another way) stays, for their information, until it starts."""
+    """Open shifts a manager offered this person ("Pick it up"). One someone else took first ("Taken: …") or
+    that was filled another way ("Filled: …") stays, for their information, until it starts."""
     mine = offers.for_person(ctx.plans, staff_id)
     events = ctx.snap.events
     if mine.empty or events.empty:
@@ -382,10 +387,17 @@ def _offers(ctx, staff_id: str, now: datetime) -> list[Todo]:
                             detail=f"{line} · {offers.NEED_WORDS.get(r['kind'], 'needs someone')}", due=due,
                             when=at_words(ev, today), urgency=urgency(d, today), icon="add", action="offer",
                             event_ids=(ev["event_id"],), staff_id=staff_id, offer_id=int(r["id"])))
-        elif r["status"] in (OFFER_OPEN, OFFER_GONE):
+        elif r["status"] == OFFER_GONE:
             out.append(Todo(key=f"offer-gone-{r['id']}", title=f"Taken: {ev['title']}",
                             detail=f"{line} · someone else picked it up first", due=due, icon="block", info=True,
                             action="details", label="Details", event_ids=(ev["event_id"],), staff_id=staff_id))
+        elif r["status"] in (OFFER_OPEN, OFFER_FILLED):
+            # Still open but filled another way since (a published assignment, say), or closed as filled: nobody
+            # picked it up, so it isn't "Taken".
+            out.append(Todo(key=f"offer-filled-{r['id']}", title=f"Filled: {ev['title']}",
+                            detail=f"{line} · filled another way, so it doesn't need anyone now", due=due,
+                            icon="block", info=True, action="details", label="Details",
+                            event_ids=(ev["event_id"],), staff_id=staff_id))
     return out
 
 

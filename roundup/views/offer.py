@@ -8,11 +8,12 @@
   their list (store.Store.pass_offer); Decide later only closes the question, and the offer stays.
 - `close_filled`: when a need is filled another way, the offers still open for it close ("Filled another
   way"), so nobody asked keeps a "Pick it up" for it. Called where a need gets filled: an offer taken here,
-  and someone who said they can't make it saying they can after all (views/answer.py). Filled means with
-  published plans only, as the people asked see it: a draft fills nothing until it's published.
+  someone who said they can't make it saying they can after all (views/answer.py), and drafts published on
+  Assignments (views/assign.publish_drafts). Filled means with published plans only, as the people asked
+  see it: a draft fills nothing until it's published.
 - `mine`, `offer_line`, `withdraw_button`: what a manager offered and who took it (Home draws the list).
 
-Words stay plain: "Pick it up", "No thanks", "Taken". No reason is asked for saying no.
+Words stay plain: "Pick it up", "No thanks", "Taken", "Filled". No reason is asked for saying no.
 """
 from __future__ import annotations
 
