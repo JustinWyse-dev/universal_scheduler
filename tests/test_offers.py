@@ -665,3 +665,18 @@ def test_back_on_a_shift_from_my_schedule_closes_its_offers(monkeypatch):
     assert errors(at) == []
     assert planning.answer_for(planning.Plans.from_store(db), eid, sid) == "confirmed"
     assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
+
+
+def test_find_someone_opens_open_needs_only_for_a_shift_it_can_offer():
+    """Home's "Find someone" opens Open needs on the shift (worked out afresh) when it can be offered from
+    there. A draft, which only planners see, stays on Assignments; so does a shift no longer in the schedule."""
+    from roundup.views import home
+    db = fresh()
+    evs = events(
+        ev("AR - Open Group", start="2026-12-18 09:00", end="2026-12-18 11:00", notes="NOT STAFFED", event_id="open"),
+        ev("AR - Draft Group", start="2026-12-18 13:00", end="2026-12-18 15:00", notes="NOT STAFFED",
+           event_id="draft", status="draft"))
+    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert home.can_offer_now(pm, "open")
+    assert not home.can_offer_now(pm, "draft") and not home.can_offer_now(pm, "gone")
+    assert not home.can_offer_now(context(db, "Leadership", evs=evs, staff=crew()), "open")

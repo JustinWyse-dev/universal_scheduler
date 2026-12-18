@@ -26,8 +26,9 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import avail, icons, overlay, people, planning, readiness, rules, todo, ui
+from .. import avail, icons, offers, overlay, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
+from .. import store as rstore
 from . import answer, offer
 from .my_schedule import UNMATCHED
 from .programs import _cell
@@ -59,6 +60,13 @@ def _todo_text(t: todo.Todo) -> str:
             + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + "</div></div>")
 
 
+def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
+    """Open needs can open this shift's Who could cover (?offer=): it's published and still needs someone
+    this role may offer it to. Otherwise (a draft, say) "Find someone" stays the Assignments page."""
+    ev = ctx.by_id.get(event_id)
+    return ev is not None and any(rstore.can_offer(ctx.view.role, k) for k, _ in offers.offerable(ev))
+
+
 def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
     """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it."""
     if t.action == "offer":
@@ -74,7 +82,8 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
         st.button(label, key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(list(t.event_ids), PAGE, heading))
         ui.name_button(f"{k}-see", f"{label}: {t.title}")
-    if t.action == "assign" and len(t.event_ids) == 1 and ui.PAGES.get("needs") is not None:
+    if t.action == "assign" and len(t.event_ids) == 1 and ui.PAGES.get("needs") is not None \
+            and can_offer_now(ctx, t.event_ids[0]):
         # Find someone from what's open now: Open needs works out the need afresh and lists who is free
         # now (never someone who said they can't make it), to offer it to or assign.
         st.page_link(ui.PAGES["needs"], label=t.label or "Find someone", icon=_PAGE_ICONS["needs"],
