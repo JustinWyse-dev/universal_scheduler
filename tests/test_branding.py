@@ -5,6 +5,8 @@ from __future__ import annotations
 import itertools
 import math
 
+import pytest
+
 from roundup import config as C
 
 
@@ -161,3 +163,51 @@ def test_dark_palette_text_meets_aa():
         for fg in ("ink", "heading", "muted", "link"):
             assert contrast(ui.DARK[fg], ui.DARK[bg]) >= 4.5, (fg, bg)
             assert contrast(ui.LIGHT[fg], ui.LIGHT[bg]) >= 4.5, (fg, bg)
+
+
+# The Calendar's chips and the line under each day's name, in every theme: (dark, high contrast).
+THEMES = {"light": (False, False), "dark": (True, False), "light_hc": (False, True), "dark_hc": (True, True)}
+PAGE_BACKGROUND = {False: "#FFFFFF", True: "#0E1117"}  # .streamlit/config.toml
+
+
+def _palette(dark: bool, high_contrast: bool) -> dict[str, str]:
+    from roundup import ui
+    if high_contrast:
+        return ui.DARK_HC if dark else ui.LIGHT_HC
+    return ui.DARK if dark else ui.LIGHT
+
+
+@pytest.mark.parametrize("name", THEMES)
+def test_calendar_chips_read_in_every_theme(name):
+    from roundup.views import calendar_view as cv
+    dark, hc = THEMES[name]
+    p = _palette(dark, hc)
+    for kind in cv.CHIPS:
+        c = cv.chip_colors(kind, dark, hc, p["card"], p["ink"])
+        need = 7 if hc and kind != "cancelled" else 4.5
+        assert contrast(c["text"], c["fill"]) >= need, (name, kind, round(contrast(c["text"], c["fill"]), 2))
+        # The chip's edge shows on the page, so the quiet chips (ready, unknown) are still seen as chips.
+        for bg in (PAGE_BACKGROUND[dark], p["card"]):
+            assert contrast(c["border"], bg) >= 3, (name, kind, bg, round(contrast(c["border"], bg), 2))
+
+
+@pytest.mark.parametrize("name", THEMES)
+def test_calendar_day_lines_read_in_every_theme(name):
+    from roundup.views import calendar_view as cv
+    dark, hc = THEMES[name]
+    p = _palette(dark, hc)
+    # The bar beside a day's line is a mark people need to see (3:1 against the header's card color) ...
+    for level in ("red", "orange", "conflict", "ok"):
+        bar = cv.day_bar(level, dark, hc, p["card"])
+        assert contrast(bar, p["card"]) >= 3, (name, level, bar, round(contrast(bar, p["card"]), 2))
+    # ... and red stays red where it can: the filled card's own red, unless that is too dark to see.
+    if name != "dark_hc":
+        from roundup import theme
+        assert cv.day_bar("red", dark, hc, p["card"]) == theme.STATUS_COLORS[name]["no_instructor"]["fill"]
+    # Its words: ink on a day with a problem, the quieter muted color on a ready day.
+    need = 7 if hc else 4.5
+    for word in ("ink", "muted"):
+        assert contrast(p[word], p["card"]) >= need, (name, word)
+    from datetime import date
+    css = cv._day_lines_css({date(2026, 12, 15): cv.DayLine(lessons=2, red=1)}, p, dark, hc)
+    assert f"color: {p['ink']}; font-weight: 700;" in css and f"color: {p['muted']}; }}" in css

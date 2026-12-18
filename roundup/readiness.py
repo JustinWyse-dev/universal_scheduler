@@ -5,8 +5,9 @@ The highest status wins:
 
 1. **No instructor** (red): a lesson or program with nobody to teach it (`needs.needs_of`: the ski or
    Equestrian sheet has no instructor, the Outlook "Not Staffed" category, a Roundup duty with nobody on
-   it, or fewer staff than Salesforce expects).
-2. **Needs people** (orange): volunteers still needed ("Needs 2 vols"), or a horse short.
+   it, or fewer staff than Salesforce expects), or one whose instructors are all on time off.
+2. **Needs people** (orange): volunteers still needed ("Needs 2 volunteers"), a horse short, or staff
+   short because someone on it is on time off ("Needs 1 more staff").
 3. **Ready** (green, quiet): only when the data proves it: an instructor is on it and nothing is missing.
 4. **Staffing unknown** (neutral): the source can't tell us the staffing (a Salesforce ski offering, a
    group estimate, an Outlook program with nobody invited).
@@ -15,12 +16,18 @@ The highest status wins:
 Events that aren't staffed programs (shifts, time off, vehicles, rooms, lodge stays, meetings) get
 `applies=False`: no staffing chip at all.
 
+Who is away: `status_of` and `statuses` take an optional `away(staff_id, day) -> bool` test
+(`planning.time_off` has that shape). Without one, nobody is away. The reason is never shown: only
+"on time off".
+
 Conflicts (rules.py) are separate: a badge on a card of any status.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Callable
 
 import pandas as pd
 
@@ -43,12 +50,14 @@ NEED_RULES = {
 STAFFED_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")
 _RESORT_AT_RE = re.compile(r"\bAt (" + "|".join(re.escape(v) for v in C.SKI_RESORTS.values()) + r")\b")
 RESORT_CODES = {v: k for k, v in C.SKI_RESORTS.items()}
+# Is this person away (on time off) on this day? planning.time_off(plans, staff_id, day) has this shape.
+Away = Callable[[str, date], bool]
 
 
 @dataclass(frozen=True)
 class Status:
     key: str
-    label: str           # "No instructor", "Needs 2 vols", "Ready", "Staffing unknown", "Cancelled"
+    label: str           # "No instructor", "Needs 2 volunteers", "Ready", "Staffing unknown", "Cancelled"
     detail: str = ""     # why, in plain words
     rule_id: str = ""    # need_instructor, need_volunteers… ("" for ready, unknown and cancelled)
     count: int = 0       # how many are missing
@@ -64,7 +73,7 @@ class Status:
 
     @property
     def chip(self) -> str:
-        """'✕ No instructor', '! Needs 2 vols', '✓ Ready' (icon and words: never color alone)."""
+        """'✕ No instructor', '! Needs 2 volunteers', '✓ Ready' (icon and words: never color alone)."""
         return f"{self.icon} {self.label}" if self.applies else ""
 
 
@@ -73,15 +82,49 @@ def _roles(ev) -> list[str]:
     return list(roles) if isinstance(roles, (list, tuple)) else []
 
 
-def has_instructor(ev, volunteer_ids=frozenset()) -> bool:
-    """Someone who isn't a volunteer is on it (an instructor, staff member or lead)."""
+def instructors(ev, volunteer_ids=frozenset()) -> list[str]:
+    """Everyone on it who isn't a volunteer (instructors, staff members and leads), in order."""
     staff = ev.get("staff") if isinstance(ev.get("staff"), (list, tuple)) else []
     roles = _roles(ev)
-    for i, sid in enumerate(staff):
-        role = roles[i] if i < len(roles) else ""
-        if role != "volunteer" and sid not in volunteer_ids:
-            return True
-    return False
+    return [sid for i, sid in enumerate(staff)
+            if (roles[i] if i < len(roles) else "") != "volunteer" and sid not in volunteer_ids]
+
+
+def has_instructor(ev, volunteer_ids=frozenset()) -> bool:
+    """Someone who isn't a volunteer is on it (an instructor, staff member or lead)."""
+    return bool(instructors(ev, volunteer_ids))
+
+
+def _days(ev) -> list[date]:
+    """The days an event covers (an all-day event's end is the next midnight, so it isn't one of them)."""
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    last = (end - pd.Timedelta(microseconds=1)).date() if end > start else start.date()
+    return [start.date() + timedelta(days=i) for i in range(min((last - start.date()).days, 31) + 1)]
+
+
+def _on_time_off(ev, people_on_it: list[str], away: Away | None) -> list[str]:
+    """Who on the list is away on any day of the event. Nobody, without an away test."""
+    if away is None or not people_on_it:
+        return []
+    days = _days(ev)
+    return [sid for sid in people_on_it if any(away(sid, d) for d in days)]
+
+
+def _away_words(n_away: int, n_all: int) -> str:
+    """Plain words, never the reason: 'The instructor on it is on time off.'"""
+    if n_away == n_all:
+        if n_all == 1:
+            return "The instructor on it is on time off."
+        return ("Both instructors" if n_all == 2 else f"All {n_all} instructors") + " on it are on time off."
+    return f"{n_away} of the {n_all} instructors on it {'is' if n_away == 1 else 'are'} on time off."
+
+
+def _staff_needed(ev, n_on_it: int) -> int:
+    """How many staff it needs: what Salesforce expects, or else everyone who was put on it."""
+    expected = ev.get("staff_expected")
+    if ev.get("source") == "portal" and expected is not None and pd.notna(expected):
+        return int(expected)
+    return n_on_it
 
 
 def applies(ev) -> bool:
@@ -90,21 +133,37 @@ def applies(ev) -> bool:
     return ev.get("event_type") in STAFFED_TYPES and not (ev.get("all_day") and ev.get("event_type") == "banner")
 
 
-def status_of(ev, volunteer_ids=frozenset()) -> Status:
-    """The one status for an event (a dict or a row). See the module docstring for the order."""
+def status_of(ev, volunteer_ids=frozenset(), away: Away | None = None) -> Status:
+    """The one status for an event (a dict or a row). See the module docstring for the order.
+
+    With an `away` test, an event whose instructors are all on time off has no instructor, and one left
+    short of the staff it needs needs more staff; both say "on time off". away=None changes nothing."""
     if ev.get("status") == "cancelled":
         return Status(CANCELLED, WORDS[CANCELLED], "Cancelled: it needs nothing.", applies=applies(ev))
     found = {kind: (n, detail) for kind, n, detail in needs_mod.needs_of(ev)}
+    on_it = instructors(ev, volunteer_ids)
+    gone = _on_time_off(ev, on_it, away)
+    here = len(on_it) - len(gone)
+    off = _away_words(len(gone), len(on_it)) if gone else ""
     for kind in ("instructor", "staff"):
         if kind in found:
             n, detail = found[kind]
-            if kind == "staff" and has_instructor(ev, volunteer_ids):
-                # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
-                return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
+            detail = f"{detail}. {off}" if off else detail
+            if kind == "staff":
+                n += len(gone)  # the ones on time off are missing too
+                if here:
+                    # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
+                    return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
             return Status(NO_INSTRUCTOR, "No instructor", detail, f"need_{kind}", n)
+    if gone:
+        need = _staff_needed(ev, len(on_it))
+        if not here:  # everyone put on it is away: nobody is left to teach it
+            return Status(NO_INSTRUCTOR, "No instructor", off, "need_instructor", max(need, 1))
+        if need > here:
+            return Status(NEEDS, f"Needs {need - here} more staff", off, "need_staff", need - here)
     if "volunteers" in found:
         n, detail = found["volunteers"]
-        return Status(NEEDS, f"Needs {n} vol{'s' if n != 1 else ''}", detail, "need_volunteers", n)
+        return Status(NEEDS, f"Needs {n} volunteer{'s' if n != 1 else ''}", detail, "need_volunteers", n)
     if "horse" in found:
         n, detail = found["horse"]
         return Status(NEEDS, f"Needs {n} horse{'s' if n != 1 else ''}", detail, "need_horse", n)
@@ -121,11 +180,11 @@ def status_of(ev, volunteer_ids=frozenset()) -> Status:
     return Status(UNKNOWN, WORDS[UNKNOWN], why)
 
 
-def statuses(events: pd.DataFrame, volunteer_ids=frozenset()) -> dict[str, Status]:
-    """event_id -> Status for a frame of events."""
+def statuses(events: pd.DataFrame, volunteer_ids=frozenset(), away: Away | None = None) -> dict[str, Status]:
+    """event_id -> Status for a frame of events (`away` as in status_of)."""
     if events is None or events.empty:
         return {}
-    return {ev["event_id"]: status_of(ev, volunteer_ids) for ev in events.to_dict("records")}
+    return {ev["event_id"]: status_of(ev, volunteer_ids, away) for ev in events.to_dict("records")}
 
 
 def counts(st_by_id: dict[str, Status]) -> dict[str, int]:
@@ -163,14 +222,39 @@ def program_and_people(ev, w: dict[str, list[str]]) -> tuple[str, list[str]]:
     return title, shown
 
 
-def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool) -> str:
-    """'Vols 1/3', 'Vols 2', or with names 'Vols 2/3: Sam R., Lee K.' (Day, Agenda and details only)."""
-    listed = [v for v in (w.get("vol") or []) if not v.endswith("needed")]
-    need = st.count if st.rule_id == "need_volunteers" else 0
-    if not listed and not need:
-        return ""
-    text = f"Vols {len(listed)}/{len(listed) + need}" if need else f"Vols {len(listed)}"
-    if names and listed:
+def volunteers_on(w: dict[str, list[str]]) -> list[str]:
+    """The volunteers named on it (not the "2 needed" a note may ask for)."""
+    return [v for v in (w.get("vol") or []) if not v.endswith("needed")]
+
+
+def volunteers_needed(ev) -> int:
+    """How many more volunteers the event asks for (needs.needs_of), whatever status wins: a lesson with no
+    instructor, or short of staff, can be short of volunteers too. 0 once it is cancelled: it needs nothing."""
+    if ev.get("status") == "cancelled":
+        return 0
+    return next((n for kind, n, _ in needs_mod.needs_of(ev) if kind == "volunteers"), 0)
+
+
+def volunteer_counts(w: dict[str, list[str]], st: Status, ev=None) -> tuple[int, int]:
+    """(volunteers on it, volunteers still needed). Give the event: its need then counts whatever status
+    wins. Without it only a status about volunteers carries the number, so a red card's need is missed."""
+    need = volunteers_needed(ev) if ev is not None else (st.count if st.rule_id == "need_volunteers" else 0)
+    return len(volunteers_on(w)), need
+
+
+def volunteers_text(have: int, need: int) -> str:
+    """'1 of 3 volunteers' when some are still needed, else '2 volunteers' ('' for none)."""
+    if need:
+        return f"{have} of {have + need} volunteer{'s' if have + need != 1 else ''}"
+    return f"{have} volunteer{'s' if have != 1 else ''}" if have else ""
+
+
+def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool, ev=None) -> str:
+    """'1 of 3 volunteers', '2 volunteers', or with names '2 of 3 volunteers: Sam R., Lee K.' (Day,
+    Agenda and details only). Written in full: '2/3' reads like a date. `ev` as in volunteer_counts."""
+    listed = volunteers_on(w)
+    text = volunteers_text(*volunteer_counts(w, st, ev))
+    if text and names and listed:
         text += ": " + ", ".join(people.short_name(v) for v in listed[:4]) + (" …" if len(listed) > 4 else "")
     return text
 
@@ -189,7 +273,7 @@ def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = Fals
         bits.append(", ".join(teach[:teach_limit]) + (f" +{len(teach) - teach_limit}" if len(teach) > teach_limit else ""))
     if part:
         bits.append(", ".join(part[:3]))
-    vols = volunteer_bits(w, st, vol_names)
+    vols = volunteer_bits(w, st, vol_names, ev)
     if vols:
         bits.append(vols)
     where = place(ev)
