@@ -395,6 +395,44 @@ def test_back_on_a_shift_the_offers_made_while_it_was_open_close(planner_view):
     assert (b["state"], b["open"], offers.status_words(b, str)) == ("filled", [], "Filled another way")
 
 
+def test_a_draft_fills_nothing_so_the_offer_stays_open_and_can_be_taken(planner_view):
+    """The people asked never see drafts, and a draft may never be published: only a published assignment
+    fills an offered shift. A draft the manager saves meanwhile (Who could cover > Assign someone) leaves the
+    offer open, Withdraw included, and the person asked can still pick it up."""
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch"])
+    sky = offer_id(db, "sky-larch", "open")
+    db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
+           status="draft", created_by_role=PM)
+    pm = ctx_for(db, PM)
+    assert offers.offerable(pm.by_id["open"]) == []  # covered in the manager's own view, by the draft
+    # The manager's Home: still waiting, with someone to withdraw it from.
+    [b] = [b for b, _ in offer_view.mine(pm) if b["event_id"] == "open"]
+    assert (b["state"], b["open"], offers.status_words(b, str)) == ("open", ["sky-larch"],
+                                                                      "Offered to 1 person · waiting")
+    # Nothing closes it: not someone back on a shift (views/answer.py), not a pick-up elsewhere.
+    assert offer_view.close_filled(db, STAFF, "sample") == 0
+    assert db.get("shift_offers", sky)["status"] == store.OFFER_OPEN
+    # Sky still sees it, and picking it up works.
+    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up AR - Open Group"]
+    assert db.take_offer(STAFF, "sky-larch", sky, what="AR - Open Group", who="Sky L.",
+                         needed=offer_view.still_needed_now(db, "sample")) == store.TAKE_OK
+    a = db.rows("assignments")
+    assert list(a.loc[a["status"] == "published", "value"]) == ["sky-larch"]
+    [b] = [b for b, _ in offer_view.mine(ctx_for(db, PM)) if b["event_id"] == "open"]
+    assert b["state"] == "taken"
+    # Published, an assignment fills it, whatever drafts sit beside it.
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch"])
+    db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
+           status="published", created_by_role=PM)
+    db.add("assignments", PM, "Pat on the open group", event_id="open", kind="staff", value="pat-ember",
+           status="draft", created_by_role=PM)
+    [b] = [b for b, _ in offer_view.mine(ctx_for(db, PM)) if b["event_id"] == "open"]
+    assert (b["state"], b["open"]) == ("filled", [])
+    assert offer_view.close_filled(db, PM, "sample") == 1
+
+
 def test_someone_roundup_doesnt_know_is_someone_never_an_id():
     db = fresh()
     db.offer_shift(PM, "open", "staff", ["sky-larch", "gone-person"])
@@ -680,3 +718,25 @@ def test_find_someone_opens_open_needs_only_for_a_shift_it_can_offer():
     assert home.can_offer_now(pm, "open")
     assert not home.can_offer_now(pm, "draft") and not home.can_offer_now(pm, "gone")
     assert not home.can_offer_now(context(db, "Leadership", evs=evs, staff=crew()), "open")
+
+
+def test_find_someone_never_opens_the_volunteer_offer():
+    """Two staff on a group that's also short of volunteers, and one can't make it: the other is still on it,
+    so only volunteer spots are open. "Find someone else" is about a person, so it stays the Assignments page
+    (?event=) rather than opening "Offer to volunteers", which has nobody to assign."""
+    from roundup.views import home
+    db = fresh()
+    evs = events(ev("AR - Pair Group", start="2026-12-18 09:00", end="2026-12-18 11:00",
+                    staff=["pat-ember", "sky-larch"], notes="Volunteers: 2 needed", event_id="pair"))
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pair", store.DECLINED)
+    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert offers.offerable(pm.by_id["pair"]) == [("volunteers", 2)]
+    [t] = [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
+    assert (t.title, t.action, t.page, t.params) == ("Find someone else for AR - Pair Group", "assign", "assign",
+                                                      {"event": "pair"})
+    assert not home.can_offer_now(pm, "pair")
+    # With nobody left on it, the group needs an instructor first: that one opens Open needs.
+    db.confirm_shift(STAFF, "sky-larch", "sky-larch", "pair", store.DECLINED)
+    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert offers.offerable(pm.by_id["pair"]) == [("instructor", 1), ("volunteers", 2)]
+    assert home.can_offer_now(pm, "pair")

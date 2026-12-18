@@ -319,8 +319,9 @@ def test_with_sign_in_on_the_role_comes_from_entra(monkeypatch):
 
 # ---------------------------------------------------------------------------
 # People Roundup can't match, the shared demo's guardrails, and runs B, D, E and J of
-# docs/FUNCTIONAL_REVIEW_2026-12-16.md, each a test that fails on the old behavior. The clock is pinned
-# (`pinned`), so nothing here depends on the real time of day.
+# docs/FUNCTIONAL_REVIEW_2026-12-16.md, each a test that keeps that run's fix in place (some of those runs
+# were fixed before these tests were written). The clock is pinned (`pinned`), so nothing here depends on
+# the real time of day.
 # ---------------------------------------------------------------------------
 import re  # noqa: E402
 from datetime import datetime  # noqa: E402
@@ -386,6 +387,44 @@ def test_run_e_someone_roundup_cant_match_sees_nothing_personal(monkeypatch, pin
         assert not at.get("download_button"), page  # no calendar file of anyone's shifts
 
 
+def test_someone_roundup_cant_match_sees_no_colleagues_hours_on_conflicts():
+    """Conflicts (under More pages) scopes a staff member's hits to what's theirs: program and resource
+    conflicts, and staff rules (hours, days off, time off) about them, never a colleague's. Someone Roundup
+    can't match has no name, so they get no staff-rule hits at all, rather than everyone's."""
+    import pandas as pd
+
+    from roundup import rules
+    from roundup import ui as rui
+    blank = dict.fromkeys(rules.VIOLATION_COLUMNS, "")
+    hits = pd.DataFrame([{**blank, "rule_id": "weekly_hours", "subject": "Pat Ember", "event_ids": ["a"]},
+                         {**blank, "rule_id": "days_off", "subject": "Sky Larch", "event_ids": ["a"]},
+                         {**blank, "rule_id": "vehicle_double_booked", "subject": "V1", "event_ids": ["a"]}])
+    shown = pd.DataFrame({"event_id": ["a"]})
+    unmatched = rui.View(role="Staff member").scope_violations(hits, shown, pd.DataFrame())
+    assert list(unmatched["rule_id"]) == ["vehicle_double_booked"]
+    pat = rui.View(role="Staff member", staff_id="pat-ember", staff_name="Pat Ember")
+    assert list(pat.scope_violations(hits, shown, pd.DataFrame())["rule_id"]) == ["weekly_hours",
+                                                                                    "vehicle_double_booked"]
+
+
+def _to_do_count(db, programs: list[str]) -> int:
+    """To do's own count of what waits for a program manager's yes (its "approve" item's Todo.count), worked
+    out from the same store for the same programs, whatever words To do says it in."""
+    from dataclasses import replace
+
+    import pandas as pd
+
+    from roundup import data, planning, rules, todo
+    from roundup import ui as rui
+    snap = data.load_snapshot("sample")
+    plans = planning.Plans.from_store(db)
+    snap = replace(snap, events=planning.merge(snap.events, plans, snap.staff))
+    ctx = rui.Context(snap=snap, violations=pd.DataFrame(columns=rules.VIOLATION_COLUMNS), attention=pd.DataFrame(),
+                      view=rui.View(role="Program manager", departments=list(programs)),
+                      default_day=PINNED.date(), store=db, plans=plans)
+    return next((t.count for t in todo.items(ctx, now=PINNED) if t.key == "approve"), 0)
+
+
 def _approve_tile(at: AppTest) -> tuple[int, str]:
     for b in at.button:
         found = re.fullmatch(r"\*\*(\d+)\*\* (availability answers? to approve)", b.label)
@@ -411,15 +450,13 @@ def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinne
     after, words = _approve_tile(manager)
     assert after == before + 1
     assert words == ("availability answer to approve" if after == 1 else "availability answers to approve")
-    # The same count as To do's "Approve N availability answers".
-    if "home_todo_more" in {b.key for b in manager.button}:
-        manager.button(key="home_todo_more").click().run()
-    assert f"Approve {after} availability answer" in " ".join(m.value for m in manager.markdown)
+    # The same number To do counts (Todo.count), not To do's words, which say what kind of answer it is.
+    assert after == _to_do_count(staff.session_state["_rb_store_sample"], [dept])
 
 
 def test_run_b_what_staff_send_reaches_a_manager_in_another_browser(monkeypatch, pinned):
     """Run B: each browser kept its own copy of the demo, so the manager never saw the staff member's week."""
-    from roundup import avail
+    from roundup import avail, data
     from roundup import ui as rui
     staff = run_page(monkeypatch, "my-availability", "Staff member")
     who = staff.session_state["view_person"]
@@ -428,9 +465,12 @@ def test_run_b_what_staff_send_reaches_a_manager_in_another_browser(monkeypatch,
     db = staff.session_state["_rb_store_sample"]
     sent = db.rows("availability_responses", staff_id=who).iloc[-1]
     assert sent["status"] == "proposed"
-    # The manager, in a browser of their own (a new session), finds it waiting and approves it.
-    manager = run_page(monkeypatch, "team", "Program manager")
+    # The manager, in a browser of their own (a new session), finds it waiting and approves it. A program
+    # manager approves only people in My programs, so theirs is every program here.
+    manager = open_as(monkeypatch, "team", "Program manager", view_depts=[])
     assert manager.session_state["_rb_store_sample"] is db
+    mine = list(manager.session_state["view_depts"])
+    assert not mine or data.load_snapshot("sample").staff.set_index("staff_id").loc[who, "department"] in mine
     manager.selectbox(key="team_dept").set_value("Every program").run()
     assert errors(manager) == []
     keys = {rui.wkey("team_ok", int(sent["id"]), n) for n in range(50)}

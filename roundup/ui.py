@@ -173,9 +173,11 @@ class View:
             return violations
         ids = set(scoped_events["event_id"])
         mask = violations["event_ids"].apply(lambda e: bool(ids & set(e)))
-        if self.role == "Staff member" and self.staff_name:
-            # Their events' program/resource conflicts, plus staff rules about them (not colleagues).
-            mask = (mask & ~violations["rule_id"].isin(rules.STAFF_RULES)) | (violations["subject"] == self.staff_name)
+        if self.role == "Staff member":
+            # Their events' program/resource conflicts, plus staff rules about them, never a colleague's. Someone
+            # Roundup can't match to a name (signed in, not on the calendars) gets no staff-rule hits at all.
+            own = (violations["subject"] == self.staff_name) if self.staff_name else False
+            mask = (mask & ~violations["rule_id"].isin(rules.STAFF_RULES)) | own
         if self.role == "Volunteer":
             # A volunteer isn't asked to fix the schedule: only what is about them.
             mask = violations["subject"] == self.staff_name if self.staff_name else mask & False

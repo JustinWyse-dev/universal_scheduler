@@ -60,11 +60,17 @@ def _todo_text(t: todo.Todo) -> str:
             + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + "</div></div>")
 
 
+STAFFING = ("instructor", "staff")
+
+
 def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
-    """Open needs can open this shift's Who could cover (?offer=): it's published and still needs someone
-    this role may offer it to. Otherwise (a draft, say) "Find someone" stays the Assignments page."""
+    """Open needs can open this shift's Who could cover (?offer=) for "Find someone": it's published and still
+    needs an instructor or someone on it, and this role may offer that. Volunteer spots don't count: they'd
+    open "Offer to volunteers", with nobody to assign. Otherwise (a draft; a shift still covered by someone
+    else, short only of volunteers) "Find someone" stays the Assignments page."""
     ev = ctx.by_id.get(event_id)
-    return ev is not None and any(rstore.can_offer(ctx.view.role, k) for k, _ in offers.offerable(ev))
+    return ev is not None and any(k in STAFFING and rstore.can_offer(ctx.view.role, k)
+                                  for k, _ in offers.offerable(ev))
 
 
 def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:

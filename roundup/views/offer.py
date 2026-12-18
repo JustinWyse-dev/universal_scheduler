@@ -8,7 +8,8 @@
   their list (store.Store.pass_offer); Decide later only closes the question, and the offer stays.
 - `close_filled`: when a need is filled another way, the offers still open for it close ("Filled another
   way"), so nobody asked keeps a "Pick it up" for it. Called where a need gets filled: an offer taken here,
-  and someone who said they can't make it saying they can after all (views/answer.py).
+  and someone who said they can't make it saying they can after all (views/answer.py). Filled means with
+  published plans only, as the people asked see it: a draft fills nothing until it's published.
 - `mine`, `offer_line`, `withdraw_button`: what a manager offered and who took it (Home draws the list).
 
 Words stay plain: "Pick it up", "No thanks", "Taken". No reason is asked for saying no.
@@ -150,11 +151,12 @@ def still_free(store: rstore.Store, role: str, mode: str):
 
 
 def _fresh(store: rstore.Store, mode: str, event_ids) -> dict[str, dict]:
-    """These shifts as they are now, as a planner sees them (drafts included: a need a draft fills is filled
-    for whoever plans it): the snapshot with the store's plans, as just written, laid over it. A cancelled
-    or vanished shift is left out."""
+    """These shifts as they are now, as the people asked see them: the snapshot with the store's published
+    plans, as just written, laid over it. A draft fills nothing here (the people asked never see drafts, and
+    a draft may never be published), so only a published assignment closes an offer. A cancelled or vanished
+    shift is left out."""
     snap = ui.load(mode)[0]
-    merged = planning.merge(snap.events, planning.Plans.from_store(store), snap.staff)
+    merged = planning.merge(snap.events, planning.Plans.from_store(store).published_only(), snap.staff)
     ids = {str(e) for e in event_ids}
     hit = merged[merged["event_id"].astype(str).isin(ids) & (merged["status"] != "cancelled")]
     return {str(e["event_id"]): e for e in hit.to_dict("records")}
@@ -162,8 +164,8 @@ def _fresh(store: rstore.Store, mode: str, event_ids) -> dict[str, dict]:
 
 def still_needed_now(store: rstore.Store, mode: str):
     """The other re-check take_offer runs before it writes: how many more of that kind the shift needs now,
-    as a planner sees it (None: cancelled or gone). Filled another way since it was offered, the offer
-    closes for everyone asked and the person is told so."""
+    with published plans only (None: cancelled or gone). Filled another way since it was offered (published),
+    the offer closes for everyone asked and the person is told so; a draft leaves it open."""
     def needed(event_id: str, kind: str) -> int | None:
         ev = _fresh(store, mode, [event_id]).get(str(event_id))
         return None if ev is None else offers.still_needed(ev, kind)
@@ -171,9 +173,10 @@ def still_needed_now(store: rstore.Store, mode: str):
 
 
 def close_filled(store: rstore.Store | None, role: str, mode: str, event_ids=None) -> int:
-    """Close the offers still open for needs filled another way since (someone put on it, or back on it), so
-    nobody asked keeps a "Pick it up" for them: each says "Filled another way". `event_ids` limits it to
-    those shifts. Returns how many people's offers closed."""
+    """Close the offers still open for needs filled another way since (someone put on it with a published
+    assignment, or back on it), so nobody asked keeps a "Pick it up" for them: each says "Filled another
+    way". A draft closes nothing. `event_ids` limits it to those shifts. Returns how many people's offers
+    closed."""
     if store is None:
         return 0
     df = store.rows("shift_offers", status=rstore.OFFER_OPEN)
@@ -269,7 +272,9 @@ def pick_up(ctx: ui.Context, t, key: str) -> None:
 def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
     """(offer, event) for the shifts this role offered that haven't happened yet, in the manager's programs,
     newest first; withdrawn ones left out. One still open for a need filled another way since says so
-    ("filled"), with nothing left to withdraw."""
+    ("filled"), with nothing left to withdraw. Filled means as the people asked see the shift (published
+    plans only, as take_offer re-checks it): the manager's own draft for it leaves the offer open, and
+    Withdraw with it."""
     role = ctx.view.role
     if ctx.store is None or not any(rstore.can_offer(role, k) for k in rstore.OFFER_KINDS):
         return []
@@ -281,10 +286,18 @@ def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
         if (ev is None or b["offered_by_role"] != role or b["state"] == "withdrawn" or pd.Timestamp(ev["end"]) <= now
                 or (scoped is not None and b["event_id"] not in scoped)):
             continue
-        if b["state"] in ("open", "part") and not offers.still_needed(ev, b["kind"]):
-            b = {**b, "state": "filled", "open": []}
         found.append((b, ev))
-    return found
+    # The manager sees drafts; the people asked don't. A shift with no draft on it reads the same for both,
+    # so the published copy is worked out only for the shifts a draft changes.
+    drafted = {b["event_id"] for b, ev in found if b["state"] in ("open", "part") and planning.is_draft(ev)}
+    published = _fresh(ctx.store, ctx.snap.mode, drafted) if drafted else {}
+    out = []
+    for b, ev in found:
+        seen = published.get(b["event_id"]) if b["event_id"] in drafted else ev
+        if b["state"] in ("open", "part") and seen is not None and not offers.still_needed(seen, b["kind"]):
+            b = {**b, "state": "filled", "open": []}
+        out.append((b, ev))
+    return out
 
 
 def withdraw_button(ctx: ui.Context, b: dict, ev, key: str) -> None:

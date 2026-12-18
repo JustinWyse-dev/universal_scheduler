@@ -661,8 +661,8 @@ class Store:
         offer was taken back), TAKE_ANSWERED (they already answered it) or TAKE_CANCELLED (the shift is gone).
 
         All of it is one transaction inside the lock. Just before anything is written, `needed(event_id,
-        kind)` says how many more of that kind the shift needs on the fresh schedule as a planner sees it,
-        drafts included (None: cancelled or gone), and `busy(staff_id, event_id)` whether the person is still
+        kind)` says how many more of that kind the shift needs on the fresh schedule with published plans only
+        (a draft fills nothing; None: cancelled or gone), and `busy(staff_id, event_id)` whether the person is still
         free then (offers.clash: nothing else of theirs at the time, no time off). A non-empty answer from
         `busy` raises NotFree with it: nothing is written and the offer stays open for everyone asked.
 
