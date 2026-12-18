@@ -11,10 +11,13 @@ Lessons booked (what's needed) come from Salesforce offerings and the ski and Eq
 Each lesson is counted once. On a day a sheet covers, its lessons stand in for the same bookings in
 Salesforce (`folded_ids`; the ski fold is skisync.duplicate_ids), and only what Salesforce has beyond the
 sheet is added, as "booked in Salesforce, not on the sheet yet" (`extra`): for ski, the people booked
-beyond the people in the sheet's lessons that half day (skisync.build's gap), one lesson each; for
-Equestrian, the instructors the offerings need beyond the sheet's lessons (a group lesson takes one
-instructor however many ride). What a half day needs is the most at any one moment, so an instructor
-teaching at 9:00 and again at 10:00 isn't counted twice.
+beyond the people in the sheet's lessons that half day (skisync.build's gap), one lesson each, on the half
+day's offerings (they cover the half day); for Equestrian, the instructors the offerings need beyond the
+sheet's lessons (a group lesson takes one instructor however many ride), at the times the sheet doesn't
+cover (`_not_on_sheet`: Equestrian offerings have real lesson times). Two offerings sold for one session
+(the same Outlook twin, twins.pairs) are one booking, taught by one crew: it needs the most either needs,
+and both are listed. What a half day needs is the most at any one moment, so an instructor teaching at
+9:00 and again at 10:00 isn't counted twice.
 
 Instructors free: the program's instructors (config.REQUEST_AUDIENCES["instructors"] roles), plus anyone on
 one of its lessons that half day, including the Outlook entry that staffs a Salesforce offering
@@ -139,14 +142,38 @@ def _window(events: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
 
 
 def _item(ev, n: int, staff: list[str], twin: str | None = None, extra: bool = False) -> dict:
+    """One booking: ids are the lessons it stands for (two offerings sold for one session are one booking)."""
     start, end = _span(ev)
-    return {"event_id": ev["event_id"], "start": start, "end": end, "n": n, "staff": staff, "twin": twin,
-            "lesson": _is_lesson(ev), "extra": extra}
+    return {"event_id": ev["event_id"], "ids": [ev["event_id"]], "start": start, "end": end, "n": n,
+            "staff": staff, "twin": twin, "lesson": _is_lesson(ev), "extra": extra}
+
+
+def _one_per_session(items: list[dict]) -> list[dict]:
+    """Offerings sold for one session (the same twin: "Winter Session 1" and "Winter Session 1 (priority)") are
+    one booking, taught by the session's one crew: one item that needs the most any of them needs, from the
+    first start to the last end, and still lists each offering (ids), so the lesson table shows them all."""
+    out: list[dict] = []
+    session: dict[str, dict] = {}
+    for i in sorted(items, key=lambda i: (i["start"], str(i["event_id"]))):
+        one = session.get(i["twin"]) if i["twin"] is not None else None
+        if one is None:
+            i = {**i, "ids": list(i["ids"]), "staff": list(i["staff"])}
+            out.append(i)
+            if i["twin"] is not None:
+                session[i["twin"]] = i
+            continue
+        one["n"] = max(one["n"], i["n"])
+        one["start"], one["end"] = min(one["start"], i["start"]), max(one["end"], i["end"])
+        one["ids"] += [e for e in i["ids"] if e not in one["ids"]]
+        one["staff"] += [s for s in i["staff"] if s not in one["staff"]]
+        one["lesson"] = one["lesson"] and i["lesson"]
+    return out
 
 
 def _spread(out: dict, offers: list[dict], gap: int, per) -> None:
-    """Put `gap` lessons booked in Salesforce, not on the sheet yet, on the half day's offerings (soonest
-    first, each up to `per(offering)`), so they count at the offerings' times."""
+    """Put `gap` ski lessons booked in Salesforce, not on the sheet yet, on the half day's offerings (soonest
+    first, each up to `per(offering)`), so they count at the offerings' times. A ski lesson offering covers
+    the half day, so which one takes them doesn't move the busiest moment."""
     for ev in sorted(offers, key=lambda e: (e["start"], str(e["event_id"]))):
         take = min(gap, per(ev))
         if take <= 0:
@@ -157,11 +184,32 @@ def _spread(out: dict, offers: list[dict], gap: int, per) -> None:
             return
 
 
+def _not_on_sheet(offers: list[dict], sheet: list[pd.Timestamp]) -> dict[str, int]:
+    """Equestrian, one half day: how many instructors each Salesforce offering needs that the session sheet
+    doesn't show yet. Each sheet lesson stands for one instructor of the offering nearest it in time that
+    still needs one (the nearest pairs first, so a lesson within 30 minutes, rules.same_booking's window, is
+    always matched before one further off; of two as near, the earlier offering). What is left is booked in
+    Salesforce, not on the sheet yet, at the time it is booked for, never on a booking the sheet already
+    lists. Together it is what the offerings need beyond the sheet's lessons."""
+    offers = list({ev["event_id"]: ev for ev in offers}.values())  # an id seen twice is one offering
+    left = {ev["event_id"]: needed(ev) for ev in offers}
+    starts = {ev["event_id"]: pd.Timestamp(ev["start"]) for ev in offers}
+    pairs = sorted((abs((starts[eid] - t).total_seconds()), starts[eid], str(eid), n, eid)
+                   for n, t in enumerate(sheet) for eid in left)
+    matched: set[int] = set()
+    for _, _, _, n, eid in pairs:
+        if n not in matched and left[eid] > 0:
+            left[eid] -= 1
+            matched.add(n)
+    return left
+
+
 def lessons(events: pd.DataFrame, first: date, last: date,
             depts: list[str] | None = None) -> dict[tuple[str, date, str], list[dict]]:
     """(program, day, "AM" / "PM") -> the lessons booked then, each with how many instructors it needs (n), who
     is on it (staff, with its Outlook twin's for a Salesforce offering), that twin's id, whether each
-    instructor it needs is one lesson, and whether it is booked in Salesforce, not on the sheet yet (extra)."""
+    instructor it needs is one lesson, whether it is booked in Salesforce, not on the sheet yet (extra), and
+    the lessons it stands for (ids: offerings sold for one session are one booking, `_one_per_session`)."""
     out: dict[tuple[str, date, str], list[dict]] = defaultdict(list)
     if events.empty:
         return out
@@ -174,7 +222,7 @@ def lessons(events: pd.DataFrame, first: date, last: date,
     twin_of = {offer: kept for kept, offers in twins.pairs(win).items() for offer in offers}
     staff_of = dict(zip(win["event_id"], win["staff"]))
     by_id: dict[str, dict] = {}
-    eq_need: dict[tuple, int] = defaultdict(int)       # what the Equestrian sheet's lessons need, per half day
+    eq_sheet: dict[tuple, list[pd.Timestamp]] = defaultdict(list)  # the Equestrian sheet's lessons, per half day
     eq_offers: dict[tuple, list[dict]] = defaultdict(list)
     for ev in act.to_dict("records"):
         by_id[ev["event_id"]] = ev
@@ -187,7 +235,7 @@ def lessons(events: pd.DataFrame, first: date, last: date,
         if n <= 0:
             continue
         if ev["source"] == "equestrian_schedule":
-            eq_need[_key(ev, pd.Timestamp(ev["start"]))] += n
+            eq_sheet[_key(ev, pd.Timestamp(ev["start"]))] += [pd.Timestamp(ev["start"])] * n
         crew = list(ev.get("staff") or [])
         twin = twin_of.get(ev["event_id"])
         if twin is not None:  # staffed on Outlook (or a sheet): its instructors teach this booking
@@ -201,10 +249,11 @@ def lessons(events: pd.DataFrame, first: date, last: date,
                 _spread(out, [by_id[i] for i in r["offering_ids"] if i in by_id], int(gap),
                         lambda ev: int(_num(ev.get("booked")) or 0))
     for key, offers in eq_offers.items():
-        gap = sum(needed(ev) for ev in offers) - eq_need.get(key, 0)
-        if gap > 0:
-            _spread(out, offers, gap, needed)
-    return out
+        left = _not_on_sheet(offers, eq_sheet.get(key, []))
+        for ev in {e["event_id"]: e for e in offers}.values():
+            if left[ev["event_id"]] > 0:
+                out[key].append(_item(ev, left[ev["event_id"]], [], extra=True))
+    return {key: _one_per_session(items) for key, items in out.items()}
 
 
 def peak(items: list[dict]) -> tuple[int, pd.Timestamp | None, pd.Timestamp | None]:
@@ -286,18 +335,20 @@ def pool(staff: pd.DataFrame, dept: str) -> list[str]:
 def forecast(events: pd.DataFrame, staff: pd.DataFrame, plans: planning.Plans | None, today: date,
              days: int = DAYS, depts: list[str] | None = None, now=None) -> pd.DataFrame:
     """One row per program and half day with lessons booked, today and the next `days` - 1 days. With `now`
-    (Mountain time), a half day whose lessons have all ended is left out.
+    (Mountain time), lessons that have ended are left out: a half day under way counts only what is still
+    on or ahead, and one whose lessons have all ended drops off.
 
     needed: instructors at the busiest moment (peak_start to peak_end); lessons_at_peak: each of them is one
     lesson; free: instructors free then (teaching counts); short = needed - free (never below 0). off, busy,
-    away, unknown: the program's other instructors and why they aren't counted. event_ids: the half day's
-    lessons, soonest first; twins: {offering: the Outlook entry that staffs it}; extra: {offering: lessons
-    booked in Salesforce, not on the sheet yet}."""
+    away, unknown: the program's other instructors and why they aren't counted. lessons: the bookings (two
+    offerings sold for one session are one). event_ids: the half day's lessons, soonest first (each of those
+    offerings); twins: {offering: the Outlook entry that staffs it}; extra: {offering: lessons booked in
+    Salesforce, not on the sheet yet}."""
     last = today + timedelta(days=days - 1)
     booked = lessons(events, today, last, depts)
     if now is not None:
         now = pd.Timestamp(now)
-        booked = {k: items for k, items in booked.items() if max(i["end"] for i in items) > now}
+        booked = {k: ahead for k, items in booked.items() if (ahead := [i for i in items if i["end"] > now])}
     volunteers: set[str] = set()
     if staff is not None and not staff.empty:
         volunteers = set(staff.loc[staff["role"] == "volunteer", "staff_id"])
@@ -312,7 +363,7 @@ def forecast(events: pd.DataFrame, staff: pd.DataFrame, plans: planning.Plans | 
     rows = []
     for (dept, day, half), items in booked.items():
         n, a, b = peak(items)
-        ids = {i["event_id"] for i in items} | {i["twin"] for i in items if i["twin"]}
+        ids = {e for i in items for e in i["ids"]} | {i["twin"] for i in items if i["twin"]}
         if dept not in pools:
             pools[dept] = pool(staff, dept)
         people = list(dict.fromkeys([*pools[dept], *(s for i in items for s in i["staff"])]))
@@ -328,8 +379,8 @@ def forecast(events: pd.DataFrame, staff: pd.DataFrame, plans: planning.Plans | 
                      "peak_start": a, "peak_end": b, "lessons_at_peak": all(i["lesson"] for i in running),
                      "free": free, "teaching": count["teaching"], "off": count["off"], "busy": count["busy"],
                      "away": count["away"], "unknown": count["unknown"], "short": max(n - free, 0),
-                     "event_ids": [i["event_id"] for i in order],
-                     "twins": {i["event_id"]: i["twin"] for i in order if i["twin"]},
+                     "event_ids": [e for i in order for e in i["ids"]],
+                     "twins": {e: i["twin"] for i in order if i["twin"] for e in i["ids"]},
                      "extra": {i["event_id"]: i["n"] for i in order if i["extra"]}})
     out = pd.DataFrame(rows, columns=COLUMNS)
     if out.empty:

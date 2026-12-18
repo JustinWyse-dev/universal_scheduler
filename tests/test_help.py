@@ -284,10 +284,12 @@ def test_is_it_free_counts_only_double_bookings_of_what_is_shown():
                            "resource_type": ["vehicle", "lodge room"]})
     hits = pd.DataFrame({"rule_id": ["vehicle_double_booked", "room_double_booked", "lodge_turnover",
                                      "equipment_pool"],
-                         "subject": ["Van One", "Lodge Room A", "Lodge Room A", "Adaptive bikes"]})
+                         "subject": ["Van One", "Lodge Room A", "Lodge", "Adaptive bikes"]})
     double, other = page.split_hits(hits, things, ["lodge room"])
     assert list(double["rule_id"]) == ["room_double_booked"]  # the van isn't shown
-    assert list(other["rule_id"]) == ["lodge_turnover", "equipment_pool"]  # checks, never double-bookings
+    assert list(other["rule_id"]) == ["lodge_turnover"]  # a check, never a double-booking; no bike fleets shown
+    double, other = page.split_hits(hits, things, ["lodge room", "bike fleet"])
+    assert list(other["rule_id"]) == ["lodge_turnover", "equipment_pool"]
     day = date(2026, 12, 17)
     text = page._answer(5, 2, len(double), len(other), day, day)
     assert "1 double-booking to fix and 2 other things to check, below." in text
@@ -296,6 +298,60 @@ def test_is_it_free_counts_only_double_bookings_of_what_is_shown():
     # Nothing booked, so nothing listed below: the page sends you to Conflicts instead.
     text = page._answer(5, 0, 0, 1, day, day, below=False)
     assert "Nothing is double-booked; 1 other thing to check on Conflicts." in text and "below" not in text
+
+
+def test_is_it_free_leaves_out_checks_about_what_show_leaves_out():
+    import pandas as pd
+    from datetime import date
+
+    from roundup import icons, rules
+    from roundup.views import resources as page
+    # Every resource rule says what kind of thing it is about.
+    assert set(rules.RESOURCE_RULES) <= set(page.RULE_TYPES)
+    assert set(page.RULE_TYPES.values()) <= set(page._TYPE_LABELS)
+    # Show = vehicles, and the only hits in range are the arena's horse limit, a lodge turnover and a bike pool:
+    # none names a vehicle, room or horse ("Indoor Arena", "Lodge", "Fat tire bikes"), and none is about vehicles.
+    things = pd.DataFrame({"resource_id": ["V1"], "name": ["Van One"], "resource_type": ["vehicle"]})
+    hits = pd.DataFrame({"key": ["a", "b", "c"], "rule_id": ["arena_horse_limit", "lodge_turnover", "equipment_pool"],
+                         "subject": ["Indoor Arena", "Lodge", "Fat tire bikes"]})
+    double, other = page.split_hits(hits, things, ["vehicle"])
+    assert double.empty and other.empty
+    # A shared area with the arena's name changes nothing: the arena's limit is about horses.
+    area = pd.concat([things, pd.DataFrame({"resource_id": ["Indoor Arena"], "name": ["Indoor Arena"],
+                                            "resource_type": ["area"]})], ignore_index=True)
+    assert page.split_hits(hits, area, ["area"])[1].empty
+    day = date(2026, 12, 22)
+    text = page._answer(4, 0, len(double), len(other), day, day, below=False)
+    assert "4 of 4 are free the whole time on Dec 22. Nothing is double-booked." in text
+    assert icons.icon("ok") in text and icons.icon("warning") not in text
+    # Horses shown: the arena's limit is one to check, and so are the pools once bike fleets are.
+    assert list(page.split_hits(hits, things, ["horse"])[1]["rule_id"]) == ["arena_horse_limit"]
+    assert list(page.split_hits(hits, things, ["bike fleet"])[1]["rule_id"]) == ["equipment_pool"]
+    # With nothing booked, "on Conflicts" counts only what the role's own Conflicts page lists.
+    assert page.listed_on_conflicts(hits, hits[hits["key"] == "b"]) == 1
+    assert page.listed_on_conflicts(hits, hits.iloc[0:0]) == 0
+
+
+def test_is_it_free_on_the_sample_counts_only_what_show_picks(monkeypatch, sample_only):
+    from datetime import date
+
+    def answer(day: date) -> str:
+        monkeypatch.setenv("ROUNDUP_TEST_PAGE", "resources")
+        at = AppTest.from_file(RUNNER, default_timeout=120)
+        at.session_state["view_role"] = "Program manager"
+        at.session_state[ui.MY_PROGRAMS_KEY] = ["Recreation"]  # its Conflicts page doesn't list the arena
+        at.session_state["res_dates"] = (day, day)
+        at.session_state["res_types"] = ["vehicle"]
+        at.run()
+        assert [str(e.value)[:300] for e in at.exception] == []
+        return _texts(at)
+
+    # The sample's Dec 15: no vehicle booked, and the one resource hit is the Indoor Arena's horse limit.
+    text = answer(date(2026, 12, 15))
+    assert "free the whole time on Dec 15. Nothing is double-booked." in text and "on Conflicts" not in text
+    # Dec 12: a bus double-booked, beside a lodge turnover and a bike pool short (neither about vehicles).
+    text = answer(date(2026, 12, 12))
+    assert "1 double-booking to fix, below." in text and "other thing" not in text
 
 
 def test_staff_hours_says_the_week_picked():

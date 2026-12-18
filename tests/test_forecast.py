@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from roundup import forecast, planning
+from roundup import forecast, planning, rules
 from roundup.schema import normalize_events
 
 SKI, EQ = "Ski & Snowboard", "Equestrian"
@@ -229,7 +229,8 @@ def test_bookings_beyond_the_sheet_move_the_number():
              "end": at(SAT, "11:00")} for n in (1, 2)]
     fc = forecast.forecast(normalize_events(pd.DataFrame([eq, *sold])), staff(), plans(), TODAY)
     row = fc.iloc[0].to_dict()
-    assert (row["needed"], row["teaching"], row["short"], row["extra"]) == (2, 1, 1, {"sf-eq-1": 1})
+    # Of two sold for the same time, the sheet's lesson stands for the first; the other isn't on it yet.
+    assert (row["needed"], row["teaching"], row["short"], row["extra"]) == (2, 1, 1, {"sf-eq-2": 1})
 
 
 def test_what_the_ski_sheet_says_about_an_instructor_wins():
@@ -279,3 +280,77 @@ def test_the_sources_each_program_reads():
     assert forecast.source_keys(None) == ("sf:offerings", "ski", "equestrian")
     assert forecast.source_keys([EQ]) == ("sf:offerings", "equestrian")
     assert forecast.source_keys([REC]) == ("sf:offerings",)
+
+
+# ---------------------------------------------------------------------------
+# Second review: one session sold as two offerings, Equestrian bookings beyond the sheet at their own times,
+# and a half day under way.
+# ---------------------------------------------------------------------------
+def rec_team() -> pd.DataFrame:
+    return pd.concat([staff(), pd.DataFrame([{"staff_id": "rex", "name": "Rex Pine", "role": "instructor",
+                                              "department": REC}])], ignore_index=True)
+
+
+def test_two_offerings_sold_for_one_session_need_its_one_crew():
+    # A youth and an adult offering, both taught in the one Adventure Schedule session Rex leads.
+    youth = offering("sf-ic-youth", SAT, 4, dept=REC, title="Indoor Climbing - Youth", program_code="IC")
+    adult = offering("sf-ic-adult", SAT, 3, dept=REC, title="Indoor Climbing - Adult", program_code="IC")
+    events = normalize_events(pd.DataFrame([youth, adult, adventure_copy(["rex"])]))
+    r = forecast.forecast(events, rec_team(), plans(), TODAY).iloc[0].to_dict()
+    assert r["twins"] == {"sf-ic-adult": "adv-ic-1", "sf-ic-youth": "adv-ic-1"}
+    assert (r["needed"], r["teaching"], r["short"], r["lessons"]) == (1, 1, 0, 1)
+    assert forecast.line(r) == "Sat AM: enough instructors"
+    assert forecast.detail(r) == "1 instructor needed at 9:00 AM, 1 instructor teaching"
+    # The lesson table still lists both offerings, each taught by the session's crew.
+    table = forecast.lesson_rows(events, r["event_ids"], rec_team(), twins=r["twins"])
+    assert sorted(table["event_id"]) == ["sf-ic-adult", "sf-ic-youth"]
+    assert set(table["Instructor"]) == {"Rex Pine"} and set(table["From"]) == {"Salesforce and Outlook"}
+    # The session needs the most either offering needs, not their sum.
+    two = normalize_events(pd.DataFrame([{**youth, "staff_expected": 2}, adult, adventure_copy(["rex"])]))
+    r = forecast.forecast(two, rec_team(), plans(), TODAY).iloc[0].to_dict()
+    assert (r["needed"], r["teaching"], r["short"]) == (2, 1, 1)
+
+
+def eq_lesson(eid: str, start: str, end: str, staff_ids=("rue",)) -> dict:
+    return {"event_id": eid, "source": "equestrian_schedule", "title": "Private lesson · R.T.", "department": EQ,
+            "event_type": "individual lesson", "start": at(SAT, start), "end": at(SAT, end), "booked": 1,
+            "staff": list(staff_ids)}
+
+
+def eq_offering(eid: str, start: str, end: str, booked: int = 1, title: str = "Private lesson", **kw) -> dict:
+    return {**offering(eid, SAT, booked, dept=EQ, title=title, **kw), "start": at(SAT, start), "end": at(SAT, end)}
+
+
+def test_equestrian_bookings_beyond_the_sheet_sit_where_the_sheet_has_none():
+    # Rue teaches the 9:00 lesson on the sheet; Salesforce also sold one at 10:00, which isn't on it yet.
+    events = normalize_events(pd.DataFrame([eq_lesson("eq-1", "09:00", "10:00"),
+                                            eq_offering("sf-eq-9", "09:00", "10:00"),
+                                            eq_offering("sf-eq-10", "10:00", "11:00")]))
+    r = forecast.forecast(events, staff(), plans(), TODAY).iloc[0].to_dict()
+    assert r["extra"] == {"sf-eq-10": 1}
+    assert (r["needed"], r["short"]) == (1, 0)                 # Rue can teach it after 10:00
+    assert forecast.line(r) == "Sat AM: enough instructors"
+    table = forecast.lesson_rows(events, r["event_ids"], staff(), extra=r["extra"])
+    assert list(table["event_id"]) == ["eq-1", "sf-eq-10"]
+    assert list(table["From"]) == ["Equestrian sheet", forecast.NOT_ON_SHEET]
+    # A group lesson sold for two instructors at 9:00 with one on the sheet then: the 9:00 one is short.
+    group = normalize_events(pd.DataFrame([eq_lesson("eq-1", "09:00", "10:00"), eq_lesson("eq-2", "10:00", "11:00"),
+                                           eq_offering("sf-grp", "09:00", "10:00", booked=4, title="Group lesson",
+                                                       staff_expected=2),
+                                           eq_offering("sf-eq-10", "10:00", "11:00")]))
+    r = forecast.forecast(group, staff(), plans(), TODAY).iloc[0].to_dict()
+    assert r["extra"] == {"sf-grp": 1} and (r["needed"], r["short"]) == (2, 1)
+    assert rules.fmt_time(pd.Timestamp(r["peak_start"])) == "9:00 AM"
+
+
+def test_lessons_that_have_ended_leave_the_busiest_moment():
+    events = normalize_events(pd.DataFrame([*(lesson(n, start="09:00", end="10:00") for n in (1, 2, 3)),
+                                            lesson(4, start="11:00", end="11:45")]))
+    whole = forecast.forecast(events, staff(), plans(), SAT)
+    assert forecast.detail(whole.iloc[0].to_dict()).startswith("3 lessons at 9:00 AM")
+    r = forecast.forecast(events, staff(), plans(), SAT, now=at(SAT, "10:30")).iloc[0].to_dict()
+    assert (r["needed"], r["lessons"], r["event_ids"]) == (1, 1, ["ski-0109-4"])
+    assert forecast.detail(r).startswith("1 lesson at 11:00 AM")
+    # A lesson under way still counts.
+    r = forecast.forecast(events, staff(), plans(), SAT, now=at(SAT, "09:30")).iloc[0].to_dict()
+    assert (r["needed"], r["lessons"]) == (3, 4)

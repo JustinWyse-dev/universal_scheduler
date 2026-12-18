@@ -20,6 +20,12 @@ PAGE = "resources"
 # A vehicle, room or horse with two bookings at once. Other resource hits (bike sharing, the equipment pools,
 # the arena's horse limit, lodge turnovers) are things to check, never called double-bookings.
 DOUBLE_BOOKED = ("vehicle_double_booked", "room_double_booked", "horse_double_booked")
+# The kind of thing (a Show choice) each resource rule is about. A double-booking is about the vehicle, room
+# or horse it names (a room may be a lodge room); the others name a place or a pool that isn't one ("Lodge",
+# the Indoor Arena, "Fat tire bikes"), so the rule says. Every rules.RESOURCE_RULES id is here (tests).
+RULE_TYPES = {"vehicle_double_booked": "vehicle", "room_double_booked": "room", "horse_double_booked": "horse",
+              "lodge_turnover": "lodge room", "arena_horse_limit": "horse", "horse_unavailable": "horse",
+              "horse_work_limit": "horse", "bike_sharing": "bike fleet", "equipment_pool": "bike fleet"}
 
 
 def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> pd.DataFrame:
@@ -55,16 +61,28 @@ def _look_further(first, hi) -> None:
 
 
 def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(double-bookings, other things to check) among the resource hits, for what Show picks: a hit that names
-    a vehicle, room or horse of a type Show leaves out is left out too."""
+    """(double-bookings, other things to check) among the resource hits, for what Show picks. A double-booking
+    is about the vehicle, room or horse it names; any other hit about what its rule concerns (RULE_TYPES: a
+    lodge turnover is about lodge rooms, the arena's limit and a horse's days about horses, bike sharing and
+    the equipment pools about bike fleets). A hit about a kind of thing Show leaves out is left out too."""
     if hits.empty:
         return hits, hits
-    kind = {**dict(zip(resources["resource_id"], resources["resource_type"])),
-            **dict(zip(resources["name"], resources["resource_type"]))}
-    of = hits["subject"].map(kind)
-    shown = of.isna() | of.isin(types)
+    named = {**dict(zip(resources["resource_id"], resources["resource_type"])),
+             **dict(zip(resources["name"], resources["resource_type"]))}
     double = hits["rule_id"].isin(DOUBLE_BOOKED)
+    about = [(named.get(subject) if is_double else None) or RULE_TYPES.get(rule)
+             for rule, subject, is_double in zip(hits["rule_id"], hits["subject"], double)]
+    # A rule Roundup doesn't know the kind of yet is never hidden.
+    shown = pd.Series([kind is None or kind in types for kind in about], index=hits.index, dtype=bool)
     return hits[shown & double], hits[shown & ~double]
+
+
+def listed_on_conflicts(hits: pd.DataFrame, scoped: pd.DataFrame) -> int:
+    """How many of these hits the role's own Conflicts page lists (ui.Context.scoped_violations): for
+    every role but Leadership, only its own."""
+    if hits.empty or scoped.empty:
+        return 0
+    return int(hits["key"].isin(set(scoped["key"])).sum())
 
 
 def _answer(n_total: int, n_used: int, n_double: int, n_check: int, first, last, below: bool = True,
@@ -119,7 +137,11 @@ def render(ctx: ui.Context) -> None:
 
     n_total = int(ctx.snap.resources["resource_type"].isin(types).sum())
     n_used = book["resource_id"].nunique() if not book.empty else 0
-    answer.markdown(_answer(n_total, n_used, len(double), len(others), first, last, below=not book.empty,
+    n_double, n_check = len(double), len(others)
+    if book.empty:  # nothing is listed below: count only what this role's Conflicts page lists
+        n_double = listed_on_conflicts(double, ctx.scoped_violations)
+        n_check = listed_on_conflicts(others, ctx.scoped_violations)
+    answer.markdown(_answer(n_total, n_used, n_double, n_check, first, last, below=not book.empty,
                             lists=ui.use_lists()), unsafe_allow_html=True)
     m = st.columns(3)
     m[0].metric("Vehicles & rooms in use", n_used)

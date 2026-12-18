@@ -7,8 +7,9 @@ often in both:
   Adventure Schedule (an Outlook session, with its staff). They are one booking when `rules.same_booking`
   says so: the same program within 30 minutes of the start (overlay.build and reconcile.py use the same
   test). Only a session or a camp can be an offering's twin: day groups and individual lessons are booked
-  other ways (reconcile.py). Ski & Snowboard has one code for the whole department, so there the titles
-  must name the same program too (`rules.same_activity`): a social club isn't the ski lesson beside it.
+  other ways (reconcile.py). Ski & Snowboard and Equestrian each have one code for the whole department
+  (`WHOLE_DEPARTMENT_CODES`: SKI, EAL), so there the titles must name the same program too
+  (`rules.same_activity`): a social club isn't the ski lesson beside it.
 - Ski & Snowboard lessons: on a day the ski sheet covers, the sheet's lessons are the Salesforce lesson
   offerings seen again (`skisync.duplicate_ids`), so those offerings are hidden too. They are no one
   lesson's twin, though: the two are matched by day and half day and compared as totals, never booking by

@@ -144,21 +144,24 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header on every page
   is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
 - **One booking, one row; the program overview**: `roundup/twins.py` (pure). `pairs` finds a Salesforce
-  offering's Outlook or sheet twin (`rules.same_booking`; in Ski & Snowboard the titles must name the same
-  program too, `rules.same_activity`). `fold` keeps the row that says who teaches and carries the twin's
-  sign-ups (`booked_of`, "6 of 8"); `cautious` gives it the more cautious status of the two; `hidden` also
-  leaves out the Salesforce ski lesson offerings on sheet days (`skisync.duplicate_ids`), which are no
-  one lesson's twin. `roundup/overview.py` (pure): one line per program for a day (`program_lines`,
-  `words`, `parts`: lessons, no instructor, need people, ready, staffing unknown, on time off,
-  conflicts), each count with the ids it opens. Tests: `tests/test_twins.py`, `tests/test_overview.py`.
+  offering's Outlook or sheet twin (`rules.same_booking`; in Ski & Snowboard and Equestrian (one program
+  code for the whole department) the titles must name the same program too, `rules.same_activity`); two
+  offerings sold for one session share it. `fold` keeps the row that says who teaches and carries the
+  twin's sign-ups (`booked_of`, "6 of 8"); `cautious` gives it the more cautious status of the two;
+  `hidden` also leaves out the Salesforce ski lesson offerings on sheet days (`skisync.duplicate_ids`),
+  which are no one lesson's twin. `roundup/overview.py` (pure): one line per program for a day
+  (`program_lines`, `words`, `parts`: lessons, no instructor, need people, ready, staffing unknown, on
+  time off, conflicts), each count with the ids it opens. Tests: `tests/test_twins.py`,
+  `tests/test_overview.py`.
 - **Instructors short ahead**: `roundup/forecast.py` (pure): for each program and half day of the next 14
   days, the instructors needed at the busiest moment (Salesforce offerings and the ski and Equestrian
-  sheets, each lesson once, plus bookings Salesforce has beyond the sheet) against the instructors free
-  then (availability on file, time off, the sheets' shifts and on call, what else is on their
-  calendars; an offering's Outlook twin's staff teach it). Volunteers are never counted or named; a
-  program with nobody listed comes last; a camp or team training is "instructors needed", not lessons.
-  Shown first on Team availability > Coverage, each line opening its lessons. Tests:
-  `tests/test_forecast.py`.
+  sheets, each lesson once, plus bookings Salesforce has beyond the sheet, for Equestrian at the times
+  the sheet doesn't cover; two offerings sold for one session are one booking) against the instructors
+  free then (availability on file, time off, the sheets' shifts and on call, what else is on their
+  calendars; an offering's Outlook twin's staff teach it). Lessons that have ended today drop out.
+  Volunteers are never counted or named; a program with nobody listed comes last; a camp or team
+  training is "instructors needed", not lessons. Shown first on Team availability > Coverage, each line
+  opening its lessons. Tests: `tests/test_forecast.py`.
 - **Calendars**: `CALENDARS` in `roundup/config.py` (label, group, color family, tailored view);
   placement rules in `roundup/calendars.py`. Colors come from seven families (`CALENDAR_FAMILIES`):
   give a new calendar an existing family. Families must pass `tests/test_branding.py` in light and
