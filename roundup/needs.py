@@ -12,9 +12,9 @@ fast when someone calls out. Everything here is worked out from what's already l
 
 Volunteers are counted, never named. Riders are a number.
 
-Also here, so the page (views/needs.py) only draws: the ranges it shows, one list of every short volunteer
-spot (the ski team's front- and back-of-house shifts too), what Who's free offers to pick and assign to, and
-the one plain line that says where a source's data stops.
+Also here, so the page (views/needs.py) only draws: the ranges it shows, what it says when nothing is open,
+one list of every short volunteer spot (the ski team's front- and back-of-house shifts too), what Who's free
+offers to pick and assign to, and the sources each answer reads (for data.where_data_stops' one plain line).
 """
 from __future__ import annotations
 
@@ -127,6 +127,31 @@ def focus_line(need: dict) -> str:
     return f"In the pop-up: {need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}{words}."
 
 
+def booking_focus(ev) -> dict:
+    """A booking as focus_line takes it, with what it still needs from a person or a horse (an instructor, staff,
+    a horse; nothing when it's covered): the Assign pop-up on Assignments is open for one."""
+    kind = next((k for k, _, _ in needs_of(ev) if k in ("instructor", "staff", "horse")), "")
+    return {"event_id": ev["event_id"], "title": ev["title"], "start": ev["start"], "end": ev["end"], "kind": kind}
+
+
+def nothing_open(behind: bool = False, filtered: bool = False) -> str:
+    """What 'What needs people' says when nothing is open. Behind a pop-up opened for one booking (named above
+    the tabs) it's "nothing else"; with some programs or kinds of need left out it says only what was checked,
+    so "every program has its instructor" is said only when every program and kind was."""
+    if behind:
+        return ("Nothing else is open in this range for the programs and kinds of need picked." if filtered
+                else "Nothing else is open in this range.")
+    if filtered:
+        return "Nothing open in this range for the programs and kinds of need picked."
+    return "Nothing open in this range: every program has its instructor, staff, volunteers and horses."
+
+
+def no_spots(behind_kind: str = "") -> str:
+    """What the Volunteers tab says when no spot is short. "Nothing else" only behind the pop-up for a booking's
+    own volunteer spots: behind one for an instructor or staff, "else" would say that booking needs volunteers."""
+    return "Nothing else needs volunteers then." if behind_kind == "volunteers" else "No volunteer spots to fill then."
+
+
 # ---------------------------------------------------------------------------
 # Ranges (both ends included), from the day picked at the top of Open needs
 # ---------------------------------------------------------------------------
@@ -157,8 +182,10 @@ def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, f
                     last: date) -> pd.DataFrame:
     """Every volunteer spot still to fill from first to last (both included), each once, soonest first.
 
-    - Bookings that ask for volunteers (open_needs, kind "volunteers"): a note line such as
+    - Bookings that ask for volunteers (needs_of, kind "volunteers"): a note line such as
       "Interns/Volunteer: 2 needed", the Equestrian session sheet's open spots, less any picked up in Roundup.
+      A booking that runs over several days counts once, on its first day inside the range, so one that
+      started before `first` and is still on is listed too.
     - The Ski & Snowboard team's front- and back-of-house shifts that are short: skiseason.short, the same
       rows the ski page shows. A shift isn't a booking, so it has no event_id; its time is the sheet's own
       word (AM, PM, all day), and start and end are the ski sheet's half days (config.SKI_SHIFT_HALVES), to
@@ -167,11 +194,12 @@ def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, f
     Counts only, never who. Pure, so the TV board can use it too.
     """
     rows = []
-    found = open_needs(events, first, last) if events is not None and not events.empty else pd.DataFrame(
-        columns=COLUMNS)
+    on = (events[(events["end"] > pd.Timestamp(first)) & (events["start"].dt.date <= last)]
+          if events is not None and not events.empty else None)
+    found = open_needs(on) if on is not None and not on.empty else pd.DataFrame(columns=COLUMNS)
     for r in found[found["kind"] == "volunteers"].to_dict("records"):
         whole = (r["end"] - r["start"]) >= pd.Timedelta(hours=14)
-        rows.append({"date": r["date"], "start": r["start"], "end": r["end"],
+        rows.append({"date": max(r["date"], first), "start": r["start"], "end": r["end"],
                      "when": "All day" if whole else rules.fmt_range(r["start"], r["end"]), "what": r["title"],
                      "program": r["department"], "spots": int(r["count"]), "event_id": str(r["event_id"]),
                      "area": "", "shift": "", "role": ""})
@@ -192,48 +220,15 @@ def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, f
 
 
 # ---------------------------------------------------------------------------
-# Where the data stops
+# The sources each answer reads
 # ---------------------------------------------------------------------------
-# Sources whose end never hides a need: lodge stays and GoMeddo reservations, CE trainings, the groups plan,
-# the school term and group estimates ask for no instructor, staff, volunteers or horse here.
-QUIET_SOURCES = ("lodge", "gomeddo", "ski_ce", "big_picture", "school", "group_estimates")
-
-
-def _as_date(value) -> date | None:
-    if value is None or isinstance(value, bool) or (isinstance(value, str) and not value.strip()):
-        return None
-    try:
-        ts = pd.Timestamp(value)
-    except (ValueError, TypeError):
-        return None
-    return None if pd.isna(ts) else ts.date()
-
-
-def _many(label: str) -> bool:
-    """'Ski volunteer shifts' are many, the 'Equestrian session sheet' is one (the label's last word,
-    leaving out a note in brackets)."""
-    words = label.split("(")[0].split()
-    return bool(words) and words[-1].endswith("s") and not words[-1].endswith("ss")
-
-
-def data_stops(sources, first: date, last: date) -> str:
-    """One plain line when first to last reaches past where a source's data ends (data.SourceTime.covers_to):
-    'The Equestrian session sheet ends Sat Dec 19, so later days aren't checked yet.' "" when every source
-    that could hold a need covers the range, or none says where it ends."""
-    ends = []
-    for s in sources or []:
-        key = str(getattr(s, "key", "") or "")
-        end = _as_date(getattr(s, "covers_to", None))
-        if end is None or end >= last or any(q in key for q in QUIET_SOURCES):
-            continue
-        label = str(getattr(s, "label", "") or key)
-        ends.append((end, label if label.lower().startswith("the ") else f"the {label}"))
-    if not ends:
-        return ""
-    ends.sort()
-    parts = [f"{label} {'end' if _many(label) else 'ends'} {d:%a %b} {d.day}" for d, label in ends]
-    words = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
-    return f"{words[0].upper()}{words[1:]}, so later days aren't checked yet."
+# data.SourceTime keys, for the one plain line that says where a source's data stops (data.where_data_stops,
+# the words Program schedules uses). What needs people reads the bookings, both program sheets and the
+# volunteer shifts. Who's free reads only what says who is busy when: volunteer shifts never change that.
+# Volunteer spots read the bookings that ask for volunteers, the session sheet and the volunteer shifts.
+NEEDS_SOURCES = ("outlook", "sf:offerings", "ski", "equestrian", "ski_volunteers", "handson")
+FREE_SOURCES = ("outlook", "sf:offerings", "ski", "equestrian")
+SPOT_SOURCES = ("outlook", "equestrian", "ski_volunteers", "handson")
 
 
 # ---------------------------------------------------------------------------

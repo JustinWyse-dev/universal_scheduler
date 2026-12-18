@@ -7,17 +7,17 @@ from __future__ import annotations
 import html
 from collections import Counter
 from datetime import date, datetime, timedelta
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from streamlit.testing.v1 import AppTest
 
-from roundup import calendars, data, ics, needs, overlay, planning, reconcile, rules, skiseason, ui
+from roundup import calendars, data, ics, needs, overlay, people, planning, reconcile, rules, skiseason, ui
 from roundup import config as C
 from roundup.salesforce.gateway import SourceStatus
 
 from .conftest import WED, ev, events, person, staff_df
-from .test_pages import errors, run_page
+from .test_pages import RUNNER, errors
 
 
 # ---------------------------------------------------------------------------
@@ -323,23 +323,23 @@ def test_the_page_behind_a_pop_up_names_its_booking():
     assert needs.focus_line({**need, "kind": ""}).endswith(f"{rules.fmt_range(start, end)}.")
 
 
-def test_one_plain_line_says_where_a_sources_data_stops():
-    def src(key, label, covers_to=None):
-        return SimpleNamespace(key=key, label=label, covers_to=covers_to)
+def test_the_messages_say_only_what_was_checked():
+    assert needs.nothing_open() == ("Nothing open in this range: every program has its instructor, staff, "
+                                    "volunteers and horses.")
+    assert needs.nothing_open(filtered=True) == "Nothing open in this range for the programs and kinds of need picked."
+    assert needs.nothing_open(behind=True) == "Nothing else is open in this range."
+    # "Nothing else needs volunteers" only behind a booking's own volunteer spots, never behind a staffing need.
+    assert needs.no_spots("volunteers") == "Nothing else needs volunteers then."
+    assert needs.no_spots("staff") == needs.no_spots() == "No volunteer spots to fill then."
 
-    sources = [src("outlook", "Outlook shared calendars", "2027-01-04"),
-               src("equestrian", "Equestrian session sheet", date(2026, 12, 19)),
-               src("ski_volunteers", "Ski volunteer shifts", "2026-12-20"),
-               src("sf:gomeddo_reservations", "GoMeddo reservations", "2026-12-18"),  # never holds a need
-               src("ski", "Ski & Snowboard sheet")]                                   # doesn't say
-    next_week = needs.range_days("Next week", TODAY)
-    assert needs.data_stops(sources, *next_week) == (
-        "The Equestrian session sheet ends Sat Dec 19 and the Ski volunteer shifts end Sun Dec 20, so later days "
-        "aren't checked yet.")
-    assert needs.data_stops(sources[:2], *next_week) == ("The Equestrian session sheet ends Sat Dec 19, so later "
-                                                         "days aren't checked yet.")
-    assert needs.data_stops(sources, TODAY, date(2026, 12, 19)) == ""  # every source reaches the range's end
-    assert needs.data_stops([SimpleNamespace(key="outlook", label="Outlook")], *next_week) == ""  # no end known
+
+def test_a_booking_already_on_counts_its_volunteer_spots_from_the_first_day_shown():
+    df = events(ev("CY - Winter camp", start="2026-12-14 09:00", end="2026-12-18 15:00", notes="Volunteers: 3 needed",
+                   event_id="camp"))
+    spots = needs.volunteer_spots(df, None, TODAY, date(2026, 12, 20))
+    assert [(r["event_id"], r["date"], r["when"], r["spots"]) for r in spots.to_dict("records")] == [
+        ("camp", TODAY, "All day", 3)]
+    assert needs.volunteer_spots(df, None, date(2026, 12, 19), date(2026, 12, 20)).empty  # over by then
 
 
 # ---------------------------------------------------------------------------
@@ -347,14 +347,34 @@ def test_one_plain_line_says_where_a_sources_data_stops():
 # ---------------------------------------------------------------------------
 @pytest.fixture
 def needs_page(monkeypatch, tmp_path):
-    """Open needs as a role, on the invented sample (data/raw/ pointed at an empty folder), at 7 AM on
-    Wednesday, December 16."""
+    """Open needs (or another page) as a role, on the invented sample (data/raw/ pointed at an empty folder), at
+    7 AM on Wednesday, December 16. `state` goes in the session first: what an earlier click left there."""
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
     monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 7, 0))
     monkeypatch.setattr(data, "mountain_today", lambda: TODAY)
-    return lambda role, query=None: run_page(monkeypatch, "needs", role, query)
+
+    def run(role, query=None, state=None, page="needs"):
+        monkeypatch.setenv("ROUNDUP_TEST_PAGE", page)
+        at = AppTest.from_file(RUNNER, default_timeout=120)
+        at.session_state["view_role"] = role
+        for k, v in (state or {}).items():
+            at.session_state[k] = v
+        for k, v in (query or {}).items():
+            at.query_params[k] = v
+        at.run()
+        return at
+    return run
+
+
+def _tab(at, label: str):
+    return next(t for t in at.tabs if t.label == label)
+
+
+def _details(eid: str, page: str = "needs") -> dict:
+    """Session state with Details open on `page` for one booking (what ui.open_details leaves)."""
+    return {"_rb_dialog": {"ids": [eid], "page": page, "heading": ""}}
 
 
 def _store(at):
@@ -415,8 +435,8 @@ def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sam
         picks = [b for b in _buttons(at, "Assign") if b.key in mine]
         if picks:
             break
-    else:
-        pytest.skip("Nobody in the sample is free for a staffing need this week")
+    else:  # the committed sample has staffing gaps with people free for them: losing them is a failure
+        pytest.fail("No staffing need in the sample's next two weeks lists anyone free to assign")
     picks[0].click().run()
     assert errors(at) == []
     assert at.selectbox(key=f"cover-asg-{need['event_id']}-who").value == mine[picks[0].key]
@@ -442,8 +462,126 @@ def test_the_page_behind_an_offer_names_the_booking(needs_page, sample_snapshot)
     at.pills(key="needs_kinds").set_value([]).run()  # nothing else listed behind the pop-up
     assert errors(at) == []
     text = " ".join(m.value for m in at.main.markdown)
-    assert html.escape(needs.focus_line(need)) in text and "Nothing else is open in this range." in text
+    assert html.escape(needs.focus_line(need)) in text
+    assert html.escape(needs.nothing_open(behind=True, filtered=True)) in text
     assert "every program has its instructor" not in text
+
+
+def test_the_offer_link_in_details_on_this_page_opens_only_the_offer(needs_page, sample_snapshot):
+    # Details opened on Open needs, then its "Offer this shift" link, back to this page: Details closes, so only
+    # the offer's pop-up opens (Streamlit refuses two at once).
+    found = needs.open_needs(sample_snapshot.events, TODAY + timedelta(days=1), TODAY + timedelta(days=13))
+    eid = found.loc[found["kind"] == "volunteers", "event_id"].iloc[0]
+    at = needs_page(VT, {"offer": eid}, _details(eid))
+    assert errors(at) == []
+    assert at.session_state["needs_cover"]["event_id"] == eid and "_rb_dialog" not in at.session_state
+    # Whatever left both asked for, the page opens one pop-up: its own.
+    at = needs_page(VT, state={**_details(eid), "needs_cover": at.session_state["needs_cover"]})
+    assert errors(at) == []
+
+
+def test_each_tab_says_where_the_data_it_reads_stops(needs_page, monkeypatch):
+    # One plain line in Program schedules' words (data.where_data_stops), for the sources each tab reads.
+    def stops(snap, keys, last):
+        return f"Stops: {' '.join(keys)} by {last:%b} {last.day}."
+
+    monkeypatch.setattr(data, "where_data_stops", stops, raising=False)
+    at = needs_page(PM)
+    assert errors(at) == []
+    last = needs.range_days("Next 14 days", TODAY)[1]
+    for label, keys, end in (("What needs people", needs.NEEDS_SOURCES, last), ("Who's free", needs.FREE_SOURCES, TODAY),
+                             ("Volunteers", needs.SPOT_SOURCES, last)):
+        assert stops(None, keys, end) in " ".join(m.value for m in _tab(at, label).markdown), label
+    # Volunteer shifts never change who is free, so Who's free doesn't wait on them.
+    assert not {"ski_volunteers", "handson"} & set(needs.FREE_SOURCES)
+
+
+def test_where_data_stops_reads_as_on_program_schedules(needs_page, sample_snapshot):
+    if not hasattr(data, "where_data_stops"):
+        pytest.skip("data.where_data_stops (where each source stops, Program schedules' words) isn't in this tree")
+    at = needs_page(PM)
+    assert errors(at) == []
+    last = needs.range_days("Next 14 days", TODAY)[1]
+    lines = {"What needs people": data.where_data_stops(sample_snapshot, needs.NEEDS_SOURCES, last),
+             "Who's free": data.where_data_stops(sample_snapshot, needs.FREE_SOURCES, TODAY),
+             "Volunteers": data.where_data_stops(sample_snapshot, needs.SPOT_SOURCES, last)}
+    assert any(lines.values())  # the sample's sheets stop inside the next two weeks
+    for label, line in lines.items():
+        if line:
+            assert html.escape(line) in " ".join(m.value for m in _tab(at, label).markdown), label
+
+
+def _covered(snapshot, dept: str) -> dict:
+    """A booking in the next two weeks that needs nobody."""
+    act = rules.active(snapshot.events)
+    act = act[(act["department"] == dept) & act["event_type"].isin(C.PROGRAM_EVENT_TYPES)
+              & (act["start"].dt.date >= TODAY) & (act["start"].dt.date <= TODAY + timedelta(days=13))]
+    return next(r for r in act.to_dict("records") if not needs.needs_of(r))
+
+
+def test_assignments_names_the_booking_behind_its_assign_pop_up(needs_page, sample_snapshot):
+    # Details' "Assign someone or something to this" opens Assignments at ?event=. Behind its pop-up the Needs
+    # someone tab names that booking and never says nothing needs a person (Adventure has no gap in the sample's
+    # next two weeks, so the tab is otherwise empty).
+    ev_ = _covered(sample_snapshot, "Adventure")
+    eid = ev_["event_id"]
+    at = needs_page(PM, {"event": eid, "programs": "adventure"}, page="assign")
+    assert errors(at) == []
+    assert at.session_state["_rb_assign"]["event_id"] == eid
+    text = " ".join(m.value for m in _tab(at, "Needs someone").markdown)
+    assert html.escape(needs.focus_line(needs.booking_focus(ev_))) in text
+    assert "Nothing else needs a person or a horse" in text and "Nothing needs a person" not in text
+
+
+def test_the_assign_link_in_details_on_assignments_opens_only_the_assign_pop_up(needs_page, sample_snapshot):
+    # Details opened on Assignments itself, then its "Assign someone or something to this" link, back to the same
+    # page: Details closes, so only the Assign pop-up opens (Streamlit refuses two at once).
+    eid = _covered(sample_snapshot, "Adventure")["event_id"]
+    at = needs_page(PM, {"event": eid}, _details(eid, "assign"), page="assign")
+    assert errors(at) == []
+    assert at.session_state["_rb_assign"]["event_id"] == eid and "_rb_dialog" not in at.session_state
+
+
+def test_what_needs_people_opens_on_the_next_14_days_even_on_a_sunday(needs_page):
+    sun = date(2026, 12, 20)
+    at = needs_page(PM, {"day": sun.isoformat()})
+    at.selectbox(key="needs_dept").set_value("All programs").run()
+    assert errors(at) == []
+    assert "Next 14 days: Sun Dec 20 to Sat Jan 2." in [c.value for c in at.main.caption]
+    text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
+    later = [sun + timedelta(days=i) for i in range(1, 14)]
+    assert any(f"{d:%A, %B} {d.day}" in text for d in later)  # the gaps ahead, not Sunday alone
+
+
+def test_with_kinds_left_out_the_all_clear_says_only_what_was_checked(needs_page):
+    at = needs_page(PM)
+    at.selectbox(key="needs_dept").set_value("All programs").run()
+    at.pills(key="needs_kinds").set_value([needs.KINDS["horse"]["head"]]).run()  # no horse short in the sample
+    assert errors(at) == []
+    text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
+    assert html.escape(needs.nothing_open(filtered=True)) in text
+    assert "every program has its instructor" not in text
+
+
+def test_behind_a_staffing_pop_up_the_volunteers_tab_never_says_else(needs_page, sample_snapshot):
+    day = date(2026, 12, 29)  # a staffing gap on a day with no volunteer spot to fill
+    assert needs.volunteer_spots(sample_snapshot.events, sample_snapshot.ski_volunteers, day, day).empty
+    found = needs.open_needs(sample_snapshot.events, day, day)
+    need = found[found["kind"] == "staff"].iloc[0].to_dict()
+    keys = ("event_id", "title", "start", "end", "program_code", "kind", "count")
+    at = needs_page(PM, {"day": day.isoformat()}, {"needs_cover": {k: need[k] for k in keys}})
+    at.segmented_control(key="vol_span").set_value("The day").run()
+    assert errors(at) == []
+    text = " ".join(m.value for m in _tab(at, "Volunteers").markdown)
+    assert needs.no_spots("staff") in text and "Nothing else needs volunteers" not in text
+
+
+def test_the_ski_sheets_link_says_where_it_lands(needs_page):
+    at = needs_page(VT)
+    assert errors(at) == []
+    (link,) = [p for p in at.get("page_link") if "Ski & Snowboard" in p.value]
+    assert "Front of house and Back of house" in link.value
+    assert "cal=ski" in link.proto.query_string and "tab=front-of-house" in link.proto.query_string
 
 
 def test_the_volunteer_team_sees_every_short_spot_once_and_no_volunteer_names(needs_page, sample_snapshot):
@@ -457,4 +595,5 @@ def test_the_volunteer_team_sees_every_short_spot_once_and_no_volunteer_names(ne
     shown = " ".join([m.value for m in at.main.markdown] + [c.value for c in at.main.caption]
                      + [str(o) for s in at.main.selectbox for o in s.options] + [table.to_string()])
     staff = sample_snapshot.staff
-    assert not [n for n in staff.loc[staff["role"] == "volunteer", "name"] if n and n in shown]
+    vols = [n for n in staff.loc[staff["role"] == "volunteer", "name"] if n]
+    assert vols and not [n for n in vols if n in shown or people.short_name(n) in shown]  # "Sam R." too

@@ -41,9 +41,11 @@ FREE_SHOWN = 8              # people listed before "N more people"
 ASK = "needs_free_asg"      # Who's free: whose Assign button was pressed, for what time
 ASG = "free-asg"            # the keys of the Assign pop-up's form (assign.assign_form) start with this
 PRESET = "_rb_free_asg_preset"
+SKI_SHEETS_LINK = "Ski & Snowboard on Program schedules (Front of house and Back of house tabs)"
 
 
 def _cover(need: dict) -> None:
+    ui._close_details()  # one pop-up at a time
     st.session_state.pop(ASK, None)
     st.session_state["needs_cover"] = need
 
@@ -104,7 +106,8 @@ def _volunteer_dialog(ctx: ui.Context, need: dict) -> None:
 
 
 def _offer_from_address(ctx: ui.Context) -> None:
-    """?offer=<event id> (the "Offer this shift" link in an event's details) opens its offer pop-up once."""
+    """?offer=<event id> (the "Offer this shift" link in an event's details) opens its offer pop-up once. The
+    link is followed from Details, which may have been opened on this page: it closes, so only the offer is open."""
     want = st.query_params.get("offer")
     if not want:
         return
@@ -112,10 +115,8 @@ def _offer_from_address(ctx: ui.Context) -> None:
     ev = ctx.by_id.get(want)
     kinds = [(k, n) for k, n in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)] if ev is not None else []
     if kinds:
-        st.session_state.pop(ASK, None)
-        st.session_state["needs_cover"] = {"event_id": ev["event_id"], "title": ev["title"], "start": ev["start"],
-                                           "end": ev["end"], "program_code": offers.code_of(ev),
-                                           "kind": kinds[0][0], "count": kinds[0][1]}
+        _cover({"event_id": ev["event_id"], "title": ev["title"], "start": ev["start"], "end": ev["end"],
+                "program_code": offers.code_of(ev), "kind": kinds[0][0], "count": kinds[0][1]})
 
 
 # ---------------------------------------------------------------------------
@@ -123,6 +124,7 @@ def _offer_from_address(ctx: ui.Context) -> None:
 # ---------------------------------------------------------------------------
 def _ask_assign(staff_id: str, start, end, choice: str) -> None:
     """An Assign button beside a name in Who's free: the Assign pop-up opens on that person."""
+    ui._close_details()  # one pop-up at a time
     st.session_state.pop("needs_cover", None)
     for k in [k for k in st.session_state if isinstance(k, str) and (k.startswith(ASG + "-") or k == PRESET)]:
         del st.session_state[k]  # an earlier pick in the pop-up would override this one
@@ -219,9 +221,11 @@ def _span(first: date, last: date) -> str:
     return one if first == last else f"{one} to {last:%a %b} {last.day}"
 
 
-def _stops_line(sources: list, first: date, last: date) -> None:
-    """One plain line when the days shown reach past where a source's data stops (data.SourceTime.covers_to)."""
-    line = needs_mod.data_stops(sources, first, last)
+def _stops_line(ctx: ui.Context, keys: tuple[str, ...], last: date) -> None:
+    """One plain line when the days shown reach past where one of these sources' data stops, in the words
+    Program schedules uses (data.where_data_stops). Data without that helper says nothing here."""
+    where = getattr(data, "where_data_stops", None)
+    line = where(ctx.snap, keys, last) if where is not None else ""
     if line:
         st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>{html.escape(line)}</span></div>",
                     unsafe_allow_html=True)
@@ -266,10 +270,11 @@ def _ski_spots_note(ctx: ui.Context, first: date, last: date) -> None:
                    "sheets: they're on the Volunteers tab.")
 
 
-def _needs_tab(ctx: ui.Context, day: date, sources: list, focus: dict | None = None) -> None:
+def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_filters"):
-        span = st.segmented_control("Show", list(needs_mod.RANGES), default="This week", key="needs_span",
-                                    help=RANGE_HELP) or "This week"
+        # Next 14 days, as on the Volunteers tab: "This week" would be the day alone on a Sunday.
+        span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="needs_span",
+                                    help=RANGE_HELP) or "Next 14 days"
         kinds = st.pills("Kinds of need", [needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          selection_mode="multi", default=[needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          key="needs_kinds")
@@ -288,14 +293,14 @@ def _needs_tab(ctx: ui.Context, day: date, sources: list, focus: dict | None = N
              f'{icons.icon(needs_mod.KINDS[k]["icon"])}<b>{n}</b> {html.escape(needs_mod.KINDS[k]["one" if n == 1 else "many"])}'
              f'</span>' for k, n in counts.items() if k in want]
     st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
-    _stops_line(sources, first, last)
+    _stops_line(ctx, needs_mod.NEEDS_SOURCES, last)
     if "volunteers" in want and (shown is None or C.PROGRAM_DEPARTMENTS["SKI"] in shown):
         _ski_spots_note(ctx, first, last)
     if found.empty:
-        # With a pop-up open for one booking (named above the tabs), "nothing needs anyone" would be untrue.
-        words = ("Nothing else is open in this range." if focus else
-                 "Nothing open in this range: every program has its instructor, staff, volunteers and horses.")
-        st.markdown(f"<div class='rb-ok'>{OK} {words}</div>", unsafe_allow_html=True)
+        # With a pop-up open for one booking (named above the tabs), "nothing needs anyone" would be untrue; with
+        # programs or kinds of need left out, so would "every program has its instructor".
+        words = needs_mod.nothing_open(behind=bool(focus), filtered=shown is not None or want != set(needs_mod.KINDS))
+        st.markdown(f"<div class='rb-ok'>{OK} {html.escape(words)}</div>", unsafe_allow_html=True)
         return
     today = ui.today(ctx)
     for d, grp in found.groupby("date", sort=True):
@@ -317,7 +322,7 @@ def _default_time(ctx: ui.Context, day: date, blocks: list[dict]) -> time:
     return blocks[0]["start"]
 
 
-def _free_tab(ctx: ui.Context, day: date, sources: list) -> None:
+def _free_tab(ctx: ui.Context, day: date) -> None:
     st.caption("Someone called out? Pick the program and the time: Roundup lists who could take it without "
                "breaking a staff rule (hours, days off, or another booking).")
     choices, first = needs_mod.program_choices(ctx.view.programs)
@@ -348,7 +353,7 @@ def _free_tab(ctx: ui.Context, day: date, sources: list) -> None:
     start, end = pd.Timestamp(datetime.combine(day, t1)), pd.Timestamp(datetime.combine(day, t2))
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, needs_mod.pool_code(choice), ctx.plans)
     ui.subsection(f"Free {day:%a %b} {day.day}, {rules.fmt_range(start, end)}")
-    _stops_line(sources, day, day)
+    _stops_line(ctx, needs_mod.FREE_SOURCES, day)
     can = ctx.can("assignments")
     targets = needs_mod.bookings_at(ctx.fold_ski(ctx.snap.events), start, end, choice) if can else pd.DataFrame()
     on_assign = (lambda sid: _ask_assign(sid, start, end, choice)) if can and not targets.empty else None
@@ -371,7 +376,7 @@ def _spot_need(ctx: ui.Context, r: dict) -> dict:
             "program_code": ev.get("program_code", "") or "", "kind": "volunteers", "count": int(r["spots"])}
 
 
-def _volunteers_tab(ctx: ui.Context, day: date, sources: list, focus: dict | None = None) -> None:
+def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     """Every volunteer spot still to fill, once, soonest first: bookings that ask for volunteers and the ski
     team's front- and back-of-house shifts. Days already over are left out."""
     today = ui.today(ctx)
@@ -382,13 +387,13 @@ def _volunteers_tab(ctx: ui.Context, day: date, sources: list, focus: dict | Non
     spots = needs_mod.volunteer_spots(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)),
                                       ctx.snap.ski_volunteers, first, last)
     ui.subsection(f"Volunteer spots to fill · {_span(first, last)}")
-    _stops_line(sources, first, last)
+    _stops_line(ctx, needs_mod.SPOT_SOURCES, last)
     if ctx.snap.ski_volunteers is None and first <= C.SKI_SEASON[1] and last >= C.SKI_SEASON[0]:
         st.caption("Ski front- and back-of-house shifts aren't counted here yet: the ski team's volunteer sheet "
                    "hasn't been imported.")
     if spots.empty:
-        words = "Nothing else needs volunteers then." if focus else "No volunteer spots to fill then."
-        st.markdown(f"<div class='rb-ok'>{OK} {words}</div>", unsafe_allow_html=True)
+        words = needs_mod.no_spots((focus or {}).get("kind") or "")
+        st.markdown(f"<div class='rb-ok'>{OK} {html.escape(words)}</div>", unsafe_allow_html=True)
         return
     booked = spots[spots["event_id"] != ""]
     n_book, n_ski = int(booked["event_id"].nunique()), int((spots["event_id"] == "").sum())
@@ -429,8 +434,10 @@ def _volunteers_tab(ctx: ui.Context, day: date, sources: list, focus: dict | Non
                       on_click=_cover, args=(need,) if need else ())
         ui.name_button("needs_vol_go", "Offer the spot picked to volunteers")
     if n_ski and ui.PAGES.get("programs") is not None:
-        st.page_link(ui.PAGES["programs"], label="Open the ski volunteer sheets (Program schedules)",
-                     icon=":material/view_timeline:", query_params={"cal": "ski"})
+        # Named as where it lands: Ski & Snowboard, whose Front of house and Back of house tabs are the sheets
+        # (?tab= opens the first of them where Program schedules keeps its tab in the address).
+        st.page_link(ui.PAGES["programs"], label=SKI_SHEETS_LINK, icon=":material/view_timeline:",
+                     query_params={"cal": "ski", "tab": "front-of-house"})
     if ui.PAGES.get("prepare") is not None:
         st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for the Equestrian session sheet "
                                                 "(Prepare files)", icon=":material/upload_file:")
@@ -474,17 +481,18 @@ def render(ctx: ui.Context) -> None:
     first = ("Volunteers" if ctx.view.role == "Volunteer team" or st.query_params.get("tab") == "volunteers"
              else tabs[0])
     need_tab, free_tab, vol_tab = st.tabs(tabs, default=first)
-    sources = data.source_times(ctx.snap)  # where each source's data stops, for the line under each answer
     with need_tab:
-        _needs_tab(ctx, day, sources, focus)
+        _needs_tab(ctx, day, focus)
     with free_tab:
-        _free_tab(ctx, day, sources)
+        _free_tab(ctx, day)
     with vol_tab:
-        _volunteers_tab(ctx, day, sources, focus)
+        _volunteers_tab(ctx, day, focus)
     ui.keep_day_in_address(day)
+    # One pop-up at a time: Streamlit refuses a second in one run.
     asked = st.session_state.get(ASK)
     if asked:
         _assign_dialog(ctx, asked)
     elif focus:
         (_volunteer_dialog if focus.get("kind") == "volunteers" else _cover_dialog)(ctx, focus)
-    ui.show_details(ctx, PAGE)
+    else:
+        ui.show_details(ctx, PAGE)
