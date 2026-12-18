@@ -362,8 +362,8 @@ DEMO_WRONG = "That code isn't right, so nothing was cleared."
 
 
 def demo_reset_code() -> str:
-    """The code that starts the shared demo over: the Streamlit secret ROUNDUP_DEMO_RESET_CODE, or else the
-    environment variable of that name. Neither set: nobody can clear the demo from the app."""
+    """The code that starts the shared sample data over: the Streamlit secret ROUNDUP_DEMO_RESET_CODE, or else
+    the environment variable of that name. Neither set: nobody can clear it from the app."""
     import os
     try:
         code = st.secrets.get(DEMO_RESET_CODE, "")
@@ -380,22 +380,22 @@ def _start_demo_over() -> None:
         st.toast(DEMO_WRONG, icon=":material/error:")  # seen even if the pop-over has closed
         return
     rstore.reset_demo_store(day=data.mountain_today().isoformat())
-    st.toast("The demo is back to its starting schedule.", icon=":material/restart_alt:")
+    st.toast("The sample data is back to its starting schedule.", icon=":material/restart_alt:")
 
 
 def _demo_box(mode: str) -> None:
-    """Sample mode: say plainly that everyone using the demo sees the same changes. Starting it over for
+    """Sample mode: say plainly that everyone using the sample data sees the same changes. Starting it over for
     everyone takes the reset code (demo_reset_code), and isn't offered at all when no code is set."""
     if mode != "sample" or C.DEMO_STORE != "shared":
         return
-    with st.expander("Demo data", icon=":material/science:"):
-        st.caption("Everyone using this demo sees the same changes: it's one invented schedule, so what you send "
-                   "(availability, an assignment, an approval) reaches the next person and the TV board. It "
-                   "starts over each night and whenever the app is updated.")
+    with st.expander("Sample data", icon=":material/science:"):
+        st.caption("Everyone using this sample data sees the same changes: it's one invented schedule, so what you "
+                   "send (availability, an assignment, an approval) reaches the next person and the TV board. It "
+                   "starts over each night and whenever Roundup is updated.")
         if not demo_reset_code():
             return
-        with st.popover("Start the demo over", icon=":material/restart_alt:", width="stretch"):
-            st.markdown("This clears everyone's changes, not just yours. It takes the demo's reset code.")
+        with st.popover("Start the sample data over", icon=":material/restart_alt:", width="stretch"):
+            st.markdown("This clears everyone's changes, not just yours. It takes the reset code.")
             with st.form("demo_reset_form", clear_on_submit=True, border=False):
                 st.text_input("Reset code", type="password", key="demo_reset_code", autocomplete="off")
                 st.form_submit_button("Clear everyone's changes", key="demo_reset", type="primary",

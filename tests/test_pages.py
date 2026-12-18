@@ -100,13 +100,19 @@ def test_every_program_board_follows_the_address(monkeypatch):
 
 
 def test_the_assignments_note_says_the_demo_is_shared(monkeypatch):
+    """Assignments and Conflicts say that everyone sees a change to the shared sample data and how long it
+    lasts, in words without "demo" (Roundup is a real tool); the reset button isn't named, since only someone
+    with the reset code sees it."""
     from types import SimpleNamespace
 
-    from roundup.views import assign
+    from roundup.views import assign, conflicts
     ctx = SimpleNamespace(snap=SimpleNamespace(mode="sample"))
-    assert "everyone using this demo sees your changes" in assign.mode_note(ctx)
+    lasts = "Changes last until the sample data starts over (each night and whenever Roundup is updated)."
+    said = [assign.mode_note(ctx), conflicts._shared(ctx)]
+    assert "everyone using it sees your changes" in said[0] and "Everyone using the sample data sees it" in said[1]
+    assert all(lasts in s and "demo" not in s.lower() for s in said)
     monkeypatch.setattr(C, "DEMO_STORE", "private")
-    assert "nobody else sees them" in assign.mode_note(ctx)
+    assert "nobody else sees them" in assign.mode_note(ctx) and conflicts._shared(ctx) == ""
 
 
 def test_the_demo_is_shared_so_a_published_plan_reaches_the_board(monkeypatch):
@@ -558,8 +564,11 @@ def test_the_demo_says_everyone_sees_the_same_changes_and_hides_start_over_witho
     at = run_page(monkeypatch, "home")
     assert errors(at) == []
     said = " ".join(c.value for c in at.sidebar.caption)
-    assert "Everyone using this demo sees the same changes" in said
-    assert "starts over each night and whenever the app is updated" in said
+    assert "Everyone using this sample data sees the same changes" in said
+    assert "starts over each night and whenever Roundup is updated" in said
+    # Roundup is a real tool: the box is "Sample data", and "demo" is nowhere in the sidebar.
+    assert "Sample data" in [e.label for e in at.sidebar.expander]
+    assert "demo" not in (said + " ".join(e.label for e in at.sidebar.expander)).lower()
     assert "demo_reset" not in {b.key for b in at.button}
     assert "demo_reset_code" not in {t.key for t in at.text_input}
 

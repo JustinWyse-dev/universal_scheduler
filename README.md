@@ -362,8 +362,8 @@ Tests use only invented data (`tests/conftest.py` and `data/sample/`).
 The sample-data version is live at https://nac-roundup-demo.streamlit.app. Every page shows the
 **Sample data** banner; the names and events are invented. Everyone using it shares one copy of the
 demo's plans, so one tester's changes reach the next. It starts over each night, whenever the app
-restarts or loads new code, and when someone with the owner's reset code chooses **Start the demo over**
-under **Demo data** in the sidebar (the code is the `ROUNDUP_DEMO_RESET_CODE` secret, set up below; until
+restarts or loads new code, and when someone with the owner's reset code chooses **Start the sample data over**
+under **Sample data** in the sidebar (the code is the `ROUNDUP_DEMO_RESET_CODE` secret, set up below; until
 it is set, the live copy doesn't offer it). After some hours without a visitor the app goes to sleep; the
 first visitor wakes it with the button on the page, and it starts from the beginning. Type only invented
 names and text: whatever a tester types shows to every visitor, and on the TV board, until it starts over.

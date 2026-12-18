@@ -193,7 +193,7 @@ first command once for each volunteer sheet (front of house, then back of house)
 **To:** the owner. Nothing to send: it's done in Streamlit Community Cloud.
 
 Everyone using the public demo (https://nac-roundup-demo.streamlit.app) shares one invented schedule, and
-**Start the demo over** clears every tester's changes at once. So that only someone with a code can do
+**Start the sample data over** clears every tester's changes at once. So that only someone with a code can do
 that, choose a reset code and add it to the live copy's secrets: sign in at share.streamlit.io, click ⋮
 beside the app, choose **Settings**, then **Secrets**, add this line under `DATA_MODE = "sample"`, and
 save.
@@ -205,5 +205,5 @@ ROUNDUP_DEMO_RESET_CODE = "<the code you chose>"
 Until it is set, the live demo doesn't offer to clear everyone's changes; it still starts over each night
 and whenever it is updated. Keep the code out of the repository, email, chat and tickets, and tell it in
 person to whoever runs a demo ([DEMO_SCRIPT.md](DEMO_SCRIPT.md), step 0). To check: on the live demo, open
-**Demo data** in the sidebar and choose **Start the demo over**. It asks for the code; a wrong code clears
-nothing, and the right one puts the demo back to its starting schedule.
+**Sample data** in the sidebar and choose **Start the sample data over**. It asks for the code; a wrong code clears
+nothing, and the right one puts the sample data back to its starting schedule.

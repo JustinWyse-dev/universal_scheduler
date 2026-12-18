@@ -21,7 +21,7 @@ The sample runs from last week to four weeks ahead; its ski sheet covers this Mo
 
 | Step | Task | Role | Time |
 |---|---|---|---|
-| 0 | Start the demo over | Any | 30 seconds |
+| 0 | Start the sample data over | Any | 30 seconds |
 | 1 | Morning check | Program manager, Recreation | 2.5 minutes |
 | 2 | Someone calls out | Program manager, Recreation | 2.5 minutes |
 | 3 | Tomorrow's ski grid | Program manager, Ski & Snowboard | 2 minutes |
@@ -30,15 +30,15 @@ The sample runs from last week to four weeks ahead; its ski sheet covers this Mo
 
 ---
 
-## 0. Start the demo over (30 seconds)
+## 0. Start the sample data over (30 seconds)
 
 https://nac-roundup-demo.streamlit.app
 
 - If the page says the app is asleep, wake it with the button there and wait for it to load. Waking
   restarts it, so it is already at its starting point: go on to step 1.
-- Otherwise, in the sidebar (behind the menu button on a phone), open **Demo data**, choose **Start the
-  demo over**, then **Clear everyone's changes**. On the shared demo it may ask for a code first: the
-  owner holds it. A note says the demo is back to its starting schedule.
+- Otherwise, in the sidebar (behind the menu button on a phone), open **Sample data**, choose **Start the
+  sample data over**, then **Clear everyone's changes**. On the shared demo it may ask for a code first:
+  the owner holds it. A note says the sample data is back to its starting schedule.
 - This clears every tester's changes, not just yours. If a colleague is in the middle of a test on the
   demo, tell them first. Without the code, skip this step: the demo started over last night, so only
   today's testing can change what you see.

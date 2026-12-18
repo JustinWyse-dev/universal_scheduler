@@ -70,11 +70,11 @@ Conflicts > Rules, which Roundup keeps in its own store.
 - **Today:** shared. Everyone using the public demo shares one invented schedule, kept in memory, so what
   one tester sends reaches the next and the TV board. It starts over each night and whenever the live
   copy restarts or is updated; it also restarts when it wakes up after some hours without a visitor.
-  Starting it over by hand (**Demo data** > **Start the demo over** in the sidebar) asks for a reset code
+  Starting it over by hand (**Sample data** > **Start the sample data over** in the sidebar) asks for a reset code
   that the owner holds, kept as the Streamlit secret `ROUNDUP_DEMO_RESET_CODE` (ask 9 in
   [ASKS.md](ASKS.md)); until the secret is set, the live demo doesn't offer it.
 - **Where:** `DEMO_STORE` in `roundup/config.py` (`"shared"` unless the host sets
-  `ROUNDUP_DEMO_STORE=private`); `open_store` and `_demo_box` (the Demo data box and its reset code) in
+  `ROUNDUP_DEMO_STORE=private`); `open_store` and `_demo_box` (the Sample data box and its reset code) in
   `roundup/ui.py`; `shared_demo_store` and `reset_demo_store` in `roundup/store.py`.
 - **The trade-off:** shared lets two people test a hand-off, such as a staff member sending a week and a
   manager approving it, or a shift picked up on Home reaching the TV board. But anything a visitor types

@@ -120,7 +120,7 @@ follows the table in "Who it's for" (`store.RIGHTS`, narrowed rule by rule in `r
 In real mode it's one SQLite file, `data/raw/roundup.db` (back it up). In sample mode everyone using the
 demo shares one in-memory copy of `data/sample/store_seed.json`, so what one tester sends reaches the
 next. It starts over each night, whenever the app restarts or loads new code, and when someone starts it
-over from **Demo data** in the sidebar (on the public demo, with the owner's reset code). With
+over from **Sample data** in the sidebar (on the public demo, with the owner's reset code). With
 `ROUNDUP_DEMO_STORE=private`, each browser tab gets a copy of its own instead (decision 3 in
 [DECISIONS.md](DECISIONS.md)).
 

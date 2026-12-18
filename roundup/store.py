@@ -9,9 +9,10 @@ can't make it"), open shifts offered to people, and the audit log.
 
 - **Real data:** SQLite at `data/raw/roundup.db` (git-ignored, stays on this machine).
 - **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`. With
-  `DEMO_STORE = "shared"` every visitor to the public demo shares one copy (so a program manager's offer
-  reaches a volunteer's Home); it starts over each night, on every restart and when someone chooses
-  Start the demo over. Pages that save a decision there say that everyone sees it.
+  `DEMO_STORE = "shared"` every visitor shares one copy (so a program manager's offer reaches a
+  volunteer's Home); it starts over each night and whenever Roundup is updated (a restart), and when
+  someone with the reset code starts it over from the sidebar (`ui.demo_reset_code`). Pages that save a
+  decision there say that everyone sees it, and how long it lasts.
 
 Each table maps one to one onto a future Salesforce custom object (or Postgres table); the field names
 are in the comments, so moving storage later is a swap, not a redesign.
@@ -825,7 +826,7 @@ def shared_real_store(folder: Path | None = None) -> Store:
 # The demo (sample data): one copy of the invented seed for everyone using this server, so a tester's
 # availability reaches the manager testing beside them, and a published plan reaches the TV board.
 # It is in memory only: it starts again from the seed when the server restarts (a push to the live copy
-# does that), each new day, or when a tester presses "Start the demo over".
+# does that), each new day, or when someone with the reset code chooses "Start the sample data over".
 _DEMO: dict[str, tuple[str, Store]] = {}
 
 

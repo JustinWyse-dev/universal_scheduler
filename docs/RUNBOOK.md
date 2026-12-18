@@ -92,8 +92,8 @@ sign in at share.streamlit.io, click ⋮ beside the app and choose **Reboot app*
 what is tested and safe for anyone to see. It only ever shows sample data: live Salesforce mode refuses to run there.
 
 Everyone using the demo shares one invented schedule, so one tester's changes reach the next. It starts
-over each night and whenever it loads new code. To start it over by hand, open **Demo data** in the
-sidebar and choose **Start the demo over**; on the live copy it may ask for the reset code the owner
+over each night and whenever it loads new code. To start it over by hand, open **Sample data** in the
+sidebar and choose **Start the sample data over**; on the live copy it may ask for the reset code the owner
 holds (ask 9 in [ASKS.md](ASKS.md)). After some hours without a visitor it goes to sleep, and the first
 visitor wakes it.
 
@@ -109,7 +109,7 @@ visitor wakes it.
 | An import file is refused on **Prepare files** | It says why: a source over a day old (refresh it), a conflict in its rows (fix it first), or a row that doesn't fit the template |
 | Live Salesforce is "off" on About the data | It says why (sample mode, the public copy, or a missing setting). Roundup reads the snapshot meanwhile; see SALESFORCE_CONNECT.md |
 | Roundup's own store looks wrong | Its change log (Assignments → Change log) lists every change, who made it (by role) and when. Restore `roundup.db` from the backup if needed |
-| The demo shows someone else's changes | Everyone using the demo shares it. Start it over (**Demo data** → **Start the demo over** in the sidebar; on the live copy it may ask for the owner's reset code), or wait: it starts over each night |
+| The demo shows someone else's changes | Everyone using the demo shares it. Start it over (**Sample data** → **Start the sample data over** in the sidebar; on the live copy it may ask for the owner's reset code), or wait: it starts over each night |
 
 ## Who to ask (by role)
 

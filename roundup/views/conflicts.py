@@ -456,9 +456,10 @@ def _note(key: str, noted: bool, placeholder: str = "") -> str:
 
 
 def _shared(ctx: ui.Context) -> str:
-    """The sample demo keeps one store for every visitor: say so wherever a decision is saved."""
+    """Sample data keeps one store for every visitor: say so wherever a decision is saved."""
     if ctx.snap.mode == "sample" and C.DEMO_STORE == "shared":
-        return " Everyone using this demo sees it until someone chooses Start the demo over."
+        return (" Everyone using the sample data sees it. Changes last until the sample data starts over (each "
+                "night and whenever Roundup is updated).")
     return ""
 
 
@@ -760,8 +761,9 @@ def _rules_tab(ctx: ui.Context) -> None:
                "operations for vehicles and rooms, the volunteer team for volunteers. A change applies on every "
                "page at once, and the change log keeps who made it.")
     if ctx.snap.mode == "sample" and C.DEMO_STORE == "shared":
-        st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>Changes here apply to everyone using this "
-                    "demo until someone chooses Start the demo over.</span></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>Changes here apply to everyone using the "
+                    "sample data. Changes last until the sample data starts over (each night and whenever Roundup "
+                    "is updated).</span></div>", unsafe_allow_html=True)
     if changed:
         rows = []
         for rid, entry in changed.items():

@@ -472,7 +472,7 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     tabs = [t.label for t in at.tabs]
     assert tabs[0] == "Conflicts & checks" and tabs[1].startswith("Rules")
     # The Rules tab lists every rule in the catalog's groups, the standing exceptions, and (on the shared
-    # demo) that a change there reaches everyone.
+    # sample data) that a change there reaches everyone, and how long it lasts.
     labels = [e.label for e in at.expander]
     for ids in rulesettings.GROUPS.values():
         for rid in ids:
@@ -481,8 +481,10 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     standing = next(x for x in md if "rb-standing" in x)
     assert all(html.escape(a.description) in standing for a in catalog.allowed())
     if C.DEMO_STORE == "shared":
-        assert any("Changes here apply to everyone using this demo until someone chooses Start the demo over."
-                   in x for x in md)
+        [note] = [x for x in md if "Changes here apply" in x]
+        assert ("Changes here apply to everyone using the sample data. Changes last until the sample data starts "
+                "over (each night and whenever Roundup is updated)." in note)
+        assert "demo" not in note.lower()  # Roundup is a real tool: the word isn't on screen
 
 
 def test_a_program_manager_changes_a_rule_they_approve(monkeypatch):
