@@ -26,9 +26,11 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
-from .. import avail, icons, overlay, people, planning, readiness, rules, todo, ui
+from .. import avail, icons, offers, overlay, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
+from .. import store as rstore
 from . import answer, offer
+from .my_schedule import UNMATCHED
 from .programs import _cell
 
 PAGE = "home"
@@ -58,23 +60,41 @@ def _todo_text(t: todo.Todo) -> str:
             + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + "</div></div>")
 
 
+STAFFING = ("instructor", "staff")
+
+
+def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
+    """Open needs can open this shift's Who could cover (?offer=) for "Find someone": it's published and still
+    needs an instructor or someone on it, and this role may offer that. Volunteer spots don't count: they'd
+    open "Offer to volunteers", with nobody to assign. Otherwise (a draft; a shift still covered by someone
+    else, short only of volunteers) "Find someone" stays the Assignments page."""
+    ev = ctx.by_id.get(event_id)
+    return ev is not None and any(k in STAFFING and rstore.can_offer(ctx.view.role, k)
+                                  for k, _ in offers.offerable(ev))
+
+
 def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
     """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it."""
     if t.action == "offer":
         offer.pick_up(ctx, t, k)
-        return
-    if t.action == "confirm" and t.event_ids and t.event_ids[0] in ctx.by_id:
+    elif t.action == "confirm" and t.event_ids and t.event_ids[0] in ctx.by_id:
         answer.buttons(ctx, ctx.by_id[t.event_ids[0]], t.staff_id, k, name=t.title)
     elif t.action == "confirm_all":
         answer.confirm_all(ctx, t.event_ids, t.staff_id, f"{k}-all")
         ui.name_button(f"{k}-all", f"Confirm all: {t.title}")
-    if t.action == "details" or (t.action in ("confirm", "assign") and t.event_ids):
+    if t.action == "details" or (t.action in ("confirm", "assign", "offer") and t.event_ids):
         label = t.label if t.action == "details" else "Details"
         heading = t.title if len(t.event_ids) > 1 else ""
         st.button(label, key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(list(t.event_ids), PAGE, heading))
         ui.name_button(f"{k}-see", f"{label}: {t.title}")
-    if t.page and ui.PAGES.get(t.page) is not None and t.action != "details":
+    if t.action == "assign" and len(t.event_ids) == 1 and ui.PAGES.get("needs") is not None \
+            and can_offer_now(ctx, t.event_ids[0]):
+        # Find someone from what's open now: Open needs works out the need afresh and lists who is free
+        # now (never someone who said they can't make it), to offer it to or assign.
+        st.page_link(ui.PAGES["needs"], label=t.label or "Find someone", icon=_PAGE_ICONS["needs"],
+                     query_params={"offer": t.event_ids[0]})
+    elif t.page and ui.PAGES.get(t.page) is not None and t.action not in ("details", "offer"):
         st.page_link(ui.PAGES[t.page], label=t.label or "Open", icon=_PAGE_ICONS.get(t.page, ":material/arrow_forward:"),
                      query_params=t.params or None)
 
@@ -377,14 +397,22 @@ def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, on: set[str]) ->
 # The numbers for the day (tiles), per role
 # ---------------------------------------------------------------------------
 def _waiting_answers(ctx: ui.Context) -> int:
-    r = ctx.plans.availability_responses
-    if r is None or r.empty:
-        return 0
-    r = r[r["status"] == "proposed"]
-    if ctx.view.programs:
-        team = set(ctx.snap.staff.loc[ctx.snap.staff["department"].isin(ctx.view.programs), "staff_id"])
-        r = r[r["staff_id"].isin(team)]
-    return int(len(r))
+    """Availability waiting for a program manager, counted as To do counts it: each week sent in, and each
+    time off or change of hours asked for on its own (a week's own rows count once, as the week). Only the
+    manager's programs, when they've picked any."""
+    staff = ctx.snap.staff
+    team = (set(staff.loc[staff["department"].isin(ctx.view.programs), "staff_id"]) if ctx.view.programs
+            else set(staff["staff_id"]))
+    n = 0
+    for table in ("availability_responses", "availability_patterns", "availability_exceptions"):
+        df = getattr(ctx.plans, table, None)
+        if df is None or df.empty:
+            continue
+        keep = (df["status"] == "proposed") & df["staff_id"].isin(team)
+        if table != "availability_responses" and "submission_id" in df.columns:
+            keep &= df["submission_id"].fillna("").astype(str) == ""
+        n += int(keep.sum())
+    return n
 
 
 def _go_team() -> None:
@@ -456,7 +484,8 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
                   "ids": list(work["event_id"]) if not work.empty else []}
         if role == "Program manager":
             waiting = _waiting_answers(ctx)
-            second = {"n": waiting, "label": "availability answers to approve", "icon": "approve",
+            second = {"n": waiting, "icon": "approve",
+                      "label": "availability answer to approve" if waiting == 1 else "availability answers to approve",
                       "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
         tiles = [programs, second, red, orange, conf]
     with st.container(key="rb_kpis", horizontal=True):
@@ -570,7 +599,7 @@ def _personal(ctx: ui.Context) -> None:
     first = name.split()[0] if name else ""
     _toolbar(ctx, day, title="My day")
     if not ctx.view.staff_id:
-        st.info("Choose who you are under “View as” in the menu.")
+        st.info(UNMATCHED, icon=":material/link_off:")
         return
     # What's waiting on them comes first: availability they've been asked for, shifts to confirm.
     _todo_panel(ctx)

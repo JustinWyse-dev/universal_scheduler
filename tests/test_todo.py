@@ -27,6 +27,7 @@ def sample_only(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)   # never the real time of day
 
 
 def fresh() -> Store:

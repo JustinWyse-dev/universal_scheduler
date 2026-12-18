@@ -190,9 +190,11 @@ class View:
             return violations
         ids = set(scoped_events["event_id"])
         mask = violations["event_ids"].apply(lambda e: bool(ids & set(e)))
-        if self.role == "Staff member" and self.staff_name:
-            # Their events' program/resource conflicts, plus staff rules about them (not colleagues).
-            mask = (mask & ~violations["rule_id"].isin(rules.STAFF_RULES)) | (violations["subject"] == self.staff_name)
+        if self.role == "Staff member":
+            # Their events' program/resource conflicts, plus staff rules about them, never a colleague's. Someone
+            # Roundup can't match to a name (signed in, not on the calendars) gets no staff-rule hits at all.
+            own = (violations["subject"] == self.staff_name) if self.staff_name else False
+            mask = (mask & ~violations["rule_id"].isin(rules.STAFF_RULES)) | own
         if self.role == "Volunteer":
             # A volunteer isn't asked to fix the schedule: only what is about them.
             mask = violations["subject"] == self.staff_name if self.staff_name else mask & False
@@ -355,22 +357,51 @@ def volunteer_names_shown(mode: str) -> bool:
     return mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
 
 
+DEMO_RESET_CODE = "ROUNDUP_DEMO_RESET_CODE"
+DEMO_WRONG = "That code isn't right, so nothing was cleared."
+
+
+def demo_reset_code() -> str:
+    """The code that starts the shared demo over: the Streamlit secret ROUNDUP_DEMO_RESET_CODE, or else the
+    environment variable of that name. Neither set: nobody can clear the demo from the app."""
+    import os
+    try:
+        code = st.secrets.get(DEMO_RESET_CODE, "")
+    except Exception:  # no secrets file at all
+        code = ""
+    return str(code or os.environ.get(DEMO_RESET_CODE, "")).strip()
+
+
 def _start_demo_over() -> None:
+    import hmac
+    code, typed = demo_reset_code(), str(st.session_state.get("demo_reset_code") or "").strip()
+    if not code or not hmac.compare_digest(typed.encode("utf-8"), code.encode("utf-8")):
+        st.session_state["_rb_demo_wrong"] = True  # a wrong code changes nothing
+        st.toast(DEMO_WRONG, icon=":material/error:")  # seen even if the pop-over has closed
+        return
     rstore.reset_demo_store(day=data.mountain_today().isoformat())
     st.toast("The demo is back to its starting schedule.", icon=":material/restart_alt:")
 
 
 def _demo_box(mode: str) -> None:
-    """Sample mode: say that testers share one demo, and let anyone start it over."""
+    """Sample mode: say plainly that everyone using the demo sees the same changes. Starting it over for
+    everyone takes the reset code (demo_reset_code), and isn't offered at all when no code is set."""
     if mode != "sample" or C.DEMO_STORE != "shared":
         return
     with st.expander("Demo data", icon=":material/science:"):
-        st.caption("Everyone trying this demo shares one invented schedule, so what you send (availability, "
-                   "an assignment, an approval) reaches the next person and the TV board. It starts over "
-                   "each night.")
+        st.caption("Everyone using this demo sees the same changes: it's one invented schedule, so what you send "
+                   "(availability, an assignment, an approval) reaches the next person and the TV board. It "
+                   "starts over each night and whenever the app is updated.")
+        if not demo_reset_code():
+            return
         with st.popover("Start the demo over", icon=":material/restart_alt:", width="stretch"):
-            st.markdown("This clears every tester's changes, not just yours.")
-            st.button("Clear everyone's changes", key="demo_reset", type="primary", on_click=_start_demo_over)
+            st.markdown("This clears everyone's changes, not just yours. It takes the demo's reset code.")
+            with st.form("demo_reset_form", clear_on_submit=True, border=False):
+                st.text_input("Reset code", type="password", key="demo_reset_code", autocomplete="off")
+                st.form_submit_button("Clear everyone's changes", key="demo_reset", type="primary",
+                                      on_click=_start_demo_over)
+            if st.session_state.pop("_rb_demo_wrong", False):
+                st.error(DEMO_WRONG, icon=":material/error:")
 
 
 def _sidebar_mode() -> str:
@@ -622,8 +653,9 @@ def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
             view.hide_name = not named
     elif role == C.DISPLAY_ROLE:
-        st.caption("Shows only the ski TV board, as the screen upstairs does. On the TV itself, add "
-                   "`?board=ski-tv` to the address: no menus, nothing to click.")
+        st.caption("Shows the TV board for every program. On a TV itself, add `?board=tv` to the address for the "
+                   "lobby board (every program; no menus, nothing to click), `?board=tv&programs=equestrian,rec` "
+                   "for only some programs, or `?board=ski-tv` for the ski sheet board upstairs.")
     return view
 
 
@@ -2055,11 +2087,13 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
             st.dataframe(table, hide_index=True, width="stretch", key=wkey("free", key, ev["event_id"]))
     elif st_.rule_id == "need_volunteers":
         helpers = people.note_value(ev.get("notes") or "", people._HELPERS_HEAD_RE)
-        role = "Interns or volunteers" if "intern" in str(ev.get("notes") or "").lower() else "Volunteers"
-        st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role.lower()} needed"
+        role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
+        role = role if st_.count == 1 else role.replace("intern", "interns").replace("volunteer", "volunteers")
+        st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role} needed"
                     + (f" (the entry says: {html.escape(helpers)})" if helpers else "")
-                    + ". Volunteer sign-ups live in HandsOn Connect: the volunteer team fills them, and Roundup "
-                      "shows the count once it's back in the source.", unsafe_allow_html=True)
+                    + ". The volunteer team fills spots in HandsOn Connect (Roundup counts those once they're back "
+                      "in the source), or offers them on Open needs for a volunteer free then to pick up.",
+                    unsafe_allow_html=True)
     elif st_.rule_id == "need_horse":
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more horse{'s' if st_.count != 1 else ''} needed. "
                     "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
@@ -2079,11 +2113,7 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
     staffing, total = _staff_rows(ev, ctx, named["teach"])
     rows += staffing
-    vols = named["vol"] if ctx.volunteer_names_ok else (
-        [f"{len([v for v in named['vol'] if not v.endswith('needed')])} confirmed"]
-        + [v for v in named["vol"] if v.endswith("needed")] if named["vol"] else [])
-    rows.append((people.WORDS["vol"], ", ".join(people.short_name(v) if not v.endswith(("needed", "confirmed")) else v
-                                                for v in vols)))
+    rows.append((people.WORDS["vol"], volunteering_words(ev, ctx, named["vol"])))
     if ev["event_type"] == "individual lesson" and named["part"]:
         initials = "." in "".join(named["part"])
         rows.append((people.WORDS["part"], ", ".join(named["part"]) + (" (initials only)" if initials else "")))
@@ -2149,6 +2179,22 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
     links[2].caption(f"Source: {source_label(ev)}{note}")
 
 
+def volunteering_words(ev, ctx: Context, listed: list[str]) -> str:
+    """The Volunteering row of an event's details: the volunteers on it (first name and initial where the
+    rules allow it, otherwise a count), anyone who picked up a spot in Roundup included, then how many are
+    still needed, counted as Open needs counts them (needs.needs_of): a spot picked up in Roundup is filled,
+    one given back is open again."""
+    from . import needs as needs_mod
+    on = [v for v in listed if not v.endswith("needed")]
+    added = planning.volunteers_added(ev)
+    still = sum(n for kind, n, _ in needs_mod.needs_of(ev) if kind == "volunteers")
+    if ctx.volunteer_names_ok:
+        bits = list(dict.fromkeys([people.short_name(v) for v in on] + [person_words(ctx, sid) for sid in added]))
+    else:
+        bits = [f"{len(on) + len(added)} confirmed"] if on or added else []
+    return ", ".join(bits + ([f"{still} needed"] if still else []))
+
+
 def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
     """What Roundup's own plans say about an event, as (status, words): assignments (drafts only for a
     role that can publish them), the duty itself, and change requests waiting on Salesforce's admin."""
@@ -2198,25 +2244,36 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
     return out
 
 
+def name_or_someone(ctx: Context, staff_id, short: bool = True) -> str:
+    """A person's name (first name and initial when `short`), or "someone" for an id Roundup doesn't know
+    (a person no longer on the shared calendars, say): a raw id is never shown."""
+    sid = str(staff_id)
+    if sid not in ctx._names:
+        return "someone"
+    return people.short_name(ctx.staff_name(sid)) if short else ctx.staff_name(sid)
+
+
 def person_words(ctx: Context, staff_id) -> str:
     """A person as a shared page may name them: staff in full; a volunteer (one who picked up a spot in
     Roundup, say) by first name and initial where the rules allow it (ctx.volunteer_names_ok), otherwise
-    "a volunteer"."""
+    "a volunteer"; "someone" for an id Roundup doesn't know."""
     sid = str(staff_id)
     if sid in ctx.volunteer_ids:
         return people.short_name(ctx.staff_name(sid)) if ctx.volunteer_names_ok else "a volunteer"
-    return ctx.staff_name(sid)
+    return name_or_someone(ctx, sid, short=False)
 
 
 def answer_line(ctx: Context, row: dict) -> str:
     """'Pat E. can't make it · note: “…”' or 'Pat E. confirmed'. A volunteer is named only where the
-    rules allow it (ctx.volunteer_names_ok). The note is for planners (the "confirmations" right) only:
-    every other role sees that the person can't make it, never what they wrote."""
+    rules allow it (ctx.volunteer_names_ok); an id Roundup doesn't know is "Someone". The note is for
+    planners (the "confirmations" right) only: every other role sees that the person can't make it, never
+    what they wrote."""
     sid = str(row["staff_id"])
     if sid in ctx.volunteer_ids and not ctx.volunteer_names_ok:
         who_ = "A volunteer"
     else:
-        who_ = people.short_name(ctx.staff_name(sid))
+        who_ = name_or_someone(ctx, sid)
+        who_ = who_[:1].upper() + who_[1:]
     if row["state"] != "declined":
         return f"{who_} confirmed"
     note = "" if row.get("note") is None or pd.isna(row.get("note")) else str(row["note"]).strip()

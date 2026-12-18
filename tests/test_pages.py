@@ -318,3 +318,274 @@ def test_with_sign_in_on_the_role_comes_from_entra(monkeypatch):
     at = run_page(monkeypatch, "home")
     assert errors(at) == []
     assert any("doesn't have a Roundup role" in e.value for e in at.error)
+
+
+# ---------------------------------------------------------------------------
+# People Roundup can't match, the shared demo's guardrails, and runs B, D, E and J of
+# docs/FUNCTIONAL_REVIEW_2026-12-16.md, each a test that keeps that run's fix in place (some of those runs
+# were fixed before these tests were written). The clock is pinned (`pinned`), so nothing here depends on
+# the real time of day.
+# ---------------------------------------------------------------------------
+import re  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+PINNED = datetime(2026, 12, 16, 7, 0)  # a Wednesday morning in the sample's weeks
+RESET_CODE = "invented-reset-code"
+
+
+@pytest.fixture
+def pinned(monkeypatch):
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_now", lambda: PINNED)
+    monkeypatch.delenv("ROUNDUP_DEMO_RESET_CODE", raising=False)
+    return PINNED
+
+
+def open_as(monkeypatch, page: str, role: str, query: dict | None = None, **state) -> AppTest:
+    """run_page, with session values set before the first run (a person picked under "View as")."""
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", page)
+    at = AppTest.from_file(RUNNER, default_timeout=120)
+    at.session_state["view_role"] = role
+    for k, v in state.items():
+        at.session_state[k] = v
+    for k, v in (query or {}).items():
+        at.query_params[k] = v
+    at.run()
+    return at
+
+
+def again(monkeypatch, at: AppTest, page: str) -> AppTest:
+    """Run one browser's page again (the runner reads the page from the environment on every run)."""
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", page)
+    return at.run()
+
+
+def _pickers(at: AppTest) -> list[str]:
+    return [s.label for s in at.selectbox if s.label in ("Whose schedule", "Whose availability")]
+
+
+def test_run_e_a_volunteer_sees_their_own_schedule_and_nobody_elses(monkeypatch, pinned):
+    """Run E: a volunteer was given a "Whose schedule" picker of every staff member."""
+    for page in ("my", "my-availability"):
+        at = run_page(monkeypatch, page, "Volunteer")
+        assert errors(at) == []
+        assert at.session_state["view_volunteer"] and _pickers(at) == [], page
+        assert h1s(at)[0].startswith(PAGES[page])
+
+
+@pytest.mark.parametrize("entra", ["Roundup.Staff", "Roundup.Volunteer"])
+def test_run_e_someone_roundup_cant_match_sees_nothing_personal(monkeypatch, pinned, entra):
+    """Signed in, but their address isn't on the shared calendars: never a picker of everyone's schedule or
+    availability (it used to fall back to one), nothing personal, and a plain word on what happens next."""
+    from roundup import auth
+    from roundup.views.my_schedule import UNMATCHED
+    monkeypatch.setenv("ROUNDUP_AUTH", "azure")
+    monkeypatch.setattr(auth, "request_headers",
+                        lambda: _principal([entra], email="not.on.a.calendar@example.org", name="Sam Example"))
+    for page in ("my", "my-availability", "home"):
+        at = run_page(monkeypatch, page)
+        assert errors(at) == []
+        assert _pickers(at) == [], page
+        assert any(UNMATCHED in i.value for i in at.info), page
+        assert not at.get("download_button"), page  # no calendar file of anyone's shifts
+
+
+def test_someone_roundup_cant_match_sees_no_colleagues_hours_on_conflicts():
+    """Conflicts (under More pages) scopes a staff member's hits to what's theirs: program and resource
+    conflicts, and staff rules (hours, days off, time off) about them, never a colleague's. Someone Roundup
+    can't match has no name, so they get no staff-rule hits at all, rather than everyone's."""
+    import pandas as pd
+
+    from roundup import rules
+    from roundup import ui as rui
+    blank = dict.fromkeys(rules.VIOLATION_COLUMNS, "")
+    hits = pd.DataFrame([{**blank, "rule_id": "weekly_hours", "subject": "Pat Ember", "event_ids": ["a"]},
+                         {**blank, "rule_id": "days_off", "subject": "Sky Larch", "event_ids": ["a"]},
+                         {**blank, "rule_id": "vehicle_double_booked", "subject": "V1", "event_ids": ["a"]}])
+    shown = pd.DataFrame({"event_id": ["a"]})
+    unmatched = rui.View(role="Staff member").scope_violations(hits, shown, pd.DataFrame())
+    assert list(unmatched["rule_id"]) == ["vehicle_double_booked"]
+    pat = rui.View(role="Staff member", staff_id="pat-ember", staff_name="Pat Ember")
+    assert list(pat.scope_violations(hits, shown, pd.DataFrame())["rule_id"]) == ["weekly_hours",
+                                                                                    "vehicle_double_booked"]
+
+
+def _to_do_count(db, programs: list[str]) -> int:
+    """To do's own count of what waits for a program manager's yes (its "approve" item's Todo.count), worked
+    out from the same store for the same programs, whatever words To do says it in."""
+    from dataclasses import replace
+
+    import pandas as pd
+
+    from roundup import data, planning, rules, todo
+    from roundup import ui as rui
+    snap = data.load_snapshot("sample")
+    plans = planning.Plans.from_store(db)
+    snap = replace(snap, events=planning.merge(snap.events, plans, snap.staff))
+    ctx = rui.Context(snap=snap, violations=pd.DataFrame(columns=rules.VIOLATION_COLUMNS), attention=pd.DataFrame(),
+                      view=rui.View(role="Program manager", departments=list(programs)),
+                      default_day=PINNED.date(), store=db, plans=plans)
+    return next((t.count for t in todo.items(ctx, now=PINNED) if t.key == "approve"), 0)
+
+
+def _approve_tile(at: AppTest) -> tuple[int, str]:
+    for b in at.button:
+        found = re.fullmatch(r"\*\*(\d+)\*\* (availability answers? to approve)", b.label)
+        if found:
+            return int(found.group(1)), found.group(2)
+    raise AssertionError("no availability tile on Home")
+
+
+def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinned):
+    """Run D: the manager's Home tile counted weeks sent in but not time off asked for on its own, and said
+    "1 availability answers to approve"."""
+    from roundup import data
+    staff = run_page(monkeypatch, "my", "Staff member")
+    who = staff.session_state["view_person"]
+    dept = data.load_snapshot("sample").staff.set_index("staff_id").loc[who, "department"]
+    own = {"programs": C.DEPARTMENT_CALENDARS[dept]}
+    before, _ = _approve_tile(open_as(monkeypatch, "home", "Program manager", own))
+    [ask] = [b for b in staff.button if b.label == "Ask for time off"]
+    again(monkeypatch, ask.click(), "my")
+    assert errors(staff) == []
+    manager = open_as(monkeypatch, "home", "Program manager", own)
+    assert errors(manager) == []
+    after, words = _approve_tile(manager)
+    assert after == before + 1
+    assert words == ("availability answer to approve" if after == 1 else "availability answers to approve")
+    # The same number To do counts (Todo.count), not To do's words, which say what kind of answer it is.
+    assert after == _to_do_count(staff.session_state["_rb_store_sample"], [dept])
+
+
+def test_run_b_what_staff_send_reaches_a_manager_in_another_browser(monkeypatch, pinned):
+    """Run B: each browser kept its own copy of the demo, so the manager never saw the staff member's week."""
+    from roundup import avail, data
+    from roundup import ui as rui
+    staff = run_page(monkeypatch, "my-availability", "Staff member")
+    who = staff.session_state["view_person"]
+    staff.button(key=f"ma_send_{who}").click().run()
+    assert errors(staff) == []
+    db = staff.session_state["_rb_store_sample"]
+    sent = db.rows("availability_responses", staff_id=who).iloc[-1]
+    assert sent["status"] == "proposed"
+    # The manager, in a browser of their own (a new session), finds it waiting and approves it. A program
+    # manager approves only people in My programs, so theirs is every program here.
+    manager = open_as(monkeypatch, "team", "Program manager", view_depts=[])
+    assert manager.session_state["_rb_store_sample"] is db
+    mine = list(manager.session_state["view_depts"])
+    assert not mine or data.load_snapshot("sample").staff.set_index("staff_id").loc[who, "department"] in mine
+    manager.selectbox(key="team_dept").set_value("Every program").run()
+    assert errors(manager) == []
+    keys = {rui.wkey("team_ok", int(sent["id"]), n) for n in range(50)}
+    [approve] = [b for b in manager.button if b.key in keys]
+    approve.click().run()
+    assert errors(manager) == []
+    assert db.get("availability_responses", int(sent["id"]))["status"] == "approved"
+    # Back in the staff member's browser, it says so.
+    again(monkeypatch, staff, "my-availability")
+    assert errors(staff) == []
+    asked = db.rows("availability_requests").set_index("id").loc[int(sent["request_id"]), "title"]
+    card = [m.value for m in staff.markdown if asked in m.value and "rb-chip-status" in m.value]
+    assert card and "rb-chip-approved" in card[0] and avail.STATUS_WORDS["approved"] in card[0]
+
+
+def _sent_of(at: AppTest, title: str) -> tuple[int, int]:
+    for m in at.markdown:
+        found = re.search(r"<b>(\d+)</b> of (\d+) sent", m.value) if title in m.value else None
+        if found:
+            return int(found.group(1)), int(found.group(2))
+    raise AssertionError(f"no progress shown for {title}")
+
+
+def test_run_j_a_volunteers_answer_is_saved_at_once_and_counted(monkeypatch, pinned):
+    """Run J, the part that works: a volunteer's availability needs no approval and counts at once."""
+    from roundup import data
+    team = run_page(monkeypatch, "team", "Volunteer team")
+    assert errors(team) == []
+    db = team.session_state["_rb_store_sample"]
+    reqs = db.rows("availability_requests")
+    req = reqs[reqs["audience"] == "volunteers"].iloc[0]
+    sent, total = _sent_of(team, req["title"])
+    responses = db.rows("availability_responses")
+    answered = set(responses.loc[responses["request_id"] == int(req["id"]), "staff_id"])
+    staff = data.load_snapshot("sample").staff
+    sid = next(s for s in staff.loc[staff["role"] == "volunteer"].sort_values("name")["staff_id"] if s not in answered)
+    vol = open_as(monkeypatch, "my-availability", "Volunteer", view_volunteer=sid)
+    vol.button(key=f"ma_send_{sid}").click().run()
+    assert errors(vol) == []
+    mine = db.rows("availability_responses", staff_id=sid).iloc[-1]
+    assert mine["status"] == "approved" and int(mine["request_id"]) == int(req["id"])
+    again(monkeypatch, team, "team")
+    assert errors(team) == [] and _sent_of(team, req["title"]) == (sent + 1, total)
+
+
+@pytest.mark.xfail(strict=False, reason="Run J, still open: the volunteer reminder list holds IDs made from names. "
+                   "The fix (a count, not IDs) belongs in roundup/views/team_availability.py; take this mark off "
+                   "when it lands.")
+def test_run_j_no_value_in_the_reminder_list_holds_part_of_a_name(monkeypatch, pinned):
+    import streamlit as st
+
+    from roundup import data
+    made: list[tuple[str, object]] = []
+    real = st.download_button
+
+    def spy(*args, **kwargs):
+        made.append((str(args[0] if args else kwargs.get("label", "")),
+                     args[1] if len(args) > 1 else kwargs.get("data")))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", spy)
+    at = run_page(monkeypatch, "team", "Volunteer team")
+    assert errors(at) == []
+    staff = data.load_snapshot("sample").staff
+    parts = {p.lower() for n in staff.loc[staff["role"] == "volunteer", "name"] for p in re.split(r"[\s.\-]+", n)
+             if len(p) >= 3}
+    for label, body in made:
+        if "reminder" in label.lower():
+            text = (body.decode("utf-8") if isinstance(body, bytes) else str(body)).lower()
+            assert not [p for p in parts if p in text], label
+
+
+def test_the_demo_says_everyone_sees_the_same_changes_and_hides_start_over_without_a_code(monkeypatch, pinned):
+    at = run_page(monkeypatch, "home")
+    assert errors(at) == []
+    said = " ".join(c.value for c in at.sidebar.caption)
+    assert "Everyone using this demo sees the same changes" in said
+    assert "starts over each night and whenever the app is updated" in said
+    assert "demo_reset" not in {b.key for b in at.button}
+    assert "demo_reset_code" not in {t.key for t in at.text_input}
+
+
+@pytest.mark.parametrize("kept_in", ["secret", "environment"])
+def test_starting_the_demo_over_takes_the_reset_code(monkeypatch, pinned, kept_in):
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "home")
+    at = AppTest.from_file(RUNNER, default_timeout=120)
+    if kept_in == "secret":
+        at.secrets["ROUNDUP_DEMO_RESET_CODE"] = RESET_CODE
+    else:
+        monkeypatch.setenv("ROUNDUP_DEMO_RESET_CODE", RESET_CODE)
+    at.run()
+    assert errors(at) == []
+    db = at.session_state["_rb_store_sample"]
+    db.add("assignments", "Program manager", "An invented change", event_id="invented", kind="staff",
+           value="nobody", status="draft", created_by_role="Program manager")
+    at.text_input(key="demo_reset_code").input("not the code")
+    at.button(key="demo_reset").click().run()
+    assert errors(at) == []
+    # A wrong code changes nothing, and says so.
+    assert at.session_state["_rb_store_sample"] is db and "invented" in set(db.rows("assignments")["event_id"])
+    assert any("nothing was cleared" in t.value for t in at.toast)
+    at.text_input(key="demo_reset_code").input(RESET_CODE)
+    at.button(key="demo_reset").click().run()
+    assert errors(at) == []
+    fresh = at.session_state["_rb_store_sample"]
+    assert fresh is not db and "invented" not in set(fresh.rows("assignments")["event_id"])
+    assert any("back to its starting schedule" in t.value for t in at.toast)
+
+
+def test_the_display_role_says_which_address_opens_which_board(monkeypatch, pinned):
+    at = run_page(monkeypatch, "home", C.DISPLAY_ROLE)
+    assert errors(at) == []
+    said = " ".join(c.value for c in at.sidebar.caption)
+    assert "`?board=tv`" in said and "every program" in said
+    assert "`?board=tv&programs=" in said and "`?board=ski-tv`" in said

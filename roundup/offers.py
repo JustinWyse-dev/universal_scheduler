@@ -12,8 +12,9 @@ hours and days-off rules, not on time off). Volunteers are never listed by name 
 say so (ui.Context.volunteer_names_ok); a volunteer spot can always be offered to every volunteer free then.
 
 Writes go through store.Store: offer_shift, take_offer, pass_offer, withdraw_offer. Picking a shift up
-re-checks first that the person is still free then (`clash`); if not, they're told why and the offer stays
-open.
+re-checks first that the person is still free then (`clash`) and that it still needs someone; if not,
+they're told why. When a need is filled another way, its offers close ("filled", store.close_filled_offers;
+views/offer.close_filled finds them).
 """
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ import pandas as pd
 from . import config as C
 from . import needs as needs_mod
 from . import planning, rules
-from .store import OFFER_GONE, OFFER_KINDS, OFFER_OPEN, OFFER_PASSED, OFFER_TAKEN, OFFER_WITHDRAWN
+from .store import (OFFER_FILLED, OFFER_GONE, OFFER_KINDS, OFFER_OPEN, OFFER_PASSED, OFFER_TAKEN,
+                    OFFER_WITHDRAWN)
 
 # What the person asked reads: "needs an instructor".
 NEED_WORDS = {"instructor": "needs an instructor", "staff": "needs someone on it", "volunteers": "needs a volunteer"}
@@ -144,9 +146,13 @@ def rows(plans: planning.Plans) -> pd.DataFrame:
 
 
 def for_person(plans: planning.Plans, staff_id: str) -> pd.DataFrame:
-    """Offers made to this person that are still open or were taken by someone else, oldest first."""
+    """Offers made to this person that are still open, were taken by someone else, or closed because the
+    need was filled another way. Open ones come first, newest first, then the rest newest first: a shift
+    offered again shows its new offer, never an older one that has closed (To do keeps the first per shift)."""
     df = rows(plans)
-    return df[(df["staff_id"] == staff_id) & df["status"].isin([OFFER_OPEN, OFFER_GONE])].sort_values("id")
+    df = df[(df["staff_id"] == staff_id) & df["status"].isin([OFFER_OPEN, OFFER_GONE, OFFER_FILLED])]
+    return df.assign(_closed=df["status"] != OFFER_OPEN).sort_values(
+        ["_closed", "id"], ascending=[True, False]).drop(columns="_closed")
 
 
 def open_event_ids(plans: planning.Plans) -> set[str]:
@@ -164,8 +170,8 @@ def asked(plans: planning.Plans, event_id: str, kind: str) -> list[str]:
 
 
 def batches(plans: planning.Plans) -> list[dict]:
-    """One entry per offer: the shift, who was asked, who took it, who said not now, and where it stands
-    ("taken", "open", "nobody", "withdrawn"), newest first."""
+    """One entry per offer: the shift, who was asked, who took it, who said no thanks, and where it stands
+    ("taken", "open", "filled" another way, "withdrawn", "nobody", "part"), newest first."""
     df = rows(plans)
     if df.empty:
         return []
@@ -173,12 +179,14 @@ def batches(plans: planning.Plans) -> list[dict]:
     for batch, grp in df.sort_values("id").groupby("batch", sort=False):
         first = grp.iloc[0]
         by = {s: list(grp.loc[grp["status"] == s, "staff_id"]) for s in
-              (OFFER_OPEN, OFFER_TAKEN, OFFER_PASSED, OFFER_GONE, OFFER_WITHDRAWN)}
+              (OFFER_OPEN, OFFER_TAKEN, OFFER_PASSED, OFFER_GONE, OFFER_WITHDRAWN, OFFER_FILLED)}
         spots = int(grp["spots"].max() or 1)
         if len(by[OFFER_TAKEN]) >= spots:
             state = "taken"
         elif by[OFFER_OPEN]:
             state = "open"
+        elif by[OFFER_FILLED]:
+            state = "filled"
         elif by[OFFER_WITHDRAWN] and not by[OFFER_TAKEN]:
             state = "withdrawn"
         else:
@@ -191,16 +199,19 @@ def batches(plans: planning.Plans) -> list[dict]:
 
 
 def status_words(b: dict, name_of) -> str:
-    """'Taken by Pat E.', 'Offered to 3 people · waiting · 1 said not now', 'Nobody took it: 2 said not now'.
-    `name_of(staff_id)` names staff; volunteers are only ever counted ('Taken by 2 volunteers')."""
+    """'Taken by Pat E.', 'Offered to 3 people · waiting · 1 said no thanks', 'Filled another way',
+    'Nobody took it: 2 said no thanks'. `name_of(staff_id)` names staff; volunteers are only ever counted
+    ('Taken by 2 volunteers')."""
     asked_n = len(b["asked"])
     n = len(b["taken"])
     took = ([("a volunteer" if n == 1 else f"{n} volunteers")] if n else []) if b["kind"] == "volunteers" \
         else [name_of(s) for s in b["taken"]]
     no = len(b["passed"])
-    said = f"{no} said not now" if no else ""
+    said = f"{no} said no thanks" if no else ""
     if b["state"] == "taken":
         return "Taken by " + _join(took)
+    if b["state"] == "filled":
+        return f"Taken by {_join(took)} · the rest filled another way" if took else "Filled another way"
     if b["state"] == "withdrawn":
         return "Withdrawn"
     if b["state"] == "nobody":

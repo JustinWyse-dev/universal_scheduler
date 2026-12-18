@@ -3,6 +3,8 @@ withdraw_offer; "Pick it up" on Home and "Offer" on Open needs). Invented data o
 sample mode with data/raw/ pointed at an empty folder."""
 from __future__ import annotations
 
+import html
+import re
 from datetime import date
 
 import pandas as pd
@@ -11,6 +13,7 @@ import pytest
 from roundup import config as C
 from roundup import data, needs, offers, people, planning, store, todo, ui
 from roundup.store import NotAllowed, NotFree
+from roundup.views import offer as offer_view
 
 from .conftest import ev, events, person, staff_df
 from .test_pages import errors, run_page
@@ -24,6 +27,8 @@ def sample_only(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
+    # The clock is pinned: nothing here depends on the real time of day.
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)
 
 
 def crew() -> pd.DataFrame:
@@ -155,7 +160,7 @@ def test_filled_another_way_shows_as_taken_too():
     assert t.title == "Taken: AR - Open Group" and t.info
 
 
-def test_not_now_clears_it_and_the_manager_can_withdraw_the_rest():
+def test_no_thanks_clears_it_and_the_manager_can_withdraw_the_rest():
     db = fresh()
     batch = db.offer_shift(PM, "open", "staff", ["sky-larch", "ash-cedar"])
     sky, ash = offer_id(db, "sky-larch", "open"), offer_id(db, "ash-cedar", "open")
@@ -166,7 +171,7 @@ def test_not_now_clears_it_and_the_manager_can_withdraw_the_rest():
     assert picks(db, STAFF, "sky-larch") == []
     assert [t.title for t in picks(db, STAFF, "ash-cedar")] == ["Pick up AR - Open Group"]
     [b] = offers.batches(ctx_for(db, PM).plans)
-    assert offers.status_words(b, str) == "Offered to 2 people · waiting · 1 said not now"
+    assert offers.status_words(b, str) == "Offered to 2 people · waiting · 1 said no thanks"
     for role in (STAFF, VT):
         with pytest.raises(NotAllowed):
             db.withdraw_offer(role, batch)
@@ -330,6 +335,135 @@ def test_someone_who_cant_make_it_is_never_offered_it_again():
 
 
 # ---------------------------------------------------------------------------
+# Offered again, filled another way, and people Roundup doesn't know
+# ---------------------------------------------------------------------------
+def test_a_shift_offered_again_shows_the_new_offer_not_the_old_one():
+    db = fresh()
+    db.offer_shift(VT, "lesson", "volunteers", ["wren-vale", "rue-aster"], spots=1)
+    assert db.take_offer(VOL, "rue-aster", offer_id(db, "rue-aster", "lesson")) == store.TAKE_OK
+    [gone] = picks(db, VOL, "wren-vale")
+    assert gone.title == "Taken: HR - Sample Lesson"
+    # One spot is still open, so the volunteer team asks Wren again: the new offer shows, not the old one.
+    db.offer_shift(VT, "lesson", "volunteers", ["wren-vale"])
+    [again] = picks(db, VOL, "wren-vale")
+    assert again.title == "Pick up HR - Sample Lesson" and again.offer_id == offer_id(db, "wren-vale", "lesson")
+
+
+@pytest.fixture
+def planner_view(monkeypatch):
+    """views/offer's re-checks read the snapshot through ui.load: here, these tests' shifts and people."""
+    from types import SimpleNamespace
+    monkeypatch.setattr(ui, "load", lambda mode: (SimpleNamespace(events=shifts(), staff=crew()), None, None))
+
+
+def test_an_offer_for_a_need_filled_another_way_closes_and_says_why(planner_view):
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch", "ash-cedar"])
+    sky = offer_id(db, "sky-larch", "open")
+    # The manager puts someone on it another way (an assignment, published).
+    db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
+           status="published", created_by_role=PM)
+    # Sky tries to pick it up: told it was filled another way, and the offer closes for everyone asked.
+    got = db.take_offer(STAFF, "sky-larch", sky, what="AR - Open Group", who="Sky L.",
+                        needed=offer_view.still_needed_now(db, "sample"))
+    assert got == store.TAKE_FILLED and set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
+    assert offer_view.TAKE_WORDS[got].format(w="AR - Open Group") == (
+        "Sorry, AR - Open Group was filled another way, so it doesn't need anyone now.")
+    assert len(db.rows("assignments")) == 1 and picks(db, STAFF, "sky-larch") == []
+    # The manager's Home says so too.
+    [b] = offers.batches(ctx_for(db, PM).plans)
+    assert b["state"] == "filled" and offers.status_words(b, str) == "Filled another way"
+
+
+def test_back_on_a_shift_the_offers_made_while_it_was_open_close(planner_view):
+    """Someone who'd said they can't make it says they can after all (views/answer.py calls close_filled):
+    the shift is covered again, so the offers made while it was open close. Others are left alone."""
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pat", store.DECLINED)
+    db.offer_shift(PM, "pat", "instructor", ["ash-cedar"])
+    db.offer_shift(PM, "open", "staff", ["ash-cedar"])
+    assert offer_view.close_filled(db, STAFF, "sample", ["pat"]) == 0  # still needs someone: nothing closes
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pat", store.CONFIRMED)
+    assert offer_view.close_filled(db, STAFF, "sample") == 1
+    status = db.rows("shift_offers").set_index("event_id")["status"]
+    assert status["pat"] == store.OFFER_FILLED and status["open"] == store.OFFER_OPEN
+    assert [t.title for t in picks(db, STAFF, "ash-cedar")] == ["Pick up AR - Open Group"]
+    log = db.rows("audit_log").iloc[-1]
+    assert log["summary"].startswith("Closed the offer of AR - Pat Group: it was filled another way")
+    # A manager's still-open offer for a need filled since reads as filled, with nothing to withdraw.
+    db.add("assignments", PM, "Sky on the open group", event_id="open", kind="staff", value="sky-larch",
+           status="published", created_by_role=PM)
+    [b] = [b for b, _ in offer_view.mine(ctx_for(db, PM)) if b["event_id"] == "open"]
+    assert (b["state"], b["open"], offers.status_words(b, str)) == ("filled", [], "Filled another way")
+
+
+def test_a_draft_fills_nothing_so_the_offer_stays_open_and_can_be_taken(planner_view):
+    """The people asked never see drafts, and a draft may never be published: only a published assignment
+    fills an offered shift. A draft the manager saves meanwhile (Who could cover > Assign someone) leaves the
+    offer open, Withdraw included, and the person asked can still pick it up."""
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch"])
+    sky = offer_id(db, "sky-larch", "open")
+    db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
+           status="draft", created_by_role=PM)
+    pm = ctx_for(db, PM)
+    assert offers.offerable(pm.by_id["open"]) == []  # covered in the manager's own view, by the draft
+    # The manager's Home: still waiting, with someone to withdraw it from.
+    [b] = [b for b, _ in offer_view.mine(pm) if b["event_id"] == "open"]
+    assert (b["state"], b["open"], offers.status_words(b, str)) == ("open", ["sky-larch"],
+                                                                      "Offered to 1 person · waiting")
+    # Nothing closes it: not someone back on a shift (views/answer.py), not a pick-up elsewhere.
+    assert offer_view.close_filled(db, STAFF, "sample") == 0
+    assert db.get("shift_offers", sky)["status"] == store.OFFER_OPEN
+    # Sky still sees it, and picking it up works.
+    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up AR - Open Group"]
+    assert db.take_offer(STAFF, "sky-larch", sky, what="AR - Open Group", who="Sky L.",
+                         needed=offer_view.still_needed_now(db, "sample")) == store.TAKE_OK
+    a = db.rows("assignments")
+    assert list(a.loc[a["status"] == "published", "value"]) == ["sky-larch"]
+    [b] = [b for b, _ in offer_view.mine(ctx_for(db, PM)) if b["event_id"] == "open"]
+    assert b["state"] == "taken"
+    # Published, an assignment fills it, whatever drafts sit beside it.
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch"])
+    db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
+           status="published", created_by_role=PM)
+    db.add("assignments", PM, "Pat on the open group", event_id="open", kind="staff", value="pat-ember",
+           status="draft", created_by_role=PM)
+    [b] = [b for b, _ in offer_view.mine(ctx_for(db, PM)) if b["event_id"] == "open"]
+    assert (b["state"], b["open"]) == ("filled", [])
+    assert offer_view.close_filled(db, PM, "sample") == 1
+
+
+def test_someone_roundup_doesnt_know_is_someone_never_an_id():
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch", "gone-person"])
+    assert db.take_offer(STAFF, "gone-person", offer_id(db, "gone-person", "open")) == store.TAKE_OK
+    pm = ctx_for(db, PM)
+    [b] = offers.batches(pm.plans)
+    assert offers.status_words(b, lambda s: offer_view._name(pm, s)) == "Taken by someone"
+    assert ui.person_words(pm, "gone-person") == "someone" and ui.name_or_someone(pm, "sky-larch") == "Sky L."
+    [row] = planning.answers_on(pm.plans, "open")
+    assert ui.answer_line(pm, row) == "Someone confirmed"
+    lines = [text for _, text in ui.plan_lines(pm.by_id["open"], pm)]
+    assert "Someone assigned (published)" in lines and not any("gone-person" in x for x in lines)
+
+
+def test_details_count_a_volunteer_who_picked_up_a_spot(monkeypatch):
+    db = fresh()
+    db.offer_shift(VT, "lesson", "volunteers", ["wren-vale"], spots=2)
+    assert db.take_offer(VOL, "wren-vale", offer_id(db, "wren-vale", "lesson")) == store.TAKE_OK
+    pm = ctx_for(db, PM)
+    lesson = pm.by_id["lesson"]
+    listed = people.who(lesson, pm.roster, short=False)["vol"]
+    assert listed == ["2 needed"]  # what the entry says
+    assert ui.volunteering_words(lesson, pm, listed) == "Wren V., 1 needed"  # as Open needs counts it
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", False)
+    pm.snap.mode = "real"
+    assert ui.volunteering_words(lesson, pm, listed) == "1 confirmed, 1 needed"
+
+
+# ---------------------------------------------------------------------------
 # The pages
 # ---------------------------------------------------------------------------
 def _free_need(db: store.Store, staff_id: str, after: pd.Timestamp, dept: str = "", drafts: bool = False):
@@ -348,21 +482,28 @@ def _free_need(db: store.Store, staff_id: str, after: pd.Timestamp, dept: str = 
     return None, ""
 
 
-def test_pick_it_up_on_home_asks_first_then_puts_the_person_on_it(monkeypatch):
-    at = run_page(monkeypatch, "home", STAFF)
+SOON = pd.Timestamp(NOW) + pd.Timedelta(hours=2)  # the pinned clock, two hours on
+
+
+def _offered_on_home(monkeypatch, role: str = STAFF):
+    """Home for the first staff member, with a shift they're free for offered to them: (page, store, person,
+    event, kind). The whole To do list is open, so the offer is on it wherever it ranks."""
+    at = run_page(monkeypatch, "home", role)
     sid = at.session_state["view_person"]
     db = _store(at)
-    e, kind = _free_need(db, sid, pd.Timestamp.now() + pd.Timedelta(hours=2))
-    if e is None:
-        pytest.skip("No open shift in the sample this person is free for")
+    e, kind = _free_need(db, sid, SOON)
+    assert e is not None, "the sample has an open shift this person is free for"
     db.offer_shift(PM, e["event_id"], kind, [sid])
     at.run()
-    pick = _button(at, "-pick")
-    if pick is None and _button(at, "home_todo_more") is not None:
+    if _button(at, "-pick") is None and _button(at, "home_todo_more") is not None:
         _button(at, "home_todo_more").click().run()
-        pick = _button(at, "-pick")
-    assert errors(at) == [] and pick is not None
-    pick.click().run()
+    assert errors(at) == [] and _button(at, "-pick") is not None
+    return at, db, sid, e, kind
+
+
+def test_pick_it_up_on_home_asks_first_then_puts_the_person_on_it(monkeypatch):
+    at, db, sid, e, kind = _offered_on_home(monkeypatch)
+    _button(at, "-pick").click().run()
     assert errors(at) == []
     assert any("Take this shift?" in m.value for m in at.markdown)
     assert db.get("shift_offers", offer_id(db, sid, e["event_id"]))["status"] == "open"  # nothing written yet
@@ -377,25 +518,37 @@ def test_pick_it_up_on_home_asks_first_then_puts_the_person_on_it(monkeypatch):
     assert _button(at, "-pick") is None  # nothing left to pick up
 
 
-def test_not_now_on_home_clears_it(monkeypatch):
-    at = run_page(monkeypatch, "home", STAFF)
-    sid = at.session_state["view_person"]
-    db = _store(at)
-    e, kind = _free_need(db, sid, pd.Timestamp.now() + pd.Timedelta(hours=2))
-    if e is None:
-        pytest.skip("No open shift in the sample this person is free for")
-    db.offer_shift(PM, e["event_id"], kind, [sid])
-    at.run()
-    if _button(at, "-pick") is None and _button(at, "home_todo_more") is not None:
-        _button(at, "home_todo_more").click().run()
+def test_decide_later_keeps_the_offer_and_no_thanks_clears_it(monkeypatch):
+    """One plain way to pass on an offer (No thanks, right on the row) and one way to close the question
+    without answering (Decide later)."""
+    at, db, sid, e, kind = _offered_on_home(monkeypatch)
+    oid = offer_id(db, sid, e["event_id"])
+    pass_key = _button(at, "-pass").key
+    assert _button(at, "-pass").label == "No thanks" and _button(at, "-later") is None
     _button(at, "-pick").click().run()
+    assert any("Take this shift?" in m.value for m in at.markdown) and _button(at, "-pass") is None
+    _button(at, "-later").click().run()
+    assert errors(at) == []
+    assert not any("Take this shift?" in m.value for m in at.markdown)
+    assert db.get("shift_offers", oid)["status"] == "open" and _button(at, "-pick") is not None
+    assert at.session_state["_rb_btn_names"][pass_key].startswith("No thanks: ")
     _button(at, "-pass").click().run()
     assert errors(at) == []
-    assert db.get("shift_offers", offer_id(db, sid, e["event_id"]))["status"] == "passed"
+    assert db.get("shift_offers", oid)["status"] == "passed"
     a = db.rows("assignments")
     assert a.empty or a[(a["event_id"] == e["event_id"]) & (a["value"] == sid)].empty
-    assert any("not now" in m.value for m in at.markdown)
+    assert any("Got it: no thanks." in m.value for m in at.markdown)
     assert _button(at, "-pick") is None
+
+
+def test_an_offer_on_home_opens_its_details(monkeypatch):
+    at, db, sid, e, kind = _offered_on_home(monkeypatch)
+    row = _button(at, "-pick").key.removesuffix("-pick")
+    see = at.button(key=f"{row}-see")
+    assert see.label == "Details" and at.session_state["_rb_btn_names"][see.key] == f"Details: Pick up {e['title']}"
+    see.click().run()
+    assert errors(at) == []
+    assert at.session_state["_rb_dialog"]["ids"] == [e["event_id"]]
 
 
 def test_a_managers_home_shows_what_they_offered_and_can_withdraw_it(monkeypatch):
@@ -403,7 +556,7 @@ def test_a_managers_home_shows_what_they_offered_and_can_withdraw_it(monkeypatch
     db = _store(at)
     staff = data.load_snapshot("sample").staff
     sid = staff.loc[staff["role"] != "volunteer", "staff_id"].iloc[0]
-    e, kind = _free_need(db, sid, pd.Timestamp.now() + pd.Timedelta(hours=2), dept="Recreation", drafts=True)
+    e, kind = _free_need(db, sid, SOON, dept="Recreation", drafts=True)
     if e is None:
         pytest.skip("No open Recreation shift in the sample")
     db.offer_shift(PM, e["event_id"], kind, [sid])
@@ -442,7 +595,7 @@ def test_what_one_tester_offers_the_next_one_sees(monkeypatch):
     the top of Home for a staff member testing in another browser."""
     pm = run_page(monkeypatch, "needs", PM)
     db = _store(pm)
-    e, kind = _free_need(db, "", pd.Timestamp.now() + pd.Timedelta(hours=2), drafts=True)
+    e, kind = _free_need(db, "", SOON, drafts=True)
     if e is None:
         pytest.skip("No open shift in the sample")
     pm.query_params["offer"] = e["event_id"]
@@ -464,7 +617,7 @@ def test_what_one_tester_offers_the_next_one_sees(monkeypatch):
 
 
 def test_the_offer_link_in_details_opens_the_offer_on_open_needs(monkeypatch):
-    e, kind = _free_need(store.Store.open("sample"), "", pd.Timestamp.now() + pd.Timedelta(hours=2), drafts=True)
+    e, kind = _free_need(store.Store.open("sample"), "", SOON, drafts=True)
     if e is None:
         pytest.skip("No open shift in the sample")
     at = run_page(monkeypatch, "needs", PM, {"offer": e["event_id"]})
@@ -490,3 +643,112 @@ def test_volunteer_spots_can_be_offered_from_open_needs(monkeypatch):
     assert errors(at) == []
     row = _store(at).rows("shift_offers").iloc[-1]
     assert (row["kind"], row["offered_by_role"]) == ("volunteers", VT)
+
+
+def _dialog(at):
+    """The pop-up that's open (an st.dialog block), searched like a page."""
+    def walk(node):
+        if getattr(node, "type", "") == "dialog":
+            return node
+        return next((hit for child in getattr(node, "children", {}).values() if (hit := walk(child)) is not None),
+                    None)
+    found = walk(at._tree)
+    assert found is not None, "no pop-up is open"
+    return found
+
+
+def _free_names(dialog) -> set[str]:
+    """Who the pop-up lists as free then, whether it draws them as a table (its Name column) or as one row
+    per person (each row's title is the name, then the level if there is one)."""
+    names = {str(n) for df in dialog.dataframe if "Name" in df.value.columns for n in df.value["Name"]}
+    for m in dialog.markdown:
+        for title in re.findall(r"<div class='rb-todo-title'>(.*?)</div>", m.value):
+            names.add(html.unescape(title).split(" · ")[0])
+    return names
+
+
+def _the_sample_decline():
+    """The sample's one "can't make it": (event id, the person, the kind of need it leaves, the shift)."""
+    plans = planning.Plans.from_store(store.Store.open("sample"))
+    gone = planning.declines(plans).iloc[0]
+    snap = data.load_snapshot("sample")
+    merged = planning.merge(snap.events, plans.published_only(), snap.staff).set_index("event_id")
+    ev = merged.loc[gone["event_id"]].to_dict() | {"event_id": gone["event_id"]}
+    [kind] = [k for k, _ in offers.offerable(ev) if k != "volunteers"]
+    return str(gone["event_id"]), str(gone["staff_id"]), kind, ev
+
+
+def test_find_someone_on_home_starts_from_what_is_open_now(monkeypatch):
+    """"Find someone else" for a shift someone can't make opens Open needs on that shift, worked out afresh,
+    with who is free now (never the person who can't make it), rather than a list made earlier."""
+    from urllib.parse import parse_qs
+    eid, sid, kind, ev = _the_sample_decline()
+    at = run_page(monkeypatch, "home", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]]})
+    if _button(at, "home_todo_more") is not None:
+        _button(at, "home_todo_more").click().run()
+    assert errors(at) == []
+    links = [pl.proto for pl in at.get("page_link") if parse_qs(pl.proto.query_string).get("offer") == [eid]]
+    assert links and (links[0].page, links[0].label) == ("needs", "Find someone")
+    needs_page = run_page(monkeypatch, "needs", PM, {"offer": eid})
+    assert errors(needs_page) == []
+    need = needs_page.session_state["needs_cover"]
+    assert (need["event_id"], need["kind"]) == (eid, kind)
+    name = data.load_snapshot("sample").staff.set_index("staff_id").loc[sid, "name"]
+    free = _free_names(_dialog(needs_page))   # who is free then (other tabs list the day's)
+    assert free and name not in free
+
+
+def test_back_on_a_shift_from_my_schedule_closes_its_offers(monkeypatch):
+    """Offered while it was open, then the person who'd said they can't make it says they can after all:
+    the offers close ("Filled another way"), so nobody is left with a Pick it up for it."""
+    from .test_pages import open_as
+    eid, sid, kind, ev = _the_sample_decline()
+    staff = data.load_snapshot("sample").staff
+    other = next(s for s in staff.loc[staff["role"] != "volunteer", "staff_id"] if s != sid)
+    at = open_as(monkeypatch, "my", STAFF, view_person=sid)
+    db = _store(at)
+    db.offer_shift(PM, eid, kind, [other])
+    at.run()
+    back = _button(at, "-back")
+    assert back is not None and back.label == "I can make it after all"
+    back.click().run()
+    assert errors(at) == []
+    assert planning.answer_for(planning.Plans.from_store(db), eid, sid) == "confirmed"
+    assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
+
+
+def test_find_someone_opens_open_needs_only_for_a_shift_it_can_offer():
+    """Home's "Find someone" opens Open needs on the shift (worked out afresh) when it can be offered from
+    there. A draft, which only planners see, stays on Assignments; so does a shift no longer in the schedule."""
+    from roundup.views import home
+    db = fresh()
+    evs = events(
+        ev("AR - Open Group", start="2026-12-18 09:00", end="2026-12-18 11:00", notes="NOT STAFFED", event_id="open"),
+        ev("AR - Draft Group", start="2026-12-18 13:00", end="2026-12-18 15:00", notes="NOT STAFFED",
+           event_id="draft", status="draft"))
+    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert home.can_offer_now(pm, "open")
+    assert not home.can_offer_now(pm, "draft") and not home.can_offer_now(pm, "gone")
+    assert not home.can_offer_now(context(db, "Leadership", evs=evs, staff=crew()), "open")
+
+
+def test_find_someone_never_opens_the_volunteer_offer():
+    """Two staff on a group that's also short of volunteers, and one can't make it: the other is still on it,
+    so only volunteer spots are open. "Find someone else" is about a person, so it stays the Assignments page
+    (?event=) rather than opening "Offer to volunteers", which has nobody to assign."""
+    from roundup.views import home
+    db = fresh()
+    evs = events(ev("AR - Pair Group", start="2026-12-18 09:00", end="2026-12-18 11:00",
+                    staff=["pat-ember", "sky-larch"], notes="Volunteers: 2 needed", event_id="pair"))
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pair", store.DECLINED)
+    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert offers.offerable(pm.by_id["pair"]) == [("volunteers", 2)]
+    [t] = [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
+    assert (t.title, t.action, t.page, t.params) == ("Find someone else for AR - Pair Group", "assign", "assign",
+                                                      {"event": "pair"})
+    assert not home.can_offer_now(pm, "pair")
+    # With nobody left on it, the group needs an instructor first: that one opens Open needs.
+    db.confirm_shift(STAFF, "sky-larch", "sky-larch", "pair", store.DECLINED)
+    pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert offers.offerable(pm.by_id["pair"]) == [("instructor", 1), ("volunteers", 2)]
+    assert home.can_offer_now(pm, "pair")
