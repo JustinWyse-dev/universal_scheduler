@@ -119,6 +119,12 @@ class View:
     staff_name: str = ""
     # "My programs": every program a program manager picked (department names). Empty: every program.
     departments: list[str] = field(default_factory=list)
+    # An admin on the Azure copy (roundup/auth.py) viewing as this role: the header says so, and what they
+    # change is marked "(admin)" in the audit log (AdminStore).
+    admin: bool = False
+    # A volunteer picked under "View as" by number, not by name (real data with volunteer names off, see
+    # volunteer_names_shown): the label says only "Volunteer", and pages don't greet them by name.
+    hide_name: bool = False
 
     def __post_init__(self) -> None:
         if self.department and not self.departments:
@@ -137,9 +143,15 @@ class View:
             return f"Program manager · {programs_phrase(self.programs)}"
         if self.role == "Staff member" and self.staff_name:
             return f"Staff member · {self.staff_name}"
-        if self.role == "Volunteer" and self.staff_name:
+        if self.role == "Volunteer" and self.staff_name and not self.hide_name:
             return f"Volunteer · {people.short_name(self.staff_name)}"
         return self.role
+
+    @property
+    def viewing_as(self) -> str:
+        """The header's words: "Viewing as Program manager · Recreation", or "Admin viewing as Staff member ·
+        Pat Example" for an admin, who picks whom to view as."""
+        return f"{'Admin viewing' if self.admin else 'Viewing'} as {self.label}"
 
     def scope(self, events: pd.DataFrame, staff: pd.DataFrame) -> pd.DataFrame:
         """The events this role would look at first."""
@@ -333,7 +345,14 @@ class Context:
         """Confirmed volunteers may be named (first name, last initial) in Day, Agenda and details:
         always with the invented sample names, and with real data only when SHOW_VOLUNTEER_NAMES is on
         (approved Dec 16, 2026). Never on the TV board or in exports."""
-        return self.snap.mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
+        return volunteer_names_shown(self.snap.mode)
+
+
+def volunteer_names_shown(mode: str) -> bool:
+    """May volunteers be named (first name, last initial) with this data? Always with the invented sample
+    names; with real data only when SHOW_VOLUNTEER_NAMES is on. "View as" follows it too: with real data and
+    names off, its Volunteer choices are "Volunteer 1", "Volunteer 2" and so on."""
+    return mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
 
 
 def _start_demo_over() -> None:
@@ -502,6 +521,12 @@ def staff_for_email(staff: pd.DataFrame, email: str) -> pd.Series | None:
     return None if hit.empty else hit.iloc[0]
 
 
+def _signed_in_card(user: auth.User, line: str) -> None:
+    """Who is signed in, above "View as": their name, and under it their role (or "Admin")."""
+    st.markdown(f"<div class='rb-signed-in'>{icons.icon('person')}<span><strong>{html.escape(user.name or user.email)}"
+                f"</strong><br><span class='rb-muted'>{html.escape(line)}</span></span></div>", unsafe_allow_html=True)
+
+
 def _signed_in_view(staff: pd.DataFrame, user: auth.User) -> View:
     """With sign-in on (ROUNDUP_AUTH=azure), the role comes from the person's Entra app role and can't be
     changed here; a staff member or volunteer sees their own schedule. No role: no access."""
@@ -512,8 +537,7 @@ def _signed_in_view(staff: pd.DataFrame, user: auth.User) -> View:
                        "Microsoft Entra.")
     view = View(role=role)
     me = staff_for_email(staff, user.email)
-    st.markdown(f"<div class='rb-signed-in'>{icons.icon('person')}<span><strong>{html.escape(user.name or user.email)}"
-                f"</strong><br><span class='rb-muted'>{html.escape(role)}</span></span></div>", unsafe_allow_html=True)
+    _signed_in_card(user, role)
     if role == "Program manager":
         own = [me["department"]] if me is not None else []
         view.departments = _my_programs_box(own)
@@ -526,19 +550,53 @@ def _signed_in_view(staff: pd.DataFrame, user: auth.User) -> View:
     return view
 
 
-def _sidebar_view(staff: pd.DataFrame) -> View:
+class AdminStore(rstore.Store):
+    """Roundup's store as an admin's session writes to it: the same store, not a copy. It shares the store's
+    own attributes (connection, lock and anything added later), so its writes take turns with everyone
+    else's. Rights are checked against the role the admin views as, as for anyone; the one difference is
+    the audit log, whose summary ends "(admin)". That mark is a hint, not proof (auth.ADMIN_MARK): a column of
+    its own (a store schema change) would make it one. Every audit line goes through Store._audit, so none
+    escapes the mark (tests/test_auth.py checks)."""
+
+    def _audit(self, role, action, table, record_id, summary, *args, **kwargs):
+        super()._audit(role, action, table, record_id, auth.admin_summary(summary), *args, **kwargs)
+
+
+def admin_store(db: rstore.Store | None) -> rstore.Store | None:
+    """`db` as an admin writes to it (AdminStore). None stays None."""
+    if db is None or isinstance(db, AdminStore):
+        return db
+    face = AdminStore.__new__(AdminStore)
+    face.__dict__ = db.__dict__  # shared, not copied: one store, whatever state it keeps
+    return face
+
+
+def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
+    """"View as" in the sidebar. `mode`: the data's (real or sample), which decides whether volunteers may be
+    named in the picker (volunteer_names_shown)."""
+    admin = False
     if auth.auth_mode() == auth.AZURE:
         user = auth.current_user()
         if user is None:
             # Sign-in is on but App Service sent no signed-in person: never fall back to "View as".
             raise NoAccess("Please sign in with your NAC account to use Roundup.")
-        return _signed_in_view(staff, user)
-    _role_from_address()
-    role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=_role_to_address,
-                        help="Shows what each role looks at first and may change. There is no login in this draft. "
+        if not auth.may_view_as_anyone(user, C.ADMIN_VIEW_AS):
+            return _signed_in_view(staff, user)
+        # An admin (app role Roundup.Admin, read from the signed principal on every run) picks anyone below, as
+        # the demo can, starting as Leadership. The address is never read for a role here (?as= is ignored).
+        _signed_in_card(user, "Admin")
+        st.caption("Pick anyone below to see Roundup as they do. What you change is saved as that role and marked "
+                   "(admin) in the change log.")
+        admin = True
+    else:
+        _role_from_address()
+    role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=None if admin else _role_to_address,
+                        help="Only admins can switch here. Everyone else sees Roundup as the role their sign-in gives "
+                             "them." if admin else
+                             "Shows what each role looks at first and may change. There is no login in this draft. "
                              "To share a role, add ?as=manager (or staff, volunteer, volunteers, lodge, groups, leadership) "
                              "to the address.")
-    view = View(role=role)
+    view = View(role=role, admin=admin)
     if role == "Program manager":
         view.departments = _my_programs_box([])
         view.department = view.departments[0] if view.departments else ""
@@ -555,10 +613,14 @@ def _sidebar_view(staff: pd.DataFrame) -> View:
         if vols.empty:
             st.caption("No volunteers found on the shared calendars.")
         else:
-            # Shown by first name and initial, as everywhere else a volunteer is named.
-            labels = dict(zip(vols["staff_id"], vols["name"].map(people.short_name)))
+            # Shown by first name and initial, as everywhere else a volunteer is named. Real data with volunteer
+            # names off (an admin on the Azure copy, say): numbered instead, and the header says only "Volunteer".
+            named = volunteer_names_shown(mode)
+            labels = (dict(zip(vols["staff_id"], vols["name"].map(people.short_name))) if named else
+                      {sid: f"Volunteer {n}" for n, sid in enumerate(vols["staff_id"], start=1)})
             sid = st.selectbox("Volunteer", list(labels), format_func=labels.get, key="view_volunteer")
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
+            view.hide_name = not named
     elif role == C.DISPLAY_ROLE:
         st.caption("Shows only the ski TV board, as the screen upstairs does. On the TV itself, add "
                    "`?board=ski-tv` to the address: no menus, nothing to click.")
@@ -587,7 +649,7 @@ def context() -> Context:
     base, _, _ = _load(mode, data.snapshot_stamp(mode), _today_key())
     try:
         with view_box:
-            view = _sidebar_view(base.staff)
+            view = _sidebar_view(base.staff, base.mode)
     except NoAccess as e:
         st.title(C.APP_NAME, anchor=False)
         st.error(str(e), icon=":material/lock:")
@@ -595,6 +657,8 @@ def context() -> Context:
     keep_view_in_address(view)
     _calendars_follow_programs(view)
     db = open_store(mode)
+    if view.admin:
+        db = admin_store(db)  # saved as the role viewed as, marked "(admin)" in the audit log
     snap, violations, attention, plans = load_planned(mode, view.role, db)
     # Rules as changed on Conflicts > Rules, for everything this run works out (hour limits on Staff,
     # who's free, Find availability). A context variable: this session's script thread only.
@@ -1320,7 +1384,23 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 </style>
 <style>
 {access.css(s)}
-</style>{_theme_marker()}""", unsafe_allow_javascript=True)
+</style>{_theme_marker()}{_admin_session_check()}""", unsafe_allow_javascript=True)
+
+
+def _admin_session_check() -> str:
+    """So a tab left open can't be used to view as anyone: on the Azure copy, while admin viewing is on, every
+    signed-in page tells the other Roundup tabs in this browser whom it was opened for (auth.announce_script), and
+    an admin's page also reloads once their App Service sign-in ends or someone else opens Roundup here
+    (auth.session_check_script). Nothing otherwise: sign-in off (this computer, the public demo), nobody signed
+    in, or admin viewing turned off."""
+    user = auth.current_user()
+    if user is None or not C.ADMIN_VIEW_AS:
+        return ""
+    key = auth.signin_key(user)
+    out = auth.announce_script(key)
+    if auth.may_view_as_anyone(user, C.ADMIN_VIEW_AS):
+        out += auth.session_check_script(key)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1601,7 +1681,7 @@ def header(ctx: Context) -> None:
     bits = [f"<strong>Data as of {html.escape(fmt_stamp(snap.refreshed_at))}</strong>"]
     if window:
         bits.append(html.escape(window))
-    bits.append(f"Viewing as {html.escape(ctx.view.label)}")
+    bits.append(html.escape(ctx.view.viewing_as))
     st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
                 + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
                 unsafe_allow_html=True)

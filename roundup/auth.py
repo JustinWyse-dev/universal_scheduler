@@ -16,12 +16,21 @@ With it on, Roundup trusts these headers, so the app must never be reachable exc
 Service with Authentication on: anyone who can reach it another way could send made-up headers.
 See docs/AZURE_DEPLOY.md.
 
+Admins (app role ``Roundup.Admin``, ``is_admin``) may still pick any role or person under "View as", so the
+owner can try Roundup as anyone while testers have real sign-ins. Only the role claims in
+``X-MS-CLIENT-PRINCIPAL`` make someone an admin: never the address, another header or anything kept in the
+session. ``config.ADMIN_VIEW_AS`` (``ROUNDUP_ADMIN_VIEW_AS=off``) locks admins to their own role too. An
+admin's page reloads once their App Service sign-in ends or someone else opens Roundup in the same browser
+(``session_check_script``, ``announce_script``), since Streamlit keeps the sign-in a tab opened with until the
+tab is reloaded.
+
 Nothing here logs or prints a header, a token or a claim.
 """
 from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 from collections.abc import Mapping
@@ -56,6 +65,22 @@ ENTRA_ROLES = {
 # When someone holds several roles, the first of these wins (most rights first).
 ROLE_ORDER = ("Leadership", "Program manager", "Group reservations", "Lodge & operations",
               "Volunteer team", "Staff member", "Volunteer", "Display (TV board)")
+# Roundup's admins: an app role of its own, not a "View as" role. An admin picks whom to view Roundup as
+# (starting as Leadership); what they change is saved as that role, and the audit log's summary ends ADMIN_MARK.
+# The mark is a hint, not proof: it is ordinary text, so free text someone types (a request's title, say) can
+# end with it too. Telling admin changes apart for certain needs a column of its own in the audit log.
+ADMIN_ROLE = "Roundup.Admin"
+ADMIN_MARK = "(admin)"
+# Streamlit keeps the sign-in a tab opened with for as long as the tab stays open, so an admin's tab left open
+# after signing out, or after someone else signs in at the same browser, would still switch to anyone. An
+# admin's page checks often, and whenever it comes back into view, that its App Service sign-in is still there,
+# and reloads once it isn't (session_check_script). Every signed-in page also tells the other Roundup tabs in
+# the browser whom it was opened for (announce_script: a short tag, signin_key, never a name or address), and an
+# admin's page reloads at once when it hears someone else's.
+SESSION_CHECK_SECONDS = 30
+# Streamlit's own health page: a few bytes, and behind App Service sign-in like every other page of the app.
+SESSION_CHECK_PATH = "/_stcore/health"
+SIGNIN_CHANNEL = "rb-signin"  # the browser's BroadcastChannel those tags go over (same site, same browser only)
 
 _ENTRA_ROLES_FOLDED = {k.casefold(): v for k, v in ENTRA_ROLES.items()}
 _MAX_PRINCIPAL_CHARS = 64_000  # a real principal is a few KB; refuse anything absurd before decoding
@@ -152,6 +177,111 @@ def roundup_role(user: User | None) -> str | None:
         return None
     held = {_ENTRA_ROLES_FOLDED[r.casefold()] for r in user.roles if r.casefold() in _ENTRA_ROLES_FOLDED}
     return next((role for role in ROLE_ORDER if role in held), None)
+
+
+def is_admin(user: User | None) -> bool:
+    """Does this signed-in person hold Roundup's admin app role? Only their role claims count."""
+    return user is not None and any(r.casefold() == ADMIN_ROLE.casefold() for r in user.roles)
+
+
+def may_view_as_anyone(user: User | None, enabled: bool) -> bool:
+    """May this signed-in person pick any role or person under "View as"? Only an admin, and only while
+    ``enabled`` (``config.ADMIN_VIEW_AS``) is on. Everyone else keeps the role Entra gives them."""
+    return bool(enabled) and is_admin(user)
+
+
+def admin_summary(summary: str) -> str:
+    """An audit-log summary for a change an admin made while viewing as a role: it ends "(admin)". The log's
+    role column holds the role they viewed as; their name and email are never added. A hint, not proof
+    (see ADMIN_MARK): a summary built from free text can end "(admin)" without an admin."""
+    text = str(summary or "").rstrip()
+    if text.endswith(ADMIN_MARK):
+        return text
+    return f"{text} {ADMIN_MARK}" if text else ADMIN_MARK
+
+
+def signin_key(user: User | None) -> str:
+    """A short one-way tag for whom a page was opened for ("" for nobody): the same person always gets the same
+    tag, and someone else a different one. Pages carry this tag (announce_script), never the name or address."""
+    if user is None:
+        return ""
+    who = (user.email or user.name or "").strip().casefold()
+    return hashlib.sha256(f"roundup-signin:{who}".encode("utf-8")).hexdigest()[:16] if who else ""
+
+
+_ANNOUNCE_JS = """<script>
+(function () {
+  // A signed-in Roundup page on the Azure copy tells the other Roundup tabs in this browser whom it was opened
+  // for: a short tag, never a name or address. An admin's tab left open here reloads when it hears someone else's.
+  if (window.__rbSignIn) return;
+  window.__rbSignIn = true;
+  try { window.__rbSignIn = new window.BroadcastChannel(__CHANNEL__); window.__rbSignIn.postMessage(__WHO__); }
+  catch (e) {}
+})();
+</script>"""
+
+
+def announce_script(key: str) -> str:
+    """The script every signed-in page carries on the Azure copy while admin viewing is on (``ui.inject_css``):
+    once per page, it sends ``key`` (signin_key) to the other Roundup tabs in this browser, so an admin's tab
+    opened by someone else reloads (session_check_script). Nothing leaves the browser."""
+    return _ANNOUNCE_JS.replace("__CHANNEL__", json.dumps(SIGNIN_CHANNEL)).replace("__WHO__", json.dumps(str(key)))
+
+
+_SESSION_CHECK_JS = """<script>
+(function () {
+  // An admin's tab on the Azure copy. Streamlit keeps the sign-in a tab opened with, so reload once App Service
+  // sign-in has ended (signed out, or timed out) or someone else has opened Roundup in this browser: the next
+  // person here then meets the sign-in page, or their own view, instead of an admin's open tab.
+  if (window.__rbSessionCheck) return;
+  window.__rbSessionCheck = true;
+  var me = __WHO__, url = __URL__, every = __MS__, key = 'rbSessionReloadAt', busy = false, gone = false;
+  function stamp() { try { return Number(window.sessionStorage.getItem(key) || 0); } catch (e) { return 0; } }
+  function ended() {
+    if (gone) return;
+    gone = true;
+    // Reloaded for this a moment ago and still here: the page itself opened signed in, so this check can't be
+    // trusted on this browser. Stop rather than reload again and again.
+    if (new Date().getTime() - stamp() < 120000) return;
+    try { window.sessionStorage.setItem(key, String(new Date().getTime())); } catch (e) {}
+    document.documentElement.style.visibility = 'hidden';  // nothing left to click while it reloads
+    window.location.reload();
+  }
+  function check() {
+    if (busy || gone || !window.fetch) return;
+    busy = true;
+    // Signed in: the page answers. Signed out: App Service sends the browser to sign in (a redirect) or
+    // refuses (401 or 403). Offline, or the app restarting: try again next time.
+    window.fetch(url, {redirect: 'manual', cache: 'no-store', credentials: 'same-origin'}).then(function (r) {
+      busy = false;
+      if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) { ended(); }
+      else if (r.ok) { try { window.sessionStorage.removeItem(key); } catch (e) {} }
+    }, function () { busy = false; });
+  }
+  // Another Roundup page opened in this browser says whom it's for: someone else's tag means someone else
+  // has signed in here since this tab opened.
+  try {
+    var ch = new window.BroadcastChannel(__CHANNEL__);
+    ch.onmessage = function (e) { if (me && e && typeof e.data === 'string' && e.data !== me) { ended(); } };
+    window.__rbSessionCheck = ch;
+  } catch (e) {}
+  window.setInterval(check, every);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { check(); } });
+  window.addEventListener('focus', check);
+})();
+</script>"""
+
+
+def session_check_script(who: str = "", seconds: int = SESSION_CHECK_SECONDS, path: str = SESSION_CHECK_PATH) -> str:
+    """The script an admin's page carries on the Azure copy (``ui.inject_css``), so a tab left open can't be used
+    to view as anyone. Every ``seconds``, and whenever the tab comes back into view, it asks for ``path`` and
+    reloads the page once App Service answers that nobody is signed in; and it reloads at once when another
+    Roundup page in this browser announces a tag other than ``who`` (the admin's signin_key: someone else has
+    signed in). It sends no header of its own and reads no claim, name or address."""
+    return (_SESSION_CHECK_JS.replace("__WHO__", json.dumps(str(who)))
+            .replace("__CHANNEL__", json.dumps(SIGNIN_CHANNEL))
+            .replace("__URL__", json.dumps(str(path)))
+            .replace("__MS__", str(max(5, int(seconds)) * 1000)))
 
 
 def request_headers() -> Mapping[str, str]:

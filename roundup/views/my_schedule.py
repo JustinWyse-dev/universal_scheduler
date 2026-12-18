@@ -29,7 +29,8 @@ PERSONAL = ("Staff member", "Volunteer")
 
 def _person(ctx: ui.Context) -> tuple[str, str] | None:
     if ctx.view.role in PERSONAL and ctx.view.staff_id:
-        return ctx.view.staff_id, ctx.view.staff_name
+        # Picked by number under "View as" (real data, volunteer names off): the calendar file isn't named either.
+        return ctx.view.staff_id, ctx.view.role if ctx.view.hide_name else ctx.view.staff_name
     staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"].sort_values("name")
     if staff.empty:
         return None

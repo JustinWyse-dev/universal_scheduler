@@ -788,6 +788,10 @@ SALES_LEAD_YEARS = 2            # how far back past group bookings go
 # ---------------------------------------------------------------------------
 # "View as" (simulated roles, not real permissions)
 # ---------------------------------------------------------------------------
+# With sign-in on (NAC's Azure copy, roundup/auth.py) only an admin (Entra app role Roundup.Admin) may still pick
+# any role or person here; what they change is saved as that role and marked "(admin)" in the audit log. Set
+# ROUNDUP_ADMIN_VIEW_AS=off to lock admins to their own role too. On unless set to anything but on, 1, true, yes.
+ADMIN_VIEW_AS = os.environ.get("ROUNDUP_ADMIN_VIEW_AS", "").strip().lower() in ("", "on", "1", "true", "yes")
 VIEW_ROLES = ["Leadership", "Program manager", "Staff member", "Volunteer", "Volunteer team", "Lodge & operations",
               "Group reservations", "Display (TV board)"]
 # "Volunteer" is one volunteer looking at their own shifts and sending their availability ("Volunteer team"
