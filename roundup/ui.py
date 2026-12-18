@@ -87,8 +87,9 @@ def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plan
                                       plans=replace(_plans, reviews=pd.DataFrame()),
                                       today=date.fromisoformat(today) if today else None)
     # Reviews go on here: one of a hit that has changed since no longer applies; a hit only waiting for a
-    # published move to reach another system counts as in hand.
-    violations = fixes.mark_waiting(rulesettings.apply_reviews(violations, _plans.reviews), merged, _plans)
+    # published move to reach another system (and gone once it has) counts as in hand.
+    violations = fixes.mark_waiting(rulesettings.apply_reviews(violations, _plans.reviews), merged, _plans,
+                                    snap.staff, resources, date.fromisoformat(today) if today else None)
     attention = rules.needs_attention(merged, snap.ski_sync)
     return replace(snap, events=merged, resources=resources), violations, attention
 

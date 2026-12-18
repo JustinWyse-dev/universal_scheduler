@@ -251,7 +251,8 @@ def active_rows(db, rule_id: str) -> pd.DataFrame:
 # file's conflict stop included. Any other role that reviews may say "I'm on it" on a check, except on the
 # rules about people's time (a person in two places, on time off or outside their hours, their hours, their
 # days off, one person in two departments), and those hits take no free-text note: the natural thing to
-# type there is a reason for time off, which Roundup never keeps.
+# type there is a reason for time off, which Roundup never keeps. Reopening follows the same lines: a "Not a
+# problem" only by a role that may clear the hit, an "I'm on it" also by a role that may take it on.
 PEOPLE_RULES = frozenset({"staff_double_booked", "on_time_off", "weekly_hours", "days_off", "specialist_hours",
                           "outside_availability", "two_departments"})
 ROLE_WORDS = {PROGRAM_MANAGER: "a program manager", "Volunteer team": "the volunteer team"}
@@ -312,13 +313,23 @@ def clear_reasons(role: str, rule, severity: str, departments=(), mine=()) -> tu
     return tuple(x for x in REVIEW_REASONS if may_clear(role, rule, severity, x, departments, mine))
 
 
-def may_reopen(role: str, rule, severity: str, reviewed_by: str = "", departments=(), mine=()) -> bool:
-    """Reopen a review: whoever could have made it, or the role that did. A review keeps only the role, and
-    program managers are many (each with their own programs), so for them "the role that did" isn't enough:
-    the hit has to be on their programs (may_take_on)."""
+def may_reopen(role: str, rule, severity: str, reviewed_by: str = "", departments=(), mine=(),
+               state: str = "") -> bool:
+    """Reopen a review (`state`: the review's, "in_hand" or "not_a_problem"): whoever could have made it, or
+    the role that did. A "Not a problem" only by a role that may clear the hit (Leadership, or the role that
+    answers for the rule, on its own programs), never another team. An "I'm on it" also by a role that may
+    take it on (any role that reviews, on a check that isn't about people's time). A review keeps only the
+    role, and program managers are many (each with their own programs), so for them "the role that did"
+    isn't enough: the hit has to be on their programs. A review whose state isn't known counts as "Not a
+    problem"."""
+    if not can(role, "review"):
+        return False
+    if role == LEADERSHIP:
+        return True
+    if state != "in_hand":
+        return may_clear(role, rule, severity, "", departments, mine)
     same_role = role == reviewed_by and role != PROGRAM_MANAGER
-    return can(role, "review") and (role == LEADERSHIP or same_role
-                                    or may_take_on(role, rule, severity, departments, mine))
+    return same_role or may_take_on(role, rule, severity, departments, mine)
 
 
 def may_approve(role: str, rule, departments=(), mine=()) -> bool:
@@ -443,8 +454,8 @@ def reopen(db, role: str, hit: dict, severity: str, departments=(), mine=()) -> 
     rid = str(hit["rule_id"])
     rows = [r for r in db.rows("reviews", status="active").to_dict("records")
             if split_key(r.get("violation_key"))[0] == hit["key"]]
-    if not all(may_reopen(role, rid, severity, str(r.get("reviewed_by_role") or ""), departments, mine)
-               for r in rows):
+    if not all(may_reopen(role, rid, severity, str(r.get("reviewed_by_role") or ""), departments, mine,
+                          state=str(r.get("state") or "")) for r in rows):
         raise NotAllowed(f"{role} can't reopen “{hit['rule']}”")
     for r in rows:
         db.update("reviews", int(r["id"]), role, f"Reopened: {hit['rule']} ({_day(hit)})", action="reopened",
@@ -479,7 +490,9 @@ def _day(hit: dict) -> str:
 # A hit's key names its rule, day, bookings and subject, but not its numbers: someone's hours can go from
 # 43 to 52 in the same week under the same key. So a review also keeps a fingerprint of the hit it saw. The
 # store has no column for it yet (store.py would add `fingerprint` to "reviews"); until then it is kept after
-# the key in violation_key ("<key>|fp=<12 hex>"), and split off again before the rules read the reviews.
+# the key in violation_key ("<key>|fp=<12 hex>"), and split off again before the rules read the reviews. So
+# read reviews only through apply_reviews() or split_key(): anything matching violation_key to a hit's key
+# directly (rules.apply_reviews on its own, as planning.Trial does) misses every review saved since.
 CHANGED = "changed"   # review_state of a hit whose review saw it otherwise: open again
 FP_MARK = "|fp="
 _FP = re.compile(r"[0-9a-f]{12}")

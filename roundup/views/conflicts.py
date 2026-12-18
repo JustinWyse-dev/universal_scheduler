@@ -7,8 +7,9 @@ the conflict already picked to be replaced), ready-made fixes worked out from Ro
 to fix it": one click adds the fix as a draft, roundup/fixes.py), and the review buttons: I'm on it, Not
 a problem, Approve as an exception, Reopen. A review that saw the hit otherwise (other bookings, times or
 numbers) no longer stands: the card says "Changed since it was reviewed" and it counts again. A hit left only
-because a published move hasn't reached a copy of the booking in another system is in hand, and its card
-says what's left to change there. The Rules tab changes the rules themselves and lists the
+because a published move hasn't reached a copy of the booking in another system, and gone once that copy has
+the new time too, is in hand, and its card says what's left to change there (fixes.mark_waiting). A move
+that helps but doesn't settle it leaves it to review. The Rules tab changes the rules themselves and lists the
 standing exceptions. Who may press what is narrow, and decided in roundup/rulesettings.py: the role that
 runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
 
@@ -76,11 +77,28 @@ def _programs(v: dict, ctx: ui.Context) -> str:
     return ui.programs_phrase(depts) if depts else ""
 
 
+def _next_unstarted(v: dict, ctx: ui.Context, today: date, now: datetime) -> tuple[datetime, bool]:
+    """A weekly hit's last chance once its week has started: the person's next booking that week that hasn't
+    started yet (rules.decide_by goes by dates, so its "next booking" can be one that began earlier today), or
+    the week's Sunday. (When it was planned, a time of day.)"""
+    sunday = rules.week_start(pd.Timestamp(v["date"]).date()) + timedelta(days=6)
+    name, staff = str(v.get("subject") or ""), ctx.snap.staff
+    ids = set(staff.loc[staff["name"] == name, "staff_id"]) if staff is not None and not staff.empty else set()
+    # Only the person's own bookings, and only those still ahead (the person's first, then the clock: quick).
+    later = {k: e for k, e in ctx.by_id.items()
+             if ids & set(e.get("staff") or ()) and pd.Timestamp(e["start"]) > now}
+    nxt = rules._next_work(name, later, staff, today, sunday)
+    return (nxt, True) if nxt is not None else (datetime.combine(sunday, datetime.min.time()), False)
+
+
 def _due(v: dict, ctx: ui.Context, today: date, now: datetime | None = None) -> tuple[datetime, str, bool]:
     """(when it has to be settled, that in words, whether that's already passed). A time of day has passed
-    once `now` is past it (a lesson at 9:00 AM is overdue at 10:00 the same day); a day, once it's over."""
+    once `now` is past it (a lesson at 9:00 AM is overdue at 10:00 the same day); a day, once it's over. A
+    weekly rule's hit (hours, days off) is due at the person's next booking that hasn't started yet."""
     d = rules.decide_by(v, ctx.by_id, today, ctx.snap.staff)
     timed = rules.has_time(v, ctx.by_id, today, ctx.snap.staff)
+    if timed and now is not None and d < now and v["rule_id"] in rules.WEEKLY_RULES:
+        d, timed = _next_unstarted(v, ctx, today, now)
     text = f"{d:%a %b} {d.day}" + (f", {rules.fmt_time(d)}" if timed else "")
     return d, text, (d < now) if timed and now is not None else d.date() < today
 
@@ -133,13 +151,13 @@ def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today:
     reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
     v = v[(reach >= first) & (v["date"] <= last)]
     waits = v["review_state"].eq(fixes.WAITING).any() if "review_state" in v.columns else False
-    moves = fixes.published_moves(ctx.snap.events, ctx.plans) if waits else []
+    copies = fixes.stale_copies(ctx.snap.events, fixes.published_moves(ctx.snap.events, ctx.plans)) if waits else {}
     out = []
     for r in v.to_dict("records"):
         r["bucket"] = _bucket(r)
         r["head"] = rules.headline(r, ctx.by_id)
         # A move published in Roundup that a copy in another system hasn't caught up with: say what's left.
-        r["waiting"] = fixes.waiting_on(r, ctx.snap.events, ctx.plans, moves) \
+        r["waiting"] = fixes.waiting_on(r, ctx.snap.events, ctx.plans, copies=copies) \
             if r.get("review_state") == fixes.WAITING else None
         if r["waiting"]:
             r["head"] = _waiting_head(r["waiting"])
@@ -166,16 +184,16 @@ def _span(first: date, last: date) -> str:
 def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context, first: date,
           last: date) -> None:
     """Drawn in the box at the top of the page (key rb_bluf): one bold sentence, then "Fix first"."""
-    todo = [r for r in items if r["bucket"] == "To review"]
+    to_review = [r for r in items if r["bucket"] == "To review"]
     held = counts["In hand"]
-    if not todo:
+    if not to_review:
         line = f"Nothing needs a decision {_span(first, last)}."
         if held:
             line = (f"Nothing new needs a decision {_span(first, last)}. {ui.plural(held, 'conflict')} "
                     f"{'is' if held == 1 else 'are'} in hand.")
         st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {html.escape(line)}</p>", unsafe_allow_html=True)
         return
-    n, top = len(todo), todo[0]
+    n, top = len(to_review), to_review[0]
     start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
     line = (f"{ui.plural(n, 'conflict')} need{'s' if n == 1 else ''} a decision {_span(first, last)}."
             + (f" {held} more {'is' if held == 1 else 'are'} in hand." if held else "")
@@ -183,7 +201,7 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
     st.markdown(f"<p class='rb-bluf-line'>{WARN} {html.escape(line)}</p>", unsafe_allow_html=True)
     ui.section("Fix first")
     rows = []
-    for r in todo[:FIX_FIRST]:
+    for r in to_review[:FIX_FIRST]:
         when = f"{r['due_text']} (already due)" if r["overdue"] else r["due_text"]
         what = f"{html.escape(when)}: {html.escape(r['head'])}"
         lead = f"<a href='#{r['anchor']}'>{what}</a>" if r["key"] in drawn else f"<strong>{what}</strong>"
@@ -364,7 +382,8 @@ def _review_line(v: dict) -> str:
                 f"hand, until {html.escape(where)} has the new time too.</span></div>")
     at = _stamp(v.get("reviewed_at"))
     if state == rulesettings.CHANGED:
-        was = " ".join(x for x in (f"marked {v.get('review_note') or 'reviewed'}",
+        # review_note is the review's state ("In hand", "Not a problem"), here in the middle of a sentence.
+        was = " ".join(x for x in (f"marked {(v.get('review_note') or 'reviewed').lower()}",
                                    f"by {v['reviewed_by']}" if v.get("reviewed_by") else "") if x)
         return (f"<div class='rb-note'><span><strong>{WARN} Changed since it was reviewed:</strong> "
                 f"{html.escape(was + (f', {at}' if at else ''))}. Its bookings, times or numbers are different "
@@ -497,7 +516,7 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
             ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
         # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
         was = sev if sev != "cleared" else catalog.state(rid)["severity"]
-        if state and rulesettings.may_reopen(role, rid, was, v.get("reviewed_by") or "", **scope):
+        if state and rulesettings.may_reopen(role, rid, was, v.get("reviewed_by") or "", **scope, state=state):
             k = f"reopen-{h}"
             if st.button("Reopen", key=k, icon=":material/undo:", type="tertiary",
                          help="Back under To review: the review is kept in the change log."):
@@ -633,8 +652,11 @@ def _save_rule(ctx: ui.Context, r, enabled: bool, severity: str, values: dict, n
         st.error(str(e))
         return
     _forget(r.id)
-    assign.done(f"Saved: “{r.name}”. Every page uses it now." if new is not None else
-                f"“{r.name}” is as NAC set it.")
+    # Its name with the numbers just saved ("Fewer than 3 days off"), not the catalog's.
+    with catalog.using(rulesettings.overrides(planning.Plans.from_store(ctx.store))):
+        name = rules.rule_name(r.id)
+    assign.done(f"Saved: “{name}”. Every page uses it now." if new is not None else
+                f"“{name}” is as NAC set it.")
 
 
 def _reset_rule(ctx: ui.Context, r) -> None:
@@ -658,6 +680,8 @@ def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
             return
         editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
         st.markdown(ui._md(r.description))
+        if entry and entry.get("settings"):
+            st.caption("This describes the rule as NAC set it. The change below says what is in effect now.")
         programs = "All programs" if "*" in r.programs else ", ".join(
             rulesettings.choice_label("programs", p) for p in r.programs)
         badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
