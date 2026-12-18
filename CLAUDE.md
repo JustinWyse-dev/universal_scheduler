@@ -16,7 +16,8 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 3. **Writes nothing to any other system.** Roundup never creates, edits or deletes anything in
    Outlook, Salesforce, GoMeddo, HandsOn Connect, Google or Metabase. It writes to two places only:
    - its own store, `data/raw/roundup.db` (in sample mode, an in-memory copy seeded from `data/sample/`,
-     shared by everyone on that server and started over each day and on every restart)
+     shared by everyone on that server; it starts over each night and whenever Roundup is updated or
+     restarted)
    - export files under `data/raw/exports/`, which a person checks and uploads themselves
 
    Claude calls connectors only inside `/refresh-data`, and only to read. The Python app reads files,
@@ -34,8 +35,12 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    Azure, for admins too. An admin's tab reloads once its sign-in ends or someone else opens Roundup in
    that browser (`auth.session_check_script`; every signed-in page sends a one-way tag, `auth.signin_key`,
    never a name or address). With sign-in on and no signed-in person or no Roundup role, nothing is
-   shown. Either way the role decides what may change in Roundup's own store, nothing more. See
-   `docs/AZURE_DEPLOY.md`.
+   shown. A staff member or volunteer Roundup can't match to a schedule (signed in, address not on the
+   shared calendars) sees `my_schedule.UNMATCHED` ("We couldn't match you to a schedule yet; the Roundup
+   administrator can link you.") on Home, My schedule and My availability: never a picker of other
+   people's schedules or a calendar file, and Conflicts shows them no colleague's hours, days off or time
+   off (`ui.View.scope_violations`). Either way the role decides what may change in Roundup's own store,
+   nothing more. See `docs/AZURE_DEPLOY.md`.
 7. The header always shows **Data as of <time>**.
 8. Tests use only invented data. No real names, addresses or events in `tests/`, `data/sample/`,
    `roundup/config.py` or any other committed file.
@@ -94,6 +99,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   and hits someone called not a problem (`apply_reviews`, store table `reviews`); `find_availability()`
   reuses the same checks on candidate blocks. "Approved" and "cleared" (`rules.QUIET`) are still listed
   and never counted as a conflict. Tests: `tests/test_rules.py`.
+- **Rule results kept (speed)**: `roundup/rulecache.py`. `rules.run_all_checks` works out again only the
+  days, weeks and vehicles, rooms or horses whose bookings or settings changed; the answer is always a full
+  run's (`tests/test_perf.py`). `rules.CHECKS` says how each check's hits divide (day, weekly, horses,
+  resource or whole) and what it reads. A new check needs a `CHECKS` entry. A check split into parts may
+  use only rules.py, the catalog module, constants (capitalized names such as `C.SKI_SEASON`) and
+  `rulecache.PLAN_FUNCTIONS`; a test fails otherwise, so make it whole instead. Each run looks a check up
+  by name, so a test's stand-in is what runs, and its hits are never kept. Saved beside the snapshot as
+  `rule_results.json` (data/raw/ by refresh.py, data/sample/ by sample_data, made from data/sample/
+  itself) and read by `data.load_snapshot`. A copy whose text changed is never used, so the moving sample
+  never copies it: its moved copy works out its own when its store seed is built (`sampleshift.seed_file`,
+  best effort). A file that lands after its snapshot was read is read at the next miss.
+  `Store.fingerprint()` is worked out again only after a write.
 - **Rules catalog**: `roundup/rules_catalog.toml`, read by `roundup/catalog.py`. Every rule id in
   `rules.RULE_NAMES` has an entry (name, description, programs, severity, source document, the role
   that may approve an exception, status, settings); `[[allowed]]` overlaps, `[[pool]]` shared equipment
@@ -143,8 +160,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Sample follows today**: the sample is made for the week of `config.SAMPLE_ANCHOR_DATE` (Mon Dec 7,
   2026). Sample mode reads a copy of `data/sample/` moved forward by whole weeks, so today always falls
   in that week (`roundup/sampleshift.py`), built once per week in `<temp>/roundup-sample/` with its own
-  store seed rebuilt from the moved snapshot. Turn it off with `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`
-  (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it off, so tests see the committed dates.
+  store seed and rule results worked out from the moved snapshot. Turn it off with
+  `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"` (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it
+  off, so tests see the committed dates.
   Tests: `tests/test_sampleshift.py`.
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
@@ -222,9 +240,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Ski section and TV board**: `view_ski` in `views/programs.py` has Day, Week at a glance, Season,
   Front of house, Back of house, CE trainings, Calendar and Salesforce match. Volunteer shifts and CE
   sign-ups come in as counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file
-  says what's needed); the season sums are in `roundup/skiseason.py`. The TV board (`?board=ski-tv`, or
-  "View as: Display (TV board)") is `roundup/tv.py` (what it shows) and `views/tv.py` (drawing, clock,
-  paging, refresh); `app.py` sends both there before the page menu. Each booking shows once
+  says what's needed); the season sums are in `roundup/skiseason.py`. The TV boards are `roundup/tv.py`
+  (what they show) and `views/tv.py` (drawing, clock, paging, refresh). On a TV use `?board=ski-tv`
+  (Ski & Snowboard), `?board=tv` (every program) or `?board=tv&programs=equestrian,rec` (only some
+  programs); "View as: Display (TV board)" shows every program. `app.py` sends them all there before the
+  page menu. Each booking shows once
   (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
   still needs. Only horses on the roster are named as horses (`tv.horse_names`). The band shows Home's
   short address: `TV_HOME_ADDRESS` (env `ROUNDUP_TV_HOME_ADDRESS`), else the board's own address (with
@@ -234,7 +254,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
   `audit_log`). `ui.open_store()` gives real mode the one file in `data/raw/` and sample mode a copy of
   `data/sample/store_seed.json` (built by `roundup/sample_store.py`; regenerate it with `sample_data`),
-  one shared by every visitor when `DEMO_STORE = "shared"`. `roundup/planning.py` lays assignments and
+  one shared by every visitor when `DEMO_STORE = "shared"`, which starts over each night and whenever
+  Roundup is updated. The sidebar's "Sample data" box says so; its "Start the sample data over" clears
+  everyone's changes and asks for the code in the Streamlit secret `ROUNDUP_DEMO_RESET_CODE` (or the
+  environment variable of that name; `ui.demo_reset_code`). With no code set it isn't shown; a wrong code
+  changes nothing. The owner sets the secret on Streamlit Community Cloud next to `DATA_MODE`. Pages that
+  save a decision there say everyone sees it and how long it lasts (`assign.mode_note`,
+  `conflicts._shared`), never with the word "demo". `roundup/planning.py` lays assignments and
   duties over the events (drafts tagged `draft`, seen only by roles that can publish), works out weekly
   hours and time off, and `preview()`s what a new assignment would break. `rules.run_all_checks(...,
   plans=)` adds the availability and horse checks. Pages: `views/assign.py` (Assignments) and
@@ -267,7 +293,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
   badge, Data as of, Viewing as); the attention strip shows only for planning roles on
-  `ui.STRIP_PAGES`.
+  `ui.STRIP_PAGES`. Speed: Booking works out only its open tab (`st.tabs(key=, on_change="rerun")` and
+  `tab.open`; Streamlit 1.59 or later), Altair is imported inside chart code (views/staff.py,
+  views/resources.py), and `tests/time_pages.py` times Home in sample mode (the moved sample unless
+  `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`).
 - **Help on every page**: `roundup/help.py`. `HELP` holds each page's help (what it answers, two or three
   things to do, where the data comes from; a new page needs an entry, `tests/test_help.py` checks) and the
   color key, built from `readiness` and `config.STATUSES`. A page draws its h1 with Help beside it with
@@ -291,14 +320,26 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`assign.on_it_now`). No reason is asked, and the optional note is one of a few fixed choices
   (`store.ANSWER_NOTES`; free text is never kept, so no health or personal reason can be), shown to
   planners only and never written to the audit log. A sub (a published assignment whose `replaces` names
-  the person they stand in for) is asked to confirm "Cover … for Pat E.". Tests: `tests/test_todo.py`.
+  the person they stand in for) is asked to confirm "Cover … for Pat E.". Someone no longer on the staff
+  list is "Someone" there and in "can't make it" (`todo._who`, as `ui.name_or_someone`), never an id.
+  Tests: `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
   offers an open shift from Open needs (Who could cover, the Volunteers tab, or an event's details); each
-  person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?". The first to
-  confirm is put on it, after a re-check that they're still free (one transaction; `take_offer` says why
-  it refused); the others see it as taken. A duty gets the person on its own row; a lesson a published
+  person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?" with Confirm and
+  "Decide later" (which closes the question and keeps the offer); "No thanks" on the row passes
+  (`pass_offer`). The first to confirm is put on it, after a re-check that they're still free (one
+  transaction; `take_offer` says why it refused); the others see "Taken: …". A need filled another way
+  closes its open offers ("Filled another way", `store.OFFER_FILLED`), and the people asked see "Filled:
+  …" (both stay in To do, for information, until the shift starts): `views/offer.close_filled` runs when an
+  offer is taken, when someone says they can make it after all, and after every Publish on Assignments
+  (`assign.publish_drafts`), and `take_offer` refuses an offer whose need was filled since and closes it.
+  Filled means with published plans only (`offer._fresh`): a draft fills nothing and closes nothing, and
+  the manager keeps Withdraw. On Home, "Find someone" for a shift someone can't make opens Open needs' Who
+  could cover (`?offer=`) only when the shift is published and still needs an instructor or someone on it
+  (`home.can_offer_now`); otherwise it goes to Assignments. Someone not on the staff list is "someone",
+  never an id (`ui.name_or_someone`). A duty gets the person on its own row; a lesson a published
   "staff" assignment; a volunteer spot a "volunteer" assignment, which fills a spot and never puts the
   volunteer in the event's `staff` (find a person's own spots with `planning.on_it` / `on_mask`, never
   `staff` alone). Volunteers are offered spots only as "Everyone free then", counted, never picked or
@@ -337,12 +378,23 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   planner's yes, by kind: availability answers, time off and hours to approve (`avail.to_approve`; in words
   `avail.label` / `avail.phrase`), drafts to publish from today on, and shifts someone can't make. A
   program manager's count covers My programs (their staff, and events in those programs or staffed by
-  them); with none picked, everyone on the staff list. Home's To do, Team availability's note,
-  Assignments' link and the menu's "Team availability (N)" all show this one number. Approve and Decline
+  them); with none picked, everyone on the staff list. Home's To do, its approvals tile and the line in
+  its rail ("1 time-off request waiting for approval"), Team availability's note, Assignments' link and
+  the menu's "Team availability (N)" all show this one number. Approve and Decline
   show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked); the
   store doesn't check programs until there is a sign-in. "Publish the N drafts" on Assignments publishes
   only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership has
   no `approve` right yet (`store.RIGHTS`), so it gets no count. Tests: `tests/test_approvals_count.py`.
+- **Find**: `roundup/search.py` (pure: `Finder`, `search`, `examples`, `parse`, `has_initials`) and the
+  page `views/search.py` at `/find`, in every role's Today menu right after Home, with Help beside its
+  title. One box finds a person, a booking, a horse, a room, a vehicle, equipment or a day, words in any
+  order. A day ("Saturday", "12/19", "December 19, 2026", "last Saturday") or a week ("this week", "next
+  week", "the weekend") narrows it; a date beats a weekday. A staff member or volunteer finds only
+  themselves, their own bookings and any horse, room, vehicle or day (as `View.scope`). Volunteers are
+  never results and no booking is found by a volunteer's name; a volunteer finds only themselves, as "Sam
+  R.". Whom a lesson or a ski-sheet session ("SOAR · J.S.") is for, initials, notes and tags are never
+  searched, and time off is never a result. Picking a booking opens Details, a person My schedule, a
+  horse, room or vehicle its bookings, and a day Home. Tests: `tests/test_search.py`.
 - **Icons, never emoji**: `roundup/icons.py` gives Material Symbols (the font Streamlit loads) as HTML
   (`icons.icon`) or `:material/name:` (`icons.md`). A new name goes in `tests/test_icons.py`'s `CHECKED`
   only after checking it shows in a browser. `tests/test_icons.py` fails on any emoji in the app.
@@ -383,7 +435,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
    gives the ski sheet or the Equestrian session sheet as an Excel file, it imports that too, so both
    sides of each comparison are fresh.
 2. It then runs `.\.venv\Scripts\python.exe -m roundup.refresh --start YYYY-MM-DD --end YYYY-MM-DD`,
-   which cleans again, writes `data/raw/*.csv` and `refreshed_at.txt`, and deletes staging.
+   which cleans again, writes `data/raw/*.csv` and `refreshed_at.txt`, deletes staging, then works the
+   rules out once into `data/raw/rule_results.json` (skipped with live Salesforce; a failure never fails
+   the refresh).
 3. The running app picks up the new files automatically.
 4. Report new rooms, vehicles or calendars found so they can be added to `roundup/config.py`.
 
@@ -424,7 +478,10 @@ For a change to layout or styling, also look at it in the browser at phone size 
 the Accessibility & display settings on (extra-large text, high contrast, dark mode).
 
 If sample data shapes change, regenerate with `.\.venv\Scripts\python.exe -m roundup.sample_data`
-and keep the planted rule violations that `tests/test_rules.py` expects.
+and keep the planted rule violations that `tests/test_rules.py` expects. After changing a rule, the
+catalog, a constant the checks read, the sample or the seed, run
+`.\.venv\Scripts\python.exe -m roundup.sample_data --rule-results` (a full `sample_data` run does it too);
+`tests/test_perf.py::test_the_sample_rule_results_are_up_to_date` says when.
 
 Git isn't on PATH in Claude Code shells on this machine; prefix with
 `$env:Path = "$env:LOCALAPPDATA\Programs\Git\cmd;$env:Path"`.
