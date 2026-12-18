@@ -16,6 +16,7 @@ from roundup import config as C  # noqa: E402
 from roundup import ui  # noqa: E402
 from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_availability,
                           my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
+from roundup.views import search as find  # noqa: E402
 
 # The page menu is in the sidebar, tailored to the role (ui.page_menu): open beside the page on a computer,
 # folded away behind the menu button on a phone. Under it: "View as", Accessibility & display, the data source.
@@ -115,6 +116,7 @@ def make_pages(n_conflicts: int) -> dict[str, st.Page]:
         "resources": st.Page(page_resources, title="Vehicles & rooms", icon=":material/directions_bus:",
                              url_path="resources"),
         "health": st.Page(page_health, title="About the data", icon=":material/info:", url_path="health"),
+        "find": st.Page(lambda: find.render(ctx), title="Find", icon=":material/search:", url_path="find"),
         # Not in any menu (ui.MORE_ORDER lists the pages a menu shows): "/home" opens Home.
         "home-address": st.Page(page_home_address, title="Home", icon=":material/home:", url_path="home"),
     }

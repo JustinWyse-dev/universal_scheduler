@@ -1325,7 +1325,7 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 # sets it for every page, then reloads so the new theme applies everywhere.
 PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/my-availability", "/team", "/assign", "/prepare",
               "/availability", "/sales",
-              "/conflicts", "/staff", "/resources", "/health"]
+              "/conflicts", "/staff", "/resources", "/health", "/find"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
