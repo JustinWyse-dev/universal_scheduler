@@ -3,6 +3,8 @@ withdraw_offer; "Pick it up" on Home and "Offer" on Open needs). Invented data o
 sample mode with data/raw/ pointed at an empty folder."""
 from __future__ import annotations
 
+import html
+import re
 from datetime import date
 
 import pandas as pd
@@ -655,6 +657,16 @@ def _dialog(at):
     return found
 
 
+def _free_names(dialog) -> set[str]:
+    """Who the pop-up lists as free then, whether it draws them as a table (its Name column) or as one row
+    per person (each row's title is the name, then the level if there is one)."""
+    names = {str(n) for df in dialog.dataframe if "Name" in df.value.columns for n in df.value["Name"]}
+    for m in dialog.markdown:
+        for title in re.findall(r"<div class='rb-todo-title'>(.*?)</div>", m.value):
+            names.add(html.unescape(title).split(" · ")[0])
+    return names
+
+
 def _the_sample_decline():
     """The sample's one "can't make it": (event id, the person, the kind of need it leaves, the shift)."""
     plans = planning.Plans.from_store(store.Store.open("sample"))
@@ -682,8 +694,8 @@ def test_find_someone_on_home_starts_from_what_is_open_now(monkeypatch):
     need = needs_page.session_state["needs_cover"]
     assert (need["event_id"], need["kind"]) == (eid, kind)
     name = data.load_snapshot("sample").staff.set_index("staff_id").loc[sid, "name"]
-    [free] = [df.value for df in _dialog(needs_page).dataframe]   # who is free then (other tabs list the day's)
-    assert not free.empty and name not in set(free["Name"])
+    free = _free_names(_dialog(needs_page))   # who is free then (other tabs list the day's)
+    assert free and name not in free
 
 
 def test_back_on_a_shift_from_my_schedule_closes_its_offers(monkeypatch):
