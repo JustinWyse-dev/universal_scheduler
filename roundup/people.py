@@ -94,12 +94,23 @@ def participants(ev) -> list[str]:
     return out
 
 
+def _gone(ev, roster: Roster) -> set[str]:
+    """First names (lower case) of the people who said in Roundup they can't make this event. The schedule
+    took them off it (planning._apply_declines), so a note line written before must not name them back on."""
+    tags = ev.get("tags")
+    if not isinstance(tags, (list, tuple)) or not tags:
+        return set()
+    from . import planning  # planning never imports this module; kept here so people.py stays light
+    return {_first(str(roster.names.get(sid, sid))) for sid in planning.declined_by({"tags": list(tags)})}
+
+
 def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
     """{"teach": [...], "vol": [...], "part": [...]} for one event.
 
     Teaching: staff invited to it (interns marked), or the "Staff:" note line when nobody is invited.
     Volunteering: volunteers invited to it, and the "Interns/Volunteer:" note line ("2 needed" when it
-    asks for people instead of naming them)."""
+    asks for people instead of naming them). Neither note line names someone who said in Roundup they
+    can't make it: like the TV board and My schedule, every list of who is on it leaves them out."""
     fmt = short_name if short else str
     teach, vol = [], []
     for sid in ev.get("staff") if isinstance(ev.get("staff"), list) else []:
@@ -110,9 +121,10 @@ def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
         else:
             teach.append(name + (" (intern)" if role == "intern" else ""))
     notes = ev.get("notes") or ""
+    gone = _gone(ev, roster)
     if not teach:
-        teach = _list(note_value(notes, "staff"))
-    seen = {_first(n) for n in teach + vol}
+        teach = [n for n in _list(note_value(notes, "staff")) if _first(n) not in gone]
+    seen = {_first(n) for n in teach + vol} | gone
     helpers = note_value(notes, _HELPERS_HEAD_RE)
     needed = _NEEDED_RE.search(helpers)
     if needed:

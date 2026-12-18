@@ -10,8 +10,9 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import needs, planning, readiness, rules, store, todo, ui
+from roundup import data, needs, people, planning, readiness, rules, store, todo, ui
 from roundup.store import NotAllowed, Store
+from roundup.views import assign
 
 from .conftest import ev, events, person, staff_df
 from .test_pages import errors, h1s, run_page
@@ -269,6 +270,36 @@ def test_the_cant_make_it_note_is_for_planners_only():
         assert ui.answer_line(context(db, role), row) == said, role
 
 
+def test_someone_who_cant_make_it_is_off_the_assign_form_as_everywhere_else():
+    # Pat is the only one on tomorrow's group, and its note line, written before, still says "Staff: Pat". Wren
+    # volunteers on a lesson whose note line names her too.
+    db = fresh()
+    evs = events(ev("AR - Afternoon Group", start="2026-12-17 12:45", end="2026-12-17 14:00", staff=["pat-ember"],
+                    notes="Staff: Pat", event_id="tomorrow"),
+                 ev("HR - Sample Lesson", start="2026-12-17 10:00", end="2026-12-17 11:00", event_type="session",
+                    staff=["sky-larch", "wren-vale"], notes="Interns/Volunteer: Wren", event_id="lesson"))
+    before = context(db, PM, programs=["Recreation"], evs=evs)
+    assert assign.on_it_now(before, before.event("tomorrow")) == ["Staff: Pat Ember"]
+    assert "pat-ember" not in assign._staff_options(before, before.event("tomorrow"), True)[0]  # on it already
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED, note=store.ANSWER_NOTES[0])
+    db.confirm_shift(VOL, "wren-vale", "wren-vale", "lesson", store.DECLINED)
+    ctx = context(db, PM, programs=["Recreation"], evs=evs)
+    group = ctx.event("tomorrow")
+    # Off it on every list of who is on it, as on the TV board and My schedule: the note line can't put Pat back
+    # on Home's cards, in Details or above the Assign form, which says why instead.
+    assert ui.who(group, ctx)["teach"] == [] and "Pat" not in ui.card_text(ctx.by_id["tomorrow"], ctx)
+    assert assign.on_it_now(ctx, group) == [
+        "No staff yet", "Pat E. can't make it (said so in Roundup) · note: “I could take another shift that week”"]
+    # Never offered for it again, even under "Show everyone" (as in Who could cover): put back on, Pat would come
+    # straight off until confirming it themselves.
+    for show_all in (False, True):
+        ids, _ = assign._staff_options(ctx, group, show_all)
+        assert "pat-ember" not in ids and "sky-larch" in ids
+    # A volunteer who can't make it isn't named back on by the "Interns/Volunteer:" line, nor above the form.
+    lesson = ctx.event("lesson")
+    assert ui.who(lesson, ctx)["vol"] == [] and assign.on_it_now(ctx, lesson) == ["Staff: Sky Larch"]
+
+
 # ---------------------------------------------------------------------------
 # The people who plan
 # ---------------------------------------------------------------------------
@@ -327,6 +358,24 @@ def test_the_sample_has_a_confirmed_shift_and_someone_who_cant_make_a_group(samp
     merged = planning.merge(s.events, plans, s.staff).set_index("event_id")
     group = merged.loc[gone["event_id"]]
     assert gone["staff_id"] not in group["staff"] and planning.UNCOVERED_TAG in group["tags"]
+
+
+def test_the_assign_pop_up_says_who_cant_make_it_and_never_lists_them(monkeypatch):
+    # The sample's one "can't make it" is on a group nobody else is on, and the group's note line names them. The
+    # Assign pop-up for it (from Home's "Find someone else", or Details) says they can't make it, never lists them
+    # under Staff, and never offers them for it, even under "Show everyone".
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)
+    monkeypatch.setattr(data, "mountain_today", lambda: TODAY)
+    gone = planning.declines(planning.Plans.from_store(Store.open("sample"))).iloc[0]
+    eid, name = gone["event_id"], data.load_snapshot("sample").staff.set_index("staff_id").loc[gone["staff_id"], "name"]
+    at = run_page(monkeypatch, "assign", PM, {"event": eid})
+    assert errors(at) == []
+    line = next(c.value for c in at.caption if c.value.startswith(("Staff:", "No staff yet")))
+    assert line.startswith("No staff yet") and f"{people.short_name(name)} can't make it" in line
+    at.toggle(key=f"dlg-{eid}-all").set_value(True).run()
+    assert errors(at) == []
+    options = at.selectbox(key=f"dlg-{eid}-who").options
+    assert options and not any(name in o for o in options)
 
 
 # ---------------------------------------------------------------------------

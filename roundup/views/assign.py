@@ -19,7 +19,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import needs as needs_mod
-from .. import avail, icons, planning, rules, todo, ui
+from .. import avail, icons, offers, planning, rules, todo, ui
 from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, SELF_APPROVED, NotAllowed
 
 PAGE = "assign"
@@ -83,14 +83,17 @@ def problems_html(found: pd.DataFrame, none_text: str) -> str:
 def _staff_options(ctx: ui.Context, ev, show_all: bool) -> tuple[list[str], dict[str, str]]:
     start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, ev.get("program_code") or "", ctx.plans)
-    free = free[~free["staff_id"].isin(ev["staff"])]
+    # Never who said they can't make it, as in Who could cover: put back on, they'd come straight off again
+    # (planning._apply_declines) until they confirm it themselves.
+    out = set(ev["staff"]) | offers.decliners(ev, ctx.plans)
+    free = free[~free["staff_id"].isin(out)]
     labels = {r["staff_id"]: " · ".join(x for x in (r["name"], ctx.levels.get(r["staff_id"], ""), r["status"],
                                                     r["usual"]) if x)
               for r in free.to_dict("records")}
     ids = list(labels)
     if show_all:
         rest = ctx.snap.staff[(ctx.snap.staff["role"] != "volunteer") & ~ctx.snap.staff["staff_id"].isin(ids)
-                              & ~ctx.snap.staff["staff_id"].isin(ev["staff"])].sort_values("name")
+                              & ~ctx.snap.staff["staff_id"].isin(out)].sort_values("name")
         for r in rest.to_dict("records"):
             labels[r["staff_id"]] = f"{ctx.with_level(r['staff_id'])} · busy then, or over a staff rule"
             ids.append(r["staff_id"])
@@ -142,6 +145,20 @@ def on_event(ctx: ui.Context, ev, kind: str) -> list[tuple[str, str]]:
     return [(r, ctx.resource_name(r)) for r in ev[column]] if column else []
 
 
+def on_it_now(ctx: ui.Context, ev) -> list[str]:
+    """The line above the Assign form: who and what is on the booking now, as Home, My schedule and the TV
+    board have it. Someone who said they can't make it is off it ("Pat E. can't make it", never under
+    Staff); volunteers' answers aren't this form's business, and their names never show here."""
+    named = ui.who(ev, ctx, short=False)
+    answers = planning.answers_on(ctx.plans, ev["event_id"]) if ctx.plans is not None else []
+    gone = [r for r in answers if r["state"] == "declined" and str(r["staff_id"]) not in ctx.volunteer_ids]
+    have = [f"Staff: {', '.join(named['teach'])}" if named["teach"] else "No staff yet",
+            *[ui.answer_line(ctx, r) for r in gone],
+            f"Vehicles: {', '.join(ev['vehicles'])}" if ev["vehicles"] else "",
+            f"Horses and equipment: {', '.join(ev['equipment'])}" if ev["equipment"] else ""]
+    return [x for x in have if x]
+
+
 def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "") -> None:
     """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft.
     "Instead of" makes it a swap: the choice takes that person's or resource's place (`replaces`); from
@@ -151,11 +168,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         st.info("This event isn't in the current snapshot any more.")
         return
     ui.subsection(f"{ev['title']} · {when(ev)}")
-    named = ui.who(ev, ctx, short=False)
-    have = [f"Staff: {', '.join(named['teach'])}" if named["teach"] else "No staff yet",
-            f"Vehicles: {', '.join(ev['vehicles'])}" if ev["vehicles"] else "",
-            f"Horses and equipment: {', '.join(ev['equipment'])}" if ev["equipment"] else ""]
-    st.caption(" · ".join(x for x in have if x))
+    st.caption(" · ".join(on_it_now(ctx, ev)))
     if not ctx.can("assignments"):
         st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers assign here.")
         return
