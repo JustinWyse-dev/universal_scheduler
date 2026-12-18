@@ -110,6 +110,27 @@ def test_volunteers_still_needed_count_against_the_names():
     assert readiness.volunteer_bits(w, st, names=False) == "1 of 3 volunteers"
 
 
+def test_volunteers_still_needed_count_whatever_status_wins():
+    # A lesson with no instructor, or short of staff, can be short of volunteers too: the volunteer team
+    # reads the open spots, so the need counts whichever status is on the card.
+    w = {"teach": [], "vol": ["Robin Example", "2 needed"], "part": ["J.Q."]}
+    red = ev(staff=["v-1"], staff_roles=["volunteer"], notes="NOT STAFFED | Volunteers: 2 needed")
+    st = readiness.status_of(red)
+    assert st.key == NO_INSTRUCTOR
+    assert readiness.volunteer_counts(w, st, red) == (1, 2)
+    assert "1 of 3 volunteers" in readiness.card_bits(red, w, st)
+    short = ev(source="outlook", event_type="day group", notes="NOT STAFFED | Volunteers: 2 needed",
+               staff=["s-sawyer", "v-1"], staff_roles=["instructor", "volunteer"])
+    st = readiness.status_of(short)
+    assert st.rule_id == "need_staff"
+    w = {"teach": ["Sawyer T."], "vol": ["Robin Example", "2 needed"], "part": []}
+    assert readiness.volunteer_bits(w, st, False, short) == "1 of 3 volunteers"
+    assert "1 of 3 volunteers" in readiness.card_bits(short, w, st)
+    # A cancelled lesson needs nothing, whatever its note asked for.
+    gone = ev(status="cancelled", notes="Volunteers: 2 needed")
+    assert readiness.volunteer_counts({"vol": ["2 needed"]}, readiness.status_of(gone), gone) == (0, 0)
+
+
 def test_no_instructor_card_says_it_once():
     e = ev(staff=[], staff_roles=[], notes="NOT STAFFED: needs an instructor")
     bits = readiness.card_bits(e, {"teach": [], "vol": [], "part": ["J.Q."]}, readiness.status_of(e))

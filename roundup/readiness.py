@@ -227,9 +227,19 @@ def volunteers_on(w: dict[str, list[str]]) -> list[str]:
     return [v for v in (w.get("vol") or []) if not v.endswith("needed")]
 
 
-def volunteer_counts(w: dict[str, list[str]], st: Status) -> tuple[int, int]:
-    """(volunteers on it, volunteers still needed)."""
-    return len(volunteers_on(w)), (st.count if st.rule_id == "need_volunteers" else 0)
+def volunteers_needed(ev) -> int:
+    """How many more volunteers the event asks for (needs.needs_of), whatever status wins: a lesson with no
+    instructor, or short of staff, can be short of volunteers too. 0 once it is cancelled: it needs nothing."""
+    if ev.get("status") == "cancelled":
+        return 0
+    return next((n for kind, n, _ in needs_mod.needs_of(ev) if kind == "volunteers"), 0)
+
+
+def volunteer_counts(w: dict[str, list[str]], st: Status, ev=None) -> tuple[int, int]:
+    """(volunteers on it, volunteers still needed). Give the event: its need then counts whatever status
+    wins. Without it only a status about volunteers carries the number, so a red card's need is missed."""
+    need = volunteers_needed(ev) if ev is not None else (st.count if st.rule_id == "need_volunteers" else 0)
+    return len(volunteers_on(w)), need
 
 
 def volunteers_text(have: int, need: int) -> str:
@@ -239,11 +249,11 @@ def volunteers_text(have: int, need: int) -> str:
     return f"{have} volunteer{'s' if have != 1 else ''}" if have else ""
 
 
-def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool) -> str:
+def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool, ev=None) -> str:
     """'1 of 3 volunteers', '2 volunteers', or with names '2 of 3 volunteers: Sam R., Lee K.' (Day,
-    Agenda and details only). Written in full: '2/3' reads like a date."""
+    Agenda and details only). Written in full: '2/3' reads like a date. `ev` as in volunteer_counts."""
     listed = volunteers_on(w)
-    text = volunteers_text(*volunteer_counts(w, st))
+    text = volunteers_text(*volunteer_counts(w, st, ev))
     if text and names and listed:
         text += ": " + ", ".join(people.short_name(v) for v in listed[:4]) + (" …" if len(listed) > 4 else "")
     return text
@@ -263,7 +273,7 @@ def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = Fals
         bits.append(", ".join(teach[:teach_limit]) + (f" +{len(teach) - teach_limit}" if len(teach) > teach_limit else ""))
     if part:
         bits.append(", ".join(part[:3]))
-    vols = volunteer_bits(w, st, vol_names)
+    vols = volunteer_bits(w, st, vol_names, ev)
     if vols:
         bits.append(vols)
     where = place(ev)

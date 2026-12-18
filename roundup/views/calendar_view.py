@@ -7,20 +7,25 @@ week, Week (the default), Month or Agenda. Click an event for its details;
 click a day in Month to open that day. The day is shared with Home and
 Program schedules.
 
-Above the calendar, chips count what is on screen ("✕ 2 no instructor",
+Above the calendar, chips count what is on screen ("✕ 2 need an instructor",
 "! 3 need people", "✓ 9 ready") and are its key: each looks like the cards
 it counts, and picking one shows only those cards (CHIPS). Under each day's
-name in Day, Work week and Week one line sums the day up ("14 programs ·
-✕ 2 no instructor · 18 of 24 volunteers", or "✓ All ready"); zeros are left
-out (DayLine).
+name in Day, Work week and Week one line sums the day up ("14 lessons ·
+✕ 2 need an instructor · 18 of 24 volunteers", or "✓ All ready"); zeros are
+left out (DayLine), in the words Home's overview uses. That line is drawn in
+the calendar's own header, which can't be clicked, so a day with problems
+also gets a "✕ 3 to fix" chip at the top of its all-day row, as in Month,
+that lists them (fix_chips).
 
 Every card says its status with an icon and words ("✓ Ready", "! Needs 1
 volunteer"), never by color alone, and keeps its calendar's color bar even
 when it is red, orange or cancelled. Text wraps between words, never with an
 automatic hyphen, and a card shows whole lines only; a short card keeps its
-program and status. A week card counts volunteers; its hover text says
-everything, with volunteers' names only where the rules allow them
-(ui.Context.volunteer_names_ok).
+program and status. A week card counts volunteers; pointing at it shows
+everything in its hover text, with volunteers' names only where the rules
+allow them (ui.Context.volunteer_names_ok). The pointer can move onto the
+hover text; keyboard focus opens nothing over the next day (Enter opens the
+details, with the same words).
 
 The time grid shows the working day stretched to fit what is on screen
 (fit_hours), or every hour; 15 minutes, 30 minutes or an hour a row; and
@@ -72,12 +77,17 @@ CONFLICT_MARK = "\u26a0\ufe0e"
 CHIPS = (readiness.NO_INSTRUCTOR, readiness.NEEDS, CONFLICT, readiness.READY, readiness.UNKNOWN,
          readiness.CANCELLED)
 MARKS = {**readiness.ICONS, CONFLICT: CONFLICT_MARK}
-# Each row of the time grid stands for this much time.
-SCALES = {"15 min": "00:15:00", "30 min": "00:30:00", "1 hour": "01:00:00"}
+# Each row of the time grid stands for this much time (in full words, as everywhere on screen).
+SCALES = {"15 minutes": "00:15:00", "30 minutes": "00:30:00", "1 hour": "01:00:00"}
+SCALE = "30 minutes"  # to start with
 WORK_HOURS = (8, 17)  # always shown; the grid stretches past them to fit the events on screen
 CARD_LINE_REM = 0.78 * 1.3  # one line of card text (.78rem at a line height of 1.3)
 AGENDA_HINT = ("<p class='rb-sr'>Using a screen reader? Agenda, in the view menu, lists the same events "
                "in order, easier to follow than the grid.</p>")
+# Under the small month at the side: its one mark, in words (the Key pop-up that said so is gone).
+MINI_NOTE = "Underlined: a day with a conflict."
+NOTHING_ON = "Nothing on the calendars you have switched on."
+NOTHING_PICKED = "Nothing matches the chips you picked. Show all brings every card back."
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +237,7 @@ def _css(p: dict[str, str]) -> str:
 .fc-event.rb-st-no_instructor, .fc-event.rb-st-needs, .fc-event.rb-daycount {{ border-width: 2px !important;
   border-left-width: 6px !important; }}
 .fc-event.rb-st-no_instructor .fc-event-title, .fc-event.rb-daycount .fc-event-title {{ font-weight: 700; }}
+.fc-event.rb-daycount-conflict {{ border-style: dashed !important; }}
 .fc-event.rb-st-ready {{ border-top-color: {p['st_ready']} !important; border-right-color: {p['st_ready']} !important;
   border-bottom-color: {p['st_ready']} !important; }}
 .fc-event.rb-st-unknown {{ border-top: 1px dashed {p['st_unknown']} !important; border-right: 1px dashed {p['st_unknown']} !important;
@@ -393,33 +404,41 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
             "rank": readiness.RANK[st_.key] - (0.5 if conflict else 0) if st_.applies else 2.5 - (0.5 if conflict else 0)}
 
 
-def _peeks_css(singles: list[dict], ctx: ui.Context, view: str, p: dict) -> str:
-    """A week card's hover text (also shown when it has the keyboard's focus), beside the card. It is
-    drawn, not read out: the card opens its details for that. Each card only sets its words
-    (--rb-peek); one rule draws them."""
+def _on_days(ev: dict, first: date, last: date) -> bool:
+    """The event touches a day from first to last (both included)."""
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    return start < pd.Timestamp(last) + pd.Timedelta(days=1) and end > pd.Timestamp(first)
+
+
+def _peeks_css(singles: list[dict], ctx: ui.Context, view: str, p: dict, first: date | None = None,
+               last: date | None = None) -> str:
+    """A week card's hover text, beside the card. It is drawn, not read out: the card opens its details
+    for that, with Enter too. Only the pointer opens it, and the pointer can move onto it without it
+    closing (WCAG 1.4.13): it touches its card and takes the pointer, so there is no gap to cross.
+    Keyboard focus opens nothing, so tabbing never covers the next day. Each card on screen (first to
+    last) only sets its words (--rb-peek); one rule draws them."""
     if view not in WEEKS:
         return ""
-    active = ":is(:hover, :focus-visible)"
-    peek = f'.fc-timegrid-event[class*="rb-pk-"]{active}::after'
+    peek = '.fc-timegrid-event[class*="rb-pk-"]:hover::after'
     flip = ("sat", "sun") if view == "Week" else ("thu", "fri")  # the last days open to the left
     css = [_scaled(
         # FullCalendar's focus shade is this same ::after stretched over the card: every side is set
         # here, so the hover text takes the size of its words.
         f'{peek} {{ content: var(--rb-peek) / ""; position: absolute; top: -1px; right: auto; bottom: auto; '
-        f"left: calc(100% + 6px); z-index: 20; width: max-content; "
+        f"left: calc(100% - 2px); z-index: 20; width: max-content; "
         f"max-width: 17rem; padding: .45rem .6rem; border: 1px solid {p['border']}; border-radius: 8px; "
         f"background: {p['card']}; color: {p['ink']}; box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: .78rem; "
         "font-weight: 500; line-height: 1.35; white-space: pre-line; text-align: left; text-transform: none; "
-        "letter-spacing: 0; text-decoration: none; pointer-events: none; }"),
-        f'.fc-timegrid-event.rb-pk-up[class*="rb-pk-"]{active}::after {{ top: auto; bottom: -1px; }}',
-        ", ".join(f".fc-day-{d} {peek}" for d in flip) + " { left: auto; right: calc(100% + 6px); }",
+        "letter-spacing: 0; text-decoration: none; pointer-events: auto; cursor: pointer; }"),
+        '.fc-timegrid-event.rb-pk-up[class*="rb-pk-"]:hover::after { top: auto; bottom: -1px; }',
+        ", ".join(f".fc-day-{d} {peek}" for d in flip) + " { left: auto; right: calc(100% - 2px); }",
         # The card's hover shade is a filter, which would grey its hover text too.
         '.fc-timegrid-event[class*="rb-pk-"]:hover { filter: none; }',
         # Above the next day's cards and the now line.
-        f".fc .fc-timegrid-col-events:has(.fc-timegrid-event{active}) {{ z-index: 6; }}",
-        f".fc .fc-timegrid-event-harness:has(> .fc-timegrid-event{active}) {{ z-index: 30 !important; }}"]
+        ".fc .fc-timegrid-col-events:has(.fc-timegrid-event:hover) { z-index: 6; }",
+        ".fc .fc-timegrid-event-harness:has(> .fc-timegrid-event:hover) { z-index: 30 !important; }"]
     css += [f'.fc-timegrid-event.{_peek_class(ev["event_id"])} {{ --rb-peek: "{css_text(peek_text(ev, ctx))}"; }}'
-            for ev in singles if _has_peek(ev, view)]
+            for ev in singles if _has_peek(ev, view) and (first is None or _on_days(ev, first, last or first))]
     return "\n".join(css)
 
 
@@ -427,8 +446,9 @@ def _peeks_css(singles: list[dict], ctx: ui.Context, view: str, p: dict) -> str:
 # What is on screen: the chips above the calendar and the line under each day
 # ---------------------------------------------------------------------------
 def chip_phrase(kind: str, n: int, icon: bool = True) -> str:
-    """'✕ 2 no instructor', '! 1 needs people', '⚠︎ 2 with a conflict', '✓ 9 ready'."""
-    words = {readiness.NO_INSTRUCTOR: f"{n} no instructor",
+    """'✕ 2 need an instructor', '! 1 needs people', '⚠︎ 2 with a conflict', '✓ 9 ready' (a lesson "needs
+    an instructor", as Home's overview says it)."""
+    words = {readiness.NO_INSTRUCTOR: f"{n} {'needs' if n == 1 else 'need'} an instructor",
              readiness.NEEDS: f"{n} {'needs' if n == 1 else 'need'} people",
              CONFLICT: f"{n} with a conflict",
              readiness.READY: f"{n} ready",
@@ -530,8 +550,9 @@ def _legend(counts: dict[str, int]) -> set[str]:
 
 @dataclass(frozen=True)
 class DayLine:
-    """What one day holds, for the line under its name in the time grid."""
-    programs: int = 0
+    """What one day holds, for the line under its name in the time grid. "Lessons" are the staffed
+    programs (readiness.applies), as Home's overview counts them."""
+    lessons: int = 0
     red: int = 0
     needs: int = 0
     conflicts: int = 0
@@ -548,10 +569,10 @@ class DayLine:
             return "orange"
         if self.conflicts:
             return CONFLICT
-        return "ok" if self.programs and not self.unknown else ""
+        return "ok" if self.lessons and not self.unknown else ""
 
     def parts(self, icons: bool = True) -> list[str]:
-        out = [ui.plural(self.programs, "program")] if self.programs else []
+        out = [ui.plural(self.lessons, "lesson")] if self.lessons else []
         for kind, n in ((readiness.NO_INSTRUCTOR, self.red), (readiness.NEEDS, self.needs),
                         (CONFLICT, self.conflicts)):
             if n:
@@ -559,7 +580,7 @@ class DayLine:
         if not (self.red or self.needs or self.conflicts):
             if self.unknown:
                 out.append(chip_phrase(readiness.UNKNOWN, self.unknown, icons))
-            elif self.programs:
+            elif self.lessons:
                 out.append(f"{readiness.ICONS[readiness.READY]} All ready" if icons else "All ready")
         vols = readiness.volunteers_text(self.vols_have, self.vols_need)
         return out + ([vols] if vols else [])
@@ -575,12 +596,13 @@ class DayLine:
 
 def day_lines(records: list[dict], first: date, last: date, ctx: ui.Context) -> dict[date, DayLine]:
     """A DayLine for every day from first to last, from the events on screen (cancelled ones need
-    nothing, so they aren't counted)."""
+    nothing, so they aren't counted). Volunteers still needed count whatever status wins: a lesson with
+    no instructor can be short of volunteers too."""
     out = {}
     day = first
     while day <= last:
         lo, hi = pd.Timestamp(day), pd.Timestamp(day) + pd.Timedelta(days=1)
-        n = dict.fromkeys(("programs", "red", "needs", "conflicts", "unknown", "vols_have", "vols_need"), 0)
+        n = dict.fromkeys(("lessons", "red", "needs", "conflicts", "unknown", "vols_have", "vols_need"), 0)
         for ev in records:
             if ev["status"] == "cancelled" or not (ev["start"] < hi and ev["end"] > lo):
                 continue
@@ -588,11 +610,11 @@ def day_lines(records: list[dict], first: date, last: date, ctx: ui.Context) -> 
             n["conflicts"] += ev["event_id"] in ctx.conflict_ids
             if not st_.applies:
                 continue
-            n["programs"] += 1
+            n["lessons"] += 1
             n["red"] += st_.key == readiness.NO_INSTRUCTOR
             n["needs"] += st_.key == readiness.NEEDS
             n["unknown"] += st_.key == readiness.UNKNOWN
-            have, need = readiness.volunteer_counts(ui.who(ev, ctx), st_)
+            have, need = readiness.volunteer_counts(ui.who(ev, ctx), st_, ev)
             n["vols_have"] += have
             n["vols_need"] += need
         out[day] = DayLine(**n)
@@ -613,17 +635,19 @@ def day_bar(level: str, dark: bool, high_contrast: bool, card: str) -> str:
 
 
 def _nbsp(text: str) -> str:
-    """Line breaks only between the parts of a line, after their dots: '14 programs ·' / '✕ 2 no …'."""
+    """Line breaks only between the parts of a line, after their dots: '14 lessons ·' / '✕ 2 need …'."""
     return " · ".join(part.replace(" ", "\u00a0") for part in text.split(" · ")).replace(" · ", "\u00a0· ")
 
 
 def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contrast: bool) -> str:
     """The line under each day's name, drawn in the calendar's own header. Its words are read out with
-    the day's name, without the marks."""
+    the day's name, without the marks. A part too long for a narrow day (compact spacing, Fit to screen)
+    breaks inside rather than run into the next day's name."""
     line = ".fc .fc-col-header-cell .fc-scrollgrid-sync-inner::after"
     css = [_scaled(f"{line} {{ display: block; margin: .25rem .4rem 0 .55rem; padding-left: .4rem; "
                    f"border-left: 3px solid transparent; font-size: .72rem; font-weight: 500; line-height: 1.3; "
-                   f"letter-spacing: 0; white-space: normal; text-align: left; color: {p['muted']}; }}")]
+                   f"letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; "
+                   f"color: {p['muted']}; }}")]
     for day, summary in sorted(lines.items()):
         if not summary.text:
             continue
@@ -642,7 +666,9 @@ def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contras
 # ---------------------------------------------------------------------------
 def fit_hours(records: list[dict], first: date, last: date) -> tuple[int, int]:
     """(first hour, last hour) of the time grid: the working day, stretched to every timed event on
-    screen between first and last. One that runs past midnight needs the whole day."""
+    screen between first and last. One that runs past midnight stretches it only to the hour it starts in
+    and the hour it ends in, where those days are on screen: the grid clips the night between, so one
+    overnight trip doesn't turn the whole week into midnight to midnight."""
     lo, hi = WORK_HOURS
     start0, end0 = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
     for ev in records:
@@ -651,10 +677,15 @@ def fit_hours(records: list[dict], first: date, last: date) -> tuple[int, int]:
         start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
         if end <= start0 or start >= end0:
             continue
-        if end > start.normalize() + pd.Timedelta(days=1):
-            return 0, 24
-        lo = min(lo, start.hour)
-        hi = 24 if end.normalize() > start.normalize() else max(hi, end.hour + (1 if end.minute or end.second else 0))
+        if end <= start.normalize() + pd.Timedelta(days=1):  # one day (perhaps up to midnight)
+            lo = min(lo, start.hour)
+            hi = max(hi, 24 if end.normalize() > start.normalize() else end.hour + (1 if end.minute or end.second else 0))
+            continue
+        if start >= start0:  # it starts on screen: the hour it starts in
+            lo, hi = min(lo, start.hour), max(hi, start.hour + 1)
+        if end <= end0:  # it ends on screen: the hour it ends in
+            ends = end - pd.Timedelta(microseconds=1)
+            lo, hi = min(lo, ends.hour), max(hi, ends.hour + 1)
     return lo, hi
 
 
@@ -672,12 +703,18 @@ def _keep(key: str) -> None:
     st.session_state[f"_{key}"] = st.session_state.get(key)
 
 
-TIME_DEFAULTS = {"cal_scale": "30 min", "cal_all_hours": False, "cal_fit": False}
+def _scale() -> str:
+    """The kept scale, or the one to start with if it is no longer a choice (an older name)."""
+    kept = _kept("cal_scale", SCALE)
+    return kept if kept in SCALES else SCALE
+
+
+TIME_DEFAULTS = {"cal_scale": SCALE, "cal_all_hours": False, "cal_fit": False}
 
 
 def _time_controls(wide: bool) -> None:
     for key, default in TIME_DEFAULTS.items():
-        st.session_state[key] = _kept(key, default)
+        st.session_state[key] = _scale() if key == "cal_scale" else _kept(key, default)
     st.markdown("<div class='rb-calhead'>Time</div>", unsafe_allow_html=True)
     row = st.columns(3, vertical_alignment="bottom") if wide else [st.container()] * 3
     row[0].segmented_control("Scale", list(SCALES), key="cal_scale", on_change=_keep, args=("cal_scale",),
@@ -772,30 +809,42 @@ def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: 
             "rank": readiness.RANK[worst.key] if loud else 2.5}
 
 
-def _day_counts(records: list[dict], ctx: ui.Context, dark: bool, p: dict) -> tuple[list[dict], dict[str, dict]]:
-    """Month: one chip per day that has problems ("3 to fix"), red when an instructor is missing. Each
-    opens the list of that day's problems, like a counted block."""
+def fix_chips(view: str, records: list[dict], ctx: ui.Context, dark: bool,
+              p: dict) -> tuple[list[dict], dict[str, dict]]:
+    """One chip per day that has problems ("✕ 3 to fix"), at the top of the day in Month and at the top of
+    its all-day row in the time grid, just under the line that counts them (that line is drawn in the
+    calendar's own header, which can't be clicked). It looks like the day's loudest problem, as the
+    line's bar does: red when an instructor is missing, orange when people are, else a conflict's dashed
+    edge. Each opens the list of that day's problems, like a counted block. Agenda, a list, already
+    shows every event, so it gets none."""
+    if view == "Agenda":
+        return [], {}
     by_day: dict[date, list[dict]] = {}
     for ev in records:
         st_ = ctx.status(ev)
         if (st_.applies and st_.problem) or ev["event_id"] in ctx.conflict_ids:
             by_day.setdefault(ev["start"].date(), []).append(ev)
+    hc = ui.settings().contrast
     out, blocks = [], {}
     for d, evs in sorted(by_day.items()):
-        red = any(ctx.status(e).key == readiness.NO_INSTRUCTOR for e in evs)
-        c = theme.status_colors(readiness.NO_INSTRUCTOR if red else readiness.NEEDS, dark, ui.settings().contrast,
-                                p["card"], p["ink"])
+        keys = {ctx.status(e).key for e in evs if ctx.status(e).applies}
+        kind = next((k for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if k in keys), CONFLICT)
+        c = (theme.conflict_colors(dark, hc) if kind == CONFLICT
+             else theme.status_colors(kind, dark, hc, p["card"], p["ink"]))
         bid = f"day-{d:%Y%m%d}"
         blocks[bid] = {"id": bid, "cal": "other", "start": pd.Timestamp(d), "end": pd.Timestamp(d) + pd.Timedelta(days=1),
-                       "events": evs, "all_day": True, "label": f"{len(evs)} to fix"}
-        out.append({"id": bid, "title": f"{'✕' if red else '!'} {len(evs)} to fix", "start": d.isoformat(),
+                       "events": evs, "all_day": True, "day": True, "label": f"{len(evs)} to fix"}
+        out.append({"id": bid, "title": f"{MARKS[kind]} {len(evs)} to fix", "start": d.isoformat(),
                     "end": (d + timedelta(days=1)).isoformat(), "allDay": True, "backgroundColor": c["fill"],
-                    "borderColor": c["border"], "textColor": c["text"], "classNames": ["rb-daycount"], "rank": -1})
+                    "borderColor": c["border"], "textColor": c["text"],
+                    "classNames": ["rb-daycount"] + (["rb-daycount-conflict"] if kind == CONFLICT else []), "rank": -1})
     return out, blocks
 
 
 def _block_heading(block: dict) -> str:
     start = block["start"]
+    if block.get("day"):  # a day's "to fix" chip: 'Tue Dec 15 · 3 to fix'
+        return f"{start:%a %b} {start.day} · {_block_label(block)}"
     when = (f"night of {start:%a %b} {start.day}" if block.get("all_day")
             else f"{start:%a %b} {start.day}, {rules.fmt_range(start, block['end'])}")
     return f"{calendars.label(block['cal'])} · {_block_label(block)} · {when}"
@@ -956,7 +1005,7 @@ def _spacing_css(view: str, fit: bool = False) -> str:
 def _tag_css() -> str:
     """Every card starts with its program in small capitals ("REC ·", "EQUESTRIAN ·"), so nobody has to
     know the colors to tell programs apart. Agenda, a list, already leads with the calendar's name, and
-    a Month day's "to fix" chip spans programs, so neither gets one."""
+    a day's "to fix" chip spans programs, so neither gets one."""
     # In the time grid the program gets a line of its own that ends in "…" when the card is narrow, so a
     # word is never split; in Month and the all-day row (one line per event) it leads the line. A short
     # card (too short for two lines) puts it in front of the status instead, and leaves out the time,
@@ -976,8 +1025,9 @@ def _tag_css() -> str:
     return "\n".join(css)
 
 
-def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = "30 min",
-             hours: tuple[int, int] = (6, 22), fit: bool = False) -> dict:
+def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
+             hours: tuple[int, int] = (6, 22), fit: bool = False, picked: bool = False) -> dict:
+    """FullCalendar's options. `picked`: chips are picked, so an empty list says that is why."""
     now = data.mountain_now() if ctx.snap.mode == "real" else pd.Timestamp(ctx.default_day) + pd.Timedelta(hours=10)
     now = pd.Timestamp(now)
     month = view == "Month"
@@ -999,7 +1049,7 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = "30 min",
         "slotMinTime": f"{lo:02d}:00:00", "slotMaxTime": f"{hi:02d}:00:00", "scrollTime": f"{top:02d}:00:00",
         "scrollTimeReset": False,
         # Roomy keeps each row tall and scrolls; compact and Fit to screen stretch the rows to fill the height.
-        "slotDuration": SCALES.get(scale, SCALES["30 min"]), "expandRows": not roomy, "allDaySlot": True,
+        "slotDuration": SCALES.get(scale, SCALES[SCALE]), "expandRows": not roomy, "allDaySlot": True,
         "allDayText": "All day",
         # A card is at least one line tall; one too short for two lines puts its program and status on one.
         "eventMinHeight": round(line_px + 4), "eventShortHeight": round(2 * line_px + 6),
@@ -1029,7 +1079,7 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = "30 min",
             "agenda": {"type": "list", "duration": {"days": 7}, "listDayFormat": {"weekday": "long"},
                        "listDaySideFormat": {"month": "long", "day": "numeric"}},
         },
-        "noEventsContent": "Nothing on the calendars you have switched on.",
+        "noEventsContent": NOTHING_PICKED if picked else NOTHING_ON,
     }
 
 
@@ -1095,6 +1145,7 @@ def render(ctx: ui.Context) -> None:
     with rail:
         if side:
             _mini_month(ctx, anchor, first, last, p, dark)
+            st.caption(MINI_NOTE)
         else:
             if st.session_state.get("cal_pick") != anchor:
                 st.session_state["cal_pick"] = anchor
@@ -1126,7 +1177,7 @@ def render(ctx: ui.Context) -> None:
 
     shown = calendars.visible(events, on)
     on_screen = ui.in_range(shown, first, last).to_dict("records")
-    scale, fit = _kept("cal_scale", "30 min"), bool(_kept("cal_fit", False))
+    scale, fit = _scale(), bool(_kept("cal_fit", False))
     hours = (0, 24) if _kept("cal_all_hours", False) else fit_hours(on_screen, first, last)
     hc = ui.settings().contrast
     p = status_pal(p, dark)
@@ -1134,25 +1185,26 @@ def render(ctx: ui.Context) -> None:
         if last < ctx.first_day - timedelta(days=1) or first > ctx.last_day + timedelta(days=1):
             st.info(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                     f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
-        shown = only(shown, _legend(chip_counts(on_screen, ctx)), ctx)
+        picked = _legend(chip_counts(on_screen, ctx))
+        shown = only(shown, picked, ctx)
         singles, blocks = grouped_events(shown.to_dict("records"), GROUP_AT.get(view), first - pad, last + pad)
         named = view == "Agenda"
         fc_events = ([_fc_event(ev, ctx, dark, p, view, hours) for ev in singles]
                      + [_fc_block(b, ctx, dark, p, named) for b in blocks])
         clickable = {b["id"]: b for b in blocks}
-        if view == "Month":
-            chips, day_blocks = _day_counts(shown.to_dict("records"), ctx, dark, p)
-            fc_events += chips
-            clickable.update(day_blocks)
+        chips, day_blocks = fix_chips(view, shown.to_dict("records"), ctx, dark, p)
+        fc_events += chips
+        clickable.update(day_blocks)
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
         look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit)) + _tag_css()
                 + "\n" + _bar_css(dark, hc, p)
                 + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc) if grid else "")
-                + "\n" + _peeks_css(singles, ctx, view, p) + access.FRAME_PHONE_CSS + FILL_CSS)
+                + "\n" + _peeks_css(singles, ctx, view, p, first, last) + access.FRAME_PHONE_CSS + FILL_CSS)
         with st.container(key="cal_frame"):
-            state = calendar(events=fc_events, options=_options(ctx, view, anchor, scale=scale, hours=hours, fit=fit),
+            state = calendar(events=fc_events, options=_options(ctx, view, anchor, scale=scale, hours=hours, fit=fit,
+                                                                picked=bool(picked)),
                              custom_css=look, callbacks=callbacks,
                              key=f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.wkey(look)}-{ui.nonce('cal')}")
         _handle_click(state, clickable)

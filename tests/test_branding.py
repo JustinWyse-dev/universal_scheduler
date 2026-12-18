@@ -209,5 +209,5 @@ def test_calendar_day_lines_read_in_every_theme(name):
     for word in ("ink", "muted"):
         assert contrast(p[word], p["card"]) >= need, (name, word)
     from datetime import date
-    css = cv._day_lines_css({date(2026, 12, 15): cv.DayLine(programs=2, red=1)}, p, dark, hc)
+    css = cv._day_lines_css({date(2026, 12, 15): cv.DayLine(lessons=2, red=1)}, p, dark, hc)
     assert f"color: {p['ink']}; font-weight: 700;" in css and f"color: {p['muted']}; }}" in css

@@ -1,0 +1,126 @@
+"""The Calendar page driven headless through Streamlit's AppTest, in sample mode only: the chips and Show all,
+the time controls kept across views, the "to fix" chips in the time grid, the side panel's note and a
+phone's view menu.
+
+data/raw/ is pointed at an empty folder first, so these tests can never read real data even on a computer
+that has a snapshot. The sample's own clock is pinned (10 AM on the sample's day)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from roundup import access
+from roundup import config as C
+from roundup.views import calendar_view as cv
+
+RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
+
+
+@pytest.fixture(autouse=True)
+def sample_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+
+
+def open_calendar(monkeypatch, **state) -> AppTest:
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "calendar")
+    at = AppTest.from_file(RUNNER, default_timeout=180)
+    for key, value in state.items():
+        at.session_state[key] = value
+    return at.run()
+
+
+def errors(at: AppTest) -> list[str]:
+    return [str(e.value)[:300] for e in at.exception]
+
+
+def by_key(widgets, key: str):
+    return next((w for w in widgets if getattr(w, "key", None) == key), None)
+
+
+def main_calendar(at: AppTest) -> dict:
+    """What the page hands the main calendar: its events and options (the small month has a toolbar)."""
+    for element in at.get("component_instance"):
+        try:
+            args = json.loads(element.proto.json_args or "{}")
+        except (AttributeError, ValueError):
+            continue
+        if isinstance(args.get("options"), dict) and args["options"].get("headerToolbar") is False:
+            return args
+    return {}
+
+
+def chips_shown(at: AppTest) -> list[str]:
+    """The chips above the calendar, as their keys (cv.CHIPS), in the order they show."""
+    pills = by_key(at.button_group, cv.LEGEND_KEY)
+    labels = list(pills.options) if pills is not None else []
+    return [k for k in cv.CHIPS if any(str(label).startswith(f"{cv.MARKS[k]} ") for label in labels)]
+
+
+def test_picking_a_chip_shows_only_its_cards_and_show_all_brings_them_back(monkeypatch):
+    at = open_calendar(monkeypatch)
+    assert errors(at) == [] and at.session_state["cal_view"] == "Week"
+    every = [e["id"] for e in main_calendar(at)["events"]]
+    shown = chips_shown(at)
+    assert shown, "the sample's week has something to count"
+    by_key(at.button_group, cv.LEGEND_KEY).set_value([shown[0]]).run()
+    assert errors(at) == [] and at.session_state[cv.PICKED_KEY] == [shown[0]]
+    picked = [e["id"] for e in main_calendar(at)["events"]]
+    assert 0 < len(picked) < len(every)
+    # A list emptied by the chips says so, not that the calendars are switched off.
+    assert main_calendar(at)["options"]["noEventsContent"] == cv.NOTHING_PICKED
+    by_key(at.button, "cal_show_all").click().run()
+    assert errors(at) == [] and at.session_state[cv.PICKED_KEY] == []
+    assert [e["id"] for e in main_calendar(at)["events"]] == every
+    assert main_calendar(at)["options"]["noEventsContent"] == cv.NOTHING_ON
+    assert by_key(at.button, "cal_show_all") is None  # nothing picked: nothing to undo
+
+
+def test_the_time_controls_outlive_a_trip_to_month(monkeypatch):
+    at = open_calendar(monkeypatch)
+    by_key(at.button_group, "cal_scale").set_value("15 minutes").run()
+    by_key(at.toggle, "cal_all_hours").set_value(True).run()
+    by_key(at.button_group, "cal_view_w").set_value("Month").run()
+    assert errors(at) == [] and by_key(at.button_group, "cal_scale") is None  # Month has no hours
+    by_key(at.button_group, "cal_view_w").set_value("Week").run()
+    assert errors(at) == []
+    assert by_key(at.button_group, "cal_scale").value == "15 minutes" and by_key(at.toggle, "cal_all_hours").value
+    opts = main_calendar(at)["options"]
+    assert (opts["slotDuration"], opts["slotMinTime"], opts["slotMaxTime"]) == ("00:15:00", "00:00:00", "24:00:00")
+
+
+def test_a_scale_kept_under_an_older_name_falls_back_to_the_default(monkeypatch):
+    # "30 min" was a choice before the scale was written in full words; a session that kept it still opens.
+    at = open_calendar(monkeypatch, _cal_scale="30 min")
+    assert errors(at) == [] and by_key(at.button_group, "cal_scale").value == cv.SCALE == "30 minutes"
+    assert main_calendar(at)["options"]["slotDuration"] == "00:30:00"
+
+
+def test_the_time_grid_gives_each_day_with_problems_a_chip_that_lists_them(monkeypatch):
+    at = open_calendar(monkeypatch)
+    fix = [e for e in main_calendar(at)["events"] if str(e["id"]).startswith("day-")]
+    assert fix and all(e["allDay"] and e["title"].endswith(" to fix") for e in fix)
+    assert all(e["rank"] < 0 for e in fix)  # first in the day's all-day row, under the line that counts them
+    by_key(at.button_group, "cal_view_w").set_value("Agenda").run()
+    assert errors(at) == [] and not any(str(e["id"]).startswith("day-") for e in main_calendar(at)["events"])
+
+
+def test_the_side_panel_says_what_the_small_months_underline_means(monkeypatch):
+    at = open_calendar(monkeypatch, cal_side=True)
+    assert errors(at) == []
+    assert any(cv.MINI_NOTE in c.value for c in at.caption)
+
+
+def test_a_phone_picks_its_view_from_a_menu(monkeypatch):
+    at = open_calendar(monkeypatch, rb_access=access.Settings(layout="phone"))
+    assert errors(at) == [] and at.session_state["cal_view"] == "Agenda"  # a list on a phone
+    menu = by_key(at.selectbox, "cal_view_menu")
+    assert menu is not None and "Work week" not in menu.options
+    assert by_key(at.button_group, "cal_view_w") is None  # no row of five views on a phone
+    menu.set_value("Week").run()
+    assert errors(at) == [] and at.session_state["cal_view"] == "Week"
+    assert main_calendar(at)["options"]["initialView"] == "timeGridWeek"

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from roundup import calendars, people, readiness, ui
+from roundup import calendars, people, readiness, theme, ui
 from roundup import config as C
 from roundup.access import Settings
 from roundup.readiness import CANCELLED, NEEDS, NO_INSTRUCTOR, READY, UNKNOWN
@@ -89,7 +89,7 @@ def test_counted_blocks_say_their_problems_in_words():
     evs = [ev("a"), ev("b", **NOBODY), ev("c", **NOBODY), ev("d", notes="Volunteers: 1 more needed")]
     block = {"id": "grp-1", "cal": "ski", "start": evs[0]["start"], "end": evs[0]["end"], "events": evs}
     card = cv._fc_block(block, FakeCtx(conflicts={"a"}), False, ui.LIGHT)
-    assert "✕ 2 no instructor" in card["title"] and "! 1 needs people" in card["title"]
+    assert "✕ 2 need an instructor" in card["title"] and "! 1 needs people" in card["title"]
     assert f"{WARN} Conflict" in card["title"] and "rb-st-no_instructor" in card["classNames"]
 
 
@@ -117,6 +117,23 @@ def test_hover_text_is_one_short_rule_per_card_and_never_on_cancelled_cards():
     gone = ev("x", status="cancelled")
     assert not any(c.startswith("rb-pk-") for c in cv._fc_event(gone, FakeCtx(), False, ui.LIGHT, "Week")["classNames"])
     assert cv._peek_class("x") not in cv._peeks_css([gone], FakeCtx(), "Week", ui.LIGHT)
+
+
+def test_hover_text_opens_on_hover_only_and_the_pointer_can_move_onto_it():
+    # WCAG 1.4.13: keyboard focus opens nothing over the next day (Enter opens Details, with the same words),
+    # and the pointer can move from a card onto its hover text without it closing: the text takes the
+    # pointer and touches its card, so there is no gap to cross.
+    css = cv._peeks_css([ev()], FakeCtx(), "Week", ui.LIGHT)
+    assert "focus" not in css and "pointer-events: none" not in css
+    drawn = css.split("}")[0]
+    assert "pointer-events: auto" in drawn and "left: calc(100% - 2px)" in drawn
+    assert "{ left: auto; right: calc(100% - 2px); }" in css  # the last days open to the left, touching too
+
+
+def test_hover_text_is_only_written_for_the_days_on_screen():
+    near, far = ev("near"), ev("far", day=TUE + pd.Timedelta(days=14))
+    css = cv._peeks_css([near, far], FakeCtx(), "Week", ui.LIGHT, MON, SUN)
+    assert cv._peek_class("near") in css and cv._peek_class("far") not in css
 
 
 def test_hover_text_opens_upward_late_in_the_day():
@@ -177,31 +194,79 @@ def test_day_lines_count_the_day_and_leave_out_zeros():
     lines = cv.day_lines(_week(), MON, SUN, FakeCtx(conflicts={"van"}))
     assert sorted(lines) == [MON + timedelta(days=i) for i in range(7)]
     tue = lines[TUE.date()]
-    # Cancelled events need nothing, a van isn't a program (its conflict still counts), zeros are left out.
-    assert tue.text == (f"3 programs · ✕ 1 no instructor · ! 1 needs people · {WARN} 1 with a conflict · "
+    # Cancelled events need nothing, a van isn't a lesson (its conflict still counts), zeros are left out.
+    # The words are Home's (roundup/overview.py): lessons, and a lesson "needs an instructor".
+    assert tue.text == (f"3 lessons · ✕ 1 needs an instructor · ! 1 needs people · {WARN} 1 with a conflict · "
                         "1 of 3 volunteers")
     assert tue.level == "red"
-    assert tue.spoken == "3 programs, 1 no instructor, 1 needs people, 1 with a conflict, 1 of 3 volunteers"
-    assert lines[WED].text == "1 program · ✓ All ready · 1 volunteer" and lines[WED].level == "ok"
+    assert tue.spoken == "3 lessons, 1 needs an instructor, 1 needs people, 1 with a conflict, 1 of 3 volunteers"
+    assert lines[WED].text == "1 lesson · ✓ All ready · 1 volunteer" and lines[WED].level == "ok"
     # Staffing nobody can vouch for is never called ready.
-    assert lines[WED + timedelta(days=1)].text == "1 program · ? 1 staffing unknown"
+    assert lines[WED + timedelta(days=1)].text == "1 lesson · ? 1 staffing unknown"
     assert lines[WED + timedelta(days=1)].level == ""
     assert lines[MON].text == "" and lines[SUN].text == ""
 
 
 def test_each_day_line_sits_under_its_own_day_name():
-    lines = {TUE.date(): cv.DayLine(programs=14, red=2, needs=3, vols_have=18, vols_need=6), MON: cv.DayLine(),
-             WED: cv.DayLine(programs=4), date(2026, 12, 17): cv.DayLine(programs=2, conflicts=1)}
+    lines = {TUE.date(): cv.DayLine(lessons=14, red=2, needs=3, vols_have=18, vols_need=6), MON: cv.DayLine(),
+             WED: cv.DayLine(lessons=4), date(2026, 12, 17): cv.DayLine(lessons=2, conflicts=1)}
     css = cv._day_lines_css(lines, ui.LIGHT, False, False)
     assert '[data-date="2026-12-15"]' in css and '[data-date="2026-12-14"]' not in css  # nothing on Monday
-    # A line breaks only between its parts, after their dots.
-    assert "14 programs · ✕ 2 no instructor" in css and "18 of 24 volunteers" in css
+    # A line breaks only between its parts, after their dots (inside a part, the spaces don't break).
+    nb = "\u00a0"
+    assert f"14{nb}lessons{nb}\u00b7 \u2715{nb}2{nb}need{nb}an{nb}instructor" in css
+    assert f"18{nb}of{nb}24{nb}volunteers" in css
     # A screen reader hears the words without the marks.
-    assert '/ "14 programs, 2 no instructor, 3 need people, 18 of 24 volunteers"' in css
+    assert '/ "14 lessons, 2 need an instructor, 3 need people, 18 of 24 volunteers"' in css
     red = cv.day_bar("red", False, False, ui.LIGHT["card"])
     assert f"border-left-color: {red}; border-left-style: solid; color: {ui.LIGHT['ink']}; font-weight: 700;" in css
-    assert "✓ All ready" in css  # a quiet day is said to be ready, in the quiet color
+    assert "\u2713 All ready".replace(" ", nb) in css  # a quiet day is said to be ready, in the quiet color
     assert f"border-left-style: dashed; color: {ui.LIGHT['ink']}" in css  # a conflict's bar is dashed, as on cards
+    # A part too long for a narrow day (compact spacing, Fit to screen) breaks rather than run into the next day.
+    assert "overflow-wrap: anywhere" in css.splitlines()[0]
+
+
+def test_day_lines_count_volunteers_still_needed_on_red_and_short_staffed_lessons():
+    # Each needs 2 more volunteers and has 1: the volunteer team reads every open spot, whatever the status.
+    red = ev("r", staff=["v-robin"], staff_roles=["volunteer"], notes="NOT STAFFED | Volunteers: 2 needed")
+    short = ev("s", source="outlook", event_type="day group", notes="NOT STAFFED | Volunteers: 2 needed",
+               staff=["s-sawyer", "v-kit"], staff_roles=["instructor", "volunteer"])
+    ctx = FakeCtx()
+    assert (ctx.status(red).key, ctx.status(short).rule_id) == (NO_INSTRUCTOR, "need_staff")
+    line = cv.day_lines([red, short], MON, SUN, ctx)[TUE.date()]
+    assert line.vols_have == 2 and line.vols_need == 4
+    assert line.text.endswith(" · 2 of 6 volunteers")
+    for e in (red, short):
+        assert "1 of 3 volunteers" in cv._fc_event(e, ctx, False, ui.LIGHT, "Week")["title"]
+
+
+@pytest.mark.parametrize("view", ["Day", "Work week", "Week", "Month"])
+def test_each_day_with_problems_gets_a_chip_that_opens_them(view, monkeypatch):
+    # The line under a day's name is drawn in the calendar's own header and can't be clicked, so the day's
+    # problems also get a chip at the top of its all-day row (as in Month) that lists them.
+    recs = [ev("a"), ev("b", **NOBODY), ev("c", notes="Volunteers: 1 more needed"),
+            ev("w", day=TUE + pd.Timedelta(days=1)), ev("calm", day=TUE + pd.Timedelta(days=2)),
+            ev("v", day=TUE + pd.Timedelta(days=3), notes="Volunteers: 1 more needed")]
+    ctx = FakeCtx(conflicts={"w"})
+    chips, blocks = cv.fix_chips(view, recs, ctx, False, ui.LIGHT)
+    # Each looks like the day's loudest problem, as the line's bar does: red, orange, or a conflict's dashes.
+    assert [(c["title"], c["start"], c["allDay"]) for c in chips] == [
+        ("✕ 2 to fix", "2026-12-15", True), (f"{WARN} 1 to fix", "2026-12-16", True),
+        ("! 1 to fix", "2026-12-18", True)]
+    assert chips[0]["backgroundColor"] == theme.status_colors(NO_INSTRUCTOR)["fill"]
+    assert chips[1]["borderColor"] == theme.conflict_colors()["border"] and "rb-daycount-conflict" in chips[1]["classNames"]
+    assert chips[2]["borderColor"] == theme.status_colors(NEEDS)["border"]
+    assert all(c["rank"] < 0 for c in chips)  # first in the day
+    tue = blocks[chips[0]["id"]]
+    assert sorted(e["event_id"] for e in tue["events"]) == ["b", "c"]
+    assert cv._block_heading(tue) == "Tue Dec 15 · 2 to fix"  # a day, not a lodge night
+    opened = []
+    monkeypatch.setattr(cv.ui, "open_details", lambda ids, page, heading="": opened.append((ids, heading)))
+    monkeypatch.setattr(cv.ui, "bump", lambda name: None)
+    monkeypatch.setattr(cv.st, "rerun", lambda: None)
+    cv._handle_click({"callback": "eventClick", "eventClick": {"event": {"id": chips[0]["id"]}}}, blocks)
+    assert opened == [(["b", "c"], "Tue Dec 15 · 2 to fix")]
+    assert cv.fix_chips("Agenda", recs, ctx, False, ui.LIGHT) == ([], {})  # a list already shows every event
 
 
 # ---------------------------------------------------------------------------
@@ -213,8 +278,16 @@ def test_chips_count_what_is_on_screen():
     counts = cv.chip_counts(recs, FakeCtx(conflicts={"b", "van"}))
     assert counts == {NO_INSTRUCTOR: 1, NEEDS: 1, "conflict": 2, READY: 2, UNKNOWN: 0, CANCELLED: 1}
     assert [cv.chip_phrase(k, n) for k, n in counts.items() if n] == [
-        "✕ 1 no instructor", "! 1 needs people", f"{WARN} 2 with a conflict", "✓ 2 ready", "– 1 cancelled"]
+        "✕ 1 needs an instructor", "! 1 needs people", f"{WARN} 2 with a conflict", "✓ 2 ready", "– 1 cancelled"]
     assert cv.chip_phrase(NEEDS, 3) == "! 3 need people" and cv.chip_phrase(UNKNOWN, 2) == "? 2 staffing unknown"
+    assert cv.chip_phrase(NO_INSTRUCTOR, 2) == "✕ 2 need an instructor"
+
+
+def test_an_empty_agenda_says_when_the_chips_hide_everything():
+    ctx = FakeCtx()
+    assert cv._options(ctx, "Agenda", TUE.date())["noEventsContent"] == "Nothing on the calendars you have switched on."
+    picked = cv._options(ctx, "Agenda", TUE.date(), picked=True)["noEventsContent"]
+    assert "chips you picked" in picked and "Show all" in picked
 
 
 def test_picking_chips_shows_only_those_cards():
@@ -254,7 +327,12 @@ def test_the_chips_replace_the_problems_only_switch_and_the_key():
 def test_hours_fit_the_events_on_screen():
     assert cv.fit_hours([], MON, SUN) == cv.WORK_HOURS == (8, 17)  # the working day at least
     assert cv.fit_hours([ev("a", hours=(6.5, 9)), ev("b", hours=(16, 19.25))], MON, SUN) == (6, 20)
-    assert cv.fit_hours([ev("n", hours=(22, 26))], MON, SUN) == (0, 24)  # runs past midnight
+    # One that runs past midnight shows where it starts and where it ends; the grid clips the night between,
+    # so one overnight trip doesn't turn the whole week into midnight to midnight.
+    assert cv.fit_hours([ev("n", hours=(22, 26))], MON, SUN) == (1, 23)
+    assert cv.fit_hours([ev("t", hours=(18, 34))], MON, SUN) == (8, 19)  # 6 PM to 10 AM the next day
+    assert cv.fit_hours([ev("o", hours=(18, 34), day=pd.Timestamp(SUN))], MON, SUN) == (8, 19)  # ends next week
+    assert cv.fit_hours([ev("p", hours=(20, 29), day=pd.Timestamp(MON) - pd.Timedelta(days=1))], MON, SUN) == (4, 17)
     assert cv.fit_hours([ev("m", hours=(20, 24))], MON, SUN) == (8, 24)  # ends at midnight
     assert cv.fit_hours([ev("x", hours=(5, 7), day=TUE + pd.Timedelta(days=14))], MON, SUN) == (8, 17)  # not shown
     assert cv.fit_hours([ev("d", hours=(0, 24), all_day=True)], MON, SUN) == (8, 17)  # above the grid
@@ -262,8 +340,10 @@ def test_hours_fit_the_events_on_screen():
 
 def test_scale_hours_and_a_spoken_now_line():
     ctx = FakeCtx()
-    opts = cv._options(ctx, "Week", TUE.date(), scale="15 min", hours=(6, 20))
+    assert list(cv.SCALES) == ["15 minutes", "30 minutes", "1 hour"]  # in full words
+    opts = cv._options(ctx, "Week", TUE.date(), scale="15 minutes", hours=(6, 20))
     assert (opts["slotDuration"], opts["slotMinTime"], opts["slotMaxTime"]) == ("00:15:00", "06:00:00", "20:00:00")
+    assert cv._options(ctx, "Week", TUE.date(), scale="30 min")["slotDuration"] == "00:30:00"  # an older name
     assert opts["scrollTime"] == "09:00:00"  # today is in view: an hour before now (10 AM in the sample)
     assert opts["nowIndicatorContent"] == {"html": "<span class='rb-sr'>Now, 10:00 AM</span>"}
     assert opts["expandRows"] is False  # roomy rows scroll
