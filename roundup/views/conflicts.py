@@ -5,7 +5,11 @@ filters with the counts, then one card per rule hit that leads with what to do, 
 Each card shows the bookings involved ("Fix it" opens the Assign pop-up with the person or resource in
 the conflict already picked to be replaced), ready-made fixes worked out from Roundup's own data ("Ways
 to fix it": one click adds the fix as a draft, roundup/fixes.py), and the review buttons: I'm on it, Not
-a problem, Approve as an exception, Reopen. The Rules tab changes the rules themselves and lists the
+a problem, Approve as an exception, Reopen. A review that saw the hit otherwise (other bookings, times or
+numbers) no longer stands: the card says "Changed since it was reviewed" and it counts again. A hit left only
+because a published move hasn't reached a copy of the booking in another system, and gone once that copy has
+the new time too, is in hand, and its card says what's left to change there (fixes.mark_waiting). A move
+that helps but doesn't settle it leaves it to review. The Rules tab changes the rules themselves and lists the
 standing exceptions. Who may press what is narrow, and decided in roundup/rulesettings.py: the role that
 runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
 
@@ -20,7 +24,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, ui
+from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, todo, ui
 from .. import config as C
 from ..store import NOTE_MAX, NotAllowed
 from . import assign
@@ -73,12 +77,30 @@ def _programs(v: dict, ctx: ui.Context) -> str:
     return ui.programs_phrase(depts) if depts else ""
 
 
-def _due(v: dict, ctx: ui.Context, today: date) -> tuple[datetime, str, bool]:
-    """(when it has to be settled, that in words, whether that's already passed)."""
+def _next_unstarted(v: dict, ctx: ui.Context, today: date, now: datetime) -> tuple[datetime, bool]:
+    """A weekly hit's last chance once its week has started: the person's next booking that week that hasn't
+    started yet (rules.decide_by goes by dates, so its "next booking" can be one that began earlier today), or
+    the week's Sunday. (When it was planned, a time of day.)"""
+    sunday = rules.week_start(pd.Timestamp(v["date"]).date()) + timedelta(days=6)
+    name, staff = str(v.get("subject") or ""), ctx.snap.staff
+    ids = set(staff.loc[staff["name"] == name, "staff_id"]) if staff is not None and not staff.empty else set()
+    # Only the person's own bookings, and only those still ahead (the person's first, then the clock: quick).
+    later = {k: e for k, e in ctx.by_id.items()
+             if ids & set(e.get("staff") or ()) and pd.Timestamp(e["start"]) > now}
+    nxt = rules._next_work(name, later, staff, today, sunday)
+    return (nxt, True) if nxt is not None else (datetime.combine(sunday, datetime.min.time()), False)
+
+
+def _due(v: dict, ctx: ui.Context, today: date, now: datetime | None = None) -> tuple[datetime, str, bool]:
+    """(when it has to be settled, that in words, whether that's already passed). A time of day has passed
+    once `now` is past it (a lesson at 9:00 AM is overdue at 10:00 the same day); a day, once it's over. A
+    weekly rule's hit (hours, days off) is due at the person's next booking that hasn't started yet."""
     d = rules.decide_by(v, ctx.by_id, today, ctx.snap.staff)
     timed = rules.has_time(v, ctx.by_id, today, ctx.snap.staff)
+    if timed and now is not None and d < now and v["rule_id"] in rules.WEEKLY_RULES:
+        d, timed = _next_unstarted(v, ctx, today, now)
     text = f"{d:%a %b} {d.day}" + (f", {rules.fmt_time(d)}" if timed else "")
-    return d, text, d.date() < today
+    return d, text, (d < now) if timed and now is not None else d.date() < today
 
 
 def _bucket(v: dict) -> str:
@@ -86,9 +108,24 @@ def _bucket(v: dict) -> str:
         return "Allowed"
     if v["severity"] == "cleared":
         return "Not a problem"
-    if v.get("review_state") == "in_hand":
+    if v.get("review_state") in ("in_hand", fixes.WAITING):
         return "In hand"
     return "Checks" if v["severity"] == "check" else "To review"
+
+
+def _span_words(span) -> str:
+    """'Thu Dec 17, 1:00 PM–2:15 PM'."""
+    start, end = span
+    return f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
+
+
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _waiting_head(w: dict) -> str:
+    """The one thing left when a published move hasn't reached a copy of the booking in another system."""
+    return f"Move “{w['title']}” to {_span_words(w['to'])} in {ui.source_name(w['source'])} too"
 
 
 _VERBS = {"Move", "Find", "Check", "Pick", "Give", "Cut", "Use", "Ask", "Add", "Book", "Keep", "Split", "Swap",
@@ -101,7 +138,8 @@ def _mid_sentence(text: str) -> str:
     return text[0].lower() + text[1:] if first in _VERBS else text
 
 
-def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today: date) -> list[dict]:
+def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today: date,
+           now: datetime | None = None) -> list[dict]:
     """Hits in the dates, each with its bucket, headline and decide-by, soonest decide-by first, conflicts
     before checks, then the most urgent rule."""
     if all_v.empty:
@@ -112,11 +150,18 @@ def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today:
     weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
     reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
     v = v[(reach >= first) & (v["date"] <= last)]
+    waits = v["review_state"].eq(fixes.WAITING).any() if "review_state" in v.columns else False
+    copies = fixes.stale_copies(ctx.snap.events, fixes.published_moves(ctx.snap.events, ctx.plans)) if waits else {}
     out = []
     for r in v.to_dict("records"):
         r["bucket"] = _bucket(r)
         r["head"] = rules.headline(r, ctx.by_id)
-        r["due"], r["due_text"], r["overdue"] = _due(r, ctx, today)
+        # A move published in Roundup that a copy in another system hasn't caught up with: say what's left.
+        r["waiting"] = fixes.waiting_on(r, ctx.snap.events, ctx.plans, copies=copies) \
+            if r.get("review_state") == fixes.WAITING else None
+        if r["waiting"]:
+            r["head"] = _waiting_head(r["waiting"])
+        r["due"], r["due_text"], r["overdue"] = _due(r, ctx, today, now)
         r["anchor"] = f"rb-c-{ui.wkey(r['key'])}"
         out.append(r)
     urgency = {rid: i for i, rid in enumerate(rules.RULE_URGENCY)}
@@ -139,16 +184,16 @@ def _span(first: date, last: date) -> str:
 def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context, first: date,
           last: date) -> None:
     """Drawn in the box at the top of the page (key rb_bluf): one bold sentence, then "Fix first"."""
-    todo = [r for r in items if r["bucket"] == "To review"]
+    to_review = [r for r in items if r["bucket"] == "To review"]
     held = counts["In hand"]
-    if not todo:
+    if not to_review:
         line = f"Nothing needs a decision {_span(first, last)}."
         if held:
             line = (f"Nothing new needs a decision {_span(first, last)}. {ui.plural(held, 'conflict')} "
                     f"{'is' if held == 1 else 'are'} in hand.")
         st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {html.escape(line)}</p>", unsafe_allow_html=True)
         return
-    n, top = len(todo), todo[0]
+    n, top = len(to_review), to_review[0]
     start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
     line = (f"{ui.plural(n, 'conflict')} need{'s' if n == 1 else ''} a decision {_span(first, last)}."
             + (f" {held} more {'is' if held == 1 else 'are'} in hand." if held else "")
@@ -156,7 +201,7 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
     st.markdown(f"<p class='rb-bluf-line'>{WARN} {html.escape(line)}</p>", unsafe_allow_html=True)
     ui.section("Fix first")
     rows = []
-    for r in todo[:FIX_FIRST]:
+    for r in to_review[:FIX_FIRST]:
         when = f"{r['due_text']} (already due)" if r["overdue"] else r["due_text"]
         what = f"{html.escape(when)}: {html.escape(r['head'])}"
         lead = f"<a href='#{r['anchor']}'>{what}</a>" if r["key"] in drawn else f"<strong>{what}</strong>"
@@ -165,6 +210,13 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
         rows.append(f"<li>{lead}<span class='rb-muted'>{' · ' + html.escape(about) if about else ''}</span></li>")
     more = f"<p class='rb-muted rb-bluf-more'>And {n - FIX_FIRST} more below.</p>" if n > FIX_FIRST else ""
     st.markdown(f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}", unsafe_allow_html=True)
+
+
+def _counts_caption(first: date, last: date, picked: list[str]) -> str:
+    """What the tiles count, in words: the dates, and every rule or only the ones picked."""
+    rules_words = (f"only {picked[0]}" if len(picked) == 1 else f"only the {len(picked)} rules picked") \
+        if picked else "every rule"
+    return f"The counts above: {_span(first, last)}, {rules_words}."
 
 
 def _counts_html(counts: dict[str, int]) -> str:
@@ -318,7 +370,24 @@ def _review_line(v: dict) -> str:
     state = v.get("review_state") or ""
     if not state:
         return ""
+    if state == fixes.WAITING:
+        w = v.get("waiting")
+        if not w:
+            return (f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>Waiting:</strong> a move published "
+                    "in Roundup hasn't reached every copy of this booking yet.</span></div>")
+        where = ui.source_name(w["source"])
+        return (f"<div class='rb-note'>{icons.icon('waiting')}<span><strong>Waiting for {html.escape(where)}:"
+                f"</strong> Roundup moved “{html.escape(w['title'])}” to {html.escape(_span_words(w['to']))} "
+                f"(published). {html.escape(_cap(where))} still has it at the old time, so this stays listed, in "
+                f"hand, until {html.escape(where)} has the new time too.</span></div>")
     at = _stamp(v.get("reviewed_at"))
+    if state == rulesettings.CHANGED:
+        # review_note is the review's state ("In hand", "Not a problem"), here in the middle of a sentence.
+        was = " ".join(x for x in (f"marked {(v.get('review_note') or 'reviewed').lower()}",
+                                   f"by {v['reviewed_by']}" if v.get("reviewed_by") else "") if x)
+        return (f"<div class='rb-note'><span><strong>{WARN} Changed since it was reviewed:</strong> "
+                f"{html.escape(was + (f', {at}' if at else ''))}. Its bookings, times or numbers are different "
+                "now, so it counts again until someone looks at it.</span></div>")
     note = v.get("review_note") or ""
     head = f"{HALF} In hand" if state == "in_hand" else f"{OK} Not a problem"
     tail = " · ".join(x for x in (v.get("reviewed_by") or "", at, note) if x)
@@ -410,11 +479,13 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
     role, rid, sev = ctx.view.role, v["rule_id"], v["severity"]
     scope = _scope(v, ctx)
     open_ = sev in ("conflict", "check")
-    state = v.get("review_state") or ""
+    # A review that still stands ("changed": it saw the hit otherwise; "waiting": a published move is in hand).
+    raw = v.get("review_state") or ""
+    state = raw if raw in rulesettings.REVIEW_STATES else ""
     reasons = rulesettings.clear_reasons(role, rid, sev, **scope) if open_ else ()
     noted = rulesettings.takes_note(rid)
     with st.container(horizontal=True, gap="small", key=f"ccact-{h}"):
-        if open_ and state != "in_hand" and rulesettings.may_take_on(role, rid, sev, **scope):
+        if open_ and state != "in_hand" and raw != fixes.WAITING and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
                 note = _note(f"ioi-note-{h}", noted, "For example: asking the pool for cover")
                 if st.button("Save", key=f"ioi-save-{h}", type="primary"):
@@ -445,7 +516,7 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
             ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
         # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
         was = sev if sev != "cleared" else catalog.state(rid)["severity"]
-        if state and rulesettings.may_reopen(role, rid, was, v.get("reviewed_by") or "", **scope):
+        if state and rulesettings.may_reopen(role, rid, was, v.get("reviewed_by") or "", **scope, state=state):
             k = f"reopen-{h}"
             if st.button("Reopen", key=k, icon=":material/undo:", type="tertiary",
                          help="Back under To review: the review is kept in the change log."):
@@ -461,7 +532,11 @@ def _card(v: dict, ctx: ui.Context) -> None:
            "cleared": f"{OK} Not a problem"}.get(sev, sev)
     if v["request_only"] and sev == "conflict":
         tag = f"{WARN} Needs a request"
-    cls = {"conflict": "rb-alert", "approved": "rb-ok", "cleared": "rb-ok"}.get(sev, "rb-check")
+    waiting = v.get("waiting")
+    if waiting:  # fixed in Roundup and published: not unsolved, only waiting for another system to catch up
+        tag = f"{HALF} Waiting for {ui.source_name(waiting['source'])}"
+    cls = "rb-check" if waiting else {"conflict": "rb-alert", "approved": "rb-ok",
+                                      "cleared": "rb-ok"}.get(sev, "rb-check")
     approver = _approver(v["rule_id"])
     # A settled card (Allowed, Not a problem) has no "Decide by" and no order to act: it says what it was.
     settled = sev in ("approved", "cleared")
@@ -484,13 +559,13 @@ def _card(v: dict, ctx: ui.Context) -> None:
                        if draft else "")
                     + f"<br>{html.escape(v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
         rec = str(v.get("recommendation") or "").strip()
-        if rec and not settled and rec.rstrip(".") != v["head"]:
+        if rec and not settled and not waiting and rec.rstrip(".") != v["head"]:
             st.markdown(f"**Suggested fix:** {ui._md(rec)}")
         if draft and ui.PAGES.get("assign") is not None:
             st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:")
         if v["event_ids"]:
             _evidence(v, ctx, h)
-        if sev in ("conflict", "check"):
+        if sev in ("conflict", "check") and not waiting:
             _ways_to_fix(v, ctx, h)
         _actions(v, ctx, h)
         r = catalog.rule(v["rule_id"])
@@ -577,8 +652,11 @@ def _save_rule(ctx: ui.Context, r, enabled: bool, severity: str, values: dict, n
         st.error(str(e))
         return
     _forget(r.id)
-    assign.done(f"Saved: “{r.name}”. Every page uses it now." if new is not None else
-                f"“{r.name}” is as NAC set it.")
+    # Its name with the numbers just saved ("Fewer than 3 days off"), not the catalog's.
+    with catalog.using(rulesettings.overrides(planning.Plans.from_store(ctx.store))):
+        name = rules.rule_name(r.id)
+    assign.done(f"Saved: “{name}”. Every page uses it now." if new is not None else
+                f"“{name}” is as NAC set it.")
 
 
 def _reset_rule(ctx: ui.Context, r) -> None:
@@ -594,13 +672,16 @@ def _reset_rule(ctx: ui.Context, r) -> None:
 def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
     state = catalog.state(r.id)
     words = "Off" if not state["enabled"] else rulesettings.SEVERITY_WORDS.get(state["severity"], state["severity"])
-    label = f"{r.name} · {words}" + (" · changed from NAC's default" if entry else "")
+    # The rule's name with its numbers as changed here ("Fewer than 3 days off"), not the catalog's.
+    label = f"{rules.rule_name(r.id)} · {words}" + (" · changed from NAC's default" if entry else "")
     box = st.expander(label, key=f"rs-x-{r.id}", on_change="rerun")
     with box:
         if not box.open:
             return
         editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
         st.markdown(ui._md(r.description))
+        if entry and entry.get("settings"):
+            st.caption("This describes the rule as NAC set it. The change below says what is in effect now.")
         programs = "All programs" if "*" in r.programs else ", ".join(
             rulesettings.choice_label("programs", p) for p in r.programs)
         badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
@@ -688,7 +769,8 @@ def _rules_tab(ctx: ui.Context) -> None:
             if r is None:
                 continue
             note = f": {entry['note']}" if entry.get("note") else ""
-            rows.append(f"<li><strong>{html.escape(r.name)}</strong>: {html.escape(rulesettings.change_text(rid, entry))}"
+            rows.append(f"<li><strong>{html.escape(rules.rule_name(rid))}</strong>: "
+                        f"{html.escape(rulesettings.change_text(rid, entry))}"
                         f" <span class='rb-muted'>· changed {html.escape(rulesettings.when_text(entry['at']))} by "
                         f"{html.escape(entry['role'])}{html.escape(note)}</span></li>")
         st.markdown(f"<div class='rb-summary'><strong>{ui.plural(len(rows), 'rule')} changed from NAC's defaults"
@@ -726,6 +808,8 @@ def agenda_markdown(ctx: ui.Context, items: list[dict], pending: pd.DataFrame, a
     for r in conflicts:
         who = _approver(r["rule_id"])
         held = f" *In hand: {r['reviewed_by']}.*" if r.get("review_state") == "in_hand" else ""
+        if r.get("waiting"):
+            held = f" *Moved in Roundup; waiting for {ui.source_name(r['waiting']['source'])} to catch up.*"
         lines.append(f"- **{_due_words(r)} · {r['head']}** ({r['rule']}" + (f"; decided by {who}" if who else "")
                      + f"): {r['message']}{held}")
     if not conflicts:
@@ -843,13 +927,17 @@ def render(ctx: ui.Context) -> None:
                "changes Outlook or Salesforce.")
 
     today = ui.today(ctx)
-    items = _items(all_v, ctx, first, last, today)
+    items = _items(all_v, ctx, first, last, today, todo.now_for(ctx.snap.mode, today))
+    # The bottom line counts every rule (as the menu's badge does); the tiles follow the Rules picked too.
     counts = {name: sum(1 for r in items if r["bucket"] == name) for name in SHOW}
-    wanted = [r for r in items if r["bucket"] in show and (not picked or r["rule"] in picked)]
+    in_rules = [r for r in items if not picked or r["rule"] in picked]
+    wanted = [r for r in in_rules if r["bucket"] in show]
     shown = wanted[:st.session_state.get("conf_limit", CARDS)]
     with bluf:
         _bluf(items, counts, {r["key"] for r in shown}, ctx, first, last)
-    st.markdown(_counts_html(counts), unsafe_allow_html=True)
+    st.markdown(_counts_html({name: sum(1 for r in in_rules if r["bucket"] == name) for name in SHOW}),
+                unsafe_allow_html=True)
+    st.caption(_counts_caption(first, last, picked))
 
     with_estimates = st.session_state.get("conf_estimates", False)
     pending = _pending(ctx, first, last, with_estimates)

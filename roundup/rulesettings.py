@@ -14,10 +14,15 @@ turned off, made to count as a conflict or a check, or given new numbers:
 - `save()` / `reset()` / `review()` / `reopen()` / `approve()` / `withdraw()`: write through the store
   with those checks (and the store's own), every change in the audit log. Pages call these, never the
   store directly, so a button somewhere else can't skip a check.
+- `fingerprint()` / `apply_reviews()`: a review keeps a fingerprint of the hit it saw (its bookings, numbers
+  and times). When the hit changes, the review no longer applies: the hit is open again, review state
+  "changed", and Conflicts says "Changed since it was reviewed".
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, time
 
@@ -25,7 +30,8 @@ import pandas as pd
 
 from . import catalog
 from . import config as C
-from .store import NOTE_MAX, REVIEW_REASONS, NotAllowed, can
+from .store import NOTE_MAX, REVIEW_REASONS, REVIEW_STATES, NotAllowed, can
+from .store import columns as store_columns
 
 TABLE = "rule_settings"
 LEADERSHIP = "Leadership"
@@ -175,12 +181,24 @@ def clean(rule_id: str, key: str, value):
         if f.kind == "time":
             datetime.strptime(str(value), "%H:%M")
             return str(value)
-        if f.kind in ("programs", "seasons", "departments", "event_types"):
+        if f.kind in LIST_KINDS:
             allowed = set(choices(f.kind))
-            return [x for x in list(value) if x in allowed]
+            return [x for x in dict.fromkeys(list(value)) if x in allowed]
     except (TypeError, ValueError):
         return None
     return None  # "fixed" settings aren't changed here
+
+
+LIST_KINDS = ("programs", "seasons", "departments", "event_types")
+
+
+def same(rule_id: str, key: str, value, other) -> bool:
+    """Is a setting unchanged? A list of programs, seasons or kinds compares as a set: picking the same ones
+    in another order changes nothing."""
+    if field(rule_id, key).kind in LIST_KINDS and isinstance(value, (list, tuple)) \
+            and isinstance(other, (list, tuple)):
+        return set(value) == set(other)
+    return value == other
 
 
 def overrides(plans) -> dict:
@@ -198,7 +216,7 @@ def overrides(plans) -> dict:
         settings = {}
         for k, v in _json(row.get("settings")).items():
             v = clean(r.id, k, v)
-            if v is not None and v != r.settings.get(k):
+            if v is not None and not same(r.id, k, v, r.settings.get(k)):
                 settings[k] = v
         sev = str(row.get("severity") or "")
         sev = sev if sev in catalog.SEVERITIES and sev != r.severity else ""
@@ -233,7 +251,8 @@ def active_rows(db, rule_id: str) -> pd.DataFrame:
 # file's conflict stop included. Any other role that reviews may say "I'm on it" on a check, except on the
 # rules about people's time (a person in two places, on time off or outside their hours, their hours, their
 # days off, one person in two departments), and those hits take no free-text note: the natural thing to
-# type there is a reason for time off, which Roundup never keeps.
+# type there is a reason for time off, which Roundup never keeps. Reopening follows the same lines: a "Not a
+# problem" only by a role that may clear the hit, an "I'm on it" also by a role that may take it on.
 PEOPLE_RULES = frozenset({"staff_double_booked", "on_time_off", "weekly_hours", "days_off", "specialist_hours",
                           "outside_availability", "two_departments"})
 ROLE_WORDS = {PROGRAM_MANAGER: "a program manager", "Volunteer team": "the volunteer team"}
@@ -254,12 +273,14 @@ def rule_departments(rule) -> set[str] | None:
 def answers_for(role: str, rule, departments=(), mine=()) -> bool:
     """Does this role decide this rule's hits? The role the catalog names to approve its exceptions, and a
     program manager only on its own programs: `mine` (My programs; empty = every program) against the
-    hit's programs, `departments` (empty = not known, open to every program manager)."""
+    hit's programs, `departments`. When the hit's programs aren't known, the rule's own programs stand in;
+    a rule for every program then belongs to no one program, so only a manager of every program decides."""
     r = _rule(rule)
     if r is None or not role or r.exception_approver != role:
         return False
-    if role == PROGRAM_MANAGER and mine and departments:
-        return bool(set(departments) & set(mine))
+    if role == PROGRAM_MANAGER and mine:
+        covers = set(departments) if departments else rule_departments(r)
+        return bool(covers and covers & set(mine))
     return True
 
 
@@ -292,10 +313,23 @@ def clear_reasons(role: str, rule, severity: str, departments=(), mine=()) -> tu
     return tuple(x for x in REVIEW_REASONS if may_clear(role, rule, severity, x, departments, mine))
 
 
-def may_reopen(role: str, rule, severity: str, reviewed_by: str = "", departments=(), mine=()) -> bool:
-    """Reopen a review: whoever could have made it, or the role that did."""
-    return can(role, "review") and (role == LEADERSHIP or role == reviewed_by
-                                    or may_take_on(role, rule, severity, departments, mine))
+def may_reopen(role: str, rule, severity: str, reviewed_by: str = "", departments=(), mine=(),
+               state: str = "") -> bool:
+    """Reopen a review (`state`: the review's, "in_hand" or "not_a_problem"): whoever could have made it, or
+    the role that did. A "Not a problem" only by a role that may clear the hit (Leadership, or the role that
+    answers for the rule, on its own programs), never another team. An "I'm on it" also by a role that may
+    take it on (any role that reviews, on a check that isn't about people's time). A review keeps only the
+    role, and program managers are many (each with their own programs), so for them "the role that did"
+    isn't enough: the hit has to be on their programs. A review whose state isn't known counts as "Not a
+    problem"."""
+    if not can(role, "review"):
+        return False
+    if role == LEADERSHIP:
+        return True
+    if state != "in_hand":
+        return may_clear(role, rule, severity, "", departments, mine)
+    same_role = role == reviewed_by and role != PROGRAM_MANAGER
+    return same_role or may_take_on(role, rule, severity, departments, mine)
 
 
 def may_approve(role: str, rule, departments=(), mine=()) -> bool:
@@ -370,7 +404,7 @@ def save(db, role: str, rule_id: str, *, enabled: bool = True, severity: str = "
     changed = {}
     for k, v in (settings or {}).items():
         v = clean(rule_id, k, v)
-        if v is not None and v != r.settings.get(k):
+        if v is not None and not same(rule_id, k, v, r.settings.get(k)):
             changed[k] = v
     sev = severity if severity in catalog.SEVERITIES and severity != r.severity else ""
     if enabled and not sev and not changed:
@@ -410,18 +444,18 @@ def review(db, role: str, hit: dict, state: str, reason: str = "", note: str = "
         raise NotAllowed(f"{role} can't {what}" + (f" ({reason})" if reason else ""))
     word = "In hand" if state == "in_hand" else "Not a problem"
     note = str(note or "").strip()[:NOTE_MAX] if takes_note(rid) else ""
-    return db.add("reviews", role, f"{word}: {hit['rule']} ({_day(hit)})",
-                  violation_key=hit["key"], rule_id=rid, state=state, reason=reason or "", note=note,
-                  reviewed_by_role=role, status="active")
+    return db.add("reviews", role, f"{word}: {hit['rule']} ({_day(hit)})", **_kept(str(hit["key"]), fingerprint(hit)),
+                  rule_id=rid, state=state, reason=reason or "", note=note, reviewed_by_role=role, status="active")
 
 
 def reopen(db, role: str, hit: dict, severity: str, departments=(), mine=()) -> int:
     """Reopen a hit: its active reviews are marked reopened, only by a role that may reopen every one of
     them (see may_reopen). `severity` is what the hit counts as when it isn't cleared. Returns how many."""
     rid = str(hit["rule_id"])
-    rows = db.rows("reviews", violation_key=hit["key"], status="active").to_dict("records")
-    if not all(may_reopen(role, rid, severity, str(r.get("reviewed_by_role") or ""), departments, mine)
-               for r in rows):
+    rows = [r for r in db.rows("reviews", status="active").to_dict("records")
+            if split_key(r.get("violation_key"))[0] == hit["key"]]
+    if not all(may_reopen(role, rid, severity, str(r.get("reviewed_by_role") or ""), departments, mine,
+                          state=str(r.get("state") or "")) for r in rows):
         raise NotAllowed(f"{role} can't reopen “{hit['rule']}”")
     for r in rows:
         db.update("reviews", int(r["id"]), role, f"Reopened: {hit['rule']} ({_day(hit)})", action="reopened",
@@ -448,6 +482,79 @@ def withdraw(db, role: str, override_id: int, hit: dict, departments=(), mine=()
 
 def _day(hit: dict) -> str:
     return f"{hit['date']:%a %b} {hit['date'].day}"
+
+
+# ---------------------------------------------------------------------------
+# What a review saw: a review of a hit that has changed since no longer applies
+# ---------------------------------------------------------------------------
+# A hit's key names its rule, day, bookings and subject, but not its numbers: someone's hours can go from
+# 43 to 52 in the same week under the same key. So a review also keeps a fingerprint of the hit it saw. The
+# store has no column for it yet (store.py would add `fingerprint` to "reviews"); until then it is kept after
+# the key in violation_key ("<key>|fp=<12 hex>"), and split off again before the rules read the reviews. So
+# read reviews only through apply_reviews() or split_key(): anything matching violation_key to a hit's key
+# directly (rules.apply_reviews on its own, as planning.Trial does) misses every review saved since.
+CHANGED = "changed"   # review_state of a hit whose review saw it otherwise: open again
+FP_MARK = "|fp="
+_FP = re.compile(r"[0-9a-f]{12}")
+# Words that change by themselves as the days pass ("still needs 2 volunteers, in 3 days"): not a change.
+_RELATIVE_DAYS = re.compile(r"\b(?:today|tomorrow|in \d+ days?)\b", re.I)
+
+
+def fingerprint(hit) -> str:
+    """A short hash of what a review sees: the hit's rule, bookings, subject and message (its numbers and
+    times), leaving out words like "tomorrow" that change on their own."""
+    get = hit.get if hasattr(hit, "get") else (lambda k, d=None: getattr(hit, k, d))
+    ids = "+".join(sorted(str(i) for i in (get("event_ids") or ())))
+    message = " ".join(_RELATIVE_DAYS.sub("", str(get("message") or "")).split())
+    text = "|".join((str(get("rule_id") or ""), ids, str(get("subject") or ""), message))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def _kept(key: str, fp: str) -> dict:
+    """The columns a review's key and fingerprint go in: a `fingerprint` column once the store has one."""
+    if "fingerprint" in store_columns("reviews"):
+        return {"violation_key": key, "fingerprint": fp}
+    return {"violation_key": f"{key}{FP_MARK}{fp}"}
+
+
+def split_key(stored) -> tuple[str, str]:
+    """(the hit's key, the fingerprint kept after it) from a review's violation_key; "" when none was kept
+    (a review saved before fingerprints, or a store with a column of its own for them)."""
+    text = "" if stored is None or (isinstance(stored, float) and pd.isna(stored)) else str(stored)
+    head, mark, tail = text.rpartition(FP_MARK)
+    return (head, tail) if mark and _FP.fullmatch(tail) else (text, "")
+
+
+def apply_reviews(found: pd.DataFrame, reviews: pd.DataFrame | None) -> pd.DataFrame:
+    """rules.apply_reviews, except that the newest review of a hit that has changed since it was made (its
+    fingerprint differs) no longer applies: the hit counts again, with review_state "changed" and who
+    reviewed it and when, so Conflicts can say "Changed since it was reviewed". A review with no fingerprint
+    applies as before."""
+    from . import rules
+    if found.empty or reviews is None or reviews.empty or "violation_key" not in reviews.columns:
+        return rules.apply_reviews(found, reviews)
+    revs = reviews.copy()
+    parts = [split_key(k) for k in revs["violation_key"]]
+    revs["violation_key"] = [k for k, _ in parts]
+    kept = pd.Series([fp for _, fp in parts], index=revs.index)
+    if "fingerprint" in revs.columns:
+        own = revs["fingerprint"].fillna("").astype(str)
+        kept = own.where(own != "", kept)
+    act = revs[revs["status"] == "active"].assign(_fp=kept)
+    latest = act.sort_values("id").drop_duplicates("violation_key", keep="last").set_index("violation_key")
+    seen = found[found["key"].isin(latest.index)]
+    stale = {r["key"] for r in seen.to_dict("records")
+             if latest.at[r["key"], "_fp"] and latest.at[r["key"], "_fp"] != fingerprint(r)}
+    out = rules.apply_reviews(found, revs[~revs["violation_key"].isin(stale)])
+    hit = out["key"].isin(stale) & out["severity"].isin(["conflict", "check"])
+    if hit.any():
+        out = out.copy()
+        keys = out.loc[hit, "key"]
+        out.loc[hit, "review_state"] = CHANGED
+        out.loc[hit, "review_note"] = keys.map(latest["state"].map(REVIEW_STATES)).fillna("")
+        out.loc[hit, "reviewed_by"] = keys.map(latest["reviewed_by_role"]).fillna("")
+        out.loc[hit, "reviewed_at"] = keys.map(latest["created_at"]).fillna("").astype(str)
+    return out
 
 
 def time_value(text) -> time:

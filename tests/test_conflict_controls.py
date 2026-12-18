@@ -444,6 +444,16 @@ def _to_review(at) -> int:
     return int(re.search(r"rb-kpi-n'>(\d+)</span><span class='rb-kpi-label'>[^<]*To review", tiles).group(1))
 
 
+def _pin_to_the_sample_week(monkeypatch) -> None:
+    """The page starts at today: pin today (8:00 AM) to the sample's own week, so the hits these tests pick
+    are still ahead whatever the real date is."""
+    from datetime import datetime, time
+
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8)))
+    monkeypatch.setattr(data, "mountain_today", lambda: C.SAMPLE_ANCHOR_DATE)
+
+
 @pytest.mark.parametrize("role", [LEAD, PM])
 def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     at = run_page(monkeypatch, "conflicts", role)
@@ -503,6 +513,7 @@ def test_a_program_manager_changes_a_rule_they_approve(monkeypatch):
 
 
 def test_not_a_problem_moves_an_item_out_of_to_review(monkeypatch):
+    _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     before = _to_review(at)
     # A staff double-booking in the program manager's own program: it may say so for any reason.
@@ -615,3 +626,293 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     assert len(added) == before + 1 and added.iloc[-1]["status"] == "draft" and added.iloc[-1]["replaces"]
     assert h not in [x for x, _ in _cards(at)]
     assert any("Saved as a draft" in str(t.value) for t in at.toast)
+
+
+# ---------------------------------------------------------------------------
+# Follow-ups (W4-B): changed hits reopen, rights follow My programs, moves waiting on another system,
+# tiles, overdue by the clock, rule labels, list settings as sets
+# ---------------------------------------------------------------------------
+WEEK = (date(2026, 12, 7), date(2026, 12, 13))
+
+
+def _hours_week(hours_per_day: int) -> pd.DataFrame:
+    """An hourly group facilitator on 5 shifts of `hours_per_day` hours in the week of Mon Dec 7."""
+    return events(*_week_of_shifts("gf", 5, hours_per_day))
+
+
+def test_a_review_stops_applying_once_its_hit_changes():
+    staff, res = staff_df(person("gf", role="group facilitator")), resources_df()
+    found = rules.run_all_checks(_hours_week(9), staff, res, WEEK)  # 45 hours: over 41
+    hit = _hit(found, "weekly_hours")
+    db = fresh()
+    rulesettings.review(db, LEAD, hit, "not_a_problem", "Fine as booked")
+    kept = db.rows("reviews").iloc[-1]["violation_key"]
+    assert rulesettings.split_key(kept) == (hit["key"], rulesettings.fingerprint(hit))
+    reviews = planning.Plans.from_store(db).reviews
+    same = rulesettings.apply_reviews(found, reviews).set_index("key").loc[hit["key"]]
+    assert same["severity"] == "cleared" and same["review_state"] == "not_a_problem"
+    # The same person and week (the same key), 50 hours now: the review saw 45, so the hit counts again.
+    later = rules.run_all_checks(_hours_week(10), staff, res, WEEK)
+    assert hit["key"] in set(later["key"])
+    changed = rulesettings.apply_reviews(later, reviews).set_index("key").loc[hit["key"]]
+    assert changed["severity"] == "conflict" and changed["review_state"] == rulesettings.CHANGED
+    assert changed["reviewed_by"] == LEAD and changed["review_note"] == "Not a problem"
+    # Reopen still finds the review, whose key carries the fingerprint until the store has a column for it.
+    assert rulesettings.reopen(db, LEAD, hit, "conflict") == 1
+
+
+def test_a_fingerprint_skips_words_that_change_by_themselves_and_older_reviews_still_apply():
+    base = {"rule_id": "volunteer_unfilled", "event_ids": ("e1",), "subject": "EAL - Demo Lesson",
+            "message": "“EAL - Demo Lesson” (Wed Dec 9, 9:00–10:00 AM) still needs 2 volunteers, in 3 days."}
+    assert rulesettings.fingerprint(base) == rulesettings.fingerprint(
+        {**base, "message": base["message"].replace("in 3 days", "tomorrow")})
+    assert rulesettings.fingerprint(base) != rulesettings.fingerprint(
+        {**base, "message": base["message"].replace("2 volunteers", "1 volunteer")})
+    # A review saved before fingerprints (a plain key) applies as it always did.
+    df, staff, res = _two_at_once()
+    found = rules.run_all_checks(df, staff, res)
+    key = _hit(found, "staff_double_booked")["key"]
+    old = pd.DataFrame([{"id": 1, "violation_key": key, "rule_id": "staff_double_booked", "state": "not_a_problem",
+                         "reason": "Fine as booked", "note": "", "reviewed_by_role": PM, "status": "active",
+                         "created_at": "2026-12-08T09:00:00"}])
+    assert rulesettings.apply_reviews(found, old).set_index("key").loc[key, "severity"] == "cleared"
+
+
+def test_the_page_says_a_reviewed_hit_changed_and_counts_it_again(monkeypatch):
+    monkeypatch.setattr(C, "DEMO_STORE", "private")
+    _pin_to_the_sample_week(monkeypatch)
+    at = run_page(monkeypatch, "conflicts", PM)
+    before = _to_review(at)
+    h = next(x for x, body in _cards(at) if "Staff member double-booked" in body)
+    at.radio(key=f"nap-why-{h}").set_value("Fine as booked")
+    at.button(key=f"nap-save-{h}").click().run()
+    assert errors(at) == [] and _to_review(at) == before - 1
+    # The hit changes after the review: here, the fingerprint the review kept no longer matches it.
+    db = at.session_state["_rb_store_sample"]
+    row = db.rows("reviews").iloc[-1]
+    key, _ = rulesettings.split_key(row["violation_key"])
+    db.update("reviews", int(row["id"]), PM, "Invented for a test",
+              violation_key=f"{key}{rulesettings.FP_MARK}{'0' * 12}")
+    at.run()
+    assert errors(at) == [] and _to_review(at) == before
+    [body] = [b for x, b in _cards(at) if x == h]
+    assert "Changed since it was reviewed" in body and "marked not a problem by Program manager" in body
+    assert f"reopen-{h}" not in {b.key for b in at.button}  # nothing stands to reopen: it's open already
+    assert at.radio(key=f"nap-why-{h}") is not None
+
+
+def test_a_program_manager_decides_only_on_their_own_programs():
+    # A hit whose programs aren't known: the rule's own programs stand in; a rule for every program then needs
+    # a manager of every program.
+    assert rulesettings.answers_for(PM, "horse_double_booked", (), ["Equestrian"])
+    assert not rulesettings.answers_for(PM, "horse_double_booked", (), ["Recreation"])
+    assert not rulesettings.answers_for(PM, "staff_double_booked", (), ["Recreation"])
+    assert rulesettings.answers_for(PM, "staff_double_booked", (), ())  # My programs: every program
+    assert rulesettings.clear_reasons(PM, "staff_double_booked", "conflict", (), ["Recreation"]) == ()
+    assert not rulesettings.may_approve(PM, "staff_double_booked", (), ["Recreation"])
+    # A review keeps only the role, so another program's manager can't reopen it.
+    db = fresh()
+    hit = _conflict("staff_double_booked")
+    rulesettings.review(db, PM, hit, "not_a_problem", "Fine as booked", departments=["Equestrian"], mine=["Equestrian"])
+    assert not rulesettings.may_reopen(PM, "staff_double_booked", "conflict", PM, ["Equestrian"], ["Recreation"])
+    with pytest.raises(NotAllowed):
+        rulesettings.reopen(db, PM, hit, "conflict", departments=["Equestrian"], mine=["Recreation"])
+    assert rulesettings.reopen(db, PM, hit, "conflict", departments=["Equestrian"], mine=["Equestrian"]) == 1
+    # Any other role is one team: the role that said it's on it may reopen that.
+    assert rulesettings.may_reopen(GR, "lodge_turnover", "check", GR, state="in_hand")
+
+
+def test_a_not_a_problem_is_reopened_only_by_a_role_that_may_clear_it():
+    # A Recreation program manager can't reopen an Equestrian manager's "Not a problem" on a horse's work
+    # limit (a check, so any role that reviews may say "I'm on it" on it, but not undo another team's call).
+    db = fresh()
+    eq = {"departments": ["Equestrian"], "mine": ["Equestrian"]}
+    horse = _conflict("horse_work_limit", "check")
+    rulesettings.review(db, PM, horse, "not_a_problem", "Fine as booked", **eq)
+    assert not rulesettings.may_clear(PM, "horse_work_limit", "check", "", ["Equestrian"], ["Recreation"])
+    with pytest.raises(NotAllowed):
+        rulesettings.reopen(db, PM, horse, "check", departments=["Equestrian"], mine=["Recreation"])
+    assert rulesettings.reopen(db, PM, horse, "check", **eq) == 1
+    # Group reservations sees lodge stays, but can't reopen the Lodge team's "Not a problem" on a turnover.
+    turnover = _conflict("lodge_turnover", "check")
+    rulesettings.review(db, LODGE, turnover, "not_a_problem", "Fine as booked")
+    with pytest.raises(NotAllowed):
+        rulesettings.reopen(db, GR, turnover, "check")
+    assert rulesettings.reopen(db, LODGE, turnover, "check") == 1
+    # An "I'm on it" on a check: anyone who may take it on may reopen it, as before.
+    rulesettings.review(db, "Volunteer team", turnover, "in_hand")
+    assert rulesettings.reopen(db, GR, turnover, "check") == 1
+    assert list(db.rows("reviews")["status"]) == ["reopened", "reopened", "reopened"]
+    # The page asks with the review's state: Leadership may reopen either kind.
+    assert rulesettings.may_reopen(LEAD, "lodge_turnover", "check", LODGE, state="not_a_problem")
+    assert not rulesettings.may_reopen(GR, "lodge_turnover", "check", LODGE, state="not_a_problem")
+    assert rulesettings.may_reopen(GR, "lodge_turnover", "check", "Volunteer team", state="in_hand")
+
+
+def _moved_with_a_copy_left(status: str = "published", *others: str):
+    """Programs in one Winter block (the limit is 2): a calendar entry and its Salesforce copy, plus IC and FTB
+    (and `others`). A move of the calendar entry to the next block is in Roundup; the copy still has the old
+    time. Returns (the schedule with the move in, plans, staff, resources, the hits)."""
+    from tests.conftest import WED
+    cal = ev("AR - Sample Club", event_id="cal")
+    copy = ev("AR - Sample Club", event_id="copy", source="portal", event_type="offering")
+    rest = [ev(title, event_id=f"p{i}") for i, title in enumerate(("IC - Demo Climbers", "FTB - Demo Riders", *others))]
+    move = {"id": 1, "event_id": "cal", "kind": planning.MOVE, "status": status,
+            "value": planning.span_text(f"{WED} 14:15", f"{WED} 15:30"),
+            "replaces": planning.span_text(f"{WED} 12:45", f"{WED} 14:00")}
+    plans = planning.Plans(assignments=pd.DataFrame([move]))
+    staff, res = staff_df(person("sam")), resources_df()
+    merged = planning.merge(events(cal, copy, *rest), plans, staff)
+    return merged, plans, staff, res, rules.run_all_checks(merged, staff, res, plans=plans)
+
+
+def test_a_published_move_waiting_on_another_system_is_in_hand_and_the_card_says_so():
+    from roundup.views import conflicts
+    merged, plans, staff, res, found = _moved_with_a_copy_left()
+    hit = next(r for r in found.to_dict("records") if r["rule_id"] == "block_capacity")
+    assert "copy" in hit["event_ids"] and "cal" not in hit["event_ids"]
+    w = fixes.waiting_on(hit, merged, plans)
+    assert w["source"] == "portal" and w["title"] == "AR - Sample Club"
+    assert w["to"][0] == pd.Timestamp("2026-12-09 14:15")
+    # Once Salesforce has the new time, two programs are left in the block: the move settles it.
+    marked = fixes.mark_waiting(found, merged, plans, staff, res).set_index("key").loc[hit["key"]].to_dict()
+    assert marked["review_state"] == fixes.WAITING and marked["severity"] == "conflict"
+    assert conflicts._bucket(marked) == "In hand"
+    assert conflicts._waiting_head(w) == "Move “AR - Sample Club” to Wed Dec 9, 2:15 PM–3:30 PM in Salesforce too"
+    line = conflicts._review_line({**marked, "waiting": w})
+    assert "Waiting for Salesforce:" in line and "(published)" in line and "until Salesforce has the new time" in line
+    # A draft move isn't published: nothing waits on it, the hit stays to review.
+    merged, plans, staff, res, found = _moved_with_a_copy_left("draft")
+    assert fixes.mark_waiting(found, merged, plans, staff, res).equals(found)
+
+
+def test_a_move_that_wont_settle_a_hit_leaves_it_to_review():
+    from roundup.views import conflicts
+    from tests.conftest import SAT, WED
+    # Four programs in a block that allows two, and a move that helps but doesn't settle it: once Salesforce
+    # has the new time, three are left. Nothing is waiting: the hit stays to review.
+    merged, plans, staff, res, found = _moved_with_a_copy_left("published", "CY - Demo Riders")
+    hit = next(r for r in found.to_dict("records") if r["rule_id"] == "block_capacity")
+    assert "copy" in hit["event_ids"] and fixes.waiting_on(hit, merged, plans) is not None
+    row = fixes.mark_waiting(found, merged, plans, staff, res).set_index("key").loc[hit["key"]].to_dict()
+    assert row["review_state"] == "" and conflicts._bucket(row) == "To review"
+    # A problem the new time doesn't touch: Paddle Sports on a Saturday, moved to another block that Saturday.
+    cal = ev("PS - Demo Paddlers", start=f"{SAT} 12:45", end=f"{SAT} 14:00", event_id="cal")
+    copy = ev("PS - Demo Paddlers", start=f"{SAT} 12:45", end=f"{SAT} 14:00", event_id="copy", source="portal",
+              event_type="offering")
+    plans = planning.Plans(assignments=pd.DataFrame([{
+        "id": 1, "event_id": "cal", "kind": planning.MOVE, "status": "published",
+        "value": planning.span_text(f"{SAT} 14:15", f"{SAT} 15:30"),
+        "replaces": planning.span_text(f"{SAT} 12:45", f"{SAT} 14:00")}]))
+    merged = planning.merge(events(cal, copy), plans, staff)
+    found = rules.run_all_checks(merged, staff, res, plans=plans)
+    hit = next(r for r in found.to_dict("records") if r["rule_id"] == "weekdays_only" and r["event_ids"] == ("copy",))
+    assert fixes.mark_waiting(found, merged, plans, staff, res).set_index("key").loc[hit["key"], "review_state"] == ""
+    # Volunteers still needed on the copy left behind: a move never brings volunteers, even one that takes the
+    # lesson out of the days the check looks at.
+    cal = ev("AR - Sample Club", event_id="cal", notes="Volunteers: 2 needed")
+    sf = ev("AR - Sample Club", event_id="sf", source="portal", event_type="offering")
+    plans = planning.Plans(assignments=pd.DataFrame([{
+        "id": 1, "event_id": "sf", "kind": planning.MOVE, "status": "published",
+        "value": planning.span_text("2026-12-14 12:45", "2026-12-14 14:00"),
+        "replaces": planning.span_text(f"{WED} 12:45", f"{WED} 14:00")}]))
+    merged = planning.merge(events(cal, sf), plans, staff)
+    wed = date(2026, 12, 9)
+    found = rules.run_all_checks(merged, staff, res, plans=plans, today=wed)
+    hit = next(r for r in found.to_dict("records") if r["rule_id"] == "volunteer_unfilled")
+    assert hit["event_ids"] == ("cal",) and fixes.waiting_on(hit, merged, plans) is not None
+    marked = fixes.mark_waiting(found, merged, plans, staff, res, wed).set_index("key")
+    assert marked.loc[hit["key"], "review_state"] == ""
+
+
+def test_overdue_goes_by_the_time_of_day():
+    from types import SimpleNamespace
+
+    from roundup.views import conflicts
+    df, staff, res = _two_at_once()  # both on Wed Dec 9 from 12:45 PM
+    hit = _hit(rules.run_all_checks(df, staff, res), "staff_double_booked")
+    ctx = SimpleNamespace(by_id={e["event_id"]: e for e in df.to_dict("records")}, snap=SimpleNamespace(staff=staff))
+    wed = date(2026, 12, 9)
+    assert not conflicts._due(hit, ctx, wed, pd.Timestamp("2026-12-09 12:00").to_pydatetime())[2]
+    assert conflicts._due(hit, ctx, wed, pd.Timestamp("2026-12-09 13:00").to_pydatetime())[2]  # past 12:45 PM
+    # A decide-by with no time of day is overdue once its day is over.
+    weekly = {"rule_id": "days_off", "date": date(2026, 12, 7), "subject": "Gf", "event_ids": (), "recommendation": ""}
+    assert not conflicts._due(weekly, ctx, date(2026, 12, 7), pd.Timestamp("2026-12-07 15:00").to_pydatetime())[2]
+
+
+def test_a_weekly_hit_is_due_at_the_next_booking_that_hasnt_started():
+    from types import SimpleNamespace
+
+    from roundup.views import conflicts
+    # A group facilitator on 9:00 AM to 7:00 PM shifts, Monday to Saturday: 60 hours, over the weekly limit.
+    shifts = [ev("Shift", start=f"2026-12-{d:02d} 09:00", end=f"2026-12-{d:02d} 19:00", event_type="staff shift",
+                 code="", staff=["gf"], event_id=f"s{d}") for d in range(7, 13)]
+    df, staff = events(*shifts), staff_df(person("gf", role="group facilitator"))
+    hit = _hit(rules.run_all_checks(df, staff, resources_df(), WEEK), "weekly_hours")
+    ctx = SimpleNamespace(by_id={e["event_id"]: e for e in df.to_dict("records")}, snap=SimpleNamespace(staff=staff))
+    fri, sat = date(2026, 12, 11), date(2026, 12, 12)
+
+    def due(day, clock):
+        return conflicts._due(hit, ctx, day, pd.Timestamp(f"{day} {clock}").to_pydatetime())
+    # Friday's shift has started: Saturday's is the last chance, so it isn't overdue yet.
+    for clock in ("10:00", "15:00", "20:00"):
+        _, text, overdue = due(fri, clock)
+        assert (text, overdue) == ("Sat Dec 12, 9:00 AM", False), clock
+    assert due(fri, "08:00")[1:] == ("Fri Dec 11, 9:00 AM", False)  # before Friday's shift starts
+    # Once the week's last shift has started, nothing is left to change: due by Sunday, not overdue.
+    assert due(sat, "10:00")[1:] == ("Sun Dec 13", False)
+
+
+def test_the_tiles_follow_the_rules_picked_and_say_what_they_count(monkeypatch):
+    monkeypatch.setattr(C, "DEMO_STORE", "private")
+    _pin_to_the_sample_week(monkeypatch)
+    at = run_page(monkeypatch, "conflicts", LEAD)
+    assert errors(at) == []
+    assert any("The counts above:" in c.value and "every rule" in c.value for c in at.caption)
+    [bluf] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
+    # A rule with a card to review in these dates, so the count below isn't 0 = 0.
+    rule = next(m.group(1) for _, body in _cards(at)
+                for m in [re.search(r"(?:Conflict|Needs a request) · ([^<]+)</strong>", body)] if m)
+    assert rule in at.multiselect(key="conf_rules").options
+    at.multiselect(key="conf_rules").set_value([rule]).run()
+    assert errors(at) == []
+    assert _to_review(at) == len(_cards(at)) > 0  # the tile counts what is listed for that rule
+    assert any(f"only {rule}" in c.value for c in at.caption)
+    assert [m.value for m in at.markdown if "rb-bluf-line" in m.value] == [bluf]  # the bottom line counts all
+
+
+def test_a_rule_label_shows_the_numbers_in_effect(monkeypatch):
+    monkeypatch.setattr(C, "DEMO_STORE", "private")
+    _pin_to_the_sample_week(monkeypatch)
+    at = run_page(monkeypatch, "conflicts", LEAD)
+    at.session_state["rs-x-days_off"] = True
+    at.run()
+    at.number_input(key="rs-days_off-min_per_week").set_value(3)
+    at.button(key="rs-days_off-save").click().run()
+    assert errors(at) == []
+    # The note that it saved names the rule with the number just saved, too.
+    assert [t.value for t in at.toast] == ["Saved: “Fewer than 3 days off”. Every page uses it now."]
+    at.run()
+    assert errors(at) == []
+    assert any(e.label.startswith("Fewer than 3 days off · ") for e in at.expander)
+    assert not any(e.label.startswith("Fewer than 2 days off") for e in at.expander)
+    # Its description still gives NAC's numbers ("at least two days off"): it says so, and points to the change.
+    at.session_state["rs-x-days_off"] = True
+    at.run()
+    assert any("This describes the rule as NAC set it." in c.value for c in at.caption)
+
+
+def test_reordering_a_list_setting_is_not_a_change():
+    import json
+    codes = list(catalog.default_setting("weekdays_only", "codes"))
+    assert len(codes) > 1
+    db = fresh()
+    assert rulesettings.save(db, PM, "weekdays_only", settings={"codes": list(reversed(codes))}) is None
+    assert rulesettings.overrides(planning.Plans.from_store(db)) == {} and db.rows("rule_settings").empty
+    # A row saved in another order reads as no change either.
+    db.add("rule_settings", PM, "Invented for a test", rule_id="weekdays_only", enabled=1, severity="",
+           settings=json.dumps({"codes": list(reversed(codes))}), note="", changed_by_role=PM, status="active")
+    assert rulesettings.overrides(planning.Plans.from_store(db)) == {}
+    # Picking fewer is a change.
+    rulesettings.save(db, PM, "weekdays_only", settings={"codes": codes[:1]})
+    assert rulesettings.overrides(planning.Plans.from_store(db))["weekdays_only"]["settings"] == {"codes": codes[:1]}

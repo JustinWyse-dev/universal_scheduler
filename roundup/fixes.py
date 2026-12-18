@@ -25,7 +25,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import config as C
-from . import needs, planning, rules
+from . import needs, planning, rules, rulesettings
 
 LIMIT = 4
 SAVED = "Saved as a draft; publish it from Assignments."
@@ -500,6 +500,150 @@ def options(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFram
     found = judge(v, candidates(v, events, staff, resources, plans, today), events, staff, resources, plans)
     settles = [f for f in found if f.solves]
     return (settles or found)[:limit], none_words(v["rule_id"], v)
+
+
+# ---------------------------------------------------------------------------
+# A published move the rest of the schedule hasn't caught up with
+# ---------------------------------------------------------------------------
+# A move fix, once published, gives the booking its new time in Roundup. A copy of the same booking in
+# another system (a class's Salesforce offering beside its calendar entry) keeps the old time until someone
+# changes it there, so the hit can stay listed with that copy. When that copy at the new time would settle
+# the hit, it isn't unsolved: it is waiting for that system, and the card says so ("waiting" counts like
+# "In hand"). When it wouldn't (the move helps but doesn't settle it, or the problem isn't the time), the
+# hit stays to review.
+WAITING = "waiting"
+_TWIN_MINUTES = 30  # rules.same_booking: the same booking, seen in two systems, starts within half an hour
+# Hits a move never settles, only changes when they show: volunteers still needed (a lesson moved further
+# out drops out of the days the check looks at) and a booking that needs a request first.
+NOT_ABOUT_TIME = ("volunteer_unfilled", "oc_groups_by_request")
+
+
+def published_moves(events: pd.DataFrame, plans) -> list[dict]:
+    """Published moves the schedule (merged) has at their new time: {"event_id", "title", "source", "codes",
+    "was", "to"}."""
+    a = getattr(plans, "assignments", None)
+    if a is None or a.empty or events.empty or "kind" not in a.columns:
+        return []
+    moves = a[(a["kind"] == planning.MOVE) & (a["status"] == "published")]
+    if moves.empty:
+        return []
+    by_id = events.drop_duplicates("event_id").set_index("event_id")
+    out = []
+    for m in moves.sort_values("id").to_dict("records"):
+        was, to = planning.span_of(m.get("replaces")), planning.span_of(m.get("value"))
+        if was is None or to is None or m["event_id"] not in by_id.index:
+            continue
+        ev = by_id.loc[m["event_id"]]
+        if pd.Timestamp(ev["start"]).floor("min") != to[0].floor("min"):
+            continue  # left out (its time changed in its source) or moved again since: nothing waits on it
+        out.append({"event_id": m["event_id"], "title": ev["title"], "source": ev["source"],
+                    "codes": set(rules.codes_of(ev)), "was": was, "to": to})
+    return out
+
+
+def stale_copies(events: pd.DataFrame, moves: list[dict]) -> dict[str, tuple[dict, dict]]:
+    """{event_id: (the copy, its move)} for every booking that is a copy, in another system, of a booking
+    Roundup moved (published), still at the time the move was planned from (matched the way
+    rules.same_booking matches them). Each move is looked for once, over the whole schedule."""
+    out: dict[str, tuple[dict, dict]] = {}
+    if not moves or events.empty:
+        return out
+    starts = events["start"]
+    for m in moves:
+        near = events[(events["event_id"] != m["event_id"]) & (events["source"] != m["source"])
+                      & ((starts - m["was"][0]).abs() <= pd.Timedelta(minutes=_TWIN_MINUTES))
+                      & (starts.dt.floor("min") != m["to"][0].floor("min"))]
+        for y in near.to_dict("records"):
+            if y["event_id"] not in out and m["codes"] & set(rules.codes_of(y)):
+                out[y["event_id"]] = (y, m)
+    return out
+
+
+def _copies_in(v, copies: dict[str, tuple[dict, dict]]) -> list[tuple[dict, dict]]:
+    """(copy, move) for each of a hit's bookings that is a stale copy."""
+    return [copies[i] for i in dict.fromkeys(str(x) for x in (v["event_ids"] or ())) if i in copies]
+
+
+def waiting_on(v, events: pd.DataFrame, plans, moves: list[dict] | None = None,
+               copies: dict[str, tuple[dict, dict]] | None = None) -> dict | None:
+    """A published move whose copy, in another system, is one of a hit's bookings and still has the time the
+    move was planned from. {"title", "to", "source"} (the moved booking, its new time, and the system still
+    showing the old one), or None. It doesn't say whether that copy catching up would settle the hit:
+    mark_waiting works that out."""
+    if copies is None:
+        copies = stale_copies(events, published_moves(events, plans) if moves is None else moves)
+    found = _copies_in(v, copies)
+    if not found:
+        return None
+    y, m = found[0]
+    return {"title": m["title"], "to": m["to"], "source": y["source"]}
+
+
+def hits_once_caught_up(pairs: list[tuple[dict, dict]], events: pd.DataFrame, staff: pd.DataFrame,
+                        resources: pd.DataFrame, plans, today: date | None = None) -> pd.DataFrame:
+    """The hits that still count (not approved or cleared) over the weeks involved, with each copy at its
+    booking's new time: the schedule as it will be once the other system has caught up. Reviews apply as
+    they do on the page (rulesettings.apply_reviews: one of a hit that has changed since doesn't)."""
+    rows, days = [], []
+    for i, (y, m) in enumerate(pairs):
+        start, end = pd.Timestamp(y["start"]), pd.Timestamp(y["end"])
+        rows.append({"id": -1 - i, "event_id": y["event_id"], "kind": planning.MOVE, "status": "published",
+                     "value": planning.span_text(*m["to"]), "replaces": planning.span_text(start, end)})
+        days += [start.date(), m["to"][0].date()]
+    first = rules.week_start(min(days))
+    last = rules.week_start(max(days)) + timedelta(days=6)
+    week = events[(events["start"].dt.date <= last) & (events["end"].dt.date >= first)]
+    moved = planning.merge(week, planning.Plans(assignments=pd.DataFrame(rows)), staff)
+    reviews = getattr(plans, "reviews", None)
+    found = rules.run_all_checks(moved, staff, planning.resources_with(resources, moved, plans),
+                                 (first.isoformat(), last.isoformat()), replace(plans, reviews=pd.DataFrame()),
+                                 today)
+    found = rulesettings.apply_reviews(found, reviews)
+    return found[~found["severity"].isin(rules.QUIET)] if not found.empty else found
+
+
+def settled(v, after: pd.DataFrame, before: set[str]) -> bool:
+    """Is nothing of a hit left in `after` (the hits once something changed)? Not the hit itself, and no new
+    hit of its rule on any of its bookings (what is left of it: three programs still in a block that allows
+    two, or the copy breaking the same rule at its new time). Hits that were there already (`before`, their
+    keys) are others' and don't count."""
+    if after.empty:
+        return True
+    ids = {str(i) for i in (v["event_ids"] or ())}
+    same = after[after["rule_id"] == v["rule_id"]]
+    return not any(k == v["key"] or (k not in before and ids & {str(i) for i in (e or ())})
+                   for k, e in zip(same["key"], same["event_ids"]))
+
+
+def mark_waiting(found: pd.DataFrame, events: pd.DataFrame, plans, staff: pd.DataFrame, resources: pd.DataFrame,
+                 today: date | None = None) -> pd.DataFrame:
+    """Open hits (nobody has them in hand) that only wait on a published move: review_state "waiting". One of
+    the hit's bookings is a copy still at the old time, and with every such copy at its booking's new time
+    nothing of the hit is left (`settled`). A move that helps but doesn't settle it, or a problem that isn't
+    about the time (NOT_ABOUT_TIME), leaves it to review. `today` as the rules were run with."""
+    if found.empty or "review_state" not in found.columns:
+        return found
+    copies = stale_copies(events, published_moves(events, plans))
+    if not copies:
+        return found
+    state = found["review_state"].fillna("").astype(str)
+    open_ = (found["severity"].isin(["conflict", "check"]) & state.isin(["", rulesettings.CHANGED])
+             & ~found["rule_id"].isin(NOT_ABOUT_TIME))
+    before, tried, keys = set(found["key"]), {}, set()
+    for r in found[open_].to_dict("records"):
+        pairs = _copies_in(r, copies)
+        if not pairs:
+            continue
+        ident = tuple(y["event_id"] for y, _ in pairs)
+        if ident not in tried:  # the rules run once for each set of copies
+            tried[ident] = hits_once_caught_up(pairs, events, staff, resources, plans, today)
+        if settled(r, tried[ident], before):
+            keys.add(r["key"])
+    if not keys:
+        return found
+    out = found.copy()
+    out.loc[out["key"].isin(keys), "review_state"] = WAITING
+    return out
 
 
 def judge_adds(ev: dict, found: list[Fix], events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
