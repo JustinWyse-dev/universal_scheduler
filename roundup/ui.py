@@ -1205,7 +1205,10 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-stat.rb-stat-alert {{ border:2px solid var(--rb-accent); }}
 .rb-shortlist {{ margin:.1rem 0 .9rem 0; padding-left:1.2rem; }}
 .rb-shortlist li {{ margin:.15rem 0; border-left:4px solid var(--rb-accent); padding-left:.5rem; list-style:none; }}
-.rb-board-wrap {{ max-height: 640px; overflow:auto; border:1px solid var(--rb-border); border-radius:8px; }}
+/* A board scrolls inside its frame (both ways), never the page: the frame holds what's read aloud (position), and
+   is never taller than most of the window. */
+.rb-board-wrap {{ position:relative; max-height:min(640px, 70vh); overflow:auto; border:1px solid var(--rb-border);
+  border-radius:8px; }}
 .rb-board {{ width:100%; border-collapse:separate; border-spacing:0; font-size:.92rem; }}
 .rb-board thead th {{ text-align:left; font-weight:700; color:var(--rb-muted); padding:.45rem .55rem;
   border-bottom:2px solid var(--rb-border); position:sticky; top:0; background:var(--rb-card); z-index:2;
@@ -1382,12 +1385,13 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   border-color:var(--st-cancelled-border); text-decoration:line-through; }}
 .rb-st-conflict {{ background:var(--st-conflict-fill); color:var(--st-conflict-text);
   border-color:var(--st-conflict-border); }}
-.rb-fix {{ border:1px solid var(--rb-border); border-left:6px solid var(--st-unknown-border); border-radius:8px;
+/* "What needs fixing" in Details: a box with its status's edge (not .rb-fix, the plain "Suggested fix" line). */
+.rb-fixbox {{ border:1px solid var(--rb-border); border-left:6px solid var(--st-unknown-border); border-radius:8px;
   padding:.5rem .75rem; margin:.4rem 0 .6rem; display:flex; flex-direction:column; gap:.25rem; }}
-.rb-fix.rb-fix-no_instructor {{ border-left-color:var(--st-no_instructor-border); }}
-.rb-fix.rb-fix-needs {{ border-left-color:var(--st-needs-border); }}
-.rb-fix.rb-fix-ready {{ border-left-color:var(--st-ready-border); }}
-.rb-fix-head {{ display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }}
+.rb-fixbox.rb-fixbox-no_instructor {{ border-left-color:var(--st-no_instructor-border); }}
+.rb-fixbox.rb-fixbox-needs {{ border-left-color:var(--st-needs-border); }}
+.rb-fixbox.rb-fixbox-ready {{ border-left-color:var(--st-ready-border); }}
+.rb-fixbox-head {{ display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; }}
 .rb-dayhead {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-muted); text-transform:uppercase;
   font-size:.8rem; letter-spacing:.05em; border-bottom:2px solid var(--rb-border); padding:.2rem 0 .25rem 0;
   margin-bottom:.4rem; display:flex; gap:.35rem; align-items:baseline; }}
@@ -1531,6 +1535,60 @@ header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; 
   background:var(--rb-link); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
 html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
 [data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]) {{ visibility:hidden; }}
+/* ---- Shared layout: tab bars, links and labels wrap; Home's rail and the boards fit the screen. ---- */
+/* Every tab bar wraps onto more rows instead of hiding tabs past its edge (a phone, a tablet, large text). The
+   chosen tab is underlined by a line of its own, so the mark stays under it on any row. */
+[data-testid="stTabs"] [role="tablist"] {{ flex-wrap:wrap !important; height:auto !important; overflow:visible !important;
+  row-gap:.1rem !important; }}
+[data-testid="stTabs"] [role="tab"] {{ height:auto !important; min-height:2.5rem; max-width:100%;
+  white-space:normal !important; }}
+[data-testid="stTabs"] [role="tab"] p {{ white-space:normal !important; overflow-wrap:normal; word-break:normal; }}
+[data-testid="stTabs"] [role="tab"] > div:empty {{ display:none !important; }}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"] {{ box-shadow:inset 0 -3px 0 var(--rb-link); }}
+/* A page link's words wrap at spaces instead of being cut off. */
+[data-testid="stPageLink"] a {{ max-width:100%; }}
+[data-testid="stPageLink"] a > span:last-child, [data-testid="stPageLink"] a > span:last-child * {{
+  white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:normal;
+  word-break:normal; }}
+/* So do the words on buttons, downloads, link buttons, pop-over buttons, checkboxes and toggles, and numbers:
+   another line instead of "…". */
+:is(.stButton button, .stDownloadButton button, .stFormSubmitButton button, [data-testid="stLinkButton"],
+  [data-testid="stPopover"] button, [data-testid="stCheckbox"], [data-testid="stMetricValue"])
+  :is(.stMarkdownEllipsis, .stMarkdownEllipsis p) {{ white-space:normal !important; overflow:visible !important;
+  text-overflow:clip !important; }}
+/* Home's rail sits beside the schedule while it has room for its words (12rem), and under it otherwise; its
+   names and values stack in a narrow rail. */
+[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] .rb-rail-head) {{
+  container:rb-day / inline-size; }}
+@container rb-day (max-width: 57rem) {{
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .rb-rail-head) {{ flex-wrap:wrap !important;
+    row-gap:1.25rem !important; }}
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .rb-rail-head) > [data-testid="stColumn"] {{
+    flex:1 1 100% !important; width:100% !important; min-width:100% !important; }} }}
+[data-testid="stMarkdownContainer"]:has(> .rb-kv) {{ container:rb-kv / inline-size; }}
+@container rb-kv (max-width: 18rem) {{ .rb-kv {{ grid-template-columns:minmax(0, 1fr); gap:0; }}
+  .rb-kv dd {{ margin-bottom:.5rem; }} }}
+/* Boards: every column on the way may shrink, so a wide board scrolls inside its frame and the page never
+   scrolls sideways; the corner cell stays put over the names and the column heads. */
+:is([data-testid="stColumn"], [data-testid="stHorizontalBlock"], [data-testid="stVerticalBlock"],
+  [data-testid="stLayoutWrapper"], [data-testid="stElementContainer"], [data-testid="stTabPanel"]):has(.rb-board-wrap) {{
+  min-width:0; }}
+.rb-board:has(.rb-name) thead th:first-child {{ left:0; z-index:3; }}
+/* Program schedules in a narrow window: the list of programs sits above the board as a row of chips. */
+[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] [class*="st-key-prognav_"]) {{
+  container:rb-prog / inline-size; }}
+@container rb-prog (max-width: 50rem) {{
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-prognav_"]) {{
+    flex-wrap:wrap !important; row-gap:.75rem !important; }}
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-prognav_"]) > [data-testid="stColumn"] {{
+    flex:1 1 100% !important; width:100% !important; min-width:100% !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stVerticalBlock"] {{ flex-direction:row !important;
+    flex-wrap:wrap !important; gap:.35rem !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"] {{ width:auto !important;
+    margin-bottom:0 !important; }}
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"]:has(.rb-calgroup),
+  [data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stElementContainer"]:has(.rb-pagehint) {{
+    display:none !important; }} }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>
@@ -2179,14 +2237,14 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
     conflict = ev["event_id"] in ctx.conflict_ids
     if not st_.applies and not conflict:
         return
-    lines = [f"<div class='rb-fix-head'>{status_chip(st_, conflict)}"
+    lines = [f"<div class='rb-fixbox-head'>{status_chip(st_, conflict)}"
              f"<span class='rb-muted'> {html.escape(st_.detail)}</span></div>"]
     if st_.problem:
         lines.append(f"<div><strong>Rule:</strong> <code>{html.escape(st_.rule_id)}</code> · "
                      f"{html.escape(readiness.NEED_RULES.get(st_.rule_id, ''))}</div>")
         lines.append(f"<div><strong>Source:</strong> {html.escape(source_label(ev))} · as of "
                      f"{html.escape(source_as_of(ctx, ev))}</div>")
-    st.markdown(f"<div class='rb-fix rb-fix-{st_.key}' role='group' aria-label='What needs fixing'>"
+    st.markdown(f"<div class='rb-fixbox rb-fixbox-{st_.key}' role='group' aria-label='What needs fixing'>"
                 + "".join(lines) + "</div>", unsafe_allow_html=True)
     if st_.rule_id in ("need_instructor", "need_staff"):
         from . import needs as needs_mod

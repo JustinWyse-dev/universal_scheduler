@@ -248,3 +248,102 @@ def test_what_is_under_the_menu_waits_out_of_sight_until_the_menu_is_drawn(monke
 def test_saving_shows_no_spinner_and_a_cold_start_still_says_what_its_doing():
     assert ui._with_plans._info.show_spinner is False
     assert ui._load._info.show_spinner.startswith("Loading the schedule snapshot")
+
+
+# ---------------------------------------------------------------------------
+# Shared layout: tab bars, links and labels wrap; Home's rail and the boards fit the screen
+# ---------------------------------------------------------------------------
+def test_every_tab_bar_wraps_onto_more_rows_and_underlines_the_chosen_tab(monkeypatch):
+    css = _sent(monkeypatch)
+    bar = _one(css, '[data-testid="stTabs"] [role="tablist"]', exact=True)
+    assert "flex-wrap:wrap !important" in bar and "overflow:visible !important" in bar
+    tab = _one(css, '[data-testid="stTabs"] [role="tab"]', exact=True)
+    assert "white-space:normal !important" in tab and "height:auto !important" in tab
+    words = _one(css, '[data-testid="stTabs"] [role="tab"] p', exact=True)
+    assert "white-space:normal !important" in words and "word-break:normal" in words
+    # Streamlit's sliding mark is measured once along one row: it's hidden, and the chosen tab draws its own line.
+    assert "display:none !important" in _one(css, '[data-testid="stTabs"] [role="tab"] > div:empty', exact=True)
+    assert "box-shadow:inset 0 -3px 0 var(--rb-link)" in _one(
+        css, '[data-testid="stTabs"] [role="tab"][aria-selected="true"]', exact=True)
+    # (Each selector above is exact and names no key: every tab bar, keyed or not.)
+    # Bigger click targets reach the tabs (divs in this Streamlit, not buttons).
+    assert '\n[role="tab"], ' in access.TARGETS_CSS and 'button[role="tab"]' not in access.TARGETS_CSS
+
+
+def test_a_page_links_words_wrap_at_spaces_instead_of_being_cut_off(monkeypatch):
+    css = _sent(monkeypatch)
+    label = _one(css, '[data-testid="stPageLink"] a > span:last-child, [data-testid="stPageLink"] a > span:last-child *',
+                 exact=True)
+    for d in ("white-space:normal !important", "overflow:visible !important", "text-overflow:clip !important",
+              "word-break:normal"):
+        assert d in label, d
+    assert "max-width:100%" in _one(css, '[data-testid="stPageLink"] a', exact=True)
+
+
+def test_one_rule_wraps_the_words_on_buttons_checkboxes_and_numbers_instead_of_dots(monkeypatch):
+    css = _sent(monkeypatch)
+    found = [(s, b) for s, b, _ in _rules(css) if "stMarkdownEllipsis" in s]
+    assert len(found) == 1
+    sel, body = found[0]
+    for widget in (".stButton button", ".stDownloadButton button", '[data-testid="stLinkButton"]',
+                   '[data-testid="stPopover"] button', '[data-testid="stCheckbox"]', '[data-testid="stMetricValue"]'):
+        assert widget in sel, widget
+    assert "white-space:normal !important" in body and "text-overflow:clip !important" in body
+
+
+def test_homes_rail_moves_under_the_schedule_when_narrow_and_its_names_stack(monkeypatch):
+    css = _sent(monkeypatch)
+    rail = '[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .rb-rail-head)'
+    assert "container:rb-day / inline-size" in _one(
+        css, '[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] '
+             '.rb-rail-head)', exact=True)
+    narrow = "@container rb-day (max-width: 57rem)"
+    assert "flex-wrap:wrap !important" in _one(css, rail, exact=True, at=narrow)
+    assert "flex:1 1 100% !important" in _one(css, f'{rail} > [data-testid="stColumn"]', exact=True, at=narrow)
+    assert "container:rb-kv / inline-size" in _one(css, '[data-testid="stMarkdownContainer"]:has(> .rb-kv)', exact=True)
+    assert "grid-template-columns:minmax(0, 1fr)" in _one(css, ".rb-kv", exact=True,
+                                                          at="@container rb-kv (max-width: 18rem)")
+
+
+def test_a_board_scrolls_inside_its_frame_and_never_widens_the_page(monkeypatch):
+    css = _sent(monkeypatch)
+    frame = " ".join(b for s, b, at in _rules(css) if s == ".rb-board-wrap" and not at)
+    # What's read aloud (span.rb-sr, placed absolutely) stays inside the frame instead of widening the page.
+    assert "position:relative" in frame and "max-height:min(640px, 70vh)" in frame and "overflow:auto" in frame
+    chain = [(s, b) for s, b, _ in _rules(css) if s.endswith(":has(.rb-board-wrap)")]
+    assert chain and "min-width:0" in chain[0][1]
+    for box in ("stColumn", "stHorizontalBlock", "stVerticalBlock", "stLayoutWrapper", "stElementContainer",
+                "stTabPanel"):
+        assert f'[data-testid="{box}"]' in chain[0][0], box
+    corner = _one(css, ".rb-board:has(.rb-name) thead th:first-child", exact=True)
+    assert "left:0" in corner and "z-index:3" in corner  # the heads are already sticky at the top
+
+
+def test_the_program_list_sits_above_the_board_in_a_narrow_window(monkeypatch):
+    css = _sent(monkeypatch)
+    nav = '[data-testid="stColumn"] [class*="st-key-prognav_"]'
+    assert "container:rb-prog / inline-size" in _one(
+        css, f'[data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > {nav})', exact=True)
+    narrow = "@container rb-prog (max-width: 50rem)"
+    assert "flex:1 1 100% !important" in _one(
+        css, f'[data-testid="stHorizontalBlock"]:has(> {nav}) > [data-testid="stColumn"]', exact=True, at=narrow)
+    assert "flex-wrap:wrap !important" in _one(
+        css, '[data-testid="stColumn"]:has([class*="st-key-prognav_"]) [data-testid="stVerticalBlock"]', exact=True,
+        at=narrow)
+
+
+def test_what_needs_fixing_is_a_box_and_a_suggested_fix_line_stays_plain(monkeypatch):
+    from types import SimpleNamespace
+
+    from roundup import readiness
+    sent: list[str] = []
+    monkeypatch.setattr(ui.st, "markdown", lambda body, **kw: sent.append(body))
+    ctx = SimpleNamespace(status=lambda ev: readiness.Status(key=readiness.READY, label="Ready", detail="All set"),
+                          conflict_ids=set())
+    ui.status_panel({"event_id": "e1", "source": "outlook"}, ctx, "k")
+    assert "class='rb-fixbox rb-fixbox-ready'" in sent[0] and "class='rb-fixbox-head'" in sent[0]
+    assert "rb-fix " not in sent[0] and "rb-fix-" not in sent[0]
+    css = _sent(monkeypatch)
+    plain = [b for s, b, _ in _rules(css) if s == ".rb-fix"]
+    assert len(plain) == 1 and "border" not in plain[0]  # "Suggested fix: …" under a To do item or a hit
+    assert "border-left:6px solid" in _one(css, ".rb-fixbox", exact=True)

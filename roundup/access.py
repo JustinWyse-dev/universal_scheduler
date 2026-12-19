@@ -156,7 +156,7 @@ em, i, .rb-cell.rb-off {{ font-style: normal !important; }}
 TARGETS_CSS = f"""
 .stButton button, .stDownloadButton button, .stFormSubmitButton button, .stLinkButton a,
 [data-testid="stPageLink"] a, [data-testid="stSidebarNavLink"], [data-testid="stExpander"] summary,
-button[role="tab"], [data-testid^="stBaseButton-pills"], [data-testid^="stBaseButton-segmented_control"],
+[role="tab"], [data-testid^="stBaseButton-pills"], [data-testid^="stBaseButton-segmented_control"],
 [data-baseweb="select"] > div, [data-baseweb="input"], [class*="st-key-evb-"] button, button.rb-cell,
 [class*="st-key-calon_"] label, [class*="st-key-calgrp_"] label, .st-key-calall label,
 [class*="st-key-prognav_"] button {{ min-height: {TARGET_PX}px !important; }}
