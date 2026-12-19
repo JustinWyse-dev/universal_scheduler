@@ -22,6 +22,7 @@ address (?tab=), and a week that reaches past where a source's data stops says s
 """
 from __future__ import annotations
 
+import functools
 import html
 import re
 from datetime import date, time, timedelta
@@ -656,20 +657,42 @@ def _ski_bookings_week(ctx: ui.Context, days: list[date], today: date) -> None:
         "Day": offers["start"].dt.date, "Half": offers["start"].apply(skisync.half_of), "Lesson type": offers["title"],
         "Booked": offers["booked"], "Spots": offers["capacity"], "Left": offers["spots_remaining"],
         "Waitlisted": offers["waitlisted"], "Notes": offers["notes"].str.replace(" | ", " · ", regex=False)})
-    state = st.dataframe(table, hide_index=True, width="stretch", height=min(520, 38 + 35 * len(table)),
-                         on_select="rerun", selection_mode="single-row", key=f"ski-offers-{ui.nonce('skioffers')}",
-                         column_config={"Day": st.column_config.DateColumn(format="ddd MMM D"),
-                                        "Booked": st.column_config.NumberColumn(format="%d"),
-                                        "Spots": st.column_config.NumberColumn(format="%d"),
-                                        "Left": st.column_config.NumberColumn(format="%d", help="Negative = overbooked"),
-                                        "Waitlisted": st.column_config.NumberColumn(format="%d"),
-                                        "Notes": st.column_config.TextColumn(width="medium")})
+    key = f"ski-offers-{ui.nonce('skioffers')}"
+    st.dataframe(table, hide_index=True, width="stretch", height=min(520, 38 + 35 * len(table)),
+                 on_select=functools.partial(_open_ticked, key, list(offers["event_id"]), "skioffers"),
+                 selection_mode="single-row", key=key,
+                 column_config={"Day": st.column_config.DateColumn(format="ddd MMM D"),
+                                "Booked": st.column_config.NumberColumn(format="%d"),
+                                "Spots": st.column_config.NumberColumn(format="%d"),
+                                "Left": st.column_config.NumberColumn(format="%d", help="Negative = overbooked"),
+                                "Waitlisted": st.column_config.NumberColumn(format="%d"),
+                                "Notes": st.column_config.TextColumn(width="medium")})
     st.caption("Tick a row to open it, with who the ski sheet has teaching that half day.")
-    picked = state.selection.rows if state and state.selection else []
-    if picked:
-        ui.open_details([offers.iloc[picked[0]]["event_id"]], PAGE)
-        ui.bump("skioffers")
-        st.rerun()
+
+
+def _ticked(key: str) -> list[int]:
+    """The rows ticked in a table (its state, read in its on_select)."""
+    state = st.session_state.get(key)
+    sel = state.get("selection") if isinstance(state, dict) else getattr(state, "selection", None)
+    rows = sel.get("rows") if isinstance(sel, dict) else getattr(sel, "rows", None)
+    return [int(r) for r in rows or []]
+
+
+def _open_ticked(key: str, ids: list[str], nonce: str) -> None:
+    """A ticked row opens its booking's Details in the same run (on_select runs before the page does, so no
+    second run). Bumping the table's key unticks it, so the same row can be ticked again."""
+    rows = [r for r in _ticked(key) if 0 <= r < len(ids)]
+    if rows:
+        ui.open_details([ids[rows[0]]], PAGE)
+        ui.bump(nonce)
+
+
+def _week_ticked(key: str, weeks: list) -> None:
+    """A ticked week of the season: Day and Week at a glance go to it, in the same run."""
+    rows = [r for r in _ticked(key) if 0 <= r < len(weeks)]
+    if rows:
+        ui.set_day(weeks[rows[0]])
+        ui.bump("skiseason")
 
 
 def _picked_ski_day() -> None:
@@ -820,18 +843,15 @@ def _ski_season(ctx: ui.Context, days: list[date], today: date) -> None:
     })
     if not vol:
         table = table.drop(columns=["Volunteer spots"])
-    state = st.dataframe(table, hide_index=True, width="stretch", height=min(640, 38 + 35 * len(table)),
-                         on_select="rerun", selection_mode="single-row", key=f"ski-season-{ui.nonce('skiseason')}",
-                         column_config={"Week of": st.column_config.DateColumn(format="ddd MMM D"),
-                                        "People in lessons (sheet)": st.column_config.NumberColumn(
-                                            format="%d", help="Blank: the ski sheet doesn't reach that week yet")})
+    key = f"ski-season-{ui.nonce('skiseason')}"
+    st.dataframe(table, hide_index=True, width="stretch", height=min(640, 38 + 35 * len(table)),
+                 on_select=functools.partial(_week_ticked, key, list(weeks["week"])),
+                 selection_mode="single-row", key=key,
+                 column_config={"Week of": st.column_config.DateColumn(format="ddd MMM D"),
+                                "People in lessons (sheet)": st.column_config.NumberColumn(
+                                    format="%d", help="Blank: the ski sheet doesn't reach that week yet")})
     st.caption("Tick a week to go to it: Day and Week at a glance then show that week. "
                f"{_sheet_span(ctx)} Weeks it doesn't reach show Salesforce bookings only. {_ski_stamp(ctx)}")
-    picked = state.selection.rows if state and state.selection else []
-    if picked:
-        ui.set_day(weeks.iloc[picked[0]]["week"])
-        ui.bump("skiseason")
-        st.rerun()
 
 
 def _ski_calendar(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -939,13 +959,26 @@ def _ski_flex_line(ctx: ui.Context, day: date) -> None:
                 st.markdown(f"<span class='rb-muted'>{html.escape(text)}</span>", unsafe_allow_html=True)
 
 
+# A day's "short" line: a long count ("! PM: 2 booked in Salesforce, not on the sheet") wraps between its words
+# inside its button, never ending in "…".
+SHORT_STRIP_CSS = """<style>
+[class*="st-key-rb_strip_ski_"] [data-testid="stButton"] { max-width: 100%; min-width: 0; }
+[class*="st-key-rb_strip_ski_"] button { max-width: 100%; height: auto !important; text-align: left; }
+[class*="st-key-rb_strip_ski_"] button div, [class*="st-key-rb_strip_ski_"] button p {
+  min-width: 0; white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+  overflow-wrap: normal !important; word-break: normal !important; }
+</style>"""
+
+
 def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
     """One line: what a day is short of. Every count opens its list (never a dead end)."""
     s = ski_shortfalls(ctx, day)
     n_vol = int(s["vol_short"]["short"].sum()) if not s["vol_short"].empty else 0
     head = f"{label} · {day:%a %b} {day.day}"
+    st.html(SHORT_STRIP_CSS)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_strip_ski_{day}"):
-        st.markdown(f"**{html.escape(head)}:**")
+        # The date holds together ("Sat Dec 19"): a narrow window breaks the line after its dot.
+        st.markdown(f"**{html.escape(label)} · {html.escape(f'{day:%a %b} {day.day}'.replace(' ', NBSP))}:**")
         if not (s["no_instructor"] or s["gaps"] or n_vol):
             st.markdown("<span class='rb-st rb-st-ready'>✓ Nothing short</span>", unsafe_allow_html=True)
             return
@@ -1066,17 +1099,14 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
             "School": visits["group_name"], "Level": visits["tags"].apply(lambda t: ", ".join(t)),
             "Programs": visits["program"], "Codes": visits["program_code"],
             "Status": visits["status"].map(ui.status_text), "Notes": visits["notes"]})
-        state = st.dataframe(table, hide_index=True, width="stretch", height=520, on_select="rerun",
-                             selection_mode="single-row", key=f"school-term-{ui.nonce('schoolterm')}",
-                             column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
-                                            "Notes": st.column_config.TextColumn(width="large")})
+        key = f"school-term-{ui.nonce('schoolterm')}"
+        st.dataframe(table, hide_index=True, width="stretch", height=520,
+                     on_select=functools.partial(_open_ticked, key, list(visits["event_id"]), "schoolterm"),
+                     selection_mode="single-row", key=key,
+                     column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
+                                    "Notes": st.column_config.TextColumn(width="large")})
         st.caption("Tick a row to open the visit. Read from the district's Jan–Apr schedule. Visits set their own "
                    "times, so the Rec time-block rules don't apply to them.")
-        picked = state.selection.rows if state and state.selection else []
-        if picked:
-            ui.open_details([visits.iloc[picked[0]]["event_id"]], PAGE)
-            ui.bump("schoolterm")
-            st.rerun()
     with tab_rot:
         live = visits[visits["status"] != "cancelled"]
         if live.empty:
@@ -1829,8 +1859,9 @@ def _plain(text: str) -> str:
 
 
 def _card_label(ev: dict, ctx: ui.Context) -> str:
+    # The time holds together ("10:30 AM", "All day"): a narrow day wraps the label between words only.
     when = "All day" if ev["all_day"] else rules.fmt_time(ev["start"])
-    bits = [f"**{when}** {_plain(ev['title'])}"]
+    bits = [f"**{when.replace(' ', NBSP)}** {_plain(ev['title'])}"]
     if ev["status"] != "confirmed":
         bits[0] = f"{ui.status_text(ev['status'])} · {bits[0]}"
     seen = ui.glance(ev, ctx, style="md")  # icons in Streamlit's own syntax; short names need no escaping
@@ -1845,15 +1876,52 @@ def _flag(status: str) -> str:
     return "x" if status == "cancelled" else ("p" if status in C.PENDING_STATUSES else "c")
 
 
+NBSP = "\u00a0"
+# The week, day by day. Each day keeps at least 9rem (a card's words never break inside a word): seven across
+# when they fit, else four then three, two a row, or one under another on a narrow phone. Things running
+# this week are tiles of one height a row. Scoped to the board (st-key-rb_week), and !important where
+# Streamlit's own column sizes or the app's button labels would win.
+WEEK_CSS = """<style>
+.st-key-rb_week_days { container-type: inline-size; }
+.st-key-rb_week_days [data-testid="stHorizontalBlock"] { display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1rem .5rem !important; }
+.st-key-rb_week_days [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { width: auto !important;
+  min-width: 0 !important; max-width: none !important; flex: none !important; }
+@container (max-width: 66rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 37.5rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 18.5rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
+  grid-template-columns: minmax(0, 1fr); } }
+.st-key-rb_week .rb-dayhead { flex-wrap: wrap; row-gap: 0; }
+.st-key-rb_week .rb-dayhead .rb-muted, .st-key-rb_week .rb-empty { white-space: nowrap; }
+.st-key-rb_week [class*="st-key-evb-"] [data-testid="stButton"] button p,
+.st-key-rb_week [class*="st-key-evb-"] button [data-testid="stMarkdownContainer"] p {
+  overflow-wrap: normal !important; word-break: normal !important; hyphens: manual !important; }
+.st-key-rb_week_span { display: grid !important; gap: .5rem !important; align-items: stretch;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
+.st-key-rb_week_span > div { width: auto !important; min-width: 0 !important; margin: 0 !important; height: 100%; }
+.st-key-rb_week_span [data-testid="stButton"], .st-key-rb_week_span [data-testid="stButton"] > div,
+.st-key-rb_week_span [data-testid="stButton"] button { height: 100%; }
+</style>"""
+
+
 def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = ()) -> None:
+    st.html(WEEK_CSS)
+    with st.container(key="rb_week"):
+        _week_board(ctx, cal, days, today, sources)
+
+
+def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...]) -> None:
     evs = ui.in_range(ctx.snap.events, days[0], days[-1])
     # astype(bool): an empty week's mask would otherwise be read as a list of columns
     evs = evs[evs["cals"].apply(lambda cs: cal in cs).astype(bool)]
     if sources:
         evs = evs[evs["source"].isin(sources)]
-    c1, c2 = st.columns([1, 1])
-    show_shifts = c1.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
-    show_cancelled = c2.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
+    # A row that wraps: each switch keeps its whole label, side by side when they fit.
+    with st.container(key="rb_week_toggles", horizontal=True, gap="medium", vertical_alignment="center"):
+        show_shifts = st.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
+        show_cancelled = st.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
     if not show_shifts:
         evs = evs[~evs["event_type"].isin(C.SHIFT_LIKE_TYPES)]
     if not show_cancelled:
@@ -1868,16 +1936,18 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources:
     evs = evs[~evs["event_id"].isin(span["event_id"])]
     if not span.empty:
         st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
-        strip = st.columns(4, gap="small")
+        with st.container(key="rb_week_span"):
+            for ev in span.head(12).to_dict("records"):
+                last = (ev["end"] - pd.Timedelta(seconds=1)).date()
+                label = (f"**{ev['start']:%b}{NBSP}{ev['start'].day}{NBSP}– {last:%b}{NBSP}{last.day}** "
+                         f"{_plain(ev['title'])}")
+                home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
+                st.button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
+                          on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
         if len(span) > 12:
             st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
-        for i, ev in enumerate(span.head(12).to_dict("records")):
-            last = (ev["end"] - pd.Timedelta(seconds=1)).date()
-            label = f"**{ev['start']:%b} {ev['start'].day} – {last:%b} {last.day}** {_plain(ev['title'])}"
-            home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
-            strip[i % 4].button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
-                                on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
-    cols = st.columns(7, gap="small")
+    with st.container(key="rb_week_days"):
+        cols = st.columns(7, gap="small")
     for col, d in zip(cols, days):
         day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
         with col:
