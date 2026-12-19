@@ -8,7 +8,8 @@
 It starts Roundup itself (streamlit run app.py, DATA_MODE=sample, data/raw/ pointed at an empty folder so it
 never reads real data) and a headless Edge or Chrome of its own, driven over the DevTools protocol with
 websockets (nothing else to install). Each page is opened as each role ("View as", ?as=) at each screen size
-(375x812 as a phone, 768x1024, 1366x900, 1920x1080) with each Accessibility & display setting (the rb_access
+(375x812 as a phone, 768x1024, 1366x900, 1920x1080; for a projector also 1280x720, 1366x768 and 1366x768 at
+125% zoom: --widths 1280,1366x768,1366@125) with each Accessibility & display setting (the rb_access
 cookie; dark mode is the device's own setting, which Roundup follows on a first visit). It waits until
 Streamlit has finished running and the page has stopped changing, then visits each view and tab: Home's
 Timeline, Time blocks and List; the Calendar's views; every program on Program schedules (?cal=) and its tabs;
@@ -59,8 +60,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BROWSERS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
-# name -> (width, height, phone). A phone gets a phone's user agent, touch and a device pixel ratio of 2.
-SIZES = {"375": (375, 812, True), "768": (768, 1024, False), "1366": (1366, 900, False), "1920": (1920, 1080, False)}
+# name -> (width, height, phone, device pixel ratio). A phone gets a phone's user agent, touch and a ratio of 2.
+# The projector sizes: 1920x1080, 1366x768 and 1280x720, and 1366x768 at the browser's 125% zoom (a page sees
+# 1093x614 CSS pixels at a ratio of 1.25, as it does when the browser itself zooms).
+SIZES = {"375": (375, 812, True, 2), "768": (768, 1024, False, 1), "1280": (1280, 720, False, 1),
+         "1366": (1366, 900, False, 1), "1366x768": (1366, 768, False, 1), "1366@125": (1093, 614, False, 1.25),
+         "1920": (1920, 1080, False, 1)}
 SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "ellipsis": 2, "uneven": 1}
 LEVELS = {"high": 3, "medium": 2, "low": 1, "never": 99}
 LEVEL_NAMES = {3: "high", 2: "medium", 1: "low"}
@@ -1260,9 +1265,9 @@ class Page:
         return r.get("result", {}).get("value")
 
     def emulate(self, size: str, dark: bool) -> None:
-        w, h, phone = SIZES[size]
+        w, h, phone, ratio = SIZES[size]
         if self.size != size:
-            self.cdp.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 2 if phone else 1,
+            self.cdp.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": ratio,
                                                                  "mobile": phone, "screenWidth": w, "screenHeight": h})
             self.cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": phone, "maxTouchPoints": 5 if phone else 1})
             version = re.search(r"Chrome/([\d.]+)", self.browser.user_agent)
@@ -1457,7 +1462,7 @@ class Run:
         with self.lock:
             self.n_state += 1
             sid = f"s{self.n_state:04d}"
-        w, h, phone = SIZES[load.size]
+        w, h, phone, _ = SIZES[load.size]
         return {"id": sid, "role": load.role, "page": load.page, "program": load.extra.get("cal", ""),
                 "state": state, "width": w, "height": h, "phone": phone, "settings": load.setting,
                 "findings": [], "error": None, **kw}
@@ -1715,7 +1720,7 @@ def parse_args(argv=None):
     ap.add_argument("--pages", default="all", help="page keys, comma separated, or all (default: every page in the "
                     "role's menu). A page may name one state: home:List, calendar:Week, programs:ski, "
                     "programs:ski/Season, conflicts:default (only the state it opens on), board:tv")
-    ap.add_argument("--widths", default="1366", help="375, 768, 1366, 1920 (comma separated)")
+    ap.add_argument("--widths", default="1366", help="375, 768, 1280, 1366, 1366x768, 1366@125, 1920 (comma separated)")
     ap.add_argument("--settings", default="default", help="default, large, xlarge, contrast, dark, readable, targets, "
                     "motion, lists, compact; join with + (dark+contrast); comma separated")
     ap.add_argument("--workers", type=int, default=4, help="browser tabs at once (default 4)")

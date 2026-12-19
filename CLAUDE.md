@@ -332,7 +332,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Details fits the role (`ui.plans_here`): ways to fix a booking and who needs to know only for a role that
   plans; a staff member or volunteer gets what it still needs in plain lines (`ui.need_lines`) and only the
   hits they would see on Conflicts. Lodge & operations' attention strip counts only vehicles, rooms, shared
-  equipment and lodge turnovers (`ui.LODGE_RULES`, `ui._lodge_strip`). On a
+  equipment and lodge turnovers (`ui.LODGE_RULES`, `ui._lodge_strip`). Every decision button (Approve,
+  Decline, Publish, Discard, Confirm, Pick it up, No thanks, Withdraw, Reopen, Decide later) is
+  `ui.action_button`: one kind and icon per verb (`ui.ACTIONS`, `ui.ACTION_WORDS`; yes is primary, no is
+  secondary and never red, taking back or leaving for later is quiet), and approval lists share
+  `ui.decision_row`, so their buttons line up from list to list (`tests/test_actions.py`). On a
   phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
   badge, Data as of, Viewing as); the attention strip shows only for planning roles on
@@ -364,7 +368,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Home**: `views/home.py`. Every role starts with "To do" (below). Planning roles then get "Shifts you
   offered", tiles for the day (per role), filters (calendars in a
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
-  manager), the schedule with a rail (top three things needing attention, on duty, availability), and
+  manager), the schedule with a rail (top three things needing attention, the rest in a pop-up, "N more on
+  this day", whose Details takes its place; on duty; availability), and
   Tomorrow / Who's working / Vehicles & rooms in tabs. A staff member or volunteer gets "My day": their
   To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
   stays listed, muted, with "I can make it after all", and nothing to do with nothing booked is one empty
@@ -433,7 +438,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Behind a pop-up opened for one booking, Open needs and Assignments name it (`needs.focus_line`,
   `booking_focus`) and never say nothing needs anyone; an all-clear says only what was checked
   (`nothing_open`, `no_spots`). Each tab's "where data stops" line is `data.where_data_stops` with
-  `needs.NEEDS_SOURCES`, `FREE_SOURCES` (no volunteer shifts) or `SPOT_SOURCES`. One pop-up at a time: a
+  `needs.NEEDS_SOURCES`, `FREE_SOURCES` (no volunteer shifts) or `SPOT_SOURCES`; a sheet that holds one
+  department's bookings (ski, Equestrian) counts only when that department is shown (`needs.sources_for`).
+  One pop-up at a time: a
   page that opens its own pop-up closes Details first (`ui._close_details`). Tests: `tests/test_needs.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
@@ -453,7 +460,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   program manager's count covers My programs (their staff, and events in those programs or staffed by
   them); with none picked, everyone on the staff list. Home's To do, its approvals tile and the line in
   its rail ("1 time-off request waiting for approval"), Team availability's note, Assignments' link and
-  the menu's "Team availability (N)" all show this one number. Approve and Decline
+  the menu's "Team availability (N)" all show this one number (To do's link to it says "Review and approve":
+  only a button decides). Approve and Decline
   show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked); the
   store doesn't check programs until there is a sign-in. "Publish the N drafts" on Assignments publishes
   only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership has

@@ -317,7 +317,7 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
              f'{icons.icon(needs_mod.KINDS[k]["icon"])}<b>{n}</b> {html.escape(needs_mod.KINDS[k]["one" if n == 1 else "many"])}'
              f'</span>' for k, n in counts.items() if k in want]
     st.markdown(f'<div class="rb-stats">{"".join(pills)}</div>', unsafe_allow_html=True)
-    _stops_line(ctx, needs_mod.NEEDS_SOURCES, last)
+    _stops_line(ctx, needs_mod.sources_for(needs_mod.NEEDS_SOURCES, shown), last)
     if "volunteers" in want and (shown is None or C.PROGRAM_DEPARTMENTS["SKI"] in shown):
         _ski_spots_note(ctx, first, last)
     if found.empty:
@@ -382,7 +382,7 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
     no = offers.declined_all([ctx.by_id.get(e, {"event_id": e}) for e in targets["event_id"]], ctx.plans)
     free = free[~free["staff_id"].isin(no)] if no and not free.empty else free
     ui.subsection(f"Free {day:%a %b} {day.day}, {rules.fmt_range(start, end)}")
-    _stops_line(ctx, needs_mod.FREE_SOURCES, day)
+    _stops_line(ctx, needs_mod.sources_for(needs_mod.FREE_SOURCES, needs_mod.departments_of(choice)), day)
     can = ctx.can("assignments")
     on_assign = (lambda sid: _ask_assign(sid, start, end, choice)) if can and not targets.empty else None
     target = targets.iloc[0]["title"] if len(targets) == 1 else "a booking then"

@@ -560,7 +560,7 @@ def test_each_tab_says_where_the_data_it_reads_stops(needs_page, monkeypatch):
         return f"Stops: {' '.join(keys)} by {last:%b} {last.day}."
 
     monkeypatch.setattr(data, "where_data_stops", stops)
-    at = needs_page(PM)
+    at = needs_page(PM, state={"view_depts": []})  # every program: one department's sheet counts only for it
     assert errors(at) == []
     last = needs.range_days("Next 14 days", TODAY)[1]
     for label, keys, end in (("What needs people", needs.NEEDS_SOURCES, last), ("Who's free", needs.FREE_SOURCES, TODAY),
@@ -570,8 +570,22 @@ def test_each_tab_says_where_the_data_it_reads_stops(needs_page, monkeypatch):
     assert not {"ski_volunteers", "handson"} & set(needs.FREE_SOURCES)
 
 
+def test_a_sheet_of_one_department_says_where_it_stops_only_when_that_department_is_shown(needs_page, monkeypatch):
+    """A Recreation manager was told where the ski sheet ends: it holds no Recreation booking."""
+    assert needs.sources_for(needs.NEEDS_SOURCES) == needs.NEEDS_SOURCES
+    assert needs.sources_for(needs.NEEDS_SOURCES, ["Recreation"]) == ("outlook", "sf:offerings", "handson")
+    assert needs.sources_for(needs.FREE_SOURCES, ["Ski & Snowboard"]) == ("outlook", "sf:offerings", "ski")
+    assert needs.sources_for(needs.FREE_SOURCES, needs.departments_of("EAL")) == ("outlook", "sf:offerings", "equestrian")
+    assert needs.departments_of(needs.ANY_PROGRAM) is None and needs.departments_of("IC") == ["Recreation"]
+    monkeypatch.setattr(data, "where_data_stops", lambda snap, keys, last: f"Stops: {' '.join(keys)}.")
+    at = needs_page(PM, state={"view_depts": ["Recreation"]})
+    assert errors(at) == []
+    text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
+    assert "Stops: outlook sf:offerings handson." in text and "Stops: outlook sf:offerings ski" not in text
+
+
 def test_where_data_stops_reads_as_on_program_schedules(needs_page, sample_snapshot):
-    at = needs_page(PM)
+    at = needs_page(PM, state={"view_depts": []})  # every program, so every sheet's line can show
     assert errors(at) == []
     last = needs.range_days("Next 14 days", TODAY)[1]
     lines = {"What needs people": data.where_data_stops(sample_snapshot, needs.NEEDS_SOURCES, last),

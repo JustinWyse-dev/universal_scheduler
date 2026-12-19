@@ -198,6 +198,37 @@ def test_a_volunteer_sees_one_empty_state_then_the_spot_they_picked_up(monkeypat
     assert at.session_state["_rb_dialog"]["ids"] == [eid]
 
 
+def test_the_rest_of_what_needs_attention_opens_in_a_pop_up_that_gives_way_to_details(monkeypatch):
+    """Beside the schedule the rail is narrow: five more hits in an expander there stretched the page thousands of
+    pixels below the schedule on a projector. The rest open in a pop-up instead, and Details from the pop-up takes
+    its place (one pop-up at a time)."""
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    assert not [e for e in at.expander if "more on this day" in e.label]
+    [more] = [b for b in at.button if b.label.endswith(" more on this day")]
+    n = int(more.label.split()[0])
+    rail = {b.key for b in at.button if b.label == "Details"}
+    more.click().run()
+    assert errors(at) == [] and at.session_state[home.MORE] == TODAY.isoformat()
+    inside = [b for b in at.button if b.label == "Details" and b.key not in rail]
+    assert len(inside) == n
+    inside[0].click().run()
+    assert errors(at) == []
+    assert home.MORE not in at.session_state and at.session_state["_rb_dialog"]["ids"]
+
+
+def test_the_rail_leaves_out_the_day_already_on_screen():
+    day = date(2026, 12, 16)
+    hit = ("Van 12 is booked for “A” (Wed Dec 16, 8:00 AM–3:00 PM) and “B” (Thu Dec 17, 9:00 AM–10:15 AM). "
+           "Room 3 is booked for “C” (Wed Dec 16). 3 programs in the Afternoon block on Wed Dec 16; the limit is 2.")
+    assert home.on_day(hit, day) == ("Van 12 is booked for “A” (8:00 AM–3:00 PM) and “B” (Thu Dec 17, 9:00 AM–10:15 "
+                                     "AM). Room 3 is booked for “C” (all day). 3 programs in the Afternoon block; the "
+                                     "limit is 2.")
+    # A day in a list of days, or another day, stays.
+    listed = "Days worked: Mon Dec 14, Wed Dec 16, Fri Dec 18. Time off on Wed Dec 16 (Thu Dec 17)."
+    assert home.on_day(listed, day) == listed
+
+
 def test_someone_who_cant_make_a_shift_still_sees_it_on_home_and_can_take_it_back(monkeypatch, sample_snapshot):
     """After "Can't make it" the shift was only on My schedule. Home keeps it, muted, saying so, with
     "I can make it after all"."""

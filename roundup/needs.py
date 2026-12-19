@@ -253,6 +253,18 @@ def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, f
 NEEDS_SOURCES = ("outlook", "sf:offerings", "ski", "equestrian", "ski_volunteers", "handson")
 FREE_SOURCES = ("outlook", "sf:offerings", "ski", "equestrian")
 SPOT_SOURCES = ("outlook", "equestrian", "ski_volunteers", "handson")
+# Sources that hold one department's bookings only: where they stop matters only when that department is shown
+# (the ski sheet's last day says nothing about Recreation).
+ONE_DEPARTMENT_SOURCES = {"ski": C.PROGRAM_DEPARTMENTS["SKI"], "ski_volunteers": C.PROGRAM_DEPARTMENTS["SKI"],
+                          "equestrian": C.PROGRAM_DEPARTMENTS["EAL"]}
+
+
+def sources_for(keys: tuple[str, ...], departments=None) -> tuple[str, ...]:
+    """The sources among `keys` that hold bookings of the departments shown (None: every department)."""
+    if departments is None:
+        return tuple(keys)
+    shown = set(departments)
+    return tuple(k for k in keys if ONE_DEPARTMENT_SOURCES.get(k) in (None, *shown))
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +309,13 @@ def program_label(choice: str) -> str:
     if choice in C.PROGRAMS:
         return f"{C.PROGRAMS[choice]['name']} ({choice})"
     return choice if choice in C.DEPARTMENTS else ANY_PROGRAM
+
+
+def departments_of(choice: str) -> list[str] | None:
+    """The department a Who's free choice is about, as a list (sources_for); None for any program."""
+    if choice in C.PROGRAMS:
+        return [C.PROGRAM_DEPARTMENTS.get(choice, C.UNASSIGNED)]
+    return [choice] if choice in C.DEPARTMENTS else None
 
 
 def pool_code(choice: str) -> str:

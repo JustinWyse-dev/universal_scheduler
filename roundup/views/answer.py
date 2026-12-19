@@ -154,16 +154,13 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
     item = [(str(ev["event_id"]), text)]
     mode = ctx.snap.mode
     if state == "declined":
-        k = f"{key}-back"
-        st.button("I can make it after all", key=k, icon=":material/undo:",
-                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode, spot))
-        ui.name_button(k, f"I can make it after all: {name}")
+        ui.action_button("undo", "I can make it after all", f"{key}-back", f"I can make it after all: {name}",
+                         on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode,
+                                               spot))
         return
     if state != "confirmed":
-        k = f"{key}-yes"
-        st.button("Confirm", key=k, icon=":material/check:", type="primary",
-                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode, spot))
-        ui.name_button(k, f"Confirm: {name}")
+        ui.action_button("confirm", "Confirm", f"{key}-yes", f"Confirm: {name}", on_click=_save,
+                         args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode, spot))
     k = f"{key}-pop"
     with st.popover("Can't make it", icon=":material/event_busy:", key=k):
         mine = staff_id == own
@@ -191,9 +188,9 @@ def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str, spot: tuple | Non
     items = [(str(i), words(ctx.by_id[i])) for i in ids if i in ctx.by_id]
     if not items:
         return
-    st.button(confirm_all_label(len(items)), key=key, icon=":material/done_all:", type="primary",
-              on_click=_save, args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
-                                    _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode, spot))
+    ui.action_button("confirm", confirm_all_label(len(items)), key, on_click=_save,
+                     args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
+                           _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode, spot))
 
 
 def now(ctx: ui.Context):

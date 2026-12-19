@@ -66,9 +66,9 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   instructor, 0 that need people and 8 conflicts.
 - **Needs attention**, on the right, puts the most serious first: van V12 is booked for a school field trip
   and a snowshoeing group at the same time, and room MPR3 is double-booked. Each has a **Details** button.
-  Click **5 more on this day** for the rest, each with a suggested fix, including an instructor on time off
-  who is still on the 9:00 AM snowshoeing group, and a pickleball club in an evening block meant for
-  overnight groups.
+  Click **5 more on this day**: the rest open in a pop-up, each with a suggested fix and its own **Details**,
+  including an instructor on time off who is still on the 9:00 AM snowshoeing group, and a pickleball club
+  in an evening block meant for overnight groups. Close it.
 - Switch **Show the day as** to **List**. Each line says its status in words, with an icon: ✓ Ready,
   ⚠︎ Conflict or ? Staffing unknown. Color is never the only signal.
 - Open the **Tomorrow** tab under the schedule (Thursday: 7 Recreation programs) and click **Open
@@ -91,10 +91,10 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
    10:30 AM Teambuilding group and a 12:45 PM Fat Tire Biking group, each with a second instructor, and a
    5:15 PM Indoor Climbing lesson they teach alone.
 2. Close it. In the sidebar menu, under **Fix**, open **Open needs**, then its **Who's free** tab.
-3. Pick **Time block** 5:15–6:30 PM and **Program** Indoor Climbing (IC), the lesson with nobody else on
-   it: 11 people who can teach it are free then. Each row says whether asking them adds hours, their hours
-   this week, what they have just before and after, and their level.
-4. Pick 12:45–2:00 PM and Fat Tire Biking (FTB): 9 people are free, and the first is already at work and
+3. Pick **Program** Indoor Climbing (IC), the lesson with nobody else on it, and **Time block** 5:15–6:30 PM:
+   11 people who can teach it are free then. Each row says whether asking them adds hours, their hours this
+   week, what they have just before and after, and their level.
+4. Pick Fat Tire Biking (FTB) and 12:45–2:00 PM: 9 people are free, and the first is already at work and
    free then, so asking them adds no hours.
 
 Say: Roundup leaves out anyone it would put over their hours, short of their days off, in two places at
@@ -107,16 +107,17 @@ once, or on approved time off. It changes nothing in Outlook or Salesforce.
 
 https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski
 
-- **Program schedules · Ski & Snowboard** opens on its **Day** tab. Pick Friday in the row of days. The two
+- **Programs** opens on **Ski & Snowboard**, on its **Day** tab. Pick Friday in the row of days. The two
   lines at the top answer "what's short": **Short** for Friday and **Short the day after** for Saturday.
   Saturday has ✕ 2 lessons with no instructor, ! 2 afternoon bookings in Salesforce that aren't on the
   sheet, and ! 3 volunteer spots short. Each count opens its list: the volunteer one names the spots (the
   check-in desk and equipment fitting, both in the afternoon).
-- Pick Saturday in the row of days (the **Tomorrow** button beside it goes to the day after today). The
-  numbers across the top sum the day up: 12 lessons, 7 instructors on shift, 2 flex, 2 on call, 2 that need
-  an instructor and 2 booked in Salesforce but not on the sheet. The two lessons with no instructor have a
-  row of their own near the top, ✕ No instructor, just under what's booked in Salesforce. The two flex instructors are at the
-  bottom, both On call: free to cover. One lesson is marked At Canyons: it's offsite.
+- Pick Saturday in the row of days (the **Tomorrow** button under it goes to the day after today). The
+  **Flex and offsite** line says 2 flex instructors, both on call (free to cover), and 1 offsite lesson at
+  Canyons; each opens its list. The numbers above the board sum the day up: 12 lessons, 7 instructors on
+  shift, 2 flex, 2 on call, 2 that need an instructor and 2 booked in Salesforce but not on the sheet. The
+  two lessons with no instructor have a row of their own, ✕ No instructor, just under what's booked in
+  Salesforce.
 - Lessons show the participant's initials only.
 
 Say: The ski sheet stays the team's own. Roundup reads it, lines it up with Salesforce by half day, and
@@ -131,7 +132,8 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
 - Go to next Wednesday (the arrow beside **Today**, or the date box). Home shows **Time blocks**: a row per calendar (Rec, Ski & Snowboard, Equestrian, Camps, SLC School
   District) and a column per time block. What's wrong is written in the cell, with an orange edge:
   "Conflict:" on Recreation's snowshoeing and pickleball bookings and on the Camps Winter Club, "needs
-  volunteers" on three Equestrian lessons.
+  volunteers" on three Equestrian lessons. On a smaller screen the later blocks are one click away:
+  **Later →** shows the last two of those lessons.
 - The row of numbers for the day: 26 bookings, 26 on shift, 0 with no instructor, 3 that need people and 8
   conflicts.
 - Turn on **Only what needs attention**: only the programs with a conflict or a need stay.

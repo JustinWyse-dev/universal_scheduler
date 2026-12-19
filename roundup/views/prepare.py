@@ -364,10 +364,10 @@ def _requests_tab(ctx: ui.Context, day: date) -> None:
                         f"<span class='rb-fix'>Asked by {html.escape(r['requested_by_role'] or '')}</span></div>",
                         unsafe_allow_html=True)
             if ctx.can("change_requests"):
-                k = ui.wkey("cr-w", r["id"], n)
-                c2.button("Withdraw", key=k, type="tertiary", icon=":material/undo:", on_click=_withdraw_request,
-                          args=(ctx, int(r["id"]), r["type"], r["What"], f"cr-w-{n}"))
-                ui.name_button(k, f"Withdraw: {r['type']} on {r['What']}")
+                with c2:
+                    ui.action_button("undo", "Withdraw", ui.wkey("cr-w", r["id"], n),
+                                     f"Withdraw: {r['type']} on {r['What']}", on_click=_withdraw_request,
+                                     args=(ctx, int(r["id"]), r["type"], r["What"], f"cr-w-{n}"))
         assign.show_rest("cr-w", len(open_))
     if ctx.can("change_requests"):
         with st.expander("1. Ask Salesforce for a change", icon=":material/edit_note:",

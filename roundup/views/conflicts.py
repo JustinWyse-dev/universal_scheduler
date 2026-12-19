@@ -530,10 +530,9 @@ def _withdraw_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) ->
     rid_ = _approval_id(ctx, v["key"])
     if rid_ is None or not rulesettings.may_approve(ctx.view.role, v["rule_id"], **scope):
         return
-    k = ui.wkey("unapprove", v["key"])
-    st.button("Withdraw the approval", key=k, icon=":material/undo:", type="tertiary", on_click=_withdraw,
-              args=(ctx.store, ctx.view.role, rid_, v, scope, h, pos))
-    ui.name_button(k, f"Withdraw the approval: {v['rule']}, {_when(v)}")
+    ui.action_button("undo", "Withdraw the approval", ui.wkey("unapprove", v["key"]),
+                     f"Withdraw the approval: {v['rule']}, {_when(v)}", on_click=_withdraw,
+                     args=(ctx.store, ctx.view.role, rid_, v, scope, h, pos))
 
 
 def _reopen_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) -> None:
@@ -546,15 +545,13 @@ def _reopen_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) -> N
     if not state or not rulesettings.may_reopen(ctx.view.role, rid, was, v.get("reviewed_by") or "", **scope,
                                                 state=state):
         return
-    k = f"reopen-{h}"
-    st.button("Reopen", key=k, icon=":material/undo:", type="tertiary", on_click=_reopen,
-              args=(ctx.store, ctx.view.role, v, was, scope, h, pos),
-              help="Back under To review: the review is kept in the change log.")
-    ui.name_button(k, f"Reopen: {v['rule']}, {_when(v)}")
+    ui.action_button("undo", "Reopen", f"reopen-{h}", f"Reopen: {v['rule']}, {_when(v)}", on_click=_reopen,
+                     args=(ctx.store, ctx.view.role, v, was, scope, h, pos),
+                     help="Back under To review: the review is kept in the change log.")
 
 
 def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
-    """I'm on it, Not a problem, Approve as an exception, Reopen: each only for a role that may
+    """Approve as an exception, I'm on it, Not a problem, Reopen: each only for a role that may
     (rulesettings.py: the role that answers for the rule, on its own programs; see may_clear for the rest)."""
     if ctx.store is None:
         return
@@ -567,6 +564,13 @@ def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
     reasons = rulesettings.clear_reasons(role, rid, sev, **scope) if open_ else ()
     noted = rulesettings.takes_note(rid)
     with st.container(horizontal=True, gap="small", key=f"ccact-{h}"):
+        # The yes first, as on every page (ui.action_button): Approve as an exception, then the reviews.
+        if sev == "conflict" and rulesettings.may_approve(role, rid, **scope):
+            ui.action_button("approve", "Approve as an exception", ui.wkey("approve", v["key"]),
+                             f"Approve as an exception: {v['rule']}, {_when(v)}", on_click=_approve,
+                             args=(ctx.store, role, v, scope, h, pos),
+                             help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
+                                  "keeps who approved it. Nothing changes in Outlook or Salesforce." + _shared(ctx))
         if open_ and state != "in_hand" and raw != fixes.WAITING and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
                 _note(f"ioi-note-{h}", noted, "For example: asking the pool for cover")
@@ -583,13 +587,6 @@ def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
                           args=(ctx.store, role, v, scope, "not_a_problem", h, pos, noted))
         if sev == "approved":
             _withdraw_button(v, ctx, h, pos, scope)
-        elif sev == "conflict" and rulesettings.may_approve(role, rid, **scope):
-            k = ui.wkey("approve", v["key"])
-            st.button("Approve as an exception", key=k, icon=":material/verified:", on_click=_approve,
-                      args=(ctx.store, role, v, scope, h, pos),
-                      help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
-                           "keeps who approved it. Nothing changes in Outlook or Salesforce." + _shared(ctx))
-            ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
         _reopen_button(v, ctx, h, pos, scope)
 
 
@@ -1077,8 +1074,11 @@ def _keep_choices_valid(rule_names: list[str]) -> None:
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Conflicts", anchor=False)
-    ui.help_button(PAGE)
+    from .. import help as page_help  # help.py imports ui, so not at the top
+    # Help beside the title, as on every other page; the title stays the page's name (the menu's word).
+    with page_help.title_row("rb_title_conflicts"):
+        st.markdown("<h1>Conflicts</h1>", unsafe_allow_html=True, anchors=False)
+        page_help.button(PAGE)
     assign.show_done()
     if "conf_dates" not in st.session_state:  # the page opened afresh: what was decided here before is old news
         st.session_state.pop(JUST, None)

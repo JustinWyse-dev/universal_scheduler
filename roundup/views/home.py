@@ -402,42 +402,87 @@ def _items(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) ->
     return out
 
 
-def _item(it: dict) -> None:
+RAIL_SHOWN = 3          # things needing attention listed in the rail; the rest open in a pop-up
+MORE = "_rb_home_more"  # the day whose "N more on this day" pop-up is open
+
+
+def on_day(text: str, day: date) -> str:
+    """A hit's words without the day already on screen: "(Wed Dec 30, 8:00 AM–3:00 PM)" reads "(8:00 AM–3:00 PM)",
+    an all-day booking's "(Wed Dec 30)" reads "(all day)", and "in the Afternoon block on Wed Dec 30; the limit
+    is 3" drops "on Wed Dec 30". Another day, and a day in a list of days, stay as they are."""
+    label = re.escape(f"{day:%a %b} {day.day}")
+    text = re.sub(rf"\({label}, (?=\d{{1,2}}:\d{{2}} [AP]M)", "(", text)
+    text = re.sub(rf"\({label}\)", "(all day)", text)
+    return re.sub(rf" on {label}(?=;)", "", text)
+
+
+def _item(it: dict, day: date) -> bool:
+    """One thing needing attention in the "more" pop-up: what's wrong, a suggested fix, and Details. Says whether
+    Details was clicked: the pop-up then gives way to that booking's details."""
     conflict = it["kind"] == "conflict"
     icon, word, cls = ((icons.icon("warning"), "Conflict", "rb-attn") if conflict
                        else (icons.icon("info"), "To check", "rb-attn rb-attn-check"))
-    fix = f"<span class='rb-fix'>Suggested fix: {_words(it['fix'])}</span>" if it["fix"] else ""
+    fix = f"<span class='rb-fix'>Suggested fix: {_words(on_day(it['fix'], day))}</span>" if it["fix"] else ""
     c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
     c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {word}: "
-                f"{_words(it['head'])}.</span> {_words(it['text'])}{fix}</div>", unsafe_allow_html=True)
-    key = ui.wkey("home-x", it["key"])
-    c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
-              on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
+                f"{_words(it['head'])}.</span> {_words(on_day(it['text'], day))}{fix}</div>", unsafe_allow_html=True)
+    key = ui.wkey("home-more", it["key"])
+    clicked = c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:")
     ui.name_button(key, f"Details: {it['head']}")
+    return clicked
 
 
-def _rail_attention(ctx: ui.Context, items: list[dict]) -> None:
-    """The three most serious things on this day, then a way to all of them."""
+def _open_more(day_iso: str) -> None:
+    ui._close_details()  # one pop-up at a time
+    st.session_state[MORE] = day_iso
+
+
+def _close_more() -> None:
+    st.session_state.pop(MORE, None)
+
+
+@st.dialog("Needs attention", width="large", on_dismiss=_close_more)
+def _more_dialog(rest: list[dict], day: date) -> None:
+    ui.subsection(f"{ui.plural(len(rest), 'more thing')} on {day:%A, %B} {day.day}")
+    for it in rest:
+        if _item(it, day):
+            _close_more()  # one pop-up at a time: Details takes its place
+            ui.open_details(it["ids"], PAGE, it["head"])
+            st.rerun()
+
+
+def _show_more(items: list[dict], day: date) -> None:
+    """The "N more on this day" pop-up, while it's open for the day on screen and no Details is."""
+    want = st.session_state.get(MORE)
+    if want is None:
+        return
+    if want != day.isoformat() or len(items) <= RAIL_SHOWN or st.session_state.get("_rb_dialog"):
+        _close_more()
+        return
+    _more_dialog(items[RAIL_SHOWN:], day)
+
+
+def _rail_attention(ctx: ui.Context, items: list[dict], day: date) -> None:
+    """The three most serious things on this day, then the rest in a pop-up (a tall list would stretch the narrow
+    rail far below the schedule), then a way to every conflict."""
     st.markdown(f"<div class='rb-rail-head'>{icons.icon('warning')}Needs attention</div>", unsafe_allow_html=True)
     if not items:
         st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}Nothing double-booked or against a scheduling rule "
                     "on this day.</div>", unsafe_allow_html=True)
         return
-    for it in items[:3]:
+    for it in items[:RAIL_SHOWN]:
         conflict = it["kind"] == "conflict"
         cls = "rb-attn" if conflict else "rb-attn rb-attn-check"
         word = "Conflict" if conflict else "To check"
         st.markdown(f"<div class='{cls}'><span class='rb-kind'>{word}: {_words(it['head'])}.</span> "
-                    f"<span class='rb-muted'>{_words(it['text'])}</span></div>", unsafe_allow_html=True)
+                    f"<span class='rb-muted'>{_words(on_day(it['text'], day))}</span></div>", unsafe_allow_html=True)
         key = ui.wkey("home-x", it["key"])
         st.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
         ui.name_button(key, f"Details: {it['head']}")
-    if len(items) > 3:
-        rest = items[3:]
-        with st.expander(f"{len(rest)} more on this day"):
-            for it in rest[:12]:
-                _item(it)
+    if len(items) > RAIL_SHOWN:
+        st.button(f"{len(items) - RAIL_SHOWN} more on this day", key="home-more", type="tertiary",
+                  icon=":material/open_in_new:", on_click=_open_more, args=(day.isoformat(),))
     if ui.PAGES.get("conflicts") is not None:
         st.page_link(ui.PAGES["conflicts"], label="All conflicts", icon=":material/arrow_forward:")
 
@@ -1026,7 +1071,7 @@ def render(ctx: ui.Context) -> None:
     if phone:
         # One column: what needs attention first, then the day, then who's on duty.
         with st.container():
-            _rail_attention(ctx, items)
+            _rail_attention(ctx, items, day)
         main, rail = st.container(), st.container()
     else:
         main, rail = st.columns([3.1, 1], gap="large")
@@ -1056,8 +1101,9 @@ def render(ctx: ui.Context) -> None:
             _resources(ctx, day_live, day)
     with rail:
         if not phone:
-            _rail_attention(ctx, items)
+            _rail_attention(ctx, items, day)
         _rail_duty(ctx, day)
         _rail_availability(ctx)
     ui.keep_day_in_address(day)
+    _show_more(items, day)
     ui.show_details(ctx, PAGE)

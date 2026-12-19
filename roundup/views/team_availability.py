@@ -230,23 +230,19 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str) -> None:
         to = "" if planning._blank(s.get("effective_to")) else planning._d(s["effective_to"])
         when = f"{a:%b} {a.day} – {to:%b} {to.day}" if to else f"from {a:%b} {a.day}"
         text = f"{ctx.staff_name(s['staff_id'])} · {when}: {s.get('details') or ''}"
-        c1, c2, c3 = st.columns([6, 1.3, 1.3], vertical_alignment="center", gap="small")
-        c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} {html.escape(text)}</div>",
-                    unsafe_allow_html=True)
-        if not ctx.can("approve"):
-            c2.caption("Waiting for a program manager")
-            continue
-        if not avail.may_approve(s["staff_id"], mine):
-            c2.caption(assign.OUTSIDE)
-            continue
-        k = ui.wkey("team_ok", s["id"], n)
-        c2.button("Approve", key=k, icon=":material/check:", type="tertiary", on_click=_decide_week,
-                  args=(ctx, int(s["id"]), True, text, f"team-wk-{n}"))
-        ui.name_button(k, f"Approve: {text}")
-        k = ui.wkey("team_no", s["id"], n)
-        c3.button("Decline", key=k, icon=":material/close:", type="tertiary", on_click=_decide_week,
-                  args=(ctx, int(s["id"]), False, text, f"team-wk-{n}"))
-        ui.name_button(k, f"Decline: {text}")
+        acts = ui.decision_row(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
+                               f"{html.escape(text)}</div>", ui.wkey("team_row", s["id"], n))
+        with acts:
+            if not ctx.can("approve"):
+                st.caption("Waiting for a program manager")
+                continue
+            if not avail.may_approve(s["staff_id"], mine):
+                st.caption(assign.OUTSIDE)
+                continue
+            ui.action_button("approve", "Approve", ui.wkey("team_ok", s["id"], n), f"Approve: {text}",
+                             on_click=_decide_week, args=(ctx, int(s["id"]), True, text, f"team-wk-{n}"))
+            ui.action_button("decline", "Decline", ui.wkey("team_no", s["id"], n), f"Decline: {text}",
+                             on_click=_decide_week, args=(ctx, int(s["id"]), False, text, f"team-wk-{n}"))
     if weeks:
         assign.show_rest("team-wk", len(weeks))
     ui.subsection("Hours and time off asked for one at a time")

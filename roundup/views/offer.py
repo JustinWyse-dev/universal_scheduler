@@ -104,10 +104,9 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                         f"{html.escape(offers.status_words(b, lambda s: _name(ctx, s)))}</span></div>",
                         unsafe_allow_html=True)
             if b["open"]:
-                k = ui.wkey("offer-wd", b["batch"])
-                st.button("Withdraw the offer", key=k, type="tertiary", icon=":material/undo:",
-                          on_click=_withdraw, args=(ctx.store, ctx.view.role, b["batch"], words))
-                ui.name_button(k, f"Withdraw the offer: {words}")
+                ui.action_button("undo", "Withdraw the offer", ui.wkey("offer-wd", b["batch"]),
+                                 f"Withdraw the offer: {words}", on_click=_withdraw,
+                                 args=(ctx.store, ctx.view.role, b["batch"], words))
     who = "volunteers" if volunteers else "people"
     if not fresh:
         st.caption(f"No one else to offer it to: everyone free then has been asked, or no {who} are free "
@@ -252,21 +251,14 @@ def pick_up(ctx: ui.Context, t, key: str, spot: tuple | None = None) -> None:
             spot)
     if st.session_state.get(PICK) == t.offer_id:
         st.markdown("<strong>Take this shift?</strong>", unsafe_allow_html=True, width="content")
-        k = f"{key}-take"
-        st.button("Confirm", key=k, type="primary", icon=":material/check:", on_click=_take, args=args)
-        ui.name_button(k, f"Confirm: take {words}")
-        k = f"{key}-later"
-        st.button("Decide later", key=k, icon=":material/schedule:", on_click=_later,
-                  help="Closes this without answering. The offer stays on your list.")
-        ui.name_button(k, f"Decide later: {words}")
+        ui.action_button("confirm", "Confirm", f"{key}-take", f"Confirm: take {words}", on_click=_take, args=args)
+        ui.action_button("later", "Decide later", f"{key}-later", f"Decide later: {words}", on_click=_later,
+                         help="Closes this without answering. The offer stays on your list.")
         return
-    k = f"{key}-pick"
-    st.button("Pick it up", key=k, type="primary", icon=":material/add_circle:", on_click=_ask, args=(t.offer_id,))
-    ui.name_button(k, f"Pick it up: {words}")
-    k = f"{key}-pass"
-    st.button("No thanks", key=k, icon=":material/close:", on_click=_pass, args=args,
-              help="Takes it off your list. Nobody asks why.")
-    ui.name_button(k, f"No thanks: {words}")
+    ui.action_button("pick_up", "Pick it up", f"{key}-pick", f"Pick it up: {words}", on_click=_ask,
+                     args=(t.offer_id,))
+    ui.action_button("decline", "No thanks", f"{key}-pass", f"No thanks: {words}", on_click=_pass, args=args,
+                     help="Takes it off your list. Nobody asks why.")
 
 
 # ---------------------------------------------------------------------------
@@ -305,9 +297,8 @@ def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
 
 def withdraw_button(ctx: ui.Context, b: dict, ev, key: str, spot: tuple | None = None) -> None:
     """"Withdraw": take back an offer for the people still asked. What it did shows in the row's place."""
-    st.button("Withdraw", key=key, type="tertiary", icon=":material/undo:",
-              on_click=_withdraw, args=(ctx.store, ctx.view.role, b["batch"], f"{ev['title']}, {_when(ev)}", spot))
-    ui.name_button(key, f"Withdraw the offer: {ev['title']}")
+    ui.action_button("undo", "Withdraw", key, f"Withdraw the offer: {ev['title']}", on_click=_withdraw,
+                     args=(ctx.store, ctx.view.role, b["batch"], f"{ev['title']}, {_when(ev)}", spot))
 
 
 def offer_line(ctx: ui.Context, b: dict, ev, note: str = "") -> str:

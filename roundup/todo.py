@@ -452,7 +452,7 @@ def _approvals(ctx, found: dict) -> Todo | None:
     return Todo(key="approve", title=f"Approve {avail.phrase(found)}",
                 detail="Sent in by your team" if ctx.view.programs else "Sent in by people in every program",
                 when=since, urgency=1, count=n, icon="approve", page="team", params={"tab": "approve"},
-                label="Approve")
+                label="Review and approve")  # a link to the page that decides, never a button that seems to
 
 
 def _drafts(found: dict, today: date) -> Todo | None:

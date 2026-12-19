@@ -590,29 +590,50 @@ def _duties_tab(ctx: ui.Context, day: date) -> None:
     st.caption("Tick duties to publish, open or remove them.")
     if not picked:
         return
-    c1, c2, c3 = st.columns(3)
     drafts = [i for i in picked if ctx.store.get("duties", i)["status"] == "draft"]
     changes = _duty_changes(ctx.store, picked)  # drafts saved on published duties (_duty_change)
     n = len(drafts) + len(changes)
-    if c1.button(f"Publish {ui.plural(n, 'draft')}", key="duty_pub", disabled=not n or not ctx.can("publish"),
-                 icon=":material/publish:", type="primary"):
+    # Side by side, the yes first (ui.action_button); each a callback, so a click is one run.
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="duty_acts"):
+        ui.action_button("publish", f"Publish {ui.plural(n, 'draft')}", "duty_pub",
+                         disabled=not n or not ctx.can("publish"), on_click=_publish_duties, args=(ctx, drafts, changes))
+        st.button("Open", key="duty_open", icon=":material/open_in_new:", on_click=ui.open_details,
+                  args=([f"duty-{i}" for i in picked], PAGE, "Duties"))
+        st.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:", on_click=_remove_duties,
+                  args=(ctx, picked))
+
+
+def _publish_duties(ctx: ui.Context, drafts: list[int], changes: list[int]) -> None:
+    """Publish the ticked duties' drafts (a callback): said at the top of the page."""
+    n = len(drafts) + len(changes)
+    try:
         if drafts:
             publish_drafts(ctx, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
         if changes:
             publish_drafts(ctx, "assignments", changes,
                            f"Published {ui.plural(len(changes), 'change')} of who is on a duty")
-        ui.bump("duty_pick")
-        done(f"Published {ui.plural(n, 'draft')}: everyone in Roundup sees them now.")
-    if c2.button("Open", key="duty_open", icon=":material/open_in_new:"):
-        ui.open_details([f"duty-{i}" for i in picked], PAGE, "Duties")
-    if c3.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:"):
+    except NotAllowed as e:
+        note(str(e), ok=False)
+        return
+    ui.bump("duty_pick")
+    note(f"Published {ui.plural(n, 'draft')}: everyone in Roundup sees them now.")
+
+
+def _remove_duties(ctx: ui.Context, picked: list[int]) -> None:
+    """Remove the ticked duties (a callback): said at the top of the page."""
+    try:
         for i in picked:
             row = ctx.store.get("duties", i)
+            if row is None:
+                continue
             for c in _duty_changes(ctx.store, [i]):  # a change waiting on it goes with it
                 ctx.store.remove("assignments", c, ctx.view.role, f"Removed with its duty: {row['title']}, {row['day']}")
             ctx.store.remove("duties", i, ctx.view.role, f"Removed duty: {row['title']}, {row['day']}")
-        ui.bump("duty_pick")
-        done(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.")
+    except NotAllowed as e:
+        note(str(e), ok=False)
+        return
+    ui.bump("duty_pick")
+    note(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.")
 
 
 # ---------------------------------------------------------------------------
@@ -686,24 +707,20 @@ def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = 
         outside_note(ctx)
     for n, (table, row) in enumerate(items):
         show_done(f"{key}-{n}")
-        c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
-        c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
-                    f"{html.escape(proposal_text(ctx, row, table))}</div>", unsafe_allow_html=True)
-        if not ctx.can("approve"):
-            c2.caption("Waiting for a program manager")
-            continue
-        if not avail.may_approve(row["staff_id"], mine):
-            c2.caption(OUTSIDE)
-            continue
         text = proposal_text(ctx, row, table)
-        k = ui.wkey(key, "ok", table, row["id"], n)
-        c2.button("Approve", key=k, icon=":material/check:", type="tertiary", on_click=_decide,
-                  args=(ctx, table, int(row["id"]), True, text, f"{key}-{n}"))
-        ui.name_button(k, f"Approve: {text}")
-        k = ui.wkey(key, "no", table, row["id"], n)
-        c3.button("Decline", key=k, icon=":material/close:", type="tertiary", on_click=_decide,
-                  args=(ctx, table, int(row["id"]), False, text, f"{key}-{n}"))
-        ui.name_button(k, f"Decline: {text}")
+        acts = ui.decision_row(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
+                               f"{html.escape(text)}</div>", ui.wkey(key, "row", table, row["id"], n))
+        with acts:
+            if not ctx.can("approve"):
+                st.caption("Waiting for a program manager")
+                continue
+            if not avail.may_approve(row["staff_id"], mine):
+                st.caption(OUTSIDE)
+                continue
+            ui.action_button("approve", "Approve", ui.wkey(key, "ok", table, row["id"], n), f"Approve: {text}",
+                             on_click=_decide, args=(ctx, table, int(row["id"]), True, text, f"{key}-{n}"))
+            ui.action_button("decline", "Decline", ui.wkey(key, "no", table, row["id"], n), f"Decline: {text}",
+                             on_click=_decide, args=(ctx, table, int(row["id"]), False, text, f"{key}-{n}"))
     show_rest(key, len(items))
 
 
@@ -1171,9 +1188,8 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
                "My schedule, the TV board). A draft with a conflict needs a tick before it can be published.")
     if ctx.can("publish") and clean:
         where = f" in {ui.programs_phrase(ctx.view.programs)}" if counted is not None and ctx.view.programs else ""
-        st.button(f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts", key="pub_clean",
-                  type="primary", icon=":material/publish:", on_click=_publish_clean,
-                  args=(ctx, [(it["table"], it["id"]) for it in clean]))
+        ui.action_button("publish", f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts",
+                         "pub_clean", on_click=_publish_clean, args=(ctx, [(it["table"], it["id"]) for it in clean]))
     if counted is None:
         _draft_cards(ctx, items)
         return
@@ -1233,23 +1249,24 @@ def _draft_cards(ctx: ui.Context, items: list[dict], spot: str = "drafts-main") 
                 st.markdown("<div class='rb-ok'>✔︎ No conflicts.</div>", unsafe_allow_html=True)
             else:
                 st.markdown(problems_html(it["problems"], ""), unsafe_allow_html=True)
-            c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.2, 3], vertical_alignment="center")
             anyway = True
-            if it["conflicts"] and ctx.can("publish"):
-                anyway = c4.checkbox("Publish anyway: I've checked the conflict", key=f"anyway-{it['table']}-{it['id']}")
-            k = ui.wkey("pub", it["table"], it["id"])
-            c1.button("Publish", key=k, icon=":material/publish:", disabled=not (anyway and ctx.can("publish")),
-                      type="primary" if not it["conflicts"] else "secondary", on_click=_publish_one,
-                      args=(ctx, it["table"], it["id"], it["text"], it["when"], it["conflicts"], f"{spot}-{n}"))
-            ui.name_button(k, f"Publish: {it['text']}")
-            k = ui.wkey("discard", it["table"], it["id"])
-            c2.button("Discard", key=k, icon=":material/delete:", disabled=not ctx.can(planning_right(it["table"])),
-                      on_click=_discard, args=(ctx, it["table"], it["id"], it["text"], it["when"], f"{spot}-{n}"))
-            ui.name_button(k, f"Discard: {it['text']}")
-            k = ui.wkey("open", it["table"], it["id"])
-            c3.button("Details", key=k, icon=":material/open_in_new:", type="tertiary",
-                      on_click=ui.open_details, args=([it["event_id"]], PAGE, it["text"]))
-            ui.name_button(k, f"Details: {it['text']}")
+            if it["conflicts"] and ctx.can("publish"):  # the tick first, then Publish beside the other buttons
+                anyway = st.checkbox("Publish anyway: I've checked the conflict", key=f"anyway-{it['table']}-{it['id']}")
+            # Side by side, the yes first (ui.action_button): Publish, Discard, then Details.
+            with st.container(horizontal=True, gap="small", vertical_alignment="center",
+                              key=f"draft-act-{it['table']}-{it['id']}"):
+                ui.action_button("publish", "Publish", ui.wkey("pub", it["table"], it["id"]), f"Publish: {it['text']}",
+                                 disabled=not (anyway and ctx.can("publish")), on_click=_publish_one,
+                                 args=(ctx, it["table"], it["id"], it["text"], it["when"], it["conflicts"],
+                                       f"{spot}-{n}"))
+                ui.action_button("discard", "Discard", ui.wkey("discard", it["table"], it["id"]),
+                                 f"Discard: {it['text']}", disabled=not ctx.can(planning_right(it["table"])),
+                                 on_click=_discard, args=(ctx, it["table"], it["id"], it["text"], it["when"],
+                                                          f"{spot}-{n}"))
+                k = ui.wkey("open", it["table"], it["id"])
+                st.button("Details", key=k, icon=":material/open_in_new:", type="tertiary",
+                          on_click=ui.open_details, args=([it["event_id"]], PAGE, it["text"]))
+                ui.name_button(k, f"Details: {it['text']}")
     show_rest(spot, len(items))
 
 

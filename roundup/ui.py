@@ -1508,6 +1508,9 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   color:var(--rb-ink); text-align:left; }}
 .rb-board .rb-name {{ font-weight:700; white-space:nowrap; position:sticky; left:0; background:var(--rb-card);
   z-index:1; }}
+/* A day in two halves (Ski & Snowboard's Day): AM and PM share the room evenly, so a long note in one half
+   doesn't squeeze the other into three-line cells. The names keep what they need. */
+.rb-halves .rb-board thead th:not(:first-child) {{ width:36%; }}
 /* The Equestrian Day sheet's times may wrap after their dash ("10:00 AM–" / "10:50 AM", never inside a time), so
    in a narrow frame the lesson, the people and the horses keep the room. */
 .rb-daysheet .rb-board .rb-name {{ white-space:normal; }}
@@ -3058,6 +3061,55 @@ def name_button(key: str, name: str) -> None:
     reader's list of buttons says which one it is. footer() writes the names out once per run."""
     safe = re.sub(r"[^a-zA-Z0-9_-]", "-", key.strip())  # the class Streamlit gives the button's box
     st.session_state.setdefault("_rb_btn_names", {})[safe] = name
+
+
+# Roundup's decisions, one look on every page: kind -> (button type, icon). Saying yes (Approve, Publish,
+# Confirm, Pick it up) is primary; saying no (Decline, Discard, No thanks) is secondary, never red; a quiet
+# partner that takes something back or leaves it for later (Withdraw, Reopen, I can make it after all, Decide
+# later) is tertiary. The same verb has the same icon everywhere.
+ACTIONS = {
+    "approve": ("primary", ":material/check:"),
+    "publish": ("primary", ":material/publish:"),
+    "confirm": ("primary", ":material/check:"),
+    "pick_up": ("primary", ":material/add_circle:"),
+    "decline": ("secondary", ":material/close:"),
+    "discard": ("secondary", ":material/delete:"),
+    "undo": ("tertiary", ":material/undo:"),
+    "later": ("tertiary", ":material/schedule:"),
+}
+# The first words of each decision's label and the kind it is drawn as (tests/test_actions.py holds every page
+# to it): an Approve looks like every other Approve.
+ACTION_WORDS = {"Approve": "approve", "Publish": "publish", "Confirm": "confirm", "Pick it up": "pick_up",
+                "Decline": "decline", "No thanks": "decline", "Discard": "discard", "Withdraw": "undo",
+                "Reopen": "undo", "I can make it after all": "undo", "Decide later": "later", "Not now": "later"}
+
+
+def action_button(kind: str, label: str, key: str, spoken: str = "", **kwargs) -> bool:
+    """One of Roundup's decisions (ACTIONS), drawn the same way on every page: the same kind of button, icon,
+    size and words for the same verb. Pass the change as an `on_click` callback that says what it did in the
+    row's own place (assign.note, answer.say): a click is one run, with no second question and no toast, and a
+    quiet partner (Withdraw, Reopen) undoes it. In a row of several, the yes comes first, then the no, then
+    the quiet one. `spoken`: the name a screen reader gives it ("Approve: Pat E., time off Mon Jan 4")."""
+    kind_type, icon = ACTIONS[kind]
+    clicked = st.button(label, key=key, type=kind_type, icon=icon, **kwargs)
+    if spoken:
+        name_button(key, spoken)
+    return clicked
+
+
+# The widths of a row that waits for a yes or a no: its words, then Approve and Decline side by side at the
+# right, the same on every page, so the buttons line up from one list to the next.
+DECISION_COLUMNS = [5, 2.6]
+
+
+def decision_row(words_html: str, key: str):
+    """A row that waits for a decision: `words_html` on the left; returns the place for its buttons (or for
+    the line that says why there are none), at the right and side by side, wrapping between buttons on a
+    narrow screen. Team availability and Assignments draw their approvals with it, so they line up."""
+    words, acts = st.columns(DECISION_COLUMNS, vertical_alignment="center", gap="small")
+    words.markdown(words_html, unsafe_allow_html=True)
+    return acts.container(horizontal=True, gap="small", vertical_alignment="center", horizontal_alignment="right",
+                          key=f"rb_decide_{key}")
 
 
 def _heading(level: int, text: str, style: str) -> None:

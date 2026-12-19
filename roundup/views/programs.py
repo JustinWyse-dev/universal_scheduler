@@ -608,7 +608,8 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
                    one="needs an instructor"),
              _pill(missing, "booked, not on the sheet", alert=True) if missing else ""]
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
-    _board("Instructor", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows)
+    _board("Instructor", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows,
+           cls="rb-halves")
     with st.expander("How to read this board", icon=":material/help:"):
         st.markdown(
             "- **Lessons** show the participant's initials only. Click a lesson (or a Salesforce count) for its "
