@@ -153,8 +153,12 @@ def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
     start, end = pd.Timestamp(asked["start"]), pd.Timestamp(asked["end"])
     when = f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
     targets = needs_mod.bookings_at(ctx.fold_ski(ctx.snap.events), start, end, asked.get("choice") or "")
+    # Never a booking they said they can't make: put back on it, they'd come straight off again.
+    said_no = [e for e in targets["event_id"] if sid in offers.decliners(ctx.by_id.get(e, {"event_id": e}), ctx.plans)]
+    targets = targets[~targets["event_id"].isin(said_no)]
     if targets.empty:
-        st.info(f"Nothing is booked {when} any more, so there's nothing to assign {name} to.")
+        st.info(f"{name} said they can't make what's booked {when}, so there's nothing to assign them to then."
+                if said_no else f"Nothing is booked {when} any more, so there's nothing to assign {name} to.")
         return
     labels = {r["event_id"]: " · ".join(x for x in (r["title"], rules.fmt_range(r["start"], r["end"]), r["need"]) if x)
               for r in targets.to_dict("records")}
@@ -353,10 +357,14 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
         return
     start, end = pd.Timestamp(datetime.combine(day, t1)), pd.Timestamp(datetime.combine(day, t2))
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, needs_mod.pool_code(choice), ctx.plans)
+    # What's booked then in the program picked. Someone who said they can't make it isn't free for it, as in Who
+    # could cover: put back on, they'd come straight off again (planning._apply_declines) until they confirm.
+    targets = needs_mod.bookings_at(ctx.fold_ski(ctx.snap.events), start, end, choice)
+    no = offers.declined_all([ctx.by_id.get(e, {"event_id": e}) for e in targets["event_id"]], ctx.plans)
+    free = free[~free["staff_id"].isin(no)] if no and not free.empty else free
     ui.subsection(f"Free {day:%a %b} {day.day}, {rules.fmt_range(start, end)}")
     _stops_line(ctx, needs_mod.FREE_SOURCES, day)
     can = ctx.can("assignments")
-    targets = needs_mod.bookings_at(ctx.fold_ski(ctx.snap.events), start, end, choice) if can else pd.DataFrame()
     on_assign = (lambda sid: _ask_assign(sid, start, end, choice)) if can and not targets.empty else None
     target = targets.iloc[0]["title"] if len(targets) == 1 else "a booking then"
     _free_table(free, "free-now", choice, can, ctx.levels, on_assign=on_assign, target=target)

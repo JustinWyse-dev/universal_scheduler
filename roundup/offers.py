@@ -61,6 +61,14 @@ def decliners(ev, plans: planning.Plans | None = None) -> set[str]:
     return set(planning.declined_by(ev)) | planning.decliners(plans, str(ev["event_id"]))
 
 
+def declined_all(events, plans: planning.Plans | None = None) -> set[str]:
+    """Who said they can't make every one of these bookings (all booked at one time): Open needs' Who's free
+    leaves them out for that time, as Who could cover leaves out a booking's own. Someone who said no to only
+    some of them could still take another, so they stay."""
+    found = [decliners(ev, plans) for ev in events]
+    return set.intersection(*found) if found else set()
+
+
 def free_volunteers(events: pd.DataFrame, staff: pd.DataFrame, start, end, plans: planning.Plans | None = None,
                     skip=()) -> list[str]:
     """Volunteers with nothing else on then and no time off that day, by name (`skip`: never these)."""

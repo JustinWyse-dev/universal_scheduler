@@ -131,6 +131,46 @@ def test_volunteers_still_needed_count_whatever_status_wins():
     assert readiness.volunteer_counts({"vol": ["2 needed"]}, readiness.status_of(gone), gone) == (0, 0)
 
 
+def test_a_volunteer_who_picked_up_a_spot_in_roundup_counts_as_on_it():
+    """A volunteer who picks up an offered spot (a published "volunteer" assignment) fills it, and is never put
+    in the booking's staff, so the names on the booking can't count them. The card, the calendar's day line and
+    Details say "1 of 2 volunteers", not "0 of 1". Nobody counts twice, and a cancelled booking needs nobody."""
+    from types import SimpleNamespace
+
+    from roundup import people, planning, ui
+    from tests.conftest import ev as booking
+    from tests.conftest import events, person, staff_df
+    team = staff_df(person("s-sawyer", name="Sawyer Tamarack"),
+                    person("v-robin", role="volunteer", name="Robin Example"),
+                    person("v-kit", role="volunteer", name="Kit Sample"))
+    roster = people.Roster.from_staff(team)
+
+    def picked_up(**kw):
+        """The lesson after Robin picked up one of its two spots, as planning.merge lays it out."""
+        lesson = booking("AR - Afternoon Group", event_id="lesson", notes="Volunteers: 2 needed", **kw)
+        took = pd.DataFrame([{"id": 1, "event_id": "lesson", "kind": planning.VOLUNTEER, "value": "v-robin",
+                              "replaces": "", "status": "published"}])
+        return planning.merge(events(lesson), planning.Plans(assignments=took), team).iloc[0].to_dict()
+
+    e = picked_up(staff=["s-sawyer"])
+    st, w = readiness.status_of(e), people.who(e, roster)
+    assert st.label == "Needs 1 volunteer" and "v-robin" not in e["staff"]
+    assert readiness.volunteer_counts(w, st, e) == (1, 1)
+    assert "1 of 2 volunteers" in readiness.card_bits(e, w, st)
+    named = SimpleNamespace(volunteer_names_ok=False)
+    assert ui.volunteering_words(e, named, w["vol"]) == "1 confirmed, 1 needed"
+    # Listed on the booking as well (an invite added in Outlook since): one volunteer, counted once, who fills
+    # none of the spots the booking still asks for.
+    twice = picked_up(staff=["s-sawyer", "v-robin"])
+    st, w = readiness.status_of(twice), people.who(twice, roster)
+    assert readiness.volunteer_counts(w, st, twice) == (1, 2)
+    assert "1 of 3 volunteers" in readiness.card_bits(twice, w, st)
+    assert ui.volunteering_words(twice, named, w["vol"]) == "1 confirmed, 2 needed"
+    # Cancelled: nothing more is needed, whoever picked a spot up.
+    gone = picked_up(staff=["s-sawyer"], status="cancelled")
+    assert readiness.volunteer_counts(people.who(gone, roster), readiness.status_of(gone), gone) == (1, 0)
+
+
 def test_no_instructor_card_says_it_once():
     e = ev(staff=[], staff_roles=[], notes="NOT STAFFED: needs an instructor")
     bits = readiness.card_bits(e, {"teach": [], "vol": [], "part": ["J.Q."]}, readiness.status_of(e))

@@ -237,9 +237,13 @@ def volunteers_needed(ev) -> int:
 
 def volunteer_counts(w: dict[str, list[str]], st: Status, ev=None) -> tuple[int, int]:
     """(volunteers on it, volunteers still needed). Give the event: its need then counts whatever status
-    wins. Without it only a status about volunteers carries the number, so a red card's need is missed."""
-    need = volunteers_needed(ev) if ev is not None else (st.count if st.rule_id == "need_volunteers" else 0)
-    return len(volunteers_on(w)), need
+    wins, and a volunteer who picked up one of its spots in Roundup counts as on it (they're never in its staff,
+    so the names in `w` leave them out). Without it only a status about volunteers carries the number, so a
+    red card's need is missed."""
+    from .planning import volunteers_added  # planning never imports this module; kept light here as in needs
+    if ev is None:
+        return len(volunteers_on(w)), (st.count if st.rule_id == "need_volunteers" else 0)
+    return len(volunteers_on(w)) + len(volunteers_added(ev)), volunteers_needed(ev)
 
 
 def volunteers_text(have: int, need: int) -> str:

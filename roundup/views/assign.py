@@ -20,7 +20,7 @@ import streamlit as st
 from .. import config as C
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
-from ..store import ASSIGN_KINDS, DUTY_KINDS, HORSE_REASONS, SELF_APPROVED, NotAllowed
+from ..store import ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, SELF_APPROVED, NotAllowed
 from . import offer as offer_view
 
 PAGE = "assign"
@@ -54,9 +54,72 @@ def publish_drafts(ctx: ui.Context, table: str, ids: list[int], summary: str) ->
     """Publish these drafts (the store checks the right again), then close the offers they fill
     (views/offer.close_filled): someone asked to pick up a shift a published assignment or duty now covers
     sees "Filled" instead of "Pick it up", and the manager's Home says "Filled another way". A draft fills
-    nothing, so only publishing closes an offer. Returns how many people's offers closed."""
+    nothing, so only publishing closes an offer. A published change to a duty becomes the duty's own
+    (fold_into_duties). Returns how many people's offers closed."""
     ctx.store.publish(ctx.view.role, table, ids, summary)
-    return close_offers(ctx.store, ctx.view.role, ctx.snap.mode, table, ids)
+    closed = close_offers(ctx.store, ctx.view.role, ctx.snap.mode, table, ids)
+    if table == "assignments":
+        fold_into_duties(ctx.store, ctx.view.role, ids)
+    return closed
+
+
+def fold_into_duties(store, role: str, ids: list[int]) -> None:
+    """A published change of who is on a Roundup duty (a staff assignment on `duty-<id>`: a draft saved on a
+    duty already published, or a swap from Conflicts) becomes the duty's own: the duty gets the person, and the
+    assignment it now carries is removed. So one place says who is on a duty (the Duties tab reads it), and a
+    later change to the duty can't leave two people on it. Only a change that takes the place of the person on
+    the duty (or fills a duty nobody is on): one that adds someone beside them stays as it is, laid over the
+    duty by planning.merge."""
+    for i in ids:
+        a = store.get("assignments", int(i))
+        eid = str((a or {}).get("event_id") or "")
+        if not a or a["kind"] != "staff" or a["status"] != PUBLISHED or not eid.startswith("duty-"):
+            continue
+        try:
+            duty = store.get("duties", int(eid.removeprefix("duty-")))
+        except ValueError:
+            continue
+        if duty is None:
+            continue
+        on_it = "" if planning.blank(duty.get("staff_id")) else str(duty["staff_id"])
+        if on_it and on_it != ("" if planning.blank(a.get("replaces")) else str(a["replaces"])):
+            continue
+        what = f"{duty['title']}, {str(duty['day'])[:10]}"
+        store.update("duties", int(duty["id"]), role, f"Published: a change of who is on {what}", action="published",
+                     staff_id=a["value"])
+        store.remove("assignments", int(i), role, f"Now part of the duty itself: {what}")
+
+
+def _duty_changes(store, duty_ids: list[int]) -> list[int]:
+    """Ids of the changes of who is on these duties still waiting as drafts (_duty_change)."""
+    return [int(r["id"]) for i in duty_ids for r in store.rows("assignments", event_id=f"duty-{int(i)}").to_dict("records")
+            if r["kind"] == "staff" and r["status"] == DRAFT]
+
+
+def _duty_change(ctx: ui.Context, row: dict, value: str, summary: str, publish_now: bool) -> tuple[str, int]:
+    """Put `value` on a Roundup duty; returns (table, id) of what was saved. A duty not published yet is a draft
+    itself: it gets the person (published too with "Assign and publish"). A published duty never goes back to
+    draft, which would take it off staff's and volunteers' pages and the TV board until someone published it
+    again: published now, it changes at once; saved as a draft, the change waits beside it as a draft on the
+    duty (planning.merge lays it over the duty, for people who plan only) until it's published, and then
+    becomes the duty's own (fold_into_duties). A newer change takes the place of one still waiting."""
+    role, duty_id = ctx.view.role, int(row["id"])
+    if publish_now and not ctx.can("publish"):
+        raise NotAllowed(f"{role} can't publish")
+    for old in _duty_changes(ctx.store, [duty_id]):
+        ctx.store.remove("assignments", old, role, f"Replaced by a newer draft: {summary}")
+    if row["status"] != PUBLISHED:
+        ctx.store.update("duties", duty_id, role, f"Draft: {summary}", staff_id=value, status=DRAFT)
+        if publish_now:
+            publish_drafts(ctx, "duties", [duty_id], f"Published: {summary}")
+        return "duties", duty_id
+    if publish_now:
+        ctx.store.update("duties", duty_id, role, f"Published: {summary}", action="published", staff_id=value)
+        close_offers(ctx.store, role, ctx.snap.mode, "duties", [duty_id])
+        return "duties", duty_id
+    return "assignments", ctx.store.add("assignments", role, f"Draft: {summary}", created_by_role=role, status=DRAFT,
+                                        event_id=f"duty-{duty_id}", kind="staff", value=value,
+                                        replaces=str(row.get("staff_id") or ""))
 
 
 def close_offers(store, role: str, mode: str, table: str, ids: list[int]) -> int:
@@ -270,14 +333,12 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         return
     try:
         if duty:
-            table, new_id = "duties", int(row["id"])
-            ctx.store.update("duties", new_id, ctx.view.role, f"Draft: {summary}", staff_id=value, status="draft")
+            _duty_change(ctx, row, value, summary, publish_now=bool(go))
         else:
-            table = "assignments"
             new_id = ctx.store.add("assignments", ctx.view.role, f"Draft: {summary}",
                                    created_by_role=ctx.view.role, status="draft", **asg)
-        if go:  # the store checks the right to publish again
-            publish_drafts(ctx, table, [new_id], f"Published: {summary}")
+            if go:  # the store checks the right to publish again
+                publish_drafts(ctx, "assignments", [new_id], f"Published: {summary}")
     except NotAllowed as e:
         st.error(str(e))
         return
@@ -443,15 +504,24 @@ def _duty_form(ctx: ui.Context, day: date) -> None:
 
 
 def _duty_table(ctx: ui.Context, duties: pd.DataFrame) -> pd.DataFrame:
+    """Who is on each duty as published; a change saved as a draft on a published duty (_duty_change) is named
+    in Status until it's published, so the table never hides that one is waiting."""
+    a = ctx.plans.assignments
+    waiting = {} if a.empty else {
+        str(r["event_id"]): r["value"] for r in a.to_dict("records")
+        if r["kind"] == "staff" and r["status"] == DRAFT and str(r["event_id"]).startswith("duty-")}
     rows = []
     for d in duties.to_dict("records"):
         day = date.fromisoformat(str(d["day"])[:10])
         start = datetime.combine(day, planning._t(d["start_time"]))
         end = datetime.combine(day, planning._t(d["end_time"]))
+        change = waiting.get(f"duty-{int(d['id'])}")
+        status = "✎ Draft" if d["status"] == DRAFT else "✔︎ Published"
+        if change is not None and d["status"] != DRAFT:
+            status += f" · ✎ draft change to {ctx.staff_name(change)}"
         rows.append({"Day": f"{day:%a %b} {day.day}", "Time": rules.fmt_range(start, end), "Duty": d["title"],
                      "Who": ctx.staff_name(d["staff_id"]) if d["staff_id"] else "⚠︎ Needs someone",
-                     "Program": d["department"], "Where": d["location"] or "",
-                     "Status": "✎ Draft" if d["status"] == "draft" else "✔︎ Published"})
+                     "Program": d["department"], "Where": d["location"] or "", "Status": status})
     return pd.DataFrame(rows, columns=["Day", "Time", "Duty", "Who", "Program", "Where", "Status"])
 
 
@@ -481,16 +551,24 @@ def _duties_tab(ctx: ui.Context, day: date) -> None:
         return
     c1, c2, c3 = st.columns(3)
     drafts = [i for i in picked if ctx.store.get("duties", i)["status"] == "draft"]
-    if c1.button(f"Publish {ui.plural(len(drafts), 'draft')}", key="duty_pub", disabled=not drafts or not ctx.can("publish"),
+    changes = _duty_changes(ctx.store, picked)  # drafts saved on published duties (_duty_change)
+    n = len(drafts) + len(changes)
+    if c1.button(f"Publish {ui.plural(n, 'draft')}", key="duty_pub", disabled=not n or not ctx.can("publish"),
                  icon=":material/publish:", type="primary"):
-        publish_drafts(ctx, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
+        if drafts:
+            publish_drafts(ctx, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
+        if changes:
+            publish_drafts(ctx, "assignments", changes,
+                           f"Published {ui.plural(len(changes), 'change')} of who is on a duty")
         ui.bump("duty_pick")
-        done(f"Published {ui.plural(len(drafts), 'duty', 'duties')}: everyone in Roundup sees them now.")
+        done(f"Published {ui.plural(n, 'draft')}: everyone in Roundup sees them now.")
     if c2.button("Open", key="duty_open", icon=":material/open_in_new:"):
         ui.open_details([f"duty-{i}" for i in picked], PAGE, "Duties")
     if c3.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:"):
         for i in picked:
             row = ctx.store.get("duties", i)
+            for c in _duty_changes(ctx.store, [i]):  # a change waiting on it goes with it
+                ctx.store.remove("assignments", c, ctx.view.role, f"Removed with its duty: {row['title']}, {row['day']}")
             ctx.store.remove("duties", i, ctx.view.role, f"Removed duty: {row['title']}, {row['day']}")
         ui.bump("duty_pick")
         done(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.")
@@ -506,9 +584,10 @@ def _t12(text) -> str:
 
 def asker(ctx: ui.Context, staff_id: str) -> str:
     """Whose it is, as a shared page may say it: staff in full; a volunteer is "A volunteer" to anyone but
-    themselves (volunteers are never named on shared pages)."""
+    themselves (volunteers are never named on shared pages), and to an admin viewing as them by number (names
+    off: View.hide_name)."""
     sid = str(staff_id)
-    if sid in ctx.volunteer_ids and sid != ctx.view.staff_id:
+    if sid in ctx.volunteer_ids and (sid != ctx.view.staff_id or ctx.view.hide_name):
         return "A volunteer"
     return ctx.staff_name(sid)
 

@@ -280,6 +280,29 @@ def test_volunteers_are_numbered_not_named_where_names_are_off(monkeypatch):
     assert my_schedule._person(SimpleNamespace(view=named)) == ("v9", "Wren Example")
 
 
+def test_waiting_for_approval_never_names_a_numbered_volunteer():
+    """My schedule's "Waiting for approval" says whose each request is (assign.asker). An admin viewing as a
+    numbered volunteer (names off) gets "A volunteer" there, as everyone else does, never the name."""
+    from types import SimpleNamespace
+
+    from roundup import ui
+    from roundup.views import assign
+    names = {"v9": "Wren Example", "s1": "Pat Example"}
+
+    def as_(view):
+        return SimpleNamespace(view=view, volunteer_ids={"v9"}, staff_name=lambda sid: names.get(sid, sid))
+
+    hidden = ui.View(role="Volunteer", staff_id="v9", staff_name="Wren Example", admin=True, hide_name=True)
+    assert assign.asker(as_(hidden), "v9") == "A volunteer"
+    row = {"staff_id": "v9", "day": "2026-12-16", "start_time": "", "end_time": "", "kind": "off"}
+    said = assign.proposal_text(as_(hidden), row, "availability_exceptions")
+    assert said.startswith("A volunteer: Time off") and "Wren" not in said
+    # Unchanged: a volunteer whose name may show sees their own; anyone else sees "A volunteer", and staff by name.
+    assert assign.asker(as_(ui.View(role="Volunteer", staff_id="v9", staff_name="Wren Example")), "v9") == "Wren Example"
+    manager = as_(ui.View(role="Program manager"))
+    assert assign.asker(manager, "v9") == "A volunteer" and assign.asker(manager, "s1") == "Pat Example"
+
+
 def test_a_sign_in_tag_is_short_one_way_and_the_same_for_the_same_person():
     """What a page says about whom it was opened for (auth.signin_key): never a name or an address."""
     pat = auth.signin_key(auth.User("Pat Example", "pat.example@example.org", [ADMIN]))

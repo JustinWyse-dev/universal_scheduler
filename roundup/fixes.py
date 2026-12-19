@@ -158,11 +158,14 @@ def _qualified(ev: dict, person: dict | None, staff: pd.DataFrame) -> pd.DataFra
 def free_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, instead_of: str | None = None,
                 n: int = 4) -> list[dict]:
     """People free for the whole booking who can do it, under their hour and days-off limits (rules.free_staff
-    through needs.who_is_free): people who usually work then first, then fewest hours this week."""
+    through needs.who_is_free): people who usually work then first, then fewest hours this week. Never someone
+    already on it, nor someone who said they can't make it: merge takes them straight back off (as
+    offers.decliners, without the store module offers brings in)."""
     if staff is None or staff.empty:
         return []
     pool = _qualified(ev, _person(staff, instead_of) if instead_of else None, staff)
-    pool = pool[~pool["staff_id"].isin(list(ev.get("staff") or []))]
+    out = set(ev.get("staff") or []) | set(planning.declined_by(ev)) | planning.decliners(plans, str(ev["event_id"]))
+    pool = pool[~pool["staff_id"].isin(list(out))]
     if pool.empty:
         return []
     start = pd.Timestamp(ev["start"])

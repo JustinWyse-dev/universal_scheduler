@@ -336,6 +336,33 @@ def test_no_one_free_says_so_in_words():
     assert found == [] and "approve it as an exception" in words
 
 
+def test_ways_to_fix_it_never_offers_someone_who_said_they_cant_make_it():
+    """Pat said "Can't make it", so the lesson is left with nobody on it. Pat looks free then, but "Add Pat"
+    would change nothing: put back on, Pat comes straight off again until they confirm it. Neither an add nor
+    a swap names them; everyone else free is still offered."""
+    team = staff_df(person("pat-ember", name="Pat Ember"), person("sky-larch", name="Sky Larch"),
+                    person("lee-moss", name="Lee Moss"))
+    week = events(ev("AR - Afternoon Group", staff=["pat-ember"], event_id="lesson"),
+                  ev("FTB - Morning Club", start="2026-12-09 09:00", end="2026-12-09 10:30", staff=["lee-moss"],
+                     event_id="other"))
+    db = fresh()
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "lesson", store.DECLINED)
+    plans = planning.Plans.from_store(db)
+    merged = planning.merge(week, plans, team)
+    lesson = merged.set_index("event_id").loc["lesson"].to_dict() | {"event_id": "lesson"}
+    assert lesson["staff"] == [] and planning.UNCOVERED_TAG in lesson["tags"]  # Pat is off it, so it needs someone
+    labels = [f.label for f in fixes.add_options(lesson, merged, team, plans)]
+    assert labels and "Add Pat Ember" not in labels and "Add Sky Larch" in labels
+    # A swap never hands someone a booking they said they can't make: their answer is enough, on it or not.
+    other = merged.set_index("event_id").loc["other"].to_dict() | {"event_id": "other"}
+    swaps = [p["staff_id"] for p in fixes.free_people(other, merged, team, plans, instead_of="lee-moss", n=10)]
+    assert "pat-ember" in swaps  # free at nine, and nothing said about this one
+    db.confirm_shift(PM, "", "pat-ember", "other", store.DECLINED)  # phoned in: the manager answers for them
+    plans = planning.Plans.from_store(db)
+    swaps = [p["staff_id"] for p in fixes.free_people(other, merged, team, plans, instead_of="lee-moss", n=10)]
+    assert "pat-ember" not in swaps and "sky-larch" in swaps
+
+
 # ---------------------------------------------------------------------------
 # Who may do what
 # ---------------------------------------------------------------------------

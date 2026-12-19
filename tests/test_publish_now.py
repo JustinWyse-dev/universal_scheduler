@@ -67,6 +67,87 @@ def test_assign_and_publish_reaches_everyone_and_a_draft_reaches_no_one(monkeypa
     assert (db.rows("audit_log")["action"].iloc[-1] == "published") is publish
 
 
+def _sample_id(label: str) -> str:
+    """The staff id behind a Person choice ("Name · At work and free · ...")."""
+    staff = data.load_snapshot("sample").staff
+    return str(staff.loc[staff["name"] == label.split(" · ")[0], "staff_id"].iloc[0])
+
+
+def _duty_as_seen(db, by_planners: bool):
+    """Duty 4 (the sample's published barn chores on Thu Dec 17) as people who plan see it, or as everyone else
+    and the TV board see it (published plans only)."""
+    snap = data.load_snapshot("sample")
+    plans = planning.Plans.from_store(db)
+    merged = planning.merge(snap.events, plans if by_planners else plans.published_only(), snap.staff)
+    return merged.set_index("event_id").loc["duty-4"]
+
+
+def test_a_draft_change_to_a_published_duty_never_takes_it_out_of_sight(monkeypatch):
+    """"Save as a draft" on a duty that is already published used to set the duty itself back to draft, so it
+    dropped off staff's and volunteers' pages and the TV board until someone published it again. Now the duty
+    stays as published and the change waits beside it, seen only by people who plan; a second draft takes the
+    first one's place; publishing the change makes it the duty's own."""
+    from types import SimpleNamespace
+
+    from roundup.views import assign
+    at = run_page(monkeypatch, "assign", PM, {"event": "duty-4"})
+    assert errors(at) == []
+    db = _store(at)
+    was = db.get("duties", 4)
+    assert was["status"] == store.PUBLISHED and was["staff_id"]
+    picks = [_sample_id(o) for o in at.selectbox(key="dlg-duty-4-who").options]
+    assert len(picks) >= 2
+    for sid in picks[:2]:  # a draft, then another draft for the same duty
+        if "_rb_assign" not in at.session_state:  # the pop-up closes after a save: open it again
+            at = run_page(monkeypatch, "assign", PM, {"event": "duty-4"})
+        at.selectbox(key="dlg-duty-4-who").set_value(sid).run()
+        _button(at, "dlg-duty-4-add").click().run()  # Save as a draft (Add as a draft anyway, with a conflict)
+        assert errors(at) == []
+        duty = db.get("duties", 4)
+        assert (duty["status"], duty["staff_id"]) == (store.PUBLISHED, was["staff_id"])  # unchanged for everyone
+        seen = _duty_as_seen(db, by_planners=False)
+        assert list(seen["staff"]) == [was["staff_id"]] and not planning.is_draft(seen)
+        planned = _duty_as_seen(db, by_planners=True)
+        assert list(planned["staff"]) == [sid] and planning.is_draft(planned)
+    pending = db.rows("assignments")
+    pending = pending[(pending["event_id"] == "duty-4") & (pending["status"] == "draft")]
+    assert list(pending["value"]) == [picks[1]]  # one change waiting, the latest
+    # The Duties tab still says who is on it as published, and names the change waiting.
+    staff = data.load_snapshot("sample").staff
+    names = dict(zip(staff["staff_id"], staff["name"]))
+    table = assign._duty_table(SimpleNamespace(plans=planning.Plans.from_store(db), staff_name=names.get),
+                               db.rows("duties", id=4))
+    assert table.iloc[0]["Who"] == names[was["staff_id"]]
+    assert table.iloc[0]["Status"] == f"✔︎ Published · ✎ draft change to {names[picks[1]]}"
+    # Published (Assignments > Drafts), the change becomes the duty's own: the duty says who is on it.
+    ctx = SimpleNamespace(store=db, view=SimpleNamespace(role=PM), snap=SimpleNamespace(mode="sample"))
+    assign.publish_drafts(ctx, "assignments", [int(pending.iloc[0]["id"])], "Published: the change")
+    duty = db.get("duties", 4)
+    assert (duty["status"], duty["staff_id"]) == (store.PUBLISHED, picks[1])
+    assert db.get("assignments", int(pending.iloc[0]["id"])) is None
+    assert list(_duty_as_seen(db, by_planners=False)["staff"]) == [picks[1]]
+
+
+def test_publishing_someone_added_beside_the_person_on_a_duty_keeps_them_both():
+    """Only a change that takes the place of the person on a duty becomes the duty's own when it's published:
+    someone added beside them ("Instead of": nobody) stays an addition, so publishing it never takes the person
+    already on the duty off it."""
+    from types import SimpleNamespace
+
+    from roundup.views import assign
+    db = store.Store.open("sample")
+    was = db.get("duties", 4)
+    staff = data.load_snapshot("sample").staff
+    other = next(s for s in staff.loc[staff["role"] != "volunteer", "staff_id"] if s != was["staff_id"])
+    added = db.add("assignments", PM, "Draft: someone added to a duty", created_by_role=PM, status=store.DRAFT,
+                   event_id="duty-4", kind="staff", value=other, replaces="")
+    ctx = SimpleNamespace(store=db, view=SimpleNamespace(role=PM), snap=SimpleNamespace(mode="sample"))
+    assign.publish_drafts(ctx, "assignments", [added], "Published: someone added")
+    assert db.get("duties", 4)["staff_id"] == was["staff_id"]
+    assert db.get("assignments", added)["status"] == store.PUBLISHED
+    assert sorted(_duty_as_seen(db, by_planners=False)["staff"]) == sorted([was["staff_id"], other])
+
+
 def test_a_role_that_cannot_publish_only_ever_drafts(monkeypatch):
     # The store refuses a publish without the right, whatever the page shows.
     db = store.Store.open("sample", seed=C.ROOT / "does-not-exist.json")

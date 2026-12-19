@@ -292,8 +292,13 @@ def on_mask(events: pd.DataFrame, staff_id: str) -> pd.Series:
 
 
 def volunteers_added(ev) -> list[str]:
-    """The volunteers who picked up a spot on this event in Roundup and are still on it (ids: never shown)."""
-    return [t.split(":", 1)[1] for t in _tags_of(ev) if str(t).startswith(VOL_ADDED_TAG + ":")]
+    """The volunteers who picked up a spot on this event in Roundup and are still on it (ids: never shown), each
+    once. Someone listed on the booking as well (invited in Outlook since, say) is on it anyway: they aren't
+    counted again, and fill none of the spots it still asks for (needs.needs_of)."""
+    staff = ev.get("staff") if isinstance(ev, dict) else ev["staff"]
+    listed = {str(s) for s in staff} if isinstance(staff, (list, tuple)) else set()
+    added = dict.fromkeys(str(t).split(":", 1)[1] for t in _tags_of(ev) if str(t).startswith(VOL_ADDED_TAG + ":"))
+    return [sid for sid in added if sid not in listed]
 
 
 # ---------------------------------------------------------------------------

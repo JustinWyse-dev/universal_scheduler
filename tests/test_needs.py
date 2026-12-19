@@ -5,6 +5,7 @@ runs on the invented sample, with data/raw/ pointed at an empty folder and the c
 from __future__ import annotations
 
 import html
+import re
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -422,6 +423,34 @@ def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     assert len(new) == 1 and (new.iloc[0]["value"], new.iloc[0]["status"]) == (sid, "draft")
     assert "needs_free_asg" not in at.session_state  # the pop-up closed, and said what it did
     assert any("Draft added" in t.value for t in at.toast)
+
+
+def _free_rows(node) -> set[str]:
+    """The names Who's free lists (each row's title is the name, then the level if there is one)."""
+    return {html.unescape(t).split(" · ")[0] for m in node.markdown
+            for t in re.findall(r"<div class='rb-todo-title'>(.*?)</div>", m.value)}
+
+
+def test_whos_free_for_a_booking_leaves_out_who_said_they_cant_make_it(needs_page, sample_snapshot):
+    """The sample's one "can't make it": taken off the booking, that person looks free then. Who's free for that
+    time (the booking's program and time block) leaves them out, as Who could cover does: put back on, they'd
+    come straight off again until they confirm it themselves."""
+    from roundup import offers, store
+    gone = planning.declines(planning.Plans.from_store(store.Store.open("sample"))).iloc[0]
+    ev = sample_snapshot.events.set_index("event_id").loc[gone["event_id"]]
+    code = str(ev["program_code"]).split("/")[0]
+    name = sample_snapshot.staff.set_index("staff_id").loc[gone["staff_id"], "name"]
+    at = needs_page(PM, {"day": f"{ev['start']:%Y-%m-%d}"})
+    at.selectbox(key="free_code").set_value(code).run()
+    [block] = [b["label"] for b in needs.time_blocks(code) if b["start"] == ev["start"].time()]
+    at.selectbox(key="free_block").set_value(block).run()
+    assert errors(at) == []
+    free = _free_rows(_tab(at, "Who's free"))
+    assert free and name not in free
+    # Several bookings then: someone who said no to only one of them could still take another, so they stay.
+    one = {"event_id": "a", "tags": [f"{planning.DECLINED_TAG}:{gone['staff_id']}"]}
+    assert offers.declined_all([one], None) == {gone["staff_id"]}
+    assert offers.declined_all([one, {"event_id": "b", "tags": []}], None) == set() == offers.declined_all([], None)
 
 
 def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sample_snapshot):
