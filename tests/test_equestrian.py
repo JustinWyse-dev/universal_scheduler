@@ -4,6 +4,7 @@ page's Volunteer spots and Day sheet.
 Every name, horse and group here is invented.
 """
 import html
+import json
 import re
 from datetime import datetime, time
 
@@ -328,3 +329,74 @@ def test_the_day_sheet_is_a_board_that_never_cuts_a_volunteer_line(equestrian_pa
     # The whole line, roles and all, in its own cell: it wraps, never cut.
     lines = [html.unescape(x) for x in re.findall(r'<td data-label="Volunteers">([^<]*)</td>', board)]
     assert any(re.fullmatch(r"\d+ of \d+ filled\u00a0· \w.+", x) for x in lines), lines
+
+
+# ---------------------------------------------------------------------------
+# Spots picked up in Roundup count on the Day sheet and in Volunteer spots, as Open needs counts them
+# ---------------------------------------------------------------------------
+def test_a_spot_picked_up_in_roundup_fills_one_and_a_volunteer_who_cant_make_it_opens_one():
+    from roundup import planning
+    from roundup.views import programs
+
+    added, declined = f"{planning.VOL_ADDED_TAG}:wren-vale", f"{planning.DECLINED_VOL_TAG}:rue-aster"
+    assert programs._eq_filled({"tags": ["private"]}, 1, 2) == 1  # the sheet's count
+    assert programs._eq_filled({"tags": ["private", added]}, 1, 2) == 2
+    assert programs._eq_filled({"tags": [declined]}, 1, 2) == 0
+    assert programs._eq_filled(pd.Series({"tags": [added], "staff": []}), 0, 1) == 1  # an event row reads the same
+    # Never below none or above the lesson's spots.
+    assert programs._eq_filled({"tags": [added, f"{planning.VOL_ADDED_TAG}:lark-moss"]}, 2, 2) == 2
+    assert programs._eq_filled({"tags": [declined, f"{planning.DECLINED_VOL_TAG}:sage-fern"]}, 1, 2) == 0
+    # A sheet row with no event keeps the sheet's count.
+    assert programs._eq_filled(None, 1, 2) == 1
+
+
+def test_a_spot_picked_up_in_roundup_shows_on_the_day_sheet_and_in_volunteer_spots(monkeypatch, tmp_path):
+    from roundup import store
+
+    from .test_pages import run_page
+    from .test_todo import _store
+
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 9, 0))  # before that day's lessons
+    at = run_page(monkeypatch, "programs", "Program manager", {"cal": "equestrian", "day": "2026-12-08"})
+    assert not at.exception
+
+    def day_sheet() -> dict[str, str]:
+        """{event id: its Volunteers line} from the Day sheet board (each lesson is a button that opens it)."""
+        [board] = [m.value for m in at.markdown if 'aria-label="Day sheet, Tuesday, December 8"' in m.value]
+        out = {}
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", board, flags=re.S):
+            opens = re.search(r'data-rb-open="([^"]*)"', row)
+            line = re.search(r'<td data-label="Volunteers">([^<]*)</td>', row)
+            if opens and line:
+                [eid] = json.loads(html.unescape(opens.group(1)))["ids"]
+                out[eid] = html.unescape(line.group(1)).replace("\u00a0", " ")
+        return out
+
+    def filled(text: str) -> tuple[int, int]:  # "1 of 2 filled · Leader, Sidewalker" -> (1, 2)
+        m = re.match(r"(\d+) of (\d+) filled", text)
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+    def still_open() -> int:
+        found = [re.search(r"<b>(\d+)</b> still open", m.value) for m in at.markdown]
+        return int(next(f for f in found if f).group(1))
+
+    before, open_before = day_sheet(), still_open()
+    # A lesson that day with a volunteer spot still open, found from the invented sample (never a fixed id).
+    snap = data.load_snapshot("sample")
+    day = snap.events[(snap.events["source"] == E.SOURCE) & (snap.events["event_type"] != "MOD")
+                      & (snap.events["start"].dt.date == datetime(2026, 12, 8).date())]
+    lesson = next(k for k, v in before.items() if k in set(day["event_id"]) and filled(v)[0] < filled(v)[1])
+    volunteer = snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"].iloc[0]
+    db = _store(at)
+    db.offer_shift("Program manager", lesson, "volunteers", [volunteer])
+    offers = db.rows("shift_offers")
+    offer = int(offers[(offers["staff_id"] == volunteer) & (offers["event_id"] == lesson)].iloc[-1]["id"])
+    assert db.take_offer("Volunteer", volunteer, offer) == store.TAKE_OK
+    at.run()
+    assert not at.exception
+    have, spots = filled(before[lesson])
+    assert filled(day_sheet()[lesson]) == (have + 1, spots)
+    assert still_open() == open_before - 1

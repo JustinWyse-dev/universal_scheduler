@@ -408,7 +408,7 @@ def test_a_ski_day_past_roundups_salesforce_copy_says_it_isnt_in_it_yet(monkeypa
 
 
 def test_the_tv_board_button_opens_the_live_board():
-    # The board as the screen upstairs shows it, today: never a day picked here (its `&day=` is for the tests).
+    # The board as the screen upstairs shows it, today: never a day picked here (the board never takes `?day=`).
     [call] = [c for c in ast.walk(ast.parse(SOURCE)) if isinstance(c, ast.Call)
               and getattr(c.func, "attr", None) == "link_button" and getattr(c.args[0], "value", "") == "Open the TV board"]
     assert getattr(call.args[1], "value", None) == "./?board=ski-tv"
