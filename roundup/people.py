@@ -27,6 +27,8 @@ PARTICIPANT_TYPES = ("individual lesson", "session", "offering", "day group", "o
 
 _INITIALS_RE = re.compile(r"(?<![A-Za-z])(?:[A-Z]\.){1,3}(?![A-Za-z])")
 _NEEDED_RE = re.compile(r"(\d+)\s*(?:more\s+)?(?:volunteers?|interns?|people)?\s*needed", re.I)
+_COUNT_NEEDED_RE = re.compile(r"\d+ needed")  # what who() makes of a note line asking for people
+_COUNTED_RE = re.compile(r"\d+ volunteers?\b")  # counted(): says what it counts, so no "Vol: " before it
 _HELPERS_HEAD_RE = re.compile(r"^(?:interns?\s*/\s*volunteers?|volunteers?|interns?)$", re.I)
 _SPLIT_RE = re.compile(r"\s*(?:,|&|\band\b|;)\s*")
 
@@ -179,10 +181,20 @@ def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
     return {"teach": teach, "vol": vol, "part": participants(ev)}
 
 
-def _glance_bits(w: dict[str, list[str]], title: str, limit: int) -> list[tuple[str, str]]:
+def counted(vol: list[str]) -> list[str]:
+    """Volunteers where they may not be named (ui.Context.volunteer_names_ok): how many, and "2 needed" as it
+    is. ["Remy A.", "Sam R."] -> ["2 volunteers"]."""
+    needed = [x for x in vol if _COUNT_NEEDED_RE.fullmatch(x)]
+    n = len(vol) - len(needed)
+    return ([f"{n} volunteer" + ("" if n == 1 else "s")] if n else []) + needed
+
+
+def _glance_bits(w: dict[str, list[str]], title: str, limit: int, vol_names: bool = True) -> list[tuple[str, str]]:
     bits = []
     for kind in ("teach", "vol", "part"):
         items = list(w.get(kind) or [])
+        if kind == "vol" and not vol_names:
+            items = counted(items)
         if kind == "part" and title:
             # Initials stay (they say who the lesson is for); a group named in the title becomes "group".
             kept = [x for x in items if x not in title or _INITIALS_RE.fullmatch(x)]
@@ -200,23 +212,31 @@ def _words(event_type: str | None) -> dict[str, str]:
 
 
 def glance(w: dict[str, list[str]], title: str = "", limit: int = 2, style: str = "text",
-           event_type: str | None = None) -> str:
-    """Who, short enough for a calendar box. A group already named in the title isn't named twice.
+           event_type: str | None = None, vol_names: bool = True) -> str:
+    """Who, short enough for a calendar box. A group already named in the title isn't named twice. Volunteers
+    are named (first name and initial) only with `vol_names` (ui.Context.volunteer_names_ok); otherwise
+    counted: "Sawyer T. · 2 volunteers".
 
     style "text": "Sawyer T. · Vol: 2 needed · 12 of 15" (calendar boxes, chart tooltips);
     "md": the same with Streamlit's :material/…: icons (button labels, captions);
     "html": icons hidden from screen readers, with the words spoken instead ("Attending: " for people at a
     meeting, when `event_type` says it is one)."""
     from . import icons
-    bits = _glance_bits(w, title, limit)
+    bits = _glance_bits(w, title, limit, vol_names)
     if style == "md":
         return " · ".join(f"{icons.md(MARKS[k])} {v}" for k, v in bits)
     if style == "html":
         import html as _html
         words = _words(event_type)
-        return " · ".join(f"<span class='rb-who'>{icons.icon(MARKS[k])}<span class='rb-sr'>{words[k]}: </span>"
+        said = {k: f"<span class='rb-sr'>{words[k]}: </span>" for k in words}
+        return " · ".join(f"<span class='rb-who'>{icons.icon(MARKS[k])}{'' if _says_itself(k, v) else said[k]}"
                           f"{_html.escape(v)}</span>" for k, v in bits)
-    return " · ".join(f"{TEXT_PREFIX[k]}{v}" for k, v in bits)
+    return " · ".join(f"{'' if _says_itself(k, v) else TEXT_PREFIX[k]}{v}" for k, v in bits)
+
+
+def _says_itself(kind: str, value: str) -> bool:
+    """"2 volunteers" (counted) needs no "Vol: " or "Volunteering: " before it; "Vol: 2 needed" does."""
+    return kind == "vol" and bool(_COUNTED_RE.match(value))
 
 
 def worded(w: dict[str, list[str]], event_type: str | None = None) -> list[tuple[str, str]]:

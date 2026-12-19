@@ -91,3 +91,31 @@ def test_the_word_for_the_people_on_it_fits_the_event():
     assert "Attending: " in said and "Teaching" not in said
     assert "Teaching: " in people.glance(w, style="html")  # no event known: the general word
     assert people.LEGEND == "teaching · volunteering · participating"
+
+
+def test_glance_names_volunteers_only_where_names_may_show():
+    """Home's timeline, Conflicts' lines and the program week cards (ui.glance) name a volunteer by first name and
+    initial only where the rules allow it (ctx.volunteer_names_ok); otherwise they count: "2 volunteers"."""
+    from types import SimpleNamespace
+
+    from roundup import ui
+    w = {"teach": ["Sawyer T."], "vol": ["Remy A.", "Hollis"], "part": []}
+    assert people.glance(w) == "Sawyer T. · Vol: Remy A., Hollis"
+    assert people.glance(w, vol_names=False) == "Sawyer T. · 2 volunteers"
+    assert people.glance({"vol": ["Remy A."]}, vol_names=False) == "1 volunteer"
+    asked = {"teach": [], "vol": ["Remy A.", "3 needed"], "part": []}
+    assert people.glance(asked, vol_names=False) == "1 volunteer, 3 needed"
+    assert people.glance({"vol": ["3 needed"]}, vol_names=False) == "Vol: 3 needed"  # a count either way
+    md = people.glance(w, style="md", vol_names=False)
+    html = people.glance(w, style="html", vol_names=False)
+    assert md.endswith(":material/volunteer_activism: 2 volunteers") and "2 volunteers</span>" in html
+    assert "Volunteering: " not in html  # "2 volunteers" says what it counts
+    for said in (md, html):
+        assert "Remy" not in said and "Hollis" not in said
+
+    ev = _ev(staff=["sawyer-tamarack", "remy-aspen"], notes="Interns/Volunteer: Hollis")
+    for names_ok, seen in ((True, "Sawyer T. · Vol: Remy A., Hollis"), (False, "Sawyer T. · 2 volunteers")):
+        ctx = SimpleNamespace(roster=ROSTER, volunteer_names_ok=names_ok)
+        assert ui.glance(ev, ctx) == seen
+        assert ("Remy" in ui.glance(ev, ctx, style="html")) is names_ok
+        assert ("Remy" in ui.glance(ev, ctx, style="md")) is names_ok

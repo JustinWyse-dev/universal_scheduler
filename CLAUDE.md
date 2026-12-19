@@ -26,7 +26,8 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
 5. **Metabase tables.** Don't use `aa.experiences` (participant-level and sensitive). Never use
    `aa.month_totals` or `aa.month_totals_v2`.
 6. **Roles.** Locally and on the public demo there is no login: the sidebar "View as" selector simulates
-   roles (`?as=manager` in the address picks one). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
+   roles (`?as=manager` in the address picks one; its person picker opens on someone with a booking in the next
+   `ui.SOON_DAYS` days, `ui.on_soon`). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
    the role comes from the person's Microsoft Entra app role and "View as" is locked, except for an admin
    (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or person (starting as
    Leadership): the header says "Admin viewing as …", and what they change is saved as that role and
@@ -78,7 +79,10 @@ text and the Details panel. Sample mode always uses invented names. Real mode sh
 `SHOW_VOLUNTEER_NAMES` (env `ROUNDUP_SHOW_VOLUNTEER_NAMES`, off by default) is on; otherwise it shows
 counts ("2 of 3 volunteers"). An admin's "View as" follows the same switch: with it off, volunteers are
 "Volunteer 1", "Volunteer 2" and so on, and the header says only "Volunteer" (`ui.volunteer_names_shown`,
-`View.hide_name`). Never on the TV board, in exports, in screenshots or in committed files.
+`View.hide_name`). Home's timeline, Conflicts' lines and the program week cards (`ui.glance`) follow the same
+switch: with it off they count ("2 volunteers"). Staff & hours (`views/staff.py`) lists staff only: volunteers
+are one counted line under the filters, never a row, a name, hours or pay. Never on the TV board, in exports,
+in screenshots or in committed files.
 
 **Status colors (approved Dec 16, 2026).** One status per event, from `roundup/readiness.py`
 (`status_of`), colors from `roundup/theme.py`: red "No instructor" (filled, ✕) beats orange "Needs
@@ -150,8 +154,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **TV board live**: `views/tv.py` reloads every `TV_REFRESH_SECONDS`; `tv.track` compares each reload
   with the last, so a lesson or shift changed in Roundup says "Just updated" and a shift picked up says
   "Just filled" (never by whom) for `TV_UPDATED_MINUTES`; under the clock, "Last change in Roundup"
-  (`Store.last_change`). Sample mode hides the invented schedule's "as of" date. `/home` opens Home
-  (Home is the first page, at `/`; `app.page_home_address`).
+  (`Store.last_change`). It always shows now: today on Utah's clock (`data.mountain_now`), in both modes;
+  `?day=` never moves it, and after the day's last lesson it shows the next day with lessons within
+  `TV_LOOK_AHEAD_DAYS`, labelled "Tomorrow" or "Next". Sample mode hides the invented schedule's "as of"
+  date. `/home` opens Home (Home is the first page, at `/`; `app.page_home_address`).
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
@@ -163,8 +169,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   in that week (`roundup/sampleshift.py`), built once per week in `<temp>/roundup-sample/` with its own
   store seed and rule results worked out from the moved snapshot. Turn it off with
   `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"` (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it
-  off, so tests see the committed dates.
-  Tests: `tests/test_sampleshift.py`.
+  off, so tests see the committed dates. Every organisation the sample invents is "Sample ...", and nothing
+  in data/sample says "demo"; the planted availability requests are named from their first day.
+  Tests: `tests/test_sampleshift.py`, `tests/test_sample_names.py`.
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
   `roundup.sample_data`), `snapshot.py` (today's Metabase CSVs, renamed through the mapping) and
@@ -236,8 +243,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   nobody looks double-booked); the comparison is `Snapshot.eq_sync`. Sheet lessons have no program code
   (no time-block rules). The Equestrian page (`programs.view_equestrian`) has Day sheet, Week, Horses,
   Volunteer spots, Sheet and Outlook and Sheet and GoMeddo. The Day sheet is a board (`_board`), never a
-  table cut off at its side: its words wrap, each lesson's notes sit under it, and it opens Details. Tests:
-  `tests/test_equestrian.py`.
+  table cut off at its side: its words wrap, each lesson's notes sit under it, and it opens Details. Spots
+  picked up in Roundup count on the Day sheet and in Volunteer spots (`programs._eq_filled`); "Lessons that
+  still need volunteers" lists only lessons still to come. Tests: `tests/test_equestrian.py`.
 - **Ski sheet and Salesforce**: `roundup/skisync.py`. Salesforce knows what is booked and never lists an
   instructor; the ski sheet knows who teaches. They are matched by day and half day and compared as
   totals, never booking by booking (that would take participant records). Never add instructors to a
@@ -249,8 +257,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   needs the session's context (`_cell(..., ctx=ctx)`; never a module-level copy). A week that runs past
   where a board's sources stop (`programs._VIEW_SOURCES`) says so in one line. Lodge's Turnovers tab
   lists the next 14 days and flags a day the whole lodge turns over. A row with nothing in it is marked
-  (`rb-blank`) and says "None" as a card. A renamed tab keeps its old address (`_OLD_TABS`). Tests:
-  `tests/test_programs_board.py`.
+  (`rb-blank`) and says "None" as a card. A renamed tab keeps its old address (`_OLD_TABS`). A staff member
+  or volunteer opens on their own program (`programs._own_cal`: their department's calendar, else the one
+  with most of their bookings in the next 14 days, else Ski & Snowboard; `?cal=` still wins) without the
+  planners' tabs (`programs._role_tabs`: the ski Calendar and Salesforce match, Equestrian's Sheet and
+  Outlook and Sheet and GoMeddo); a `?tab=` naming one opens the first tab. The Volunteers board counts
+  (one row per booking, each day's volunteers and a daily total) and names nobody. A week puts 7, 4, 2 or
+  1 days to a row by the room it has (`WEEK_CSS`). Tests: `tests/test_programs_board.py`,
+  `tests/test_programs_people.py`.
 - **Ski section and TV board**: `view_ski` in `views/programs.py` has Day, Week, Season, Front of
   house, Back of house, CE trainings, Calendar and Salesforce match (short names: one row at 1366 px). Volunteer shifts and CE
   sign-ups come in as counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file
@@ -260,7 +274,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   programs); "View as: Display (TV board)" shows every program. `app.py` sends them all there before the
   page menu. Each booking shows once
   (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
-  still needs. Only horses on the roster are named as horses (`tv.horse_names`). The band shows Home's
+  still needs. Only horses on the roster are named as horses (`tv.horse_names`). The band says whom to
+  ask (`views/tv.how_to_help`: the volunteer team for volunteer spots, a program manager for an instructor
+  or staff); only with a shift offered in Roundup on it does it say to pick it up on Home and show Home's
   short address: `TV_HOME_ADDRESS` (env `ROUNDUP_TV_HOME_ADDRESS`), else the board's own address (with
   sample data or sign-in on only), never this computer's. Settings `TV_*` in `config.py`. Only
   instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
@@ -307,7 +323,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. Every page is registered
   with `st.navigation(position="hidden")`; the menu is `ui.page_menu` in the sidebar: each role's own
   sections, grouped by task (`ui.MENUS`; `ui.MENU_GROUPS`: Today, Fix, Plan, People; short labels in
-  `ui.MENU_LABELS`), then "More pages" (`ui.MENU_HIDE` leaves out what a role never needs). On a
+  `ui.MENU_LABELS`; a role that plans reads "Someone's schedule", `ui.PLANNER_LABELS` and `ui.menu_label`),
+  then "More pages" (`ui.MENU_HIDE` leaves out what a role never needs). Such a page also stays closed to
+  that role when opened by its address: app.py's `page_closed` shows its name, who it is for (the roles
+  whose own menu has it) and Go to Home, after the header, and draws nothing of the page. It is a
+  deny-list, so a new page is open to every role until `ui.MENU_HIDE` lists it (`tests/test_page_gate.py`).
+  Details fits the role (`ui.plans_here`): ways to fix a booking and who needs to know only for a role that
+  plans; a staff member or volunteer gets what it still needs in plain lines (`ui.need_lines`) and only the
+  hits they would see on Conflicts. Lodge & operations' attention strip counts only vehicles, rooms, shared
+  equipment and lodge turnovers (`ui.LODGE_RULES`, `ui._lodge_strip`). On a
   phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
   badge, Data as of, Viewing as); the attention strip shows only for planning roles on
@@ -328,7 +352,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   for the title's longest word and Help's label (a phone, or large text with the side menu open), Help shows
   only its icon and still reads "Help"; a page's own title row
   (`access.PAGE_TITLE_ROW`) measures itself for this (a CSS container query) and makes its title smaller
-  when narrower still. Every page but the TV board has exactly one h1 and one Help (`tests/test_pages.py`).
+  when narrower still. Every page but the TV board has exactly one h1 and one Help (`tests/test_pages.py`);
+  a closed page (`app.page_closed`) has its h1 and no Help, which would describe a page the person can't use.
   `help.empty` is an empty list that says what is empty, for which dates and what to do. app.py runs every
   page through `help.run_page(nav)`, which shows "This page couldn't load" instead of a broken page, and calls
   `help.quiet_errors_when_deployed()` right after st.set_page_config, so a deployed copy hides error
@@ -340,7 +365,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
   manager), the schedule with a rail (top three things needing attention, on duty, availability), and
   Tomorrow / Who's working / Vehicles & rooms in tabs. A staff member or volunteer gets "My day": their
-  To do first, then their day and the next 7 days.
+  To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
+  stays listed, muted, with "I can make it after all", and nothing to do with nothing booked is one empty
+  state with "Tell us when you're free". The tiles (`home.day_tiles`, worked out without drawing them) are
+  a number and a few words, with help for the rest, and each count matches the list it opens: the red tile
+  counts only what an instructor teaches (`todo.TEACH_TYPES`), and a duty or shift with nobody on it counts
+  with what needs people. Group reservations' tiles are groups, bookings on hold or requested over the next
+  `todo.HOLD_DAYS` days (`todo.on_hold`, what To do follows up on), lodge rooms booked and conflicts.
 - **To do and shift answers**: `roundup/todo.py` (pure: each role's items, most urgent first) drawn by
   Home's To do panel. "Confirm" / "Can't make it" buttons are `views/answer.py` (Home and My schedule);
   answers live in store table `confirmations` (`store.confirm_shift`; right `confirm` answers for
@@ -352,7 +383,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   planners only and never written to the audit log. A sub (a published assignment whose `replaces` names
   the person they stand in for) is asked to confirm "Cover … for Pat E.". Someone no longer on the staff
   list is "Someone" there and in "can't make it" (`todo._who`, as `ui.name_or_someone`), never an id.
-  Tests: `tests/test_todo.py`.
+  Items due today and late ones are ordered by kind (`todo.KIND_ORDER`: a shift someone can't make, a
+  lesson with no instructor, approvals, drafts, conflicts, holds, follow-ups, volunteer spots); a due date
+  with no time counts as the end of that day. A program manager's volunteer spots are for information only
+  (the volunteer team fills them). Each fact once: the day in when, the hours and place in the detail.
+  "Confirm all" reads "Confirm both" for two (`answer.confirm_all_label`). Tests: `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
@@ -466,14 +501,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   a row, never a bar torn in two, and one with a single choice is `required=True`. The page keeps its scroll
   bar's room from the start (`scrollbar-gutter: stable` in `ui._frame_css`; the TV board takes it back), so a
   bar that arrives while a page is drawn never narrows it and rewraps a row; the attention strip's size is
-  there too, and a placeholder as tall as a link holds its links' row while they load. Tests:
+  there too, and a placeholder as tall as a link holds its links' row while they load. A page link in a
+  pop-up wraps between words (`[data-testid="stDialog"] [data-testid="stPageLink"] p`). Tests:
   `tests/test_polish_*.py`; `tests/layout_check.py` (below) opens every page as every role at 375, 768,
   1366 and 1920 px with each Accessibility & display setting.
 - **Words on screen**: plain ones. "Salesforce", not "Portal"; a vehicle or room with two bookings at
   once is "double-booked", not a "collision"; a lesson "needs an instructor". Write real plurals
   ("1 day off", "2 days off"), never "day(s)". A time, a date or a name never splits across two lines and
   no line starts with "·": rule messages, booking lines, dates and program board cells (`programs._cell`)
-  go through `ui.keep_together` (no-break spaces) before they are escaped.
+  go through `ui.keep_together` (no-break spaces) before they are escaped. The people on an event are
+  "Teaching" a lesson, program or training, "Attending" a meeting, "Away" on time off, otherwise "On it"
+  (`people.teach_word`).
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
   accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
   signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in
@@ -516,6 +554,10 @@ as soon as it is done, after the name scan.)
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+Never edit a file under `roundup/` (or merge into the worktree) while pytest runs there: app.py's
+`code_reload` then reloads Roundup's modules inside the test process, so monkeypatches land on old modules,
+tests fail that pass alone, and `tests/test_perf.py` may rewrite `data/sample/rule_results.json`.
 
 Then start the app headless and confirm every page loads in both modes:
 

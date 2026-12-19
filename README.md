@@ -25,6 +25,8 @@ still has to make, each with what Roundup does until then, are in [docs/DECISION
 The menu is in the sidebar, beside the page on a computer and behind the menu button on a phone. Each role
 sees its own pages first, grouped by task under **Today**, **Fix**, **Plan** and **People** (a program
 manager has all four; a staff member **Today** and **Plan**), and every other page under **More pages**.
+A page a staff member or volunteer never needs (Assignments, Staff & hours and the like) isn't in their menu,
+and its address shows only who the page is for, with a link to Home.
 Every page has **Help** beside its title: what the page answers, what to do there, where its data comes
 from, and what the colors and marks mean.
 
@@ -42,7 +44,7 @@ from, and what the colors and marks mean.
 | Booking | **Build a group schedule** (a draft day for a group, checked against every rule) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed) |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, and organizations to invite back |
 | Conflicts | Every rule hit with its evidence, a suggested fix, the rule's source and source links. Show conflicts, checks or **approved exceptions** (the role the rules catalog names can approve an exception: it stays listed, marked Approved, and can be withdrawn); dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
-| Staff & hours | Weekly hours scheduled on the shared calendars, each person's instructor level, days off, flags against the staffing rules; tick a person in the table to see their week, day by day |
+| Staff & hours | Weekly hours scheduled on the shared calendars, each person's instructor level, days off, flags against the staffing rules; tick a person in the table to see their week, day by day. Staff only: volunteers are counted, never listed |
 | Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
 | About the data | When each source was last read ("Out of date" when it's old or a read failed), what was loaded, what couldn't be read, and what still needs confirming |
 
@@ -233,6 +235,10 @@ lesson, instructor, rider initials or a group's head count, and where (offsite l
 starting soon are highlighted, lessons that need an instructor are pinned at the top, and flex and
 on-call instructors are along the bottom.
 
+- It always shows now: today, on Utah's clock, in both modes. A day in the address (`?day=`) never moves
+  it. Once the day's last lesson is over it shows the next day with lessons within
+  `TV_LOOK_AHEAD_DAYS` (7), labelled "Tomorrow" or "Next".
+
 - It's live. It pages through the day by itself (`TV_PAGE_SECONDS`) and reloads the schedule, with
   Roundup's published plans, every 15 seconds (`TV_REFRESH_SECONDS`) without reloading the page. Under
   the clock, "Live · refreshed" gives the time of the last reload, and "Last change in Roundup" the time
@@ -241,9 +247,10 @@ on-call instructors are along the bottom.
 - A lesson or shift changed in Roundup says "Just updated" for a few minutes (`TV_UPDATED_MINUTES`), and
   a shift someone picked up says "Just filled", never by whom.
 - **Shifts to pick up**, under the lessons: what still needs an instructor, staff or volunteers in the
-  coming days, counted, with how to help (pick it up on Roundup's Home page, or tell a program manager).
-  A shift a program manager offered in Roundup says "Offered on Home", never to whom, and leaves the list
-  once someone takes it.
+  coming days, counted, and whom to ask: the volunteer team for volunteer spots, a program manager for an
+  instructor or staff. A shift a program manager offered in Roundup says "Offered on Home", never to whom,
+  and leaves the list once someone takes it; only then does the band say the people asked pick it up on
+  their Home page.
 - It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only). The sample's
   invented "as of" date isn't shown, so a live board never looks old.
 - Only instructor names, rider initials and horse names appear: never notes, support needs, other
@@ -251,12 +258,11 @@ on-call instructors are along the bottom.
   the horse roster.
 - Each booking shows once, as on every other page: a Salesforce offering and its Outlook or sheet entry
   are one row (the one that says who teaches), with the more cautious status of the two.
-- The band gives the short address of Roundup's Home to type into a phone: the address the board is open
-  at, or `ROUNDUP_TV_HOME_ADDRESS` where a proxy hides it. On NAC's own copy without sign-in it shows only
-  the setting, so a lobby screen never advertises an address that opens Roundup with no login.
-- "View as: Display (TV board)" shows the same board inside the app. In sample mode `&day=YYYY-MM-DD`
-  opens it on another day, and its clock starts at 8:45 AM (used by the tests); without it the board
-  shows today, live.
+- With an offered shift on it, the band gives the short address of Roundup's Home to type into a phone:
+  the address the board is open at, or `ROUNDUP_TV_HOME_ADDRESS` where a proxy hides it. On NAC's own copy
+  without sign-in it shows only the setting, so a lobby screen never advertises an address that opens
+  Roundup with no login.
+- "View as: Display (TV board)" shows the same board inside the app, live, as the wall does.
 
 #### How ski lessons line up with Salesforce
 

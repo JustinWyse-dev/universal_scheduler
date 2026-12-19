@@ -2533,10 +2533,13 @@ def who(ev, ctx: Context, short: bool = True) -> dict[str, list[str]]:
 def glance(ev, ctx: Context | None, limit: int = 2, style: str = "text") -> str:
     """Who teaches, volunteers and takes part ("Sawyer T. · Vol: 2 needed · 12 of 15"), or "" when nobody
     is known. style "md" and "html" put icons in front (roundup/people.py); "html" says what they're doing
-    to a screen reader in the event's own word ("Teaching", "Attending" a meeting: people.teach_word)."""
+    to a screen reader in the event's own word ("Teaching", "Attending" a meeting: people.teach_word).
+    Volunteers are named (first name and initial) only where the rules allow it (ctx.volunteer_names_ok),
+    otherwise counted ("2 volunteers"): Home's timeline, Conflicts' lines and the program week cards."""
     if ctx is None:
         return ""
-    return people.glance(who(ev, ctx), str(ev["title"]), limit, style, event_type=ev.get("event_type"))
+    return people.glance(who(ev, ctx), str(ev["title"]), limit, style, event_type=ev.get("event_type"),
+                         vol_names=ctx.volunteer_names_ok)
 
 
 def who_legend() -> str:
