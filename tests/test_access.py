@@ -202,6 +202,29 @@ def test_help_beside_a_title_never_splits_a_word():
     assert "14\u2060–\u206018" in calendar_view._title("Week", date(2026, 12, 14), date(2026, 12, 18))
 
 
+def test_a_title_beside_help_wraps_only_between_whole_parts():
+    """A title beside Help that takes two lines or more wraps where its lines come out even, and never between
+    parts that belong together (help.title_words): "Week of December 14 –" / "20, 2026" on Program schedules,
+    "Saturday, December" / "19, 2026" on the Calendar's Day, a year alone, a line starting with "·". A month may
+    still part from its day: a whole date with its year is wider than a phone's line at extra-large text."""
+    from datetime import date
+
+    from roundup import help as page_help
+    from roundup import ui
+    from roundup.views import programs
+    ui_src = Path(ui.__file__).read_text(encoding="utf-8")
+    assert "{access.TITLE_ROWS} h1 {{ text-wrap:balance; }}" in ui_src
+    words = page_help.title_words
+    assert words("Open needs · Saturday, December 19") == "Open needs\u00a0· Saturday, December 19"
+    assert words("Saturday, December 19, 2026") == "Saturday, December 19,\u00a02026"
+    assert words("December 28 – January 3, 2027") == "December 28\u00a0– January 3,\u00a02027"
+    assert words("Sam R.'s schedule") == "Sam\u00a0R.'s schedule"
+    assert words("Assignments") == "Assignments"
+    # Program schedules writes its week as the Calendar does, the days joined; across months each date whole.
+    assert programs.week_span(date(2026, 12, 14)) == "December 14\u2060–\u206020, 2026"
+    assert words(programs.week_span(date(2026, 12, 28))) == "Dec\u00a028\u00a0– Jan\u00a03,\u00a02027"
+
+
 def test_phone_calendar_toolbar_keeps_to_one_line():
     # Today, back, forward and the view menu share one line: the menu (a drop-down on a phone) shrinks first.
     phone = _phone_rules(access.RESPONSIVE_CSS)
@@ -297,7 +320,15 @@ def test_roomy_calendar_gives_days_room_and_compact_fits_the_screen(monkeypatch)
     monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="roomy"))
     roomy_week = calendar_view._spacing_css("Week")
     # The width grows with the text size; the frame's page scrolls sideways on its own past it.
-    assert "min-width: calc((70rem + 4rem) * var(--rb-text, 1))" in roomy_week
+    assert ".fc { min-width: calc((70rem + 4rem) * var(--rb-text, 1)); }" in roomy_week
+    assert "min-width: calc((50rem + 4rem) * var(--rb-text, 1))" in calendar_view._spacing_css("Work week")
+    # A frame that holds seven days at 7.5rem shows the whole week (beside the menu at 1366 px, the polish review,
+    # Dec 19); a narrower one (a phone, a tablet) keeps 10rem days and scrolls, rather than squeeze its cards.
+    fits = "{ .fc { min-width: calc((52.5rem + 4rem) * var(--rb-text, 1)); } }"
+    assert f"@media (min-width: 904px) {fits}" in roomy_week
+    assert f"@media (min-width: 1356px) {fits}" in calendar_view._spacing_css("Week", scale=1.5)  # bigger text
+    assert roomy_week.index("70rem") < roomy_week.index("@media (min-width: 904px)")  # and after it, so it wins
+    assert "@media" not in calendar_view._spacing_css("Work week")
     assert "min-width: calc" not in calendar_view._spacing_css("Day")  # one day always has the full width
     monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="compact"))
     assert "min-width: calc" not in calendar_view._spacing_css("Week")
@@ -376,27 +407,38 @@ def test_ticking_a_table_row_opens_that_row(monkeypatch, ids, headings, expected
     import pandas as pd
 
     from roundup import ui
-    opened, reruns = [], []
-    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: _Ticked([1]))
+    opened, bumped, reruns, drawn = [], [], [], {}
+    state: dict = {}
+    monkeypatch.setattr(ui.st, "session_state", state)
+    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: drawn.update(kw))
     monkeypatch.setattr(ui.st, "caption", lambda *a, **kw: None)
-    monkeypatch.setattr(ui.st, "rerun", lambda: reruns.append(True))
+    monkeypatch.setattr(ui.st, "rerun", lambda *a, **kw: reruns.append(True))
     monkeypatch.setattr(ui, "nonce", lambda key: 0)
-    monkeypatch.setattr(ui, "bump", lambda key: None)
+    monkeypatch.setattr(ui, "bump", lambda key: bumped.append(key))
     monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
     ui.event_table(pd.DataFrame({"Event": ["x", "y", "z"]}), ids, "t", "resources", headings=headings)
-    assert opened == [expected] and reruns == [True]
+    # The tick is read by a callback, before the page runs again: one click, one run.
+    assert callable(drawn["on_select"]) and not opened
+    state[drawn["key"]] = _Ticked([1])
+    drawn["on_select"]()
+    assert opened == [expected] and bumped == ["t"] and reruns == []
 
 
 def test_an_untouched_table_opens_nothing(monkeypatch):
     import pandas as pd
 
     from roundup import ui
-    opened = []
-    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: _Ticked([]))
+    opened, drawn = [], {}
+    state: dict = {}
+    monkeypatch.setattr(ui.st, "session_state", state)
+    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: drawn.update(kw))
     monkeypatch.setattr(ui.st, "caption", lambda *a, **kw: None)
     monkeypatch.setattr(ui, "nonce", lambda key: 0)
     monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
     ui.event_table(pd.DataFrame({"Event": ["x"]}), ["e1"], "t", "resources")
+    assert opened == []
+    state[drawn["key"]] = _Ticked([])
+    drawn["on_select"]()
     assert opened == []
 
 

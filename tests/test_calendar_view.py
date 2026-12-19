@@ -212,18 +212,20 @@ def test_each_day_line_sits_under_its_own_day_name():
              WED: cv.DayLine(lessons=4), date(2026, 12, 17): cv.DayLine(lessons=2, conflicts=1)}
     css = cv._day_lines_css(lines, ui.LIGHT, False, False)
     assert '[data-date="2026-12-15"]' in css and '[data-date="2026-12-14"]' not in css  # nothing on Monday
-    # A line breaks only between its parts, after their dots (inside a part, the spaces don't break).
+    # A line breaks between words, never inside one: never before a dot, nor between a part's mark, its number
+    # and the word after it ("✕ 2 need" / "an instructor").
     nb = "\u00a0"
-    assert f"14{nb}lessons{nb}\u00b7 \u2715{nb}2{nb}need{nb}an{nb}instructor" in css
-    assert f"18{nb}of{nb}24{nb}volunteers" in css
+    assert f"14{nb}lessons{nb}\u00b7 \u2715{nb}2{nb}need an instructor" in css
+    assert f"18{nb}of 24 volunteers" in css
     # A screen reader hears the words without the marks.
     assert '/ "14 lessons, 2 need an instructor, 3 need people, 18 of 24 volunteers"' in css
     red = cv.day_bar("red", False, False, ui.LIGHT["card"])
     assert f"border-left-color: {red}; border-left-style: solid; color: {ui.LIGHT['ink']}; font-weight: 700;" in css
-    assert "\u2713 All ready".replace(" ", nb) in css  # a quiet day is said to be ready, in the quiet color
+    assert f"\u2713{nb}All ready" in css  # a quiet day is said to be ready, in the quiet color
     assert f"border-left-style: dashed; color: {ui.LIGHT['ink']}" in css  # a conflict's bar is dashed, as on cards
-    # A part too long for a narrow day (compact spacing, Fit to screen) breaks rather than run into the next day.
-    assert "overflow-wrap: anywhere" in css.splitlines()[0]
+    # A part too long for a narrow day (compact spacing, Fit to screen) wraps between its words rather than run
+    # into the next day, and never splits a word.
+    assert "overflow-wrap: normal" in css.splitlines()[0] and "anywhere" not in css
 
 
 def test_day_lines_count_volunteers_still_needed_on_red_and_short_staffed_lessons():

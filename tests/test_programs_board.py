@@ -85,7 +85,7 @@ def test_two_sessions_each_see_their_own_marks():
     covered = _ctx(_lesson(staff=["inst-a"]))
     red = programs._cell("A.B.", "ski", ids=["lesson-1"], ctx=uncovered)
     green = programs._cell("A.B.", "ski", ids=["lesson-1"], ctx=covered)
-    assert f"rb-st-{readiness.NO_INSTRUCTOR}" in red and "✕ A.B." in red and "No instructor" in red
+    assert f"rb-st-{readiness.NO_INSTRUCTOR}" in red and "✕\u00a0A.B." in red and "No instructor" in red
     assert f"rb-st-{readiness.READY}" in green and "✕" not in green and "No instructor" not in green
     # Drawing one session's board never changes the other's.
     assert programs._cell("A.B.", "ski", ids=["lesson-1"], ctx=uncovered) == red
@@ -258,10 +258,13 @@ def test_the_ski_day_names_a_lessons_volunteers_only_where_names_may_show(monkey
     ctx = ui.Context(snap, pd.DataFrame(), pd.DataFrame(), ui.View(), date(2026, 12, 15))
     named = ctx.volunteer_names_ok
     assert named is (mode == "sample" or names_on)
-    cells = [html.unescape(programs._ski_cell(ctx.by_id[i], ctx, {"vol-w", "vol-r"})) for i in ("one", "two")]
+    raw = [html.unescape(programs._ski_cell(ctx.by_id[i], ctx, {"vol-w", "vol-r"})) for i in ("one", "two")]
+    # A board cell's names keep their first name and initial on one line (ui.keep_together's no-break spaces).
+    cells = [c.replace("\xa0", " ") for c in raw]
     assert "Wren Vale" not in " ".join(cells) and "Rue Aster" not in " ".join(cells)
     if named:
         assert "with Wren V." in cells[0] and "with Wren V., Rue A." in cells[1]
+        assert "Wren\xa0V." in raw[0] and "Rue\xa0A." in raw[1]
     else:
         assert "with 1 volunteer" in cells[0] and "with 2 volunteers" in cells[1]
         assert "Wren" not in " ".join(cells) and "Rue" not in " ".join(cells)

@@ -45,6 +45,20 @@ def when(ev) -> str:
     return f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
 
 
+DONE = "_rb_assign_done"  # the page's own line: a message, or (ok, message)
+NOTES = "_rb_assign_notes"  # {where: (ok, message)}: the line for one card or row
+
+
+def note(message: str, where: str = "", ok: bool = True) -> None:
+    """Say what a button's callback did, for show_done(where) to draw in place on the run the click starts:
+    no st.rerun, so a click is one run. `where` names the card or row it belongs to ("" is the page's own
+    line); `ok=False` is a refusal, said in the same place."""
+    if where:
+        st.session_state.setdefault(NOTES, {})[where] = (ok, message)
+    else:
+        st.session_state[DONE] = (ok, message)
+
+
 def done(message: str) -> None:
     """Say what happened (it survives the rerun) and redraw with the change in the schedule."""
     st.session_state["_rb_assign_done"] = message
@@ -134,10 +148,35 @@ def close_offers(store, role: str, mode: str, table: str, ids: list[int]) -> int
     return offer_view.close_filled(store, role, mode, event_ids) if event_ids else 0
 
 
-def show_done() -> None:
-    msg = st.session_state.pop("_rb_assign_done", None)
-    if msg:
-        st.toast(msg, icon=":material/check_circle:")
+def done_html(message: str, ok: bool = True) -> str:
+    """One quiet line saying what a change did (a refusal on an orange edge), as answer.show_done draws it.
+    No role=status: it is drawn again on every run, and a screen reader would repeat it. Its times, dates and
+    names never split across lines (ui.keep_together)."""
+    return (f"<div class='{'rb-ok' if ok else 'rb-attn'} rb-done'>{icons.icon('ok' if ok else 'block')}"
+            f"{html.escape(ui.keep_together(message))}</div>")
+
+
+def show_done(where: str = "") -> None:
+    """What the last change did, in place: no toast. With no argument the page's own line (what done() or
+    note(message) left); with `where`, the line note(message, where) left for that card or row. Shown once."""
+    if where:
+        found = st.session_state.get(NOTES, {}).pop(where, None)
+    else:
+        found = st.session_state.pop(DONE, None)
+    if not found:
+        return
+    ok, msg = found if isinstance(found, tuple) else (True, found)
+    st.markdown(done_html(msg, ok), unsafe_allow_html=True)
+
+
+def show_rest(prefix: str, start: int) -> None:
+    """At the end of a list whose rows say what a click did in the row's place (note(message, f"{prefix}-{n}")):
+    the lines for rows from `start` on, so one is never left unsaid when the list got shorter meanwhile."""
+    left = st.session_state.get(NOTES, {})
+    spots = [w for w in left if w.startswith(f"{prefix}-") and w[len(prefix) + 1:].isdigit()
+             and int(w[len(prefix) + 1:]) >= start]
+    for where in sorted(spots, key=lambda w: int(w[len(prefix) + 1:])):
+        show_done(where)
 
 
 def mode_note(ctx: ui.Context) -> str:
@@ -161,7 +200,8 @@ def problems_html(found: pd.DataFrame, none_text: str) -> str:
         conflict = v["severity"] == "conflict"
         items.append(f"<div class='rb-attn{'' if conflict else ' rb-attn-check'}'><span class='rb-kind'>"
                      f"{'⚠︎ Conflict' if conflict else 'ⓘ To check'}: {html.escape(v['rule'])}.</span> "
-                     f"{html.escape(v['message'])}<span class='rb-fix'>{html.escape(v['recommendation'])}</span></div>")
+                     f"{html.escape(ui.keep_together(v['message']))}<span class='rb-fix'>"
+                     f"{html.escape(ui.keep_together(v['recommendation']))}</span></div>")
     return "".join(items)
 
 
@@ -261,7 +301,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     kinds = ["staff"] if duty else list(ASSIGN_KINDS)
     if len(kinds) > 1:
         kind = st.segmented_control("Assign", kinds, default=kind if kind in kinds else "staff", key=f"{key}-kind",
-                                    format_func=KIND_WORDS.get) or "staff"
+                                    format_func=KIND_WORDS.get, required=True) or "staff"
     else:
         kind = kinds[0]
     instead = NOBODY
@@ -401,8 +441,8 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
                     f"{html.escape(needs_mod.focus_line(needs_mod.booking_focus(behind)))}</span></div>",
                     unsafe_allow_html=True)
     c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
-    span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span") \
-        or "Next 14 days"
+    span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span",
+                                required=True) or "Next 14 days"
     shown = ui.program_choice(ctx, "asg_dept", container=c2)
     last = day + timedelta(days=6 if span == "Next 7 days" else 13)
     events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
@@ -470,7 +510,7 @@ def _duty_form(ctx: ui.Context, day: date) -> None:
         return
     c1, c2 = st.columns([1.3, 2])
     how = c1.segmented_control("Repeat", ["Once", "Every weekday", "Every day", "Every week"], default="Once",
-                               key="duty_repeat") or "Once"
+                               key="duty_repeat", required=True) or "Once"
     until = first
     if how != "Once":
         until = c2.date_input("Until", value=first + timedelta(days=13), min_value=first,
@@ -621,17 +661,31 @@ def outside_note(ctx: ui.Context) -> None:
                 "program manager.</span></div>", unsafe_allow_html=True)
 
 
+def _decide(ctx: ui.Context, table: str, row_id: int, yes: bool, text: str, where: str) -> None:
+    """Approve or Decline (a callback): what it did is said where the row was."""
+    word = "Approved" if yes else "Declined"
+    try:
+        ctx.store.decide(table, row_id, ctx.view.role, yes, f"{word}: {text}")
+    except NotAllowed as e:
+        note(str(e), where, ok=False)
+        return
+    note(f"{word}: {text}", where)
+
+
 def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = "pend", explain: bool = True) -> None:
     """Approve or Decline each one, for a role that approves and only for people in its programs (anyone
-    when none are picked). `explain`: say why a row has no buttons (Team availability says it once above)."""
+    when none are picked). `explain`: say why a row has no buttons (Team availability says it once above).
+    What a click did is said in the row's place (the row leaves the list)."""
     items = _pending(ctx, staff_ids)
     if not items:
+        show_rest(key, 0)
         st.caption("Nothing waiting for approval.")
         return
     mine = avail.team(ctx.snap.staff, ctx.view.programs)
     if explain and ctx.can("approve") and any(not avail.may_approve(row["staff_id"], mine) for _, row in items):
         outside_note(ctx)
     for n, (table, row) in enumerate(items):
+        show_done(f"{key}-{n}")
         c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
         c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
                     f"{html.escape(proposal_text(ctx, row, table))}</div>", unsafe_allow_html=True)
@@ -643,15 +697,14 @@ def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = 
             continue
         text = proposal_text(ctx, row, table)
         k = ui.wkey(key, "ok", table, row["id"], n)
-        if c2.button("Approve", key=k, icon=":material/check:", type="tertiary"):
-            ctx.store.decide(table, int(row["id"]), ctx.view.role, True, f"Approved: {text}")
-            done(f"Approved: {text}")
+        c2.button("Approve", key=k, icon=":material/check:", type="tertiary", on_click=_decide,
+                  args=(ctx, table, int(row["id"]), True, text, f"{key}-{n}"))
         ui.name_button(k, f"Approve: {text}")
         k = ui.wkey(key, "no", table, row["id"], n)
-        if c3.button("Decline", key=k, icon=":material/close:", type="tertiary"):
-            ctx.store.decide(table, int(row["id"]), ctx.view.role, False, f"Declined: {text}")
-            done(f"Declined: {text}")
+        c3.button("Decline", key=k, icon=":material/close:", type="tertiary", on_click=_decide,
+                  args=(ctx, table, int(row["id"]), False, text, f"{key}-{n}"))
         ui.name_button(k, f"Decline: {text}")
+    show_rest(key, len(items))
 
 
 def _people(ctx: ui.Context, depts: list[str] | None) -> pd.DataFrame:
@@ -706,8 +759,22 @@ def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> Non
         return
     manager = ctx.can("availability")
     label = "Save weekly hours" if manager else "Send for approval"
-    if st.button(label, key=f"{key}-save", type="primary", disabled=not days, icon=":material/schedule:"):
-        who = ctx.staff_name(staff_id)
+    st.button(label, key=f"{key}-save", type="primary", disabled=not days, icon=":material/schedule:",
+              on_click=_save_hours, args=(ctx, staff_id, key, (days, t1, t2, start)))
+    show_done(key)
+
+
+def _save_hours(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple) -> None:
+    """Save weekly hours (a callback): the form as it is at the click; said under the button."""
+    ss = st.session_state
+    days, t1, t2, start = (ss.get(f"{key}-{k}", v) for k, v in zip(("days", "from", "to", "start"), drawn))
+    staff_id = staff_id if staff_id is not None else ss.get(f"{key}-who")
+    if not days or t2 <= t1:
+        note("Pick the days first." if not days else "The end time is before the start time.", key, ok=False)
+        return
+    manager = ctx.can("availability")
+    who = ctx.staff_name(staff_id)
+    try:
         for wd in days:
             text = f"{who}: {wd}s, {rules.fmt_time(t1)}–{rules.fmt_time(t2)}, from {start:%a %b} {start.day}"
             new_id = ctx.store.propose_availability(
@@ -717,7 +784,10 @@ def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> Non
                 status="proposed")
             if manager:
                 ctx.store.decide("availability_patterns", new_id, ctx.view.role, True, f"Approved: {text}")
-        done("Weekly hours saved." if manager else "Sent: a program manager will approve or decline it.")
+    except NotAllowed as e:
+        note(str(e), key, ok=False)
+        return
+    note("Weekly hours saved." if manager else "Sent: a program manager will approve or decline it.", key)
 
 
 def time_off_at_once(ctx: ui.Context) -> bool:
@@ -746,17 +816,37 @@ def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> 
             return
     st.caption("No reason is asked for or kept: it shows as “Time off”.")
     at_once = time_off_at_once(ctx)
-    if st.button("Add time off" if at_once else "Ask for time off", key=f"{key}-save", type="primary",
-                 icon=":material/event_busy:"):
-        span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
-        day = f"{first:%a %b} {first.day}, {span}"
-        text = (f"a volunteer's time off, {day}" if str(staff_id) in ctx.volunteer_ids
-                else f"{ctx.staff_name(staff_id)}: time off, {day}")
+    st.button("Add time off" if at_once else "Ask for time off", key=f"{key}-save", type="primary",
+              icon=":material/event_busy:", on_click=_save_time_off, args=(ctx, staff_id, key, (first, whole, t1, t2)))
+    show_done(key)
+
+
+def _save_time_off(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple) -> None:
+    """Add or ask for time off (a callback): the form as it is at the click; said under the button. Never a
+    reason, and the shared change log never names a volunteer."""
+    ss = st.session_state
+    first, whole = ss.get(f"{key}-day", drawn[0]), ss.get(f"{key}-all", drawn[1])
+    t1 = t2 = None
+    if not whole:
+        t1, t2 = ss.get(f"{key}-from", drawn[2] or time(8, 0)), ss.get(f"{key}-to", drawn[3] or time(12, 0))
+        if t2 <= t1:
+            note("The end time is before the start time.", key, ok=False)
+            return
+    staff_id = staff_id if staff_id is not None else ss.get(f"{key}-who")
+    at_once = time_off_at_once(ctx)
+    span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
+    day = f"{first:%a %b} {first.day}, {span}"
+    text = (f"a volunteer's time off, {day}" if str(staff_id) in ctx.volunteer_ids
+            else f"{ctx.staff_name(staff_id)}: time off, {day}")
+    try:
         ctx.store.propose_availability(
             ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if at_once else "Asked for ") + text,
             "availability_exceptions", day=first.isoformat(), kind="off",
             start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
-        done("Time off added." if at_once else "Asked: a program manager will approve or decline it.")
+    except NotAllowed as e:
+        note(str(e), key, ok=False)
+        return
+    note("Time off added." if at_once else "Asked: a program manager will approve or decline it.", key)
 
 
 def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = None) -> None:
@@ -789,18 +879,25 @@ def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = N
 
 
 def _set_level(ctx: ui.Context, staff_id: str, level: str) -> None:
-    """One level per person: change the row on file, or add one."""
+    """One level per person: change the row on file, or add one (a callback: the choice as it is at the
+    click; said under the button)."""
+    staff_id = st.session_state.get("lvl-who", staff_id)
+    level = st.session_state.get(f"lvl-level-{staff_id}", level)
     who = ctx.staff_name(staff_id)
     have = ctx.plans.staff_levels
     mine = have[have["staff_id"] == staff_id] if not have.empty else have
     dept = str(ctx.snap.staff.loc[ctx.snap.staff["staff_id"] == staff_id, "department"].iloc[0])
-    if not mine.empty:
-        ctx.store.update("staff_levels", int(mine["id"].iloc[-1]), ctx.view.role, f"{who}: level set to {level}",
-                         level=level, set_by_role=ctx.view.role)
-    else:
-        ctx.store.add("staff_levels", ctx.view.role, f"{who}: level set to {level}", staff_id=staff_id,
-                      department=dept, level=level, set_by_role=ctx.view.role)
-    done(f"{who} is now {level}.")
+    try:
+        if not mine.empty:
+            ctx.store.update("staff_levels", int(mine["id"].iloc[-1]), ctx.view.role,
+                             f"{who}: level set to {level}", level=level, set_by_role=ctx.view.role)
+        else:
+            ctx.store.add("staff_levels", ctx.view.role, f"{who}: level set to {level}", staff_id=staff_id,
+                          department=dept, level=level, set_by_role=ctx.view.role)
+    except NotAllowed as e:
+        note(str(e), "lvl", ok=False)
+        return
+    note(f"{who} is now {level}.", "lvl")
 
 
 def _levels_section(ctx: ui.Context, people: pd.DataFrame) -> None:
@@ -825,8 +922,9 @@ def _levels_section(ctx: ui.Context, people: pd.DataFrame) -> None:
         now = ctx.levels.get(sid, "")
         level = c2.selectbox("Level", C.INSTRUCTOR_LEVELS, key=f"lvl-level-{sid}",
                              index=C.INSTRUCTOR_LEVELS.index(now) if now in C.INSTRUCTOR_LEVELS else 0)
-        if st.button("Save level", key="lvl-save", type="primary", icon=":material/save:", disabled=level == now):
-            _set_level(ctx, sid, level)
+        st.button("Save level", key="lvl-save", type="primary", icon=":material/save:", disabled=level == now,
+                  on_click=_set_level, args=(ctx, sid, level))
+        show_done("lvl")
 
 
 # ---------------------------------------------------------------------------
@@ -865,18 +963,21 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
         blocks = blocks[blocks["last_day"].astype(str).str[:10] >= day.isoformat()].sort_values("first_day")
     ui.section("Out of work")
     if blocks.empty:
+        show_rest("horses-out", 0)  # the last one just put back to work
         st.caption("No horse is marked out from today on.")
     for n, b in enumerate(blocks.to_dict("records")):
+        show_done(f"horses-out-{n}")  # one just put back to work: said where its row was
         first, last = date.fromisoformat(b["first_day"][:10]), date.fromisoformat(b["last_day"][:10])
         span = f"{first:%a %b} {first.day}" + (f" – {last:%a %b} {last.day}" if last != first else "")
         c1, c2 = st.columns([6, 1.4], vertical_alignment="center")
         c1.markdown(f"**{ui._md(b['horse'])}** · {span} · {ui._md(b['reason'])}")
         if ctx.can("horses"):
             k = ui.wkey("horse-rm", b["id"], n)
-            if c2.button("Back to work", key=k, type="tertiary", icon=":material/undo:"):
-                ctx.store.remove("horse_unavailable", int(b["id"]), ctx.view.role, f"{b['horse']} back to work ({span})")
-                done(f"{b['horse']} is back to work.")
+            c2.button("Back to work", key=k, type="tertiary", icon=":material/undo:", on_click=_horse_back,
+                      args=(ctx, int(b["id"]), b["horse"], span, f"horses-out-{n}"))
             ui.name_button(k, f"Back to work: {b['horse']}, {span}")
+    if not blocks.empty:
+        show_rest("horses-out", len(blocks))
     if not ctx.can("horses"):
         return
     names = list(roster["name"]) if not roster.empty else []
@@ -889,10 +990,9 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
             first = c2.date_input("From", value=day, key="hout_1", format="MM/DD/YYYY")
             last = c3.date_input("To", value=day, min_value=first, key="hout_2", format="MM/DD/YYYY")
             why = c4.selectbox("Why", HORSE_REASONS, key="hout_r")
-            if st.button("Mark out", key="hout_go", type="primary", icon=":material/block:"):
-                ctx.store.add("horse_unavailable", ctx.view.role, f"{horse} out {first} – {last} ({why})",
-                              horse=horse, first_day=first, last_day=last, reason=why, created_by_role=ctx.view.role)
-                done(f"{horse} marked out. Any lesson booked on {horse} then shows as a conflict.")
+            st.button("Mark out", key="hout_go", type="primary", icon=":material/block:", on_click=_horse_out,
+                      args=(ctx, (horse, first, last, why)))
+            show_done("hout")
     with st.expander("Add a horse, or change limits", icon=":material/edit:"):
         c1, c2, c3, c4 = st.columns([1.5, 1, 1, 1])
         pick = c1.selectbox("Horse", ["A new horse", *names], key="hedit_pick")
@@ -906,16 +1006,62 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
         rec = ctx.plans.horses[ctx.plans.horses["name"] == pick] if not ctx.plans.horses.empty else pd.DataFrame()
         retired = c4.toggle("Retired", value=bool(not rec.empty and rec.iloc[0]["status"] == "retired"),
                             key=f"hedit_r-{pick}", disabled=pick == "A new horse")
-        if st.button("Save", key="hedit_go", type="primary", disabled=not name):
-            status = "retired" if retired else "active"
-            if rec.empty:
-                ctx.store.add("horses", ctx.view.role, f"Horse {name}: {daily} a day, {weekly} a week, {status}",
-                              name=name, status=status, daily_limit=int(daily), weekly_limit=int(weekly))
-            else:
-                ctx.store.update("horses", int(rec.iloc[0]["id"]), ctx.view.role,
-                                 f"Horse {name}: {daily} a day, {weekly} a week, {status}",
-                                 status=status, daily_limit=int(daily), weekly_limit=int(weekly))
-            done(f"Saved {name}.")
+        st.button("Save", key="hedit_go", type="primary", disabled=not name, on_click=_horse_save,
+                  args=(ctx, pick, (name, daily, weekly, retired)))
+        show_done("hedit")
+
+
+def _horse_back(ctx: ui.Context, block_id: int, horse: str, span: str, where: str) -> None:
+    """Back to work (a callback): said where its row was."""
+    try:
+        ctx.store.remove("horse_unavailable", block_id, ctx.view.role, f"{horse} back to work ({span})")
+    except NotAllowed as e:
+        note(str(e), where, ok=False)
+        return
+    note(f"{horse} is back to work.", where)
+
+
+def _horse_out(ctx: ui.Context, drawn: tuple) -> None:
+    """Mark a horse out (a callback): the choices as they are at the click; said under the button."""
+    ss = st.session_state
+    horse, first, last, why = (ss.get(k, v) for k, v in zip(("hout_h", "hout_1", "hout_2", "hout_r"), drawn))
+    try:
+        ctx.store.add("horse_unavailable", ctx.view.role, f"{horse} out {first} – {last} ({why})",
+                      horse=horse, first_day=first, last_day=last, reason=why, created_by_role=ctx.view.role)
+    except NotAllowed as e:
+        note(str(e), "hout", ok=False)
+        return
+    note(f"{horse} marked out. Any lesson booked on {horse} then shows as a conflict.", "hout")
+
+
+def _horse_save(ctx: ui.Context, pick: str, drawn: tuple) -> None:
+    """Add a horse or change its limits (a callback): the form as it is at the click; said under the button."""
+    ss = st.session_state
+    pick = ss.get("hedit_pick", pick)
+    name, daily, weekly, retired = drawn
+    if pick == "A new horse":
+        name = str(ss.get("hedit_name") or name or "").strip()
+    else:
+        name = pick
+    if not name:
+        note("Give the horse a name first.", "hedit", ok=False)
+        return
+    daily, weekly = ss.get(f"hedit_d-{pick}", daily), ss.get(f"hedit_w-{pick}", weekly)
+    retired = ss.get(f"hedit_r-{pick}", retired)
+    rec = ctx.plans.horses[ctx.plans.horses["name"] == pick] if not ctx.plans.horses.empty else pd.DataFrame()
+    status = "retired" if retired else "active"
+    try:
+        if rec.empty:
+            ctx.store.add("horses", ctx.view.role, f"Horse {name}: {daily} a day, {weekly} a week, {status}",
+                          name=name, status=status, daily_limit=int(daily), weekly_limit=int(weekly))
+        else:
+            ctx.store.update("horses", int(rec.iloc[0]["id"]), ctx.view.role,
+                             f"Horse {name}: {daily} a day, {weekly} a week, {status}",
+                             status=status, daily_limit=int(daily), weekly_limit=int(weekly))
+    except NotAllowed as e:
+        note(str(e), "hedit", ok=False)
+        return
+    note(f"Saved {name}.", "hedit")
 
 
 # ---------------------------------------------------------------------------
@@ -945,31 +1091,34 @@ def stale_move_text(m: dict) -> str:
             f"{_span_words(m['now'])}, and that time stands. Plan a new move if it's still needed.")
 
 
-def _drop_move(ctx: ui.Context, m: dict) -> None:
+def _drop_move(ctx: ui.Context, m: dict, where: str) -> None:
+    """Clear this move (a callback): said where its box was."""
     try:
         ctx.store.update("assignments", m["id"], ctx.view.role,
                          f"Dropped a move of “{m['title']}”: its time changed in {ui.source_name(m['source'])}",
                          action="dropped", status="dropped")
     except NotAllowed as e:
-        st.error(str(e))
+        note(str(e), where, ok=False)
         return
-    done(f"Dropped the move of “{m['title']}”.")
+    note(f"Dropped the move of “{m['title']}”.", where)
 
 
 def stale_moves_box(ctx: ui.Context) -> None:
     """Moves that no longer fit the booking (its time changed in the source) are left out of the schedule
     (planning.merge). Say so, and let a planner clear them away."""
     found = ctx.stale_moves if ctx.can("publish") else [m for m in ctx.stale_moves if m["status"] == "published"]
-    for m in found:
+    for n, m in enumerate(found):
+        show_done(f"moves-{n}")  # one just cleared: said where its box was
         with st.container(border=True, key=f"stale-move-{m['id']}"):
             st.markdown(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>{icons.icon('info')} Not moved:"
                         f"</span> {html.escape(stale_move_text(m))}</div>", unsafe_allow_html=True)
             if ctx.can("assignments") and ctx.store is not None:
                 k = ui.wkey("dropmove", m["id"])
-                if st.button("Clear this move", key=k, icon=":material/delete_sweep:", type="tertiary",
-                             help="Takes the move off Roundup's list. The booking keeps the time it has now."):
-                    _drop_move(ctx, m)
+                st.button("Clear this move", key=k, icon=":material/delete_sweep:", type="tertiary",
+                          on_click=_drop_move, args=(ctx, m, f"moves-{n}"),
+                          help="Takes the move off Roundup's list. The booking keeps the time it has now.")
                 ui.name_button(k, f"Clear the move of {m['title']}")
+    show_rest("moves", len(found))
 
 
 def draft_items(ctx: ui.Context) -> list[dict]:
@@ -1010,7 +1159,10 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
     """Every draft. `counted` ((table, id)): the ones Home's To do and this page's note count (avail.waiting:
     My programs, from today on) come first, and only they are published all at once; the rest are under
     "Other drafts", each published from its own card."""
+    show_done("drafts")  # what "Publish the N drafts" just did
     if not items:
+        show_rest("drafts-main", 0)  # the last draft, just published or discarded
+        show_rest("drafts-rest", 0)
         st.markdown("<div class='rb-ok'>✔︎ No drafts. Everything planned in Roundup is published.</div>",
                     unsafe_allow_html=True)
         return
@@ -1019,13 +1171,9 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
                "My schedule, the TV board). A draft with a conflict needs a tick before it can be published.")
     if ctx.can("publish") and clean:
         where = f" in {ui.programs_phrase(ctx.view.programs)}" if counted is not None and ctx.view.programs else ""
-        if st.button(f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts", key="pub_clean",
-                     type="primary", icon=":material/publish:"):
-            for t in ("assignments", "duties"):
-                ids = [it["id"] for it in clean if it["table"] == t]
-                if ids:
-                    publish_drafts(ctx, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
-            done(f"Published {ui.plural(len(clean), 'draft')}.")
+        st.button(f"Publish the {ui.plural(len(clean), 'draft')}{where} with no conflicts", key="pub_clean",
+                  type="primary", icon=":material/publish:", on_click=_publish_clean,
+                  args=(ctx, [(it["table"], it["id"]) for it in clean]))
     if counted is None:
         _draft_cards(ctx, items)
         return
@@ -1036,11 +1184,48 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
         where = f"in programs other than {ui.programs_phrase(ctx.view.programs)}, or " if ctx.view.programs else ""
         st.caption(f"Drafts {where}on a day already past. Home's To do doesn't count them, and each is "
                    "published from its own card.")
-        _draft_cards(ctx, rest)
+    _draft_cards(ctx, rest, "drafts-rest")
 
 
-def _draft_cards(ctx: ui.Context, items: list[dict]) -> None:
+def _publish_clean(ctx: ui.Context, clean: list[tuple[str, int]]) -> None:
+    """Publish the N drafts with no conflicts (a callback): said above the drafts."""
+    try:
+        for t in ("assignments", "duties"):
+            ids = [i for table, i in clean if table == t]
+            if ids:
+                publish_drafts(ctx, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
+    except NotAllowed as e:
+        note(str(e), "drafts", ok=False)
+        return
+    note(f"Published {ui.plural(len(clean), 'draft')}.", "drafts")
+
+
+def _publish_one(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, conflicts: int,
+                 where: str) -> None:
+    """Publish one draft (a callback): said where its card was."""
+    try:
+        publish_drafts(ctx, table, [row_id], f"Published: {text} ({when_})"
+                       + (" despite a conflict" if conflicts else ""))
+    except NotAllowed as e:
+        note(str(e), where, ok=False)
+        return
+    note(f"Published: {text}.", where)
+
+
+def _discard(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, where: str) -> None:
+    """Discard one draft (a callback): said where its card was."""
+    try:
+        ctx.store.remove(table, row_id, ctx.view.role, f"Discarded draft: {text} ({when_})")
+    except NotAllowed as e:
+        note(str(e), where, ok=False)
+        return
+    note(f"Discarded: {text}.", where)
+
+
+def _draft_cards(ctx: ui.Context, items: list[dict], spot: str = "drafts-main") -> None:
+    """A card per draft. What Publish or Discard did is said in the card's place (the card leaves)."""
     for n, it in enumerate(items):
+        show_done(f"{spot}-{n}")
         with st.container(border=True, key=f"draft-{it['table']}-{it['id']}"):
             st.markdown(f"{ui.status_badge('draft')} **{ui._md(it['kind'])}:** {ui._md(it['text'])} · "
                         f"{ui._md(it['when'])}", unsafe_allow_html=True)
@@ -1053,21 +1238,19 @@ def _draft_cards(ctx: ui.Context, items: list[dict]) -> None:
             if it["conflicts"] and ctx.can("publish"):
                 anyway = c4.checkbox("Publish anyway: I've checked the conflict", key=f"anyway-{it['table']}-{it['id']}")
             k = ui.wkey("pub", it["table"], it["id"])
-            if c1.button("Publish", key=k, icon=":material/publish:", disabled=not (anyway and ctx.can("publish")),
-                         type="primary" if not it["conflicts"] else "secondary"):
-                publish_drafts(ctx, it["table"], [it["id"]], f"Published: {it['text']} ({it['when']})"
-                               + (" despite a conflict" if it["conflicts"] else ""))
-                done(f"Published: {it['text']}.")
+            c1.button("Publish", key=k, icon=":material/publish:", disabled=not (anyway and ctx.can("publish")),
+                      type="primary" if not it["conflicts"] else "secondary", on_click=_publish_one,
+                      args=(ctx, it["table"], it["id"], it["text"], it["when"], it["conflicts"], f"{spot}-{n}"))
             ui.name_button(k, f"Publish: {it['text']}")
             k = ui.wkey("discard", it["table"], it["id"])
-            if c2.button("Discard", key=k, icon=":material/delete:", disabled=not ctx.can(planning_right(it["table"]))):
-                ctx.store.remove(it["table"], it["id"], ctx.view.role, f"Discarded draft: {it['text']} ({it['when']})")
-                done(f"Discarded: {it['text']}.")
+            c2.button("Discard", key=k, icon=":material/delete:", disabled=not ctx.can(planning_right(it["table"])),
+                      on_click=_discard, args=(ctx, it["table"], it["id"], it["text"], it["when"], f"{spot}-{n}"))
             ui.name_button(k, f"Discard: {it['text']}")
             k = ui.wkey("open", it["table"], it["id"])
             c3.button("Details", key=k, icon=":material/open_in_new:", type="tertiary",
                       on_click=ui.open_details, args=([it["event_id"]], PAGE, it["text"]))
             ui.name_button(k, f"Details: {it['text']}")
+    show_rest(spot, len(items))
 
 
 def planning_right(table: str) -> str:

@@ -138,9 +138,12 @@ if _board in ("ski-tv", "tv"):
               departments=ui.programs_from_slugs(st.query_params.get("programs", "")) if _board == "tv" else None)
     st.stop()
 
-ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalabilitycenter.org
+# The page's frame first, so the top bar and the sidebar arrive already in place (nothing jumps on a reload).
 ui.inject_css()
-menu_box = st.sidebar.container()  # the page menu goes above "View as", once the role is known
+ui.brand_bar()  # NAC's logo in a navy bar across the top, as on nationalabilitycenter.org
+# The page menu goes above "View as", once the role is known. Until it is drawn, what's under it waits out of
+# sight (its key, in ui._frame_css), so "View as" never jumps down when the menu arrives.
+menu_box = st.sidebar.container(key="rb_menu_box")
 ctx = ui.context()
 # The same counts as the Conflicts page's bottom line, and as To do, Team availability and Assignments.
 pages = make_pages(ui.decisions_due(ctx), avail.to_approve(avail.waiting_for(ctx)) if ctx.can("approve") else 0)

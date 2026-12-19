@@ -22,6 +22,7 @@ from .. import icons, rules, ui
 from ..exports import change_requests as crq
 from ..exports import common, gomeddo, hoc
 from ..salesforce import settings as sf_settings
+from ..store import NotAllowed
 from . import assign
 
 PAGE = "prepare"
@@ -187,7 +188,7 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
                 "an export of B25__Resource__c. Until then it can't make this file.")
         return
     how = st.segmented_control("Make", ["Set up a season", "Clone a week"], default="Set up a season",
-                               key="gm_how") or "Set up a season"
+                               key="gm_how", required=True) or "Set up a season"
     names = dict(zip(res["id"], res["name"]))
     labels = {r["id"]: f"{r['name']} · {r['type']}" for r in res.to_dict("records")}
     blocks: list[gomeddo.Block] = []
@@ -286,14 +287,50 @@ def _ask_form(ctx: ui.Context, day: date) -> None:
         horses = sorted(ctx.snap.resources.loc[ctx.snap.resources["resource_type"] == "horse", "name"])
         proposed = st.selectbox("Horse", horses, key="cr_horse") if horses else ""
         current = ", ".join(ev["equipment"])
-    if st.button("Add to the requests", key="cr_add", type="primary", icon=":material/add:", disabled=not proposed):
-        obj, rid = crq.target_of(ev)
-        ctx.store.add("change_requests", ctx.view.role, f"Asked for a {kind.lower()} on {ev['title']} ({assign.when(ev)})",
+    st.button("Add to the requests", key="cr_add", type="primary", icon=":material/add:", disabled=not proposed,
+              on_click=_add_request, args=(ctx, eid, kind, reason, field, current, proposed))
+    assign.show_done("cr-add")
+
+
+def _add_request(ctx: ui.Context, eid: str, kind: str, reason: str, field: str, current: str, proposed: str) -> None:
+    """Add to the requests (a callback): what the form holds at the click (a number typed and the button clicked
+    at once arrive together); said under the button."""
+    ss = st.session_state
+    _, _, ask = crq.KINDS[kind]
+    if ask == "number" and ss.get(f"cr_num-{kind}") is not None:
+        proposed = str(int(ss[f"cr_num-{kind}"]))
+    elif ask == "person" and ss.get("cr_person"):
+        proposed = _initials(ctx.staff_name(ss["cr_person"]))
+    elif ask not in ("number", "person") and ss.get("cr_horse"):
+        proposed = str(ss["cr_horse"])
+    reason = ss.get("cr_reason") or reason
+    ev = ctx.event(eid)
+    if ev is None or not proposed:
+        assign.note("Pick the booking and the change first.", "cr-add", ok=False)
+        return
+    obj, rid = crq.target_of(ev)
+    try:
+        ctx.store.add("change_requests", ctx.view.role,
+                      f"Asked for a {kind.lower()} on {ev['title']} ({assign.when(ev)})",
                       type=kind, target_object=obj, target_record_id=rid, field=field, current_value=current,
                       proposed_value=proposed, reason=reason, requested_by_role=ctx.view.role,
                       requested_at=crq.now_iso(), status="Proposed",
                       source_as_of=as_of(ctx, "offerings") or ctx.snap.refreshed_at)
-        assign.done(f"Added: {kind.lower()} on {ev['title']}. It shows as “Requested” in the booking's details.")
+    except NotAllowed as e:
+        assign.note(str(e), "cr-add", ok=False)
+        return
+    assign.note(f"Added: {kind.lower()} on {ev['title']}. It shows as “Requested” in the booking's details.", "cr-add")
+
+
+def _withdraw_request(ctx: ui.Context, row_id: int, kind: str, what: str, where: str) -> None:
+    """Withdraw (a callback): said where its row was."""
+    try:
+        ctx.store.update("change_requests", row_id, ctx.view.role, f"Withdrew the {kind.lower()} on {what}",
+                         action="withdrawn", status="Withdrawn")
+    except NotAllowed as e:
+        assign.note(str(e), where, ok=False)
+        return
+    assign.note(f"Withdrawn: {kind.lower()} on {what}.", where)
 
 
 def _initials(name: str) -> str:
@@ -313,9 +350,11 @@ def _requests_tab(ctx: ui.Context, day: date) -> None:
     open_ = reqs[reqs["status"].isin(crq.OPEN)] if not reqs.empty else reqs
     ui.subsection("Waiting to go")
     if open_.empty:
+        assign.show_rest("cr-w", 0)  # the last one, just withdrawn
         st.caption("No change requests waiting.")
     else:
         for n, r in enumerate(open_.to_dict("records")):
+            assign.show_done(f"cr-w-{n}")  # one just withdrawn: said where its row was
             c1, c2 = st.columns([6, 1.3], vertical_alignment="center")
             c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} <strong>"
                         f"{html.escape(r['type'])}</strong> on {html.escape(r['What'])} · "
@@ -326,12 +365,10 @@ def _requests_tab(ctx: ui.Context, day: date) -> None:
                         unsafe_allow_html=True)
             if ctx.can("change_requests"):
                 k = ui.wkey("cr-w", r["id"], n)
-                if c2.button("Withdraw", key=k, type="tertiary", icon=":material/undo:"):
-                    ctx.store.update("change_requests", int(r["id"]), ctx.view.role,
-                                     f"Withdrew the {r['type'].lower()} on {r['What']}", action="withdrawn",
-                                     status="Withdrawn")
-                    assign.done("Withdrawn.")
+                c2.button("Withdraw", key=k, type="tertiary", icon=":material/undo:", on_click=_withdraw_request,
+                          args=(ctx, int(r["id"]), r["type"], r["What"], f"cr-w-{n}"))
                 ui.name_button(k, f"Withdraw: {r['type']} on {r['What']}")
+        assign.show_rest("cr-w", len(open_))
     if ctx.can("change_requests"):
         with st.expander("1. Ask Salesforce for a change", icon=":material/edit_note:",
                          expanded=bool(st.query_params.get("cr"))):

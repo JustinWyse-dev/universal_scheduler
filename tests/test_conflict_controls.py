@@ -471,6 +471,12 @@ def _to_review(at) -> int:
     return int(re.search(r"rb-kpi-n'>(\d+)</span><span class='rb-kpi-label'>[^<]*To review", tiles).group(1))
 
 
+def _said(at) -> list[str]:
+    """The lines saying in place what a click did (assign.done_html; no toast), as words: no icon, no markup."""
+    return [html.unescape(re.sub(r"<[^>]+>", "", re.sub(r'<span class="rb-ms[^>]*>[^<]*</span>', "", m.value)))
+            for m in at.markdown if "rb-done" in m.value]
+
+
 def _pin_to_the_sample_week(monkeypatch) -> None:
     """The page starts at today: pin today (8:00 AM) to the sample's own week, so the hits these tests pick
     are still ahead whatever the real date is."""
@@ -487,7 +493,7 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     assert errors(at) == []
     md = [m.value for m in at.markdown]
     [line] = [x for x in md if "rb-bluf-line" in x]
-    assert re.search(r"\d+ conflicts? needs? a decision from \w{3} \d+ to \w{3} \d+\.", line) and "Start with" in line
+    assert re.search(r"\d+ conflicts? needs? a decision from \w{3}\s\d+ to \w{3}\s\d+\.", line) and "Start with" in line
     # "Fix first" is a real h2 (ui.section), then the list, each with who decides.
     assert md.index(line) < md.index("<h2 class='rb-h2'>Fix first</h2>")
     [fix_first] = [x for x in md if "rb-bluf-list" in x]
@@ -599,8 +605,8 @@ def test_group_reservations_sees_only_the_review_buttons_it_may_use(monkeypatch)
     # about people's time.
     assert not radios
     for h, body in cards:
-        rule = re.search(r"(?:Conflict|Check|Needs a request) · ([^<]+)</strong>", body).group(1)
-        if "Check · " in body and rule not in people:
+        rule = re.search(r"(?:Conflict|Check|Needs a request)\s· ([^<]+)</strong>", body).group(1)
+        if re.search(r"Check\s· ", body) and rule not in people:
             assert f"ioi-save-{h}" in takes, rule
         else:
             assert f"ioi-save-{h}" not in takes, rule
@@ -649,7 +655,7 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     added = db.rows("assignments")
     assert len(added) == before + 1 and added.iloc[-1]["status"] == "draft" and added.iloc[-1]["replaces"]
     assert h not in [x for x, _ in _cards(at)]
-    assert any("Saved as a draft" in str(t.value) for t in at.toast)
+    assert any("Saved as a draft" in line for line in _said(at)) and not at.toast
 
 
 # ---------------------------------------------------------------------------
@@ -896,7 +902,7 @@ def test_the_tiles_follow_the_rules_picked_and_say_what_they_count(monkeypatch):
     [bluf] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
     # A rule with a card to review in these dates, so the count below isn't 0 = 0.
     rule = next(m.group(1) for _, body in _cards(at)
-                for m in [re.search(r"(?:Conflict|Needs a request) · ([^<]+)</strong>", body)] if m)
+                for m in [re.search(r"(?:Conflict|Needs a request)\s· ([^<]+)</strong>", body)] if m)
     assert rule in at.multiselect(key="conf_rules").options
     at.multiselect(key="conf_rules").set_value([rule]).run()
     assert errors(at) == []
@@ -915,7 +921,7 @@ def test_a_rule_label_shows_the_numbers_in_effect(monkeypatch):
     at.button(key="rs-days_off-save").click().run()
     assert errors(at) == []
     # The note that it saved names the rule with the number just saved, too.
-    assert [t.value for t in at.toast] == ["Saved: “Fewer than 3 days off”. Every page uses it now."]
+    assert _said(at) == ["Saved: “Fewer than 3 days off”. Every page uses it now."] and not at.toast
     at.run()
     assert errors(at) == []
     assert any(e.label.startswith("Fewer than 3 days off · ") for e in at.expander)

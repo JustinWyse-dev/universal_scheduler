@@ -23,7 +23,7 @@ GROUP_COLUMNS = ["group", "first_day", "last_day", "kind", "planned_people", "es
                  "people_note", "event_ids"]
 NIGHT_COLUMNS = ["night", "planned_groups", "planned_rooms", "reserved_rooms", "status"]
 TURN_COLUMNS = ["day", "out", "in", "same_day", "capacity", "over", "event_ids"]
-_STOP = {"the", "of", "and", "a", "sample", "demo", "group", "groups", "inc", "llc", "program"}
+_STOP = {"the", "of", "and", "a", "sample", "demo", "example", "group", "groups", "inc", "llc", "program"}
 
 
 def _words(name: str) -> set[str]:

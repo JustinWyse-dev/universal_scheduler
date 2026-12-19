@@ -171,20 +171,27 @@ def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
     assign.assign_form(ctx, eid, "staff", key=ASG)
 
 
-def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str) -> None:
-    """One person: name and level, where they are (in words), role, hours this week, what's just before and
-    after. Lines that wrap, so nothing runs off a phone's screen."""
+def person_html(p: dict, levels: dict | None = None) -> str:
+    """One person's words: name and level, where they are (in words), role, hours this week, what's just before
+    and after. HTML. Lines wrap where they read well (ui.soft_breaks: after a slash between names, never inside
+    a time), so nothing runs off a phone's screen or splits a word."""
     level = (levels or {}).get(p["staff_id"], "")
     head = " · ".join(x for x in (p["name"], level) if x)
     who = ", ".join(x for x in (str(p["role"] or "").capitalize(), str(p["department"] or "")) if x)
     facts = " · ".join(x for x in (who, f"{p['hours_this_week']:g} h this week", p["usual"]) if x)
     around = " · ".join(x for x in (f"Before: {p['before']}" if p["before"] else "",
                                     f"After: {p['after']}" if p["after"] else "") if x)
-    text = (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
-            f"<div class='rb-todo-text'><div class='rb-todo-title'>{html.escape(head)}</div>"
+    return (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
+            f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(head))}</div>"
             f"<div class='rb-todo-meta'><span class='rb-todo-when'>{html.escape(p['status'])}</span> · "
-            f"{html.escape(facts)}</div>"
-            + (f"<div class='rb-todo-meta'>{html.escape(around)}</div>" if around else "") + "</div></div>")
+            f"{ui.soft_breaks(html.escape(facts))}</div>"
+            + (f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(around))}</div>" if around else "")
+            + "</div></div>")
+
+
+def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str) -> None:
+    """One person (person_html), with Assign beside them when `on_assign` is given."""
+    text = person_html(p, levels)
     if on_assign is None:
         st.markdown(text, unsafe_allow_html=True)
         return
@@ -280,7 +287,7 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_filters"):
         # Next 14 days, as on the Volunteers tab: "This week" would be the day alone on a Sunday.
         span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="needs_span",
-                                    help=RANGE_HELP) or "Next 14 days"
+                                    help=RANGE_HELP, required=True) or "Next 14 days"
         kinds = st.pills("Kinds of need", [needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          selection_mode="multi", default=[needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          key="needs_kinds")
@@ -391,7 +398,7 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     team's front- and back-of-house shifts. Days already over are left out."""
     today = ui.today(ctx)
     span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="vol_span",
-                                help=RANGE_HELP + " Days already over are left out.") or "Next 14 days"
+                                help=RANGE_HELP + " Days already over are left out.", required=True) or "Next 14 days"
     first, last = needs_mod.range_days(span, max(day, today))
     soon = int(catalog.setting("volunteer_unfilled", "days_out", 3))
     spots = needs_mod.volunteer_spots(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)),

@@ -56,6 +56,8 @@ def bar_script(logo_alt: str) -> str:
   function rbBar() {
     var D = document, bar = D.getElementById('rb-brand');
     if (!bar) {
+      // Only once the bar's sizes are in the page (ui._frame_css): built before, the logo showed at its full size.
+      if (!getComputedStyle(D.documentElement).getPropertyValue('--rb-logo').trim()) return;
       bar = D.createElement('div'); bar.id = 'rb-brand'; bar.setAttribute('role', 'banner');
       bar.innerHTML = %s;
       var skip = D.getElementById('rb-skip');

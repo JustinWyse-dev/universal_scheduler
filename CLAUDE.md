@@ -219,8 +219,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   only, never on focus, and names volunteers only where `ctx.volunteer_names_ok` allows. Rows of 15
   minutes, 30 minutes or 1 hour; hours fitted to what is on screen (`fit_hours`; an overnight event
   shows only its ends), All hours, Fit to screen. Volunteers still needed count whatever status wins
-  (`readiness.volunteers_needed`). Tests: `tests/test_calendar_view.py`, `tests/test_calendar_page.py`
-  (AppTest).
+  (`readiness.volunteers_needed`). One calendar per view (`calendar_key`; Month one per month, a phone's
+  list one per range): Back, Forward and Today move it through its options (`validRange`, Agenda's
+  `visibleRange`), never draw a new one. Month cards wrap to three lines between words; a time stays whole,
+  and a card too narrow for it leaves it out. A week's days are 10rem (the grid scrolls sideways past that),
+  narrowing to 7.5rem only in a frame that then holds the whole week (`DAY_FIT_REM`: 1366 px beside the menu).
+  Tests: `tests/test_calendar_view.py`, `tests/test_calendar_page.py` (AppTest).
 - **Program schedule files**: `roundup/sources/ski.py` (the ski sheet, a Google Sheet downloaded as
   Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and
   `roundup/sources/school.py` (`data/raw/school_district.csv`). Tests: `tests/test_schedules.py`.
@@ -231,7 +235,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   calendar and folds each Outlook group into the sheet's line for it (the Outlook copy is dropped, so
   nobody looks double-booked); the comparison is `Snapshot.eq_sync`. Sheet lessons have no program code
   (no time-block rules). The Equestrian page (`programs.view_equestrian`) has Day sheet, Week, Horses,
-  Volunteer spots and Sheet and Outlook. Tests: `tests/test_equestrian.py`.
+  Volunteer spots, Sheet and Outlook and Sheet and GoMeddo. The Day sheet is a board (`_board`), never a
+  table cut off at its side: its words wrap, each lesson's notes sit under it, and it opens Details. Tests:
+  `tests/test_equestrian.py`.
 - **Ski sheet and Salesforce**: `roundup/skisync.py`. Salesforce knows what is booked and never lists an
   instructor; the ski sheet knows who teaches. They are matched by day and half day and compared as
   totals, never booking by booking (that would take participant records). Never add instructors to a
@@ -242,9 +248,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Group reservations on Groups & Military, a program manager on My programs. A booking's status mark
   needs the session's context (`_cell(..., ctx=ctx)`; never a module-level copy). A week that runs past
   where a board's sources stop (`programs._VIEW_SOURCES`) says so in one line. Lodge's Turnovers tab
-  lists the next 14 days and flags a day the whole lodge turns over. Tests: `tests/test_programs_board.py`.
-- **Ski section and TV board**: `view_ski` in `views/programs.py` has Day, Week at a glance, Season,
-  Front of house, Back of house, CE trainings, Calendar and Salesforce match. Volunteer shifts and CE
+  lists the next 14 days and flags a day the whole lodge turns over. A row with nothing in it is marked
+  (`rb-blank`) and says "None" as a card. A renamed tab keeps its old address (`_OLD_TABS`). Tests:
+  `tests/test_programs_board.py`.
+- **Ski section and TV board**: `view_ski` in `views/programs.py` has Day, Week, Season, Front of
+  house, Back of house, CE trainings, Calendar and Salesforce match (short names: one row at 1366 px). Volunteer shifts and CE
   sign-ups come in as counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file
   says what's needed); the season sums are in `roundup/skiseason.py`. The TV boards are `roundup/tv.py`
   (what they show) and `views/tv.py` (drawing, clock, paging, refresh). On a TV use `?board=ski-tv`
@@ -314,8 +322,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   other words on screen, "Pat Example's schedule"), or, in a toolbar row (Home, Calendar, Program schedules,
   Open needs), `help.title_row` and `help.title_beside`; the row never wraps, so Help stays beside a long
   title, which wraps between words and never inside one (`access.TITLE_ROWS`; a week's dates are joined,
-  "14–18"). Where the row is too narrow for the title's longest word and Help's label (a phone, or large text
-  with the side menu open), Help shows only its icon and still reads "Help"; a page's own title row
+  "14–18"), where its lines come out most even (`text-wrap: balance`), and never between what
+  `help.title_words` joins (a day and its year, a first name and its initial, a "·" and the word before it;
+  Program schedules writes its week as the Calendar does, `programs.week_span`). Where the row is too narrow
+  for the title's longest word and Help's label (a phone, or large text with the side menu open), Help shows
+  only its icon and still reads "Help"; a page's own title row
   (`access.PAGE_TITLE_ROW`) measures itself for this (a CSS container query) and makes its title smaller
   when narrower still. Every page but the TV board has exactly one h1 and one Help (`tests/test_pages.py`).
   `help.empty` is an empty list that says what is empty, for which dates and what to do. app.py runs every
@@ -441,9 +452,28 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `_cell`; `ui.board_clicks(PAGE)` hands the click on), a table of events is `ui.event_table` (tick a
   row to open it), and a page that opens Details ends with `ui.show_details(ctx, PAGE)`. The "Skip to
   the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
+- **Polish (owner, Dec 18, 2026)**: no text spills past, overlaps or is cut off by its card, tile, chip,
+  cell or button, at any width or setting; no word breaks mid-word; no label sits on content; cards grow
+  to fit their text and tiles in a row line up. A line of names or times wraps after a slash between
+  names and never inside "8:30 AM": `ui.soft_breaks` (`<wbr>`, or `ui.ZWSP` in a plain label). A click is
+  one run: its work is done in a callback (`on_click`, `on_select`; `ui.event_table`), not before an
+  `st.rerun` (only a pop-up that closes on Save needs one), and what it did is one quiet line where it was
+  done (`assign.note` / `show_done`, `answer.say`), never a toast or a spinner that only flashes. Streamlit matches a run's elements to the screen by place, not
+  key, so a part whose number of elements varies is one keyed container (`rb_strip_box`, Home's To do
+  rows), and boxes keyed `rb_hold_` and an answered To do row keep their height while drawn again
+  (`ui._theme_marker`); a Home tile is keyed by its place (`rb_kpi_<i>`), its tone a rule for that place
+  (`ui.tile_tones_css`), so a new tone never makes a new tile. A segmented control is one track that grows
+  a row, never a bar torn in two, and one with a single choice is `required=True`. The page keeps its scroll
+  bar's room from the start (`scrollbar-gutter: stable` in `ui._frame_css`; the TV board takes it back), so a
+  bar that arrives while a page is drawn never narrows it and rewraps a row; the attention strip's size is
+  there too, and a placeholder as tall as a link holds its links' row while they load. Tests:
+  `tests/test_polish_*.py`; `tests/layout_check.py` (below) opens every page as every role at 375, 768,
+  1366 and 1920 px with each Accessibility & display setting.
 - **Words on screen**: plain ones. "Salesforce", not "Portal"; a vehicle or room with two bookings at
   once is "double-booked", not a "collision"; a lesson "needs an instructor". Write real plurals
-  ("1 day off", "2 days off"), never "day(s)".
+  ("1 day off", "2 days off"), never "day(s)". A time, a date or a name never splits across two lines and
+  no line starts with "·": rule messages, booking lines, dates and program board cells (`programs._cell`)
+  go through `ui.keep_together` (no-break spaces) before they are escaped.
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
   accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
   signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in
@@ -497,8 +527,17 @@ $env:DATA_MODE = "sample"; .\.venv\Scripts\streamlit.exe run app.py --server.hea
 $env:DATA_MODE = "real"; .\.venv\Scripts\streamlit.exe run app.py --server.headless true
 ```
 
-For a change to layout or styling, also look at it in the browser at phone size (375x812) and with
-the Accessibility & display settings on (extra-large text, high contrast, dark mode).
+For a change to layout or styling, also run the layout check (sample data, its own server and headless
+browser; it lists text that overlaps, spills, is cut off or breaks mid-word, and a bar torn in two, and
+fails if it finds any):
+
+```powershell
+.\.venv\Scripts\python.exe tests\layout_check.py --quick
+```
+
+and the full run (`--full --servers 3 --workers 9`, about 12 minutes) before a push to `main`. Look at
+it in the browser too, at phone size (375x812) and with the Accessibility & display settings on
+(extra-large text, high contrast, dark mode).
 
 If sample data shapes change, regenerate with `.\.venv\Scripts\python.exe -m roundup.sample_data`
 and keep the planted rule violations that `tests/test_rules.py` expects. After changing a rule, the

@@ -92,6 +92,18 @@ def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     assert (len(h1s(at)), helps(at)) == ((0, 0) if board else (1, 1)), (page, role)
 
 
+def test_a_toolbar_title_keeps_what_belongs_together_on_one_line(monkeypatch):
+    """The day or week beside Help wraps only between whole parts (help.title_words): Open needs never starts a
+    line with "·", and Program schedules keeps a week's days ("14–20") and its year together."""
+    import html
+    at = run_page(monkeypatch, "needs", "Program manager", {"day": "2026-12-15"})
+    assert errors(at) == []
+    assert "Open needs\u00a0· Tuesday, December 15" in html.unescape(h1s(at)[0])
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": "lodge", "day": "2026-12-15"})
+    assert errors(at) == []
+    assert "Week of December 14\u2060–\u206020,\u00a02026" in html.unescape(h1s(at)[0])
+
+
 @pytest.mark.parametrize("cal", sorted(C.CALENDARS))
 def test_every_program_has_one_title_with_help_beside_it(monkeypatch, cal):
     """Each program's board (the ski section, the school district's term, a week of cards...): one h1 that
@@ -500,12 +512,13 @@ def _to_do_approve(db, programs: list[str]):
 
 
 def _approve_tile(at: AppTest) -> tuple[int, str]:
-    """Home's approvals tile: its number and the words after it ("availability answers to approve", or for
-    several kinds "to approve: 1 availability answer and 1 time-off request")."""
+    """Home's approvals tile: its number ("**3** to approve") and, from its help, what that is by kind ("1
+    time-off request to approve.", or for several kinds "3 to approve: 1 availability answer and 2 time-off
+    requests.")."""
     for b in at.button:
-        found = re.fullmatch(r"\*\*(\d+)\*\* ((?:[\w -]+ )?to approve(?:: [^*]+)?)", b.label)
+        found = re.fullmatch(r"\*\*(\d+)\*\* to approve", b.label)
         if found:
-            return int(found.group(1)), found.group(2)
+            return int(found.group(1)), b.help or ""
     raise AssertionError("no approvals tile on Home")
 
 
@@ -530,7 +543,7 @@ def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinne
     assert "time-off request" in words
     assert not re.search(r"\b1 (availability answers|time-off requests|changes to hours)\b", f"{after} {words}")
     # The same number as To do (Todo.count), and the same kinds in the same words: To do says "Approve 1
-    # time-off request", the tile "1 time-off request to approve" (or the total first for several kinds).
+    # time-off request", the tile's help "1 time-off request to approve." (or the total first for several kinds).
     item = _to_do_approve(staff.session_state["_rb_store_sample"], [dept])
     assert item is not None and after == item.count
     assert item.title.removeprefix("Approve ") in f"{after} {words}"

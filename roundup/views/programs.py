@@ -22,6 +22,7 @@ address (?tab=), and a week that reaches past where a source's data stops says s
 """
 from __future__ import annotations
 
+import functools
 import html
 import re
 from datetime import date, time, timedelta
@@ -137,13 +138,21 @@ def _page_name(cal: str) -> str:
     return f"Program schedules · {calendars.label(cal)}"
 
 
+def week_span(monday: date) -> str:
+    """The week in the title, as the Calendar writes one: "December 14–20, 2026" (a closed en dash inside one
+    month, with word joiners, U+2060, never seen or read out, so "14–20" stays whole when a long title wraps),
+    "Dec 28 – Jan 3, 2027" across months (each date whole)."""
+    sunday = monday + timedelta(days=6)
+    if monday.month == sunday.month:
+        return f"{monday:%B} {monday.day}\u2060–\u2060{sunday.day}, {sunday.year}"
+    return f"{monday:%b}\u00a0{monday.day} – {sunday:%b}\u00a0{sunday.day}, {sunday.year}"
+
+
 def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None) -> list[date]:
     """The week's toolbar and title. `last` is the last day this program's data covers: the next-week arrow
     stops there (past it every week would look empty) and says why."""
     today = ui.today(ctx)
-    sunday = monday + timedelta(days=6)
-    span = (f"{monday:%B} {monday.day} – {sunday.day}, {sunday.year}" if monday.month == sunday.month
-            else f"{monday:%b} {monday.day} – {sunday:%b} {sunday.day}, {sunday.year}")
+    span = week_span(monday)
     stop = last is not None and monday + timedelta(days=7) > last
     why = f"The data ends {last:%a %b} {last.day}" if stop else "Next week"
     if stop:
@@ -170,58 +179,69 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
     can't be reached by keyboard or touch). With event ids it is a button that opens them in the
     Details pop-up (several ids open as a list under `heading`). Given this session's `ctx`, it is
     colored by the loudest status among them (roundup/readiness.py), with the status's icon and words:
-    never color alone. Without a ctx it shows no status at all, never another session's."""
+    never color alone. Without a ctx it shows no status at all, never another session's. A time, a date or a name
+    in it is never split across two lines in a narrow column ("9:00 AM", ui.keep_together)."""
     if ids and ctx is not None:
         worst, conflict = ctx.worst(list(ids))
         if worst is not None:
             cls += f" rb-st-{worst.key}"
             if worst.problem:
-                text = f"{worst.icon} {text}"
+                text = f"{worst.icon}\u00a0{text}"  # the mark never on a line of its own
                 label = worst.label if len(ids) == 1 else f"{worst.label} (and more)"
                 small = " · ".join(x for x in (label, small) if x)
         if conflict:
             cls += " rb-conflict"
             small = " · ".join(x for x in ("\u26a0\ufe0e Conflict", small) if x)
-    sub = f"<small>{html.escape(small)}</small>" if small else ""
+    sub = f"<small>{html.escape(ui.keep_together(small))}</small>" if small else ""
     title = f' title="{html.escape(tip)}"' if tip else ""
     extra = tip[len(text):].lstrip(" ·") if tip.startswith(text) else tip
     said = f"<span class='rb-sr'> · {html.escape(extra)}</span>" if extra else ""
-    inner = f"{html.escape(text)}{sub}{said}"
+    inner = f"{html.escape(ui.keep_together(text))}{sub}{said}"
     if ids:
         return (f'<button type="button" class="rb-cell rb-cal-{cal or "other"} {cls}"{title}'
                 f'{ui.open_attr(ids, heading)}>{inner}</button>')
     return f'<span class="rb-cell rb-cal-{cal or "other"} {cls}"{title}>{inner}</span>'
 
 
-def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "") -> None:
+# A cell with nothing in it, or only a muted placeholder ("—"): drawn as cards, such cells are left out.
+_BLANK = re.compile(r"""^\s*(?:<span class=['"]rb-muted['"]>[^<]*</span>)?\s*$""")
+
+
+def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "", name: str = "",
+           cls: str = "") -> None:
     """A schedule grid with real row and column headers.
 
     Rows are (name, cells) or (name, cells, css class); cells None = a section heading. `totals` names a
-    last column that sums the days (it isn't a day, so the board's spoken name leaves it out).
+    last column that sums the days (it isn't a day, so the board's spoken name leaves it out). `name`: what a
+    screen reader calls the board, when its columns aren't days or half days; `cls`, a class for its frame.
     """
     th = "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in [first_col, *header, *([totals] if totals else [])])
     # "Instructor schedule, Mon 12/7 to Sun 12/13" or "Instructor schedule: AM and PM"
-    name = f"{first_col} schedule"
-    if len(header) > 2:
-        name += f", {header[0]} to {header[-1]}"
-    elif header:
-        name += ": " + " and ".join(h.split(" · ")[0] for h in header)
+    if not name:
+        name = f"{first_col} schedule"
+        if len(header) > 2:
+            name += f", {header[0]} to {header[-1]}"
+        elif header:
+            name += ": " + " and ".join(h.split(" · ")[0] for h in header)
     name = html.escape(name)
     body = []
     # Each cell carries its column's name, so a phone can show the board as stacked cards (one per row).
     labels = [html.escape(re.sub(r"<[^>]+>", "", h), quote=True) for h in [*header, *([totals] if totals else [])]]
     for row in rows:
         label, cells = row[0], row[1]
-        cls = row[2] if len(row) > 2 else ""
+        row_cls = row[2] if len(row) > 2 else ""
+        if cells and all(_BLANK.match(str(c or "")) for c in cells):
+            row_cls = f"{row_cls} rb-blank".strip()  # as cards (a phone), it says "None", not an empty card
         if cells is None:
             body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1 + bool(totals)}'>{html.escape(label)}</td></tr>")
         else:
-            body.append(f"<tr class='{cls}'><th scope='row' class='rb-name'>{html.escape(label)}</th>"
+            body.append(f"<tr class='{row_cls}'><th scope='row' class='rb-name'>{html.escape(label)}</th>"
                         + "".join(f"<td data-label=\"{labels[i] if i < len(labels) else ''}\">{c}</td>"
                                   for i, c in enumerate(cells)) + "</tr>")
     # A wide board scrolls sideways on a phone: the region can take keyboard focus so it can be scrolled
     # with the arrow keys, and is named for screen readers.
-    st.markdown(f"<div class='rb-board-wrap' role='region' aria-label=\"{name}\" tabindex='0'><table class='rb-board'>"
+    st.markdown(f"<div class='{f'rb-board-wrap {cls}'.strip()}' role='region' aria-label=\"{name}\" tabindex='0'>"
+                f"<table class='rb-board'>"
                 f"<caption class='rb-sr'>{name}</caption><thead><tr>{th}</tr></thead>"
                 f"<tbody>{''.join(body)}</tbody></table></div>", unsafe_allow_html=True)
 
@@ -230,9 +250,19 @@ def _day_head(d: date, today: date) -> str:
     return f"{d:%a} {d.month}/{d.day}" + (" · today" if d == today else "")
 
 
+def _day_pick(d: date, today: date) -> str:
+    """A day in a week's day picker (Ski's Day, Equestrian's Day sheet): "Sat 19", "Sat 19 · today". The week is on
+    the page already, so the month is left out and all seven days fit one row beside the menu at 1366 px."""
+    return f"{d:%a} {d.day}" + (" · today" if d == today else "")
+
+
 def _tab_slug(label: str) -> str:
     """'Week at a glance' -> 'week-at-a-glance': how the address names a tab."""
     return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+
+
+# A tab that was renamed: a link or a bookmark made with its old name still opens it.
+_OLD_TABS = {"week-at-a-glance": "week"}
 
 
 def _tabs(view: str, labels: list[str]):
@@ -243,6 +273,7 @@ def _tabs(view: str, labels: list[str]):
     by_slug = {_tab_slug(t): t for t in labels}
     kept = st.session_state.setdefault("_prog_tabs", {})
     asked = str(st.query_params.get("tab") or "").lower()
+    asked = asked if asked in by_slug else _OLD_TABS.get(asked, asked)
     if asked and asked != st.session_state.get("_prog_tab_qp") and asked in by_slug:
         st.session_state[key] = by_slug[asked]  # a link or a reload names the tab
     elif key not in st.session_state and kept.get(view) in labels:
@@ -279,13 +310,6 @@ def _stops_note(line: str) -> None:
     if line:
         st.markdown(f"<div class='rb-note' role='note'>{icons.icon('info')}<span>{html.escape(line)}</span></div>",
                     unsafe_allow_html=True)
-
-
-def _fit(rows: list[dict], column: str, least: int) -> int:
-    """A table column's width (before the text-size scale) that fits its longest text, so nothing is cut:
-    a generous 7.5 pixels a character at the table's type size, plus the cell's padding."""
-    longest = max((len(str(r.get(column, ""))) for r in rows), default=0)
-    return max(least, round(longest * 7.5) + 24)
 
 
 def _halves(ev) -> list[str]:
@@ -661,20 +685,42 @@ def _ski_bookings_week(ctx: ui.Context, days: list[date], today: date) -> None:
         "Day": offers["start"].dt.date, "Half": offers["start"].apply(skisync.half_of), "Lesson type": offers["title"],
         "Booked": offers["booked"], "Spots": offers["capacity"], "Left": offers["spots_remaining"],
         "Waitlisted": offers["waitlisted"], "Notes": offers["notes"].str.replace(" | ", " · ", regex=False)})
-    state = st.dataframe(table, hide_index=True, width="stretch", height=min(520, 38 + 35 * len(table)),
-                         on_select="rerun", selection_mode="single-row", key=f"ski-offers-{ui.nonce('skioffers')}",
-                         column_config={"Day": st.column_config.DateColumn(format="ddd MMM D"),
-                                        "Booked": st.column_config.NumberColumn(format="%d"),
-                                        "Spots": st.column_config.NumberColumn(format="%d"),
-                                        "Left": st.column_config.NumberColumn(format="%d", help="Negative = overbooked"),
-                                        "Waitlisted": st.column_config.NumberColumn(format="%d"),
-                                        "Notes": st.column_config.TextColumn(width="medium")})
+    key = f"ski-offers-{ui.nonce('skioffers')}"
+    st.dataframe(table, hide_index=True, width="stretch", height=min(520, 38 + 35 * len(table)),
+                 on_select=functools.partial(_open_ticked, key, list(offers["event_id"]), "skioffers"),
+                 selection_mode="single-row", key=key,
+                 column_config={"Day": st.column_config.DateColumn(format="ddd MMM D"),
+                                "Booked": st.column_config.NumberColumn(format="%d"),
+                                "Spots": st.column_config.NumberColumn(format="%d"),
+                                "Left": st.column_config.NumberColumn(format="%d", help="Negative = overbooked"),
+                                "Waitlisted": st.column_config.NumberColumn(format="%d"),
+                                "Notes": st.column_config.TextColumn(width="medium")})
     st.caption("Tick a row to open it, with who the ski sheet has teaching that half day.")
-    picked = state.selection.rows if state and state.selection else []
-    if picked:
-        ui.open_details([offers.iloc[picked[0]]["event_id"]], PAGE)
-        ui.bump("skioffers")
-        st.rerun()
+
+
+def _ticked(key: str) -> list[int]:
+    """The rows ticked in a table (its state, read in its on_select)."""
+    state = st.session_state.get(key)
+    sel = state.get("selection") if isinstance(state, dict) else getattr(state, "selection", None)
+    rows = sel.get("rows") if isinstance(sel, dict) else getattr(sel, "rows", None)
+    return [int(r) for r in rows or []]
+
+
+def _open_ticked(key: str, ids: list[str], nonce: str) -> None:
+    """A ticked row opens its booking's Details in the same run (on_select runs before the page does, so no
+    second run). Bumping the table's key unticks it, so the same row can be ticked again."""
+    rows = [r for r in _ticked(key) if 0 <= r < len(ids)]
+    if rows:
+        ui.open_details([ids[rows[0]]], PAGE)
+        ui.bump(nonce)
+
+
+def _week_ticked(key: str, weeks: list) -> None:
+    """A ticked week of the season: Day and Week go to it, in the same run."""
+    rows = [r for r in _ticked(key) if 0 <= r < len(weeks)]
+    if rows:
+        ui.set_day(weeks[rows[0]])
+        ui.bump("skiseason")
 
 
 def _picked_ski_day() -> None:
@@ -825,18 +871,15 @@ def _ski_season(ctx: ui.Context, days: list[date], today: date) -> None:
     })
     if not vol:
         table = table.drop(columns=["Volunteer spots"])
-    state = st.dataframe(table, hide_index=True, width="stretch", height=min(640, 38 + 35 * len(table)),
-                         on_select="rerun", selection_mode="single-row", key=f"ski-season-{ui.nonce('skiseason')}",
-                         column_config={"Week of": st.column_config.DateColumn(format="ddd MMM D"),
-                                        "People in lessons (sheet)": st.column_config.NumberColumn(
-                                            format="%d", help="Blank: the ski sheet doesn't reach that week yet")})
-    st.caption("Tick a week to go to it: Day and Week at a glance then show that week. "
+    key = f"ski-season-{ui.nonce('skiseason')}"
+    st.dataframe(table, hide_index=True, width="stretch", height=min(640, 38 + 35 * len(table)),
+                 on_select=functools.partial(_week_ticked, key, list(weeks["week"])),
+                 selection_mode="single-row", key=key,
+                 column_config={"Week of": st.column_config.DateColumn(format="ddd MMM D"),
+                                "People in lessons (sheet)": st.column_config.NumberColumn(
+                                    format="%d", help="Blank: the ski sheet doesn't reach that week yet")})
+    st.caption("Tick a week to go to it: Day and Week then show that week. "
                f"{_sheet_span(ctx)} Weeks it doesn't reach show Salesforce bookings only. {_ski_stamp(ctx)}")
-    picked = state.selection.rows if state and state.selection else []
-    if picked:
-        ui.set_day(weeks.iloc[picked[0]]["week"])
-        ui.bump("skiseason")
-        st.rerun()
 
 
 def _ski_calendar(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -944,13 +987,26 @@ def _ski_flex_line(ctx: ui.Context, day: date) -> None:
                 st.markdown(f"<span class='rb-muted'>{html.escape(text)}</span>", unsafe_allow_html=True)
 
 
+# A day's "short" line: a long count ("! PM: 2 booked in Salesforce, not on the sheet") wraps between its words
+# inside its button, never ending in "…".
+SHORT_STRIP_CSS = """<style>
+[class*="st-key-rb_strip_ski_"] [data-testid="stButton"] { max-width: 100%; min-width: 0; }
+[class*="st-key-rb_strip_ski_"] button { max-width: 100%; height: auto !important; text-align: left; }
+[class*="st-key-rb_strip_ski_"] button div, [class*="st-key-rb_strip_ski_"] button p {
+  min-width: 0; white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+  overflow-wrap: normal !important; word-break: normal !important; }
+</style>"""
+
+
 def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
     """One line: what a day is short of. Every count opens its list (never a dead end)."""
     s = ski_shortfalls(ctx, day)
     n_vol = int(s["vol_short"]["short"].sum()) if not s["vol_short"].empty else 0
     head = f"{label} · {day:%a %b} {day.day}"
+    st.html(SHORT_STRIP_CSS)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_strip_ski_{day}"):
-        st.markdown(f"**{html.escape(head)}:**")
+        # The date holds together ("Sat Dec 19"): a narrow window breaks the line after its dot.
+        st.markdown(f"**{html.escape(label)} · {html.escape(f'{day:%a %b} {day.day}'.replace(' ', NBSP))}:**")
         if not (s["no_instructor"] or s["gaps"] or n_vol):
             st.markdown("<span class='rb-st rb-st-ready'>✓ Nothing short</span>", unsafe_allow_html=True)
             return
@@ -1011,13 +1067,14 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     day = shared if days[0] <= shared <= days[-1] else days[0]
     if st.session_state.get("ski_day") != day:
         st.session_state["ski_day"] = day
-    tabs = _tabs("ski", ["Day", "Week at a glance", "Season", "Front of house", "Back of house", "CE trainings",
-                         "Calendar", "Salesforce match"])
+    # Short names, so the eight fit one row beside the program list at 1366 px (and with larger text).
+    tabs = _tabs("ski", ["Day", "Week", "Season", "Front of house", "Back of house", "CE trainings", "Calendar",
+                         "Salesforce match"])
     with tabs[0]:
         tomorrow = today + timedelta(days=1)
         with st.container(horizontal=True, vertical_alignment="center", gap="small", key="ski_daybar"):
             st.segmented_control("Day", days, key="ski_day", required=True, label_visibility="collapsed",
-                                 on_change=_picked_ski_day, format_func=lambda d: _day_head(d, today))
+                                 on_change=_picked_ski_day, format_func=lambda d: _day_pick(d, today))
             st.button("Tomorrow", key="ski_tomorrow", on_click=ui.set_day, args=(tomorrow,),
                       help=f"Go to {tomorrow:%A, %B} {tomorrow.day}")
             _tv_link()
@@ -1071,17 +1128,14 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
             "School": visits["group_name"], "Level": visits["tags"].apply(lambda t: ", ".join(t)),
             "Programs": visits["program"], "Codes": visits["program_code"],
             "Status": visits["status"].map(ui.status_text), "Notes": visits["notes"]})
-        state = st.dataframe(table, hide_index=True, width="stretch", height=520, on_select="rerun",
-                             selection_mode="single-row", key=f"school-term-{ui.nonce('schoolterm')}",
-                             column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
-                                            "Notes": st.column_config.TextColumn(width="large")})
+        key = f"school-term-{ui.nonce('schoolterm')}"
+        st.dataframe(table, hide_index=True, width="stretch", height=520,
+                     on_select=functools.partial(_open_ticked, key, list(visits["event_id"]), "schoolterm"),
+                     selection_mode="single-row", key=key,
+                     column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
+                                    "Notes": st.column_config.TextColumn(width="large")})
         st.caption("Tick a row to open the visit. Read from the district's Jan–Apr schedule. Visits set their own "
                    "times, so the Rec time-block rules don't apply to them.")
-        picked = state.selection.rows if state and state.selection else []
-        if picked:
-            ui.open_details([visits.iloc[picked[0]]["event_id"]], PAGE)
-            ui.bump("schoolterm")
-            st.rerun()
     with tab_rot:
         live = visits[visits["status"] != "cancelled"]
         if live.empty:
@@ -1156,7 +1210,9 @@ def _roles(text: str) -> list[str]:
 
 def _eq_day(ctx: ui.Context, day: date) -> None:
     """One day the way the sheet lays it out: time, lesson (type and rider or group), instructor, horses,
-    volunteers."""
+    volunteers. A board like the program's others, so its words wrap in their cells and nothing is cut off or left
+    in a sideways scroll (a table did that to the volunteer line at 1366 px); a phone shows each lesson as a card,
+    and a lesson opens its details."""
     evs = ui.on_day(ctx.snap.events[ctx.snap.events["source"] == equestrian.SOURCE], day)
     mod = evs[evs["event_type"] == "MOD"]
     lessons = evs[evs["event_type"] != "MOD"].sort_values("start")
@@ -1169,7 +1225,11 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
     rows = _eq_rows(ctx, day, day).set_index("event_id")
     gm = _eq_gomeddo(ctx)
     ready = dict(zip(gm["sheet_event_id"], gm["readiness"])) if not gm.empty else {}
-    table = []
+
+    def words(text: str) -> str:
+        return html.escape(ui.keep_together(text)) if text else "<span class='rb-muted'>—</span>"
+
+    board = []
     for ev in lessons.to_dict("records"):
         r = rows.loc[ev["event_id"]] if ev["event_id"] in rows.index else None
         roles = _roles(r["volunteer_roles"]) if r is not None else []
@@ -1177,25 +1237,21 @@ def _eq_day(ctx: ui.Context, day: date) -> None:
         notes = ["Outlook: " + n.split(": ", 1)[1] for n in str(ev["notes"]).split(" | ") if n.startswith("Outlook has: ")]
         if equestrian.NO_RIDER_NOTE in str(ev["notes"]):
             notes.insert(0, "⚠︎ No rider yet")
-        # Type and rider together, beside the time, so a phone shows them without scrolling sideways.
-        table.append({
-            "Time": rules.fmt_range(ev["start"], ev["end"]), "Lesson": f"{_eq_kind(ev)} · {_eq_who(ev['title'])}",
-            "Instructor": ", ".join(people.short_name(ctx.staff_name(s)) for s in ev["staff"]) or "—",
-            "Horses": ", ".join(ev["equipment"]) or "—",
-            "Volunteers": f"{filled} of {len(roles)} filled · {equestrian.role_summary(roles)}" if roles else "—",
-            **({"GoMeddo": eqsync.readiness_label(ready.get(ev["event_id"], "")) or "Not in GoMeddo"} if ready else {}),
-            "Notes": " · ".join(notes)})
-    ui.event_table(pd.DataFrame(table), lessons["event_id"], f"eq-day-{day:%Y%m%d}", PAGE, width="stretch",
-                   hint="Tick a row to open the lesson. Riders show as initials; volunteers are counted, never named."
-                        + (" GoMeddo: how ready GoMeddo says the lesson is (see Sheet and GoMeddo)." if ready else ""),
-                   # Every width set (they fit a laptop screen); larger text scrolls sideways.
-                   column_config={"Time": st.column_config.TextColumn(width=_px(120)),
-                                  "Lesson": st.column_config.TextColumn(width=_px(220)),
-                                  "Instructor": st.column_config.TextColumn(width=_px(95)),
-                                  "Horses": st.column_config.TextColumn(width=_px(125)),
-                                  "Volunteers": st.column_config.TextColumn(width=_px(_fit(table, "Volunteers", 215))),
-                                  "GoMeddo": st.column_config.TextColumn(width=_px(130)),
-                                  "Notes": st.column_config.TextColumn(width=_px(165))})
+        # Type and rider together, first, so a phone's card leads with them; the lesson's notes under them (a
+        # column of its own, mostly dashes, took the room the others need).
+        cells = [_cell(ui.keep_together(f"{_eq_kind(ev)} · {_eq_who(ev['title'])}"), "equestrian",
+                       small=ui.keep_together(" · ".join(notes)), ids=[ev["event_id"]], ctx=ctx),
+                 words(", ".join(people.short_name(ctx.staff_name(s)) for s in ev["staff"])),
+                 words(", ".join(ev["equipment"])),
+                 words(f"{filled} of {len(roles)} filled · {equestrian.role_summary(roles)}" if roles else "")]
+        if ready:
+            cells.append(words(eqsync.readiness_label(ready.get(ev["event_id"], "")) or "Not in GoMeddo"))
+        # A time may wrap after its dash, never inside "10:50 AM" (the board's .rb-daysheet rule).
+        board.append((ui.keep_together(rules.fmt_range(ev["start"], ev["end"])), cells))
+    _board("Time", ["Lesson", "Instructor", "Horses", "Volunteers", *(["GoMeddo"] if ready else [])], board,
+           name=f"Day sheet, {day:%A, %B} {day.day}", cls="rb-daysheet")
+    st.caption("Click a lesson to open it. Riders show as initials; volunteers are counted, never named."
+               + (" GoMeddo: how ready GoMeddo says the lesson is (see Sheet and GoMeddo)." if ready else ""))
 
 
 def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -1428,7 +1484,7 @@ def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) ->
         "equestrian", ["Day sheet", "Week", "Horses", "Volunteer spots", "Sheet and Outlook", "Sheet and GoMeddo"])
     with tab_day:
         st.segmented_control("Day", days, key="eq_day", required=True, label_visibility="collapsed",
-                             on_change=_picked_eq_day, format_func=lambda d: _day_head(d, today))
+                             on_change=_picked_eq_day, format_func=lambda d: _day_pick(d, today))
         picked = st.session_state.get("eq_day") or day
         if _past_sheet(ctx, picked):
             st.info("No sheet yet for this day.")  # the page's own line says where the sheet ends
@@ -1566,7 +1622,7 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
         on = stays[stays[col].dt.date == d]
         return list(on["event_id"])
 
-    rows_out, rows_in, rows_same, rows_cap = [], [], [], []
+    rows_out, rows_in, rows_same = [], [], []
     rooms = _lodge_room_count(ctx)
     for r in turnover_list(turns, rooms, every_day=True):
         d = r["day"]
@@ -1585,15 +1641,15 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
                              ids=ids_for(d, "start"), heading=f"Checking in · {label}", ctx=ctx)
                        if r["in"] else "<span class='rb-muted'>—</span>")
         rows_same.append(f"<strong>{r['same_day']}</strong>" if r["same_day"] else "<span class='rb-muted'>—</span>")
-        rows_cap.append(f"<span class='rb-muted'>{cap}</span>")
+    # What housekeeping can turn is one number for every day: it is said once, under the board, not as a row of the
+    # same muted number (which a phone, drawing the board as cards, left out as empty, showing a titled empty card).
     _board("Lodge turnovers", [_day_head(d, today) for d in days],
-           [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same),
-            ("Housekeeping can turn", rows_cap, "rb-total")])
+           [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same)])
     whole = f"the whole lodge checks out (all {ui.plural(rooms, 'room')}) or " if rooms else ""
-    st.caption(f"A room that checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a "
-               f"room checking out and in on one day. Housekeeping can turn {cap} rooms a day (rules catalog, "
-               f"TO CONFIRM). ⚠︎ marks a day {whole}more rooms check out than housekeeping can turn. Click a count "
-               "to see the stays. Lodge & operations approves an exception on Conflicts.")
+    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} a day (rules catalog, TO CONFIRM). A room that "
+               f"checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a room checking out "
+               f"and in on one day. ⚠︎ marks a day {whole}more rooms check out than housekeeping can turn. Click a "
+               "count to see the stays. Lodge & operations approves an exception on Conflicts.")
 
 
 def _clock(hhmm: str) -> str:
@@ -1834,8 +1890,9 @@ def _plain(text: str) -> str:
 
 
 def _card_label(ev: dict, ctx: ui.Context) -> str:
+    # The time holds together ("10:30 AM", "All day"): a narrow day wraps the label between words only.
     when = "All day" if ev["all_day"] else rules.fmt_time(ev["start"])
-    bits = [f"**{when}** {_plain(ev['title'])}"]
+    bits = [f"**{when.replace(' ', NBSP)}** {_plain(ev['title'])}"]
     if ev["status"] != "confirmed":
         bits[0] = f"{ui.status_text(ev['status'])} · {bits[0]}"
     seen = ui.glance(ev, ctx, style="md")  # icons in Streamlit's own syntax; short names need no escaping
@@ -1850,15 +1907,52 @@ def _flag(status: str) -> str:
     return "x" if status == "cancelled" else ("p" if status in C.PENDING_STATUSES else "c")
 
 
+NBSP = "\u00a0"
+# The week, day by day. Each day keeps at least 9rem (a card's words never break inside a word): seven across
+# when they fit, else four then three, two a row, or one under another on a narrow phone. Things running
+# this week are tiles of one height a row. Scoped to the board (st-key-rb_week), and !important where
+# Streamlit's own column sizes or the app's button labels would win.
+WEEK_CSS = """<style>
+.st-key-rb_week_days { container-type: inline-size; }
+.st-key-rb_week_days [data-testid="stHorizontalBlock"] { display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1rem .5rem !important; }
+.st-key-rb_week_days [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { width: auto !important;
+  min-width: 0 !important; max-width: none !important; flex: none !important; }
+@container (max-width: 66rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 37.5rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 18.5rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
+  grid-template-columns: minmax(0, 1fr); } }
+.st-key-rb_week .rb-dayhead { flex-wrap: wrap; row-gap: 0; }
+.st-key-rb_week .rb-dayhead .rb-muted, .st-key-rb_week .rb-empty { white-space: nowrap; }
+.st-key-rb_week [class*="st-key-evb-"] [data-testid="stButton"] button p,
+.st-key-rb_week [class*="st-key-evb-"] button [data-testid="stMarkdownContainer"] p {
+  overflow-wrap: normal !important; word-break: normal !important; hyphens: manual !important; }
+.st-key-rb_week_span { display: grid !important; gap: .5rem !important; align-items: stretch;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
+.st-key-rb_week_span > div { width: auto !important; min-width: 0 !important; margin: 0 !important; height: 100%; }
+.st-key-rb_week_span [data-testid="stButton"], .st-key-rb_week_span [data-testid="stButton"] > div,
+.st-key-rb_week_span [data-testid="stButton"] button { height: 100%; }
+</style>"""
+
+
 def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = ()) -> None:
+    st.html(WEEK_CSS)
+    with st.container(key="rb_week"):
+        _week_board(ctx, cal, days, today, sources)
+
+
+def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...]) -> None:
     evs = ui.in_range(ctx.snap.events, days[0], days[-1])
     # astype(bool): an empty week's mask would otherwise be read as a list of columns
     evs = evs[evs["cals"].apply(lambda cs: cal in cs).astype(bool)]
     if sources:
         evs = evs[evs["source"].isin(sources)]
-    c1, c2 = st.columns([1, 1])
-    show_shifts = c1.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
-    show_cancelled = c2.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
+    # A row that wraps: each switch keeps its whole label, side by side when they fit.
+    with st.container(key="rb_week_toggles", horizontal=True, gap="medium", vertical_alignment="center"):
+        show_shifts = st.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
+        show_cancelled = st.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
     if not show_shifts:
         evs = evs[~evs["event_type"].isin(C.SHIFT_LIKE_TYPES)]
     if not show_cancelled:
@@ -1873,16 +1967,18 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources:
     evs = evs[~evs["event_id"].isin(span["event_id"])]
     if not span.empty:
         st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
-        strip = st.columns(4, gap="small")
+        with st.container(key="rb_week_span"):
+            for ev in span.head(12).to_dict("records"):
+                last = (ev["end"] - pd.Timedelta(seconds=1)).date()
+                label = (f"**{ev['start']:%b}{NBSP}{ev['start'].day}{NBSP}– {last:%b}{NBSP}{last.day}** "
+                         f"{_plain(ev['title'])}")
+                home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
+                st.button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
+                          on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
         if len(span) > 12:
             st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
-        for i, ev in enumerate(span.head(12).to_dict("records")):
-            last = (ev["end"] - pd.Timedelta(seconds=1)).date()
-            label = f"**{ev['start']:%b} {ev['start'].day} – {last:%b} {last.day}** {_plain(ev['title'])}"
-            home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
-            strip[i % 4].button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
-                                on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
-    cols = st.columns(7, gap="small")
+    with st.container(key="rb_week_days"):
+        cols = st.columns(7, gap="small")
     for col, d in zip(cols, days):
         day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
         with col:

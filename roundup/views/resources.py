@@ -2,6 +2,7 @@
 equipment pools (adaptive bikes, fat tire bikes) against what the programs on at once need."""
 from __future__ import annotations
 
+import html
 from datetime import timedelta
 
 import pandas as pd
@@ -196,8 +197,8 @@ def render(ctx: ui.Context) -> None:
 def _hit_card(ctx: ui.Context, row: dict) -> None:
     """One hit: the rule, what happened, what to do, and each booking with its details."""
     with st.container(border=True):
-        st.markdown(f"<div class='rb-alert'><strong>⚠︎ {row['rule']}</strong> · {row['message']}</div>",
-                    unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-alert'><strong>⚠︎ {html.escape(row['rule'])}</strong>{ui.NBSP}· "
+                    f"{html.escape(ui.keep_together(row['message']))}</div>", unsafe_allow_html=True)
         if row["recommendation"]:
             st.markdown(f"**Suggested:** {ui._md(row['recommendation'])}")
         for eid in row["event_ids"]:

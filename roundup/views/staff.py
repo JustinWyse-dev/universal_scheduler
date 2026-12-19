@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from functools import partial
 
 import pandas as pd
 import streamlit as st
@@ -61,6 +62,19 @@ def _nobody(ctx: ui.Context, wk, filtered: bool) -> None:
                         "Pick other programs under My programs in the sidebar, or clear it to see every program.")
     else:
         page_help.empty(f"Nobody is on the shared calendars in {_week_words(wk)}.", "Pick another week.")
+
+
+def _open_person(key: str, ids: list[str]) -> None:
+    """A row ticked in the hours table (its on_select callback): that person's week opens under the chart, and
+    the table starts fresh (a new key) so the next tick works too. A callback, so the tick is one run."""
+    picked = st.session_state.get(key) or {}
+    try:
+        rows = list(picked["selection"]["rows"])
+    except (KeyError, TypeError):
+        rows = []
+    if rows and 0 <= rows[0] < len(ids):
+        st.session_state["staff_person"] = ids[rows[0]]
+        ui.bump("staffhours")
 
 
 def render(ctx: ui.Context) -> None:
@@ -134,19 +148,15 @@ def render(ctx: ui.Context) -> None:
         "Days worked": summary["days_worked"], "Days off": summary["days_off"],
         "Flags": summary["flags"].apply(lambda f: "⚠︎ " + "; ".join(f) if f else ""),
     })
-    picked = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="single-row",
-                          key=f"staff-hours-{ui.nonce('staffhours')}", column_config={
+    key = f"staff-hours-{ui.nonce('staffhours')}"
+    # A ticked row opens that person's week in the click's own run (a callback; st.dataframe takes no args=).
+    st.dataframe(table, hide_index=True, on_select=partial(_open_person, key, list(summary["staff_id"])),
+                 selection_mode="single-row", key=key, column_config={
         "Hours": st.column_config.ProgressColumn("Hours", min_value=0, max_value=60, format="%.1f h"),
         "Limit": st.column_config.NumberColumn(format="%.0f h"),
         "Open hours": st.column_config.NumberColumn(format="%.1f h"),
         "Flags": st.column_config.TextColumn(width="large")})
     st.caption("Tick a row to see that person's week under the chart.")
-    rows = picked.selection.rows if picked and picked.selection else []
-    if rows and rows[0] < len(summary):
-        # Show that person in "One person's week" below; clearing the tick keeps the table ready for the next one.
-        st.session_state["staff_person"] = summary["staff_id"].iloc[rows[0]]
-        ui.bump("staffhours")
-        st.rerun()
 
     chart_df = summary[summary["hours"] > 0].copy()
     # The table above already has every number; the chart is a picture of it, left out when lists are chosen.

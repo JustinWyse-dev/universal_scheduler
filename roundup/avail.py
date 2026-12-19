@@ -188,8 +188,10 @@ def due_text(req: dict, today: date) -> str:
 
 
 def period_text(req: dict) -> str:
+    """"Jan 11 – Feb 7". A month and its day stay on one line (a no-break space), so a narrow row never ends
+    on "Feb" with the 7 alone under it."""
     a, b = planning._d(req["first_day"]), planning._d(req["last_day"])
-    return f"{a:%b} {a.day} – {b:%b} {b.day}"
+    return f"{a:%b}\u00a0{a.day} – {b:%b}\u00a0{b.day}"
 
 
 # ---------------------------------------------------------------------------
@@ -393,10 +395,29 @@ def waiting(plans: planning.Plans, staff: pd.DataFrame, programs=(), *, events: 
     return found
 
 
+_MEMO = "_rb_waiting"  # on the context: {(now, programs): (plans, snap, found)}
+
+
 def waiting_for(ctx, now: datetime | None = None) -> dict[str, list]:
     """waiting() for the current "View as" role (a ui.Context): their programs (ctx.view.programs: a
     program manager's My programs, every program for anyone else) and the schedule as they see it.
-    Without `now` only the approvals are worked out (enough for the menu's number)."""
+    Without `now` only the approvals are worked out (enough for the menu's number).
+
+    Worked out once per context and `now`: the menu's number, Home's tile, its rail and To do share it. It
+    is kept on the context object with the plans and snapshot it read, and worked out again if either is
+    replaced (never for an object that can't hold it)."""
+    memo = getattr(ctx, "__dict__", None)
+    key = (now, tuple(ctx.view.programs or ()))
+    kept = memo.get(_MEMO, {}).get(key) if memo is not None else None
+    if kept is not None and kept[0] is ctx.plans and kept[1] is ctx.snap:
+        return {k: list(v) for k, v in kept[2].items()}
+    found = _waiting_for(ctx, now)
+    if memo is not None:
+        memo.setdefault(_MEMO, {})[key] = (ctx.plans, ctx.snap, found)
+    return {k: list(v) for k, v in found.items()}
+
+
+def _waiting_for(ctx, now: datetime | None) -> dict[str, list]:
     plans, staff = ctx.plans, ctx.snap.staff
     if now is None:
         return waiting(plans, staff, ctx.view.programs)

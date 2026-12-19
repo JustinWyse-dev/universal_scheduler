@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -205,7 +206,7 @@ def title(page: str, name: str, question: str = "", shown: str = "") -> None:
         if question:
             st.markdown(question_h1(name, question), unsafe_allow_html=True, anchors=False)
         elif shown and shown != name:
-            st.markdown(ui.page_title(name, shown), unsafe_allow_html=True, anchors=False)
+            st.markdown(ui.page_title(name, title_words(shown)), unsafe_allow_html=True, anchors=False)
         else:
             st.markdown(f"<h1>{_words(name)}</h1>", unsafe_allow_html=True, anchors=False)
         button(page)
@@ -214,8 +215,27 @@ def title(page: str, name: str, question: str = "", shown: str = "") -> None:
 def title_beside(page: str, name: str, shown: str, extra: str = "") -> None:
     """A day's or week's title in a page's toolbar row (Home, Calendar, Program schedules, Open needs), with
     Help beside it. Call it inside the row's title container (`<x>_title`, made with title_row)."""
-    st.markdown(ui.page_title(name, shown) + extra, unsafe_allow_html=True, anchors=False)
+    st.markdown(ui.page_title(name, title_words(shown)) + extra, unsafe_allow_html=True, anchors=False)
     button(page)
+
+
+# Where a title beside Help may not wrap (no-break spaces; ui.inject_css also balances a title's lines): never a
+# line that starts with "·" or "–", never a year alone on a line ("19, 2026"), never a first name apart from its
+# initial ("Sam R.'s schedule"). Unlike ui.keep_together, a month may part from its day: "Saturday, December 19,
+# 2026" whole is wider than a phone's line at extra-large text, and joined it would break inside a word instead,
+# so it wraps as "Saturday," / "December" / "19, 2026", as a week's "December" / "19–25, 2026" does.
+_TITLE_JOINS = tuple((re.compile(p), r) for p, r in (
+    (r" (?=[·–](?: |$))", "\u00a0"),                            # the word before a "·" or "–"
+    (r"(?<=\d), (?=\d{4}\b)", ",\u00a0"),                        # a day and its year
+    (r"\b([A-Z][a-z]+) (?=[A-Z]\.(?![A-Za-z]))", "\\1\u00a0"),   # a first name and its initial
+))
+
+
+def title_words(text: str) -> str:
+    """A title's words with the spaces it may never wrap at made no-break (_TITLE_JOINS)."""
+    for pattern, joined in _TITLE_JOINS:
+        text = pattern.sub(joined, text)
+    return text
 
 
 def title_row(key: str):

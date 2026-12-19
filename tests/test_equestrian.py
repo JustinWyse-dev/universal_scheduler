@@ -4,7 +4,6 @@ page's Volunteer spots and Day sheet.
 Every name, horse and group here is invented.
 """
 import html
-import json
 import re
 from datetime import datetime, time
 
@@ -311,20 +310,21 @@ def test_volunteer_spots_name_the_week_shown(equestrian_page):
     assert not any("asks for no volunteers" in i.value for i in at.info)
 
 
-def test_the_day_sheet_volunteers_column_fits_its_longest_line(equestrian_page):
-    at = equestrian_page(day="2026-12-15")
+def test_the_day_sheet_is_a_board_that_never_cuts_a_volunteer_line(equestrian_page):
+    """A table cut its volunteer line off at its side at 1366 px ("1 of 1 filled · Le"), its last columns in a
+    sideways scroll nobody could see. The board's words wrap in their cells (a phone shows each lesson as a card),
+    and each lesson opens its details."""
+    at = equestrian_page(day="2026-12-08")  # the day the sheet and Outlook have the EAL group at other times
     assert not at.exception
-    day_sheet = next(df for df in at.dataframe if {"Lesson", "Instructor", "Volunteers"} <= set(df.value.columns))
-    longest = max(len(str(v)) for v in day_sheet.value["Volunteers"])
-    width = json.loads(day_sheet.proto.columns)["Volunteers"]["width"]
-    assert longest * 7.5 > 215  # the sample day has a line the old fixed 215 pixels cut off ("· Leader…")
-    assert width >= longest * 7.5  # now the column is wide enough for it
-
-
-def test_a_column_is_as_wide_as_its_longest_text():
-    from roundup.views import programs
-
-    long = "1 of 4 filled · 2 Leaders, 2 Sidewalkers"
-    assert programs._fit([{"Volunteers": long}, {"Volunteers": "—"}], "Volunteers", 215) >= len(long) * 7.5
-    assert programs._fit([{"Volunteers": "—"}], "Volunteers", 215) == 215
-    assert programs._fit([], "Volunteers", 215) == 215
+    assert not [df for df in at.dataframe if {"Lesson", "Instructor", "Volunteers"} <= set(df.value.columns)]
+    [board] = [m.value for m in at.markdown if 'aria-label="Day sheet, Tuesday, December 8"' in m.value]
+    heads = re.findall(r"<th scope='col'>([^<]*)</th>", board)
+    assert heads == ["Time", "Lesson", "Instructor", "Horses", "Volunteers", "GoMeddo"]
+    assert "class='rb-board-wrap rb-daysheet'" in board  # its times may wrap after their dash
+    # A lesson's notes are under its name (a column of them was mostly dashes, and took the others' room).
+    assert re.search(r"<small>[^<]*Outlook: \d", board)
+    lessons = re.findall(r"<th scope='row' class='rb-name'>", board)
+    assert lessons and board.count('<button type="button" class="rb-cell rb-cal-equestrian') == len(lessons)
+    # The whole line, roles and all, in its own cell: it wraps, never cut.
+    lines = [html.unescape(x) for x in re.findall(r'<td data-label="Volunteers">([^<]*)</td>', board)]
+    assert any(re.fullmatch(r"\d+ of \d+ filled\u00a0· \w.+", x) for x in lines), lines

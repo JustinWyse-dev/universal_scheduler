@@ -13,8 +13,9 @@ Salesforce twin shows the more cautious status of the two (twins.cautious), and 
 needs (twins.needs_of), so a staff gap only Salesforce knows about still reaches the wall. The "Shifts to
 pick up" band (`open_shifts`) lists the bookings Open needs lists, less the ones on the board above it.
 
-Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens.
-The page that draws it is `views/tv.py`; tests are in `tests/test_tv.py`.
+Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens by
+weight (`weight()`: a row with more lines takes more of a screen, so rows never run onto each other). The page
+that draws it is `views/tv.py`; tests are in `tests/test_tv.py`.
 
 Privacy (the board hangs where anyone can read it): instructor names, rider initials, head counts and horse
 names only (a horse is a name on the horse roster, `horse_names`: never other equipment). Never notes,
@@ -492,10 +493,64 @@ def demo_day(events: pd.DataFrame, today: date) -> date:
     return later[0] if later else days[-1]
 
 
+def extras(r: Row) -> list[str]:
+    """The line under a lesson's instructors, in words: '+ 2 volunteers', 'Horses: Biscuit, Clover' (volunteers
+    counted, only roster horses named). What it is still short (`Row.short`) follows them on the same line, in its
+    own color (views/tv.py)."""
+    out = []
+    if r.volunteers:
+        out.append(f"+ {r.volunteers} volunteer{'s' if r.volunteers != 1 else ''}")
+    if r.horses:
+        out.append(f"Horse{'s' if len(r.horses) > 1 else ''}: {', '.join(r.horses)}")
+    return out
+
+
+# A row's weight: how much of a page it takes. pages() fills a page with rows weighing at most
+# C.TV_ROWS_PER_PAGE, and views/tv.py makes each row as tall as its weight, so no row's lines ever run onto the next.
+# A plain row weighs 1: the program over the lesson's name, the start over the end, one line of instructors. Each
+# line more adds .5: the lesson's name on a second line, a second line of instructors, and each line of what's
+# under them (volunteers, horses, what it's short: one line, or two when it's long). Who it's for and where are in
+# smaller type, two lines of which fit a plain row; each line past two adds .5 too. Characters to a line, rounded
+# down from views/tv.py's columns and type sizes (the name has 31% of the board, the instructors 27%, who 9% and
+# where 20%, the line under the instructors smaller type), so a row is never given less room than it needs.
+NAME_CHARS, PEOPLE_CHARS, EXTRA_CHARS, WHO_CHARS, WHERE_CHARS = 28, 26, 40, 10, 24
+
+
+def _lines(text: str, per_line: int) -> int:
+    return -(-len(text) // per_line) if text else 0
+
+
+def extras_text(r: Row) -> str:
+    """The line under the instructors as one string (what its length is measured by)."""
+    return " · ".join([*extras(r), *([f"! {r.short}"] if r.short else [])])
+
+
+def weight(r: Row) -> float:
+    """1, plus .5 for each line the row needs beyond a plain row's (see NAME_CHARS)."""
+    name = min(2, max(1, _lines(r.lesson, NAME_CHARS)))  # the name stops at two lines
+    people = 1 if r.needs else max(1, _lines(", ".join(r.instructors), PEOPLE_CHARS))
+    side = max(_lines(r.who, WHO_CHARS), _lines(("Offsite " if r.offsite else "") + r.where, WHERE_CHARS))
+    return 1 + 0.5 * max(name - 1, people - 1 + _lines(extras_text(r), EXTRA_CHARS), side - 2)
+
+
 def pages(rows: list[Row], per_page: int | None = None) -> list[list[Row]]:
-    """The rows in screens of `per_page` (at least one screen, even when empty)."""
-    per_page = max(1, per_page or C.TV_ROWS_PER_PAGE)
-    return [rows[i:i + per_page] for i in range(0, len(rows), per_page)] or [[]]
+    """The rows in screens, each holding rows that weigh (weight()) at most `per_page` together
+    (C.TV_ROWS_PER_PAGE): a page of lessons with volunteers and horses under them holds fewer. At least one
+    screen, even when empty."""
+    cap = max(1, per_page or C.TV_ROWS_PER_PAGE)
+    out: list[list[Row]] = []
+    page: list[Row] = []
+    used = 0.0
+    for r in rows:
+        w = weight(r)
+        if page and used + w > cap:
+            out.append(page)
+            page, used = [], 0.0
+        page.append(r)
+        used += w
+    if page:
+        out.append(page)
+    return out or [[]]
 
 
 def stale(imported_at: str, now: datetime, mode: str) -> float | None:

@@ -125,7 +125,7 @@ def phrase(kind: str, n: int) -> str:
 
 def focus_line(need: dict) -> str:
     """What the page behind a pop-up opened for one booking says about it, so the page never reads as if
-    nothing needed anyone: 'In the pop-up: AR - Demo Group · Thu Dec 17, 9:00 AM–10:15 AM · needs an
+    nothing needed anyone: 'In the pop-up: AR - Sample Group · Thu Dec 17, 9:00 AM–10:15 AM · needs an
     instructor.'"""
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     kind = need.get("kind") or ""

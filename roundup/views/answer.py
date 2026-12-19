@@ -9,6 +9,7 @@ the person is taken off the event until someone else is found
 from __future__ import annotations
 
 import html
+from typing import NamedTuple
 
 import pandas as pd
 import streamlit as st
@@ -16,7 +17,7 @@ import streamlit as st
 from .. import icons, planning, rules, todo, ui
 from .. import store as rstore
 
-DONE = "_rb_answer_done"
+DONE = "_rb_answer_done"  # what the last answer did: (ok, words, spot), shown once where it was given
 STATE_WORDS = {"confirmed": "Confirmed", "declined": "Can't make it", "": "Not confirmed yet"}
 STATE_CHIP = {"confirmed": ("ok", "approved"), "declined": ("unavailable", "declined"), "": ("waiting", "proposed")}
 
@@ -55,10 +56,53 @@ def _who(ctx: ui.Context, staff_id: str) -> str:
     return ui.name_or_someone(ctx, staff_id)
 
 
+class Done(NamedTuple):
+    """What the last answer did, for the list it was given on: `row` is the row answered (on Home's lists the
+    row's own key), and `item` what that row was when it's known (a todo.Todo on Home's To do: its time, place
+    and Details stay in view where the row was)."""
+    ok: bool
+    words: str
+    row: int | str | None = None
+    item: object = None
+
+
+def say(ok: bool, words: str, spot: tuple | None = None) -> None:
+    """Keep what an answer did for the next run. `spot` is the list and row it was given on (("todo", key): a
+    row of Home's To do; ("todo", key, item) with the row's own to-do), so the words take that row's place;
+    without one they show where show_done() is called (My schedule, Open needs)."""
+    st.session_state[DONE] = (ok, words, spot)
+
+
+def take_done(where: str) -> Done | None:
+    """The last answer given on the list `where` ("todo" or "offered" on Home), taken so it shows once. To do
+    also takes one given nowhere in particular (row None: shown above its rows, as show_done would). None when
+    the last answer belongs to another list."""
+    found = st.session_state.get(DONE)
+    if not found:
+        return None
+    ok, words, *rest = found
+    spot = rest[0] if rest else None
+    if (spot[0] if spot else "todo") != where:
+        return None
+    st.session_state.pop(DONE, None)
+    if spot is None:
+        return Done(ok, words)
+    return Done(ok, words, spot[1], spot[2] if len(spot) > 2 else None)
+
+
+def done_html(ok: bool, words: str) -> str:
+    """The words with an icon, in the colors that say it worked or it didn't. HTML. A line wraps only where it
+    reads well (ui.soft_breaks: after a slash between names; ui.keep_together: never inside a time, a date or a
+    name)."""
+    return (f"<div class='{'rb-ok' if ok else 'rb-attn'}'>{icons.icon('ok' if ok else 'block')}"
+            f"{ui.soft_breaks(html.escape(ui.keep_together(words)))}</div>")
+
+
 def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[tuple[str, str]], state: str,
-          who: str, volunteer: bool, note_key: str = "", mode: str = "") -> None:
-    """Write the answer for each (event_id, words) and say what happened (shown after the rerun). Someone back
-    on a shift they'd said they can't make fills it again: offers still open for it close (offer.close_filled)."""
+          who: str, volunteer: bool, note_key: str = "", mode: str = "", spot: tuple | None = None) -> None:
+    """Write the answer for each (event_id, words) and say what happened (shown after the rerun, in the place
+    of the row it was given on: `spot`). Someone back on a shift they'd said they can't make fills it again:
+    offers still open for it close (offer.close_filled)."""
     note = str(st.session_state.get(note_key) or "") if note_key else ""
     mine = staff_id == own
     named = "A volunteer" if volunteer else who[:1].upper() + who[1:]
@@ -68,7 +112,7 @@ def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[t
             store.confirm_shift(role, own, staff_id, eid, state, note=note,
                                 summary=f"{named} {verb}: {text}", volunteer=volunteer)
     except rstore.NotAllowed as e:
-        st.session_state[DONE] = (False, str(e))
+        say(False, str(e), spot)
         return
     if state == "confirmed" and mode:
         from . import offer  # views/offer.py uses this module too
@@ -84,23 +128,22 @@ def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[t
         msg = f"Marked {who} as can't make it: {what}. It now needs someone."
     if note_key:
         st.session_state.pop(note_key, None)
-    st.session_state[DONE] = (True, msg)
+    say(True, msg, spot)
 
 
 def show_done() -> None:
-    """What the last Confirm or Can't make it did: a toast, and the same words at the top of the list."""
+    """What the last Confirm, Can't make it or offer did, as one line here, where this is called (My schedule,
+    Open needs). No toast: the words stay where the answer was given until the next click."""
     found = st.session_state.pop(DONE, None)
-    if not found:
-        return
-    ok, msg = found
-    st.toast(msg, icon=":material/check_circle:" if ok else ":material/block:")
-    st.markdown(f"<div class='{'rb-ok' if ok else 'rb-attn'}'>{icons.icon('ok' if ok else 'block')}"
-                f"{html.escape(msg)}</div>", unsafe_allow_html=True)
+    if found:
+        st.markdown(done_html(found[0], found[1]), unsafe_allow_html=True)
 
 
-def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name: str = "") -> None:
+def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name: str = "",
+            spot: tuple | None = None) -> None:
     """Confirm and Can't make it for one event, side by side (they wrap on a phone). `state` is the answer
-    on file: a confirmed shift offers only Can't make it, a declined one "I can make it after all"."""
+    on file: a confirmed shift offers only Can't make it, a declined one "I can make it after all". `spot`
+    is the list and row these are on, where the answer's words then show (take_done)."""
     store, role, own = ctx.store, ctx.view.role, ctx.view.staff_id
     if store is None:
         return
@@ -113,13 +156,13 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
     if state == "declined":
         k = f"{key}-back"
         st.button("I can make it after all", key=k, icon=":material/undo:",
-                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode))
+                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode, spot))
         ui.name_button(k, f"I can make it after all: {name}")
         return
     if state != "confirmed":
         k = f"{key}-yes"
         st.button("Confirm", key=k, icon=":material/check:", type="primary",
-                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode))
+                  on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode, spot))
         ui.name_button(k, f"Confirm: {name}")
     k = f"{key}-pop"
     with st.popover("Can't make it", icon=":material/event_busy:", key=k):
@@ -131,11 +174,12 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
         st.caption("No need to say why: Roundup never asks for or keeps a reason."
                    + ("" if mine else f" This takes {who} off it, and it will need someone."))
         st.button(tell, key=f"{key}-no", type="primary", icon=":material/event_busy:",
-                  on_click=_save, args=(store, role, own, staff_id, item, "declined", who, volunteer, f"{key}-note"))
+                  on_click=_save, args=(store, role, own, staff_id, item, "declined", who, volunteer, f"{key}-note",
+                                        "", spot))
     ui.name_button(k, f"Can't make it: {name}")
 
 
-def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str) -> None:
+def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str, spot: tuple | None = None) -> None:
     """Confirm all of a few shifts at once."""
     if ctx.store is None:
         return
@@ -144,7 +188,7 @@ def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str) -> None:
         return
     st.button(f"Confirm all {len(items)}", key=key, icon=":material/done_all:", type="primary",
               on_click=_save, args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
-                                    _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode))
+                                    _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode, spot))
 
 
 def now(ctx: ui.Context):
