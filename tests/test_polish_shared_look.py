@@ -165,10 +165,14 @@ def test_home_tiles_in_a_row_are_one_height_and_never_leave_one_alone(monkeypatc
 
 
 def test_high_contrast_keeps_each_tiles_tone():
-    for tone, color in (("r", "no_instructor"), ("o", "needs"), ("k", "conflict"), ("g", "ready")):
-        rule = re.search(rf'\.st-key-rb_kpis \[class\*="st-key-rb_kpi_{tone}_"\] button \{{([^}}]*)\}}',
-                         access.HIGH_CONTRAST_CSS)
-        assert rule and f"var(--st-{color}-border) !important" in rule.group(1), tone
+    tones = ["r", "o", "k", "g", "n"]
+    css = ui.tile_tones_css(tones, contrast=True)
+    for i, color in enumerate(("no_instructor", "needs", "conflict", "ready")):
+        assert f"var(--st-{color}-border) !important" in _one(css, f".st-key-rb_kpis .st-key-rb_kpi_{i} button",
+                                                              exact=True), tones[i]
+    assert ".st-key-rb_kpi_4 " not in css  # a neutral tile keeps the plain look
+    # Without high contrast the tone's edge gives way to the hover's.
+    assert "!important" not in ui.tile_tones_css(tones)
 
 
 def test_readable_font_keeps_the_last_paragraphs_margin():

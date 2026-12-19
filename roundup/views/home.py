@@ -50,17 +50,22 @@ def _toggle_all() -> None:
     st.session_state[TODO_ALL] = not st.session_state.get(TODO_ALL, False)
 
 
+def _words(text: str) -> str:
+    """Plain words as HTML that wraps only where it reads well: a run of names joined by slashes
+    ("Camps/Community/Education") at a slash (ui.soft_breaks), never mid-word, and never inside a time, a date
+    or a name ("8:30 AM", "Jan 11, 2027", "Sam R.") nor just before a "·" (ui.keep_together)."""
+    return ui.soft_breaks(html.escape(ui.keep_together(text)))
+
+
 def _todo_text(t: todo.Todo, note: str = "") -> str:
     """The words of one row: icon, what to do, and when it's due with one line of detail. HTML. A line wraps
-    only where it reads well (ui.soft_breaks): a run of names joined by slashes ("Camps/Community/Education")
-    at a slash, never mid-word, and a time ("8:30 AM") never in two. `note` (HTML) is a line under them: why
-    an answer given on this row didn't go through."""
-    when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{ui.soft_breaks(html.escape(t.when))}</span>"
-            if t.when else "")
+    only where it reads well (_words). `note` (HTML) is a line under them: why an answer given on this row
+    didn't go through."""
+    when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{_words(t.when)}</span>" if t.when else "")
     info = "<span class='rb-todo-when'>For your information</span>" if t.info else ""
-    meta = " · ".join(x for x in (info, when, ui.soft_breaks(html.escape(t.detail))) if x)
+    meta = f"{ui.NBSP}· ".join(x for x in (info, when, _words(t.detail)) if x)  # no line starts with a dot
     return (f"<div class='rb-todo'>{icons.icon(t.icon)}<div class='rb-todo-text'>"
-            f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(t.title))}</div>"
+            f"<div class='rb-todo-title'>{_words(t.title)}</div>"
             + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + note + "</div></div>")
 
 
@@ -207,9 +212,9 @@ def _todo_done(ctx: ui.Context, done: answer.Done, slot: str) -> None:
         st.markdown(answer.done_html(False, done.words), unsafe_allow_html=True)
         return
     t = done.item if isinstance(done.item, todo.Todo) else None
-    detail = ui.soft_breaks(html.escape(t.detail)) if t is not None and t.detail else ""
+    detail = _words(t.detail) if t is not None and t.detail else ""
     text = (f"<div class='rb-todo'>{icons.icon('ok')}<div class='rb-todo-text'>"
-            f"<div>{ui.soft_breaks(html.escape(done.words))}</div>"
+            f"<div>{_words(done.words)}</div>"
             + (f"<div class='rb-todo-meta'>{detail}</div>" if detail else "") + "</div></div>")
     ids = [e for e in t.event_ids if e in ctx.by_id] if t is not None else []
     k = ui.wkey("todo-done", slot, done.words)
@@ -253,7 +258,7 @@ def _todo_panel(ctx: ui.Context) -> None:
     with st.container(key="home_todo_list"):
         ui.section("To do")
         if found:
-            st.markdown(f"<p class='rb-todo-sum'>{html.escape(todo.headline(found))}</p>", unsafe_allow_html=True)
+            st.markdown(f"<p class='rb-todo-sum'>{_words(todo.headline(found))}</p>", unsafe_allow_html=True)
         else:
             nxt = todo.next_up(ctx)
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing to do. You're all set."
@@ -385,10 +390,10 @@ def _item(it: dict) -> None:
     conflict = it["kind"] == "conflict"
     icon, word, cls = ((icons.icon("warning"), "Conflict", "rb-attn") if conflict
                        else (icons.icon("info"), "To check", "rb-attn rb-attn-check"))
-    fix = f"<span class='rb-fix'>Suggested fix: {html.escape(it['fix'])}</span>" if it["fix"] else ""
+    fix = f"<span class='rb-fix'>Suggested fix: {_words(it['fix'])}</span>" if it["fix"] else ""
     c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
     c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {word}: "
-                f"{html.escape(it['head'])}.</span> {html.escape(it['text'])}{fix}</div>", unsafe_allow_html=True)
+                f"{_words(it['head'])}.</span> {_words(it['text'])}{fix}</div>", unsafe_allow_html=True)
     key = ui.wkey("home-x", it["key"])
     c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
               on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
@@ -406,8 +411,8 @@ def _rail_attention(ctx: ui.Context, items: list[dict]) -> None:
         conflict = it["kind"] == "conflict"
         cls = "rb-attn" if conflict else "rb-attn rb-attn-check"
         word = "Conflict" if conflict else "To check"
-        st.markdown(f"<div class='{cls}'><span class='rb-kind'>{word}: {html.escape(it['head'])}.</span> "
-                    f"<span class='rb-muted'>{html.escape(it['text'])}</span></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='{cls}'><span class='rb-kind'>{word}: {_words(it['head'])}.</span> "
+                    f"<span class='rb-muted'>{_words(it['text'])}</span></div>", unsafe_allow_html=True)
         key = ui.wkey("home-x", it["key"])
         st.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(it["ids"], PAGE, it["head"]))
@@ -432,7 +437,7 @@ def _view_choice() -> str:
         st.session_state["home_view"] = "List" if ui.use_lists() else (
             "Time blocks" if role == "Leadership" else "Timeline")
     return st.segmented_control(
-        "Show the day as", VIEWS, key="home_view",
+        "Show the day as", VIEWS, key="home_view", required=True,
         help="Timeline: a row per calendar across the day. Time blocks: every program in each of Recreation's "
              "time blocks, side by side. List: every item as a button you can reach with the Tab key.") or "Timeline"
 
@@ -473,14 +478,23 @@ def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
     name = f"Programs by time block, {day:%A, %B} {day.day}"
     st.markdown(f"<div class='rb-board-wrap rb-overlay' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
                 f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption>"
-                f"<thead><tr><th scope='col'>Calendar</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>",
-                unsafe_allow_html=True)
+                f"<thead><tr><th scope='col'>Calendar</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
+                + OVERLAY_NAV, unsafe_allow_html=True)
     ui.board_clicks(PAGE)
 
 
+# Under the Time blocks grid when its blocks don't all fit beside the calendars' names (the page's CSS shows it then,
+# from the grid's own width): says so, and moves the grid a block at a time (the page script; each button is greyed
+# out at its end). Scrolling sideways does the same.
+OVERLAY_NAV = ("<div class='rb-ov-nav' role='group' aria-label='More time blocks'>"
+               "<span>More time blocks to the side</span>"
+               "<button type='button' class='rb-ov-go' data-dir='-1' disabled>← Earlier</button>"
+               "<button type='button' class='rb-ov-go' data-dir='1'>Later →</button></div>")
+
+
 def _rows_html(rows: list[tuple[str, str, str]]) -> str:
-    return "".join(f"<div class='rb-line'><strong>{html.escape(a)}</strong> <span class='rb-muted'>{html.escape(b)}"
-                   f"</span> · {html.escape(c)}</div>" for a, b, c in rows)
+    return "".join(f"<div class='rb-line'><strong>{_words(a)}</strong> <span class='rb-muted'>{_words(b)}"
+                   f"</span>{ui.NBSP}· {_words(c)}</div>" for a, b, c in rows)
 
 
 def _time_or_days(ev: dict, day: date) -> str:
@@ -615,7 +629,8 @@ def _tile_button(i: int, t: dict, day: date) -> None:
     if t.get("page"):
         kwargs = {"on_click": _go_team, "args": (bool(t["n"]),)}
     where = "Open the list." if ids else "Open Team availability." if t.get("page") else ""
-    st.button(f"**{t['n']}** {t['label']}", key=f"rb_kpi_{t.get('tone', 'n')}_{i}", icon=icons.md(t["icon"]),
+    # Keyed by its place only: its tone is a rule of its own (ui.tile_tones_css), so a new tone never makes a new tile.
+    st.button(f"**{t['n']}** {t['label']}", key=f"rb_kpi_{i}", icon=icons.md(t["icon"]),
               disabled=not kwargs, width="stretch", help=" ".join(x for x in (t.get("help", ""), where) if x) or None,
               **kwargs)
 
@@ -695,6 +710,8 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
                       "help": f"{avail.label(found)}." if waiting else "Nothing is waiting for your approval.",
                       "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
         tiles = [programs, second, red, orange, conf]
+    # The tones go first, in a block of their own that takes no room, so each tile is drawn in its tone.
+    st.html(f"<style>{ui.tile_tones_css([t.get('tone', 'n') for t in tiles], ui.settings().contrast)}</style>")
     with st.container(key="rb_kpis", horizontal=True):
         for i, t in enumerate(tiles):
             _tile_button(i, t, day)
@@ -739,9 +756,9 @@ def _rail_availability(ctx: ui.Context) -> None:
     lines = []
     for r in (reqs.sort_values("due_day").head(2).to_dict("records") if not reqs.empty else []):
         p = avail.progress(avail.status_table(ctx.plans, ctx.snap.staff, r, names=False))
-        lines.append(f"<div class='rb-line'><strong>{html.escape(r['title'])}</strong><br>"
-                     f"<span class='rb-muted'>{p['sent']} of {p['total']} sent · "
-                     f"{html.escape(avail.due_text(r, ui.today(ctx)))}</span></div>")
+        lines.append(f"<div class='rb-line'><strong>{_words(r['title'])}</strong><br>"
+                     f"<span class='rb-muted'>{p['sent']} of {p['total']} sent{ui.NBSP}· "
+                     f"{_words(avail.due_text(r, ui.today(ctx)))}</span></div>")
     if waiting:
         lines.append(f"<div class='rb-line'>{icons.icon('waiting')}<strong>{waiting}</strong> "
                      f"{html.escape(_after_number(found, 'waiting for approval'))}</div>")

@@ -48,7 +48,7 @@ def render(ctx: ui.Context) -> None:
     start = pd.Timestamp(data.mountain_now()) if ctx.snap.mode == "real" else pd.Timestamp(today)
     top = st.columns([3, 2], vertical_alignment="bottom")
     days = top[0].segmented_control("Look ahead", C.SALES_LOOK_AHEAD_DAYS, default=14, key="sales_days",
-                                    format_func=lambda d: f"Next {d} days") or 14
+                                    format_func=lambda d: f"Next {d} days", required=True) or 14
     teams = top[1].toggle("Include team programs", key="sales_teams",
                           help="Competition team training is joined for a season, not sold by the day, so it's left "
                                "out of open spots and classes to push unless this is on.")

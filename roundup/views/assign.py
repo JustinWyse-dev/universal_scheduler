@@ -86,9 +86,10 @@ def close_offers(store, role: str, mode: str, table: str, ids: list[int]) -> int
 
 def done_html(message: str, ok: bool = True) -> str:
     """One quiet line saying what a change did (a refusal on an orange edge), as answer.show_done draws it.
-    No role=status: it is drawn again on every run, and a screen reader would repeat it."""
+    No role=status: it is drawn again on every run, and a screen reader would repeat it. Its times, dates and
+    names never split across lines (ui.keep_together)."""
     return (f"<div class='{'rb-ok' if ok else 'rb-attn'} rb-done'>{icons.icon('ok' if ok else 'block')}"
-            f"{html.escape(message)}</div>")
+            f"{html.escape(ui.keep_together(message))}</div>")
 
 
 def show_done(where: str = "") -> None:
@@ -135,7 +136,8 @@ def problems_html(found: pd.DataFrame, none_text: str) -> str:
         conflict = v["severity"] == "conflict"
         items.append(f"<div class='rb-attn{'' if conflict else ' rb-attn-check'}'><span class='rb-kind'>"
                      f"{'⚠︎ Conflict' if conflict else 'ⓘ To check'}: {html.escape(v['rule'])}.</span> "
-                     f"{html.escape(v['message'])}<span class='rb-fix'>{html.escape(v['recommendation'])}</span></div>")
+                     f"{html.escape(ui.keep_together(v['message']))}<span class='rb-fix'>"
+                     f"{html.escape(ui.keep_together(v['recommendation']))}</span></div>")
     return "".join(items)
 
 
@@ -235,7 +237,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     kinds = ["staff"] if duty else list(ASSIGN_KINDS)
     if len(kinds) > 1:
         kind = st.segmented_control("Assign", kinds, default=kind if kind in kinds else "staff", key=f"{key}-kind",
-                                    format_func=KIND_WORDS.get) or "staff"
+                                    format_func=KIND_WORDS.get, required=True) or "staff"
     else:
         kind = kinds[0]
     instead = NOBODY
@@ -377,8 +379,8 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
                     f"{html.escape(needs_mod.focus_line(needs_mod.booking_focus(behind)))}</span></div>",
                     unsafe_allow_html=True)
     c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
-    span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span") \
-        or "Next 14 days"
+    span = c1.segmented_control("Show", ["Next 7 days", "Next 14 days"], default="Next 14 days", key="asg_span",
+                                required=True) or "Next 14 days"
     shown = ui.program_choice(ctx, "asg_dept", container=c2)
     last = day + timedelta(days=6 if span == "Next 7 days" else 13)
     events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
@@ -446,7 +448,7 @@ def _duty_form(ctx: ui.Context, day: date) -> None:
         return
     c1, c2 = st.columns([1.3, 2])
     how = c1.segmented_control("Repeat", ["Once", "Every weekday", "Every day", "Every week"], default="Once",
-                               key="duty_repeat") or "Once"
+                               key="duty_repeat", required=True) or "Once"
     until = first
     if how != "Once":
         until = c2.date_input("Until", value=first + timedelta(days=13), min_value=first,

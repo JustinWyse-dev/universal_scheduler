@@ -166,18 +166,34 @@ def test_no_program_table_asks_for_a_second_run():
 
 
 # ---------------------------------------------------------------------------
-# Month and the all-day row: one line a card, nothing cut
+# Month and the all-day row: nothing cut; Month's cards wrap, the all-day row's are one line
 # ---------------------------------------------------------------------------
-def test_month_cards_end_in_an_ellipsis_and_keep_their_time_whole():
+def test_month_cards_wrap_between_words_and_keep_their_time_whole():
+    """A seventh of the width held no line like \"9 AM ✓ CY - Sample Rehab Partners\": it ended \"9 AM ✓ CY - Sa…\".
+    Month's cards now run on as one short paragraph, broken between words, up to three lines."""
     css = cv._daygrid_css("Month")
+    assert (".fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-main-frame { display: -webkit-box; "
+            "-webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; }") in css
+    assert (".fc .fc-dayGridMonth-view .fc-daygrid-event :is(.fc-event-time, .fc-event-title-container, "
+            ".fc-event-title) { display: inline; white-space: normal; overflow: visible; overflow-wrap: normal; "
+            "word-break: normal; }") in css
+    # Month's paragraph comes after the all-day row's one-line rules, so it wins in Month.
+    assert css.index("-webkit-line-clamp: 3") > css.index("white-space: nowrap; text-overflow: ellipsis")
+    assert "-webkit-line-clamp" not in cv._daygrid_css("Week")
     assert (".fc .fc-daygrid-event .fc-event-title { display: block; max-width: 100%; overflow: hidden; "
             "white-space: nowrap; text-overflow: ellipsis; }") in css
     # The time is never squeezed (FullCalendar lets it shrink and cuts it): it keeps its width, in bold.
     assert ".fc .fc-daygrid-event .fc-event-time { flex: none; max-width: none; overflow: visible;" in css
     assert ".fc .fc-daygrid-event { container-type: inline-size; }" in css
-    # A narrow card leaves out its time, then (each by its own width) its program; the status mark stays.
-    assert f"@container (max-width: {cv.LINE_NO_TIME_EM}em) {{ .fc-dayGridMonth-view .fc-daygrid-event " \
-           ".fc-event-time { display: none; } }" in css
+    # A narrow card leaves out its time, then (each by its own width) its program; the status mark stays. The
+    # rule that hides the time is as specific as the paragraph's rule above and after it: at 375 px the
+    # paragraph's "display: inline" won, and "10:30 AM" ran past a 33px card.
+    hide = (f"@container (max-width: {cv.LINE_NO_TIME_EM}em) {{ .fc .fc-dayGridMonth-view .fc-daygrid-event "
+            ".fc-event-time { display: none; } }")
+    assert hide in css and css.index(hide) > css.index(":is(.fc-event-time, ")
+    # A time shown stays whole: "10:30 AM", never "10:30" on one line and "AM" on the next.
+    whole = ".fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-time { white-space: nowrap; }"
+    assert whole in css and css.index(whole) > css.index(":is(.fc-event-time, ")
     for key in C.CALENDARS:
         assert re.search(rf"@container \(max-width: [\d.]+em\) {{ \.fc-dayGridMonth-view \.fc-daygrid-event\.rb-cal-{key} "
                          r"\.fc-event-title::before { content: none; } }", css), key

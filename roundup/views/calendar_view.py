@@ -219,7 +219,9 @@ def _css(p: dict[str, str]) -> str:
 /* Today, as in Outlook: a bar across the top of its column and its name in the heading color. */
 .fc .fc-col-header-cell.fc-day-today {{ box-shadow: inset 0 3px 0 {p['heading']}; }}
 .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {{ color: {p['heading']}; font-weight: 800; }}
-.fc .fc-timegrid-now-indicator-line {{ border-color: {C.ORANGE}; border-width: 2px 0 0; border-style: dashed; }}
+/* The now line runs under the cards (FullCalendar's own is over them, through their words), over the grid. */
+.fc .fc-timegrid-now-indicator-line {{ border-color: {C.ORANGE}; border-width: 2px 0 0; border-style: dashed;
+  z-index: 2; }}
 .fc .fc-timegrid-now-indicator-arrow {{ border: none !important; width: 10px; height: 10px; border-radius: 50%;
   background: {C.ORANGE}; margin-top: -5px !important; right: -5px; left: auto; }}
 .fc .fc-timegrid-axis-cushion {{ font-size: .72rem; }}
@@ -927,7 +929,9 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool):
             return None
         st.segmented_control("View", views, key=key, on_change=_set_view, args=(key,), required=True,
                              label_visibility="collapsed")
-        return st.empty()  # the download goes here once the calendar knows what it shows
+        # The download goes here once the calendar knows what it shows. A container, not st.empty(): an empty
+        # slot took the last run's button away at the start of each run, and the calendar jumped up and back.
+        return st.container(key="cal_download")
 
 
 def _download(slot, in_view: pd.DataFrame, ctx: ui.Context, first: date, phone: bool) -> None:
@@ -1043,14 +1047,18 @@ FILL_CSS = "\n.fc { overflow: hidden; }"
 # size). Past that the grid scrolls instead of squeezing. Fit to screen makes the rows small enough for the
 # whole day to fit, and the calendar stretches them to fill the frame.
 DAY_MIN_REM = {"Week": 10, "Work week": 10, "Day": 0}
+# A frame that holds the week's seven days at this width shows them all, narrower (beside the menu at 1366 px:
+# 56.5rem of a 59rem frame). A narrower frame (a phone, a tablet, bigger text) scrolls sideways with roomy days.
+DAY_FIT_REM = {"Week": 7.5}
 SLOT_EM = {True: 2.6, False: 1.75}
 FIT_SLOT_EM = 0.85
 MORE_LANE = "calc(2rem * var(--rb-text, 1))"  # the time grid's "+2", beside the cards it stands for
 
 
-def _spacing_css(view: str, fit: bool = False) -> str:
+def _spacing_css(view: str, fit: bool = False, scale: float = 1.0) -> str:
     """Room for events that overlap. FullCalendar sizes itself to the frame, so a minimum width on the
-    calendar makes the frame scroll sideways instead of squeezing seven days into a narrow column."""
+    calendar makes the frame scroll sideways instead of squeezing seven days into a narrow column. `scale`: the
+    text size, by which a frame wide enough for the whole week (DAY_FIT_REM) grows (the frame's rem is 16px)."""
     roomy = _roomy() and not fit
     css = [f".fc .fc-timegrid-slot {{ height: {FIT_SLOT_EM if fit else SLOT_EM[roomy]}em; }}",
            # Titles wrap between words, never inside one and never with a hyphen the browser adds; a word
@@ -1076,6 +1084,10 @@ def _spacing_css(view: str, fit: bool = False) -> str:
     if roomy and DAY_MIN_REM.get(view):
         days = 5 if view == "Work week" else 7
         css.append(f".fc {{ min-width: calc(({days * DAY_MIN_REM[view]}rem + 4rem) * var(--rb-text, 1)); }}")
+        if DAY_FIT_REM.get(view):
+            whole = days * DAY_FIT_REM[view] + 4
+            css.append(f"@media (min-width: {round(whole * 16 * scale)}px) {{ "
+                       f".fc {{ min-width: calc(({days * DAY_FIT_REM[view]}rem + 4rem) * var(--rb-text, 1)); }} }}")
     if roomy:
         css.append(".fc-timegrid-event-harness + .fc-timegrid-event-harness .fc-timegrid-event, "
                    ".fc-timegrid-event-harness-inset .fc-timegrid-event { margin-left: 3px; }")
@@ -1135,8 +1147,19 @@ def _daygrid_css(view: str) -> str:
            "white-space: nowrap; text-overflow: ellipsis; }",
            ".fc .fc-daygrid-event.rb-daycount .fc-event-title { white-space: normal; overflow-wrap: normal; }"]
     if month:
-        css.append(f"@container (max-width: {LINE_NO_TIME_EM}em) {{ .fc-dayGridMonth-view .fc-daygrid-event "
-                   ".fc-event-time { display: none; } }")
+        # A seventh of the width holds no line like "9 AM ✓ CY - Sample Rehab Partners": in Month a card's time,
+        # status and title run on as one short paragraph, broken between words, up to three lines (the month
+        # scrolls inside its frame). Only a longer one ends in "…".
+        css += [".fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-main-frame { display: -webkit-box; "
+                "-webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; }",
+                ".fc .fc-dayGridMonth-view .fc-daygrid-event :is(.fc-event-time, .fc-event-title-container, "
+                ".fc-event-title) { display: inline; white-space: normal; overflow: visible; overflow-wrap: normal; "
+                "word-break: normal; }",
+                # The time stays whole ("10:30 AM", never "10:30" / "AM"), and a card too narrow for it leaves it
+                # out: each as specific as the rule above and after it, so they win.
+                ".fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-time { white-space: nowrap; }",
+                f"@container (max-width: {LINE_NO_TIME_EM}em) {{ .fc .fc-dayGridMonth-view .fc-daygrid-event "
+                ".fc-event-time { display: none; } }"]
     for key in C.CALENDARS:
         room = LINE_PAD_EM + (LINE_TIME_EM if month else 0) + _tag_em(key) + LINE_MARK_EM + LINE_TITLE_EM
         css.append(f"@container (max-width: {room:.2f}em) {{ {scope} .fc-daygrid-event.rb-cal-{key} "
@@ -1168,7 +1191,12 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
     # Open at the current time when today is in view (an hour before it), else at the start of the grid.
     top = max(lo, min(hi - 1, now.hour - 1)) if first <= now.date() <= last else lo
     line_px = CARD_LINE_REM * 16 * ui.text_scale()  # the frame's rem is 16px
-    return {
+    # FullCalendar reads initialDate only when it is drawn. A day or week keeps one calendar (see calendar_key):
+    # its valid range is the days on screen, and FullCalendar moves to a new one when it changes.
+    valid = {} if month else {"validRange": {"start": first.isoformat(),
+                                             "end": (last + timedelta(days=1)).isoformat()}}
+    agenda = _range("Agenda", anchor)
+    return valid | {
         "initialView": VIEWS[view], "initialDate": (_monday(anchor) if view == "Work week" else anchor).isoformat(),
         "headerToolbar": False, "timeZone": "UTC", "now": now.strftime("%Y-%m-%dT%H:%M:%S"),
         # On a computer the calendar fills the window below the header (its frame is sized by the page's CSS);
@@ -1211,12 +1239,28 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
         "views": {
             # Month's one-line cards: "9 AM" and "9:30 AM", so the title keeps more of its room.
             "dayGridMonth": {"eventTimeFormat": {"hour": "numeric", "minute": "2-digit", "omitZeroMinute": True}},
-            "workWeek": {"type": "timeGrid", "duration": {"days": 7}, "hiddenDays": [0, 6]},
-            "agenda": {"type": "list", "duration": {"days": 7}, "listDayFormat": {"weekday": "long"},
+            # A week ("weeks", not 7 days): moved back into an earlier valid range, it starts on that Monday.
+            "workWeek": {"type": "timeGrid", "duration": {"weeks": 1}, "hiddenDays": [0, 6]},
+            # Seven days from the day picked, whatever weekday that is: its days are given, not counted from a date.
+            "agenda": {"type": "list", "visibleRange": {"start": agenda[0].isoformat(),
+                                                        "end": (agenda[1] + timedelta(days=1)).isoformat()},
+                       "listDayFormat": {"weekday": "long"},
                        "listDaySideFormat": {"month": "long", "day": "numeric"}},
         },
         "noEventsContent": NOTHING_PICKED if picked else NOTHING_ON,
     }
+
+
+def calendar_key(view: str, anchor: date, dark: bool, phone: bool, content: str) -> str:
+    """The big calendar's key. A new key draws a new calendar in a new frame: the old one goes, the area is blank
+    while the new one loads, and the page under it moves. So on a computer a day, a week or the agenda keeps one
+    calendar per view, and Back, Forward, Today and new events or colors move or redraw it in place (its
+    validRange, _options). Month gets one per month: moved in place, the days before the 1st and after the last
+    would be greyed out. A phone's list is as tall as it needs, and a frame takes its height only when it is
+    drawn, so there each range and each change of what is on it (`content`) gets a new one. The nonce ends it
+    (bumped after a click, so the same card can be clicked again)."""
+    where = str(anchor) + "-" + content if phone else (f"{anchor:%Y-%m}" if view == "Month" else "")
+    return f"fc-{view}-{where}-{int(dark)}-{ui.nonce('cal')}" if where else f"fc-{view}-{int(dark)}-{ui.nonce('cal')}"
 
 
 def _handle_click(state, blocks: dict[str, dict]) -> None:
@@ -1316,7 +1360,7 @@ def render(ctx: ui.Context) -> None:
         if grid:
             _time_controls(wide)
         if phone:
-            download_slot = st.empty()
+            download_slot = st.container(key="cal_download")
 
     shown = calendars.visible(events, on)
     on_screen = ui.in_range(shown, first, last).to_dict("records")
@@ -1342,12 +1386,12 @@ def render(ctx: ui.Context) -> None:
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
-        look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit)) + _tag_css()
-                + "\n" + _daygrid_css(view) + ("\n" + _agenda_css(ui.text_scale()) if view == "Agenda" else "")
+        look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit, ui.text_scale()))
+                + _tag_css() + "\n" + _daygrid_css(view) + ("\n" + _agenda_css(ui.text_scale()) if view == "Agenda" else "")
                 + "\n" + _bar_css(dark, hc, p)
                 + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc) if grid else "")
                 + "\n" + _peeks_css(singles, ctx, view, p, first, last) + access.FRAME_PHONE_CSS + FILL_CSS)
-        key = f"fc-{view}-{anchor}-{int(dark)}-{digest}-{ui.wkey(look)}-{ui.nonce('cal')}"
+        key = calendar_key(view, anchor, dark, phone, digest + ui.wkey(look))
         with st.container(key="cal_frame"):
             calendar(events=fc_events, options=_options(ctx, view, anchor, scale=scale, hours=hours, fit=fit,
                                                         picked=bool(picked)),

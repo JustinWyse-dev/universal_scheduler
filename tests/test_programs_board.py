@@ -85,7 +85,7 @@ def test_two_sessions_each_see_their_own_marks():
     covered = _ctx(_lesson(staff=["inst-a"]))
     red = programs._cell("A.B.", "ski", ids=["lesson-1"], ctx=uncovered)
     green = programs._cell("A.B.", "ski", ids=["lesson-1"], ctx=covered)
-    assert f"rb-st-{readiness.NO_INSTRUCTOR}" in red and "✕ A.B." in red and "No instructor" in red
+    assert f"rb-st-{readiness.NO_INSTRUCTOR}" in red and "✕\u00a0A.B." in red and "No instructor" in red
     assert f"rb-st-{readiness.READY}" in green and "✕" not in green and "No instructor" not in green
     # Drawing one session's board never changes the other's.
     assert programs._cell("A.B.", "ski", ids=["lesson-1"], ctx=uncovered) == red

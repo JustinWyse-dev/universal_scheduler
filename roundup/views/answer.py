@@ -92,9 +92,10 @@ def take_done(where: str) -> Done | None:
 
 def done_html(ok: bool, words: str) -> str:
     """The words with an icon, in the colors that say it worked or it didn't. HTML. A line wraps only where it
-    reads well (ui.soft_breaks: after a slash between names, never inside a time)."""
+    reads well (ui.soft_breaks: after a slash between names; ui.keep_together: never inside a time, a date or a
+    name)."""
     return (f"<div class='{'rb-ok' if ok else 'rb-attn'}'>{icons.icon('ok' if ok else 'block')}"
-            f"{ui.soft_breaks(html.escape(words))}</div>")
+            f"{ui.soft_breaks(html.escape(ui.keep_together(words)))}</div>")
 
 
 def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[tuple[str, str]], state: str,

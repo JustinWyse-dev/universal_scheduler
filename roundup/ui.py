@@ -819,16 +819,45 @@ def _theme_marker() -> str:
     }, 50);
   }, true);
   // The Calendar fills the window below the header: measure where its frame starts, and let CSS size it
-  // (--rb-cal-top). The time grid scrolls inside the calendar; the page itself doesn't.
+  // (--rb-cal-top). The time grid scrolls inside the calendar; the page itself doesn't. It measures the calendar's
+  // own box, which stays while a new frame loads: a frame not yet laid out measured 0, and the calendar ran far
+  // past the window until the next measure.
   function fit() {
-    var f = document.querySelector('.st-key-cal_frame iframe');
+    var f = document.querySelector('.st-key-cal_frame');
     if (!f) return;
+    var r = f.getBoundingClientRect();
+    if (!r.width && !r.height) return;
     var sc = document.querySelector('[data-testid="stMain"]');
-    var top = Math.round(f.getBoundingClientRect().top + (sc ? sc.scrollTop : 0) + window.scrollY);
+    var top = Math.round(r.top + (sc ? sc.scrollTop : 0) + window.scrollY);
     var cur = document.documentElement.style.getPropertyValue('--rb-cal-top');
     if (cur !== top + 'px') document.documentElement.style.setProperty('--rb-cal-top', top + 'px');
   }
   window.addEventListener('resize', fit);
+  // Home's Time blocks grid when its blocks don't all fit: "Earlier" and "Later" under it (shown by the page's CSS)
+  // move it one block at a time, and each is greyed out at its end.
+  function ovNav(f) {
+    var nav = f.nextElementSibling;
+    if (!nav || !nav.classList.contains('rb-ov-nav')) return;
+    var atStart = f.scrollLeft <= 2, atEnd = f.scrollLeft + f.clientWidth >= f.scrollWidth - 2;
+    nav.querySelectorAll('button[data-dir]').forEach(function (b) {
+      var off = b.getAttribute('data-dir') === '-1' ? atStart : atEnd;
+      if (b.disabled !== off) b.disabled = off;
+    });
+  }
+  function ovAll() { document.querySelectorAll('.rb-overlay').forEach(ovNav); }
+  document.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t && t.classList && t.classList.contains('rb-overlay')) ovNav(t);
+  }, true);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.rb-ov-nav button[data-dir]');
+    var f = b && b.parentElement.previousElementSibling;
+    if (!f || !f.classList.contains('rb-overlay')) return;
+    var col = f.querySelector('thead th:nth-child(2)');
+    var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    f.scrollBy({left: Number(b.getAttribute('data-dir')) * (col ? col.getBoundingClientRect().width : f.clientWidth / 2),
+                behavior: calm ? 'auto' : 'smooth'});
+  });
   // An answered To do row's receipt (st-key-rb_todo_ud_ and the row's key) takes the row's place: while it shows
   // it keeps the row's last height (CSS centres its words), so nothing under it moves up. Each row's height is
   // noted as it is drawn and whenever it changes.
@@ -890,7 +919,7 @@ def _theme_marker() -> str:
   function soon() {
     if (asked) return;
     asked = true;
-    requestAnimationFrame(function () { asked = false; fit(); holdRows(); });
+    requestAnimationFrame(function () { asked = false; fit(); holdRows(); ovAll(); });
   }
   var pageSwap = window.MutationObserver ? new MutationObserver(function () { holdReceipts(); soon(); }) : null;
   var pageWatch = window.ResizeObserver ? new ResizeObserver(soon) : null;
@@ -953,10 +982,44 @@ def _theme_marker() -> str:
 </script>""" % (names, json.dumps(C.LOGO_ALT))).replace("/*RB_BAR*/", brand.bar_script(C.LOGO_ALT))
 
 
+# Home's tiles by tone: r red (no instructor), o orange (needs people), k a conflict, g nothing to fix (n, neutral,
+# has no rule): the button's box, then the color of its number and words.
+TILE_TONES = {
+    "r": ("background:var(--st-no_instructor-fill); border:2px solid var(--st-no_instructor-border)",
+          "var(--st-no_instructor-text)"),
+    "o": ("background:var(--st-needs-fill); border:2px solid var(--st-needs-border)", "var(--st-needs-text)"),
+    "k": ("border:2px dashed var(--st-conflict-border)", ""),
+    "g": ("border-left:5px solid var(--st-ready-border)", ""),
+}
+
+
+def tile_tones_css(tones: list[str], contrast: bool = False) -> str:
+    """The rules that give each of Home's tiles its tone, by its place in the row (.st-key-rb_kpi_<i>), written
+    for each run. A tile's key never carries its tone: a key that changed with it (a day with a conflict after one
+    without) made Streamlit keep the old tile beside the new one while the page ran, and the row fell to two
+    columns and back. High contrast keeps each tone's edge over its own plain dark one."""
+    out = []
+    for i, tone in enumerate(tones):
+        if tone not in TILE_TONES:
+            continue
+        box, text = TILE_TONES[tone]
+        if contrast:
+            box = "; ".join(f"{d} !important" if d.startswith("border") else d for d in box.split("; "))
+        tile = f".st-key-rb_kpis .st-key-rb_kpi_{i}"
+        out.append(f"{tile} button {{ {box}; }}")
+        if text:
+            out.append(f"{tile} button p, {tile} button strong, {tile} button [data-testid=\"stIconMaterial\"] "
+                       f"{{ color:{text}; }}")
+    return "\n".join(out)
+
+
 def _frame_css() -> str:
-    """The page's frame: the top bar, the sidebar and the page's margins. Sent first, in a plain text block,
-    which Streamlit draws at once (st.html loads its code first), so the bar, the sidebar and the page land in
-    place on a reload or a new page instead of jumping when the rest of the styles arrive.
+    """The page's frame: the top bar, the sidebar and the page's margins. Sent first, in a plain text block, and
+    again in the main styles: Streamlit loads the code for each kind of block on its first use, so which of the two
+    lands first varies (on a fresh load it is often the main styles), and the bar, the sidebar and the page take
+    their place with whichever comes first instead of jumping when the other arrives. (Before either, for about a
+    tenth of a second of a fresh load, the page shows Streamlit's own layout: no Streamlit block can style the page
+    sooner.)
 
     The sidebar keeps one width and only slides; on a computer the page's left edge moves with the sidebar's
     right edge (Streamlit's own way squeezes the width to nothing, which runs ahead of the slide). The glide
@@ -970,7 +1033,16 @@ def _frame_css() -> str:
     the next answer (as on the TV board; Streamlit's grey-out made every click flash), a part still loading
     keeps its room without flashing a grey placeholder, and a run that takes longer than half a second shows
     one thin, still line under the top bar in place of Streamlit's running figure (both appear at the same
-    moment)."""
+    moment). A week board's two switches, while they load, each hold a switch's size (not a button's 2.5rem), so
+    the row doesn't shrink under the board when they draw; with bigger targets they are 44px (access.TARGETS_CSS).
+    The page keeps its scroll bar's room from the start: when a page grew taller than the window while it was
+    drawn, the bar arrived, the page lost 10px of width, and a row of program chips wrapped again, moving the
+    board under it down a row. The attention strip under the header takes its size here too (its colors come with
+    the main styles), and its links' row holds a link's height while the links load (a placeholder twice as tall
+    stood there, and everything under the strip moved up 20px when they arrived): a link is its line of text
+    (1.72rem) and 2px above and below, less the .375rem Streamlit takes back on each side, and at least 44px tall
+    on a touch screen (access.TARGETS_CSS does the same for bigger targets). No comments in the CSS itself: this
+    block is plain text, sent on one line."""
     return f"""
 :root {{ --rb-bar: 68px; --rb-logo: 48px; --rb-side: 300px; }}
 .block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; padding-left: clamp(16px, 4vw, 80px) !important;
@@ -986,6 +1058,18 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 [data-testid="stSidebar"][data-collapsed="true"] {{ transform: translateX(-100%) !important; box-shadow: none !important; }}
 [data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ height: 100% !important; min-height: 0 !important; }}
 [data-testid="stSidebarContent"] {{ padding-top: .85rem; scrollbar-gutter: auto !important; }}
+[data-testid="stMain"] {{ scrollbar-gutter: stable; }}
+.st-key-rb_strip {{ padding:.3rem .6rem; margin:-.35rem 0 .5rem 0; border:1px solid transparent; border-left-width:6px; }}
+.st-key-rb_strip [data-testid="stMarkdownContainer"] p {{ margin:0; }}
+.st-key-rb_strip button {{ min-height:2.25rem !important; padding:.15rem .7rem !important; }}
+.st-key-rb_strip_links {{ margin:-.55rem 0 .55rem 0; }}
+.st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
+.st-key-rb_strip_links [data-testid="stSkeleton"] {{ height:1.22rem !important; }}
+@media (pointer: coarse) {{ .st-key-rb_strip_links [data-testid="stSkeleton"] {{
+  height:calc(max({access.TARGET_PX}px, 1.72rem) - .5rem) !important; }} }}
+.rb-strip {{ display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .5rem; padding:.4rem .7rem;
+  margin:-.35rem 0 .7rem 0; border:1px solid transparent; border-left-width:6px; font-size:.9rem; line-height:1.4; }}
+.rb-strip .rb-strip-item {{ display:inline-flex; gap:.3rem; align-items:baseline; white-space:nowrap; }}
 @media (min-width: 768px) {{
   [data-testid="stSidebar"][data-collapsed="false"] ~ div {{ margin-left: var(--rb-side); }} }}
 @media (min-width: 769px) {{
@@ -1001,6 +1085,7 @@ html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box):n
   display: none !important; }}
 [data-stale="true"], .stale-element {{ opacity:1 !important; transition:none !important; }}
 [data-testid="stSkeleton"] {{ visibility:hidden !important; }}
+.st-key-rb_week_toggles [data-testid="stSkeleton"] {{ height:1.5rem !important; width:9.25rem !important; }}
 header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; right:0; bottom:-6px; height:3px;
   background:var(--rb-link, {C.NAVY}); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
 html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
@@ -1010,9 +1095,9 @@ html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader
 
 def inject_css() -> None:
     """The page's styles, the theme marker script and (on the Azure copy) the sign-in checks. The frame (the top
-    bar, the sidebar's place, the page's margins) goes first, in a plain text block: Streamlit draws its HTML
-    sooner than an st.html block, so on a reload the bar and the sidebar land in place before the menu and
-    the page are drawn."""
+    bar, the sidebar's place, the page's margins) goes first, in a plain text block, and again at the top of the
+    main styles (_frame_css says why): with whichever the browser draws first, the bar and the sidebar land in
+    place."""
     st.markdown("<style class='rb-frame'>" + " ".join(_frame_css().split()) + "</style>", unsafe_allow_html=True)
     dept_rules = "\n".join(
         f".rb-dept-{i} {{ background:{d['bg']}; color:{d['text']}; }}" for i, d in enumerate(C.DEPARTMENTS.values()))
@@ -1034,6 +1119,10 @@ def inject_css() -> None:
     # each threshold keeps .2rem for it, so a column is never under 7.5rem).
     overlay_fit = "\n".join(f"@container rb-ov (min-width: {9.7 + 7.5 * n:g}rem) {{ .rb-overlay {{ "
                             f"--rb-col:calc((100cqw - 9.5rem - 2px) / {n}); }} }}" for n in range(1, 13))
+    # ...and a grid of n blocks in a frame narrower than that shows the line that says more are to the side.
+    overlay_nav = "\n".join(f"@container rb-ov (width < {9.7 + 7.5 * n:g}rem) {{ .rb-overlay:has(> .rb-board "
+                            f"thead th:nth-child({n + 1}):last-child) + .rb-ov-nav {{ display:flex; }} }}"
+                            for n in range(2, 13))
     # A board of a whole week (six columns or more) whose cells carry their column's name; a board of two half
     # days or of the parts of a day has room for its few columns and stays a grid.
     week_board = ".rb-board-wrap:has(td[data-label]):has(thead th:nth-child(6))"
@@ -1043,11 +1132,14 @@ def inject_css() -> None:
             f"@media (prefers-contrast: more) {{ :root {{ {_vars(LIGHT_HC, False, True)} }} "
             f"html[data-rb-theme=\"dark\"] {{ {_vars(DARK_HC, True, True)} }} {access.HIGH_CONTRAST_CSS} }}")
     light, dark = (LIGHT_HC, DARK_HC) if s.contrast else (LIGHT, DARK)
+    # The frame goes in the main styles too: on a reload the browser often draws this block before the text block,
+    # and without the bar's sizes the logo showed at its full size, white over the page, for a moment.
     st.html(f"""
 <style>
 @import url('{C.GOOGLE_FONTS_URL}');
 :root {{ {_vars(light, False, s.contrast)} }}
 html[data-rb-theme="dark"] {{ {_vars(dark, True, s.contrast)} }}
+{_frame_css()}
 html, body, p, li, label, input, textarea, select, td, th, .stMarkdown, [data-testid="stMetricValue"],
 [data-testid="stMetricLabel"], [data-testid="stCaptionContainer"] {{ font-family: {C.BODY_FONT_STACK}; }}
 h1, h2, h3, h4, h5, h6, .rb-heading {{ font-family: {C.HEADING_FONT_STACK} !important; color: var(--rb-heading);
@@ -1140,8 +1232,8 @@ html, body {{ font-variant-emoji: text; }}
 .rb-kpi-alert {{ border-left:5px solid var(--rb-accent); }}
 .rb-kpi-ok {{ border-left:5px solid {C.GREEN}; }}
 .rb-kpi .rb-ms {{ color:var(--rb-heading); font-size:1.05rem; }}
-/* The same tiles as buttons: each opens the list it counts. Tone from the key: r red (no instructor),
-   o orange (needs), k conflict, g nothing to fix, n neutral.
+/* The same tiles as buttons: each opens the list it counts, keyed by its place in the row (rb_kpi_0...); its
+   tone (red, orange, a conflict, nothing to fix, neutral) is a rule of its own (tile_tones_css).
    As many to a row as fit with room for every label's longest word, and never one tile alone on a row: five
    tiles go 5 across, else 3 then 2, else the first across the top and 2 + 2 under it, else one to a row; four
    go 4 across, else 2 + 2. The row's width decides (a container query), so text size and the side menu count.
@@ -1188,17 +1280,7 @@ html, body {{ font-variant-emoji: text; }}
 .st-key-rb_kpis button [data-testid="stIconMaterial"] {{ color:var(--rb-heading); font-size:1.25rem; }}
 .st-key-rb_kpis button:disabled {{ opacity:1; cursor:default; }}
 .st-key-rb_kpis button:not(:disabled):hover {{ border-color:var(--rb-heading); }}
-.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button {{ background:var(--st-no_instructor-fill);
-  border:2px solid var(--st-no_instructor-border); }}
-.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button p,
-.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button strong,
-.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button [data-testid="stIconMaterial"] {{ color:var(--st-no_instructor-text); }}
-.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button {{ background:var(--st-needs-fill); border:2px solid var(--st-needs-border); }}
-.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button p,
-.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button strong,
-.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button [data-testid="stIconMaterial"] {{ color:var(--st-needs-text); }}
-.st-key-rb_kpis [class*="st-key-rb_kpi_k_"] button {{ border:2px dashed var(--st-conflict-border); }}
-.st-key-rb_kpis [class*="st-key-rb_kpi_g_"] button {{ border-left:5px solid var(--st-ready-border); }}
+/* (Each tile's tone comes from tile_tones_css, written for each run by the tile's place in the row.) */
 @media (max-width: 640px) {{ .st-key-rb_kpis {{ gap:.45rem !important; --rb-kpi-n:1.35rem; }}
   .st-key-rb_kpis button {{ padding:.45rem .6rem; min-height:3.6rem; }} }}
 @media (max-width: 640px) {{ .rb-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap:.45rem; }}
@@ -1362,6 +1444,9 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   color:var(--rb-ink); text-align:left; }}
 .rb-board .rb-name {{ font-weight:700; white-space:nowrap; position:sticky; left:0; background:var(--rb-card);
   z-index:1; }}
+/* The Equestrian Day sheet's times may wrap after their dash ("10:00 AM–" / "10:50 AM", never inside a time), so
+   in a narrow frame the lesson, the people and the horses keep the room. */
+.rb-daysheet .rb-board .rb-name {{ white-space:normal; }}
 .rb-board tbody tr:hover td, .rb-board tbody tr:hover .rb-name {{ background: var(--rb-surface); }}
 .rb-board tr.rb-section td {{ background:var(--rb-surface); color:var(--rb-muted); font-size:.75rem; font-weight:700;
   text-transform:uppercase; letter-spacing:.08em; padding:.35rem .55rem; }}
@@ -1560,6 +1645,19 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {{ white-space:normal !important;
   overflow:visible !important; text-overflow:clip !important; }}
 [data-testid="stButtonGroup"] > div {{ flex-wrap:wrap !important; row-gap:.35rem; overflow:visible !important; }}
+/* A segmented control (one choice, or a few) is one rounded track with its options inside it, the chosen one a card
+   on it. Where they don't all fit one row (a phone, large text) they wrap inside the same track, which grows a row:
+   never a bar torn in two, with an open edge and an option alone in a box of its own. */
+[data-testid="stButtonGroup"] > div:has(> button[data-variant="segmented_control"]) {{ width:fit-content;
+  max-width:100%; gap:2px !important; padding:2px; border:1px solid var(--rb-border); border-radius:10px;
+  background:var(--rb-surface); }}
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] {{ border:1px solid transparent !important;
+  border-radius:8px !important; margin:0 !important; background:transparent !important; color:var(--rb-ink) !important;
+  flex:1 1 auto; }}
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"]:hover {{ background:var(--rb-card) !important; }}
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"]:is([aria-checked="true"], [aria-pressed="true"]) {{
+  background:var(--rb-card) !important; border-color:var(--rb-heading) !important; color:var(--rb-heading) !important;
+  box-shadow:0 1px 2px rgba(0, 0, 0, .12); }}
 .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-needs_title p,
 .st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1 {{ font-family:{C.HEADING_FONT_STACK};
   font-weight:700; font-size:1.3rem !important; color:var(--rb-heading); margin:.2rem 0 0 0 !important;
@@ -1628,10 +1726,22 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 .rb-overlay .rb-board th, .rb-overlay .rb-board td {{ overflow-wrap:normal; word-break:normal; }}
 .rb-overlay .rb-board .rb-name {{ white-space:normal; }}
 .rb-overlay .rb-board .rb-name .rb-cal {{ margin-right:0; }}
+/* When the blocks don't all fit (the frame is narrower than the names and every block need), a line under the grid
+   says so and moves it a block at a time: the later blocks were out of sight with nothing to say they were there. */
+.rb-ov-nav {{ display:none; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.35rem .5rem;
+  margin:.45rem 0 0 0; color:var(--rb-muted); font-size:.86rem; line-height:1.35; }}
+.rb-ov-nav > span {{ margin-right:auto; }}
+.rb-ov-nav button {{ font:inherit; font-weight:700; color:var(--rb-link); background:var(--rb-card); cursor:pointer;
+  border:1px solid var(--rb-border); border-radius:8px; padding:.3rem .75rem; min-height:2.25rem; white-space:nowrap; }}
+.rb-ov-nav button:hover:not(:disabled) {{ border-color:var(--rb-link); }}
+.rb-ov-nav button:disabled {{ color:var(--rb-muted); cursor:default; }}
+{overlay_nav}
 /* A phone shows every board as a card per row (RESPONSIVE_CSS): no grid width to keep there. */
-@media (max-width: {access.PHONE_MAX_PX}px) {{ .rb-overlay .rb-board {{ min-width:0; table-layout:auto; }} }}
+@media (max-width: {access.PHONE_MAX_PX}px) {{ .rb-overlay .rb-board {{ min-width:0; table-layout:auto; }}
+  .rb-ov-nav {{ display:none !important; }} }}
 .rb-overlay .rb-cell {{ font-size:.82rem; }}
-.rb-cell.rb-needs {{ border-left:4px solid var(--rb-accent); }}
+/* An orange edge, wider than a calendar's own, says a cell needs something or has a conflict (in words too). */
+.rb-cell.rb-needs {{ border-left:6px solid var(--rb-accent); }}
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
 /* Conflicts: the bottom line first (how many need a decision, what to fix first), then a card per item that
    leads with what to do. Words and marks carry the meaning; borders use the page's own colors. */
@@ -1648,6 +1758,11 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 .rb-cc-title {{ margin:.1rem 0 .3rem 0 !important; padding:0 !important; }}
 .rb-anchor {{ height:0; scroll-margin-top:calc(var(--rb-bar) + 1.25rem); }}
 .rb-anchor:focus {{ outline:none; }}
+/* The anchor's own block takes no room either: out of the card's flow, it doesn't spend the card's 1rem gap, so
+   the title sits as far below the card's top edge as the card's sides are from its words. No width: out of the
+   flow, a full-width block would reach past the page's edge from the card's left side. */
+[data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] .rb-anchor) {{ position:absolute;
+  width:0 !important; height:0; overflow:hidden; }}
 .rb-cc-meta {{ display:flex; flex-wrap:wrap; gap:.15rem 1rem; color:var(--rb-muted); font-size:.9rem;
   margin:0 0 .45rem 0; }}
 .rb-cc-meta b {{ color:var(--rb-ink); }}
@@ -1750,6 +1865,7 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   {week_board} td[data-label]::before {{ content:attr(data-label); display:block; font-size:.72rem;
     font-weight:700; color:var(--rb-muted); letter-spacing:.03em; margin-bottom:.15rem; }}
   {week_board} :is(td:empty, td:has(> .rb-muted:only-child)) {{ display:none; }}
+  {week_board} tr.rb-blank::after {{ content:"None"; display:block; padding:.3rem .6rem .45rem; color:var(--rb-muted); }}
   {week_board} tr.rb-section {{ border:none; background:transparent; margin:.8rem 0 .3rem; }} }}
 /* Program schedules in a narrow window: the list of programs sits above the board as a row of chips. */
 [data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] [class*="st-key-prognav_"]) {{
@@ -2074,9 +2190,10 @@ def header(ctx: Context) -> None:
         sample = (f"<span class='rb-badge' title='Invented names and bookings shaped like the real snapshot. Nothing "
                   f"here is a real person or reservation.'>{icons.icon('info')}Sample data</span>"
                   "<span class='rb-sr'>: invented names and bookings, not real people or reservations.</span>")
-    bits = [f"<strong>Data as of {html.escape(fmt_stamp(snap.refreshed_at))}</strong>"]
+    # Its dates and times never split across lines ("Jan 11," / "2027"): keep_together.
+    bits = [f"<strong>Data as of {html.escape(keep_together(fmt_stamp(snap.refreshed_at)))}</strong>"]
     if window:
-        bits.append(html.escape(window))
+        bits.append(html.escape(keep_together(window)))
     bits.append(html.escape(ctx.view.viewing_as))
     st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
                 + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
@@ -2130,11 +2247,16 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
     if ctx.view.role not in STRIP_ROLES or page not in STRIP_PAGES:
         return
     with st.container(key="rb_strip_box"):
-        _strip(ctx, page)
+        if not _strip(ctx, page):
+            # The links' place is always taken: a run that drew none left the last day's links on screen until
+            # it ended, so the strip changed height twice, the page under it moving each time.
+            st.empty()
 
 
-def _strip(ctx: "Context", page: str) -> None:
+def _strip(ctx: "Context", page: str) -> bool:
+    """Draws the strip's line and its links, if any. True when it drew links."""
     from . import needs as needs_mod
+
     day = current_day(ctx)
     found = day_needs(ctx, day)
     counts = needs_mod.counts(found)
@@ -2157,12 +2279,12 @@ def _strip(ctx: "Context", page: str) -> None:
                     f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('info')}Outside the data: "
                     f"{html.escape(covered_help(ctx))} Conflicts and open needs can't be checked for this day."
                     "</div>", unsafe_allow_html=True)
-        return
+        return False
     if not items:
         st.markdown(f"<div class='rb-strip rb-strip-ok' role='region' aria-label='Needs attention'>"
                     f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon('ok')}Every program is staffed and "
                     "nothing is double-booked.</div>", unsafe_allow_html=True)
-        return
+        return False
     # Every count is a button that opens the list of what it counts (no number is a dead end); each
     # event in the list opens with what's wrong and how to fix it.
     with st.container(key="rb_strip", horizontal=True, gap="small", vertical_alignment="center"):
@@ -2193,6 +2315,7 @@ def _strip(ctx: "Context", page: str) -> None:
         with st.container(key="rb_strip_links", horizontal=True, gap="small"):
             for target, text, icon in links:
                 st.page_link(target, label=text, icon=icon)
+    return bool(links)
 
 
 def footer() -> None:
@@ -2272,10 +2395,10 @@ def who_legend() -> str:
 
 def event_line(ev, ctx: Context | None = None, show_staff: bool = True) -> str:
     """One-line HTML summary: status, department, time, title, who."""
-    time_part = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
+    time_part = "All day" if ev["all_day"] else keep_together(rules.fmt_range(ev["start"], ev["end"]))
     seen = glance(ev, ctx, limit=3, style="html") if show_staff else ""
-    staff = f' <span class="rb-muted">· {seen}</span>' if seen else ""
-    title = html.escape(ev["title"])
+    staff = f'{NBSP}<span class="rb-muted">· {keep_together(seen)}</span>' if seen else ""
+    title = html.escape(keep_together(ev["title"]))
     if ev["status"] == "cancelled":
         title = f"<s>{title}</s>"
     badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
@@ -2345,9 +2468,10 @@ def _problems_html(v: pd.DataFrame, a: pd.DataFrame) -> str:
             cls = "rb-attn" if sev == "conflict" else "rb-attn rb-attn-check"
         if r.get("review_state") == "in_hand":
             kind += f" · in hand ({r.get('reviewed_by') or ''})".replace(" ()", "")
-        fix = f"<span class='rb-fix'>Suggested fix: {html.escape(r['recommendation'])}</span>" if r["recommendation"] else ""
+        fix = (f"<span class='rb-fix'>Suggested fix: {html.escape(keep_together(r['recommendation']))}</span>"
+               if r["recommendation"] else "")
         out.append(f"<div class='{cls}'><span class='rb-kind'>{icon} {html.escape(kind)}: {html.escape(r['rule'])}.</span> "
-                   f"{html.escape(r['message'])}{fix}</div>")
+                   f"{html.escape(keep_together(r['message']))}{fix}</div>")
     for r in a.to_dict("records"):
         out.append(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>ⓘ To check:</span> "
                    f"{html.escape(r['reason'])}<span class='rb-fix'>Suggested fix: "
@@ -2677,6 +2801,31 @@ def soft_breaks(text: str, mark: str = "<wbr>") -> str:
     expander, a button, a tab) pass mark=ZWSP. Only between words of three letters or more: a date (12/19)
     and a short pair (AM/PM, N/A) keep their slash."""
     return _TIME.sub("\u00a0", _SLASH.sub("/" + mark, str(text)))
+
+
+NBSP = "\u00a0"  # a space a line never breaks at
+_MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t|tember)?"
+          r"|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
+_KEEP = tuple((re.compile(p), r) for p, r in (
+    (r"(?<=\d) (?=[AP]M\b)", NBSP),                                    # a time and its AM or PM: 9:30 AM
+    (rf"\b({_MONTH}) (?=\d)", r"\1" + NBSP),                           # a month and its day: Jan 11
+    (r"(?<=\d), (?=\d{4}\b)", "," + NBSP),                             # a day and its year: 11, 2027
+    (rf"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?={_MONTH}\b)", r"\1" + NBSP),  # a weekday and its date: Thu Dec 17
+    (r"\b([A-Z][a-z]+) (?=[A-Z]\.(?![A-Za-z]))", r"\1" + NBSP),       # a first name and its initial: Sam R.
+    (r"(?<=\S) (&|&amp;) (?=\S)", NBSP + r"\1" + NBSP),                # Ski & Snowboard, escaped or not
+    (r" (?=[·–](?: |$))", NBSP),                                       # a line never starts with · or –
+))
+
+
+def keep_together(text: str) -> str:
+    """What a line must never be broken inside, joined by no-break spaces: a time and its AM or PM ("9:30 AM"),
+    a date ("Thu Dec 17", "Jan 11, 2027"), a first name and its initial ("Sam R."), "Ski & Snowboard", and the
+    word before a "·" or "–" (so no line starts with one). The words still wrap between those. For plain text or
+    HTML already escaped (it never touches a tag's or an entity's own characters)."""
+    out = str(text)
+    for pattern, repl in _KEEP:
+        out = pattern.sub(repl, out)
+    return out
 
 
 def page_title(name: str, visible: str = "") -> str:

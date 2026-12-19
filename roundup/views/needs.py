@@ -282,7 +282,7 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_filters"):
         # Next 14 days, as on the Volunteers tab: "This week" would be the day alone on a Sunday.
         span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="needs_span",
-                                    help=RANGE_HELP) or "Next 14 days"
+                                    help=RANGE_HELP, required=True) or "Next 14 days"
         kinds = st.pills("Kinds of need", [needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          selection_mode="multi", default=[needs_mod.KINDS[k]["head"] for k in needs_mod.KINDS],
                          key="needs_kinds")
@@ -389,7 +389,7 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     team's front- and back-of-house shifts. Days already over are left out."""
     today = ui.today(ctx)
     span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="vol_span",
-                                help=RANGE_HELP + " Days already over are left out.") or "Next 14 days"
+                                help=RANGE_HELP + " Days already over are left out.", required=True) or "Next 14 days"
     first, last = needs_mod.range_days(span, max(day, today))
     soon = int(catalog.setting("volunteer_unfilled", "days_out", 3))
     spots = needs_mod.volunteer_spots(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)),

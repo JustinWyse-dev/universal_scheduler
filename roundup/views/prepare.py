@@ -188,7 +188,7 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
                 "an export of B25__Resource__c. Until then it can't make this file.")
         return
     how = st.segmented_control("Make", ["Set up a season", "Clone a week"], default="Set up a season",
-                               key="gm_how") or "Set up a season"
+                               key="gm_how", required=True) or "Set up a season"
     names = dict(zip(res["id"], res["name"]))
     labels = {r["id"]: f"{r['name']} · {r['type']}" for r in res.to_dict("records")}
     blocks: list[gomeddo.Block] = []

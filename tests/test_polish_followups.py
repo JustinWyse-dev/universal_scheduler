@@ -144,7 +144,7 @@ def test_an_answered_rows_receipt_keeps_the_rows_height_while_it_shows(monkeypat
     # paints it; rows are measured again before the next frame.
     assert "attributeFilter: ['class']" in script
     assert "new MutationObserver(function () { holdReceipts(); soon(); })" in script
-    assert "requestAnimationFrame(function () { asked = false; fit(); holdRows(); })" in script
+    assert "requestAnimationFrame(function () { asked = false; fit(); holdRows(); ovAll(); })" in script
     sent = []
     monkeypatch.setattr(ui.st, "html", lambda body, **kw: sent.append(body))
     monkeypatch.setattr(ui.st, "markdown", lambda body, **kw: sent.append(body))

@@ -272,7 +272,7 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
                  f"<div class='tv-viewport'><div class='tv-track'>{body}</div></div></div>")
     else:
         table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule")
-    sample_pill = (f"<span class='tv-sample'>Sample data · invented names{' · demo clock' if demo_clock else ''}"
+    sample_pill = (f"<span class='tv-sample'>Sample data · invented names{' · sample clock' if demo_clock else ''}"
                    "</span>") if sample else ""
     lessons = "lesson" if board.total == 1 else "lessons"
     if board.ahead:
@@ -355,6 +355,8 @@ def page_css(kiosk: bool) -> str:
 .stApp [data-testid="stSpinner"] {{ display: none !important; }}
 .stApp [data-stale="true"], .stApp .stale-element {{ opacity: 1 !important; transition: none !important; }}
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{ background: #00213A !important; }}
+/* The board never scrolls, so it takes the scroll bar's room too (the other pages keep it, ui._frame_css). */
+[data-testid="stMain"] {{ scrollbar-gutter: auto !important; }}
 .block-container, [data-testid="stMainBlockContainer"] {{ padding: {top} 0 0 0 !important; max-width: none !important; }}
 [data-testid="stMainBlockContainer"] > div {{ gap: 0 !important; }}
 .tv-wrap {{ container-type: inline-size; width: 100%; }}

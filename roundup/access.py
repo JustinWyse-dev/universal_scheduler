@@ -152,16 +152,22 @@ em, i, .rb-cell.rb-off {{ font-style: normal !important; }}
 .stMarkdown [data-testid="stMarkdownContainer"] > p:last-child:not([class]) {{ margin-bottom: 1rem; }}
 """
 
-# Bigger buttons and links: on for touch screens anyway (see RESPONSIVE_CSS).
+# Bigger buttons and links: on for touch screens anyway (see RESPONSIVE_CSS). A pop-over's button too, so it is
+# as tall as the button beside it (Confirm, then Can't make it).
 TARGETS_CSS = f"""
 .stButton button, .stDownloadButton button, .stFormSubmitButton button, .stLinkButton a,
-[data-testid="stPageLink"] a, [data-testid="stSidebarNavLink"], [data-testid="stExpander"] summary,
+[data-testid="stPopoverButton"], [data-testid="stPageLink"] a, [data-testid="stSidebarNavLink"],
+[data-testid="stExpander"] summary,
 [role="tab"], [data-testid^="stBaseButton-pills"], [data-testid^="stBaseButton-segmented_control"],
 [data-baseweb="select"] > div, [data-baseweb="input"], [class*="st-key-evb-"] button, button.rb-cell,
 [class*="st-key-calon_"] label, [class*="st-key-calgrp_"] label, .st-key-calall label,
 [class*="st-key-prognav_"] button {{ min-height: {TARGET_PX}px !important; }}
 .stButton button, .stDownloadButton button, .stFormSubmitButton button {{ min-width: {TARGET_PX}px !important; }}
 [data-testid="stCheckbox"] label, [data-testid="stRadio"] label {{ min-height: {TARGET_PX}px; align-items: center; }}
+.st-key-rb_week_toggles [data-testid="stElementContainer"] [data-testid="stSkeleton"] {{
+  height: max(1.5rem, {TARGET_PX}px) !important; }}
+.st-key-rb_strip_links [data-testid="stElementContainer"] [data-testid="stSkeleton"] {{
+  height: calc(max({TARGET_PX}px, 1.72rem) - .5rem) !important; }}
 [class*="st-key-evb-"], .st-key-home_links [data-testid="stPageLink"] {{ margin-bottom: 0 !important; }}
 """
 
@@ -185,6 +191,8 @@ a { text-decoration: underline !important; text-underline-offset: .15em; }
 [data-testid="stSidebar"] { border-right: 2px solid var(--rb-ink); }
 .rb-cell small, .rb-cell.rb-cancelled, [class*="st-key-evb-"] button p { opacity: 1 !important; }
 .rb-cell, .rb-allday, .rb-cal { border: 2px solid var(--bar) !important; border-left-width: 6px !important; }
+/* ...and a cell that needs something, or a horse booked on a day it's out, keeps its orange edge. */
+.rb-cell.rb-needs, .rb-cell.rb-unstaffed { border-left-color: var(--rb-accent) !important; }
 /* A cell's thicker edges come out of its padding, so a board is as wide as with the usual colors: a week that
    fits its frame still fits, instead of its last day being cut at the frame's edge. */
 .rb-cell { padding-left: calc(.45rem - 2px) !important; padding-right: calc(.45rem - 2px) !important; }
@@ -194,11 +202,7 @@ a { text-decoration: underline !important; text-underline-offset: .15em; }
 .rb-board td, .rb-board th { border-bottom-color: var(--rb-border) !important; }
 a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,
 [tabindex]:focus-visible { outline-width: 4px !important; }
-/* Home's tiles keep their tone's edge (red, orange, a dashed conflict, green) over the plain dark one above. */
-.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button { border: 2px solid var(--st-no_instructor-border) !important; }
-.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button { border: 2px solid var(--st-needs-border) !important; }
-.st-key-rb_kpis [class*="st-key-rb_kpi_k_"] button { border: 2px dashed var(--st-conflict-border) !important; }
-.st-key-rb_kpis [class*="st-key-rb_kpi_g_"] button { border-left: 5px solid var(--st-ready-border) !important; }
+/* (Home's tiles keep their tone's edge over the plain dark one above: ui.tile_tones_css.) */
 """
 
 RESPONSIVE_CSS = f"""
@@ -278,6 +282,8 @@ RESPONSIVE_CSS = f"""
   .rb-board td[data-label]::before {{ content: attr(data-label); display: block; font-size: .72rem; font-weight: 700;
     color: var(--rb-muted); letter-spacing: .03em; margin-bottom: .15rem; }}
   .rb-board td:empty, .rb-board td:has(> .rb-muted:only-child) {{ display: none; }}
+  /* A row with nothing in any cell (programs._board marks it) says so, instead of a card with only its name. */
+  .rb-board tr.rb-blank::after {{ content: "None"; display: block; padding: .3rem .6rem .45rem; color: var(--rb-muted); }}
   .rb-board tr.rb-section {{ border: none; background: transparent; margin: .8rem 0 .3rem; }}
 }}
 /* Printing (a board on paper, as the ski team prints its sheet): only the page, full width, colors kept. */

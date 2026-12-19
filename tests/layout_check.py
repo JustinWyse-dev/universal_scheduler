@@ -19,6 +19,7 @@ the tabs on every other page. In each it looks, in the page and in same-origin f
   cut       text cut off part-way at the edge of a box that hides what doesn't fit                 high
   midword   a word broken across two lines (not at a hyphen)                                       high
   sideways  the page wider than the screen                                                         high
+  torn      a bar of joined options (a segmented control) split over two rows with an open edge   high
   ellipsis  text shortened with an ellipsis, or whole lines hidden in a fixed-height box           medium
   uneven    tiles or cards side by side whose heights differ by more than 4 px                     low
 
@@ -60,7 +61,7 @@ BROWSERS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
 # name -> (width, height, phone). A phone gets a phone's user agent, touch and a device pixel ratio of 2.
 SIZES = {"375": (375, 812, True), "768": (768, 1024, False), "1366": (1366, 900, False), "1920": (1920, 1080, False)}
-SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "ellipsis": 2, "uneven": 1}
+SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "ellipsis": 2, "uneven": 1}
 LEVELS = {"high": 3, "medium": 2, "low": 1, "never": 99}
 LEVEL_NAMES = {3: "high", 2: "medium", 1: "low"}
 KINDS = tuple(SEVERITY)
@@ -1049,6 +1050,31 @@ DETECT_JS = r"""
         const tall = row.items[0], low = row.items[row.items.length - 1];
         if (tall.h - low.h > 4) report('uneven', tall.c, R(tall.c), {by: Math.round(tall.h - low.h), other: other(low.c, R(low.c)),
                detail: `${Math.round(tall.h)} px tall beside ${Math.round(low.h)} px (${row.items.length} in the row)`});
+      }
+    }
+
+    // ---- torn: a bar of joined options (a segmented control) wrapped onto more rows with an open edge where a row
+    // ends: the row's last option has square corners on its outer side, or the next row's first option does.
+    const squareSide = (b, side) => px(S(b)['borderTop' + side + 'Radius']) < 2 && px(S(b)['borderBottom' + side + 'Radius']) < 2;
+    for (const G of doc.querySelectorAll('[data-testid="stButtonGroup"] > div')) {
+      if (skipped(G) || !shown(G)) continue;
+      const bs = Array.from(G.children).filter(b => b.tagName === 'BUTTON' && b.getAttribute('data-variant') === 'segmented_control'
+                                                   && shown(b));
+      if (bs.length < 2) continue;
+      const rows = [];
+      for (const b of bs) {
+        const r = R(b);
+        let row = rows.find(w => Math.abs(w.top - r.t) <= 3);
+        if (!row) rows.push(row = {top: r.t, items: []});
+        row.items.push(b);
+      }
+      for (let i = 0; i + 1 < rows.length; i++) {
+        const end = rows[i].items[rows[i].items.length - 1], next = rows[i + 1].items[0];
+        if (squareSide(end, 'Right') || squareSide(next, 'Left')) {
+          report('torn', next, R(next), {other: other(end, R(end)),
+                 detail: `${bs.length} options in one bar split over ${rows.length} rows with an open edge`});
+          break;
+        }
       }
     }
 

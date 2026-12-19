@@ -254,7 +254,15 @@ def test_roomy_calendar_gives_days_room_and_compact_fits_the_screen(monkeypatch)
     monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="roomy"))
     roomy_week = calendar_view._spacing_css("Week")
     # The width grows with the text size; the frame's page scrolls sideways on its own past it.
-    assert "min-width: calc((70rem + 4rem) * var(--rb-text, 1))" in roomy_week
+    assert ".fc { min-width: calc((70rem + 4rem) * var(--rb-text, 1)); }" in roomy_week
+    assert "min-width: calc((50rem + 4rem) * var(--rb-text, 1))" in calendar_view._spacing_css("Work week")
+    # A frame that holds seven days at 7.5rem shows the whole week (beside the menu at 1366 px, the polish review,
+    # Dec 19); a narrower one (a phone, a tablet) keeps 10rem days and scrolls, rather than squeeze its cards.
+    fits = "{ .fc { min-width: calc((52.5rem + 4rem) * var(--rb-text, 1)); } }"
+    assert f"@media (min-width: 904px) {fits}" in roomy_week
+    assert f"@media (min-width: 1356px) {fits}" in calendar_view._spacing_css("Week", scale=1.5)  # bigger text
+    assert roomy_week.index("70rem") < roomy_week.index("@media (min-width: 904px)")  # and after it, so it wins
+    assert "@media" not in calendar_view._spacing_css("Work week")
     assert "min-width: calc" not in calendar_view._spacing_css("Day")  # one day always has the full width
     monkeypatch.setattr(ui, "settings", lambda: Settings(calendar="compact"))
     assert "min-width: calc" not in calendar_view._spacing_css("Week")

@@ -44,7 +44,7 @@ def _filters(ctx: ui.Context) -> tuple[str, list[str] | None]:
     """Who, and which programs (None: every program; volunteers belong to every program)."""
     with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="team_filters"):
         who = st.segmented_control("Who", list(AUDIENCE), default=_audience_default(ctx),
-                                   key="team_who") or _audience_default(ctx)
+                                   key="team_who", required=True) or _audience_default(ctx)
         depts = ui.program_choice(ctx, "team_dept", every="Every program", width=round(320 * ui.text_scale()),
                                   disabled=who == "Volunteers")
     return who, (None if who == "Volunteers" else depts)
@@ -122,7 +122,7 @@ def _ask_form(ctx: ui.Context, today: date) -> None:
     depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
     mine = ctx.view.department if ctx.view.role == "Program manager" else ""
     options = ["Volunteers"] if ctx.view.role == "Volunteer team" else ["Instructors", "Volunteers"]
-    who = st.segmented_control("Ask", options, default=options[0], key="team_ask_who") or options[0]
+    who = st.segmented_control("Ask", options, default=options[0], key="team_ask_who", required=True) or options[0]
     dept = ""
     if who == "Instructors":
         dept = st.selectbox("In", ["Every program", *depts], index=(depts.index(mine) + 1) if mine in depts else 0,
@@ -269,7 +269,7 @@ def _decide_week(ctx: ui.Context, sid: int, yes: bool, text: str, where: str) ->
 def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) -> None:
     start = rules_week(ui.current_day(ctx))
     weeks = st.segmented_control("Show", ["This week", "Next 2 weeks", "Next 4 weeks"], default="Next 2 weeks",
-                                 key="team_cov_span") or "Next 2 weeks"
+                                 key="team_cov_span", required=True) or "Next 2 weeks"
     n_days = {"This week": 7, "Next 2 weeks": 14, "Next 4 weeks": 28}[weeks]
     ids = list(people["staff_id"])
     if not ids:

@@ -220,7 +220,7 @@ def test_sample_equestrian_calendar(sample_snapshot):
     assert copies.iloc[0]["source"] == "equestrian_schedule" and copies.iloc[0]["cal"] == "equestrian"
     assert "Outlook has: 1:00 PM–2:15 PM" in copies.iloc[0]["notes"]  # the sheet starts it at 1:15
     own = eq[eq["calendar"] == "NAC Equestrian"]
-    assert set(own["title"]) == {"Barn Team Huddle", "Demo Youth League barn visit"}
+    assert set(own["title"]) == {"Barn Team Huddle", "Example Youth League barn visit"}
     assert set(own["cal"]) == {"equestrian"}
 
 

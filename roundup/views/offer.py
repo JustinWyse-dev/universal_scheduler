@@ -120,7 +120,7 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                "it as if you'd assigned them, and the others see it as taken.")
     # Volunteers are never picked by name: a volunteer spot goes to every volunteer free then, as a count.
     choices = [EVERYONE] if volunteers else [EVERYONE, CHOSEN]
-    pick = st.segmented_control("Offer it to", choices, default=EVERYONE, key=f"{key}-who") or EVERYONE
+    pick = st.segmented_control("Offer it to", choices, default=EVERYONE, key=f"{key}-who", required=True) or EVERYONE
     if pick == CHOSEN and not volunteers:
         st.multiselect(f"Who to ask ({ui.plural(len(fresh), 'free person', 'free people')})" if not volunteers
                        else f"Which volunteers ({len(fresh)} free)", fresh, format_func=lambda s: names.get(s, s),

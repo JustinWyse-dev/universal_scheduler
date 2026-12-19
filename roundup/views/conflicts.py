@@ -45,6 +45,12 @@ VIEW = "_rb_conf_view"  # the dates and filters the cards were drawn with (a lin
 JUST_MAX = 20
 
 
+def _t(text) -> str:
+    """Words for a card, escaped, that never split a time, a date or a name across lines ("12:45 PM",
+    "Jan 11, 2027", "Harper C.", "Ski & Snowboard") nor start a line with "·" (ui.keep_together)."""
+    return html.escape(ui.keep_together(str(text)))
+
+
 # ---------------------------------------------------------------------------
 # What a hit is about, in words
 # ---------------------------------------------------------------------------
@@ -194,23 +200,23 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
         if held:
             line = (f"Nothing new needs a decision {_span(first, last)}. {ui.plural(held, 'conflict')} "
                     f"{'is' if held == 1 else 'are'} in hand.")
-        st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {html.escape(line)}</p>", unsafe_allow_html=True)
+        st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {_t(line)}</p>", unsafe_allow_html=True)
         return
     n, top = len(to_review), to_review[0]
     start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
     line = (f"{ui.plural(n, 'conflict')} need{'s' if n == 1 else ''} a decision {_span(first, last)}."
             + (f" {held} more {'is' if held == 1 else 'are'} in hand." if held else "")
             + f" Start with {start}: {_mid_sentence(top['head'])}.")
-    st.markdown(f"<p class='rb-bluf-line'>{WARN} {html.escape(line)}</p>", unsafe_allow_html=True)
+    st.markdown(f"<p class='rb-bluf-line'>{WARN} {_t(line)}</p>", unsafe_allow_html=True)
     ui.section("Fix first")
     rows = []
     for r in to_review[:FIX_FIRST]:
         when = f"{r['due_text']} (already due)" if r["overdue"] else r["due_text"]
-        what = f"{html.escape(when)}: {html.escape(r['head'])}"
+        what = f"{_t(when)}: {_t(r['head'])}"
         lead = f"<a href='#{r['anchor']}'>{what}</a>" if r["key"] in drawn else f"<strong>{what}</strong>"
         about = " · ".join(x for x in (_programs(r, ctx), f"Decided by: {_approver(r['rule_id'])}"
                                        if _approver(r["rule_id"]) else "") if x)
-        rows.append(f"<li>{lead}<span class='rb-muted'>{' · ' + html.escape(about) if about else ''}</span></li>")
+        rows.append(f"<li>{lead}<span class='rb-muted'>{ui.NBSP + '· ' + _t(about) if about else ''}</span></li>")
     more = f"<p class='rb-muted rb-bluf-more'>And {n - FIX_FIRST} more below.</p>" if n > FIX_FIRST else ""
     st.markdown(f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}", unsafe_allow_html=True)
 
@@ -273,7 +279,7 @@ def _evidence(v: dict, ctx: ui.Context, h: str) -> None:
         eid = ev["event_id"]
         c1, c2 = st.columns([4, 2.4], vertical_alignment="center", gap="small")
         c1.markdown(ui.event_line(ev, ctx) + f"<div class='rb-muted' style='font-size:.82rem'>"
-                    f"{html.escape(ui.source_label(ev))}</div>", unsafe_allow_html=True)
+                    f"{_t(ui.source_label(ev))}</div>", unsafe_allow_html=True)
         with c2.container(horizontal=True, gap="small"):
             if kind and ctx.can("assignments") and ev.get("event_type") != "time off":
                 k = ui.wkey("fixit", h, eid)
@@ -610,8 +616,8 @@ def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
     what happened, with Reopen or Withdraw the approval where the role may, so it's undone where it was done.
     No anchor: "Fix first" links only to cards."""
     with st.container(border=True, key=f"ccjust-{j['h']}"):
-        st.markdown(f"<div class='rb-ok rb-done'>{icons.icon('ok')}<span><strong>{html.escape(j['title'])}"
-                    f"</strong> · {html.escape(j['msg'])}</span></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-ok rb-done'>{icons.icon('ok')}<span><strong>{_t(j['title'])}"
+                    f"</strong> · {_t(j['msg'])}</span></div>", unsafe_allow_html=True)
         if r is not None and ctx.store is not None and j["kind"] in ("in_hand", "not_a_problem", "approved"):
             with st.container(horizontal=True, gap="small", key=f"ccjustact-{j['h']}"):
                 scope = _scope(r, ctx)
@@ -638,25 +644,25 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
     approver = _approver(v["rule_id"])
     # A settled card (Allowed, Not a problem) has no "Decide by" and no order to act: it says what it was.
     settled = sev in ("approved", "cleared")
-    meta = [] if settled else [f"<span>{icons.icon('time')}<b>{html.escape(_due_words(v))}</b></span>"]
+    meta = [] if settled else [f"<span>{icons.icon('time')}<b>{_t(_due_words(v))}</b></span>"]
     progs = _programs(v, ctx)
     if progs:
-        meta.append(f"<span>{html.escape(progs)}</span>")
+        meta.append(f"<span>{_t(progs)}</span>")
     if approver:
-        meta.append(f"<span>{icons.icon('person')}Decided by: {html.escape(approver)}</span>")
+        meta.append(f"<span>{icons.icon('person')}Decided by: {_t(approver)}</span>")
     draft = bool(ctx.draft_ids & set(v["event_ids"]))
     with st.container(border=True, key=f"cc-{h}"):
         ui.anchor_marker(v["anchor"])  # where "Fix first" jumps to
-        ui.subsection(_title(v), style="rb-cc-title")
+        ui.subsection(ui.keep_together(_title(v)), style="rb-cc-title")
         st.markdown((f"<div class='rb-cc-meta'>{' '.join(meta)}</div>" if meta else "")
-                    + f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong>"
-                    f"<span class='rb-muted'> · {html.escape(_when(v))}</span>"
+                    + f"<div class='{cls}'><strong>{tag}{ui.NBSP}· {_t(v['rule'])}</strong>"
+                    f"<span class='rb-muted'>{ui.NBSP}· {_t(_when(v))}</span>"
                     + (f" {ui.status_badge('draft')}<span class='rb-muted'> a Roundup draft is involved</span>"
                        if draft else "")
-                    + f"<br>{html.escape(v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
+                    + f"<br>{_t(v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
         rec = str(v.get("recommendation") or "").strip()
         if rec and not settled and not waiting and rec.rstrip(".") != v["head"]:
-            st.markdown(f"**Suggested fix:** {ui._md(rec)}")
+            st.markdown(f"**Suggested fix:** {ui._md(ui.keep_together(rec))}")
         if draft and ui.PAGES.get("assign") is not None:
             st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:")
         if v["event_ids"]:
@@ -843,9 +849,9 @@ def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict) -> None:
     programs = "All programs" if "*" in r.programs else ", ".join(
         rulesettings.choice_label("programs", p) for p in r.programs)
     badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
-    st.markdown(f"<div class='rb-muted' style='font-size:.9rem'>Programs: {html.escape(programs)} · From: "
-                f"{html.escape(r.source)}{badge}<br>Who may change it: {html.escape(rulesettings.who_may_change(r))}"
-                f" · Exceptions approved by: {html.escape(r.exception_approver or 'Leadership')}</div>",
+    st.markdown(f"<div class='rb-muted' style='font-size:.9rem'>Programs: {_t(programs)}{ui.NBSP}· From: "
+                f"{_t(r.source)}{badge}<br>Who may change it: {_t(rulesettings.who_may_change(r))}"
+                f"{ui.NBSP}· Exceptions approved by: {_t(r.exception_approver or 'Leadership')}</div>",
                 unsafe_allow_html=True)
     if entry:
         note = f": {entry['note']}" if entry.get("note") else ""
@@ -905,10 +911,10 @@ def _standing_exceptions() -> None:
         r = catalog.rule(a.rule)
         first, second = _any_of(a.first_types), _any_of(a.second_types)
         badge = " <span class='rb-badge'>To confirm</span>" if a.status != "confirmed" else ""
-        rows.append(f"<li><strong>{html.escape(a.description)}</strong>{badge}<br><span class='rb-muted'>"
-                    f"Rule: {html.escape(r.name if r else a.rule)} · A {html.escape(first)} with a "
-                    f"{html.escape(second)} at the same time · Approved by: {html.escape(a.approver)}"
-                    f" · From: {html.escape(a.source)}</span></li>")
+        rows.append(f"<li><strong>{_t(a.description)}</strong>{badge}<br><span class='rb-muted'>"
+                    f"Rule: {_t(r.name if r else a.rule)}{ui.NBSP}· A {_t(first)} with a "
+                    f"{_t(second)} at the same time{ui.NBSP}· Approved by: {_t(a.approver)}"
+                    f"{ui.NBSP}· From: {_t(a.source)}</span></li>")
     st.markdown(f"<ul class='rb-standing'>{''.join(rows)}</ul>", unsafe_allow_html=True)
 
 
@@ -1014,9 +1020,9 @@ def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
         icon, cls = (WARN, "rb-attn") if urgent else (INFO, "rb-attn rb-attn-check")
         when = f"{r['start']:%a %b} {r['start'].day}, {rules.fmt_time(r['start'])}"
         c1, c2 = st.columns([6, 1.3], vertical_alignment="center", gap="small")
-        c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {html.escape(r['kind'])}:</span> "
-                    f"{html.escape(r['title'])} · {html.escape(when)}. {html.escape(r['message'])}"
-                    f"<span class='rb-fix'>Suggested fix: {html.escape(r['fix'])}</span></div>", unsafe_allow_html=True)
+        c1.markdown(f"<div class='{cls}'><span class='rb-kind'>{icon} {_t(r['kind'])}:</span> "
+                    f"{_t(r['title'])}{ui.NBSP}· {_t(when)}. {_t(r['message'])}"
+                    f"<span class='rb-fix'>Suggested fix: {_t(r['fix'])}</span></div>", unsafe_allow_html=True)
         key = ui.wkey("sfcal", r["event_id"], i)
         c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=([r["event_id"]], PAGE, r["title"]))
