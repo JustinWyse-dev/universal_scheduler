@@ -455,7 +455,7 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
         # (?tab= opens the first of them where Program schedules keeps its tab in the address).
         st.page_link(ui.PAGES["programs"], label=SKI_SHEETS_LINK, icon=":material/view_timeline:",
                      query_params={"cal": "ski", "tab": "front-of-house"})
-    if ui.PAGES.get("prepare") is not None:
+    if ui.PAGES.get("prepare") is not None and "prepare" not in ui.MENU_HIDE.get(ctx.view.role, set()):
         st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for the Equestrian session sheet "
                                                 "(Prepare files)", icon=":material/upload_file:")
 

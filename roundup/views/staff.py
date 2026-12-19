@@ -1,4 +1,7 @@
-"""Staff & hours: weekly hours scheduled on the shared calendars, with rule flags and open hours."""
+"""Staff & hours: weekly hours scheduled on the shared calendars, with rule flags and open hours.
+
+Staff only. Volunteers are never listed here (no name, hours or pay): one line counts those with time on the
+shared calendars in the week picked."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -48,6 +51,12 @@ def _answer(summary: pd.DataFrame, checked: bool, wk) -> str:
 
 def _week_words(wk) -> str:
     return f"the week of {wk:%b} {wk.day}"
+
+
+def _volunteers_line(n: int, wk) -> str:
+    """The one line about volunteers: counted, never named."""
+    return (f"Volunteers aren't listed here. {n} {'has' if n == 1 else 'have'} time on the shared calendars in "
+            f"{_week_words(wk)}.")
 
 
 def _nobody(ctx: ui.Context, wk, filtered: bool) -> None:
@@ -102,13 +111,25 @@ def render(ctx: ui.Context) -> None:
         staff = staff[staff["department"].isin(ctx.view.programs)]
     elif ctx.view.role == "Staff member" and ctx.view.staff_id:
         staff = staff[staff["staff_id"] == ctx.view.staff_id]
+    # Staff only: volunteers are left out of the filters, the answer, the table, the chart, the person picker and
+    # the CSV, and counted in one line instead.
+    vols, staff = staff[staff["role"] == "volunteer"], staff[staff["role"] != "volunteer"]
     depts = c[1].multiselect("Department", sorted(staff["department"].unique()), key="staff_dept")
     roles = c[2].multiselect("Role", sorted(staff["role"].unique()), key="staff_role")
     if depts:
         staff = staff[staff["department"].isin(depts)]
+        vols = vols[vols["department"].isin(depts)]
     if roles:
         staff = staff[staff["role"].isin(roles)]
-    summary = rules.staff_week_summary(events, staff, [wk])
+        vols = vols.iloc[0:0]  # the Role filter picks staff roles
+    # One pass over the week for both; then the volunteers are only counted.
+    summary = rules.staff_week_summary(events, pd.concat([staff, vols]) if not vols.empty else staff, [wk])
+    if not summary.empty:
+        is_vol = summary["role"] == "volunteer"
+        n_vols = int((is_vol & (summary["hours"] > 0)).sum())
+        summary = summary[~is_vol].reset_index(drop=True)
+        if n_vols:
+            st.caption(_volunteers_line(n_vols, wk))
     if summary.empty:
         _nobody(ctx, wk, bool(depts or roles))
         return
@@ -143,7 +164,7 @@ def render(ctx: ui.Context) -> None:
         "Name": summary["name"], "Role": summary["role"],
         **({"Level": summary["staff_id"].map(lambda sid: ctx.levels.get(sid, ""))} if ctx.levels else {}),
         "Department": summary["department"],
-        "Pay": summary["hourly"].map({True: "Hourly", False: "Salaried / volunteer"}),
+        "Pay": summary["hourly"].map({True: "Hourly", False: "Salaried"}),
         "Hours": summary["hours"], "Limit": summary["limit"], "Open hours": summary["open_hours"],
         "Days worked": summary["days_worked"], "Days off": summary["days_off"],
         "Flags": summary["flags"].apply(lambda f: "⚠︎ " + "; ".join(f) if f else ""),

@@ -2221,7 +2221,8 @@ MENUS: dict[str, list[tuple[str, list[str]]]] = {
 }
 # Shorter words in the menu than the page's own title (a small change in app.py would make them the titles).
 MENU_LABELS = {"programs": "Programs"}
-# What "More pages" leaves out for a role (it has no use for them; a shared link still opens them).
+# What "More pages" leaves out for a role (it has no use for them). app.py keeps these pages closed to that
+# role, even by their address (page_closed).
 MENU_HIDE = {
     "Staff member": {"assign", "prepare", "sales", "team", "staff", "availability"},
     "Volunteer": {"assign", "prepare", "sales", "team", "staff", "availability", "needs", "conflicts", "resources",

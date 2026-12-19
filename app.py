@@ -25,7 +25,7 @@ from roundup.views import search as find  # noqa: E402
 _icon = C.ROOT / C.ICON_PATH
 st.set_page_config(page_title=C.APP_NAME, page_icon=str(_icon) if _icon.exists() else ":material/calendar_month:",
                    layout="wide", initial_sidebar_state="auto")
-# On a deployed copy (the public demo, or NAC's server with sign-in on) an error shows a plain message, never
+# On a deployed copy (the public sample copy, or NAC's server with sign-in on) an error shows a plain message, never
 # its details, from the first run on: the header and the sidebar too, not only the page. Never in a test.
 page_help.quiet_errors_when_deployed()
 
@@ -96,6 +96,29 @@ def page_home_address():
     st.switch_page(pages["home"])
 
 
+# Who a page is for, as a closed page says it (page_closed): the roles whose own menu has it (ui.MENUS).
+FOR_WHOM = {"Leadership": "leadership", "Program manager": "program managers",
+            "Volunteer team": "the volunteer team", "Lodge & operations": "the lodge and operations team",
+            "Group reservations": "the group reservations team"}
+
+
+def page_closed(key: str) -> None:
+    """A page this role never needs (ui.MENU_HIDE), opened from an old link or a typed address. It stays closed:
+    it says who the page is for and the way Home, and draws nothing of the page itself."""
+    name = pages[key].title.split(" (")[0]  # without the menu's count, as in "Conflicts (3)"
+    roles = [r for r, sections in ui.MENUS.items() if any(key in keys for _, keys in sections)]
+    words = [FOR_WHOM.get(r, r) for r in roles]
+    if "Staff member" in roles:
+        who = "NAC staff"
+    elif not words:
+        who = "the people who plan schedules"
+    else:
+        who = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+    st.title(name, anchor=False)
+    page_help.empty(f"This page is for {who}.", "Your shifts, and any shift offered to you, are on Home.")
+    st.page_link(pages["home"], label="Go to Home", icon=":material/home:")
+
+
 def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
     # url_path values are kept stable: ui.PAGE_PATHS (dark mode) and links use them. The counts in the menu:
     # conflicts that need a decision, and availability waiting for this role's yes (avail.to_approve).
@@ -149,18 +172,25 @@ ctx = ui.context()
 pages = make_pages(ui.decisions_due(ctx), avail.to_approve(avail.waiting_for(ctx)) if ctx.can("approve") else 0)
 ui.PAGES.update(pages)
 if ctx.view.role == C.DISPLAY_ROLE:
-    # The display role sees the TV board and nothing else ("View as" stays in the sidebar for the demo):
-    # every program, or the ones picked under My programs.
+    # The display role sees the TV board and nothing else ("View as" stays in the sidebar, so whoever may
+    # pick a role can pick another): every program, or the ones picked under My programs.
     st.navigation(list(pages.values()), position="hidden")
     tv.render(ctx.snap.mode, kiosk=False, departments=ctx.view.departments or None)
     st.stop()
-# Every page is registered (a link or a shared address can open any of them); the menu in the sidebar
-# shows each role its own pages first and the rest under "More pages".
+# Every page is registered, so a link or a typed address finds it; the menu in the sidebar shows each role
+# its own pages first and the rest under "More pages". A page a role never needs (ui.MENU_HIDE) stays
+# closed to it, whatever the address says.
 nav = st.navigation(list(pages.values()), position="hidden")
 ui.page_menu(menu_box, ctx, pages, nav.url_path)
 # Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.
 st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
 ui.header(ctx)
+hidden = ui.MENU_HIDE.get(ctx.view.role, set())
+closed = next((k for k in hidden if k in pages and pages[k].url_path == nav.url_path), "")
+if closed:
+    page_closed(closed)
+    ui.footer()
+    st.stop()
 ui.attention_strip(ctx, nav.url_path)
 # The page picked in the menu. If it breaks, the person sees "This page couldn't load. Your work is saved."
 # with Go to Home and Try again, and the details go to the log (roundup/help.py).

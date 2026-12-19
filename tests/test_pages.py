@@ -11,6 +11,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from roundup import config as C
+from roundup import ui
 
 RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
 # url_path -> the words its one h1 starts with
@@ -85,11 +86,15 @@ def test_every_page_opens(monkeypatch, page):
                                   "assign", "prepare"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
     """Every role, every main page: no error, one h1 and one Help (the display role gets only the TV board,
-    which has neither)."""
+    which has neither). A page the role never needs (ui.MENU_HIDE) stays closed: its name, who it is for and
+    the way Home, with no Help about a page the person can't use (app.page_closed)."""
     at = run_page(monkeypatch, page, role)
     assert errors(at) == []
     board = role == C.DISPLAY_ROLE
-    assert (len(h1s(at)), helps(at)) == ((0, 0) if board else (1, 1)), (page, role)
+    closed = page in ui.MENU_HIDE.get(role, set())
+    assert (len(h1s(at)), helps(at)) == ((0, 0) if board else (1, 0) if closed else (1, 1)), (page, role)
+    if closed:
+        assert any("This page is for" in m.value for m in at.markdown), (page, role)
 
 
 def test_a_toolbar_title_keeps_what_belongs_together_on_one_line(monkeypatch):
