@@ -16,7 +16,7 @@ from streamlit.testing.v1 import AppTest
 
 from roundup import avail
 from roundup import config as C
-from roundup import data, planning, todo
+from roundup import data, planning, todo, ui
 from roundup.views import answer, home, offer
 
 from .conftest import person, staff_df
@@ -362,9 +362,9 @@ def test_every_time_blocks_cell_names_its_block(monkeypatch):
 # Slashes: "Camps/Community/Education" breaks at a slash, never mid-word
 # ---------------------------------------------------------------------------
 def test_names_joined_by_slashes_break_at_a_slash():
-    assert answer.soft_breaks("Camps/Community/Education") == "Camps/<wbr>Community/<wbr>Education"
-    assert answer.soft_breaks("Sat 12/19") == "Sat 12/19"  # a date keeps its slash
-    assert answer.soft_breaks("supervisor AM/PM; Thu") == "supervisor AM/PM; Thu"  # so does a short pair
+    assert ui.soft_breaks("Camps/Community/Education") == "Camps/<wbr>Community/<wbr>Education"
+    assert ui.soft_breaks("Sat 12/19") == "Sat 12/19"  # a date keeps its slash
+    assert ui.soft_breaks("supervisor AM/PM; Thu") == "supervisor AM/PM; Thu"  # so does a short pair
     t = todo.Todo(key="approve", title="Approve 1 time-off request in Camps/Community/Education",
                   detail="Asked 12/14 for Camps/Community/Education", icon="approve")
     text = home._todo_text(t)

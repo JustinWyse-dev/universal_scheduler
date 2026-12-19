@@ -762,6 +762,9 @@ BUTTON_NAMES = {"home_prev": "Previous day", "home_next": "Next day", "cal_prev"
 
 
 def _theme_marker() -> str:
+    """The page script. Streamlit passes st.html through DOMPurify, which drops a script or style block whose
+    text has a "<" followed by a letter, "/" or "!" (it reads it as markup), and then the script silently never
+    runs: so never such a "<" in its code or its comments (tests/test_polish_followups.py checks)."""
     names = ",".join(f"'{k}':'{v}'" for k, v in BUTTON_NAMES.items())
     return ("""
 <script>
@@ -826,6 +829,78 @@ def _theme_marker() -> str:
     if (cur !== top + 'px') document.documentElement.style.setProperty('--rb-cal-top', top + 'px');
   }
   window.addEventListener('resize', fit);
+  // An answered To do row's receipt (st-key-rb_todo_ud_ and the row's key) takes the row's place: while it shows
+  // it keeps the row's last height (CSS centres its words), so nothing under it moves up. Each row's height is
+  // noted as it is drawn and whenever it changes.
+  var rowHeights = {}, held = [];
+  var rowWatch = window.ResizeObserver ? new ResizeObserver(function (es) {
+    es.forEach(function (e) { note(e.target); });
+  }) : null;
+  function rowOf(box) {
+    var m = /(?:^|\\s)st-key-rb_todo_u(d|\\d+i?)_([A-Za-z0-9_-]+)/.exec(box.className || '');
+    return m ? {done: m[1] === 'd', key: m[2]} : null;
+  }
+  function note(box) {
+    var r = rowOf(box);
+    if (r && !r.done && box.isConnected) rowHeights[r.key] = box.getBoundingClientRect().height;
+  }
+  function minFor(box, h) {  // a min-height that makes the box h pixels tall, border and padding included
+    var cs = getComputedStyle(box);
+    if (cs.boxSizing !== 'border-box') {
+      h -= parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth)
+           + parseFloat(cs.borderBottomWidth);
+    }
+    return Math.max(0, Math.round(h)) + 'px';
+  }
+  // A receipt is held the moment it's drawn, before the browser paints it (holdReceipts runs straight from the
+  // page's change, measuring nothing): held a frame later, it showed at its own height for that frame.
+  function holdReceipts() {
+    document.querySelectorAll('[class*="st-key-rb_todo_ud_"]').forEach(function (box) {
+      var r = rowOf(box);
+      if (r && r.done && held.indexOf(box) < 0 && rowHeights[r.key]) {
+        box.style.minHeight = minFor(box, rowHeights[r.key]);
+        held.push(box);
+      }
+    });
+  }
+  function holdRows() {
+    held = held.filter(function (box) {
+      var r = rowOf(box);
+      if (box.isConnected && r && r.done) return true;
+      box.style.minHeight = '';
+      return false;
+    });
+    document.querySelectorAll('[class*="st-key-rb_todo_u"]').forEach(function (box) {
+      var r = rowOf(box);
+      if (!r || r.done) return;
+      if (!box.rbRowSeen) { box.rbRowSeen = true; if (rowWatch) rowWatch.observe(box); }
+      note(box);
+    });
+    holdReceipts();
+  }
+  window.addEventListener('resize', function () {
+    held.forEach(function (box) { box.style.minHeight = ''; });
+    held = [];
+    rowHeights = {};
+  });
+  // The calendar's place and the receipts are checked again before the next frame is painted whenever the page
+  // changes (a calendar drawn anew, the parts above it growing or shrinking, a row answered), so nothing shows
+  // for a moment at the last place's height.
+  var asked = false;
+  function soon() {
+    if (asked) return;
+    asked = true;
+    requestAnimationFrame(function () { asked = false; fit(); holdRows(); });
+  }
+  var pageSwap = window.MutationObserver ? new MutationObserver(function () { holdReceipts(); soon(); }) : null;
+  var pageWatch = window.ResizeObserver ? new ResizeObserver(soon) : null;
+  function watchPage() {
+    var main = document.querySelector('[data-testid="stMain"]');
+    if (!main || main.rbPageWatched) return;
+    main.rbPageWatched = true;
+    if (pageSwap) pageSwap.observe(main, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
+    if (pageWatch) pageWatch.observe(main.querySelector('[data-testid="stMainBlockContainer"]') || main);
+  }
   // A chart drawn anew (a picked bar starts the Timeline afresh, so the next pick counts) keeps its room until
   // it's drawn, so what's under it never jumps up and back down. The box (st-key-rb_hold_...) is watched: as soon
   // as its contents change (before the browser lays the page out again) and whenever its size does, its frame
@@ -865,13 +940,15 @@ def _theme_marker() -> str:
   apply();
   rbBar();
   fit();
+  watchPage();
+  holdRows();
   holdAll();
   // The side menu glides only once the page has been drawn (CSS scopes the glide to html.rb-ready): a reload,
   // a new page or the switch to dark mode lands with everything in place.
   requestAnimationFrame(function () { requestAnimationFrame(function () {
     setTimeout(function () { root.classList.add('rb-ready'); }, 350);
   }); });
-  setInterval(function () { apply(); rbBar(); fit(); holdAll(); }, 400);
+  setInterval(function () { apply(); rbBar(); fit(); watchPage(); holdAll(); }, 400);
 })();
 </script>""" % (names, json.dumps(C.LOGO_ALT))).replace("/*RB_BAR*/", brand.bar_script(C.LOGO_ALT))
 
@@ -1134,6 +1211,9 @@ html, body {{ font-variant-emoji: text; }}
 .rb-todo-sum {{ color:var(--rb-ink); font-weight:600; margin:.1rem 0 .55rem 0; line-height:1.45; }}
 [class*="st-key-rb_todo_u"] {{ min-height:2.5rem; padding:.55rem .85rem !important; gap:.45rem !important; }}
 [class*="st-key-rb_todo_u0"] {{ border-left:5px solid var(--rb-accent) !important; }}
+/* An answered row's receipt keeps the row's height while it shows (the page script sets it): its words sit in
+   the middle. */
+[class*="st-key-rb_todo_ud_"] {{ justify-content:center; }}
 .rb-todo {{ display:flex; gap:.6rem; align-items:flex-start; line-height:1.4; min-width:0; }}
 .rb-todo > .rb-ms {{ color:var(--rb-heading); font-size:1.35rem; margin:.05rem 0 0 0; }}
 .rb-todo-text {{ min-width:0; overflow-wrap:break-word; }}
@@ -1519,6 +1599,11 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   body:has(.st-key-cal_frame) .rb-footer {{ display:none; }}
   body:has(.st-key-cal_frame) [data-testid="stMainBlockContainer"] {{ padding-bottom: 0 !important; }}
 }}
+/* On a phone the Calendar's title has a line of its own above Today and the arrows, which sit closer under it
+   than elsewhere: its text block keeps its own height (Streamlit pulls a text block up 1rem under its last line),
+   so the buttons never sit on its words. */
+@media (max-width: {access.PHONE_MAX_PX}px) {{
+  .st-key-cal_title [data-testid="stMarkdownContainer"] {{ margin-bottom:0 !important; }} }}
 .st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
 /* Each source's "as of" */
 .rb-sources {{ list-style:none; margin:.2rem 0; padding:0; }}
@@ -2038,10 +2123,18 @@ STRIP_PAGES = {"calendar", "programs", "assign", "staff", "resources"}
 
 
 def attention_strip(ctx: "Context", page: str = "") -> None:
-    """One line under the header: conflicts and open needs on the day being looked at, with a way to each."""
-    from . import needs as needs_mod
+    """One line under the header: conflicts and open needs on the day being looked at, with a way to each.
+    Always one block on the page (rb_strip_box), whatever it holds that day: Streamlit matches what a run
+    draws to what's on screen by place, so a strip of one part on one day and two on the next would move
+    everything under it into another's place, and the page would jump while it is drawn again."""
     if ctx.view.role not in STRIP_ROLES or page not in STRIP_PAGES:
         return
+    with st.container(key="rb_strip_box"):
+        _strip(ctx, page)
+
+
+def _strip(ctx: "Context", page: str) -> None:
+    from . import needs as needs_mod
     day = current_day(ctx)
     found = day_needs(ctx, day)
     counts = needs_mod.counts(found)
@@ -2570,6 +2663,20 @@ def _md(text: str) -> str:
     """Escape Markdown control characters in data shown via st.markdown."""
     return (html.escape(str(text), quote=False).replace("*", "\\*").replace("_", "\\_").replace("#", "\\#")
             .replace("[", "\\[").replace("$", "\\$"))
+
+
+ZWSP = "\u200b"  # a zero-width space: a place a line may wrap, never seen or read out
+_SLASH = re.compile(r"(?<=[^\W\d_]{3})/(?=[^\W\d_]{3})")
+_TIME = re.compile(r"(?<=\d) (?=[AP]M\b)")
+
+
+def soft_breaks(text: str, mark: str = "<wbr>") -> str:
+    """Where a line of names and times may wrap: after a slash between names ("Camps/Community/Education",
+    which Chrome otherwise keeps whole and splits mid-word in a narrow box), never inside a time ("8:30 AM"
+    keeps its space unbroken). For HTML already escaped, a <wbr> after each such slash; for a plain label (an
+    expander, a button, a tab) pass mark=ZWSP. Only between words of three letters or more: a date (12/19)
+    and a short pair (AM/PM, N/A) keep their slash."""
+    return _TIME.sub("\u00a0", _SLASH.sub("/" + mark, str(text)))
 
 
 def page_title(name: str, visible: str = "") -> str:

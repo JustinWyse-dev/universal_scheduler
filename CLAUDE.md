@@ -418,6 +418,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `_cell`; `ui.board_clicks(PAGE)` hands the click on), a table of events is `ui.event_table` (tick a
   row to open it), and a page that opens Details ends with `ui.show_details(ctx, PAGE)`. The "Skip to
   the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
+- **Polish (owner, Dec 18, 2026)**: no text spills past, overlaps or is cut off by its card, tile, chip,
+  cell or button, at any width or setting; no word breaks mid-word; no label sits on content; cards grow
+  to fit their text and tiles in a row line up. A line of names or times wraps after a slash between
+  names and never inside "8:30 AM": `ui.soft_breaks` (`<wbr>`, or `ui.ZWSP` in a plain label). A click is
+  one run: its work is done in a callback (`on_click`, `on_select`; `ui.event_table`), not before an
+  `st.rerun` (only a pop-up that closes on Save needs one), and what it did is one quiet line where it was
+  done (`assign.note` / `show_done`, `answer.say`), never a toast or a spinner that only flashes. Streamlit matches a run's elements to the screen by place, not
+  key, so a part whose number of elements varies is one keyed container (`rb_strip_box`, Home's To do
+  rows), and boxes keyed `rb_hold_` and an answered To do row keep their height while drawn again
+  (`ui._theme_marker`). Tests: `tests/test_polish_*.py`; `tests/layout_check.py` (below) opens every
+  page as every role at 375, 768, 1366 and 1920 px with each Accessibility & display setting.
 - **Words on screen**: plain ones. "Salesforce", not "Portal"; a vehicle or room with two bookings at
   once is "double-booked", not a "collision"; a lesson "needs an instructor". Write real plurals
   ("1 day off", "2 days off"), never "day(s)".
@@ -474,8 +485,16 @@ $env:DATA_MODE = "sample"; .\.venv\Scripts\streamlit.exe run app.py --server.hea
 $env:DATA_MODE = "real"; .\.venv\Scripts\streamlit.exe run app.py --server.headless true
 ```
 
-For a change to layout or styling, also look at it in the browser at phone size (375x812) and with
-the Accessibility & display settings on (extra-large text, high contrast, dark mode).
+For a change to layout or styling, also run the layout check (sample data, its own server and headless
+browser; it lists text that overlaps, spills, is cut off or breaks mid-word, and fails if it finds any):
+
+```powershell
+.\.venv\Scripts\python.exe tests\layout_check.py --quick
+```
+
+and the full run (`--full --servers 3 --workers 9`, about 12 minutes) before a push to `main`. Look at
+it in the browser too, at phone size (375x812) and with the Accessibility & display settings on
+(extra-large text, high contrast, dark mode).
 
 If sample data shapes change, regenerate with `.\.venv\Scripts\python.exe -m roundup.sample_data`
 and keep the planted rule violations that `tests/test_rules.py` expects. After changing a rule, the

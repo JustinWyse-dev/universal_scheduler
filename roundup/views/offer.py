@@ -312,11 +312,11 @@ def withdraw_button(ctx: ui.Context, b: dict, ev, key: str, spot: tuple | None =
 
 def offer_line(ctx: ui.Context, b: dict, ev, note: str = "") -> str:
     """The row's HTML: the shift, when, what it needs and where the offer stands. `note` (HTML) is a line under
-    them: why a Withdraw didn't go through."""
+    them: why a Withdraw didn't go through. Lines wrap where they read well (ui.soft_breaks)."""
     state = offers.status_words(b, lambda s: _name(ctx, s))
     icon = {"taken": "ok", "filled": "ok", "open": "waiting", "part": "waiting"}.get(b["state"], "warning")
     return (f"<div class='rb-todo'>{icons.icon(icon)}<div class='rb-todo-text'>"
-            f"<div class='rb-todo-title'>{answer.soft_breaks(html.escape(ev['title']))}</div>"
-            f"<div class='rb-todo-meta'>{html.escape(_when(ev))} · "
+            f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(ev['title']))}</div>"
+            f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(_when(ev)))} · "
             f"{html.escape(offers.NEED_WORDS.get(b['kind'], ''))} · "
             f"<span class='rb-todo-when'>{html.escape(state)}</span></div>{note}</div></div>")

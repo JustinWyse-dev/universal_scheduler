@@ -376,9 +376,9 @@ def render(ctx: ui.Context) -> None:
 # Instructors short in the next 14 days (roundup/forecast.py)
 # ---------------------------------------------------------------------------
 def wraps_at_slashes(text: str) -> str:
-    """A line that may wrap after a slash ("Camps/Community/Education" on a phone) but never inside a word: a
-    zero-width space after each slash, which nobody sees or hears."""
-    return text.replace("/", "/\u200b")
+    """A label that may wrap after a slash between names ("Camps/Community/Education" on a phone) but never
+    inside a word or a time: ui.soft_breaks with a zero-width space, which nobody sees or hears."""
+    return ui.soft_breaks(text, ui.ZWSP)
 
 
 def _shortages(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:

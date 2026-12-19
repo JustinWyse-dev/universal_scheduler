@@ -9,7 +9,6 @@ the person is taken off the event until someone else is found
 from __future__ import annotations
 
 import html
-import re
 from typing import NamedTuple
 
 import pandas as pd
@@ -91,17 +90,11 @@ def take_done(where: str) -> Done | None:
     return Done(ok, words, spot[1], spot[2] if len(spot) > 2 else None)
 
 
-def soft_breaks(escaped: str) -> str:
-    """Let a run of names break after a slash ("Camps/<wbr>Community/<wbr>Education") rather than mid-word.
-    Takes text already escaped. Only between words of three letters or more: a date such as 12/19 and a short
-    pair such as AM/PM keep their slash unbroken."""
-    return re.sub(r"(?<=[^\W\d_]{3})/(?=[^\W\d_]{3})", "/<wbr>", escaped)
-
-
 def done_html(ok: bool, words: str) -> str:
-    """The words with an icon, in the colors that say it worked or it didn't. HTML."""
+    """The words with an icon, in the colors that say it worked or it didn't. HTML. A line wraps only where it
+    reads well (ui.soft_breaks: after a slash between names, never inside a time)."""
     return (f"<div class='{'rb-ok' if ok else 'rb-attn'}'>{icons.icon('ok' if ok else 'block')}"
-            f"{soft_breaks(html.escape(words))}</div>")
+            f"{ui.soft_breaks(html.escape(words))}</div>")
 
 
 def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[tuple[str, str]], state: str,

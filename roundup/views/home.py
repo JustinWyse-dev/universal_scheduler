@@ -51,14 +51,16 @@ def _toggle_all() -> None:
 
 
 def _todo_text(t: todo.Todo, note: str = "") -> str:
-    """The words of one row: icon, what to do, and when it's due with one line of detail. HTML. A run of
-    names joined by slashes ("Camps/Community/Education") breaks at a slash, never mid-word. `note` (HTML) is a
-    line under them: why an answer given on this row didn't go through."""
-    when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{html.escape(t.when)}</span>" if t.when else "")
+    """The words of one row: icon, what to do, and when it's due with one line of detail. HTML. A line wraps
+    only where it reads well (ui.soft_breaks): a run of names joined by slashes ("Camps/Community/Education")
+    at a slash, never mid-word, and a time ("8:30 AM") never in two. `note` (HTML) is a line under them: why
+    an answer given on this row didn't go through."""
+    when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{ui.soft_breaks(html.escape(t.when))}</span>"
+            if t.when else "")
     info = "<span class='rb-todo-when'>For your information</span>" if t.info else ""
-    meta = " · ".join(x for x in (info, when, answer.soft_breaks(html.escape(t.detail))) if x)
+    meta = " · ".join(x for x in (info, when, ui.soft_breaks(html.escape(t.detail))) if x)
     return (f"<div class='rb-todo'>{icons.icon(t.icon)}<div class='rb-todo-text'>"
-            f"<div class='rb-todo-title'>{answer.soft_breaks(html.escape(t.title))}</div>"
+            f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(t.title))}</div>"
             + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + note + "</div></div>")
 
 
@@ -205,9 +207,9 @@ def _todo_done(ctx: ui.Context, done: answer.Done, slot: str) -> None:
         st.markdown(answer.done_html(False, done.words), unsafe_allow_html=True)
         return
     t = done.item if isinstance(done.item, todo.Todo) else None
-    detail = answer.soft_breaks(html.escape(t.detail)) if t is not None and t.detail else ""
+    detail = ui.soft_breaks(html.escape(t.detail)) if t is not None and t.detail else ""
     text = (f"<div class='rb-todo'>{icons.icon('ok')}<div class='rb-todo-text'>"
-            f"<div>{answer.soft_breaks(html.escape(done.words))}</div>"
+            f"<div>{ui.soft_breaks(html.escape(done.words))}</div>"
             + (f"<div class='rb-todo-meta'>{detail}</div>" if detail else "") + "</div></div>")
     ids = [e for e in t.event_ids if e in ctx.by_id] if t is not None else []
     k = ui.wkey("todo-done", slot, done.words)

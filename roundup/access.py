@@ -185,6 +185,9 @@ a { text-decoration: underline !important; text-underline-offset: .15em; }
 [data-testid="stSidebar"] { border-right: 2px solid var(--rb-ink); }
 .rb-cell small, .rb-cell.rb-cancelled, [class*="st-key-evb-"] button p { opacity: 1 !important; }
 .rb-cell, .rb-allday, .rb-cal { border: 2px solid var(--bar) !important; border-left-width: 6px !important; }
+/* A cell's thicker edges come out of its padding, so a board is as wide as with the usual colors: a week that
+   fits its frame still fits, instead of its last day being cut at the frame's edge. */
+.rb-cell { padding-left: calc(.45rem - 2px) !important; padding-right: calc(.45rem - 2px) !important; }
 [class*="st-key-evb-"] button { border-width: 2px !important; border-left-width: 6px !important; }
 [class*="st-key-prognav_"] button { border-left: 6px solid var(--bar) !important; }
 [class*="st-key-calon_"] label:has(input:checked) { border: 2px solid var(--bar); }
@@ -281,7 +284,7 @@ RESPONSIVE_CSS = f"""
 @media print {{
   [data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stToolbar"], .rb-skip, .rb-footer,
   [data-testid="stTabs"] [role="tablist"], .stButton, [data-testid="stLinkButton"], [data-testid="stPopover"],
-  [data-testid="stExpander"], .st-key-rb_strip, [data-testid="stSelectbox"] {{ display: none !important; }}
+  [data-testid="stExpander"], .st-key-rb_strip_box, [data-testid="stSelectbox"] {{ display: none !important; }}
   [data-testid="stMainBlockContainer"] {{ padding: 0 !important; max-width: none !important; }}
   * {{ -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }}
   .rb-board tr, .rb-cell {{ break-inside: avoid; }}
