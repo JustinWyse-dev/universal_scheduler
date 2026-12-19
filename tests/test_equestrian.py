@@ -328,3 +328,68 @@ def test_a_column_is_as_wide_as_its_longest_text():
     assert programs._fit([{"Volunteers": long}, {"Volunteers": "—"}], "Volunteers", 215) >= len(long) * 7.5
     assert programs._fit([{"Volunteers": "—"}], "Volunteers", 215) == 215
     assert programs._fit([], "Volunteers", 215) == 215
+
+
+# ---------------------------------------------------------------------------
+# Spots picked up in Roundup count on the Day sheet and in Volunteer spots, as Open needs counts them
+# ---------------------------------------------------------------------------
+def test_a_spot_picked_up_in_roundup_fills_one_and_a_volunteer_who_cant_make_it_opens_one():
+    from roundup import planning
+    from roundup.views import programs
+
+    added, declined = f"{planning.VOL_ADDED_TAG}:wren-vale", f"{planning.DECLINED_VOL_TAG}:rue-aster"
+    assert programs._eq_filled({"tags": ["private"]}, 1, 2) == 1  # the sheet's count
+    assert programs._eq_filled({"tags": ["private", added]}, 1, 2) == 2
+    assert programs._eq_filled({"tags": [declined]}, 1, 2) == 0
+    assert programs._eq_filled(pd.Series({"tags": [added]}), 0, 1) == 1  # an event row reads the same
+    # Never below none or above the lesson's spots.
+    assert programs._eq_filled({"tags": [added, f"{planning.VOL_ADDED_TAG}:lark-moss"]}, 2, 2) == 2
+    assert programs._eq_filled({"tags": [declined, f"{planning.DECLINED_VOL_TAG}:sage-fern"]}, 1, 2) == 0
+    # A sheet row with no event keeps the sheet's count.
+    assert programs._eq_filled(None, 1, 2) == 1
+
+
+def test_a_spot_picked_up_in_roundup_shows_on_the_day_sheet_and_in_volunteer_spots(monkeypatch, tmp_path):
+    from roundup import store
+    from roundup.views import programs
+
+    from .test_pages import run_page
+    from .test_todo import _store
+
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 9, 0))  # before that day's lessons
+    at = run_page(monkeypatch, "programs", "Program manager", {"cal": "equestrian", "day": "2026-12-08"})
+    assert not at.exception
+
+    def day_sheet() -> dict[str, str]:
+        df = next(d.value for d in at.dataframe if {"Lesson", "Instructor", "Volunteers"} <= set(d.value.columns))
+        return dict(zip(df["Lesson"], df["Volunteers"]))
+
+    def filled(text: str) -> tuple[int, int]:  # "1 of 2 filled · Leader, Sidewalker" -> (1, 2)
+        m = re.match(r"(\d+) of (\d+) filled", text)
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+    def still_open() -> int:
+        found = [re.search(r"<b>(\d+)</b> still open", m.value) for m in at.markdown]
+        return int(next(f for f in found if f).group(1))
+
+    before, open_before = day_sheet(), still_open()
+    # A lesson that day with a volunteer spot still open, found from the invented sample (never a fixed id).
+    snap = data.load_snapshot("sample")
+    day = snap.events[(snap.events["source"] == E.SOURCE) & (snap.events["event_type"] != "MOD")
+                      & (snap.events["start"].dt.date == datetime(2026, 12, 8).date())]
+    lessons = {f"{programs._eq_kind(e)} · {programs._eq_who(e['title'])}": e["event_id"] for e in day.to_dict("records")}
+    lesson = next(k for k, v in before.items() if k in lessons and filled(v)[0] < filled(v)[1])
+    volunteer = snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"].iloc[0]
+    db = _store(at)
+    db.offer_shift("Program manager", lessons[lesson], "volunteers", [volunteer])
+    offers = db.rows("shift_offers")
+    offer = int(offers[(offers["staff_id"] == volunteer) & (offers["event_id"] == lessons[lesson])].iloc[-1]["id"])
+    assert db.take_offer("Volunteer", volunteer, offer) == store.TAKE_OK
+    at.run()
+    assert not at.exception
+    have, spots = filled(before[lesson])
+    assert filled(day_sheet()[lesson]) == (have + 1, spots)
+    assert still_open() == open_before - 1
