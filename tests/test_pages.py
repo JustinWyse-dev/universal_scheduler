@@ -120,8 +120,24 @@ def _html(at: AppTest) -> str:
     return "".join(str(getattr(e, "proto", "")) for e in at.get("html"))
 
 
+def _utah_at(monkeypatch, when: str):
+    """Utah's clock, set: the board always shows now."""
+    from datetime import datetime
+
+    from roundup import data
+    now = datetime.fromisoformat(when)
+    monkeypatch.setattr(data, "mountain_now", lambda: now)
+    return now
+
+
+def _board(at: AppTest) -> str:
+    """The board's own html (the block holding #rb-tv), as the browser gets it."""
+    return "".join(e.proto.body for e in at.get("html") if 'id="rb-tv"' in getattr(getattr(e, "proto", None), "body", ""))
+
+
 def test_tv_board_opens_on_its_own_address(monkeypatch):
-    at = run_page(monkeypatch, "home", query={"board": "ski-tv", "day": "2026-12-12"})
+    _utah_at(monkeypatch, "2026-12-12 08:00")  # a Saturday in the sample's weeks
+    at = run_page(monkeypatch, "home", query={"board": "ski-tv"})
     assert errors(at) == []
     page = _html(at)
     assert 'id=\\"rb-tv\\"' in page
@@ -132,6 +148,7 @@ def test_tv_board_opens_on_its_own_address(monkeypatch):
 
 @pytest.mark.parametrize("page", ["home", "programs"])
 def test_display_role_sees_only_the_board(monkeypatch, page):
+    _utah_at(monkeypatch, "2026-12-12 08:00")
     at = run_page(monkeypatch, page, C.DISPLAY_ROLE)
     assert errors(at) == []
     page_html = _html(at)
@@ -140,11 +157,40 @@ def test_display_role_sees_only_the_board(monkeypatch, page):
     assert h1s(at) == []  # no page of the app, only the board
 
 
+def test_display_role_ignores_the_day_in_the_address(monkeypatch):
+    """The app's pages share a day in the address (?day=); the board always shows now, on Utah's clock."""
+    _utah_at(monkeypatch, "2026-12-12 08:00")
+    at = run_page(monkeypatch, "home", C.DISPLAY_ROLE, {"day": "2026-12-14"})
+    assert errors(at) == []
+    board = _board(at)
+    assert "Saturday, December 12" in board and "Monday, December 14" not in board
+    assert "demo" not in board.lower()
+
+
+def test_after_the_last_lesson_the_board_shows_the_next_day(monkeypatch):
+    """In the evening the wall shows the next day with lessons, labelled (worked out from the sample here,
+    never written into the test)."""
+    from datetime import timedelta
+
+    from roundup import data, tv
+    now = _utah_at(monkeypatch, "2026-12-12 19:30")
+    at = run_page(monkeypatch, "home", C.DISPLAY_ROLE)
+    assert errors(at) == []
+    snap = data.load_snapshot("sample")
+    nxt = tv.board_for(snap.events, snap.staff, now, horses=tv.horse_names(snap.resources))
+    assert nxt.ahead and nxt.rows and nxt.day > now.date()
+    label = "Tomorrow" if nxt.day == now.date() + timedelta(days=1) else "Next"
+    assert f"{label} · {nxt.day:%A, %B} {nxt.day.day}" in _board(at)
+    assert label == "Tomorrow"  # the sample's Sunday has lessons
+
+
 def test_every_program_board_follows_the_address(monkeypatch):
-    at = run_page(monkeypatch, "home", query={"board": "tv", "programs": "equestrian"})
+    _utah_at(monkeypatch, "2026-12-12 08:00")
+    at = run_page(monkeypatch, "home", query={"board": "tv", "programs": "equestrian", "day": "2026-12-14"})
     assert errors(at) == []
     page_html = _html(at)
     assert 'id=\\"rb-tv\\"' in page_html and "Equestrian" in page_html
+    assert "Saturday, December 12" in _board(at)  # today, whatever day the address names
     assert not at.sidebar.selectbox  # nothing to click on the wall
 
 

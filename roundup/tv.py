@@ -4,7 +4,8 @@ Two boards, one look. `build()` is the Ski & Snowboard board from the ski sheet 
 `?board=ski-tv`). `board_for()` is every program on Roundup's schedule, or the ones asked for (the lobby,
 `?board=tv`, and "View as: Display"): the same merged schedule every page reads, published Roundup plans
 included, so an instructor assigned in Roundup is on the wall at the next refresh. Once the day's last
-lesson is over it shows the next day with lessons, so the wall is never blank.
+lesson is over it shows the next day with lessons within C.TV_LOOK_AHEAD_DAYS, labelled "Tomorrow" or
+"Next", so the wall says what comes next.
 
 The wall agrees with the rest of Roundup. Each booking shows once (`one_each`, which is twins.fold: a
 Salesforce offering and its Outlook or sheet twin are one row, the one that says who teaches). Each lesson
@@ -74,6 +75,7 @@ class Board:
     next_count: int = 0
     ahead: bool = False                  # today is over: these rows are `day`, the next day with lessons
     today_done: int = 0                  # with `ahead`: how many lessons today had
+    next_first: pd.Timestamp | None = None  # with `next_day`: when its first lesson starts
 
 
 def initials(text: str) -> str:
@@ -136,7 +138,8 @@ def _volunteers(ev, vols) -> int:
 
 
 def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -> Board:
-    """Everything the board shows for `day`, with each lesson's state at `now`."""
+    """Everything the board shows for `day`, with each lesson's state at `now`; once none are left, the next
+    day with lessons on the sheet within C.TV_LOOK_AHEAD_DAYS."""
     names = dict(zip(staff["staff_id"], staff["name"])) if not staff.empty else {}
     vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if not staff.empty else set()
     evs = _day_events(events, day)
@@ -157,11 +160,14 @@ def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -
                   sorted(names.get(s, s) for s in flex), sorted(names.get(s, s) for s in on_call),
                   done=len(rows) - len(left), total=len(rows))
     if not left:
+        last = day + timedelta(days=C.TV_LOOK_AHEAD_DAYS)
         later = events[(events["source"] == SOURCE) & (events["start"].dt.date > day)
+                       & (events["start"].dt.date <= last)
                        & events["event_type"].isin(LESSON_TYPES) & ~events["all_day"]
                        & (events["status"] != "cancelled")] if not events.empty else events
         if not later.empty:
-            board.next_day = later["start"].min().date()
+            board.next_first = later["start"].min()
+            board.next_day = board.next_first.date()
             board.next_count = int((later["start"].dt.date == board.next_day).sum())
     return board
 
@@ -307,13 +313,14 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
 
 
 def board_for(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, departments: list[str] | None = None,
-              look_ahead: int = 7, horses: dict[str, str] | None = None) -> Board:
-    """Today's board; once today's last lesson is over, the next day with lessons (within `look_ahead`
-    days), so the wall always says what comes next. `horses`: the horse roster (`horse_names`)."""
+              look_ahead: int | None = None, horses: dict[str, str] | None = None) -> Board:
+    """Today's board; once today's last lesson is over, the next day with lessons within `look_ahead` days
+    (C.TV_LOOK_AHEAD_DAYS when None), so the wall says what comes next. `horses`: the horse roster
+    (`horse_names`)."""
     today = build_day(events, staff, now.date(), now, departments, horses)
     if today.rows:
         return today
-    for i in range(1, look_ahead + 1):
+    for i in range(1, (C.TV_LOOK_AHEAD_DAYS if look_ahead is None else look_ahead) + 1):
         day = now.date() + timedelta(days=i)
         ahead = build_day(events, staff, day, datetime.combine(day, time(0, 0)), departments, horses)
         if ahead.rows:
@@ -473,24 +480,6 @@ def track(seen: dict | None, board: Board, shifts: list[Shift], events: pd.DataF
                "about": {k: v for k, v in about.items() if k in found},
                "changed_rows": changed_rows, "changed_shifts": changed_shifts, "filled": filled}
     return picture, Changes(dict(changed_rows), dict(changed_shifts), list(filled))
-
-
-def lesson_days(events: pd.DataFrame) -> list[date]:
-    if events.empty:
-        return []
-    ev = events[(events["source"] == SOURCE) & events["event_type"].isin(LESSON_TYPES) & ~events["all_day"]
-                & (events["status"] != "cancelled")]
-    return sorted(set(ev["start"].dt.date))
-
-
-def demo_day(events: pd.DataFrame, today: date) -> date:
-    """Sample data only: today if the sample ski sheet has lessons then, else its next (or last) lesson day,
-    so the demo board is never empty just because the invented season has moved on."""
-    days = lesson_days(events)
-    if not days or today in days:
-        return today
-    later = [d for d in days if d >= today]
-    return later[0] if later else days[-1]
 
 
 def extras(r: Row) -> list[str]:

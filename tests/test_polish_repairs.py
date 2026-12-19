@@ -327,7 +327,7 @@ def test_no_invented_name_says_demo():
         assert not re.search(r"\bdemo\b", f.read_text(encoding="utf-8"), re.I), f.name
     assert "example" in rules._STOPWORDS and "example" in groupsplan._STOP
     tv = (C.ROOT / "roundup" / "views" / "tv.py").read_text(encoding="utf-8")
-    assert "demo clock" not in tv and "' · clock set to the sample day'" in tv
+    assert "demo clock" not in tv and "clock set to the sample day" not in tv  # the wall always shows now
 
 
 # ---------------------------------------------------------------------------

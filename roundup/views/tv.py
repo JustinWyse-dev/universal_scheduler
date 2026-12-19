@@ -7,14 +7,17 @@ pages through the day on a timer (C.TV_PAGE_SECONDS), each page holding as many 
 volunteers, horses or a long name under it is drawn taller and counts for more (tv.weight), so no row ever runs
 onto the next and nothing on it is cut off. With reduce motion on (the app setting,
 `&motion=reduce` in the address, or the device's own setting) it steps from page to page instead of
-scrolling. It is live: the clock is Utah time, and the schedule (with Roundup's published plans) reloads
-every C.TV_REFRESH_SECONDS without reloading the page, so a change made in Roundup reaches the wall within
-seconds; "Live · refreshed 4:25:30 PM" under the clock changes at every reload. A banner says when the data
-behind it is older than C.TV_STALE_MINUTES (real data only). Along the bottom, "Shifts to pick up": what
-still needs an instructor, staff or volunteers in the coming days (roundup/tv.open_shifts, the bookings Open
-needs lists); one a program manager offered in Roundup says "Offered on Home" (the people asked pick it up
-there), and leaves the band once someone takes it. The band says how to pick one up, with the short address
-of Roundup's Home (`home_address`) for anyone walking past to type into a phone.
+scrolling. It is live and always shows now: today in Utah, on the server's Utah clock (a day in the address,
+`?day=`, never moves it), and once today's last lesson is over the next day with lessons, labelled
+"Tomorrow" or "Next". The schedule (with Roundup's published plans) reloads every C.TV_REFRESH_SECONDS
+without reloading the page, so a change made in Roundup reaches the wall within seconds; "Live · refreshed
+4:25:30 PM" under the clock changes at every reload. A banner says when the data behind it is older than
+C.TV_STALE_MINUTES (real data only). Along the bottom, "Shifts to pick up": what still needs an instructor,
+staff or volunteers in the coming days (roundup/tv.open_shifts, the bookings Open needs lists), and whom to
+ask (`how_to_help`): the volunteer team for volunteer spots, a program manager for an instructor or staff.
+One a program manager offered in Roundup says "Offered on Home" and leaves the band once someone takes it;
+only then does the band say the people asked pick it up on their Home page, with the short address of
+Roundup's Home (`home_address`) for anyone walking past to type into a phone.
 
 What may appear (see roundup/tv.py): instructor names, rider initials, head counts and horse names only;
 in the shifts band, only what a booking is and what it still needs, counted.
@@ -38,19 +41,6 @@ COLUMNS = ("Time", "Lesson", "Instructor", "Who", "Where")
 
 
 # ---------------------------------------------------------------------------
-# Time on the board
-# ---------------------------------------------------------------------------
-def board_now(mode: str, asked_day=None) -> datetime:
-    """The time in Utah, live. Sample data asked for a set day (`&day=`, for a demo or a test): a demo
-    clock on that day that starts at C.TV_SAMPLE_START when the board opens and runs in real time."""
-    real = data.mountain_now()
-    if mode == "real" or asked_day is None:
-        return real
-    start = st.session_state.setdefault("_tv_demo_start", real)
-    return datetime.combine(asked_day, C.TV_SAMPLE_START) + (real - start)
-
-
-# ---------------------------------------------------------------------------
 # The board as HTML (one block, so the clock and the pages can run in the browser)
 # ---------------------------------------------------------------------------
 # The status red for a missing instructor (roundup/theme.py, light theme: white text on it), and the
@@ -61,10 +51,13 @@ NEEDS_EDGE = theme.STATUS_COLORS["dark"][theme.NEEDS]["border"]
 NEEDS_INK = theme.STATUS_COLORS["light"][theme.NEEDS]["text"]
 NEEDS_FILL = theme.STATUS_COLORS["light"][theme.NEEDS]["fill"]
 NEEDS_LINE = theme.STATUS_COLORS["light"][theme.NEEDS]["border"]
-# What the "Shifts to pick up" band asks people to do.
-SHIFTS_HOW = "Can you help? Pick it up on your Roundup Home page, or tell a program manager."
+# Whom the "Shifts to pick up" band says to ask (`how_to_help`): the volunteer team finds volunteers, a program
+# manager an instructor or staff. Only a shift a program manager offered in Roundup can be picked up there, and
+# only by the people asked (roundup/offers.py), so only then does the band send anyone to Home.
+ASK = {"volunteers": "the volunteer team", "instructor": "a program manager", "staff": "a program manager"}
 # On a shift a program manager offered in Roundup (the people asked see "Pick it up" on Home).
 OFFERED = "Offered on Home"
+OFFERED_HOW = "Offered on Home: if you were asked, pick it up on your Roundup Home page."
 
 
 def _e(text) -> str:
@@ -155,14 +148,27 @@ def _when(start, now: datetime | None) -> str:
     return f"{day} {_clock(start)}"
 
 
-def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS_HOW,
+def how_to_help(shifts: list[tv.Shift]) -> list[str]:
+    """What the band says about helping with `shifts` (the ones it shows): whom to ask ("Can you help? Ask the
+    volunteer team or a program manager."), and, only when one of them was offered in Roundup, that the people
+    asked pick it up on their Home page. Nobody else can pick a shift up in Roundup, so it never says so
+    otherwise."""
+    kinds = {kind for s in shifts for kind, _ in s.needs}
+    whom = list(dict.fromkeys(ASK[k] for k in ("volunteers", "instructor", "staff") if k in kinds))
+    lines = [f"Can you help? Ask {' or '.join(whom)}."] if whom else []
+    return lines + ([OFFERED_HOW] if any(s.offered for s in shifts) else [])
+
+
+def _shifts_band(shifts: list[tv.Shift], now: datetime | None,
                  changes: tv.Changes | None = None, home: str = "") -> str:
     """Bookings in the coming days that still need someone, so anyone walking past can offer to help.
     What it is and what it needs, counted: never who it's for, never a volunteer's name. One a program
     manager offered in Roundup says "Offered on Home", never to whom. One that changed in the last few
     minutes says "Just updated"; one just picked up (or filled on Assign) leaves the list, and a line says
-    "Just filled", never by whom. `home`: Roundup's Home's short address, under how to pick one up (a
-    wall has nothing to click, so it is there to read and type).
+    "Just filled", never by whom. Under the count, whom to ask (`how_to_help`). `home`: Roundup's Home's
+    short address, under the line saying the people asked pick an offered shift up there (a wall has nothing
+    to click, so it is there to read and type); with no offered shift shown there is no such line, and no
+    address.
 
     Each shift leads with what it needs, then when and what it is, and takes a second line when it's long, so
     the marks are never cut off at the end of a line."""
@@ -199,9 +205,11 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
         what, start, when = filled
         done = (f"<p class='tv-filled{' is-fresh' if _fresh(when, now) else ''}'><span aria-hidden='true'>✓ </span>"
                 f"{FILLED}: {_e(what)}, {_e(_when(start, now))}</p>")
-    where = f"<p class='tv-addr'>{_e(home)}</p>" if home else ""
+    how = how_to_help(shown)
+    where = f"<p class='tv-addr'>{_e(home)}</p>" if home and OFFERED_HOW in how else ""
     return (f"<section class='tv-shifts' aria-label='Shifts to pick up'><div class='tv-shifts-head'>"
-            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p>{done}<p class='tv-how'>{_e(how)}</p>{where}</div>"
+            f"<h2>Shifts to pick up</h2><p>{_e(count)}</p>{done}"
+            + "".join(f"<p class='tv-how'>{_e(line)}</p>" for line in how) + f"{where}</div>"
             f"<ul>{items}</ul></section>")
 
 
@@ -209,16 +217,21 @@ def _people(label: str, names: list[str]) -> str:
     return f"<span><b>{_e(label)}:</b> {_e(', '.join(names))}</span>" if names else ""
 
 
-def _empty(board: tv.Board, source: str = "the ski sheet") -> str:
+def _empty(board: tv.Board, source: str = "the ski sheet", now: datetime | None = None) -> str:
+    """Nothing left today: what comes next ("Next: Tomorrow, Sunday, December 13 · 24 lessons from 9:00 AM"),
+    or that nothing does within C.TV_LOOK_AHEAD_DAYS."""
     if board.total:
         head = "That's all of today's lessons."
     else:
         head = f"No lessons on {source} today."
-    nxt = ""
     if board.next_day:
         d = board.next_day
-        nxt = (f"<p>Next: <b>{d:%A, %B} {d.day}</b> · {board.next_count} "
-               f"{'lesson' if board.next_count == 1 else 'lessons'}</p>")
+        tomorrow = "Tomorrow, " if now is not None and (d - now.date()).days == 1 else ""
+        first = f" from {_clock(board.next_first)}" if board.next_first is not None else ""
+        nxt = f"<p>Next: <b>{tomorrow}{d:%A, %B} {d.day}</b> · {_e(ui.plural(board.next_count, 'lesson'))}{_e(first)}</p>"
+    else:
+        days = ui.plural(C.TV_LOOK_AHEAD_DAYS, "day")
+        nxt = f"<p>{_e(f'Nothing on {source} in the next {days}.')}</p>"
     return f"<div class='tv-empty'><p class='tv-empty-head'>{_e(head)}</p>{nxt}</div>"
 
 
@@ -232,18 +245,29 @@ def _day_line(board: tv.Board, now: datetime | None) -> str:
     return _e(text)
 
 
-def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool = False, sample: bool = False,
+def _epoch_ms(now: datetime) -> int | None:
+    """`now` (Utah's wall time) in milliseconds since 1970, for the clock in the browser; None without a time
+    zone database (the clock then keeps the screen's own time)."""
+    try:
+        from zoneinfo import ZoneInfo
+        return int(now.replace(tzinfo=ZoneInfo(C.TIMEZONE)).timestamp() * 1000)
+    except Exception:  # noqa: BLE001 - no tz database
+        return None
+
+
+def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: bool = False,
                stale_minutes: float | None = None, per_page: int | None = None,
                page_seconds: int | None = None, now: datetime | None = None, title: str = TITLE,
-               source: str = "Ski sheet", demo_clock: bool = True, shifts: list[tv.Shift] | None = None,
+               source: str = "Ski sheet", shifts: list[tv.Shift] | None = None,
                changes: tv.Changes | None = None, last_change: str = "", home: str = "") -> str:
-    """The whole board. Pure, so tests can read exactly what goes on the wall. `changes`: what changed in
-    Roundup while the wall was up (tv.track); `last_change`: "Last change in Roundup 6:10 PM"; `home`: the
-    short address of Roundup's Home for the shifts band (`home_address`).
+    """The whole board. Pure, so tests can read exactly what goes on the wall (with no `now`, Utah's clock).
+    `changes`: what changed in Roundup while the wall was up (tv.track); `last_change`: "Last change in
+    Roundup 6:10 PM"; `home`: the short address of Roundup's Home for the shifts band (`home_address`).
 
     `per_page`: how much a page holds (tv.pages). By default C.TV_ROWS_PER_PAGE, less one for each band above or
     below the lessons (out of date, no instructor, shifts to pick up): each takes about a row's height or more,
     and without it a plain row's two lines had no air above or below them."""
+    now = now or data.mountain_now()
     stale = ""
     if stale_minutes:
         hours = stale_minutes / 60
@@ -271,9 +295,8 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
                  f"<div class='tv-head' role='row'>{head}</div>"
                  f"<div class='tv-viewport'><div class='tv-track'>{body}</div></div></div>")
     else:
-        table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule")
-    sample_pill = (f"<span class='tv-sample'>Sample data · invented names"
-                   f"{' · clock set to the sample day' if demo_clock else ''}</span>") if sample else ""
+        table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule", now)
+    sample_pill = "<span class='tv-sample'>Sample data · invented names</span>" if sample else ""
     lessons = "lesson" if board.total == 1 else "lessons"
     if board.ahead:
         left = (f"Today's {board.today_done} {'lesson is' if board.today_done == 1 else 'lessons are'} over · "
@@ -290,14 +313,17 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
     # no such time worth showing (its date would only make a live wall look old).
     changed = f"<small class='tv-changed'>{_e(last_change)}</small>" if last_change else ""
     asof = "" if sample else f"<small>{_e(source)} as of {_e(as_of)}</small>"
+    # The server's Utah time, so the clock in the browser keeps it even when the screen's own clock is off.
+    ms = _epoch_ms(now)
+    clock_at = f' data-now-ms="{ms}"' if ms is not None else ""
     return f"""<div class="tv-wrap">
-<div class="tv" id="rb-tv" data-offset="{int(offset_ms)}" data-reduce="{1 if reduce else 0}"
+<div class="tv" id="rb-tv"{clock_at} data-reduce="{1 if reduce else 0}"
      data-seconds="{int(page_seconds or C.TV_PAGE_SECONDS)}" style="--tv-units:{per}">
   <header class="tv-top">
     <div class="tv-title"><h1>{_e(title)} <span>· {which}</span></h1>
       <p>{_day_line(board, now)} {sample_pill}</p></div>
-    <div class="tv-clockbox"><time id="tv-clock">{_e(_clock(now or datetime.now()))}</time>
-      <small class="tv-live"><i aria-hidden="true"></i>Live · refreshed {_e(_seconds(now or datetime.now()))}</small>
+    <div class="tv-clockbox"><time id="tv-clock">{_e(_clock(now))}</time>
+      <small class="tv-live"><i aria-hidden="true"></i>Live · refreshed {_e(_seconds(now))}</small>
       {changed}{asof}</div>
   </header>
   {stale}{needs}
@@ -308,18 +334,19 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
 <script>{_SCRIPT}</script>"""
 
 
-# The clock ticks every second in Utah time (plus the demo offset). Pages turn every few seconds:
-# a smooth scroll, or a plain step when reduce motion is on. Timers from the previous refresh are
-# cleared first, so a refresh never leaves two clocks running.
+# The clock ticks every second in Utah time, on the server's clock (data-now-ms: the screen's own clock may be
+# off), and catches up with it at every refresh. Pages turn every few seconds: a smooth scroll, or a plain
+# step when reduce motion is on. Timers from the previous refresh are cleared first, so a refresh never
+# leaves two clocks running.
 _SCRIPT = """
 (function () {
   var W = window, root = document.getElementById('rb-tv');
   (W.__rbTvTimers || []).forEach(clearInterval); W.__rbTvTimers = [];
   if (!root) return;
-  var offset = Number(root.dataset.offset || 0);
+  var at = Number(root.dataset.nowMs), skew = at ? at - Date.now() : 0;
   var clock = root.querySelector('#tv-clock');
   var fmt = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit'});
-  function tick() { if (clock) clock.textContent = fmt.format(new Date(Date.now() + offset)); }
+  function tick() { if (clock) clock.textContent = fmt.format(new Date(Date.now() + skew)); }
   tick(); W.__rbTvTimers.push(setInterval(tick, 1000));
   var track = root.querySelector('.tv-track'), pages = root.querySelectorAll('.tv-page');
   if (!track || pages.length < 2) return;
@@ -343,8 +370,8 @@ _SCRIPT = """
 # Styles
 # ---------------------------------------------------------------------------
 def page_css(kiosk: bool) -> str:
-    """Hide everything but the board. On the TV (kiosk) that includes the top bar; in the demo's
-    Display role the top bar stays, since the sidebar (View as) opens from it."""
+    """Hide everything but the board. On the TV (kiosk) that includes the top bar; in the Display role
+    the top bar stays, since the sidebar (View as) opens from it."""
     hide = ("header[data-testid='stHeader'], [data-testid='stSidebar'], [data-testid='stSidebarCollapsedControl'], "
             "[data-testid='stExpandSidebarButton'], [data-testid='stDecoration'], [data-testid='stStatusWidget'], "
             "[data-testid='stToolbar'], .rb-skip, ") if kiosk else ""
@@ -373,8 +400,9 @@ def page_css(kiosk: bool) -> str:
 .tv-top h1 {{ font-size: 1.45em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 700; line-height: 1.1; }}
 .tv-top h1 span {{ font-weight: 400; color: var(--muted); }}
 .tv-top p {{ margin: .1em 0 0; font-size: .8em; color: var(--muted); }}
-.tv-sample {{ margin-left: .8em; padding: .05em .5em; border: 2px solid var(--muted); border-radius: .3em;
-  font-size: .8em; color: #FFFFFF; }}
+/* One box that moves to the next line whole, never split in two at a narrow width. */
+.tv-sample {{ display: inline-block; margin-left: .8em; padding: .05em .5em; border: 2px solid var(--muted);
+  border-radius: .3em; font-size: .8em; color: #FFFFFF; }}
 .tv-clockbox {{ text-align: right; }}
 .tv-clockbox time {{ display: block; font-size: 1.9em; font-weight: 700; font-variant-numeric: tabular-nums;
   line-height: 1; }}
@@ -481,7 +509,7 @@ def page_css(kiosk: bool) -> str:
 .tv-row.is-next small, .tv-row.is-next .tv-home {{ color: #3D4450; }}
 .tv-row.is-now .tv-time b::before {{ content: "● "; color: var(--green); }}
 .tv-row.needs {{ border-left-color: var(--red); background: #FDE8E7; color: #3B0A06; }}
-.tv-row.needs small, .tv-row.needs .tv-home {{ color: #5C1F1A; }}
+.tv-row.needs small, .tv-row.needs .tv-home, .tv-row.needs .tv-prog {{ color: #5C1F1A; }}
 .tv-noinst {{ display: inline-block; background: var(--red); color: #FFFFFF; font-weight: 800; padding: .05em .45em;
   border-radius: .25em; text-transform: uppercase; letter-spacing: .03em; }}
 .tv-home {{ color: var(--muted); }}
@@ -493,8 +521,9 @@ def page_css(kiosk: bool) -> str:
 .tv-where {{ font-weight: 600; }}
 .tv-empty {{ flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; }}
-.tv-empty-head {{ font-size: 1.4em; font-weight: 700; margin: 0 0 .4em; }}
-.tv-empty p {{ margin: 0; color: var(--muted); }}
+.tv-empty .tv-empty-head {{ font-size: 1.4em; font-weight: 700; margin: 0 0 .4em; }}
+/* The board's size, not the app's paragraph size, so "Next: ..." reads from across the room. */
+.tv-empty p {{ margin: 0; color: var(--muted); font-size: 1em; }}
 .tv-empty p b {{ color: #FFFFFF; }}
 .tv-foot {{ display: flex; align-items: center; gap: 1.2em; padding: .35em 1em; background: var(--navy);
   font-size: .72em; color: var(--muted); }}
@@ -508,18 +537,22 @@ def page_css(kiosk: bool) -> str:
 @container (max-width: 800px) {{
   .tv {{ --fs: 17px; height: auto; overflow: visible; }}
   .tv-top {{ flex-wrap: wrap; gap: .4em; }}
+  .tv-sample {{ display: block; width: fit-content; margin: .3em 0 0; }}
   .tv-head {{ display: none; }}
   .tv-viewport {{ overflow: visible; }}
   .tv-track {{ transform: none !important; }}
   .tv-page {{ height: auto; display: block; }}
-  .tv-row {{ grid-template-columns: 5.2em 1fr; grid-template-areas: "time lesson" "time inst" "time who" "time where";
+  .tv-row {{ grid-template-columns: 6em 1fr; grid-template-areas: "time lesson" "time inst" "time who" "time where";
     padding: .5em 0; }}
+  .tv-name {{ white-space: normal; }}
+  .tv-eyebrow {{ flex-wrap: wrap; row-gap: .25em; }}
   .tv-time {{ grid-area: time; align-self: start; }} .tv-lesson {{ grid-area: lesson; }} .tv-inst {{ grid-area: inst; }}
   .tv-who {{ grid-area: who; }} .tv-where {{ grid-area: where; }}
   .tv-who, .tv-where {{ font-size: 1em; }}
   .tv-pager {{ display: none; }}
   .tv-shifts, .tv-shifts ul {{ grid-template-columns: minmax(0, 1fr); }}
   .tv-shifts li, .tv-name {{ display: block; overflow: visible; }}
+  .tv-shifts-head p {{ white-space: normal; }}
 }}
 </style>"""
 
@@ -527,20 +560,13 @@ def page_css(kiosk: bool) -> str:
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
-def _asked_day():
-    """Sample data only: `&day=YYYY-MM-DD` opens the demo board on that day. Real data always shows today."""
-    try:
-        return datetime.strptime(st.query_params.get("day", ""), "%Y-%m-%d").date()
-    except ValueError:
-        return None
-
-
 def _reduce() -> bool:
     return bool(ui.settings().motion) or st.query_params.get("motion") == "reduce"
 
 
 def board_title(departments: list[str] | None) -> str:
-    """'Every program', 'Ski & Snowboard', 'Equestrian & Recreation', or 'Equestrian, Recreation & 2 more'."""
+    """'Every program', 'Ski & Snowboard', 'Equestrian and Recreation', or 'Equestrian, Recreation and 2 more'
+    (ui.programs_phrase)."""
     if not departments:
         return EVERY
     return ui.programs_phrase(list(departments), limit=2)
@@ -549,18 +575,17 @@ def board_title(departments: list[str] | None) -> str:
 @st.fragment(run_every=C.TV_REFRESH_SECONDS)
 def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool) -> None:
     """Reloads the schedule, with Roundup's published plans, every C.TV_REFRESH_SECONDS (only this part
-    of the page reruns). Drafts never reach the wall."""
+    of the page reruns). Drafts never reach the wall. Always now, on Utah's clock: a day in the address
+    (`?day=`, which the app's pages share) never moves the wall to another day."""
     snap, _, _, plans = ui.load_planned(mode, C.DISPLAY_ROLE)
-    asked = _asked_day() if snap.mode == "sample" else None
-    if ski and asked:
-        asked = tv.demo_day(snap.events, asked)
-    now = board_now(snap.mode, asked)
-    if snap.mode == "sample" and asked is None:
-        # The invented schedule covers a few weeks around its own "today": keep the real time of day on it.
+    real_now = now = data.mountain_now()
+    if snap.mode == "sample":
+        # The sample follows today (roundup/sampleshift.py), so this changes nothing unless its moved copy
+        # couldn't be written or ROUNDUP_SAMPLE_FOLLOWS_TODAY is off: then the wall shows the day Home shows,
+        # at Utah's time of day.
         day = data.app_today(snap.events, snap.mode, snap.window)
-        if ski:
-            day = tv.demo_day(snap.events, day)
-        now = datetime.combine(day, now.time())
+        if day != now.date():
+            now = datetime.combine(day, now.time())
     # Only names on the horse roster are shown, as horses (with Roundup's own roster additions in it).
     horses = tv.horse_names(snap.resources)
     if ski:
@@ -584,12 +609,10 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
     # is on another role, so a change made there is marked when the wall comes back).
     key = f"_tv_seen:{snap.mode}:{int(ski)}:{','.join(programs or [])}"
     st.session_state[key], changes = tv.track(st.session_state.get(key), board, shifts, snap.events, now)
-    real_now = data.mountain_now()
-    offset = int((now - real_now).total_seconds() * 1000)
-    st.html(board_html(board, as_of=ui.fmt_stamp(stamp), offset_ms=offset, reduce=reduce,
+    st.html(board_html(board, as_of=ui.fmt_stamp(stamp), reduce=reduce,
                        sample=snap.mode == "sample", stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
                        title=TITLE if ski else board_title(list(departments or [])), source=source,
-                       demo_clock=asked is not None, shifts=shifts, changes=changes,
+                       shifts=shifts, changes=changes,
                        last_change=change_words(ui.open_store(snap.mode).last_change(), real_now),
                        home=home_address(_host() if shows_own_address(snap.mode) else "",
                                          st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS)),

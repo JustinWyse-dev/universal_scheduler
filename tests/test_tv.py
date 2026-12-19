@@ -107,14 +107,13 @@ def test_board_html_shows_only_what_the_wall_may_show():
 
 
 def test_the_sample_pill_says_sample_data_in_plain_words_never_demo():
-    """Roundup is a real tool: the wall says "Sample data", and with a day set in the address (`&day=`) that its
-    clock is set to the sample day. Never "demo"."""
+    """Roundup is a real tool: the wall says "Sample data", never "demo", and its clock is always Utah's (no day in
+    the address sets it, so the pill never says it was set)."""
     b = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 08:30"))
-    for set_day in (True, False):
-        page = tv_view.board_html(b, as_of="", sample=True, demo_clock=set_day)
-        seen = re.sub(r"<script>.*?</script>|<style>.*?</style>|<[^>]+>", " ", page, flags=re.S)
-        assert "Sample data · invented names" in seen and "demo" not in seen.lower()
-        assert ("clock set to the sample day" in seen) is set_day
+    page = tv_view.board_html(b, as_of="", sample=True)
+    seen = re.sub(r"<script>.*?</script>|<style>.*?</style>|<[^>]+>", " ", page, flags=re.S)
+    assert "Sample data · invented names" in seen and "demo" not in seen.lower()
+    assert "clock set to" not in seen
 
 
 def test_board_html_says_when_the_day_is_done_or_stale():
@@ -123,6 +122,18 @@ def test_board_html_says_when_the_day_is_done_or_stale():
     assert "That's all of today's lessons." in page and "Sunday, December 13" in page
     assert "may be out of date" in page and "3 hours old" in page
     assert "8 days old" in tv_view.board_html(late, as_of="", stale_minutes=8 * 24 * 60)
+    # What comes next, and when it starts: "Tomorrow" only for the day after.
+    page = tv_view.board_html(late, as_of="", now=datetime.fromisoformat(f"{SAT} 16:00"))
+    assert "Next: <b>Tomorrow, Sunday, December 13</b> · 1 lesson from 9:00 AM" in page
+    early = tv_view.board_html(late, as_of="", now=datetime.fromisoformat("2026-12-11 16:00"))
+    assert "Next: <b>Sunday, December 13</b>" in early and "Tomorrow" not in early
+    # The every-program board, once the day's last lesson is over: the next day's lessons, labelled.
+    evening = datetime.fromisoformat(f"{SAT} 19:30")
+    ahead = tv.board_for(_day(), _crew(), evening)
+    assert (ahead.ahead, ahead.day, [r.event_id for r in ahead.rows]) == (True, date(2026, 12, 13), ["sun"])
+    page = tv_view.board_html(ahead, as_of="", now=evening, source="Schedule")
+    assert "Tomorrow · Sunday, December 13" in page and "next lessons" in page
+    assert "Today's 5 lessons are over · <b>1</b> lesson next" in page
 
 
 def test_stale_only_with_real_data_past_the_limit():
@@ -132,11 +143,88 @@ def test_stale_only_with_real_data_past_the_limit():
     assert tv.stale(f"{SAT}T07:00:00", now, "sample") is None and tv.stale("", now, "real") is None
 
 
-def test_demo_day_keeps_the_sample_board_busy():
-    df = _day()
-    assert tv.demo_day(df, DAY) == DAY
-    assert tv.demo_day(df, date(2026, 12, 1)) == DAY  # before the sheet: its first lesson day
-    assert tv.demo_day(df, date(2027, 1, 5)) == date(2026, 12, 13)  # after it: its last
+def test_no_demo_on_the_board():
+    """Roundup is a real tool: with sample data the wall says so in plain words and keeps Utah's clock, with
+    no clock of its own and nothing to offset it."""
+    for at in ("08:30", "16:00"):  # lessons ahead, and the day done
+        now = datetime.fromisoformat(f"{SAT} {at}")
+        page = tv_view.board_html(tv.build(_day(), _crew(), DAY, now), as_of="Sat Dec 12, 7:00 AM", sample=True,
+                                  now=now)
+        assert "Sample data · invented names" in page, at
+        assert "demo" not in page.lower() and "data-offset" not in page, at
+    assert "demo" not in (tv_view.page_css(True) + tv_view.page_css(False)).lower()
+
+
+def test_the_clock_follows_the_server():
+    """The clock on the wall keeps the server's Utah time (data-now-ms), even when the screen's own clock is
+    off, and catches up with it at every reload."""
+    from zoneinfo import ZoneInfo
+    now = datetime(2026, 12, 12, 8, 0)
+    page = tv_view.board_html(tv.build(_day(), _crew(), DAY, now), as_of="", now=now)
+    ms = int(datetime(2026, 12, 12, 8, 0, tzinfo=ZoneInfo("America/Denver")).timestamp() * 1000)
+    assert f'data-now-ms="{ms}"' in page and '<time id="tv-clock">8:00 AM</time>' in page
+    assert "root.dataset.nowMs" in tv_view._SCRIPT and "Date.now() + skew" in tv_view._SCRIPT
+
+
+def test_with_no_time_given_the_board_reads_utahs_clock(monkeypatch):
+    """Never the computer's own clock (a server elsewhere would put the wall in its own time zone)."""
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 12, 6, 5))
+    page = tv_view.board_html(tv.Board(DAY, [], []), as_of="")
+    assert '<time id="tv-clock">6:05 AM</time>' in page and "refreshed 6:05:00 AM" in page
+
+
+def _lesson_in(days: int) -> dict:
+    """A ski sheet lesson `days` after Saturday."""
+    d = DAY + timedelta(days=days)
+    return {**_ski("Ski lesson · J.K.", "09:00", "11:30", staff=["ana"], event_id=f"in-{days}"),
+            "start": f"{d} 09:00", "end": f"{d} 11:30"}
+
+
+def test_the_next_day_is_named_only_within_the_look_ahead(monkeypatch):
+    """Once today's lessons are over the wall names what comes next, within C.TV_LOOK_AHEAD_DAYS: a lesson
+    further out isn't "next" on a wall."""
+    late = datetime.fromisoformat(f"{SAT} 16:00")
+    far = tv.build(events(_lesson_in(9)), _crew(), DAY, late)
+    assert far.next_day is None and far.next_first is None
+    page = tv_view.board_html(far, as_of="", now=late)
+    assert "No lessons on the ski sheet today." in page
+    assert f"Nothing on the ski sheet in the next {C.TV_LOOK_AHEAD_DAYS} days." in page
+    near = tv.build(events(_lesson_in(6)), _crew(), DAY, late)
+    assert (near.next_day, near.next_count) == (date(2026, 12, 18), 1)
+    assert "Next: <b>Friday, December 18</b> · 1 lesson from 9:00 AM" in tv_view.board_html(near, as_of="", now=late)
+    # The every-program board looks just as far ahead.
+    assert tv.board_for(events(_lesson_in(6)), _crew(), late).day == date(2026, 12, 18)
+    nothing = tv.board_for(events(_lesson_in(9)), _crew(), late)
+    assert nothing.rows == [] and not nothing.ahead
+    assert (f"Nothing on the schedule in the next {C.TV_LOOK_AHEAD_DAYS} days."
+            in tv_view.board_html(nothing, as_of="", now=late, source="Schedule"))
+    # Both follow the setting.
+    monkeypatch.setattr(C, "TV_LOOK_AHEAD_DAYS", 2)
+    assert tv.build(events(_lesson_in(6)), _crew(), DAY, late).next_day is None
+    assert tv.board_for(events(_lesson_in(6)), _crew(), late).rows == []
+    assert tv.board_for(events(_lesson_in(2)), _crew(), late).day == date(2026, 12, 14)
+    assert "in the next 2 days." in tv_view.board_html(far, as_of="", now=late)
+
+
+def test_a_lesson_moves_through_later_next_now_and_done(monkeypatch):
+    monkeypatch.setattr(C, "TV_NEXT_MINUTES", 75)
+    one = events(_ski("Ski lesson · A.B.", "09:00", "10:00", staff=["ana"], event_id="one"))
+
+    def wall(at: str) -> tuple[tv.Board, str]:
+        now = datetime.fromisoformat(f"{SAT} {at}")
+        board = tv.build(one, _crew(), DAY, now)
+        return board, tv_view.board_html(board, as_of="", now=now)
+
+    board, page = wall("07:30")
+    assert [r.state for r in board.rows] == ["later"] and "Starting soon" not in page
+    board, page = wall("08:00")  # within 75 minutes of the start
+    assert [r.state for r in board.rows] == ["next"] and "Starting soon" in page
+    board, page = wall("09:05")
+    assert [r.state for r in board.rows] == ["now"] and "Under way" in page
+    board, page = wall("10:00")
+    assert board.rows == [] and board.done == 1 and "1 done" in page
+    assert "That's all of today's lessons." in page
 
 
 def _plain(**kw) -> tv.Row:
@@ -323,8 +411,9 @@ def test_the_board_lists_shifts_to_pick_up_without_names():
     band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
     for words in ("Shifts to pick up", "Today 1:00 PM", "Mon Dec 14 7:00 AM", "Barn chores", "Archery · group",
                   "Needs an instructor", "2 volunteer spots", "1 volunteer spot",
-                  "Can you help? Pick it up on your Roundup Home page, or tell a program manager."):
+                  "Can you help? Ask the volunteer team or a program manager."):
         assert words in band, words
+    assert "Home page" not in band  # nothing here was offered in Roundup, so nobody can pick it up there
     # What it is and what it needs: never who it's for, a note, or a volunteer's name
     for words in ("Rocky Ridge", "Rotary", "C.D.", "NOT STAFFED", "Volunteers:", "Ana", "Ben"):
         assert words not in band, words
@@ -384,7 +473,8 @@ def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
     assert db.take_offer("Staff member", "flo", int(db.rows("shift_offers", staff_id="flo").iloc[0]["id"])) == "ok"
     shifts, band = wall()
     assert [(s.event_id, s.offered) for s in shifts] == [("pm", False), ("grp", True), ("eq", False)]
-    assert band.count("Offered on Home") == 1 and "Barn chores" not in band and "Flo" not in band
+    assert band.count("<span class='tv-offered'>Offered on Home</span>") == 1
+    assert "Barn chores" not in band and "Flo" not in band
     # Vic says not now: still open to anyone walking past, but no longer offered in Roundup.
     db.pass_offer("Volunteer", "vic", int(db.rows("shift_offers", staff_id="vic").iloc[0]["id"]))
     shifts, band = wall()
@@ -592,7 +682,9 @@ def test_the_wall_says_what_a_booking_needs_in_readinesss_words():
 
 
 def test_the_band_says_how_to_pick_a_shift_up_and_where():
-    """Pick it up on Roundup's Home, at its short address (to read and type into a phone: nothing to click)."""
+    """An offered shift is picked up on Roundup's Home, at its short address (to read and type into a phone:
+    nothing to click). With no offered shift in the band, it gives neither."""
+    from dataclasses import replace
     assert tv_view.home_address("roundup.example.org") == "roundup.example.org/home"
     assert tv_view.home_address("Roundup.Example.org:8443") == "roundup.example.org:8443/home"
     assert tv_view.home_address("roundup.example.org", "/nac/roundup/") == "roundup.example.org/nac/roundup/home"
@@ -601,12 +693,37 @@ def test_the_band_says_how_to_pick_a_shift_up_and_where():
     assert tv_view.home_address("localhost:8501", setting="https://go.example.org/roundup/") == "go.example.org/roundup"
     now = datetime.fromisoformat(f"{SAT} 10:00")
     board, shifts = tv.build(_day(), _crew(), DAY, now), tv.open_shifts(_week(), now)
-    page = tv_view.board_html(board, as_of="", now=now, shifts=shifts, home="roundup.example.org/home")
+    offered = [replace(s, offered=s.event_id == "grp") for s in shifts]
+    page = tv_view.board_html(board, as_of="", now=now, shifts=offered, home="roundup.example.org/home")
     band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
-    assert "Pick it up on your Roundup Home page" in band
+    assert "<p class='tv-how'>Offered on Home: if you were asked, pick it up on your Roundup Home page.</p>" in band
     assert "<p class='tv-addr'>roundup.example.org/home</p>" in band
     assert "<a " not in band and "<button" not in band
-    assert "tv-addr" not in tv_view.board_html(board, as_of="", now=now, shifts=shifts)  # no address: no line
+    assert "tv-addr" not in tv_view.board_html(board, as_of="", now=now, shifts=offered)  # no address: no line
+    # Nothing offered: nobody can pick a shift up in Roundup, so the band sends nobody to Home.
+    plain = tv_view.board_html(board, as_of="", now=now, shifts=shifts, home="roundup.example.org/home")
+    assert "Home page" not in plain and "tv-addr" not in plain
+
+
+def test_the_band_says_whom_to_ask():
+    """Only the people a program manager asked can pick an offered shift up in Roundup (roundup/offers.py).
+    Anyone else walking past is told whom to ask: the volunteer team for volunteer spots, a program manager
+    for an instructor or staff."""
+    from dataclasses import replace
+    pm, duty, grp, eq = tv.open_shifts(_week(), datetime.fromisoformat(f"{SAT} 10:00"))
+    assert tv_view.how_to_help([grp, eq]) == ["Can you help? Ask the volunteer team."]
+    assert tv_view.how_to_help([pm]) == tv_view.how_to_help([duty]) == ["Can you help? Ask a program manager."]
+    assert tv_view.how_to_help([eq, pm, duty]) == ["Can you help? Ask the volunteer team or a program manager."]
+    assert tv_view.how_to_help([pm, replace(grp, offered=True)]) == [
+        "Can you help? Ask the volunteer team or a program manager.",
+        "Offered on Home: if you were asked, pick it up on your Roundup Home page."]
+    assert tv_view.how_to_help([]) == []
+    # Only what the band shows counts: an offer past the soonest few isn't explained beside the others.
+    shown = C.TV_SHIFTS_SHOWN
+    many = ([pm, duty, grp, eq] * shown)[:shown] + [replace(eq, offered=True)]
+    page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=datetime.fromisoformat(f"{SAT} 10:00"),
+                              shifts=many, home="roundup.example.org/home")
+    assert "Offered on Home" not in page and "tv-addr" not in page
 
 
 def test_a_copy_with_real_data_and_no_sign_in_never_shows_its_own_address():
