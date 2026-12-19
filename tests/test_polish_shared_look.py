@@ -501,7 +501,7 @@ def test_what_needs_fixing_is_a_box_and_a_suggested_fix_line_stays_plain(monkeyp
     sent: list[str] = []
     monkeypatch.setattr(ui.st, "markdown", lambda body, **kw: sent.append(body))
     ctx = SimpleNamespace(status=lambda ev: readiness.Status(key=readiness.READY, label="Ready", detail="All set"),
-                          conflict_ids=set())
+                          conflict_ids=set(), view=SimpleNamespace(role="Program manager"))
     ui.status_panel({"event_id": "e1", "source": "outlook"}, ctx, "k")
     assert "class='rb-fixbox rb-fixbox-ready'" in sent[0] and "class='rb-fixbox-head'" in sent[0]
     assert "rb-fix " not in sent[0] and "rb-fix-" not in sent[0]

@@ -359,6 +359,33 @@ def volunteer_names_shown(mode: str) -> bool:
     return mode == "sample" or bool(C.SHOW_VOLUNTEER_NAMES)
 
 
+PERSONAL_ROLES = ("Staff member", "Volunteer")
+
+
+def role_plans(role: str) -> bool:
+    """Does this "View as" role plan the schedule (Leadership, program managers, the volunteer team, Lodge &
+    operations, group reservations)? A staff member or volunteer looks at their own; the display shows a board."""
+    return role not in (*PERSONAL_ROLES, C.DISPLAY_ROLE)
+
+
+def plans_here(ctx: "Context") -> bool:
+    """role_plans() for the role viewed as: only a planner gets Details' ways to fix a booking and who needs to
+    know."""
+    return role_plans(ctx.view.role)
+
+
+# A role that plans opens "My schedule" and "My availability" on someone else (a picker), so its menu says so.
+PLANNER_LABELS = {"my": "Someone's schedule", "my-availability": "Someone's availability"}
+
+
+def menu_label(key: str, role: str) -> str | None:
+    """A page's words in this role's menu (MENU_LABELS, or PLANNER_LABELS for a role that plans), or None for
+    the page's own title."""
+    if role_plans(role) and key in PLANNER_LABELS:
+        return PLANNER_LABELS[key]
+    return MENU_LABELS.get(key)
+
+
 DEMO_RESET_CODE = "ROUNDUP_DEMO_RESET_CODE"
 DEMO_WRONG = "That code isn't right, so nothing was cleared."
 
@@ -419,8 +446,8 @@ def _sidebar_mode() -> str:
     return "real" if choice == "Real snapshot" else "sample"
 
 
-# "View as" in the address (?as=manager), so a link opens the app as that role: handy for a demo or a
-# review. It only picks the simulated role; there is no login in this draft.
+# "View as" in the address (?as=manager), so a link opens the app as that role: handy for a walkthrough or a
+# review. It only picks the role shown; with sign-in on (ROUNDUP_AUTH=azure) the sign-in decides instead.
 ROLE_SLUGS = {"leadership": "Leadership", "manager": "Program manager", "staff": "Staff member",
               "volunteer": "Volunteer", "volunteers": "Volunteer team", "lodge": "Lodge & operations", "groups": "Group reservations",
               "display": C.DISPLAY_ROLE}
@@ -604,9 +631,38 @@ def admin_store(db: rstore.Store | None) -> rstore.Store | None:
     return face
 
 
-def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
+SOON_DAYS = 7  # "View as" opens on someone with a booking from the day shown through this many days on
+
+
+def on_soon(events: pd.DataFrame, first: date, days: int = SOON_DAYS) -> set[str]:
+    """Everyone on a booking (not time off or a day banner) from `first` through `days` days on, in one pass
+    over who is on each (planning.on_it's list; spots picked up in Roundup aren't in the snapshot)."""
+    if events.empty:
+        return set()
+    soon = rules.active(in_range(events, first, first + timedelta(days=days)))
+    soon = soon[~soon["event_type"].isin(["time off", "banner"])]
+    return {str(s) for staff in soon["staff"] for s in (staff if isinstance(staff, (list, tuple)) else [])}
+
+
+@st.cache_resource(show_spinner=False, max_entries=4)
+def _on_soon(mode: str, stamp: float, today: str = "") -> frozenset[str]:
+    """on_soon for the snapshot, from the day the app opens on: worked out once per snapshot and day."""
+    snap, _, _ = _load(mode, stamp, today)
+    return frozenset(on_soon(snap.events, data.app_today(snap.events, snap.mode, snap.window)))
+
+
+def _first_on_soon(key: str, ids: list[str], soon) -> int:
+    """Where a "View as" person picker opens: on the first (by name) with a booking soon, so their Home has
+    something to show, else the first by name. Only before anyone is picked: a pick sticks."""
+    if key in st.session_state:
+        return 0  # Streamlit keeps the pick; a default with it would only raise a warning
+    return next((i for i, sid in enumerate(ids) if sid in soon), 0)
+
+
+def _sidebar_view(staff: pd.DataFrame, mode: str, soon=frozenset()) -> View:
     """"View as" in the sidebar. `mode`: the data's (real or sample), which decides whether volunteers may be
-    named in the picker (volunteer_names_shown)."""
+    named in the picker (volunteer_names_shown). `soon`: who is on a booking soon (on_soon), where the Staff
+    member and Volunteer pickers open."""
     admin = False
     if auth.auth_mode() == auth.AZURE:
         user = auth.current_user()
@@ -616,7 +672,8 @@ def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
         if not auth.may_view_as_anyone(user, C.ADMIN_VIEW_AS):
             return _signed_in_view(staff, user)
         # An admin (app role Roundup.Admin, read from the signed principal on every run) picks anyone below, as
-        # the demo can, starting as Leadership. The address is never read for a role here (?as= is ignored).
+        # anyone can with sign-in off, starting as Leadership. The address is never read for a role here (?as= is
+        # ignored).
         _signed_in_card(user, "Admin")
         st.caption("Pick anyone below to see Roundup as they do. What you change is saved as that role and marked "
                    "(admin) in the change log.")
@@ -626,7 +683,8 @@ def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
     role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=None if admin else _role_to_address,
                         help="Only admins can switch here. Everyone else sees Roundup as the role their sign-in gives "
                              "them." if admin else
-                             "Shows what each role looks at first and may change. There is no login in this draft. "
+                             "Shows what each role looks at first and may change. On NAC's own server your sign-in "
+                             "sets this instead. "
                              "To share a role, add ?as=manager (or staff, volunteer, volunteers, lodge, groups, leadership) "
                              "to the address.")
     view = View(role=role, admin=admin)
@@ -639,7 +697,8 @@ def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
             st.caption("No staff found on the shared calendars.")
         else:
             labels = dict(zip(team["staff_id"], team["name"] + " · " + team["role"]))
-            sid = st.selectbox("Person", list(labels), format_func=labels.get, key="view_person")
+            sid = st.selectbox("Person", list(labels), index=_first_on_soon("view_person", list(labels), soon),
+                               format_func=labels.get, key="view_person")
             view.staff_id, view.staff_name = sid, dict(zip(team["staff_id"], team["name"]))[sid]
     elif role == "Volunteer":
         vols = staff[staff["role"] == "volunteer"].sort_values("name")
@@ -651,7 +710,8 @@ def _sidebar_view(staff: pd.DataFrame, mode: str) -> View:
             named = volunteer_names_shown(mode)
             labels = (dict(zip(vols["staff_id"], vols["name"].map(people.short_name))) if named else
                       {sid: f"Volunteer {n}" for n, sid in enumerate(vols["staff_id"], start=1)})
-            sid = st.selectbox("Volunteer", list(labels), format_func=labels.get, key="view_volunteer")
+            sid = st.selectbox("Volunteer", list(labels), index=_first_on_soon("view_volunteer", list(labels), soon),
+                               format_func=labels.get, key="view_volunteer")
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
             view.hide_name = not named
     elif role == C.DISPLAY_ROLE:
@@ -683,7 +743,7 @@ def context() -> Context:
     base, _, _ = _load(mode, data.snapshot_stamp(mode), _today_key())
     try:
         with view_box:
-            view = _sidebar_view(base.staff, base.mode)
+            view = _sidebar_view(base.staff, base.mode, _on_soon(mode, data.snapshot_stamp(mode), _today_key()))
     except NoAccess as e:
         st.title(C.APP_NAME, anchor=False)
         st.error(str(e), icon=":material/lock:")
@@ -1631,6 +1691,8 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 .rb-empty {{ font-size:.8rem; padding:.2rem 0; }}
 .rb-pagehint {{ color:var(--rb-muted); margin:0 0 .35rem 0; }}
 .st-key-home_links [data-testid="stPageLink"] p {{ white-space:normal; }}
+/* A pop-up's links ("Assign someone or something to this") wrap on a phone and at large text, never cut off. */
+[data-testid="stDialog"] [data-testid="stPageLink"] p {{ white-space:normal; }}
 .rb-skip {{ position:fixed; left:-9999px; top:.6rem; z-index:1000001; }}
 .rb-skip:focus {{ left:.75rem; background:var(--rb-card); color:var(--rb-link); padding:.6rem 1rem;
   border:3px solid var(--rb-link); border-radius:8px; font-weight:700; text-decoration:underline; }}
@@ -1918,7 +1980,7 @@ def _admin_session_check() -> str:
     """So a tab left open can't be used to view as anyone: on the Azure copy, while admin viewing is on, every
     signed-in page tells the other Roundup tabs in this browser whom it was opened for (auth.announce_script), and
     an admin's page also reloads once their App Service sign-in ends or someone else opens Roundup here
-    (auth.session_check_script). Nothing otherwise: sign-in off (this computer, the public demo), nobody signed
+    (auth.session_check_script). Nothing otherwise: sign-in off (this computer, the public sample copy), nobody signed
     in, or admin viewing turned off."""
     user = auth.current_user()
     if user is None or not C.ADMIN_VIEW_AS:
@@ -2191,13 +2253,13 @@ def page_menu(box, ctx: Context, pages: dict, current: str) -> None:
                             unsafe_allow_html=True)
                 for k in keys:
                     if k in pages:
-                        st.page_link(pages[k], label=MENU_LABELS.get(k))
+                        st.page_link(pages[k], label=menu_label(k, ctx.view.role))
             if more:
                 here = any(pages[k].url_path == current for k in more if k in pages)
                 with st.expander("More pages", expanded=here, key="rb_menu_more"):
                     for k in more:
                         if k in pages:
-                            st.page_link(pages[k], label=MENU_LABELS.get(k))
+                            st.page_link(pages[k], label=menu_label(k, ctx.view.role))
         st.markdown("<hr class='rb-side-rule'>", unsafe_allow_html=True)
 
 
@@ -2282,6 +2344,8 @@ def _strip(ctx: "Context", page: str) -> bool:
     from . import needs as needs_mod
 
     day = current_day(ctx)
+    if ctx.view.role == "Lodge & operations":
+        return _lodge_strip(ctx, page, day)
     found = day_needs(ctx, day)
     counts = needs_mod.counts(found)
     v = active_violations(ctx)
@@ -2339,6 +2403,65 @@ def _strip(ctx: "Context", page: str) -> bool:
         with st.container(key="rb_strip_links", horizontal=True, gap="small"):
             for target, text, icon in links:
                 st.page_link(target, label=text, icon=icon)
+    return bool(links)
+
+
+# Lodge & operations answers for vehicles, rooms, shared equipment and lodge turnovers, not for who teaches or
+# volunteers: its strip counts only these.
+LODGE_RULES = ("vehicle_double_booked", "room_double_booked", "equipment_pool", "lodge_turnover")
+
+
+def _rooms_turning(ctx: "Context", ids: list[str]) -> int:
+    """How many lodge rooms the stays in a turnover hit free up (a stay with no room listed is one room)."""
+    rows = ctx.snap.events[ctx.snap.events["event_id"].isin(ids)]
+    return len({r for rec in rows.to_dict("records") for r in (rec["rooms"] or [rec["title"]])})
+
+
+def _lodge_strip(ctx: "Context", page: str, day: date) -> bool:
+    """Lodge & operations' line: double-booked vehicles and rooms, shared equipment and lodge turnovers on the day,
+    each opening what it counts, with a way to Conflicts and to the Lodge board's Turnovers tab. True when it drew
+    links (as _strip)."""
+    v = active_violations(ctx, include_checks=True)
+    if not v.empty:
+        v = v[(v["date"] == day) & v["rule_id"].isin(LODGE_RULES)]
+    turn = v[v["rule_id"] == "lodge_turnover"] if not v.empty else v
+    conf = v[v["rule_id"] != "lodge_turnover"] if not v.empty else v
+    label = f"{day:%a %b} {day.day}" + (" (today)" if day == today(ctx) else "")
+    if v.empty:
+        lo, hi = covered_dates(ctx)
+        if lo <= day <= hi:
+            cls, icon, text = " rb-strip-ok", "ok", "Nothing is double-booked."
+        else:  # nothing is loaded for this day, so "all clear" would be a guess
+            cls, icon, text = "", "info", (f"Outside the data: {covered_help(ctx)} Double-bookings can't be checked "
+                                           "for this day.")
+        st.markdown(f"<div class='rb-strip{cls}' role='region' aria-label='Needs attention'>"
+                    f"<span class='rb-strip-day'>{html.escape(label)}</span> {icons.icon(icon)}{html.escape(text)}"
+                    "</div>", unsafe_allow_html=True)
+        return False
+
+    def ids_of(hits: pd.DataFrame) -> list[str]:
+        return list(dict.fromkeys(i for ids_ in hits["event_ids"] for i in ids_))
+
+    with st.container(key="rb_strip", horizontal=True, gap="small", vertical_alignment="center"):
+        st.markdown(f"<span class='rb-strip-day'>Needs attention {html.escape(label)}:</span>", unsafe_allow_html=True)
+        if len(conf):
+            st.button(f"\u26a0\ufe0e {plural(len(conf), 'conflict')}", key="rb_strip_conflict", on_click=open_details,
+                      args=(ids_of(conf), page, f"Conflicts · {label}"),
+                      help="Open the bookings in a conflict on this day, each with the rule and how to fix it.")
+        if len(turn):
+            ids = ids_of(turn)
+            st.button(f"ⓘ {plural(_rooms_turning(ctx, ids), 'room')} to turn over", key="rb_strip_turnover",
+                      on_click=open_details, args=(ids, page, f"Lodge turnover · {label}"),
+                      help="More rooms check out than housekeeping can turn before check-in. Open the stays.")
+    links = []
+    if len(conf) and PAGES.get("conflicts") is not None and page != "conflicts":
+        links.append((PAGES["conflicts"], "See conflicts", ":material/report:", None))
+    if len(turn) and PAGES.get("programs") is not None:
+        links.append((PAGES["programs"], "See lodge turnovers", ":material/hotel:", {"cal": "lodge", "tab": "turnovers"}))
+    if links:
+        with st.container(key="rb_strip_links", horizontal=True, gap="small"):
+            for target, text, icon, params in links:
+                st.page_link(target, label=text, icon=icon, query_params=params)
     return bool(links)
 
 
@@ -2408,8 +2531,11 @@ def who(ev, ctx: Context, short: bool = True) -> dict[str, list[str]]:
 
 def glance(ev, ctx: Context | None, limit: int = 2, style: str = "text") -> str:
     """Who teaches, volunteers and takes part ("Sawyer T. · Vol: 2 needed · 12 of 15"), or "" when nobody
-    is known. style "md" and "html" put icons in front (roundup/people.py)."""
-    return people.glance(who(ev, ctx), str(ev["title"]), limit, style) if ctx is not None else ""
+    is known. style "md" and "html" put icons in front (roundup/people.py); "html" says what they're doing
+    to a screen reader in the event's own word ("Teaching", "Attending" a meeting: people.teach_word)."""
+    if ctx is None:
+        return ""
+    return people.glance(who(ev, ctx), str(ev["title"]), limit, style, event_type=ev.get("event_type"))
 
 
 def who_legend() -> str:
@@ -2479,7 +2605,8 @@ def problems_for(ctx: Context, event_id: str) -> tuple[pd.DataFrame, pd.DataFram
     return v, a
 
 
-def _problems_html(v: pd.DataFrame, a: pd.DataFrame) -> str:
+def _problems_html(v: pd.DataFrame, a: pd.DataFrame, steps: bool = True) -> str:
+    """Each rule hit and "needs attention" item on an event; `steps` adds the suggested fix (for those who plan)."""
     out = []
     order = {"conflict": 0, "check": 1, "approved": 2}
     for r in v.sort_values("severity", key=lambda s: s.map(order).fillna(3)).to_dict("records"):
@@ -2493,7 +2620,7 @@ def _problems_html(v: pd.DataFrame, a: pd.DataFrame) -> str:
         if r.get("review_state") == "in_hand":
             kind += f" · in hand ({r.get('reviewed_by') or ''})".replace(" ()", "")
         fix = (f"<span class='rb-fix'>Suggested fix: {html.escape(keep_together(r['recommendation']))}</span>"
-               if r["recommendation"] else "")
+               if r["recommendation"] and steps else "")
         out.append(f"<div class='{cls}'><span class='rb-kind'>{icon} {html.escape(kind)}: {html.escape(r['rule'])}.</span> "
                    f"{html.escape(keep_together(r['message']))}{fix}</div>")
     for r in a.to_dict("records"):
@@ -2533,11 +2660,12 @@ def _staff_rows(ev, ctx: Context, crew: list[str]) -> tuple[list[tuple[str, str]
     key = skisync.key_for(ev)
     half = ctx.ski_sync.get(key) if key else None
     total = [_half_total(half)] if half is not None and half["offerings"] else []
+    doing = people.teach_word(ev["event_type"])  # "Teaching" a lesson, "Attending" a meeting, "On it" for a shift
     if ev["source"] != "portal":
-        return [(people.WORDS["teach"], ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
-                                                                      C.PROGRAM_EVENT_TYPES else ""))], total
+        return [(doing, ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
+                                                      C.PROGRAM_EVENT_TYPES else ""))], total
     if crew:
-        return [(people.WORDS["teach"], ", ".join(crew))], total
+        return [(doing, ", ".join(crew))], total
     if half is not None:
         who = [("Instructors", skisync.staffing_text(half))]
         if half["instructors"]:
@@ -2571,24 +2699,53 @@ def sheet_link(ev) -> tuple[str, str]:
     return (f"Open the {'ski' if key == 'ski' else 'Equestrian'} sheet", url) if url else ("", "")
 
 
+_NEED_NOUNS = {"individual lesson": "lesson", "session": "lesson", "offering": "lesson", "day group": "group",
+               "overnight group": "group", "camp": "camp", "training": "training"}
+
+
+def need_lines(ev, st_: readiness.Status) -> list[str]:
+    """What a booking still needs, for someone who doesn't plan it (a staff member, a volunteer): a line each,
+    with no rule, table or steps. "This lesson needs an instructor. Program managers see it on Open needs.",
+    "2 volunteer spots open, 9:00 AM–10:15 AM." """
+    from . import needs as needs_mod
+    noun = _NEED_NOUNS.get(str(ev.get("event_type") or ""), "booking")
+    out = []
+    if st_.rule_id == "need_instructor":
+        out.append(f"This {noun} needs an instructor.")
+    elif st_.rule_id == "need_staff":
+        out.append(f"This {noun} needs {plural(st_.count, 'more staff member')}.")
+    elif st_.rule_id == "need_horse":
+        out.append(f"This {noun} needs {plural(st_.count, 'more horse')}.")
+    if out:
+        out[0] += " Program managers see it on Open needs."
+    vols = sum(n for kind, n, _ in needs_mod.needs_of(ev) if kind == "volunteers")
+    if vols:
+        when = "all day" if ev.get("all_day") else rules.fmt_range(ev["start"], ev["end"])
+        out.append(f"{plural(vols, 'volunteer spot')} open, {when}.")
+    return out
+
+
 def status_panel(ev, ctx: Context, key: str = "") -> None:
-    """What's wrong with an event and how to fix it: the status, the rule behind it (its id and plain
-    words), who and what is involved, who could fill a missing instructor (the same checks as Find a
-    time), how many volunteers are still needed, and where the information came from and when."""
+    """What's wrong with an event and how to fix it: the status, the rule behind it in plain words, who and
+    what is involved, who could fill a missing instructor (the same checks as Find a time), how many
+    volunteers are still needed, and where the information came from and when. Someone who doesn't plan
+    (plans_here) gets the status, what it still needs in a line (need_lines) and the source: never the
+    planners' table, steps or advice."""
     st_ = ctx.status(ev)
     conflict = ev["event_id"] in ctx.conflict_ids
     if not st_.applies and not conflict:
         return
+    planner = plans_here(ctx)
     lines = [f"<div class='rb-fixbox-head'>{status_chip(st_, conflict)}"
              f"<span class='rb-muted'> {html.escape(st_.detail)}</span></div>"]
     if st_.problem:
-        lines.append(f"<div><strong>Rule:</strong> <code>{html.escape(st_.rule_id)}</code> · "
-                     f"{html.escape(readiness.NEED_RULES.get(st_.rule_id, ''))}</div>")
+        said = [readiness.NEED_RULES.get(st_.rule_id, "")] if planner else need_lines(ev, st_)
+        lines += [f"<div>{html.escape(t)}</div>" for t in said if t]
         lines.append(f"<div><strong>Source:</strong> {html.escape(source_label(ev))} · as of "
                      f"{html.escape(source_as_of(ctx, ev))}</div>")
     st.markdown(f"<div class='rb-fixbox rb-fixbox-{st_.key}' role='group' aria-label='What needs fixing'>"
                 + "".join(lines) + "</div>", unsafe_allow_html=True)
-    if st_.rule_id in ("need_instructor", "need_staff"):
+    if planner and st_.rule_id in ("need_instructor", "need_staff"):
         from . import needs as needs_mod
         free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
                                      str(ev.get("program_code") or "").split("/")[0], ctx.plans)
@@ -2605,7 +2762,7 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
                 "name": "Who", "status": "Where they are", "usual": "Weekly hours", "hours_this_week": "Hours this week",
                 "before": "Just before", "after": "Just after"})
             st.dataframe(table, hide_index=True, width="stretch", key=wkey("free", key, ev["event_id"]))
-    elif st_.rule_id == "need_volunteers":
+    elif planner and st_.rule_id == "need_volunteers":
         helpers = people.note_value(ev.get("notes") or "", people._HELPERS_HEAD_RE)
         role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
         role = role if st_.count == 1 else role.replace("intern", "interns").replace("volunteer", "volunteers")
@@ -2614,7 +2771,7 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
                     + ". The volunteer team fills spots in HandsOn Connect (Roundup counts those once they're back "
                       "in the source), or offers them on Open needs for a volunteer free then to pick up.",
                     unsafe_allow_html=True)
-    elif st_.rule_id == "need_horse":
+    elif planner and st_.rule_id == "need_horse":
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more horse{'s' if st_.count != 1 else ''} needed. "
                     "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
     label, url = sheet_link(ev)
@@ -2658,9 +2815,16 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
         rows.append(("Please check", "Some details were read from the entry's wording, so check the original if "
                                      "anything looks off."))
     st.markdown(_kv(rows), unsafe_allow_html=True)
+    planner = plans_here(ctx)
     v, a = problems_for(ctx, ev["event_id"])
+    if not planner:
+        # Only the hits this role sees on Conflicts (never a colleague's hours, days off or time off), without
+        # the planners' fixes and checks.
+        seen = ctx.scoped_violations
+        v = v[v["key"].isin(set(seen["key"]))] if not v.empty and not seen.empty else v.iloc[0:0]
+        a = a.iloc[0:0]
     if not v.empty or not a.empty:
-        st.markdown(_problems_html(v, a), unsafe_allow_html=True)
+        st.markdown(_problems_html(v, a, steps=planner), unsafe_allow_html=True)
     planned = plan_lines(ev, ctx)
     if planned:
         items = "".join(f"<li>{status_badge(s) if s != 'published' else ''}{html.escape(t)}</li>" for s, t in planned)
@@ -2681,9 +2845,10 @@ def event_detail(ev, ctx: Context, key: str = "") -> None:
         if target_of(ev) is not None:
             st.page_link(PAGES["prepare"], label="Ask Salesforce for a change to this", icon=":material/edit_note:",
                          query_params={"cr": str(ev["event_id"])})
-    teams = rules.who_needs_to_know(ev, ctx.snap.staff)
-    st.markdown(f"<span class='rb-muted'><strong>Who needs to know:</strong> {html.escape(' · '.join(teams))}</span>",
-                unsafe_allow_html=True)
+    if planner:
+        teams = rules.who_needs_to_know(ev, ctx.snap.staff)
+        st.markdown(f"<span class='rb-muted'><strong>Who needs to know:</strong> {html.escape(' · '.join(teams))}"
+                    "</span>", unsafe_allow_html=True)
     links = st.columns([1, 1, 1.4], vertical_alignment="center")
     if ev["web_link"]:
         links[0].link_button(f"Open in {'Outlook' if ev['source'] == 'outlook' else 'Salesforce'}", ev["web_link"],
@@ -2854,10 +3019,13 @@ def keep_together(text: str) -> str:
 
 def page_title(name: str, visible: str = "") -> str:
     """The page's one h1: the page name (for screen readers and their list of headings, hidden on
-    screen) followed by the visible title, if any. Returned as HTML for st.markdown."""
+    screen) followed by the visible title, if any. Returned as HTML for st.markdown. A visible title that
+    is the page name is said once ("Assignments", not "Assignments: Assignments")."""
     hidden = f"<span class='rb-sr'>{html.escape(name)}{': ' if visible else ''}</span>"
     if not visible:
         return f"<h1 class='rb-sr'>{html.escape(name)}</h1>"
+    if visible == name:
+        return f"<h1>{html.escape(visible)}</h1>"
     return f"<h1>{hidden}{html.escape(visible)}</h1>"
 
 
@@ -3321,7 +3489,8 @@ def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
         event_detail(ev, ctx, key="dlg")
         return
     subsection(heading or f"{len(evs)} events")
-    st.caption("Open any one for details, who needs to know and a link to the source.")
+    st.caption("Open any one for details, who needs to know and a link to the source." if plans_here(ctx)
+               else "Open any one for details and a link to the source.")
     event_expanders(evs, ctx, key="dlg", limit=80)
 
 

@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from . import config as C
+
 # The three marks are icons (roundup/icons.py), never emoji. In plain text (a calendar box, a chart's
 # tooltip) the volunteers get a short word instead and instructors and participants need none.
 MARKS = {"teach": "teach", "vol": "volunteer", "part": "group"}
@@ -45,6 +47,15 @@ class Roster:
         firsts = [str(n).split()[0].lower() for n, r in zip(staff["name"], staff["role"]) if r == "intern" and str(n).split()]
         # A first name two interns share can't tell them apart, so it isn't used.
         return cls(names, roles, {f for f in firsts if firsts.count(f) == 1})
+
+
+def teach_word(event_type: str | None) -> str:
+    """What the people on an event are doing, where the event is known: "Teaching" a lesson, program or
+    training, "Attending" a meeting, "Away" on time off, otherwise "On it" (a shift, a duty, a vehicle). The
+    legend keeps WORDS, since it explains the mark for every kind of event."""
+    if event_type in C.PROGRAM_EVENT_TYPES or event_type == "training":
+        return WORDS["teach"]
+    return {"meeting": "Attending", "time off": "Away"}.get(str(event_type or ""), "On it")
 
 
 def short_name(name: str) -> str:
@@ -183,23 +194,33 @@ def _glance_bits(w: dict[str, list[str]], title: str, limit: int) -> list[tuple[
     return bits
 
 
-def glance(w: dict[str, list[str]], title: str = "", limit: int = 2, style: str = "text") -> str:
+def _words(event_type: str | None) -> dict[str, str]:
+    """WORDS, with the first one fitted to the event when its type is known (teach_word)."""
+    return WORDS if event_type is None else {**WORDS, "teach": teach_word(event_type)}
+
+
+def glance(w: dict[str, list[str]], title: str = "", limit: int = 2, style: str = "text",
+           event_type: str | None = None) -> str:
     """Who, short enough for a calendar box. A group already named in the title isn't named twice.
 
     style "text": "Sawyer T. · Vol: 2 needed · 12 of 15" (calendar boxes, chart tooltips);
     "md": the same with Streamlit's :material/…: icons (button labels, captions);
-    "html": icons hidden from screen readers, with the words spoken instead."""
+    "html": icons hidden from screen readers, with the words spoken instead ("Attending: " for people at a
+    meeting, when `event_type` says it is one)."""
     from . import icons
     bits = _glance_bits(w, title, limit)
     if style == "md":
         return " · ".join(f"{icons.md(MARKS[k])} {v}" for k, v in bits)
     if style == "html":
         import html as _html
-        return " · ".join(f"<span class='rb-who'>{icons.icon(MARKS[k])}<span class='rb-sr'>{WORDS[k]}: </span>"
+        words = _words(event_type)
+        return " · ".join(f"<span class='rb-who'>{icons.icon(MARKS[k])}<span class='rb-sr'>{words[k]}: </span>"
                           f"{_html.escape(v)}</span>" for k, v in bits)
     return " · ".join(f"{TEXT_PREFIX[k]}{v}" for k, v in bits)
 
 
-def worded(w: dict[str, list[str]]) -> list[tuple[str, str]]:
-    """The same, in words: [("Teaching", "Sawyer Tamarack, Indy Talus"), …], for Details and lists."""
-    return [(WORDS[k], ", ".join(w[k])) for k in ("teach", "vol", "part") if w.get(k)]
+def worded(w: dict[str, list[str]], event_type: str | None = None) -> list[tuple[str, str]]:
+    """The same, in words: [("Teaching", "Sawyer Tamarack, Indy Talus"), …], for Details and lists. With the
+    event's type, the first word fits it: "Attending" a meeting, "On it" for a shift (teach_word)."""
+    words = _words(event_type)
+    return [(words[k], ", ".join(w[k])) for k in ("teach", "vol", "part") if w.get(k)]

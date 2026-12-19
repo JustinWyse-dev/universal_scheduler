@@ -266,11 +266,13 @@ def test_the_address_can_pick_the_view_as_role(monkeypatch):
 def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch):
     at = run_page(monkeypatch, "my", "Staff member")
     who = at.session_state["view_person"]
+    db = at.session_state["_rb_store_sample"]
+    had = set(db.rows("availability_exceptions", staff_id=who)["id"])  # "View as" opens on someone with bookings
     [ask] = [b for b in at.button if b.label == "Ask for time off"]
     ask.click().run()
     assert errors(at) == []
-    db = at.session_state["_rb_store_sample"]
     mine = db.rows("availability_exceptions", staff_id=who)
+    mine = mine[~mine["id"].isin(had)]
     assert list(mine["status"]) == ["proposed"] and mine.iloc[0]["kind"] == "off"
     assert db.rows("audit_log").iloc[-1]["role"] == "Staff member"
     # The manager sees it waiting on Team availability ("To approve") and approves it.

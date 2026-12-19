@@ -72,3 +72,22 @@ def test_worded_names_each_mark():
     w = {"teach": ["Sawyer Tamarack"], "vol": ["2 needed"], "part": ["Q.M."]}
     assert people.worded(w) == [("Teaching", "Sawyer Tamarack"), ("Volunteering", "2 needed"),
                                 ("Participating", "Q.M.")]
+
+
+def test_the_word_for_the_people_on_it_fits_the_event():
+    """People at a meeting are "Attending", on a shift or a duty "On it", on time off "Away": only a lesson,
+    program or training is "Teaching". The legend keeps the general words."""
+    assert people.teach_word("individual lesson") == "Teaching"
+    assert people.teach_word("session") == "Teaching" and people.teach_word("camp") == "Teaching"
+    assert people.teach_word("training") == "Teaching"
+    assert people.teach_word("meeting") == "Attending"
+    assert people.teach_word("time off") == "Away"
+    for shift in ("staff shift", "MOD", "on call", "vehicle", "duty", "", None):
+        assert people.teach_word(shift) == "On it", shift
+    w = {"teach": ["Sawyer Tamarack", "Blake Mesa (intern)"], "vol": [], "part": []}
+    assert people.worded(w, "meeting") == [("Attending", "Sawyer Tamarack, Blake Mesa (intern)")]
+    assert people.worded(w, "day group") == [("Teaching", "Sawyer Tamarack, Blake Mesa (intern)")]
+    said = people.glance(w, style="html", event_type="meeting")
+    assert "Attending: " in said and "Teaching" not in said
+    assert "Teaching: " in people.glance(w, style="html")  # no event known: the general word
+    assert people.LEGEND == "teaching · volunteering · participating"
