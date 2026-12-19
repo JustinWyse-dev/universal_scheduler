@@ -50,14 +50,91 @@ def _toggle_all() -> None:
     st.session_state[TODO_ALL] = not st.session_state.get(TODO_ALL, False)
 
 
-def _todo_text(t: todo.Todo) -> str:
-    """The words of one row: icon, what to do, and when it's due with one line of detail. HTML."""
+def _todo_text(t: todo.Todo, note: str = "") -> str:
+    """The words of one row: icon, what to do, and when it's due with one line of detail. HTML. A run of
+    names joined by slashes ("Camps/Community/Education") breaks at a slash, never mid-word. `note` (HTML) is a
+    line under them: why an answer given on this row didn't go through."""
     when = (f"<span class='rb-todo-when rb-todo-u{t.urgency}'>{html.escape(t.when)}</span>" if t.when else "")
     info = "<span class='rb-todo-when'>For your information</span>" if t.info else ""
-    meta = " · ".join(x for x in (info, when, html.escape(t.detail)) if x)
+    meta = " · ".join(x for x in (info, when, answer.soft_breaks(html.escape(t.detail))) if x)
     return (f"<div class='rb-todo'>{icons.icon(t.icon)}<div class='rb-todo-text'>"
-            f"<div class='rb-todo-title'>{html.escape(t.title)}</div>"
-            + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + "</div></div>")
+            f"<div class='rb-todo-title'>{answer.soft_breaks(html.escape(t.title))}</div>"
+            + (f"<div class='rb-todo-meta'>{meta}</div>" if meta else "") + note + "</div></div>")
+
+
+# Home's lists (To do, Shifts you offered) keep each row in its place from one run to the next. Streamlit matches
+# what a run draws to what's on screen by place, not by key: a row drawn where another row was shows that row's
+# buttons until the run ends, and a list one row shorter moves everything under it into the place of something
+# else. So each list is one block of its own, a row that stays keeps its place, an answered row's place shows
+# what the answer did, and a place whose row has gone stays, empty (nothing on screen), so nothing else moves.
+DONE_AT = "done:"  # a list's place where a row was answered: what the answer did shows there
+
+
+def placed(prev: list[str], ids: list[str], answered=frozenset()) -> list[str] | None:
+    """Where this run draws each row of a list, given where the last run drew them. Pure.
+
+    `prev` has each place's row id, DONE_AT + id where an answer showed, or "" where nothing did; `ids` are this
+    run's rows in order; `answered` the ids of rows whose answers still show. Each row still here keeps its
+    place; an answered row that has gone keeps its place for its answer (DONE_AT + id); any other place whose row
+    has gone stays, empty (""); a new row takes an empty place before the rows it comes before, or goes after
+    them all. None when the list should be drawn afresh, in order: rows changed order, a new row comes before
+    one already there with no empty place for it, or nothing is the same."""
+    here, before = set(ids), set(prev)
+    if ids and not before & (here | {DONE_AT + a for a in answered} | set(answered)):
+        return None
+    out: list[str] = []
+    nxt = 0
+    for p in prev:
+        gone = p.removeprefix(DONE_AT)
+        if nxt < len(ids) and p == ids[nxt]:
+            out.append(p)
+            nxt += 1
+        elif p in here:
+            return None
+        elif gone and gone in answered:
+            out.append(DONE_AT + gone)
+        elif not p and nxt < len(ids) and ids[nxt] not in before:  # an empty place: a new row may have it
+            out.append(ids[nxt])
+            nxt += 1
+        else:
+            out.append("")
+    return _trim(out + ids[nxt:], prev)
+
+
+def _trim(out: list[str], prev: list[str]) -> list[str]:
+    """Drop empty places at the end that were empty already (nothing comes after them)."""
+    while out and out[-1] == "" and len(out) <= len(prev) and prev[len(out) - 1] == "":
+        out.pop()
+    return out
+
+
+def _places(name: str, ids: list[str], kept: dict) -> list[str]:
+    """placed() for one of Home's lists, kept for the next run. Drawn afresh, an answer still showing goes back
+    to about where it was, and whatever was drawn further down goes at once."""
+    key = f"_rb_places_{name}"
+    prev = [str(p) for p in st.session_state.get(key) or []]
+    out = placed(prev, ids, set(kept))
+    if out is None:
+        out = list(ids)
+        for rid in kept:
+            if rid not in ids:
+                at = next((n for n, p in enumerate(prev) if p.removeprefix(DONE_AT) == rid), len(out))
+                out.insert(min(at, len(out)), DONE_AT + rid)
+        out = _trim(out + [""] * (len(prev) - len(out)), prev)
+    st.session_state[key] = out
+    return out
+
+
+def _answers(name: str, done: answer.Done | None) -> dict:
+    """The answers given on one of Home's lists since the last other click, by the row each was given on: one
+    after another, each shows in its row's place and nothing moves; the next click that isn't an answer clears
+    them all at once."""
+    key = f"_rb_answers_{name}"
+    kept = dict(st.session_state.get(key) or {}) if done is not None else {}
+    if done is not None and done.row is not None:
+        kept[str(done.row)] = done
+    st.session_state[key] = kept
+    return kept
 
 
 STAFFING = ("instructor", "staff")
@@ -73,14 +150,15 @@ def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
                                   for k, _ in offers.offerable(ev))
 
 
-def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
-    """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it."""
+def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
+    """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it.
+    What an answer did then shows in this row's place (`spot`: the list, the row and its to-do)."""
     if t.action == "offer":
-        offer.pick_up(ctx, t, k)
+        offer.pick_up(ctx, t, k, spot)
     elif t.action == "confirm" and t.event_ids and t.event_ids[0] in ctx.by_id:
-        answer.buttons(ctx, ctx.by_id[t.event_ids[0]], t.staff_id, k, name=t.title)
+        answer.buttons(ctx, ctx.by_id[t.event_ids[0]], t.staff_id, k, name=t.title, spot=spot)
     elif t.action == "confirm_all":
-        answer.confirm_all(ctx, t.event_ids, t.staff_id, f"{k}-all")
+        answer.confirm_all(ctx, t.event_ids, t.staff_id, f"{k}-all", spot)
         ui.name_button(f"{k}-all", f"Confirm all: {t.title}")
     if t.action == "details" or (t.action in ("confirm", "assign", "offer") and t.event_ids):
         label = t.label if t.action == "details" else "Details"
@@ -99,65 +177,152 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str) -> None:
                      query_params=t.params or None)
 
 
-def _todo_row(ctx: ui.Context, t: todo.Todo, i: int) -> None:
+def _todo_row(ctx: ui.Context, t: todo.Todo, k: str, note: str = "") -> None:
     """One thing to do, at least 2.5rem tall: the words, then the buttons (beside them on a wide screen,
-    under them on a phone)."""
-    k = ui.wkey("todo", t.key, i)
+    under them on a phone). `k` is the row's own key, from the to-do itself and never its place in the list, so
+    it is the same row from one run to the next. `note` (HTML) goes under its words."""
+    spot = ("todo", k, t)
     with st.container(key=f"rb_todo_u{t.urgency}{'i' if t.info else ''}_{k}", border=True):
         if ui.is_phone():
-            st.markdown(_todo_text(t), unsafe_allow_html=True)
+            st.markdown(_todo_text(t, note), unsafe_allow_html=True)
             with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_todo_act_{k}"):
-                _todo_actions(ctx, t, k)
+                _todo_actions(ctx, t, k, spot)
             return
         words_col, act_col = st.columns([3, 2], vertical_alignment="center", gap="small")
         with words_col:
-            st.markdown(_todo_text(t), unsafe_allow_html=True)
+            st.markdown(_todo_text(t, note), unsafe_allow_html=True)
         with act_col, st.container(horizontal=True, gap="small", vertical_alignment="center",
                                    horizontal_alignment="right", key=f"rb_todo_act_{k}"):
-            _todo_actions(ctx, t, k)
+            _todo_actions(ctx, t, k, spot)
+
+
+def _todo_done(ctx: ui.Context, done: answer.Done, slot: str) -> None:
+    """What an answer did, in the place of the row it was given on (`slot`, that row's key). Done, it is a row
+    of the same look and about the same height: the words with a check, the row's own line of detail (its time
+    and place) under them, and its Details where its buttons were. So the answer is where the eye already is and
+    the rows below hardly move. One that didn't go through is a line there. Never a toast."""
+    if not done.ok:
+        st.markdown(answer.done_html(False, done.words), unsafe_allow_html=True)
+        return
+    t = done.item if isinstance(done.item, todo.Todo) else None
+    detail = answer.soft_breaks(html.escape(t.detail)) if t is not None and t.detail else ""
+    text = (f"<div class='rb-todo'>{icons.icon('ok')}<div class='rb-todo-text'>"
+            f"<div>{answer.soft_breaks(html.escape(done.words))}</div>"
+            + (f"<div class='rb-todo-meta'>{detail}</div>" if detail else "") + "</div></div>")
+    ids = [e for e in t.event_ids if e in ctx.by_id] if t is not None else []
+    k = ui.wkey("todo-done", slot, done.words)
+    # Each part takes the place of the row's own part at once: Streamlit keeps what a replaced block held until
+    # the run ends, so a block drawn where the row's buttons were would show them beside its own for a moment.
+    with st.container(key=f"rb_todo_ud_{slot}", border=True):
+        if ui.is_phone():  # the words, then Details where the row's buttons were
+            st.markdown(text, unsafe_allow_html=True)
+            if ids:
+                _done_details(t, ids, k)
+            else:
+                st.empty()
+            return
+        # The row's own frame: its words, then the column its buttons were in, with Details at its right edge.
+        words_col, act_col = st.columns([3, 2], vertical_alignment="center", gap="small")
+        with words_col:
+            st.markdown(text, unsafe_allow_html=True)
+        with act_col:
+            st.empty()  # where the row's buttons were: they go at once
+            if ids:
+                with st.container(horizontal=True, horizontal_alignment="right"):
+                    _done_details(t, ids, k)
+
+
+def _done_details(t: todo.Todo, ids: list[str], k: str) -> None:
+    """The answered row's Details, as it had them: what was confirmed or picked up stays one click away."""
+    heading = t.title if len(ids) > 1 else ""
+    st.button("Details", key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
+              on_click=ui.open_details, args=(ids, PAGE, heading))
+    ui.name_button(f"{k}-see", f"Details: {t.title}")
 
 
 def _todo_panel(ctx: ui.Context) -> None:
-    """What this person has to do, most urgent first: the bottom line, then up to five rows ("Show all")."""
+    """What this person has to do, most urgent first: the bottom line, then up to five rows ("Show all").
+    An answer just given (Confirm, Can't make it, Pick it up, No thanks) says what it did in its row's place,
+    one after another, until the next other click. One block of its own whose rows keep their places
+    (placed()), so an answer redraws only its own row and nothing under it moves into another's place."""
     found = todo.items(ctx, dismissed=ui.dismissed())
-    ui.section("To do")
-    answer.show_done()
-    if not found:
-        nxt = todo.next_up(ctx)
-        st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing to do. You're all set."
-                    + (f"<br><span class='rb-muted'>{html.escape(nxt)}</span>" if nxt else "") + "</span></div>",
-                    unsafe_allow_html=True)
-        return
-    st.markdown(f"<p class='rb-todo-sum'>{html.escape(todo.headline(found))}</p>", unsafe_allow_html=True)
-    show_all = bool(st.session_state.get(TODO_ALL)) or len(found) <= todo.SHOWN + 1
-    for i, t in enumerate(found if show_all else found[:todo.SHOWN]):
-        _todo_row(ctx, t, i)
-    if len(found) > todo.SHOWN + 1:
-        st.button("Show fewer" if st.session_state.get(TODO_ALL) else f"Show all {len(found)}",
-                  key="home_todo_more", on_click=_toggle_all, type="tertiary",
-                  icon=":material/expand_less:" if st.session_state.get(TODO_ALL) else ":material/expand_more:")
+    done = answer.take_done("todo")
+    kept = _answers("todo", done)
+    with st.container(key="home_todo_list"):
+        ui.section("To do")
+        if found:
+            st.markdown(f"<p class='rb-todo-sum'>{html.escape(todo.headline(found))}</p>", unsafe_allow_html=True)
+        else:
+            nxt = todo.next_up(ctx)
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing to do. You're all set."
+                        + (f"<br><span class='rb-muted'>{html.escape(nxt)}</span>" if nxt else "") + "</span></div>",
+                        unsafe_allow_html=True)
+        # An answer given somewhere else (no row of its own here) shows above the rows; with none, the place
+        # stays, empty.
+        if done is not None and done.row is None:
+            st.markdown(answer.done_html(done.ok, done.words), unsafe_allow_html=True)
+        else:
+            st.empty()
+        show_all = bool(st.session_state.get(TODO_ALL)) or len(found) <= todo.SHOWN + 1
+        keyed: dict[str, todo.Todo] = {}
+        seen: dict[str, int] = {}
+        for t in found if show_all else found[:todo.SHOWN]:
+            seen[t.key] = seen.get(t.key, -1) + 1  # a second row with the same to-do gets keys of its own
+            keyed[ui.wkey("todo", t.key, seen[t.key])] = t
+        for p in _places("todo", list(keyed), kept):
+            if p in keyed:
+                d = kept.get(p)  # an answer given on a row that is still here: it didn't go through
+                _todo_row(ctx, keyed[p], p, answer.done_html(d.ok, d.words) if d else "")
+            elif p.startswith(DONE_AT):
+                _todo_done(ctx, kept[p.removeprefix(DONE_AT)], p.removeprefix(DONE_AT))
+            else:
+                st.empty()
+        if len(found) > todo.SHOWN + 1:
+            st.button("Show fewer" if st.session_state.get(TODO_ALL) else f"Show all {len(found)}",
+                      key="home_todo_more", on_click=_toggle_all, type="tertiary",
+                      icon=":material/expand_less:" if st.session_state.get(TODO_ALL) else ":material/expand_more:")
 
 
 OFFERS_SHOWN = 5
 
 
 def _offered(ctx: ui.Context) -> None:
-    """A manager's offered shifts that haven't happened yet: where each stands and who took it."""
+    """A manager's offered shifts that haven't happened yet: where each stands and who took it. A Withdraw
+    just clicked says what it did in its row's place (with no offers left, in the list's place). One block of
+    its own whose rows keep their places (placed()); with nothing to show, an empty place, so nothing under it
+    moves into another's place."""
     found = offer.mine(ctx)
-    if not found:
+    done = answer.take_done("offered")
+    kept = _answers("offered", done)
+    if not found and not kept:
+        st.session_state.pop("_rb_places_offered", None)
+        st.empty()
         return
-    ui.section("Shifts you offered")
-    for i, (b, ev) in enumerate(found[:OFFERS_SHOWN]):
-        k = ui.wkey("offered", b["batch"], i)
-        with st.container(key=f"rb_offer_{k}", horizontal=True, gap="small", vertical_alignment="center"):
-            st.markdown(offer.offer_line(ctx, b, ev), unsafe_allow_html=True, width="stretch")
-            st.button("Details", key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
-                      on_click=ui.open_details, args=([b["event_id"]], PAGE, ev["title"]))
-            ui.name_button(f"{k}-see", f"Details: {ev['title']}")
-            if b["open"]:
-                offer.withdraw_button(ctx, b, ev, f"{k}-wd")
-    if len(found) > OFFERS_SHOWN:
-        st.caption(f"{len(found) - OFFERS_SHOWN} more on Open needs.")
+    with st.container(key="home_offered_list"):
+        if found:
+            ui.section("Shifts you offered")
+        else:
+            st.empty()
+        keyed = {ui.wkey("offered", b["batch"]): (b, ev) for b, ev in found[:OFFERS_SHOWN]}
+        for p in _places("offered", list(keyed), kept):
+            if p in keyed:
+                b, ev = keyed[p]
+                d = kept.get(p)  # a Withdraw that didn't go through
+                with st.container(key=f"rb_offer_{p}", horizontal=True, gap="small", vertical_alignment="center"):
+                    st.markdown(offer.offer_line(ctx, b, ev, answer.done_html(d.ok, d.words) if d else ""),
+                                unsafe_allow_html=True, width="stretch")
+                    st.button("Details", key=f"{p}-see", type="tertiary", icon=":material/open_in_new:",
+                              on_click=ui.open_details, args=([b["event_id"]], PAGE, ev["title"]))
+                    ui.name_button(f"{p}-see", f"Details: {ev['title']}")
+                    if b["open"]:
+                        offer.withdraw_button(ctx, b, ev, f"{p}-wd", ("offered", p))
+            elif p.startswith(DONE_AT):
+                d = kept[p.removeprefix(DONE_AT)]
+                st.markdown(answer.done_html(d.ok, d.words), unsafe_allow_html=True)
+            else:
+                st.empty()
+        if len(found) > OFFERS_SHOWN:
+            st.caption(f"{len(found) - OFFERS_SHOWN} more on Open needs.")
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +436,9 @@ def _view_choice() -> str:
 
 
 def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
-    """Every program in each time block of the day, one row per calendar, no sideways scrolling."""
+    """Every program in each time block of the day, one row per calendar. When the blocks don't all fit, the
+    grid scrolls sideways with the calendars kept in view; on a phone each calendar becomes a card, and each
+    block in it names its time (the cell's data-label), so nothing is placed by column alone."""
     conflicts = ui.active_violations(ctx)
     ids = {i for v in conflicts["event_ids"] for i in v} if not conflicts.empty else set()
     o = overlay.build(events, day, ids)
@@ -299,7 +466,8 @@ def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
                                    f"{calendars.label(cal)} · {b.label}" if it.counted else it.text))
             cells.append("".join(parts))
         body.append(f"<tr><th scope='row' class='rb-name'>{ui.cal_chip(cal)}</th>"
-                    + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+                    + "".join(f"<td data-label=\"{html.escape(b.label)}\">{c}</td>" for b, c in zip(blocks, cells))
+                    + "</tr>")
     name = f"Programs by time block, {day:%A, %B} {day.day}"
     st.markdown(f"<div class='rb-board-wrap rb-overlay' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
                 f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption>"
@@ -320,37 +488,42 @@ def _time_or_days(ev: dict, day: date) -> str:
     return rules.fmt_range(ev["start"], ev["end"])
 
 
+RESOURCE_CARD_PX = 200  # a Vehicles & rooms card is never narrower than this (times the text size)
+
+
 def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
-    """Vehicles, rooms and lodge rooms in use, side by side (the "Vehicles & rooms" tab)."""
+    """Vehicles, rooms and lodge rooms in use (the "Vehicles & rooms" tab): three cards of one height, side by
+    side where they fit and on rows of their own where they don't (a narrow window, larger text), so a room's
+    name never breaks mid-word."""
     recs = day_live.to_dict("records")
     vehicles = sorted((v, _time_or_days(e, day), e["title"]) for e in recs for v in e["vehicles"])
     rooms = sorted((r, _time_or_days(e, day), e["title"]) for e in recs for r in e["rooms"]
                    if not str(r).lower().startswith("lodge room"))
     lodge = sorted({r for e in recs for r in e["rooms"] if str(r).lower().startswith("lodge room")})
     n_lodge = int((ctx.snap.resources["resource_type"] == "lodge room").sum())
-    c_vehicles, c_rooms, c_lodge = st.columns([1.3, 1.3, 1], gap="small")
-    with c_vehicles.container(border=True):
+    # A grid of equal columns that drops to two, then one, when a card would be narrower than its words need.
+    # Each card is a bordered cell, and a cell fills its row: the cards in a row are one height.
+    cards = st.grid(3, min_column_width=round(RESOURCE_CARD_PX * ui.text_scale()), gap="small", border=True,
+                    key="home_vr")
+    with cards.cell():
         st.markdown(f"{ui.cal_chip('vehicles')} <strong>{len({v[0] for v in vehicles})}</strong> "
                     "<span class='rb-muted'>in use</span>", unsafe_allow_html=True)
         st.markdown(_rows_html(vehicles[:6]) or "<span class='rb-muted'>No vehicles booked.</span>",
                     unsafe_allow_html=True)
         if len(vehicles) > 6:
             st.caption(f"{len(vehicles) - 6} more on Vehicles & rooms.")
-    with c_rooms.container(border=True):
+    with cards.cell():
         st.markdown(f"<strong>Rooms</strong> <span class='rb-muted'>· {len(rooms)} "
                     f"booking{'' if len(rooms) == 1 else 's'}</span>", unsafe_allow_html=True)
         st.markdown(_rows_html(rooms[:6]) or "<span class='rb-muted'>No rooms booked.</span>", unsafe_allow_html=True)
         if len(rooms) > 6:
             st.caption(f"{len(rooms) - 6} more on Vehicles & rooms.")
-    with c_lodge.container(border=True):
+    with cards.cell():
         st.markdown(f"{ui.cal_chip('lodge')} <strong>{len(lodge)}</strong>"
                     f"<span class='rb-muted'> of {n_lodge} rooms booked</span>", unsafe_allow_html=True)
         st.markdown("<span class='rb-muted'>" + (html.escape("Rooms " + ", ".join(
             r.replace("Lodge Room ", "") for r in lodge)) if lodge else "No lodge rooms booked.") + "</span>",
             unsafe_allow_html=True)
-
-
-
 
 
 def _working(ctx: ui.Context, day: date) -> None:
@@ -404,27 +577,51 @@ def _waiting(ctx: ui.Context) -> dict[str, list]:
 
 
 def _after_number(found: dict, tail: str) -> str:
-    """avail.label's words without the number in front, for a tile or line that shows the number first:
-    "availability answers to approve", or for several kinds "to approve: 1 availability answer and 1
-    time-off request"."""
+    """avail.label's words without the number in front, for a line that shows the number first (the rail's):
+    "availability answers waiting for approval", or for several kinds "waiting for approval: 1 availability
+    answer and 1 time-off request"."""
     words = avail.label(found, tail)
     return words.split(" ", 1)[1] if words else tail
 
 
-def _go_team() -> None:
-    st.session_state["_rb_goto"] = "team"
+# What "View as" holds in the sidebar (ui._sidebar_view): kept across the approvals tile's page switch.
+_VIEW_KEYS = ("view_role", "view_person", "view_volunteer", ui.MY_PROGRAMS_KEY)
+
+
+def _go_team(waiting: bool) -> None:
+    """The approvals tile's click: open Team availability, on To approve when something waits there. Asked
+    for in the click's own callback, the switch happens before Home is drawn again: one run per click.
+
+    A switch carries no widget values to the next page (Streamlit keeps only those the browser sends, and a
+    switch sends none), so "View as" fell back to Leadership on the way. Set again here, in the click, they
+    carry over."""
+    page = ui.PAGES.get("team")
+    if page is None:
+        return
+    for key in _VIEW_KEYS:
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
+    st.switch_page(page, query_params={"tab": "approve"} if waiting else None)
 
 
 def _tile_button(i: int, t: dict, day: date) -> None:
-    """One number of the day. Clicking it opens the events it counts (never a dead end)."""
+    """One number of the day, then two or three words (its help says in full what it counts). Clicking it
+    opens the events it counts, or Team availability for the approvals tile (never a dead end)."""
     ids = [str(x) for x in dict.fromkeys(t.get("ids", []))]
     heading = f"{t['label'][:1].upper()}{t['label'][1:]} · {day:%a %b} {day.day}"
     kwargs: dict = {"on_click": ui.open_details, "args": (ids, PAGE, heading)} if ids else {}
     if t.get("page"):
-        kwargs = {"on_click": _go_team}
+        kwargs = {"on_click": _go_team, "args": (bool(t["n"]),)}
+    where = "Open the list." if ids else "Open Team availability." if t.get("page") else ""
     st.button(f"**{t['n']}** {t['label']}", key=f"rb_kpi_{t.get('tone', 'n')}_{i}", icon=icons.md(t["icon"]),
-              disabled=not kwargs, width="stretch",
-              help=("Open the list" if ids else "Open Team availability" if t.get("page") else None), **kwargs)
+              disabled=not kwargs, width="stretch", help=" ".join(x for x in (t.get("help", ""), where) if x) or None,
+              **kwargs)
+
+
+# The most characters a tile's words may take: "vehicles in use", which still fits one line in the narrowest tile
+# (four in a row at 1366 px with extra-large text, or at 768 px). Longer words wrap in one tile of the row and not in
+# the others, so the row stops lining up.
+TILE_WORDS_MAX = 15
 
 
 def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, found: pd.DataFrame,
@@ -444,51 +641,61 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
     vol_ids = ([i for i, s in sts.items() if s.applies and s.key == readiness.NEEDS]
                if role != "Volunteer team" else list(dict.fromkeys(need_ids("volunteers"))))
     conf = {"n": n_conf, "label": "conflict" if n_conf == 1 else "conflicts", "icon": "warning", "ids": conf_ids,
-            "tone": "k" if n_conf else "g"}
-    red = {"n": len(no_inst), "label": "has no instructor" if len(no_inst) == 1 else "have no instructor",
-           "icon": "needs", "ids": no_inst, "tone": "r" if no_inst else "g"}
-    short = "volunteers" if role == "Volunteer team" else "people"
-    orange = {"n": len(vol_ids), "label": f"needs more {short}" if len(vol_ids) == 1 else f"need more {short}",
-              "icon": "volunteer", "ids": vol_ids, "tone": "o" if vol_ids else "g"}
-    programs = {"n": len(progs), "label": "programs, groups & lessons", "icon": "date",
-                "ids": list(progs["event_id"])}
+            "tone": "k" if n_conf else "g", "help": "Double-bookings and other rule conflicts on this day."}
+    # Each tile is a number and a word or two, short enough for one line in the narrowest tile (TILE_WORDS_MAX);
+    # the help says in full what it counts.
+    red = {"n": len(no_inst), "label": "no instructor", "icon": "needs", "ids": no_inst,
+           "tone": "r" if no_inst else "g", "help": "Bookings on this day with nobody to teach them yet."}
+    if role == "Volunteer team":
+        orange = {"n": len(vol_ids), "label": "to fill", "help": "Bookings on this day still short of volunteers."}
+    else:
+        orange = {"n": len(vol_ids), "label": "needs people" if len(vol_ids) == 1 else "need people",
+                  "help": "Bookings on this day still short of staff, volunteers or a horse."}
+    orange.update({"icon": "volunteer", "ids": vol_ids, "tone": "o" if vol_ids else "g"})
+    programs = {"n": len(progs), "label": "booking" if len(progs) == 1 else "bookings", "icon": "date",
+                "ids": list(progs["event_id"]), "help": "Programs, groups and lessons on this day."}
     if role == "Volunteer team":
         on = work[work["staff_id"].isin(ctx.volunteer_ids)] if not work.empty else work
-        tiles = [{"n": on["staff_id"].nunique() if not on.empty else 0, "label": "volunteers on shift",
-                  "icon": "volunteer", "ids": list(on["event_id"]) if not on.empty else []}, orange, programs, conf]
+        tiles = [{"n": on["staff_id"].nunique() if not on.empty else 0, "label": "on shift", "icon": "volunteer",
+                  "ids": list(on["event_id"]) if not on.empty else [], "help": "Volunteers on a shift on this day."},
+                 orange, programs, conf]
     elif role == "Lodge & operations":
         recs = day_live.to_dict("records")
         lodge_ev = [e for e in recs if any(str(r).lower().startswith("lodge room") for r in e["rooms"])]
         veh_ev = [e for e in recs if e["vehicles"]]
         room_ev = [e for e in recs if any(not str(r).lower().startswith("lodge room") for r in e["rooms"])]
-        tiles = [{"n": len({r for e in lodge_ev for r in e["rooms"] if str(r).lower().startswith("lodge room")}),
-                  "label": "lodge rooms booked", "icon": "lodge", "ids": [e["event_id"] for e in lodge_ev]},
+        n_lodge = len({r for e in lodge_ev for r in e["rooms"] if str(r).lower().startswith("lodge room")})
+        tiles = [{"n": n_lodge, "label": "lodge room" if n_lodge == 1 else "lodge rooms", "icon": "lodge",
+                  "ids": [e["event_id"] for e in lodge_ev], "help": "Lodge rooms booked on this day."},
                  {"n": len({v for e in veh_ev for v in e["vehicles"]}), "label": "vehicles in use", "icon": "vehicle",
-                  "ids": [e["event_id"] for e in veh_ev]},
+                  "ids": [e["event_id"] for e in veh_ev], "help": "Vehicles booked on this day."},
                  {"n": sum(1 for e in room_ev for r in e["rooms"] if not str(r).lower().startswith("lodge room")),
-                  "label": "room bookings", "icon": "room", "ids": [e["event_id"] for e in room_ev]}, conf]
+                  "label": "room bookings", "icon": "room", "ids": [e["event_id"] for e in room_ev],
+                  "help": "Rooms booked on this day, outside the lodge."}, conf]
     elif role == "Group reservations":
         groups = day_live[day_live["event_type"].isin(C.GROUP_EVENT_TYPES)]
         pend = day_live[day_live["status"].isin(C.PENDING_STATUSES)]
         tiles = [{"n": len(groups), "label": "groups" if len(groups) != 1 else "group", "icon": "group",
-                  "ids": list(groups["event_id"])},
-                 {"n": len(pend), "label": "on hold or requested", "icon": "waiting", "ids": list(pend["event_id"])},
+                  "ids": list(groups["event_id"]), "help": "Group bookings on this day."},
+                 {"n": len(pend), "label": "pending", "icon": "waiting", "ids": list(pend["event_id"]),
+                  "help": "Bookings on hold or requested, not confirmed yet."},
                  programs, conf]
     else:
         working = work["staff_id"].nunique() if not work.empty else 0
-        second = {"n": working, "label": "people working" if working != 1 else "person working", "icon": "staff",
-                  "ids": list(work["event_id"]) if not work.empty else []}
+        second = {"n": working, "label": "on shift", "icon": "staff", "ids": list(work["event_id"]) if not work.empty
+                  else [], "help": "People working on this day: on a lesson, a shift or a duty."}
         if role == "Program manager":
             found = _waiting(ctx)
             waiting = avail.to_approve(found)
-            second = {"n": waiting, "icon": "approve", "label": _after_number(found, "to approve"),
+            # "3 to approve" whatever it is; which kinds ("1 availability answer and 2 time-off requests") is in
+            # its help, and in the line in the rail.
+            second = {"n": waiting, "icon": "approve", "label": "to approve",
+                      "help": f"{avail.label(found)}." if waiting else "Nothing is waiting for your approval.",
                       "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
         tiles = [programs, second, red, orange, conf]
     with st.container(key="rb_kpis", horizontal=True):
         for i, t in enumerate(tiles):
             _tile_button(i, t, day)
-    if st.session_state.pop("_rb_goto", None) == "team" and ui.PAGES.get("team") is not None:
-        st.switch_page(ui.PAGES["team"])
 
 
 # ---------------------------------------------------------------------------

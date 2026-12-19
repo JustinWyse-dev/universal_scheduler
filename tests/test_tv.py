@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
@@ -75,7 +76,10 @@ def test_lessons_drop_off_once_over_and_the_next_day_is_named():
 
 def test_pages_and_states():
     rows = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 08:00")).rows
-    assert [len(p) for p in tv.pages(rows, 2)] == [2, 2, 1]
+    # The first lesson has a volunteer under its instructor: a line more, so it weighs 1.5 and has a page alone.
+    assert [tv.weight(r) for r in rows] == [1.5, 1, 1, 1, 1]
+    assert [len(p) for p in tv.pages(rows, 2)] == [1, 2, 2]
+    assert [len(p) for p in tv.pages(rows[1:], 2)] == [2, 2]
     assert tv.pages([], 9) == [[]]
     t = pd.Timestamp
     assert tv.state_of(t(f"{SAT} 09:00"), t(f"{SAT} 10:00"), datetime.fromisoformat(f"{SAT} 06:00")) == "later"
@@ -122,6 +126,138 @@ def test_demo_day_keeps_the_sample_board_busy():
     assert tv.demo_day(df, DAY) == DAY
     assert tv.demo_day(df, date(2026, 12, 1)) == DAY  # before the sheet: its first lesson day
     assert tv.demo_day(df, date(2027, 1, 5)) == date(2026, 12, 13)  # after it: its last
+
+
+def _plain(**kw) -> tv.Row:
+    t0 = pd.Timestamp(f"{SAT} 09:00")
+    row = tv.Row("p", t0, t0 + pd.Timedelta(hours=1), "Ski lesson", "A.B.", ["Ana Avalanche"], 0,
+                 C.SKI_DEFAULT_LOCATION, False, False)
+    return replace(row, **kw)
+
+
+def test_a_page_of_lessons_with_volunteers_and_horses_holds_fewer_rows():
+    """Each page had TV_ROWS_PER_PAGE equal rows, so a lesson with volunteers, horses and what it's short under its
+    instructor ran onto the lessons above and below it. A row now weighs 1, plus .5 for each line more; a page holds
+    rows weighing at most TV_ROWS_PER_PAGE (still the cap), and each row is drawn as tall as its weight."""
+    plain = _plain()
+    busy = _plain(event_id="b", volunteers=2, horses=["Biscuit", "Clover"], short="Needs 1 more staff")
+    named = _plain(event_id="n", lesson="Priority Booking Ski & Snowboard Single Lesson")
+    crowd = _plain(event_id="c", instructors=["Ana Avalanche", "Ben Bluebird", "Flo Flurry"])
+    assert tv.weight(plain) == 1 and tv.weight(named) == 1.5  # a long name takes a second line (and stops there)
+    assert tv.weight(_plain(volunteers=1)) == 1.5 and tv.weight(crowd) == 1.5
+    assert tv.weight(busy) == 2  # the line under the instructor is long enough to take two
+    cap = C.TV_ROWS_PER_PAGE
+    assert [len(p) for p in tv.pages([plain] * 20, cap)] == [cap, cap, 2]
+    heavy = tv.pages([busy] * 20, cap)
+    assert len(heavy[0]) < cap and all(sum(tv.weight(r) for r in p) <= cap for p in heavy)
+    assert sum(len(p) for p in heavy) == 20
+    mixed = tv.pages([plain, busy, named, plain] * 4, cap)
+    assert all(sum(tv.weight(r) for r in p) <= cap for p in mixed)
+    # Drawn: a page is a grid of half-rows (twice the cap) and each row spans twice its weight.
+    page = tv_view.board_html(tv.Board(DAY, [plain, busy, named], []), as_of="", per_page=cap)
+    assert f"--tv-units:{2 * cap}" in page
+    spans = re.findall(r"role='row' style='grid-row:span (\d+)'", page)
+    assert spans == ["2", "4", "3"]
+
+
+def test_what_is_under_the_instructor_is_one_line():
+    """Volunteers, horses and what it's still short were a line each; now one line, joined with " · ", with what
+    it's short in its own color and mark."""
+    busy = _plain(volunteers=2, horses=["Biscuit", "Clover"], short="Needs 1 more staff")
+    page = tv_view.board_html(tv.Board(DAY, [busy], []), as_of="")
+    [under] = re.findall(r"<small class='tv-under'>(.*?)</small>", page)
+    assert under == ("+ 2 volunteers · Horses: Biscuit, Clover · <span class='tv-short'><span aria-hidden='true'>"
+                     "! </span>Needs 1 more staff</span>")
+    assert tv.extras(_plain(volunteers=1, horses=["Biscuit"])) == ["+ 1 volunteer", "Horse: Biscuit"]  # real plurals
+    assert "tv-under" not in tv_view.board_html(tv.Board(DAY, [_plain()], []), as_of="")  # nothing under: no line
+
+
+def test_no_row_or_shift_is_cut_short_on_the_wall():
+    """The rows and the shifts band, as the styles say: a row never draws past its own box, a lesson's name may
+    take two lines instead of ending in "…", and a shift line wraps instead of cutting its marks off."""
+    css = tv_view.page_css(kiosk=True)
+
+    def rule(selector: str) -> str:
+        found = re.search(r"(?m)^" + re.escape(selector) + r" \{(.*?)\}", css, flags=re.S)
+        assert found, selector
+        return found.group(1)
+
+    assert "overflow: hidden" in rule(".tv-row")
+    assert "-webkit-line-clamp: 2" in rule(".tv-name") and "nowrap" not in rule(".tv-name")
+    assert "grid-template-rows: repeat(var(--tv-units)" in rule(".tv-page")
+    shift = rule(".tv-shifts li")
+    assert "-webkit-line-clamp: 2" in shift and "nowrap" not in shift and "ellipsis" not in shift
+    assert all("white-space: nowrap" in rule(s) for s in (".tv-want", ".tv-offered", ".tv-upd"))
+    # Who it's for and where are smaller type, so a long place name wraps inside a plain row.
+    assert "font-size: .8em" in rule(".tv-who, .tv-where")
+
+
+def test_the_tail_of_a_g_is_never_cut_off():
+    """A cell, a lesson's name and a shift line cut off what runs past them, and their lines are set tighter than
+    the letters are tall, so "Morgan" read "Morqan". Each now keeps room under its last line for the tails."""
+    css = tv_view.page_css(kiosk=True)
+
+    def rule(selector: str) -> str:
+        found = re.search(r"(?m)^" + re.escape(selector) + r" \{(.*?)\}", css, flags=re.S)
+        assert found, selector
+        return found.group(1)
+
+    assert "overflow: hidden" in rule(".tv-c") and "padding-bottom: .15em" in rule(".tv-row .tv-c")
+    for selector in (".tv-name", ".tv-shifts li"):
+        body = rule(selector)
+        assert "overflow: hidden" in body and "padding-bottom: .15em" in body and "margin-bottom: -.15em" in body
+
+
+def test_a_page_holds_one_fewer_lesson_for_each_band():
+    """Under "No instructor" above the lessons and "Shifts to pick up" below them, a page of TV_ROWS_PER_PAGE
+    plain rows left each lesson's two lines no air above or below. Each band (out of date, no instructor, shifts
+    to pick up) now takes one lesson off a page."""
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    rows = [_plain(event_id=f"r{i}") for i in range(20)]
+    missing = [_plain(event_id="x", instructors=[], needs=True)]
+    shift = tv.Shift("s1", pd.Timestamp(f"{SAT} 13:00"), pd.Timestamp(f"{SAT} 14:00"), "Ski lesson",
+                     [("instructor", "Needs an instructor")])
+    cap = C.TV_ROWS_PER_PAGE
+
+    def first_page(**kw) -> tuple[int, str]:
+        html = tv_view.board_html(tv.Board(DAY, rows, kw.pop("needs", [])), as_of="", now=now, **kw)
+        page = html.split("<section class='tv-page'")[1]
+        return len(re.findall(r"role='row' style=", page)), html
+
+    n, html = first_page()
+    assert n == cap and f"--tv-units:{2 * cap}" in html
+    n, html = first_page(shifts=[shift])
+    assert "tv-shifts" in html and n == cap - 1 and f"--tv-units:{2 * (cap - 1)}" in html
+    n, html = first_page(shifts=[shift], needs=missing)
+    assert "tv-needs" in html and n == cap - 2 and f"--tv-units:{2 * (cap - 2)}" in html
+    n, html = first_page(shifts=[shift], needs=missing, stale_minutes=200)
+    assert "tv-stale" in html and n == cap - 3
+    n, _ = first_page(shifts=[shift], needs=missing, per_page=4)
+    assert n == 4  # a page size asked for is kept
+
+
+def test_offsite_says_so_once_and_a_light_row_keeps_its_line():
+    """A booking whose place is only "Offsite" read "OFFSITE Offsite"; the program over a lesson with no
+    instructor was pale grey on the row's pale red; and two white "Starting soon" rows ran together, their line
+    white on white."""
+    page = tv_view.board_html(tv.Board(DAY, [_plain(where="Offsite", offsite=True),
+                                             _plain(event_id="q", where="Juniper Hollow", offsite=True)], []), as_of="")
+    wheres = re.findall(r"<div class='tv-c tv-where' role='cell'>(.*?)</div>", page)
+    assert wheres == ["<span class='tv-offsite'>Offsite</span>", "<span class='tv-offsite'>Offsite</span> Juniper Hollow"]
+    css = tv_view.page_css(kiosk=True)
+    assert re.search(r"\.tv-row\.needs \.tv-prog \{\{? ?color: #5C1F1A", css)
+    assert re.search(r"\.tv-row\.is-next, \.tv-row\.needs \{\{? ?border-bottom-color: rgba\(0,33,58,\.2\)", css)
+
+
+def test_who_and_where_get_the_room_they_need():
+    """Where (in smaller type) may take two lines in a plain row ("McGrath Mountain Center" on a narrow board);
+    a longer one, or a long "who", makes its row taller instead of being cut off at the row's edge."""
+    assert tv.weight(_plain(where="McGrath Mountain Center")) == 1
+    assert tv.weight(_plain(where="Somewhere far away", offsite=True)) == 1
+    far = "A partner's lodge up the canyon, past the reservoir and the old mill"
+    assert tv.weight(_plain(where=far, offsite=True)) > 1
+    assert tv.weight(_plain(who="Staff training")) == 1
+    assert tv.weight(_plain(who="Two families and their guests from out of town")) > 1
 
 
 # ---------------------------------------------------------------------------
@@ -189,6 +325,25 @@ def test_the_board_lists_shifts_to_pick_up_without_names():
     band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
     assert band.count("<li>") == C.TV_SHIFTS_SHOWN
     assert "Offered on Home" not in band  # nothing offered in Roundup yet
+
+
+def test_a_shift_leads_with_what_it_needs_so_the_mark_is_never_cut_off():
+    """The band cut each line at its end with "…", and the end was the "✕ Needs an instructor" mark. Each shift
+    now leads with its marks, then when and what it is, and takes a second line when it's long."""
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    shifts = tv.open_shifts(_week(), now)
+    shifts[0] = replace(shifts[0], offered=True)
+    page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=now, shifts=shifts,
+                              changes=tv.Changes(shifts={shifts[0].event_id: now}))
+    items = re.findall(r"<li[^>]*>(.*?)</li>", re.search(r"<section class='tv-shifts'.*?</section>", page,
+                                                          flags=re.S).group(0))
+    assert len(items) == len(shifts[:C.TV_SHIFTS_SHOWN])
+    for s, item in zip(shifts, items):
+        marks, _, rest = item.partition(" <b>")
+        assert marks.startswith("<span class='tv-want") and rest.startswith(tv_view._when(s.start, now)), item
+        assert all(words in marks for _, words in s.needs) and s.what in rest
+    first = items[0].partition(" <b>")[0]
+    assert "Offered on Home" in first and "Just updated" in first
 
 
 def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
