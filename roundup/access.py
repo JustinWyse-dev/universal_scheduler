@@ -131,6 +131,11 @@ SR_ONLY = ("position:absolute !important; width:1px !important; height:1px !impo
 
 _ICON = '[data-testid="stIconMaterial"]'
 
+# Every row with a page's title and Help beside it: help.title's (rb_title_<page>) and the toolbars' (help.title_row).
+PAGE_TITLE_ROW = '[class*="st-key-rb_title_"]'
+TITLE_ROWS = (f':is({PAGE_TITLE_ROW}, .st-key-cal_title, .st-key-home_title, .st-key-prog_title, '
+              '.st-key-prog_term_title, .st-key-needs_title)')
+
 _READABLE_CSS = f"""
 html, body, p, li, dd, dt, label, input, textarea, select, td, th, caption, h1, h2, h3, h4, h5, h6,
 .stMarkdown, .rb-app, .rb-wordmark, .rb-heading, .rb-calhead, .rb-dayhead, .rb-agenda-day,
@@ -201,15 +206,19 @@ RESPONSIVE_CSS = f"""
   h1 {{ font-size: 1.6rem !important; }}
   .rb-kv {{ grid-template-columns: 1fr; gap: 0; }}
   .rb-kv dd {{ margin-bottom: .55rem; }}
-  .st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-needs_title p, .st-key-cal_title h1,
-  .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1 {{ font-size: 1.15rem !important;
-    white-space: normal !important; }}
+  .st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1,
+  .st-key-prog_term_title h1 {{ font-size: 1.15rem !important; white-space: normal !important; }}
   /* The day or week title takes its own line above the arrows, and wraps there (the page's styles keep a
      title on one line on a computer). */
   [data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
   [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title),
   [data-testid="stLayoutWrapper"]:has(> .st-key-needs_title) {{ flex: 1 1 100% !important; order: -1;
     min-width: 0 !important; }}
+  /* Help beside a title shows only its icon (a screen reader still hears "Help"), so even at extra-large text
+     the title keeps room for its longest word beside it and no word breaks in two. */
+  {TITLE_ROWS} [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] {{ {SR_ONLY} }}
+  {TITLE_ROWS} [data-testid="stPopoverButton"] div[aria-hidden="true"] {{ display: none !important; }}
+  {TITLE_ROWS} > [data-testid="stElementContainer"]:has(h1) {{ max-width: calc(100% - 3.5rem) !important; }}
   /* Calendar: Today, back, forward and the view menu share one line under the title. */
   .st-key-cal_toolbar {{ flex-wrap: wrap !important; row-gap: .4rem !important; }}
   .st-key-cal_toolbar .st-key-cal_view_menu,

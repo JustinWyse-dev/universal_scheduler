@@ -1330,14 +1330,38 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {{ white-space:normal !important;
   overflow:visible !important; text-overflow:clip !important; }}
 [data-testid="stButtonGroup"] > div {{ flex-wrap:wrap !important; row-gap:.35rem; overflow:visible !important; }}
-.st-key-cal_title p, .st-key-home_title p, .st-key-prog_title p, .st-key-needs_title p,
-.st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1 {{ font-family:{C.HEADING_FONT_STACK};
-  font-weight:700; font-size:1.3rem !important; color:var(--rb-heading); margin:.2rem 0 0 0 !important;
-  padding:0 !important; line-height:1.3 !important; white-space:nowrap; letter-spacing:.01em; }}
-/* The title keeps its full width; the row wraps (the date box moves down) before the title is cut off. */
+/* A toolbar's title (the day or week shown), with Help beside it (help.title_row): the h1 only, never the Help
+   button's label. Streamlit pulls a text block up 1rem under its last line; here the block is just its words,
+   so the row centres the words on the buttons beside them (Today, the arrows, Help). */
+.st-key-cal_title h1, .st-key-home_title h1, .st-key-prog_title h1, .st-key-needs_title h1,
+.st-key-prog_term_title h1 {{ font-family:{C.HEADING_FONT_STACK};
+  font-weight:700; font-size:1.3rem !important; color:var(--rb-heading); margin:0 !important;
+  padding:0 !important; line-height:1.3 !important; letter-spacing:.01em; }}
+.st-key-cal_title [data-testid="stMarkdownContainer"]:has(h1), .st-key-home_title [data-testid="stMarkdownContainer"]:has(h1),
+.st-key-prog_title [data-testid="stMarkdownContainer"]:has(h1), .st-key-prog_term_title [data-testid="stMarkdownContainer"]:has(h1),
+.st-key-needs_title [data-testid="stMarkdownContainer"]:has(h1) {{ margin-bottom:0 !important; }}
+/* The title and Help keep their full width while a row of their own has room for them: the row wraps (the date
+   box moves down) first. Only a title too long for that (extra-large text in a narrow window) wraps, between
+   words. */
 [data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
 [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title),
 [data-testid="stLayoutWrapper"]:has(> .st-key-needs_title) {{ min-width: fit-content; }}
+/* Any title with Help beside it (help.title, help.title_row) wraps between words, never inside one: it is never
+   narrower than its longest word (Streamlit lets a heading break anywhere), and it always leaves Help its room. */
+{access.TITLE_ROWS} > [data-testid="stElementContainer"]:has(h1) {{ min-width:auto !important;
+  max-width:calc(100% - 7rem) !important; }}
+{access.TITLE_ROWS} h1 {{ word-break:normal !important; overflow-wrap:break-word !important; }}
+/* A page's title row (help.title) measures its own width: where the title's longest word and Help's label don't
+   both fit beside each other (large text in a narrow window, or with the side menu open), Help shows only its
+   icon, as on a phone (a screen reader still hears "Help"); narrower still, the title's text gets smaller. */
+{access.PAGE_TITLE_ROW} {{ container: rb-title / inline-size; }}
+@container rb-title (max-width: 22rem) {{
+  {access.PAGE_TITLE_ROW} [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] {{ {access.SR_ONLY} }}
+  {access.PAGE_TITLE_ROW} [data-testid="stPopoverButton"] div[aria-hidden="true"] {{ display:none !important; }}
+  {access.PAGE_TITLE_ROW} > [data-testid="stElementContainer"]:has(h1) {{ max-width:calc(100% - 3.5rem) !important; }}
+}}
+@container rb-title (max-width: 18rem) {{ {access.PAGE_TITLE_ROW} h1 {{ font-size:1.6rem !important; }} }}
+@container rb-title (max-width: 14.5rem) {{ {access.PAGE_TITLE_ROW} h1 {{ font-size:1.4rem !important; }} }}
 .rb-h2 {{ font-size:1.2rem !important; margin:1.1rem 0 .35rem 0 !important; padding:0 !important; }}
 .rb-board-wrap:focus-visible {{ outline: 3px solid var(--rb-link); outline-offset: 2px; }}
 /* "Needs attention" under the header on every page: one line of counts for the day being looked at. */

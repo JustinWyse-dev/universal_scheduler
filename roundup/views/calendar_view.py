@@ -60,6 +60,7 @@ from streamlit_calendar import calendar
 
 from .. import access, calendars, readiness, theme
 from .. import config as C
+from .. import help as page_help
 from .. import data, rules, ui
 
 PAGE = "calendar"
@@ -134,11 +135,12 @@ def _title(view: str, first: date, last: date) -> str:
     if view == "Month":
         return f"{first:%B %Y}"
     # As Outlook writes them: "December 14–18, 2026" (a closed en dash inside one month), spaced across months.
+    # Word joiners (U+2060, never seen or read out) keep "14–18" whole when a long title wraps.
     if first.year != last.year:
         return f"{first:%B} {first.day}, {first.year} – {last:%B} {last.day}, {last.year}"
     if first.month != last.month:
         return f"{first:%B} {first.day} – {last:%B} {last.day}, {last.year}"
-    return f"{first:%B} {first.day}–{last.day}, {last.year}"
+    return f"{first:%B} {first.day}\u2060–\u2060{last.day}, {last.year}"
 
 
 def _go(step: int) -> None:
@@ -863,9 +865,8 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool):
                   help=f"Go to {today:%A, %B} {today.day}")
         st.button("", key="cal_prev", on_click=_go, args=(-1,), icon=":material/chevron_left:", help="Back")
         st.button("", key="cal_next", on_click=_go, args=(1,), icon=":material/chevron_right:", help="Forward")
-        with st.container(key="cal_title", width="stretch"):
-            st.markdown(ui.page_title("Calendar", _title(view, first, last)) + ("" if view == "Agenda" else AGENDA_HINT),
-                        unsafe_allow_html=True, anchors=False)
+        with page_help.title_row("cal_title"):
+            page_help.title_beside(PAGE, "Calendar", _title(view, first, last), "" if view == "Agenda" else AGENDA_HINT)
         # A phone has no room for five choices in a row, or for a five-day grid.
         views = [v for v in VIEWS if v != "Work week" or view == v] if phone else list(VIEWS)
         key = "cal_view_menu" if phone else "cal_view_w"

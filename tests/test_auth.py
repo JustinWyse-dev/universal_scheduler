@@ -15,6 +15,8 @@ import pytest
 
 from roundup import auth
 
+from .test_pages import errors
+
 ROLE_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
 ADMIN = auth.ADMIN_ROLE
 ROOT = Path(__file__).resolve().parents[1]
@@ -497,7 +499,7 @@ def azure(monkeypatch, tmp_path):
         for k, v in (query or {}).items():
             at.query_params[k] = v
         at.run()
-        assert [str(e.value)[:300] for e in at.exception] == []
+        assert errors(at) == []  # with sign-in on, a page that broke shows no details: errors() still says so
         return at
     return run
 
@@ -544,7 +546,7 @@ def test_an_admin_views_as_anyone_starting_as_leadership(azure):
     assert "__rbSessionCheck" in scripts and "__rbSignIn" in scripts
     assert auth.signin_key(auth.signed_in_user(headers(ADMIN))) in scripts and "pat.example@" not in scripts
     at.selectbox(key="view_role").set_value("Staff member").run()
-    assert not at.exception
+    assert errors(at) == []
     name = _sample_name(at.session_state["view_person"])
     assert html.escape(f"Admin viewing as Staff member · {name}") in _text(at)
 
@@ -586,7 +588,7 @@ def test_an_admins_change_is_saved_as_the_role_viewed_as_and_marked(azure):
     who = at.session_state["view_person"]
     assert "Admin viewing as Staff member" in _text(at)
     at.button(key="my-o-save").click().run()  # "Ask for time off", as that staff member
-    assert not at.exception
+    assert errors(at) == []
     db = at.session_state["_rb_store_sample"]
     last = db.rows("audit_log").iloc[-1]
     assert last["role"] == "Staff member" and last["table_name"] == "availability_exceptions"

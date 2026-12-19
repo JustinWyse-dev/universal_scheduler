@@ -21,6 +21,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
+from .. import help as page_help
 from .. import planning, rules, ui
 from ..ics import to_ics
 from . import answer, assign
@@ -205,7 +206,7 @@ def render(ctx: ui.Context) -> None:
     picked = _person(ctx)
     if picked is None:
         with head:
-            ui.show_title("My schedule", "My schedule")
+            page_help.title(PAGE, "My schedule")
         if ctx.view.role in PERSONAL:
             st.info(UNMATCHED, icon=":material/link_off:")
         else:
@@ -215,7 +216,7 @@ def render(ctx: ui.Context) -> None:
     first = ui.current_day(ctx)
     last = first + timedelta(days=C.MY_SCHEDULE_DAYS - 1)
     with head:
-        ui.show_title("My schedule", f"{name}'s schedule" if ctx.view.role not in PERSONAL else "My schedule")
+        page_help.title(PAGE, "My schedule", shown=f"{name}'s schedule" if ctx.view.role not in PERSONAL else "")
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="my_toolbar"):
         st.button("Today", key="my_today", on_click=ui.set_day, args=(ui.today(ctx),))
         st.button("", key="my_prev", on_click=ui.shift_day, args=(-C.MY_SCHEDULE_DAYS,), icon=":material/chevron_left:")

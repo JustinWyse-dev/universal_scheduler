@@ -150,13 +150,56 @@ def _rule(css: str, selector: str) -> str:
 
 def test_phone_titles_wrap_on_their_own_line():
     phone = _phone_rules(access.RESPONSIVE_CSS)
-    # Open needs' heading runs off a phone's edge otherwise: the page keeps titles on one line (ui.py sets
-    # nowrap and min-width: fit-content), and a phone overrides both.
+    # Open needs' heading runs off a phone's edge otherwise: the page keeps a title on one line while a row of its
+    # own has room (ui.py: min-width: fit-content), and a phone puts it on its own line, where it wraps.
     assert "white-space: normal !important" in _rule(phone, ".st-key-needs_title h1")
     own_line = _rule(phone, '[data-testid="stLayoutWrapper"]:has(> .st-key-needs_title)')
     assert "min-width: 0 !important" in own_line and "flex: 1 1 100% !important" in own_line
     for title in ("cal", "home", "prog"):
         assert f":has(> .st-key-{title}_title)" in phone
+    # A title row outside a toolbar (the school district's term) is styled like them, but never moved to the
+    # top of the page: that would put it above the header.
+    assert ".st-key-prog_term_title h1" in phone and ":has(> .st-key-prog_term_title)" not in phone
+
+
+def test_help_beside_a_title_never_splits_a_word():
+    """A title with Help beside it (help.title, help.title_row) wraps between words, never inside one: at extra-large
+    text on a phone, "Assignments" or "Team availability" broke in two once Help took its room. The title is never
+    narrower than its longest word and always leaves Help its room; on a phone Help shows only its icon (still
+    "Help" to a screen reader), so the title has the room it needs."""
+    from datetime import date
+
+    from roundup import ui
+    rows = access.TITLE_ROWS
+    for key in ("rb_title_", "cal_title", "home_title", "prog_title", "prog_term_title", "needs_title"):
+        assert key in rows
+    ui_src = Path(ui.__file__).read_text(encoding="utf-8")
+    assert ('{access.TITLE_ROWS} > [data-testid="stElementContainer"]:has(h1) {{ min-width:auto !important;\n'
+            '  max-width:calc(100% - 7rem) !important; }}') in ui_src
+    assert "{access.TITLE_ROWS} h1 {{ word-break:normal !important; overflow-wrap:break-word !important; }}" in ui_src
+    assert "white-space:nowrap" not in ui_src[ui_src.index(".st-key-cal_title h1, .st-key-home_title h1"):][:400]
+    phone = _phone_rules(access.RESPONSIVE_CSS)
+    label = _rule(phone, f'{rows} [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"]')
+    assert "clip:rect(0,0,0,0)" in label and "display: none" not in label  # hidden on screen, still read out
+    assert "display: none !important" in _rule(phone, f'{rows} [data-testid="stPopoverButton"] div[aria-hidden="true"]')
+    assert "max-width: calc(100% - 3.5rem) !important" in _rule(
+        phone, f'{rows} > [data-testid="stElementContainer"]:has(h1)')
+    # Only Help beside a title: a Help button anywhere else keeps its word.
+    assert '[class*="st-key-rb_help_"]' not in phone
+    # Not only on a phone: a page's title row too narrow for its longest word and Help's label (extra-large text
+    # with the side menu open, "Assignments" at 1024px) shows Help's icon alone, then a smaller title.
+    row = access.PAGE_TITLE_ROW
+    assert row in rows
+    assert "{access.PAGE_TITLE_ROW} {{ container: rb-title / inline-size; }}" in ui_src
+    narrow = ui_src[ui_src.index("@container rb-title (max-width: 22rem)"):][:600]
+    assert '{access.PAGE_TITLE_ROW} [data-testid="stPopoverButton"] [data-testid="stMarkdownContainer"] {{ {access.SR_ONLY} }}' in narrow
+    assert '{access.PAGE_TITLE_ROW} [data-testid="stPopoverButton"] div[aria-hidden="true"] {{ display:none !important; }}' in narrow
+    assert "max-width:calc(100% - 3.5rem) !important" in narrow
+    assert "@container rb-title (max-width: 18rem) {{ {access.PAGE_TITLE_ROW} h1 {{ font-size:1.6rem !important; }} }}" in ui_src
+    assert "@container rb-title (max-width: 14.5rem) {{ {access.PAGE_TITLE_ROW} h1 {{ font-size:1.4rem !important; }} }}" in ui_src
+    # A week's dates stay whole when a long title wraps ("December 14–18, 2026").
+    from roundup.views import calendar_view
+    assert "14\u2060–\u206018" in calendar_view._title("Week", date(2026, 12, 14), date(2026, 12, 18))
 
 
 def test_phone_calendar_toolbar_keeps_to_one_line():

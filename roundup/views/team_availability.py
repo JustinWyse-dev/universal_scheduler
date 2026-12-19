@@ -25,6 +25,7 @@ import streamlit as st
 
 from .. import avail, icons, people as people_mod, planning, ui
 from .. import config as C
+from .. import help as page_help
 from . import assign
 
 PAGE = "team"
@@ -284,7 +285,7 @@ def rules_week(d: date) -> date:
 # ---------------------------------------------------------------------------
 def render(ctx: ui.Context) -> None:
     assign.show_done()
-    ui.show_title("Team availability", "Team availability")
+    page_help.title(PAGE, "Team availability")
     today = ui.today(ctx)
     who, dept = _filters(ctx)
     people = _people(ctx, who, dept)

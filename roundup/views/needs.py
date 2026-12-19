@@ -27,6 +27,7 @@ import streamlit as st
 
 from .. import calendars, catalog, data, icons, offers, skiseason
 from .. import config as C
+from .. import help as page_help
 from .. import needs as needs_mod
 from .. import rules, ui
 from .. import store as rstore
@@ -474,8 +475,8 @@ def render(ctx: ui.Context) -> None:
                   help="Previous day")
         st.button("", key="needs_next", on_click=ui.shift_day, args=(1,), icon=":material/chevron_right:",
                   help="Next day")
-        with st.container(key="needs_title", width="stretch"):
-            st.markdown(f"<h1>Open needs · {day:%A, %B} {day.day}</h1>", unsafe_allow_html=True, anchors=False)
+        with page_help.title_row("needs_title"):
+            page_help.title_beside(PAGE, "Open needs", f"Open needs · {day:%A, %B} {day.day}")
         st.date_input("Go to a day", value=None, key="needs_pick", on_change=_picked, format="MM/DD/YYYY",
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
     # Before anything is drawn, so the page behind a pop-up opened from an event's details names its booking.

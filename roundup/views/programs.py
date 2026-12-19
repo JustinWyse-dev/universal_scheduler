@@ -31,6 +31,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
+from .. import help as page_help
 from .. import catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skiseason, skisync, ui
 from ..sources import equestrian, ski
 from .prepare import reader as sf_reader
@@ -155,8 +156,8 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None)
                   help="Previous week")
         st.button("", key="prog_next", on_click=_step, args=(1,), icon=":material/chevron_right:", help=why,
                   disabled=stop)
-        with st.container(key="prog_title", width="stretch"):
-            ui.show_title(_page_name(cal), f"Week of {span}")
+        with page_help.title_row("prog_title"):
+            page_help.title_beside(PAGE, _page_name(cal), f"Week of {span}")
     return [monday + timedelta(days=i) for i in range(7)]
 
 
@@ -1917,9 +1918,10 @@ def render(ctx: ui.Context) -> None:
     vkey = C.CALENDARS[cal].get("view", "week")
     vkey = vkey if vkey in VIEWS else "week"
     view = VIEWS[vkey]
-    if view is view_school:
+    if view is view_school:  # a term, not a week: the program's name as the title, Help beside it
         days = []
-        ui.show_title(_page_name(cal))
+        with page_help.title_row("prog_term_title"):  # styled as prog_title, but no toolbar to sit above
+            page_help.title_beside(PAGE, _page_name(cal), calendars.label(cal))
     else:
         days = _week_bar(ctx, _week(ctx), cal, _data_end(ctx, vkey))
     if phone:

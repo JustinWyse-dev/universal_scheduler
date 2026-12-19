@@ -18,6 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
+from .. import help as page_help
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
 from ..store import ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, SELF_APPROVED, NotAllowed
@@ -1097,7 +1098,7 @@ def _log_tab(ctx: ui.Context) -> None:
 def render(ctx: ui.Context) -> None:
     show_done()
     day = ui.current_day(ctx)
-    ui.show_title("Assignments", "Assignments")
+    page_help.title(PAGE, "Assignments")
     can_any = any(ctx.can(r) for r in ("assignments", "duties", "availability", "horses"))
     if can_any:
         st.caption("Plan who and what goes where. New plans start as drafts that only planners see; publish them "

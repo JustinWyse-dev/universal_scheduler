@@ -40,7 +40,12 @@ def run_page(monkeypatch, page: str, role: str | None = None, query: dict | None
 
 
 def errors(at: AppTest) -> list[str]:
-    return [str(e.value)[:300] for e in at.exception]
+    """What broke: every exception the page shows, and "This page couldn't load" (app.py runs each page through
+    help.run_page, which shows that in place of a page that raised; with sign-in on, a deployed copy, it hides
+    the details, so only that message says the page broke)."""
+    from roundup import help as page_help
+    found = [str(e.value)[:300] for e in at.exception]
+    return found + [page_help.BROKE for m in at.markdown if page_help.BROKE in m.value]
 
 
 def h1s(at: AppTest) -> list[str]:
@@ -52,19 +57,51 @@ def h1s(at: AppTest) -> list[str]:
     return found
 
 
+def helps(at: AppTest) -> int:
+    """How many Help pop-overs the page shows (help.button)."""
+    def count(node) -> int:
+        n, proto = 0, getattr(node, "proto", None)
+        if proto is not None and hasattr(proto, "WhichOneof"):
+            try:
+                n = int(proto.WhichOneof("type") == "popover" and proto.popover.label == "Help")
+            except (TypeError, ValueError):
+                pass
+        return n + sum(count(child) for child in getattr(node, "children", {}).values())
+    return count(at.main)
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_opens(monkeypatch, page):
+    """Each page opens with its one h1 and one Help beside it (help.title, or help.title_beside in a toolbar)."""
     at = run_page(monkeypatch, page)
     assert errors(at) == []
     heads = h1s(at)
     assert len(heads) == 1 and heads[0].startswith(PAGES[page]), heads
+    assert helps(at) == 1
 
 
 @pytest.mark.parametrize("role", C.VIEW_ROLES)
 @pytest.mark.parametrize("page", ["home", "programs", "needs", "conflicts", "my", "my-availability", "team",
                                   "assign", "prepare"])
 def test_every_role_opens_its_main_pages(monkeypatch, page, role):
-    assert errors(run_page(monkeypatch, page, role)) == []
+    """Every role, every main page: no error, one h1 and one Help (the display role gets only the TV board,
+    which has neither)."""
+    at = run_page(monkeypatch, page, role)
+    assert errors(at) == []
+    board = role == C.DISPLAY_ROLE
+    assert (len(h1s(at)), helps(at)) == ((0, 0) if board else (1, 1)), (page, role)
+
+
+@pytest.mark.parametrize("cal", sorted(C.CALENDARS))
+def test_every_program_has_one_title_with_help_beside_it(monkeypatch, cal):
+    """Each program's board (the ski section, the school district's term, a week of cards...): one h1 that
+    names the program, and one Help."""
+    import html
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": cal})
+    assert errors(at) == []
+    heads = [html.unescape(h) for h in h1s(at)]
+    assert len(heads) == 1 and heads[0].startswith(f"Program schedules · {C.CALENDARS[cal]['label']}"), heads
+    assert helps(at) == 1
 
 
 def _html(at: AppTest) -> str:
@@ -324,6 +361,34 @@ def test_with_sign_in_on_the_role_comes_from_entra(monkeypatch):
     at = run_page(monkeypatch, "home")
     assert errors(at) == []
     assert any("doesn't have a Roundup role" in e.value for e in at.error)
+
+
+@pytest.mark.parametrize("signed_in", [False, True], ids=["on this computer", "with sign-in on"])
+def test_a_page_that_breaks_still_fails_these_tests(monkeypatch, signed_in):
+    """app.py runs each page through help.run_page, which shows "This page couldn't load" in place of a page
+    that raised. errors() still reports it: here with the details (folded away), and with sign-in on (a deployed
+    copy, which never shows them) by that message alone. Neither run changes the error option, which is the
+    whole test process's: changed once, it would hide page errors from every test after it."""
+    import streamlit as st
+
+    from roundup import auth
+    from roundup import help as page_help
+    from roundup.views import health
+
+    def broken(ctx):
+        raise RuntimeError("an invented failure")
+
+    monkeypatch.setattr(health, "render", broken)
+    if signed_in:
+        monkeypatch.setenv("ROUNDUP_AUTH", "azure")
+        monkeypatch.setattr(auth, "request_headers", lambda: _principal(["Roundup.Leadership"]))
+    before = st.get_option("client.showErrorDetails")
+    at = run_page(monkeypatch, "health")
+    found = errors(at)
+    assert page_help.BROKE in found
+    assert any("an invented failure" in e for e in found) is not signed_in  # the details only where they show
+    assert "Try again" in [b.label for b in at.button]
+    assert st.get_option("client.showErrorDetails") == before
 
 
 # ---------------------------------------------------------------------------

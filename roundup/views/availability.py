@@ -12,7 +12,10 @@ import streamlit as st
 
 from .. import booking, catalog
 from .. import config as C
+from .. import help as page_help
 from .. import data, rules, ui
+
+PAGE = "availability"
 
 _STATUS_ICON = {"Open": "✔︎ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
 
@@ -37,7 +40,7 @@ _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some s
 
 
 def render(ctx: ui.Context) -> None:
-    st.title("Booking", anchor=False)
+    page_help.title(PAGE, "Booking")
     # Only the open tab is worked out (picking the other one reruns the page). Both forms are always drawn,
     # so what someone filled in on one tab is still there when they come back to it.
     group_tab, time_tab = st.tabs(["Build a group schedule", "Find a time"], key="booking_tab", on_change="rerun")

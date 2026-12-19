@@ -35,7 +35,8 @@ def open_calendar(monkeypatch, **state) -> AppTest:
 
 
 def errors(at: AppTest) -> list[str]:
-    return [str(e.value)[:300] for e in at.exception]
+    from .test_pages import errors as page_errors  # "This page couldn't load" counts too
+    return page_errors(at)
 
 
 def by_key(widgets, key: str):

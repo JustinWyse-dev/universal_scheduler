@@ -19,6 +19,7 @@ import streamlit as st
 
 from .. import avail, icons, planning, people, rules, ui
 from .. import config as C
+from .. import help as page_help
 from . import assign
 from .my_schedule import UNMATCHED
 
@@ -184,10 +185,10 @@ def render(ctx: ui.Context) -> None:
     person = _person(ctx)
     with head:
         if person is None or ctx.view.role in OWN_ROLES:
-            ui.show_title("My availability", "My availability")
+            page_help.title(PAGE, "My availability")
         else:
             name = people.short_name(person["name"]) if person["role"] == "volunteer" else person["name"]
-            ui.show_title("My availability", f"{name}'s availability")
+            page_help.title(PAGE, "My availability", shown=f"{name}'s availability")
     if person is None:
         if ctx.view.role in OWN_ROLES:
             st.info(UNMATCHED, icon=":material/link_off:")

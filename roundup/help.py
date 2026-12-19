@@ -2,14 +2,15 @@
 
 `HELP` holds each page's help (keys are app.make_pages() keys): what the page answers, the two or three
 things to do there, and where its data comes from. A page shows it with `title(PAGE, name)` (its one h1
-with "Help" beside it) or, under a title it draws itself, `ui.help_button(PAGE)`. The pop-over ends with
-the color key, so every page explains its marks the same way.
+with "Help" beside it), or in a toolbar row with `title_row` and `title_beside` (Home, Calendar, Program
+schedules, Open needs: the day or week shown, Help beside it), or under a title it draws itself with
+`ui.help_button(PAGE)`. Every page but the TV board has exactly one. The pop-over ends with the color key, so
+every page explains its marks the same way.
 
-`run_page(nav)` runs the page picked in the menu (once app.py calls it in place of nav.run()): if the page
-breaks, the person sees "This page couldn't load. Your work is saved." with Go to Home and Try again, and the
-details go to the log. On a deployed copy (the public demo, or NAC's server with sign-in on) the page's error
-details aren't shown in the browser. An error outside the page (the header, the sidebar, a fragment's rerun)
-is quiet there only once a page has run on that server, which sets the option for the whole server.
+app.py runs every page through `run_page(nav)`: if the page breaks, the person sees "This page couldn't
+load. Your work is saved." with Go to Home and Try again, and the details go to the log. On a deployed copy
+(the public demo, or NAC's server with sign-in on) error details aren't shown in the browser, from the first
+run on (app.py calls `quiet_errors_when_deployed` right after st.set_page_config), never in a test.
 """
 from __future__ import annotations
 
@@ -192,23 +193,47 @@ def button(page: str) -> None:
         panel(page)
 
 
-def title(page: str, name: str, question: str = "") -> None:
+def title(page: str, name: str, question: str = "", shown: str = "") -> None:
     """The page's one h1 with Help beside it. A question as the title ("Is it free?") keeps the page's name
-    in front for screen readers, so their list of headings still says which page this is."""
-    question = question or (HELP[page].question if page in HELP else "")
-    with st.container(horizontal=True, vertical_alignment="center", key=f"rb_title_{page}"):
+    in front for screen readers, so their list of headings still says which page this is; so do other words
+    shown in place of the name (`shown`, such as "Pat Example's schedule"; ui.page_title). The row never wraps:
+    a long title wraps onto a second line beside Help, so Help never drops under it on a phone. The h1 is as
+    wide as its words, so Help sits right after them on every page, as in the toolbars (title_beside)."""
+    question = question or ("" if shown and shown != name else (HELP[page].question if page in HELP else ""))
+    with st.container(horizontal=True, wrap=False, vertical_alignment="center", gap="small",
+                      key=f"rb_title_{page}"):
         if question:
             st.markdown(question_h1(name, question), unsafe_allow_html=True, anchors=False)
+        elif shown and shown != name:
+            st.markdown(ui.page_title(name, shown), unsafe_allow_html=True, anchors=False)
         else:
-            st.title(name, anchor=False)
+            st.markdown(f"<h1>{_words(name)}</h1>", unsafe_allow_html=True, anchors=False)
         button(page)
+
+
+def title_beside(page: str, name: str, shown: str, extra: str = "") -> None:
+    """A day's or week's title in a page's toolbar row (Home, Calendar, Program schedules, Open needs), with
+    Help beside it. Call it inside the row's title container (`<x>_title`, made with title_row)."""
+    st.markdown(ui.page_title(name, shown) + extra, unsafe_allow_html=True, anchors=False)
+    button(page)
+
+
+def title_row(key: str):
+    """The title's container in a page's toolbar row: the title and Help side by side, never wrapping (on a
+    phone the title takes its own line above the toolbar's buttons and wraps there, beside Help)."""
+    return st.container(key=key, width="stretch", horizontal=True, wrap=False, vertical_alignment="center",
+                        gap="small")
+
+
+def _words(text: str) -> str:
+    """Roundup's own words as HTML: a plain "&" stays as it is ("Staff & hours")."""
+    return html.escape(text, quote=False).replace("&amp;", "&")
 
 
 def question_h1(name: str, question: str) -> str:
     """<h1>: the page's name for screen readers (hidden on screen), then the question. Page names are
     Roundup's own words, so a plain "&" stays as it is ("Staff & hours")."""
-    return (f"<h1><span class='rb-sr'>{html.escape(name, quote=False).replace('&amp;', '&')}: </span>"
-            f"{html.escape(question, quote=False)}</h1>")
+    return f"<h1><span class='rb-sr'>{_words(name)}: </span>{html.escape(question, quote=False)}</h1>"
 
 
 def answer(text: str, ok: bool) -> str:

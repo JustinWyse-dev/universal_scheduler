@@ -16,8 +16,8 @@ from roundup import help, readiness, ui
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = str(ROOT / "tests" / "apps" / "page_runner.py")
-# The pages this package holds, and Find; the others get their Help with one line (ui.help_button) later.
-WITH_HELP = ["staff", "resources", "sales", "prepare", "health", "conflicts", "find"]
+# Every page has Help beside its title (the TV board, which is no page of the menu, has none).
+WITH_HELP = sorted(help.HELP)
 
 
 @pytest.fixture(autouse=True)

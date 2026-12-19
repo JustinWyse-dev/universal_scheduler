@@ -14,6 +14,7 @@ code_reload.drop_stale_modules()
 
 from roundup import avail  # noqa: E402
 from roundup import config as C  # noqa: E402
+from roundup import help as page_help  # noqa: E402  (the alias keeps Python's own help() in reach)
 from roundup import ui  # noqa: E402
 from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_availability,
                           my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
@@ -24,6 +25,9 @@ from roundup.views import search as find  # noqa: E402
 _icon = C.ROOT / C.ICON_PATH
 st.set_page_config(page_title=C.APP_NAME, page_icon=str(_icon) if _icon.exists() else ":material/calendar_month:",
                    layout="wide", initial_sidebar_state="auto")
+# On a deployed copy (the public demo, or NAC's server with sign-in on) an error shows a plain message, never
+# its details, from the first run on: the header and the sidebar too, not only the page. Never in a test.
+page_help.quiet_errors_when_deployed()
 
 
 def page_home():
@@ -155,5 +159,7 @@ ui.page_menu(menu_box, ctx, pages, nav.url_path)
 st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
 ui.header(ctx)
 ui.attention_strip(ctx, nav.url_path)
-nav.run()
+# The page picked in the menu. If it breaks, the person sees "This page couldn't load. Your work is saved."
+# with Go to Home and Try again, and the details go to the log (roundup/help.py).
+page_help.run_page(nav)
 ui.footer()

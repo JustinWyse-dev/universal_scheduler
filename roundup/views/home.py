@@ -26,6 +26,7 @@ import streamlit as st
 
 from .. import calendars
 from .. import config as C
+from .. import help as page_help
 from .. import avail, icons, offers, overlay, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from .. import store as rstore
@@ -182,8 +183,8 @@ def _toolbar(ctx: ui.Context, day: date, title: str = "Home") -> None:
                   help="Previous day")
         st.button("", key="home_next", on_click=ui.shift_day, args=(1,), icon=":material/chevron_right:",
                   help="Next day")
-        with st.container(key="home_title", width="stretch"):
-            ui.show_title(title, f"{label}{day:%A, %B} {day.day}")
+        with page_help.title_row("home_title"):
+            page_help.title_beside(PAGE, title, f"{label}{day:%A, %B} {day.day}")
         st.date_input("Go to a day", value=None, key="home_pick", on_change=_picked, format="MM/DD/YYYY",
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
 
