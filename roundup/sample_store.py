@@ -317,14 +317,16 @@ def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at, week: date 
     from . import avail
     winter = (week + timedelta(days=21), week + timedelta(days=104))      # Jan 4 – Mar 28 in the sample
     january = (week + timedelta(days=21), week + timedelta(days=48))     # Jan 4 – Jan 31
+    # Named from their first day, so a seed planted for a later week asks for that week's season and month.
+    season, month = rules.season_for(winter[0]), f"{january[0]:%B}"
     seed["availability_requests"] = [
-        {"title": "Winter session availability", "audience": "instructors", "department": "Recreation",
+        {"title": f"{season} session availability", "audience": "instructors", "department": "Recreation",
          "first_day": winter[0].isoformat(), "last_day": winter[1].isoformat(),
          "due_day": (week + timedelta(days=4)).isoformat(), "status": "open", "created_by_role": MGR},
-        {"title": "January volunteer availability", "audience": "volunteers", "department": "",
+        {"title": f"{month} volunteer availability", "audience": "volunteers", "department": "",
          "first_day": january[0].isoformat(), "last_day": january[1].isoformat(),
          "due_day": (week + timedelta(days=9)).isoformat(), "status": "open", "created_by_role": "Volunteer team"},
-        {"title": "January ski availability", "audience": "instructors", "department": "Ski & Snowboard",
+        {"title": f"{month} ski availability", "audience": "instructors", "department": "Ski & Snowboard",
          "first_day": january[0].isoformat(), "last_day": january[1].isoformat(),
          "due_day": (week + timedelta(days=5)).isoformat(), "status": "open", "created_by_role": MGR},
     ]
@@ -355,10 +357,10 @@ def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at, week: date 
         answer(n, sid, 2, january, "approved", "Volunteer")
     seed["audit_log"].append({"at": at(week - timedelta(days=4), 10), "role": MGR, "action": "added",
                               "table_name": "availability_requests",
-                              "summary": "Asked Recreation instructors for their winter session availability"})
+                              "summary": f"Asked Recreation instructors for their {season.lower()} session availability"})
     seed["audit_log"].append({"at": at(week - timedelta(days=1), 10), "role": MGR, "action": "added",
                               "table_name": "availability_requests",
-                              "summary": "Asked Ski & Snowboard instructors for their January availability"})
+                              "summary": f"Asked Ski & Snowboard instructors for their {month} availability"})
 
 
 def write_seed(folder: Path | None = None) -> dict[str, int]:

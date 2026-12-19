@@ -32,7 +32,7 @@
    "LastModifiedDate": "2026-11-30T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2026-12-31T00:00:00Z",
-    "group_name": "Demo Adult Day Program",
+    "group_name": "Sample Adult Day Program",
     "opp_stage": "Cancelled Pre-Signing",
     "opp_type": "Group",
     "product_name": "Climbing - Indoor: 05-10",
@@ -52,7 +52,7 @@
    "LastModifiedDate": "2026-12-05T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2026-12-31T00:00:00Z",
-    "group_name": "Demo Youth League",
+    "group_name": "Sample Youth League",
     "opp_stage": "Deposit Due",
     "opp_type": "Group",
     "product_name": "Equine Assisted Partnership - Group (90 Min)",
@@ -92,7 +92,7 @@
    "LastModifiedDate": "2026-11-08T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2026-12-23T00:00:00Z",
-    "group_name": "Demo School District",
+    "group_name": "Sample School District",
     "opp_stage": "Proposal",
     "opp_type": "Group",
     "product_name": "Team Building: 05-20",
@@ -192,7 +192,7 @@
    "LastModifiedDate": "2026-11-26T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2026-12-13T00:00:00Z",
-    "group_name": "Demo Adult Day Program",
+    "group_name": "Sample Adult Day Program",
     "opp_stage": "Confirmed",
     "opp_type": "Group",
     "product_name": "Team Building: 05-20",
@@ -252,7 +252,7 @@
    "LastModifiedDate": "2026-11-09T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2027-01-01T00:00:00Z",
-    "group_name": "Demo Adult Day Program",
+    "group_name": "Sample Adult Day Program",
     "opp_stage": "Cancelled Pre-Signing",
     "opp_type": "Group",
     "product_name": "Archery: 11-15",
@@ -272,7 +272,7 @@
    "LastModifiedDate": "2026-11-17T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2026-12-17T00:00:00Z",
-    "group_name": "Demo Therapy Group",
+    "group_name": "Sample Therapy Group",
     "opp_stage": "Cancelled Pre-Signing",
     "opp_type": "VA-Grant",
     "product_name": "Team Building: 05-20",
@@ -352,7 +352,7 @@
    "LastModifiedDate": "2026-12-03T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2027-01-03T00:00:00Z",
-    "group_name": "Demo Therapy Group",
+    "group_name": "Sample Therapy Group",
     "opp_stage": "Deposit Due",
     "opp_type": "VA-Grant",
     "product_name": "Climbing - Indoor: 05-10",
@@ -372,7 +372,7 @@
    "LastModifiedDate": "2026-11-26T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2026-12-16T00:00:00Z",
-    "group_name": "Demo Adult Day Program",
+    "group_name": "Sample Adult Day Program",
     "opp_stage": "Confirmed",
     "opp_type": "Military",
     "product_name": "Team Building: 05-20",
@@ -412,7 +412,7 @@
    "LastModifiedDate": "2026-11-11T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2027-01-02T00:00:00Z",
-    "group_name": "Demo Adult Day Program",
+    "group_name": "Sample Adult Day Program",
     "opp_stage": "Confirmed",
     "opp_type": "Military",
     "product_name": "Snowshoe - Round Valley: 11-15",
@@ -432,7 +432,7 @@
    "LastModifiedDate": "2026-11-30T12:00:00Z",
    "_roundup_extra": {
     "service_date": "2027-01-02T00:00:00Z",
-    "group_name": "Demo Therapy Group",
+    "group_name": "Sample Therapy Group",
     "opp_stage": "Deposit Due",
     "opp_type": "Military",
     "product_name": "Equine Assisted Partnership - Group (90 Min)",

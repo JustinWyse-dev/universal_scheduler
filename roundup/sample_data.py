@@ -8,10 +8,11 @@ group_estimates.csv, group_history.csv, staff_overrides.csv, ski_schedule.csv,
 equestrian_schedule.csv, school_district.csv and refreshed_at.txt, with the same
 columns and conventions /refresh-data produces (calendar times include staff
 buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
-room mailboxes as attendees), then the demo store's seed and the rule results
-(rule_results.json, so the demo's first page only reads them). Every name is
-invented; addresses use example.org. A handful of rule violations are planted
-on purpose so the Conflicts page has something to show.
+room mailboxes as attendees), then the sample store's seed and the rule results
+(rule_results.json, so the sample's first page only reads them). Every name is
+invented and every group is "Sample ..."; addresses use example.org. A handful
+of rule violations are planted on purpose so the Conflicts page has something
+to show.
 """
 from __future__ import annotations
 
@@ -50,13 +51,13 @@ LAST = ["Aspen", "Birch", "Cedar", "Juniper", "Willow", "Talus", "Mesa", "Quarry
         "Summit", "Larkspur", "Kestrel", "Bristlecone", "Canyon", "Granite", "Alder", "Basin",
         "Cottonwood", "Drift", "Flint", "Glade", "Heron", "Lupine", "Marten", "Pinyon", "Sorrel",
         "Tamarack", "Yarrow", "Shale", "Moraine", "Arroyo", "Butte", "Cirque", "Dunes"]
-GROUPS = ["Sample Elementary School", "Sample High School", "Sample Rehab Partners", "Demo Youth League",
-          "Sample Recovery Center", "Demo Transition Program", "Sample Scout Troop", "Demo Adult Day Program",
-          "Sample Charter Academy", "Demo Therapy Group", "Sample Community Club", "Demo School District"]
-OVERNIGHT = ["Sample Veterans Retreat", "Demo Adaptive Ski Week", "Sample Military Family Camp"]
+GROUPS = ["Sample Elementary School", "Sample High School", "Sample Rehab Partners", "Sample Youth League",
+          "Sample Recovery Center", "Sample Transition Program", "Sample Scout Troop", "Sample Adult Day Program",
+          "Sample Charter Academy", "Sample Therapy Group", "Sample Community Club", "Sample School District"]
+OVERNIGHT = ["Sample Veterans Retreat", "Sample Adaptive Ski Week", "Sample Military Family Camp"]
 # Groups that came in the past and have nothing booked now (Sales page leads).
-PAST_ONLY = ["Sample Middle School", "Demo Rotary Club", "Sample Hospital Rec Therapy", "Demo Veterans Outreach",
-             "Sample University Club", "Demo Homeschool Co-op"]
+PAST_ONLY = ["Sample Middle School", "Sample Service Club", "Sample Hospital Rec Therapy", "Sample Veterans Outreach",
+             "Sample University Club", "Sample Homeschool Co-op"]
 # Ski schedule people: invented, and kept apart from the Outlook sample staff.
 SKI_FIRST = ["Alpine", "Banks", "Carver", "Dune", "Edge", "Fern", "Glen", "Haven", "Isle"]
 SKI_LAST = ["Powder", "Corduroy", "Mogul", "Gondola", "Traverse", "Cornice", "Glissade", "Telemark", "Sitzmark"]
@@ -311,7 +312,7 @@ class Generator:
             d += timedelta(days=1)
         # A visit on the Outlook calendar that the session sheet doesn't have yet (no staff invited).
         sat = self._weekday(7, 5)
-        self.add("equestrian", "Demo Youth League barn visit", datetime.combine(sat, time(13, 0)),
+        self.add("equestrian", "Sample Youth League barn visit", datetime.combine(sat, time(13, 0)),
                  datetime.combine(sat, time(14, 0)), rooms=["Equestrian Center"])
 
     def _overnight_groups(self):
@@ -354,7 +355,9 @@ class Generator:
                  datetime.combine(a + timedelta(days=1), time()), all_day=True, categories=["Training"])
         self.add("vehicleschedule", "V03- Comp team to race series", datetime.combine(a + timedelta(days=3), time()),
                  datetime.combine(a + timedelta(days=6), time()), all_day=True, vehicles=["V03", "TR03"])
-        self.add("vehicleschedule", "REQUEST V12- Sample School field trip", datetime.combine(a + timedelta(days=9), time(8)),
+        # Its title names no group: a trip sharing a word with a group's name is taken to carry that group
+        # (rules.same_trip), and the store seed's draft puts this van on a group at the same time (planted).
+        self.add("vehicleschedule", "REQUEST V12- School field trip", datetime.combine(a + timedelta(days=9), time(8)),
                  datetime.combine(a + timedelta(days=9), time(15)), vehicles=["V12"])
         # Approved bike sharing (should NOT be flagged).
         d = a + timedelta(days=10)
@@ -362,7 +365,7 @@ class Generator:
             d += timedelta(days=1)
         self.program("adventureschedule", "CY", d, B5, "Sample Community Club", n_staff=1,
                      categories=["Manager Approved"], check=False)
-        self.program("adventureschedule", "MTB", d, B5, "Demo Youth League", n_staff=1,
+        self.program("adventureschedule", "MTB", d, B5, "Sample Youth League", n_staff=1,
                      categories=["Manager Approved"], check=False)
         # Summer 2027 requests and drafts.
         self.add("camps", "REQUEST PS - Sample Summer Camp", datetime(2027, 6, 12, 9, 45),
@@ -371,7 +374,7 @@ class Generator:
         self.add("adventureschedule", "OC - Sample Scout Troop", datetime(2027, 6, 15, 8, 0),
                  datetime(2027, 6, 15, 12, 45), categories=["Outdoor Climbing"],
                  notes="Lesson Time: 9:00am – 11:45am")
-        self.add("adventureschedule", "HOLD - CC - Demo School District", datetime(2027, 6, 16, 8, 0),
+        self.add("adventureschedule", "HOLD - CC - Sample School District", datetime(2027, 6, 16, 8, 0),
                  datetime(2027, 6, 16, 13, 0), categories=["Challenge Course/TB"],
                  notes="Lesson Time: 9:00am – 12:00pm")
 
@@ -406,22 +409,22 @@ class Generator:
                                    self._weekday(0, 4), self._weekday(0, 5))
         # 1. AR double-booked (one is a hold).
         self.program("adventureschedule", "AR", wed, B4, "Sample Charter Academy", people=[rec[0]], check=False)
-        self.program("adventureschedule", "AR", wed, B4, "Demo Therapy Group", prefix="HOLD - ",
+        self.program("adventureschedule", "AR", wed, B4, "Sample Therapy Group", prefix="HOLD - ",
                      people=[rec[1]], check=False)
         # 2. CY and MTB at the same time, no approval.
         self.program("adventureschedule", "CY", thu, B1, "Sample Rehab Partners", people=[rec[2]], check=False)
-        self.program("adventureschedule", "MTB", thu, B1, "Demo Youth League", people=[rec[3]], check=False)
+        self.program("adventureschedule", "MTB", thu, B1, "Sample Youth League", people=[rec[3]], check=False)
         # 3. Group in the same block as its session (IC session runs Thu 3:45).
         self.program("adventureschedule", "IC", thu, B6, "Sample Scout Troop", people=[rec[4]], check=False)
         # 4. Three programs in one winter block.
-        for code, grp, p in (("NS", "Sample High School", rec[5]), ("TB", "Demo Transition Program", rec[6]),
+        for code, grp, p in (("NS", "Sample High School", rec[5]), ("TB", "Sample Transition Program", rec[6]),
                              ("SS", "Sample Community Club", rec[7])):
             self.program("adventureschedule", code, fri, B2, grp, people=[p], check=False)
         # 5. Lesson in the lunch block.
         self.program("adventureschedule", "PB", tue, LUNCH, "Quinn Mesa", people=[rec[8]], check=False)
         # 6. One instructor on two programs at once.
         self.program("adventureschedule", "IC", sat, B4, "Sample Elementary School", people=[rec[0]], check=False)
-        self.program("adventureschedule", "FTB", sat, B4, "Demo Adult Day Program", people=[rec[0]], check=False)
+        self.program("adventureschedule", "FTB", sat, B4, "Sample Adult Day Program", people=[rec[0]], check=False)
         # 7. Over 41 hours: a specialist-level rec support week.
         mon = self._weekday(0, 0)
         for i in range(5):
@@ -453,7 +456,7 @@ class Generator:
         # their setup/takedown buffers overlap (tight turnaround).
         day = self._weekday(14, 1)
         self.program("adventureschedule", "IC", day, B2, "Sample Recovery Center", people=[rec[-1]], check=False)
-        self.add("adventureschedule", "AR - Demo School District", datetime.combine(day, time(11, 45)),
+        self.add("adventureschedule", "AR - Sample School District", datetime.combine(day, time(11, 45)),
                  datetime.combine(day, time(13, 30)), people=[rec[-1]], categories=["Archery"])
 
     # ----- other sources --------------------------------------------------
@@ -536,7 +539,7 @@ class Generator:
             offering(self.anchor + timedelta(days=offset), "09:00:00.000Z", "AM", "Sample Winter Break Camp",
                      "Non-Equipment", C.ORG_NAME, "Camps", 12, crng.randint(3, 5), minutes=360)
         for offset in range(21, 24):
-            offering(self.anchor + timedelta(days=offset), "09:00:00.000Z", "AM", "Demo Teen Ski Camp",
+            offering(self.anchor + timedelta(days=offset), "09:00:00.000Z", "AM", "Sample Teen Ski Camp",
                      "Non-Equipment", "Park City Mountain Village", "Camps", 8, 8, minutes=360,
                      waitlisted=crng.choice([1, 2]))
         for offset in range(2, C.REFRESH_DAYS_AHEAD, 7):
@@ -939,7 +942,7 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
     counts.update(write_fixtures(folder, folder / "salesforce", load_mapping(prefer_private=False),
                                  f"{gen.anchor}T07:00-07:00"))
     if folder == C.SAMPLE_DIR:
-        # Roundup's own store for the demo (availability, duties, drafts), built from the files above.
+        # Roundup's own store for the sample (availability, duties, drafts), built from the files above.
         from .sample_store import write_seed
         counts.update(write_seed(folder))
         counts[rulecache_file()] = save_rule_results()
