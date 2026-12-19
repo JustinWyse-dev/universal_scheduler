@@ -193,3 +193,13 @@ def test_app_py_says_nothing_of_a_demo():
     as ROUNDUP_DEMO_RESET_CODE keep theirs."""
     text = re.sub(r"\w*_\w*", "", (ROOT / "app.py").read_text(encoding="utf-8"))
     assert "demo" not in text.lower()
+
+
+def test_the_week_picker_says_the_week_short_enough_to_fit():
+    """Staff & hours' Week picker: "Dec 14 – 20" (the label says Week), "Dec 28 – Jan 3" across a month, and
+    "(partial)" for a week the data doesn't cover whole: "Week of Dec 14 – Dec 20" was cut at extra-large text."""
+    from datetime import date
+    from roundup.views import staff as page
+    assert page._week_label(date(2026, 12, 14), {date(2026, 12, 14)}) == "Dec 14 – 20"
+    assert page._week_label(date(2026, 12, 28), {date(2026, 12, 28)}) == "Dec 28 – Jan 3"
+    assert page._week_label(date(2027, 1, 11), set()) == "Jan 11 – 17 (partial)"

@@ -3,14 +3,16 @@
 A route through Roundup for showing it to program managers, built on four tasks from
 [UX_TASKS.md](UX_TASKS.md): the morning check (task 1), a call-out (task 2), tomorrow's ski grid (task 6)
 and the big picture (task 8). It uses the **sample data only** (invented names and groups), so it is safe on
-a projector and on the public demo at https://nac-roundup-demo.streamlit.app. Everything below is planted
+a projector and on the public copy at https://nac-roundup-demo.streamlit.app. Everything below is planted
 in the sample, so it is there every time.
 
-**One shared demo.** Everyone using the public demo shares one invented schedule, so another tester's
-changes show up for you too, and on the TV board. Type only invented names and text: whatever you type
-shows to every visitor until the demo starts over. Step 0 puts it back to its starting point. It also starts
-over by itself each night, and whenever the live copy restarts or is updated. After some hours without a
-visitor it goes to sleep, and the first visitor wakes it, so open the link a few minutes before you present.
+**One shared copy.** As the sidebar's **Sample data** box says, everyone using this sample data sees the
+same changes: it's one invented schedule, so what someone sends (availability, an assignment, an approval)
+reaches the next person and the TV board. Type only invented names and text: whatever you type shows to
+every visitor until the sample data starts over. Step 0 puts it back to its starting point. It also starts
+over by itself each night and whenever Roundup is updated or restarts. After some hours without a visitor
+the public copy goes to sleep, and the first visitor wakes it, so open the link a few minutes before you
+present.
 
 **Each scene starts from a link and a day.** `as=` picks the role under **View as**, and `programs=` a
 program manager's programs (`rec`, `ski`). The invented schedule moves forward by whole weeks so that
@@ -37,11 +39,12 @@ https://nac-roundup-demo.streamlit.app
 - If the page says the app is asleep, wake it with the button there and wait for it to load. Waking
   restarts it, so it is already at its starting point: go on to step 1.
 - Otherwise, in the sidebar (behind the menu button on a phone), open **Sample data**, choose **Start the
-  sample data over**, then **Clear everyone's changes**. On the shared demo it may ask for a code first:
-  the owner holds it. A note says the sample data is back to its starting schedule.
-- This clears every tester's changes, not just yours. If a colleague is in the middle of a test on the
-  demo, tell them first. Without the code, skip this step: the demo started over last night, so only
-  today's testing can change what you see.
+  sample data over**, type the **Reset code** (the owner holds it) and choose **Clear everyone's changes**.
+  A note says the sample data is back to its starting schedule. Where no code is set, the button isn't
+  there.
+- This clears everyone's changes, not just yours. If a colleague is in the middle of a test on the public
+  copy, tell them first. Without the code, skip this step: the sample data started over last night, so
+  only today's testing can change what you see.
 
 Say: Everything here is invented. Roundup reads NAC's systems and never changes them.
 
@@ -57,10 +60,10 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   manager · Recreation**.
 - **To do** comes first: what's waiting for you, most urgent first, such as this week's conflicts to
   review, a lesson whose instructor can't make it, and availability answers to approve. It counts from
-  today, not from the day on screen, so its list changes from one demo to the next: point it out and
+  today, not from the day on screen, so its list changes from one day to the next: point it out and
   move on.
-- The row of numbers for the day answers the question at a glance: 11 programs, groups and lessons,
-  none without an instructor, none needing more people, and 8 conflicts.
+- The row of numbers for the day answers the question at a glance: 11 bookings, 3 to approve, 0 with no
+  instructor, 0 that need people and 8 conflicts.
 - **Needs attention**, on the right, puts the most serious first: van V12 is booked for a school field trip
   and a snowshoeing group at the same time, and room MPR3 is double-booked. Each has a **Details** button.
   Click **5 more on this day** for the rest, each with a suggested fix, including an instructor on time off
@@ -109,9 +112,10 @@ https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski
   Saturday has ✕ 2 lessons with no instructor, ! 2 afternoon bookings in Salesforce that aren't on the
   sheet, and ! 3 volunteer spots short. Each count opens its list: the volunteer one names the spots (the
   check-in desk and equipment fitting, both in the afternoon).
-- Click **Tomorrow** (or Saturday in the row of days). The board sums the day up in words: 12 lessons, 7 instructors
-  on shift, 2 flex, 2 on call and 2 that need an instructor. Those two lessons have a row of their own near
-  the top, ✕ No instructor, just under what's booked in Salesforce. The two flex instructors are at the
+- Pick Saturday in the row of days (the **Tomorrow** button beside it goes to the day after today). The
+  numbers across the top sum the day up: 12 lessons, 7 instructors on shift, 2 flex, 2 on call, 2 that need
+  an instructor and 2 booked in Salesforce but not on the sheet. The two lessons with no instructor have a
+  row of their own near the top, ✕ No instructor, just under what's booked in Salesforce. The two flex instructors are at the
   bottom, both On call: free to cover. One lesson is marked At Canyons: it's offsite.
 - Lessons show the participant's initials only.
 
@@ -128,8 +132,8 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   District) and a column per time block. What's wrong is written in the cell, with an orange edge:
   "Conflict:" on Recreation's snowshoeing and pickleball bookings and on the Camps Winter Club, "needs
   volunteers" on three Equestrian lessons.
-- The row of numbers for the day: 26 programs, groups and lessons, 26 people working, none without an
-  instructor, 3 needing more people and 8 conflicts.
+- The row of numbers for the day: 26 bookings, 26 on shift, 0 with no instructor, 3 that need people and 8
+  conflicts.
 - Turn on **Only what needs attention**: only the programs with a conflict or a need stay.
 - Switch **Show the day as** to **Timeline**: every program across the day on one screen.
 - The **Tomorrow** tab counts Thursday, calendar by calendar.
@@ -141,7 +145,7 @@ runs what it's about.
 
 To go live, Roundup would read Salesforce through a read-only integration user that NAC's Salesforce admin
 creates and controls, and NAC's own copy would run on Azure behind Microsoft sign-in. Until both are in
-place it runs on snapshot files, and the public demo stays on sample data.
+place it runs on snapshot files, and the public copy stays on sample data.
 
 - The asks for IT and the Salesforce admin, ready to send: [ASKS.md](ASKS.md).
 - The go / no-go list for the Salesforce connection: the last section of
@@ -151,5 +155,5 @@ place it runs on snapshot files, and the public demo stays on sample data.
 The "three doors" picture in [ARCHITECTURE.md](ARCHITECTURE.md) (GoMeddo for bookings, HandsOn Connect
 for volunteers, Roundup for the whole picture) is a **proposal**, not an agreed plan.
 
-**If a number differs from this script,** someone has probably changed the demo since step 0: start it
-over and reload the link.
+**If a number differs from this script,** someone has probably changed the sample data since step 0: start
+it over and reload the link.

@@ -202,6 +202,18 @@ def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str) 
     ui.name_button(k, f"Assign {p['name']}" + (f" to {target}" if target else ""))
 
 
+def free_words(n: int, who: str, at_work: int) -> str:
+    """The answer above Who's free: how many are free, and whom to ask first. "1 already at work. Ask them
+    first", never "0 already at work. Ask them first"."""
+    if at_work:
+        first = f"{at_work} already at work. Ask them first: it adds no hours"
+    elif n == 1:
+        first = "they aren't at work already, so it would add hours"
+    else:
+        first = "none of them is at work already, so any of them would add hours"
+    return f"{ui.plural(n, 'person', 'people')} {who} {'is' if n == 1 else 'are'} free then; {first}."
+
+
 def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False,
                 levels: dict | None = None, on_assign=None, target: str = "") -> None:
     """Who's free, one row per person (people already at work first), in words that fit any screen. With
@@ -212,9 +224,8 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
                     "(hours, days off, or another booking).</div>", unsafe_allow_html=True)
         return
     at_work = int((free["status"] == needs_mod.AT_WORK).sum())
-    st.caption(f"{ui.plural(len(free), 'person', 'people')} {who} {'is' if len(free) == 1 else 'are'} free "
-               f"then; {at_work} already at work. Ask them first: it adds no hours. Volunteers aren't listed: the "
-               "volunteer team finds volunteer cover in HandsOn Connect. "
+    st.caption(free_words(len(free), who, at_work) + " Volunteers aren't listed: the volunteer team finds volunteer "
+               "cover in HandsOn Connect. "
                + ("Assign beside a name opens the Assign form on them: Assign and publish puts them on everyone's "
                   "Home and the TV board at once, or save it as a draft to publish later. Neither changes Outlook "
                   "or Salesforce."

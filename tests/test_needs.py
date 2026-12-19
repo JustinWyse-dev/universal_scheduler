@@ -669,3 +669,17 @@ def test_the_volunteer_team_sees_every_short_spot_once_and_no_volunteer_names(ne
     staff = sample_snapshot.staff
     vols = [n for n in staff.loc[staff["role"] == "volunteer", "name"] if n]
     assert vols and not [n for n in vols if n in shown or people.short_name(n) in shown]  # "Sam R." too
+
+
+def test_whos_free_never_says_ask_the_none_at_work_first():
+    """The answer above Who's free: "1 already at work. Ask them first", never "0 already at work. Ask them
+    first" (Open needs, the call-out scene)."""
+    from roundup.views import needs as page
+    who = "who can teach Indoor Climbing"
+    assert page.free_words(9, who, 1) == ("9 people who can teach Indoor Climbing are free then; 1 already at work. "
+                                          "Ask them first: it adds no hours.")
+    none = page.free_words(11, who, 0)
+    assert none == ("11 people who can teach Indoor Climbing are free then; none of them is at work already, so "
+                    "any of them would add hours.")
+    assert "0 already" not in none and "Ask them first" not in none
+    assert page.free_words(1, who, 0).startswith("1 person who can teach Indoor Climbing is free then; they aren't")

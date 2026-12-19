@@ -18,9 +18,11 @@ PAGE = "staff"
 
 
 def _week_label(wk, complete: set) -> str:
+    """"Dec 14 – 20" or "Dec 28 – Jan 3" under the label Week: short enough for the picker at extra-large
+    text. A week the data doesn't cover whole is "(partial)" (the picker's help says why)."""
     end = wk + timedelta(days=6)
-    tag = "" if wk in complete else " (partial: snapshot edge)"
-    return f"Week of {wk:%b} {wk.day} – {end:%b} {end.day}{tag}"
+    last = f"{end.day}" if end.month == wk.month else f"{end:%b} {end.day}"
+    return f"{wk:%b} {wk.day} – {last}" + ("" if wk in complete else " (partial)")
 
 
 def _clear_filters() -> None:
@@ -103,9 +105,11 @@ def render(ctx: ui.Context) -> None:
         return
     complete = set(rules.snapshot_weeks(events, ctx.snap.window))
     default_wk = rules.week_start(ctx.default_day)
-    c = st.columns([2, 2, 2])
+    c = st.columns([3, 2, 2])
     wk = c[0].selectbox("Week", weeks, index=weeks.index(default_wk) if default_wk in weeks else 0,
-                        format_func=lambda w: _week_label(w, complete), key="staff_week")
+                        format_func=lambda w: _week_label(w, complete), key="staff_week",
+                        help="Monday to Sunday. A week marked partial runs past the edge of the data, so its hours "
+                             "aren't complete and aren't checked.")
     staff = ctx.snap.staff
     if ctx.view.programs:
         staff = staff[staff["department"].isin(ctx.view.programs)]

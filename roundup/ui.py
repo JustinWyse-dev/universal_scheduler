@@ -715,9 +715,12 @@ def _sidebar_view(staff: pd.DataFrame, mode: str, soon=frozenset()) -> View:
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
             view.hide_name = not named
     elif role == C.DISPLAY_ROLE:
+        # Short pieces of address, each kept on one line (stCaptionContainer code in the sidebar's CSS), so none
+        # is wider than the sidebar at extra-large text: a long one broke inside a word.
         st.caption("Shows the TV board for every program. On a TV itself, add `?board=tv` to the address for the "
-                   "lobby board (every program; no menus, nothing to click), `?board=tv&programs=equestrian,rec` "
-                   "for only some programs, or `?board=ski-tv` for the ski sheet board upstairs.")
+                   "lobby board (every program; no menus, nothing to click), and `&programs=rec` after it for only "
+                   "some programs (names joined by commas, such as `equestrian,rec`). `?board=ski-tv` is the ski "
+                   "sheet board upstairs.")
     return view
 
 
@@ -1118,6 +1121,7 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 [data-testid="stSidebar"][data-collapsed="true"] {{ transform: translateX(-100%) !important; box-shadow: none !important; }}
 [data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ height: 100% !important; min-height: 0 !important; }}
 [data-testid="stSidebarContent"] {{ padding-top: .85rem; scrollbar-gutter: auto !important; }}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] code {{ white-space: nowrap; }}
 [data-testid="stMain"] {{ scrollbar-gutter: stable; }}
 .st-key-rb_strip {{ padding:.3rem .6rem; margin:-.35rem 0 .5rem 0; border:1px solid transparent; border-left-width:6px; }}
 .st-key-rb_strip [data-testid="stMarkdownContainer"] p {{ margin:0; }}
