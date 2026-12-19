@@ -169,8 +169,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   in that week (`roundup/sampleshift.py`), built once per week in `<temp>/roundup-sample/` with its own
   store seed and rule results worked out from the moved snapshot. Turn it off with
   `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"` (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it
-  off, so tests see the committed dates. Every organisation the sample invents is "Sample ...", and nothing
-  in data/sample says "demo"; the planted availability requests are named from their first day.
+  off, so tests see the committed dates. Every organization the sample invents is "Sample ..." (a school
+  "... (sample)"), and nothing in data/sample says "demo"; the planted availability requests are named from
+  their first day.
   Tests: `tests/test_sampleshift.py`, `tests/test_sample_names.py`.
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by

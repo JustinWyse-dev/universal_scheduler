@@ -736,4 +736,7 @@ def test_the_display_role_says_which_address_opens_which_board(monkeypatch, pinn
     assert errors(at) == []
     said = " ".join(c.value for c in at.sidebar.caption)
     assert "`?board=tv`" in said and "every program" in said
-    assert "`?board=tv&programs=" in said and "`?board=ski-tv`" in said
+    assert "`&programs=rec`" in said and "`?board=ski-tv`" in said
+    # Short pieces of address, each kept on one line: a long one broke inside a word at extra-large text.
+    import re
+    assert max(len(piece) for piece in re.findall(r"`([^`]+)`", said)) <= 16
