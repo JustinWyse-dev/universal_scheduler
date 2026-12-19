@@ -285,11 +285,12 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     assert errors(at) == []
     labels = [p.proto.label for p in at.get("page_link")]
     assert avail.label(found, "waiting for approval") in labels and f"Team availability ({n})" in labels
-    # Home: the approvals tile ("**1** time-off request to approve") and the line in the rail beside the
-    # schedule say the same number in the same words.
+    # Home: the approvals tile shows the one number ("**4** to approve", short, so the row of tiles lines up);
+    # its help and the line in the rail beside the schedule say it in the same words, by kind.
     go(monkeypatch, at, "home")
     assert errors(at) == []
-    assert avail.label(found) in [b.label.replace("**", "") for b in at.button]
+    [tile] = [b for b in at.button if b.label == f"**{n}** to approve"]
+    assert tile.help.startswith(f"{avail.label(found)}.")
     rail = [re.sub(r"<[^>]+>", " ", m.value) for m in at.markdown if "waiting for approval" in m.value]
     assert any(" ".join(avail.label(found, "waiting for approval").split()) in " ".join(r.split()) for r in rail)
     # Home's To do.

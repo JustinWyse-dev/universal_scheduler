@@ -3,7 +3,9 @@
 ones picked under My programs.
 
 Built for a 1920x1080 screen read from 4-5 m: body text at least 32px, no menus, nothing to click. It
-pages through the day on a timer (C.TV_PAGE_SECONDS); with reduce motion on (the app setting,
+pages through the day on a timer (C.TV_PAGE_SECONDS), each page holding as many lessons as fit: a lesson with
+volunteers, horses or a long name under it is drawn taller and counts for more (tv.weight), so no row ever runs
+onto the next and nothing on it is cut off. With reduce motion on (the app setting,
 `&motion=reduce` in the address, or the device's own setting) it steps from page to page instead of
 scrolling. It is live: the clock is Utah time, and the schedule (with Roundup's published plans) reloads
 every C.TV_REFRESH_SECONDS without reloading the page, so a change made in Roundup reaches the wall within
@@ -95,6 +97,12 @@ def _fresh(when: datetime | None, now: datetime | None) -> bool:
     return when is not None and now is not None and (now - when).total_seconds() < C.TV_REFRESH_SECONDS + 5
 
 
+def span(r: tv.Row) -> int:
+    """How many half-rows of the page the row takes: its weight (tv.weight) doubled, so a row with more lines
+    is drawn taller instead of running onto the next one."""
+    return max(2, round(2 * tv.weight(r)))
+
+
 def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None) -> str:
     """`changed`: when the wall saw this lesson change in Roundup (someone assigned, a volunteer picked up a
     spot): it says "Just updated" for a few minutes, and flashes once when it lands."""
@@ -108,19 +116,19 @@ def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None
         inst = "<span class='tv-noinst'><span aria-hidden='true'>✕ </span>No instructor</span>"
     else:
         inst = _e(", ".join(r.instructors) or "—")
-    extra = []
-    if r.volunteers:
-        extra.append(f"+ {r.volunteers} volunteer{'s' if r.volunteers > 1 else ''}")
-    if r.horses:
-        extra.append(f"Horse{'s' if len(r.horses) > 1 else ''}: {', '.join(r.horses)}")
-    inst += "".join(f"<small>{_e(x)}</small>" for x in extra)
+    # Volunteers, horses and what it's still short, on one line under the instructors.
+    under = [_e(x) for x in tv.extras(r)]
     if r.short:
-        inst += f"<small class='tv-short'><span aria-hidden='true'>! </span>{_e(r.short)}</small>"
-    where = (f"<span class='tv-offsite'>Offsite</span> {_e(r.where)}" if r.offsite
+        under.append(f"<span class='tv-short'><span aria-hidden='true'>! </span>{_e(r.short)}</span>")
+    if under:
+        inst += f"<small class='tv-under'>{' · '.join(under)}</small>"
+    # Offsite in a box, then the place when there is one more precise than "Offsite" (never "Offsite Offsite").
+    place = "" if r.where.strip().lower() in ("", "offsite") else _e(r.where)
+    where = (f"<span class='tv-offsite'>Offsite</span>{' ' + place if place else ''}" if r.offsite
              else f"<span class='tv-home'>{_e(r.where)}</span>")
     # The program and the state on a small line above the lesson, so the lesson's name gets the whole line.
     eyebrow = f"<div class='tv-eyebrow'>{_program(r)}{tag}</div>" if (r.program or tag) else ""
-    return (f"<div class='{' '.join(cls)}' role='row'>"
+    return (f"<div class='{' '.join(cls)}' role='row' style='grid-row:span {span(r)}'>"
             f"<div class='tv-c tv-time' role='cell'><b>{_e(_clock(r.start))}</b><small>to {_e(_clock(r.end))}</small></div>"
             f"<div class='tv-c tv-lesson' role='cell'>{eyebrow}<div class='tv-name'>{_e(r.lesson)}</div></div>"
             f"<div class='tv-c tv-inst' role='cell'>{inst}</div>"
@@ -154,7 +162,10 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
     manager offered in Roundup says "Offered on Home", never to whom. One that changed in the last few
     minutes says "Just updated"; one just picked up (or filled on Assign) leaves the list, and a line says
     "Just filled", never by whom. `home`: Roundup's Home's short address, under how to pick one up (a
-    wall has nothing to click, so it is there to read and type)."""
+    wall has nothing to click, so it is there to read and type).
+
+    Each shift leads with what it needs, then when and what it is, and takes a second line when it's long, so
+    the marks are never cut off at the end of a line."""
     filled = changes.filled[-1] if changes and changes.filled else None
     if not shifts and not filled:
         return ""
@@ -174,10 +185,12 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None, how: str = SHIFTS
         return (f"<span class='tv-upd'><span aria-hidden='true'>↻ </span>{UPDATED}</span>"
                 if s.event_id in moved else "")
 
+    def marks(s: tv.Shift) -> str:
+        return " ".join(x for x in [*(want(s, k, w) for k, w in s.needs), offered(s), updated(s)] if x)
+
     fresh = " class='is-fresh'"
-    items = "".join(f"<li{fresh if _fresh(moved.get(s.event_id), now) else ''}>"
-                    f"<b>{_e(_when(s.start, now))}</b> {_e(s.what)}"
-                    + "".join(want(s, k, w) for k, w in s.needs) + offered(s) + updated(s) + "</li>" for s in shown)
+    items = "".join(f"<li{fresh if _fresh(moved.get(s.event_id), now) else ''}>{marks(s)} "
+                    f"<b>{_e(_when(s.start, now))}</b> {_e(s.what)}</li>" for s in shown)
     days, n = C.TV_SHIFT_DAYS, len(shifts)
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
              + (f" · {len(shown)} soonest shown" if n > len(shown) else "")) if n else "Every shift is filled"
@@ -226,10 +239,27 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
                changes: tv.Changes | None = None, last_change: str = "", home: str = "") -> str:
     """The whole board. Pure, so tests can read exactly what goes on the wall. `changes`: what changed in
     Roundup while the wall was up (tv.track); `last_change`: "Last change in Roundup 6:10 PM"; `home`: the
-    short address of Roundup's Home for the shifts band (`home_address`)."""
-    screens = tv.pages(board.rows, per_page)
+    short address of Roundup's Home for the shifts band (`home_address`).
+
+    `per_page`: how much a page holds (tv.pages). By default C.TV_ROWS_PER_PAGE, less one for each band above or
+    below the lessons (out of date, no instructor, shifts to pick up): each takes about a row's height or more,
+    and without it a plain row's two lines had no air above or below them."""
+    stale = ""
+    if stale_minutes:
+        hours = stale_minutes / 60
+        age = (f"{int(stale_minutes)} minutes" if hours < 2 else f"{hours:.0f} hours" if hours < 48
+               else f"{hours / 24:.0f} days")
+        stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠︎ </span>This board may be out of date: "
+                 f"the {source.lower()} behind it is {age} old. Changes since then aren't shown.</div>")
+    needs = _needs_band(board.needs)
+    band = _shifts_band(shifts or [], now, changes=changes, home=home)
+    bands = sum(1 for x in (stale, needs, band) if x)
+    cap = max(1, per_page or (C.TV_ROWS_PER_PAGE - bands))
+    screens = tv.pages(board.rows, cap)
     n = len(screens)
-    per = max(1, per_page or C.TV_ROWS_PER_PAGE)
+    # A page is a grid of half-rows: a plain row takes two, a row with more lines more (span), and a page's rows
+    # weigh at most `cap` together (tv.pages), so they fill it without running onto each other.
+    per = max([2 * cap] + [span(r) for r in board.rows])
     head = "".join(f"<div class='tv-c' role='columnheader'>{c}</div>" for c in COLUMNS)
     seen = changes.rows if changes else {}
     if board.rows:
@@ -242,13 +272,6 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
                  f"<div class='tv-viewport'><div class='tv-track'>{body}</div></div></div>")
     else:
         table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule")
-    stale = ""
-    if stale_minutes:
-        hours = stale_minutes / 60
-        age = (f"{int(stale_minutes)} minutes" if hours < 2 else f"{hours:.0f} hours" if hours < 48
-               else f"{hours / 24:.0f} days")
-        stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠︎ </span>This board may be out of date: "
-                 f"the {source.lower()} behind it is {age} old. Changes since then aren't shown.</div>")
     sample_pill = (f"<span class='tv-sample'>Sample data · invented names{' · demo clock' if demo_clock else ''}"
                    "</span>") if sample else ""
     lessons = "lesson" if board.total == 1 else "lessons"
@@ -269,7 +292,7 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
     asof = "" if sample else f"<small>{_e(source)} as of {_e(as_of)}</small>"
     return f"""<div class="tv-wrap">
 <div class="tv" id="rb-tv" data-offset="{int(offset_ms)}" data-reduce="{1 if reduce else 0}"
-     data-seconds="{int(page_seconds or C.TV_PAGE_SECONDS)}" style="--tv-rows:{per}">
+     data-seconds="{int(page_seconds or C.TV_PAGE_SECONDS)}" style="--tv-units:{per}">
   <header class="tv-top">
     <div class="tv-title"><h1>{_e(title)} <span>· {which}</span></h1>
       <p>{_day_line(board, now)} {sample_pill}</p></div>
@@ -277,9 +300,9 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
       <small class="tv-live"><i aria-hidden="true"></i>Live · refreshed {_e(_seconds(now or datetime.now()))}</small>
       {changed}{asof}</div>
   </header>
-  {stale}{_needs_band(board.needs)}
+  {stale}{needs}
   {table}
-  {_shifts_band(shifts or [], now, changes=changes, home=home)}
+  {band}
   <footer class="tv-foot"><div>{left}</div><div class="tv-crew">{crew}</div>{pager}</footer>
 </div></div>
 <script>{_SCRIPT}</script>"""
@@ -380,21 +403,23 @@ def page_css(kiosk: bool) -> str:
 .tv-shifts-head .tv-how {{ color: #00213A; font-weight: 700; }}
 /* Roundup's Home, to type into a phone: navy on white (11:1), a size up from the lines around it. */
 .tv-shifts-head .tv-addr {{ color: {C.NAVY}; font-weight: 800; font-size: .72em; letter-spacing: .01em; }}
-/* The soonest few, two to a line, so the band stays short and the lessons keep their room. */
+/* The soonest few, two to a line, so the band stays short and the lessons keep their room. Each leads with what
+   it needs, then when and what; a long one takes a second line, so nothing on it is ever cut off. */
 .tv-shifts ul {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25em 1.6em; margin: 0;
   padding: 0; list-style: none; font-size: .74em; }}
-.tv-shifts li {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.tv-shifts li b {{ font-variant-numeric: tabular-nums; margin-right: .25em; }}
-.tv-want {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 700;
+.tv-shifts li {{ display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  padding-bottom: .15em; margin-bottom: -.15em; }}
+.tv-shifts li b {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
+.tv-want {{ display: inline-block; padding: 0 .4em; border-radius: .25em; font-weight: 700; white-space: nowrap;
   font-size: .86em; background: {NEEDS_FILL}; color: {NEEDS_INK}; border: 2px solid {NEEDS_LINE}; }}
 .tv-want.is-red {{ background: var(--red); color: #FFFFFF; border-color: var(--red); }}
 /* Offered in Roundup: the people asked pick it up on Home. Navy words in a dashed navy box (never color alone). */
-.tv-offered {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 700;
+.tv-offered {{ display: inline-block; padding: 0 .4em; border-radius: .25em; font-weight: 700; white-space: nowrap;
   font-size: .86em; background: #FFFFFF; color: #003C69; border: 2px dashed #003C69; }}
 /* Changed in Roundup a moment ago: "↻ Just updated" in words (never color alone): navy on the white band,
    white on the navy wall, navy again on a white or pink row. It flashes a green edge once when it lands
    (not with reduce motion); "✓ Just filled" says a shift left the band because someone took it. */
-.tv-upd {{ display: inline-block; margin-left: .45em; padding: 0 .4em; border-radius: .25em; font-weight: 800;
+.tv-upd {{ display: inline-block; padding: 0 .4em; border-radius: .25em; font-weight: 800; white-space: nowrap;
   font-size: .86em; background: #00213A; color: #FFFFFF; border: 2px solid #00213A; }}
 .tv-eyebrow .tv-upd {{ background: #FFFFFF; color: #00213A; border-color: #FFFFFF; margin-left: 0; }}
 .tv-row.is-next .tv-eyebrow .tv-upd, .tv-row.needs .tv-eyebrow .tv-upd {{ background: #00213A; color: #FFFFFF;
@@ -411,25 +436,36 @@ def page_css(kiosk: bool) -> str:
 .tv-head {{ font-size: .62em; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
   border-bottom: 2px solid var(--line); padding: .55em 0 .35em; }}
 .tv-c {{ padding: 0 .4em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }}
+/* A cell cuts off what runs past it sideways; a little room above and below its lines keeps the tail of a
+   "g" or a "y" whole (the lines are set tighter than the letters are tall). */
+.tv-row .tv-c {{ padding-top: .15em; padding-bottom: .15em; }}
 .tv-viewport {{ flex: 1; overflow: hidden; position: relative; min-height: 0; }}
 .tv-track {{ height: 100%; transition: transform .9s cubic-bezier(.3,.7,.3,1); }}
 .tv-reduce .tv-track {{ transition: none; }}
 @media (prefers-reduced-motion: reduce) {{ .tv-track {{ transition: none; }} }}
-.tv-page {{ height: 100%; display: grid; grid-template-rows: repeat(var(--tv-rows), minmax(0, 1fr)); }}
-.tv-row {{ border-bottom: 1px solid var(--line); border-left: .3em solid transparent; }}
+/* A page is a grid of half-rows; each row spans as many as its weight asks (views: span(), tv.weight), and a row
+   never draws past its own box onto the next. */
+.tv-page {{ height: 100%; display: grid; grid-template-rows: repeat(var(--tv-units), minmax(0, 1fr)); }}
+/* A plain row is two lines (the program over the lesson, or a time over its end): set a little tighter than
+   the board's text, so they keep some air above and below inside the row. */
+.tv-row {{ border-bottom: 1px solid var(--line); border-left: .3em solid transparent; overflow: hidden;
+  line-height: 1.1; }}
 .tv-row small {{ display: block; font-size: .62em; color: var(--muted); margin-top: .1em; }}
 .tv-time b {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
 .tv-lesson {{ font-weight: 600; }}
-.tv-name {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+/* The lesson's name on up to two lines (tv.weight gives a long one the room). */
+.tv-name {{ display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  padding-bottom: .15em; margin-bottom: -.15em; }}
 /* Above the lesson: its program (in words, with its calendar's color as a dot) and its state. */
-.tv-eyebrow {{ display: flex; align-items: center; gap: .7em; font-size: .6em; line-height: 1.25;
-  margin-bottom: .2em; white-space: nowrap; }}
-.tv-eyebrow .tv-tag {{ margin-left: 0; font-size: .92em; }}
+.tv-eyebrow {{ display: flex; align-items: center; gap: .7em; font-size: .6em; line-height: 1.1;
+  margin-bottom: .1em; white-space: nowrap; }}
+.tv-eyebrow .tv-tag {{ margin-left: 0; font-size: .92em; line-height: 1; padding: .08em .45em; }}
 .tv-prog {{ display: inline-flex; align-items: center; gap: .4em; font-weight: 700; text-transform: uppercase;
   letter-spacing: .08em; color: var(--muted); }}
 .tv-prog i {{ width: .85em; height: .85em; border-radius: 50%; display: inline-block;
   box-shadow: 0 0 0 2px rgba(255,255,255,.55); }}
 .tv-row.is-next .tv-prog {{ color: #3D4450; }}
+.tv-row.needs .tv-prog {{ color: #5C1F1A; }}
 /* Short of volunteers or a horse: the app's "needs people" orange, with "!" and words. */
 .tv-row.short:not(.needs) {{ border-left-color: {NEEDS_EDGE}; }}
 .tv-row .tv-short {{ color: {NEEDS_MARK}; font-weight: 700; }}
@@ -438,6 +474,8 @@ def page_css(kiosk: bool) -> str:
   border: 2px solid currentColor; border-radius: .3em; vertical-align: middle; text-transform: uppercase;
   letter-spacing: .05em; }}
 .tv-row.is-next {{ background: #FFFFFF; color: #00213A; border-left-color: var(--green); }}
+/* A white or pink row keeps a line under it that shows on it, so two such rows never run together. */
+.tv-row.is-next, .tv-row.needs {{ border-bottom-color: rgba(0,33,58,.2); }}
 .tv-row.is-next small, .tv-row.is-next .tv-home {{ color: #3D4450; }}
 .tv-row.is-now .tv-time b::before {{ content: "● "; color: var(--green); }}
 .tv-row.needs {{ border-left-color: var(--red); background: #FDE8E7; color: #3B0A06; }}
@@ -445,9 +483,11 @@ def page_css(kiosk: bool) -> str:
 .tv-noinst {{ display: inline-block; background: var(--red); color: #FFFFFF; font-weight: 800; padding: .05em .45em;
   border-radius: .25em; text-transform: uppercase; letter-spacing: .03em; }}
 .tv-home {{ color: var(--muted); }}
-.tv-offsite {{ display: inline-block; font-size: .6em; font-weight: 700; padding: .1em .4em; margin-right: .3em;
+.tv-offsite {{ display: inline-block; font-size: .75em; font-weight: 700; padding: .1em .4em; margin-right: .3em;
   border: 2px solid currentColor; border-radius: .3em; text-transform: uppercase; vertical-align: middle;
   letter-spacing: .05em; }}
+/* Who it's for and where, in smaller type: two lines of it fit a plain row (tv.weight counts any more). */
+.tv-who, .tv-where {{ font-size: .8em; }}
 .tv-where {{ font-weight: 600; }}
 .tv-empty {{ flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
   text-align: center; }}
@@ -474,9 +514,10 @@ def page_css(kiosk: bool) -> str:
     padding: .5em 0; }}
   .tv-time {{ grid-area: time; align-self: start; }} .tv-lesson {{ grid-area: lesson; }} .tv-inst {{ grid-area: inst; }}
   .tv-who {{ grid-area: who; }} .tv-where {{ grid-area: where; }}
+  .tv-who, .tv-where {{ font-size: 1em; }}
   .tv-pager {{ display: none; }}
   .tv-shifts, .tv-shifts ul {{ grid-template-columns: minmax(0, 1fr); }}
-  .tv-shifts li {{ white-space: normal; }}
+  .tv-shifts li, .tv-name {{ display: block; overflow: visible; }}
 }}
 </style>"""
 
