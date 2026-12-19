@@ -416,24 +416,30 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
     (_duty_change). Said at the top of the form (`key`-said), and the form starts over with nothing picked, so
     a second click can't add it twice."""
     where = f"{key}-said"
+    duty, closed = False, 0
     try:
         row = duty_row(ctx.store, asg["event_id"])
-        if row is not None:
+        duty = row is not None
+        if duty:
             _duty_change(ctx, row, asg["value"], summary, publish_now=publish_now)
         else:
             new_id = ctx.store.add("assignments", ctx.view.role, f"Draft: {summary}",
                                    created_by_role=ctx.view.role, status="draft", **asg)
             if publish_now:
-                publish_drafts(ctx, "assignments", [new_id], f"Published: {summary}")
-                st.session_state.setdefault(UNDO, {})[where] = (new_id, what, title)
+                closed = publish_drafts(ctx, "assignments", [new_id], f"Published: {summary}")
+                if not closed:  # Undo couldn't open again the offers this closed: no Undo then
+                    st.session_state.setdefault(UNDO, {})[where] = (new_id, what, title)
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
     for k in (f"{key}-who", f"{key}-eq", f"{key}-{asg['kind']}", f"{key}-instead-{asg['kind']}"):
         st.session_state.pop(k, None)  # nothing picked: nothing to add twice
     if publish_now:
+        after = (" To change it, use Assignments → Duties." if duty else
+                 " The person asked to pick it up sees it's filled." if closed == 1 else
+                 f" The {closed} people asked to pick it up see it's filled." if closed else "")
         note(f"Assigned: {what} on {title}. It's on Home and the Calendar now, and on the TV board within "
-             f"{C.TV_REFRESH_SECONDS} seconds.", where)
+             f"{C.TV_REFRESH_SECONDS} seconds.{after}", where)
     else:
         note(f"Draft added: {what} on {title}. Publish it on Assignments → Drafts.", where)
 

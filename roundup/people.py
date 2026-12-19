@@ -89,6 +89,32 @@ def helper_names(notes: str) -> list[str]:
     return [n for n in _list(note_value(notes or "", _HELPERS_HEAD_RE)) if not _NEEDED_RE.search(n)]
 
 
+def helpers_line(notes: str, names_ok: bool) -> str:
+    """The "Interns/Volunteer:" note line's text as a page may show it: whole where volunteers may be named
+    (ui.Context.volunteer_names_ok), otherwise only what it asks for ("1 needed"), never a name."""
+    value = note_value(notes or "", _HELPERS_HEAD_RE)
+    return value if names_ok else ", ".join(n for n in _list(value) if _NEEDED_RE.search(n))
+
+
+def shown_notes(ev, roster: Roster, names_ok: bool) -> str:
+    """The kept note lines as Details shows them, " · " between them. Like who(), the "Staff:" line leaves out
+    anyone who said in Roundup they can't make it, and the "Interns/Volunteer:" line names volunteers only where
+    they may be named (helpers_line). A line left with nothing is dropped; anything else is shown as written."""
+    gone = _gone(ev, roster)
+    out = []
+    for part in str(ev.get("notes") or "").split(" | "):
+        head, sep, value = part.partition(":")
+        if sep and head.strip().lower() == "staff" and gone:
+            kept = [n for n in _list(value.strip()) if _first(n) not in gone]
+            part = f"{head.strip()}: {', '.join(kept)}" if kept else ""
+        elif sep and _HELPERS_HEAD_RE.match(head.strip()) and not names_ok:
+            asks = helpers_line(part, False)
+            part = f"{head.strip()}: {asks}" if asks else ""
+        if part.strip():
+            out.append(part)
+    return " · ".join(out)
+
+
 def on_helpers_line(notes: str, name: str) -> bool:
     """Does the "Interns/Volunteer:" note line name this person? By first name, as `who` reads the line: a
     coordinator who copies a spot picked up in Roundup into Outlook writes "Interns/Volunteer: Wren"."""

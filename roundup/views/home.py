@@ -628,19 +628,29 @@ def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
 WORKING_HINT = "Click a person to open everything they're on that day."
 
 
-def working_rows(ctx: ui.Context, day: date) -> list[dict]:
-    """Everyone working this day: name, role, department, their first start and last end, their hours, and each
-    booking they're on ((start time, title), in order), with the ids that open them. By department, then name."""
+def _day_work(ctx: ui.Context, day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The day's active bookings, and the work on them that starts this day (one row per person and booking)."""
     day_all = ui.on_day(rules.active(ctx.events), day)
     work = rules._work(day_all)
-    work = work[work["start"].dt.date == day] if not work.empty else work
+    return day_all, (work[work["start"].dt.date == day] if not work.empty else work)
+
+
+def working_rows(ctx: ui.Context, day: date) -> list[dict]:
+    """Everyone on staff working this day: name, role, department, their first start and last end, their hours,
+    and each booking they're on ((start time, title), in order), with the ids that open them. By department, then
+    name. Staff only: volunteers are counted under the list (volunteers_working), never a row, a name or hours,
+    as on Staff & hours."""
+    day_all, work = _day_work(ctx, day)
     if work.empty:
         return []
     hours = rules.staff_daily_hours(day_all)
     hours = hours[hours["date"] == day].set_index("staff_id")["hours"].to_dict() if not hours.empty else {}
     staff = ctx.snap.staff.set_index("staff_id")
+    vols = ctx.volunteer_ids
     rows = []
     for sid, grp in work.groupby("staff_id"):
+        if sid in vols:
+            continue
         person = staff.loc[sid] if sid in staff.index else None
         grp = grp.sort_values(["start", "title"]).drop_duplicates("event_id")
         rows.append({"name": ctx.staff_name(sid), "role": str(person["role"]) if person is not None else "",
@@ -682,13 +692,29 @@ def working_html(rows: list[dict], day: date) -> str:
             + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
 
 
+def volunteers_working(ctx: ui.Context, day: date) -> int:
+    """How many volunteers have time on the shared calendars this day: counted, never named."""
+    _, work = _day_work(ctx, day)
+    return 0 if work.empty else len(set(work["staff_id"]) & ctx.volunteer_ids)
+
+
+def volunteers_line(n: int) -> str:
+    """The one line about volunteers under Who's working (worded as on Staff & hours), or "" with none."""
+    return (f"Volunteers aren't listed here. {n} {'has' if n == 1 else 'have'} time on the shared calendars "
+            "this day.") if n else ""
+
+
 def _working(ctx: ui.Context, day: date) -> None:
-    """Everyone working this day, with their hours (the "Who's working" tab)."""
+    """Everyone on staff working this day, with their hours (the "Who's working" tab), then volunteers counted.
+    Always the same two parts (the list or what's empty, then a caption), so a day with more never redraws."""
     rows = working_rows(ctx, day)
+    line = volunteers_line(volunteers_working(ctx, day))
     if not rows:
-        st.caption("No one is on the shared calendars for this day in this view.")
+        st.caption("No one is on the shared calendars for this day in this view." if not line else
+                   f"No staff are on the shared calendars for this day in this view. {line}")
         return
-    st.markdown(working_html(rows, day), unsafe_allow_html=True)
+    st.markdown(working_html(rows, day) + (f"<p class='rb-muted'>{html.escape(line)}</p>" if line else ""),
+                unsafe_allow_html=True)
     st.caption(WORKING_HINT)
 
 

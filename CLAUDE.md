@@ -371,7 +371,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   manager), the schedule with a rail (top three things needing attention, the rest in a pop-up, "N more on
   this day", whose Details takes its place; on duty; availability), and
   Tomorrow / Who's working / Vehicles & rooms in tabs (Who's working is an HTML list that wraps,
-  `home.working_html`, each name opening that person's day). The day's view is drawn in one box
+  `home.working_html`, each name opening that person's day; staff only: volunteers are one counted line
+  under it, `home.volunteers_line`, as on Staff & hours). The day's view is drawn in one box
   (`home.DAY_BOX`, an `rb_hold_` box: `ui._theme_marker` keeps its height until the new view is drawn), so a
   view switch moves nothing under it twice. A staff member or volunteer gets "My day": their
   To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
@@ -386,7 +387,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   answers live in store table `confirmations` (`store.confirm_shift`; right `confirm` answers for
   yourself, `confirmations` for anyone). "Can't make it" takes the person off the event
   (`planning._apply_declines`), so it needs someone again, and off every list of who is on it: no note
-  line names them back on (`people.who`), and the Assign form says "Pat E. can't make it" instead
+  line names them back on (`people.who`; Details' Notes row is `people.shown_notes`, which also keeps
+  volunteers' names off the "Interns/Volunteer:" line where names may not show), and the Assign form says "Pat E. can't make it" instead
   (`assign.on_it_now`). No reason is asked, and the optional note is one of a few fixed choices
   (`store.ANSWER_NOTES`; free text is never kept, so no health or personal reason can be), shown to
   planners only and never written to the audit log. A sub (a published assignment whose `replaces` names
@@ -448,7 +450,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   its own with the Context of the last full run: start it with `ctx = ui.fresh(ctx)`. Details puts a best fit
   first for a booking to come that needs an instructor or staff (`fixes.best_add`, `ui._best_fit`): why, what
   adding them breaks (`planning.preview`'s hits) and the Assign form's own buttons (`assign.save_buttons`:
-  "Assign and publish" and "Save as a draft", callbacks that say what they did in place, with Undo).
+  "Assign and publish" and "Save as a draft", callbacks that say what they did in place, with Undo; no Undo
+  when the publish closed offers people were asked to pick up, which Undo couldn't open again, nor on a
+  Roundup duty, which is changed on Assignments → Duties).
   Tests: `tests/test_needs.py`, `tests/test_presentation_repairs.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,

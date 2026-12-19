@@ -91,8 +91,8 @@ program manager, on **this Saturday**.
 https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 
 1. Go to this Saturday (the arrows beside **Today**, or the date box's calendar). Open the **Who's working**
-   tab under the schedule: everyone on the calendars that day, their hours and each booking with its start
-   time. Click the name of the instructor who is on three things that day, 10:30 AM to 6:30 PM (in the sample,
+   tab under the schedule: everyone on staff on the calendars that day, their hours and each booking with its
+   start time (volunteers are counted under the list, never named). Click the name of the instructor who is on three things that day, 10:30 AM to 6:30 PM (in the sample,
    Harper Cirque, an invented name). Their day opens: a 10:30 AM Teambuilding group and a 12:45 PM Fat Tire
    Biking group, each with a second instructor, and a 5:15 PM Indoor Climbing lesson they teach alone.
 2. Close it. In the sidebar menu, under **Fix**, open **Open needs**, then its **Who's free** tab.

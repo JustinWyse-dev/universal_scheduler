@@ -2880,15 +2880,16 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         else:
             best = (fit and ctx.can("assignments") and ctx.store is not None  # a booking still to come
                     and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)) and _best_fit(ctx, ev, key))
-            st.markdown(f"<strong>{'Everyone free then' if best else 'How to fix'}:</strong> these people are free "
-                        "for the whole block, with no conflict (the same checks as Find a time):",
-                        unsafe_allow_html=True)
+            who = ("these people are free" if len(free) <= 6 else
+                   f"the first 6 of the {len(free)} people free")  # the table shows 6 at most
+            st.markdown(f"<strong>{'Free then' if best else 'How to fix'}:</strong> {who} for the whole block, "
+                        "with no conflict (the same checks as Find a time):", unsafe_allow_html=True)
             table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(columns={
                 "name": "Who", "status": "Where they are", "usual": "Weekly hours", "hours_this_week": "Hours this week",
                 "before": "Just before", "after": "Just after"})
             st.markdown(table_html(table, f"Free for {ev['title']}", "rb-free"), unsafe_allow_html=True)
     elif planner and st_.rule_id == "need_volunteers":
-        helpers = people.note_value(ev.get("notes") or "", people._HELPERS_HEAD_RE)
+        helpers = people.helpers_line(ev.get("notes") or "", ctx.volunteer_names_ok)
         role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
         role = role if st_.count == 1 else role.replace("intern", "interns").replace("volunteer", "volunteers")
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role} needed"
@@ -2936,7 +2937,7 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         rows.append(("Program", f"{ev['program']} ({ev['program_code']})" if ev["program_code"] else ev["program"]))
     rows += [("Vehicles", ", ".join(ev["vehicles"])),
              ("Horses" if ev["source"] == "equestrian_schedule" else "Equipment", ", ".join(ev["equipment"])),
-             ("Notes", ev["notes"].replace(" | ", " · "))]
+             ("Notes", people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok))]
     if ev["parse_confidence"] != "high":
         rows.append(("Please check", "Some details were read from the entry's wording, so check the original if "
                                      "anything looks off."))

@@ -181,8 +181,8 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     said = _text(" ".join(m.value for m in box.markdown))
     name = re.search(r"How to fix: (.+?) is the best fit: on this program's team and free for the whole block\.",
                      said).group(1)
-    assert "breaks no rule Roundup checks" in said and "Everyone free then" in said
-    # Everyone free then is a table that wraps (a canvas table cut "Just after" at the pop-up's edge).
+    assert "breaks no rule Roundup checks" in said and "Free then:" in said
+    # Free then is a table that wraps (a canvas table cut "Just after" at the pop-up's edge).
     assert not box.dataframe
     [free] = [m.value for m in box.markdown if "rb-free" in m.value]
     assert ">Just after<" in free and f">{html.escape(name)}<" in free
@@ -422,3 +422,75 @@ def test_the_script_shows_the_best_fit_put_on_in_place():
     assert "**Details** opens on **How to fix**: the best fit" in flat
     assert "Click **Assign and publish**: they're on the lesson at once" in flat and "**Undo**" in flat
     assert ui.ACTION_WORDS["Assign and publish"] == "publish" and ui.ACTION_WORDS["Undo"] == "undo"
+
+
+# ---------------------------------------------------------------------------
+# The review of these repairs: volunteers counted, an Undo that can put it all back, notes that agree
+# ---------------------------------------------------------------------------
+
+def test_whos_working_lists_staff_only_and_counts_volunteers():
+    """Who's working never gives a volunteer a row, a name or hours (as Staff & hours): one counted line."""
+    ctx = _planned(LEAD)
+    rows = home.working_rows(ctx, TODAY)
+    vol_names = {ctx.staff_name(s) for s in ctx.volunteer_ids}
+    assert rows and vol_names and not {r["name"] for r in rows} & vol_names
+    board = home.working_html(rows, TODAY)
+    assert not [v for v in vol_names if v in board]
+    n = home.volunteers_working(ctx, TODAY)
+    assert n > 0  # the sample's volunteer ski instructors teach that Wednesday
+    assert home.volunteers_line(n) == f"Volunteers aren't listed here. {n} have time on the shared calendars this day."
+    assert home.volunteers_line(1).startswith("Volunteers aren't listed here. 1 has ") and home.volunteers_line(0) == ""
+
+
+def test_home_counts_volunteers_under_whos_working_and_names_none(monkeypatch):
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    [board] = [m.value for m in at.markdown if "rb-working" in m.value]
+    assert "Volunteers aren't listed here. 3 have time" in _text(board) and ">volunteer<" not in board
+    assert home.WORKING_HINT in [c.value for c in at.caption]
+
+
+def test_assign_and_publish_keeps_undo_only_when_it_closed_no_offer(monkeypatch, reruns):
+    """Publishing closes the offers it fills (people asked see "Filled"); Undo can't open them again, so after
+    such a publish there's no Undo, and the note says who was told."""
+    ctx = _planned()
+    ev = _need_with_a_fit(ctx)
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()},
+                 _rb_dialog={"ids": [ev["event_id"]], "page": "home", "heading": ""})
+    assert errors(at) == []
+    db = at.session_state["_rb_store_sample"]
+    free = [s for s in ctx.snap.staff["staff_id"] if s not in ctx.volunteer_ids][:2]
+    assert db.offer_shift(PM, ev["event_id"], "instructor", free)
+    [box] = at.get("dialog")
+    [go] = [b for b in box.button if b.label == "Assign and publish"]
+    go.click().run()
+    assert errors(at) == [] and reruns["rerun"] == 0
+    assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
+    [box] = at.get("dialog")
+    said = _text(" ".join(m.value for m in box.markdown))
+    assert "The 2 people asked to pick it up see it's filled." in said
+    assert not [b for b in box.button if b.label == "Undo"]
+
+
+def test_details_notes_leave_out_who_cant_make_it_and_unnamed_volunteers():
+    from roundup import people
+    roster = people.Roster(names={"pat-example": "Pat Example", "lee-sample": "Lee Sample"},
+                           roles={"pat-example": "staff", "lee-sample": "staff"})
+    notes = "Lesson Time: 2:15pm – 3:30pm | Staff: Pat, Lee | Interns/Volunteer: Wren, 1 needed"
+    plain = {"notes": notes, "tags": []}
+    assert people.shown_notes(plain, roster, True) == notes.replace(" | ", " · ")  # as written
+    declined = {"notes": notes, "tags": [f"{planning.DECLINED_TAG}:pat-example"]}  # Pat can't make it
+    assert "Staff: Lee ·" in people.shown_notes(declined, roster, True)
+    assert "Pat" not in people.shown_notes(declined, roster, True)
+    both = {"notes": notes, "tags": [f"{planning.DECLINED_TAG}:pat-example", f"{planning.DECLINED_TAG}:lee-sample"]}
+    assert "Staff" not in people.shown_notes(both, roster, True)  # a line left with nobody goes
+    unnamed = people.shown_notes(plain, roster, False)
+    assert "Wren" not in unnamed and "Interns/Volunteer: 1 needed" in unnamed
+    only_names = {"notes": "Staff: Pat | Volunteer: Wren", "tags": []}
+    assert people.shown_notes(only_names, roster, False) == "Staff: Pat"
+    assert people.helpers_line("Volunteer: Wren, 2 needed", False) == "2 needed"
+    assert people.helpers_line("Volunteer: Wren, 2 needed", True) == "Wren, 2 needed"
+
+
+def test_a_duty_put_on_from_details_says_where_to_change_it():
+    assert "To change it, use Assignments → Duties." in Path(assign.__file__).read_text(encoding="utf-8")
