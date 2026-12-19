@@ -951,6 +951,10 @@ def inject_css() -> None:
     # The Time blocks grid gives each block column a readable width: the table knows how many blocks it has.
     overlay_cols = "\n".join(f".rb-overlay .rb-board:has(thead th:nth-child({n + 1})) {{ --rb-blocks:{n}; }}"
                              for n in range(1, 13))
+    # ...and as many whole block columns as fit beside the names share the frame's inner width (2px of border;
+    # each threshold keeps .2rem for it, so a column is never under 7.5rem).
+    overlay_fit = "\n".join(f"@container rb-ov (min-width: {9.7 + 7.5 * n:g}rem) {{ .rb-overlay {{ "
+                            f"--rb-col:calc((100cqw - 9.5rem - 2px) / {n}); }} }}" for n in range(1, 13))
     s = settings()
     # A device that asks for more contrast gets the high-contrast colors without being asked.
     more = ("" if s.contrast else
@@ -1125,6 +1129,12 @@ html, body {{ font-variant-emoji: text; }}
 .rb-todo {{ display:flex; gap:.6rem; align-items:flex-start; line-height:1.4; min-width:0; }}
 .rb-todo > .rb-ms {{ color:var(--rb-heading); font-size:1.35rem; margin:.05rem 0 0 0; }}
 .rb-todo-text {{ min-width:0; overflow-wrap:break-word; }}
+/* A narrow row (a phone, large text, a narrow column): the icon sits in the first line's corner and the lines
+   under it take the row's whole width, so a long name ("Camps/Community/Education") still fits whole. */
+[class*="st-key-rb_todo_u"] [data-testid="stMarkdownContainer"]:has(> .rb-todo),
+[data-testid="stColumn"] [data-testid="stMarkdownContainer"]:has(> .rb-todo) {{ container:rb-todo / inline-size; }}
+@container rb-todo (max-width: 22rem) {{ .rb-todo {{ display:flow-root; }}
+  .rb-todo > .rb-ms {{ float:left; margin:.05rem .5rem 0 0; }} }}
 .rb-todo-title {{ font-weight:700; color:var(--rb-ink); }}
 .rb-todo-meta {{ color:var(--rb-muted); font-size:.88rem; }}
 .rb-todo-when {{ font-weight:700; color:var(--rb-ink); }}
@@ -1511,14 +1521,22 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 /* The time-block overlay on Home: every block of the day across, every calendar down. The calendars' column
    keeps 9.5rem (a fixed table takes its widths from the first row, the header) and each block keeps room for
    its longest word, so no word breaks in two and a calendar's name never sits over a lesson: when the blocks
-   don't all fit, the grid scrolls sideways inside its frame, with the names and the corner pinned. */
-.rb-overlay .rb-board {{ table-layout:fixed; min-width:calc(9.5rem + var(--rb-blocks, 6) * 7.5rem); }}
+   don't all fit, the grid scrolls sideways inside its frame, with the names and the corner pinned. The blocks
+   share the frame's width in whole columns (--rb-col, from the frame's own width), so the frame never ends
+   part-way through a lesson: the next block starts at its edge and scrolling stops on whole blocks. */
+[data-testid="stMarkdownContainer"]:has(> .rb-overlay) {{ container:rb-ov / inline-size; }}
+.rb-overlay {{ max-height:none; scroll-snap-type:x mandatory; scroll-padding-left:9.5rem; }}
+.rb-overlay .rb-board {{ table-layout:fixed; min-width:calc(9.5rem + var(--rb-blocks, 6) * var(--rb-col, 7.5rem)); }}
+.rb-overlay .rb-board thead th:not(:first-child) {{ scroll-snap-align:start; }}
 {overlay_cols}
+{overlay_fit}
 .rb-overlay .rb-board thead th {{ white-space:normal; font-size:.72rem; }}
 .rb-overlay .rb-board thead th:first-child {{ width:9.5rem; left:0; z-index:3; }}
 .rb-overlay .rb-board th, .rb-overlay .rb-board td {{ overflow-wrap:normal; word-break:normal; }}
 .rb-overlay .rb-board .rb-name {{ white-space:normal; }}
 .rb-overlay .rb-board .rb-name .rb-cal {{ margin-right:0; }}
+/* A phone shows every board as a card per row (RESPONSIVE_CSS): no grid width to keep there. */
+@media (max-width: {access.PHONE_MAX_PX}px) {{ .rb-overlay .rb-board {{ min-width:0; table-layout:auto; }} }}
 .rb-overlay .rb-cell {{ font-size:.82rem; }}
 .rb-cell.rb-needs {{ border-left:4px solid var(--rb-accent); }}
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}

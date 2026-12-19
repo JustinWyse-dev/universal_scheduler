@@ -73,6 +73,13 @@ def test_todo_words_wrap_between_words_and_the_card_grows(monkeypatch):
     # A To do row (To do, Shifts you offered, Open needs > Who's free) ends in a div: Streamlit's 1rem pull-up
     # under a text block would draw its last line over the card's bottom edge, on a computer and a phone.
     assert "margin-bottom:0 !important" in _one(css, '[data-testid="stMarkdownContainer"]:has(> .rb-todo:last-child)')
+    # A narrow row (a phone at extra-large text) gives its words the row's whole width under the icon, so a long
+    # name ("Camps/Community/Education") isn't broken in two.
+    assert "container:rb-todo / inline-size" in _one(
+        css, '[class*="st-key-rb_todo_u"] [data-testid="stMarkdownContainer"]:has(> .rb-todo)')
+    narrow = "@container rb-todo (max-width: 22rem)"
+    assert "display:flow-root" in _one(css, ".rb-todo", exact=True, at=narrow)
+    assert "float:left" in _one(css, ".rb-todo > .rb-ms", exact=True, at=narrow)
 
 
 def test_a_boxs_last_line_stays_inside_it(monkeypatch):
@@ -98,9 +105,30 @@ def test_time_blocks_keep_each_calendar_beside_its_lessons_and_words_whole(monke
     cells = _one(css, ".rb-overlay .rb-board th, .rb-overlay .rb-board td")
     assert "overflow-wrap:normal" in cells and "word-break:normal" in cells
     # Each block keeps room for its longest word; the grid scrolls sideways inside its frame instead.
-    assert "min-width:calc(9.5rem + var(--rb-blocks, 6) * 7.5rem)" in _one(css, ".rb-overlay .rb-board", exact=True)
+    assert ("min-width:calc(9.5rem + var(--rb-blocks, 6) * var(--rb-col, 7.5rem))"
+            in _one(css, ".rb-overlay .rb-board", exact=True))
+    # A phone draws it as a card per calendar: no grid width to keep, so the page never scrolls sideways.
+    assert "min-width:0" in _one(css, ".rb-overlay .rb-board", exact=True, at=f"max-width: {access.PHONE_MAX_PX}px")
     for blocks in range(1, 10):
         assert f".rb-overlay .rb-board:has(thead th:nth-child({blocks + 1})) {{ --rb-blocks:{blocks}; }}" in css
+
+
+def test_time_blocks_that_dont_all_fit_show_whole_blocks_never_half_a_lesson(monkeypatch):
+    css = _sent(monkeypatch)
+    # The frame measures itself, and the blocks that fit beside the names share its whole width: the frame's
+    # edge falls between two blocks, never across a lesson, and scrolling sideways stops on whole blocks.
+    assert "container:rb-ov / inline-size" in _one(css, '[data-testid="stMarkdownContainer"]:has(> .rb-overlay)')
+    frame = _one(css, ".rb-overlay", exact=True)
+    assert "max-height:none" in frame  # no second scroll bar over the last block
+    assert "scroll-snap-type:x mandatory" in frame and "scroll-padding-left:9.5rem" in frame
+    assert "scroll-snap-align:start" in _one(css, ".rb-overlay .rb-board thead th:not(:first-child)", exact=True)
+    rem = 16
+    for n in range(1, 13):
+        at = f"@container rb-ov (min-width: {9.7 + 7.5 * n:g}rem)"
+        assert f"--rb-col:calc((100cqw - 9.5rem - 2px) / {n})" in _one(css, ".rb-overlay", exact=True, at=at), n
+        # At the narrowest frame that takes n blocks, each is still at least 7.5rem.
+        frame_px = (9.7 + 7.5 * n) * rem
+        assert (frame_px - 9.5 * rem - 2) / n >= 7.5 * rem, n
 
 
 def test_a_calendars_chip_wraps_inside_its_cell_with_rounded_corners_in_every_mode(monkeypatch):
