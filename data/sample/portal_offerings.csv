@@ -187,9 +187,9 @@ a1WS00000000000185,Appt-900185,2027-01-04T00:00:00Z,12:30:00.000Z,PM,150,Ski & S
 a1WS00000000000186,Appt-900186,2026-12-21T00:00:00Z,09:00:00.000Z,AM,360,Camps,National Ability Center,Non-Equipment,Sample Winter Break Camp,Indv/Session,12,7,0.417,0,,0,,false,false,0
 a1WS00000000000187,Appt-900187,2026-12-22T00:00:00Z,09:00:00.000Z,AM,360,Camps,National Ability Center,Non-Equipment,Sample Winter Break Camp,Indv/Session,12,7,0.417,0,,0,,false,false,0
 a1WS00000000000188,Appt-900188,2026-12-23T00:00:00Z,09:00:00.000Z,AM,360,Camps,National Ability Center,Non-Equipment,Sample Winter Break Camp,Indv/Session,12,7,0.417,0,,0,,false,false,0
-a1WS00000000000189,Appt-900189,2026-12-28T00:00:00Z,09:00:00.000Z,AM,360,Camps,Park City Mountain Village,Non-Equipment,Example Teen Ski Camp,Indv/Session,8,0,1.0,2,,0,,false,true,0
-a1WS00000000000190,Appt-900190,2026-12-29T00:00:00Z,09:00:00.000Z,AM,360,Camps,Park City Mountain Village,Non-Equipment,Example Teen Ski Camp,Indv/Session,8,0,1.0,1,,0,,false,true,0
-a1WS00000000000191,Appt-900191,2026-12-30T00:00:00Z,09:00:00.000Z,AM,360,Camps,Park City Mountain Village,Non-Equipment,Example Teen Ski Camp,Indv/Session,8,0,1.0,2,,0,,false,true,0
+a1WS00000000000189,Appt-900189,2026-12-28T00:00:00Z,09:00:00.000Z,AM,360,Camps,Park City Mountain Village,Non-Equipment,Sample Teen Ski Camp,Indv/Session,8,0,1.0,2,,0,,false,true,0
+a1WS00000000000190,Appt-900190,2026-12-29T00:00:00Z,09:00:00.000Z,AM,360,Camps,Park City Mountain Village,Non-Equipment,Sample Teen Ski Camp,Indv/Session,8,0,1.0,1,,0,,false,true,0
+a1WS00000000000191,Appt-900191,2026-12-30T00:00:00Z,09:00:00.000Z,AM,360,Camps,Park City Mountain Village,Non-Equipment,Sample Teen Ski Camp,Indv/Session,8,0,1.0,2,,0,,false,true,0
 a1WS00000000000192,Appt-900192,2026-12-09T00:00:00Z,17:30:00.000Z,PM,90,Recreation,National Ability Center,Non-Equipment,Sample Climbing Night,Indv/Session,10,7,0.3,0,,0,,false,false,0
 a1WS00000000000193,Appt-900193,2026-12-16T00:00:00Z,17:30:00.000Z,PM,90,Recreation,National Ability Center,Non-Equipment,Sample Climbing Night,Indv/Session,10,7,0.3,0,,0,,false,false,0
 a1WS00000000000194,Appt-900194,2026-12-23T00:00:00Z,17:30:00.000Z,PM,90,Recreation,National Ability Center,Non-Equipment,Sample Climbing Night,Indv/Session,10,9,0.1,0,,0,,false,false,0

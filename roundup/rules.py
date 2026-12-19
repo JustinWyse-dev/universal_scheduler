@@ -163,8 +163,7 @@ _STOPWORDS = {"the", "and", "for", "with", "from", "meeting", "group", "groups",
               "day", "due", "switched", "changed", "snow", "weather", "all", "half", "new", "weekly", "wkly",
               # too generic to tell two groups apart
               "school", "schools", "district", "elementary", "middle", "high", "academy", "center", "program",
-              "salt", "lake", "slc", "city", "county", "sample", "demo", "example", "winter", "summer", "fall",
-              "spring"}
+              "salt", "lake", "slc", "city", "county", "sample", "demo", "winter", "summer", "fall", "spring"}
 
 
 _RESOURCE_TOKEN = re.compile(r"^(?:b|v|tr|c)?\d+$")  # B05, 202: names of the resource itself

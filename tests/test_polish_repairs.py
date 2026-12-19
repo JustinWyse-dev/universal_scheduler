@@ -317,15 +317,15 @@ def test_turnovers_say_what_housekeeping_can_turn_once_not_on_every_day(monkeypa
 # ---------------------------------------------------------------------------
 def test_no_invented_name_says_demo():
     """Sample groups were "Demo Youth League", "Demo Rotary Club" and so on: on Home's rail, Calendar, Conflicts and
-    the Time blocks grid. They are "Example …" now, and a vehicle's trip still finds its group by name (the word is
-    too common to match on, like "sample")."""
+    the Time blocks grid. They are "Sample …" now (tests/test_sample_names.py), and a vehicle's trip still finds its
+    group by name ("sample" is too common a word to match on)."""
     from roundup import groupsplan, rules
     sample = C.ROOT / "data" / "sample"
     files = [f for f in sample.rglob("*") if f.is_file() and f.suffix in (".csv", ".json", ".txt")]
     assert len(files) > 10
     for f in files:
         assert not re.search(r"\bdemo\b", f.read_text(encoding="utf-8"), re.I), f.name
-    assert "example" in rules._STOPWORDS and "example" in groupsplan._STOP
+    assert "sample" in rules._STOPWORDS and "sample" in groupsplan._STOP
     tv = (C.ROOT / "roundup" / "views" / "tv.py").read_text(encoding="utf-8")
     assert "demo clock" not in tv and "clock set to the sample day" not in tv  # the wall always shows now
 

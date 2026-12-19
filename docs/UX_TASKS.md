@@ -105,7 +105,7 @@ are colored by calendar, not by status.
 - The same session shows twice with different answers: "PB - Winter Session 1 · ✓ Ready" (from
   Outlook) and "Pickleball - Winter Session 1 · ? Staffing unknown · 6 of 8" (from Salesforce).
   Tomorrow has the same pair for Indoor Climbing.
-- Needs attention says an instructor on today's Snowshoeing group ("SS - Demo Transition Program") has
+- Needs attention says an instructor on today's Snowshoeing group ("SS - Sample Transition Program") has
   time off. The coverage cards don't count it, and the On duty panel says "Time off: No one".
 - Are the 8 conflicts mine? Five are double-bookings of one room (MPR3), one is a van (V12) booked
   twice, one is that time off, and one is a Pickleball club in the evening block.
@@ -115,7 +115,7 @@ are colored by calendar, not by status.
 - Codes everywhere: SS (Snowshoeing), PB (Pickleball), IC (Indoor Climbing), PC ALL, MPR2, MPR3, V12,
   and "Rec" as a row name. The code key only appears inside a lesson's Details ("Teambuilding (TB)")
   and in the Program lists on Open needs and Booking.
-- Timeline labels are cut to a few letters: "Ope…", "SS - Demo…", "IC - Sampl…", "PB - Q.G.…".
+- Timeline labels are cut to a few letters: "Ope…", "SS - Sampl…", "IC - Sampl…", "PB - Q.G.…".
 - "Calendars · 1 of 3" today (Rec, Group estimates, On duty) but "1 of 1" tomorrow.
 - Three conflict counts: 8 on the card, "Conflicts (37)" in the menu, and 12 conflicts plus 2 checks on
   the Conflicts page (today to Jan 4). None says what it counts.
