@@ -337,15 +337,16 @@ SKI_CE_FILE = "ski_ce_trainings.csv"
 # The NAC SKI&SB Outlook calendar isn't shared with this account yet (OUTLOOK_CALENDARS).
 SKI_CALENDAR_SHARED = False
 
-# The upstairs TV board (?board=ski-tv). Built for 1920x1080, read from 4-5 m away. TO CONFIRM with the
-# Ski & Snowboard team: the TV's browser and resolution, and how long each page should stay up.
+# The TV boards: these settings drive both of them (?board=ski-tv, Ski & Snowboard's upstairs; ?board=tv, every
+# program in the lobby) and "View as: Display (TV board)". Built for 1920x1080, read from 4-5 m away. TO CONFIRM
+# with the Ski & Snowboard team: the TV's browser and resolution, and how long each page should stay up.
 TV_PAGE_SECONDS = 12        # each page of the day stays up this long
-TV_ROWS_PER_PAGE = 9        # lessons per page at 32px+ text on a 1080-pixel-tall screen
+TV_ROWS_PER_PAGE = 7        # lessons per page at 32px+ text on a 1080-pixel-tall screen (each row is two lines)
 TV_REFRESH_SECONDS = 15     # reload the schedule (and Roundup's published plans) every 15 seconds
 TV_UPDATED_MINUTES = 3      # a lesson or shift changed in Roundup says "Just updated" (or "Just filled") this long
 TV_STALE_MINUTES = 90       # older data gets a "may be out of date" banner (real data only)
 TV_NEXT_MINUTES = 75        # lessons starting within this many minutes are highlighted
-TV_SAMPLE_START = time(8, 45)  # sample data only: the demo clock starts here so a day is always ahead
+TV_LOOK_AHEAD_DAYS = 7      # once today's last lesson is over, the board shows the next day with lessons this far ahead
 TV_SHIFT_DAYS = 7           # "Shifts to pick up" along the bottom looks this many days ahead (today included)
 TV_SHIFTS_SHOWN = 4         # and lists this many, soonest first, then "+ 3 more"
 # The short address that band gives for Roundup's Home ("roundup.example.org/home"), to type into a phone. Blank:
