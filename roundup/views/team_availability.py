@@ -26,6 +26,7 @@ import streamlit as st
 from .. import avail, icons, people as people_mod, planning, ui
 from .. import config as C
 from . import assign
+from ..store import NotAllowed
 
 PAGE = "team"
 
@@ -69,7 +70,8 @@ def _progress_html(p: dict) -> str:
             f"</span><span class='rb-progress-wait' style='width:{waiting:.1f}%'></span></div>")
 
 
-def _request_card(ctx: ui.Context, req: dict, today: date) -> None:
+def _request_card(ctx: ui.Context, req: dict, today: date, where: str = "") -> None:
+    """One open request with its progress. `where`: its place in the list, where Close says what it did."""
     volunteers = req["audience"] == "volunteers"
     table = avail.status_table(ctx.plans, ctx.snap.staff, req, names=not volunteers)
     p = avail.progress(table)
@@ -102,10 +104,18 @@ def _request_card(ctx: ui.Context, req: dict, today: date) -> None:
                              column_config={"Availability": st.column_config.TextColumn(width="large")})
         if ctx.can("requests"):
             k = ui.wkey("team_close", req["id"])
-            if st.button("Close this request", key=k, type="tertiary", icon=":material/check_circle:"):
-                ctx.store.update("availability_requests", int(req["id"]), ctx.view.role, f"Closed: {req['title']}",
-                                 status="closed")
-                assign.done(f"Closed: {req['title']}")
+            st.button("Close this request", key=k, type="tertiary", icon=":material/check_circle:",
+                      on_click=_close, args=(ctx, int(req["id"]), req["title"], where))
+
+
+def _close(ctx: ui.Context, req_id: int, title: str, where: str) -> None:
+    """Close this request (a callback): said where its card was."""
+    try:
+        ctx.store.update("availability_requests", req_id, ctx.view.role, f"Closed: {title}", status="closed")
+    except NotAllowed as e:
+        assign.note(str(e), where, ok=False)
+        return
+    assign.note(f"Closed: {title}", where)
 
 
 def _ask_form(ctx: ui.Context, today: date) -> None:
@@ -129,15 +139,43 @@ def _ask_form(ctx: ui.Context, today: date) -> None:
                "The due date is after the dates start." if due > start else "")
     if problem:
         st.warning(problem)
-    if st.button(f"Ask {ui.plural(n, 'person', 'people')}", type="primary", icon=":material/schedule_send:",
-                 key="team_ask_send", disabled=bool(problem) or not n or not title.strip()):
-        ctx.store.add("availability_requests", ctx.view.role,
-                      f"Asked {who.lower()}{' in ' + dept if dept else ''} for availability {start:%b} {start.day} – "
-                      f"{end:%b} {end.day}", title=title.strip(), audience=who.lower(), department=dept,
-                      first_day=start, last_day=end, due_day=due, status="open", created_by_role=ctx.view.role)
-        assign.done(f"Asked {ui.plural(n, 'person', 'people')}. They'll see it on My availability.")
+    st.button(f"Ask {ui.plural(n, 'person', 'people')}", type="primary", icon=":material/schedule_send:",
+              key="team_ask_send", disabled=bool(problem) or not n or not title.strip(), on_click=_ask,
+              args=(ctx, (who, dept, start, end, due, title)))
+    assign.show_done("team-ask")
     st.caption("Roundup doesn't send email: people see the request when they open Roundup, and on Home. "
                "Tell them it's there the way you usually do.")
+
+
+def _ask(ctx: ui.Context, drawn: tuple) -> None:
+    """Ask N people (a callback): the form as it is at the click (a title typed and Ask clicked at once arrive
+    together); said under the button, and the new request is in the list above."""
+    ss = st.session_state
+    who, dept, start, end, due, title = drawn
+    who = ss.get("team_ask_who") or who
+    if who == "Instructors":
+        dept = ss.get("team_ask_dept", dept)
+        dept = "" if dept == "Every program" else dept
+    else:
+        dept = ""
+    start, end, due = (ss.get(k, v) for k, v in zip(("team_ask_from", "team_ask_to", "team_ask_due"), (start, end, due)))
+    title = str(ss.get("team_ask_title", title) or "").strip()
+    n = len(avail.audience(ctx.snap.staff, {"audience": who.lower(), "department": dept}))
+    problem = ("The end date is before the start." if end < start else
+               "The due date is after the dates start." if due > start else
+               "Give the request a title." if not title else "Nobody to ask." if not n else "")
+    if problem:
+        assign.note(problem, "team-ask", ok=False)
+        return
+    try:
+        ctx.store.add("availability_requests", ctx.view.role,
+                      f"Asked {who.lower()}{' in ' + dept if dept else ''} for availability {start:%b} {start.day} – "
+                      f"{end:%b} {end.day}", title=title, audience=who.lower(), department=dept,
+                      first_day=start, last_day=end, due_day=due, status="open", created_by_role=ctx.view.role)
+    except NotAllowed as e:
+        assign.note(str(e), "team-ask", ok=False)
+        return
+    assign.note(f"Asked {ui.plural(n, 'person', 'people')}. They'll see it on My availability.", "team-ask")
 
 
 def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:
@@ -149,11 +187,16 @@ def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: dat
             reqs = reqs[reqs["department"].fillna("").isin([*depts, ""])]
     where = f" in {ui.programs_phrase(depts)}" if depts else ""
     if reqs.empty:
+        assign.show_rest("team-req", 0)  # the last one, just closed
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('requests')}<span>No open requests to "
                     f"{html.escape(AUDIENCE[who])}{html.escape(where)}.</span></div>",
                     unsafe_allow_html=True)
-    for r in (reqs.sort_values("due_day").to_dict("records") if not reqs.empty else []):
-        _request_card(ctx, r, today)
+    found = reqs.sort_values("due_day").to_dict("records") if not reqs.empty else []
+    for n, r in enumerate(found):
+        assign.show_done(f"team-req-{n}")  # one just closed: said where its card was
+        _request_card(ctx, r, today, f"team-req-{n}")
+    if found:
+        assign.show_rest("team-req", len(found))
     if ctx.can("requests"):
         with st.expander("Ask for availability", icon=":material/schedule_send:"):
             _ask_form(ctx, today)
@@ -177,9 +220,11 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str) -> None:
         assign.outside_note(ctx)
     weeks = found["answers"]
     if not weeks:
+        assign.show_rest("team-wk", 0)  # the last one, just approved or declined
         st.markdown(f"<div class='rb-empty-state'>{icons.icon('approve')}<span>No weeks waiting for approval."
                     "</span></div>", unsafe_allow_html=True)
     for n, (_, s) in enumerate(weeks):
+        assign.show_done(f"team-wk-{n}")  # one just approved or declined: said where its row was
         a = planning._d(s["effective_from"])
         to = "" if planning._blank(s.get("effective_to")) else planning._d(s["effective_to"])
         when = f"{a:%b} {a.day} – {to:%b} {to.day}" if to else f"from {a:%b} {a.day}"
@@ -194,17 +239,28 @@ def _approve_tab(ctx: ui.Context, people: pd.DataFrame, who: str) -> None:
             c2.caption(assign.OUTSIDE)
             continue
         k = ui.wkey("team_ok", s["id"], n)
-        if c2.button("Approve", key=k, icon=":material/check:", type="tertiary"):
-            ctx.store.decide_submission(int(s["id"]), ctx.view.role, True, f"Approved: {text}")
-            assign.done(f"Approved: {text}")
+        c2.button("Approve", key=k, icon=":material/check:", type="tertiary", on_click=_decide_week,
+                  args=(ctx, int(s["id"]), True, text, f"team-wk-{n}"))
         ui.name_button(k, f"Approve: {text}")
         k = ui.wkey("team_no", s["id"], n)
-        if c3.button("Decline", key=k, icon=":material/close:", type="tertiary"):
-            ctx.store.decide_submission(int(s["id"]), ctx.view.role, False, f"Declined: {text}")
-            assign.done(f"Declined: {text}")
+        c3.button("Decline", key=k, icon=":material/close:", type="tertiary", on_click=_decide_week,
+                  args=(ctx, int(s["id"]), False, text, f"team-wk-{n}"))
         ui.name_button(k, f"Decline: {text}")
+    if weeks:
+        assign.show_rest("team-wk", len(weeks))
     ui.subsection("Hours and time off asked for one at a time")
     assign.pending_list(ctx, ids, key="team-pend", explain=False)  # said once, above
+
+
+def _decide_week(ctx: ui.Context, sid: int, yes: bool, text: str, where: str) -> None:
+    """Approve or Decline a week someone sent (a callback): said where its row was."""
+    word = "Approved" if yes else "Declined"
+    try:
+        ctx.store.decide_submission(sid, ctx.view.role, yes, f"{word}: {text}")
+    except NotAllowed as e:
+        assign.note(str(e), where, ok=False)
+        return
+    assign.note(f"{word}: {text}", where)
 
 
 # ---------------------------------------------------------------------------
@@ -319,6 +375,12 @@ def render(ctx: ui.Context) -> None:
 # ---------------------------------------------------------------------------
 # Instructors short in the next 14 days (roundup/forecast.py)
 # ---------------------------------------------------------------------------
+def wraps_at_slashes(text: str) -> str:
+    """A line that may wrap after a slash ("Camps/Community/Education" on a phone) but never inside a word: a
+    zero-width space after each slash, which nobody sees or hears."""
+    return text.replace("/", "/\u200b")
+
+
 def _shortages(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:
     """Coverage opens on the half days of the next 14 days with more lessons booked than instructors
     free, worst first; each opens its lessons (tick one for its details). Instructors only: volunteers
@@ -345,7 +407,8 @@ def _shortages(ctx: ui.Context, who: str, depts: list[str] | None, today: date) 
     many = depts is None or len(depts) != 1
     for r in worst.to_dict("records")[: None if show_all else shown]:
         d = r["date"]
-        with st.expander(f"**{forecast.line(r, program=many)}** · {d:%b} {d.day}", icon=icons.md("warning")):
+        with st.expander(f"**{wraps_at_slashes(forecast.line(r, program=many))}** · {d:%b} {d.day}",
+                         icon=icons.md("warning")):
             st.markdown(html.escape(forecast.detail(r)))
             if r["unknown"]:
                 st.caption(f"{ui.plural(int(r['unknown']), 'instructor has', 'instructors have')} no availability "

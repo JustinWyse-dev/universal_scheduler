@@ -40,6 +40,9 @@ NOTES = "Everyone who uses Roundup sees notes. Never write health or personal re
 CARDS = 40          # cards drawn at first; "Show more" adds as many again
 FIX_CACHE = "_rb_fix_options"
 FIX_FIRST = 5
+JUST = "_rb_conf_just"  # {hit key: what a click just did to it}: said on its card, or in its place once it left
+VIEW = "_rb_conf_view"  # the dates and filters the cards were drawn with (a line about a click keeps to them)
+JUST_MAX = 20
 
 
 # ---------------------------------------------------------------------------
@@ -304,23 +307,54 @@ def _cached(ctx: ui.Context, ident: tuple, work):
     return cache[stamp]
 
 
-def _apply(ctx: ui.Context, f: fixes.Fix, why: str) -> None:
-    """Add a fix's rows as drafts, the same way the Assign pop-up does."""
-    role = ctx.view.role
+# ---------------------------------------------------------------------------
+# What a click does. Each button's callback runs before the page is drawn, so a click is one run and the
+# page comes back already showing the change; it never draws. What it did is said on the card (or, once the
+# card has left this view, in its place: _stand_in), and a refusal on the card it came from.
+# ---------------------------------------------------------------------------
+def _title(v: dict) -> str:
+    """A card's heading: what to do, or for a settled one what it was."""
+    if v["severity"] in ("approved", "cleared"):
+        subject = str(v.get("subject") or "").strip()
+        return f"{subject}: {v['rule']}" if subject else v["rule"]
+    return v["head"]
+
+
+def _remember(v: dict, h: str, pos: int, kind: str, msg: str) -> None:
+    """Keep what a click just did to a hit, for its card or its stand-in, while the dates and filters stay."""
+    just = st.session_state.setdefault(JUST, {})
+    just.pop(v["key"], None)  # the newest last
+    just[v["key"]] = {"h": h, "pos": pos, "kind": kind, "msg": msg, "title": _title(v),
+                      "view": st.session_state.get(VIEW)}
+    while len(just) > JUST_MAX:
+        just.pop(next(iter(just)))
+
+
+def _refused(h: str, e: NotAllowed) -> None:
+    assign.note(str(e), f"cc-{h}", ok=False)
+
+
+def _apply(store, role: str, f: fixes.Fix, titles: tuple[str, ...], why: str, hit: dict | None, h: str,
+           pos: int, where: str) -> None:
+    """Add a fix's rows as drafts, the same way the Assign pop-up does (a callback). On a card, what it did
+    stays with the card, or in its place if the draft settles the hit; elsewhere it's said at `where`."""
     try:
-        for row in f.rows:
-            ev = ctx.by_id.get(row["event_id"])
-            title = ev["title"] if ev is not None else row["event_id"]
-            ctx.store.add("assignments", role, f"Draft from Conflicts ({why}): {f.label} on {title}",
-                          created_by_role=role, status="draft", **row)
+        for row, title in zip(f.rows, titles):
+            store.add("assignments", role, f"Draft from Conflicts ({why}): {f.label} on {title}",
+                      created_by_role=role, status="draft", **row)
     except NotAllowed as e:
-        st.error(str(e))
+        assign.note(str(e), where or f"cc-{h}", ok=False)
         return
-    assign.done(f.done)
+    if hit is not None:
+        _remember(hit, h, pos, "fix", f.done)
+    else:
+        assign.note(f.done, where)
 
 
-def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: str) -> None:
-    """The ready-made fixes, best first: a button each, what it changes and what it would break."""
+def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: str, hit: dict | None = None,
+          pos: int = 0, where: str = "") -> None:
+    """The ready-made fixes, best first: a button each, what it changes and what it would break. `hit`: the
+    card's own hit (what a fix did is said on the card); otherwise it's said at `where`."""
     if not found:
         st.markdown(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>{INFO} No ready-made fix.</span> "
                     f"{html.escape(words)}</div>", unsafe_allow_html=True)
@@ -333,8 +367,11 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
     for i, f in enumerate(found):
         best = i == 0 and f.solves and not f.breaks
         k = f"fix-{key}-{i}"
-        clicked = st.button(f.label, key=k, type="primary" if best else "secondary", icon=":material/add_task:",
-                            disabled=not can, help="Adds this as a draft. Nothing changes in Outlook or Salesforce.")
+        titles = tuple(ctx.by_id[r["event_id"]]["title"] if r["event_id"] in ctx.by_id else r["event_id"]
+                       for r in f.rows)
+        st.button(f.label, key=k, type="primary" if best else "secondary", icon=":material/add_task:",
+                  disabled=not can, help="Adds this as a draft. Nothing changes in Outlook or Salesforce.",
+                  on_click=_apply, args=(ctx.store, ctx.view.role, f, titles, why, hit, key, pos, where))
         ui.name_button(k, f"{f.label}: {why}")
         if f.breaks:
             sort = "a conflict" if f.breaks_conflict else "a check"
@@ -345,8 +382,6 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
         st.markdown(f"<div class='rb-way{' rb-way-best' if best else ''}'>{html.escape(f.changes)}"
                     f"<span class='rb-way-breaks'>{html.escape(breaks + partial)}</span></div>",
                     unsafe_allow_html=True)
-        if clicked:
-            _apply(ctx, f, why)
 
 
 def _sees_fixes(ctx: ui.Context) -> bool:
@@ -354,7 +389,7 @@ def _sees_fixes(ctx: ui.Context) -> bool:
     return ctx.can("assignments") or ctx.view.role == rulesettings.LEADERSHIP
 
 
-def _ways_to_fix(v: dict, ctx: ui.Context, h: str) -> None:
+def _ways_to_fix(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
     if not _sees_fixes(ctx):
         return
     box = st.expander("Ways to fix it", icon=":material/auto_fix_high:", key=f"ways-{h}", on_change="rerun")
@@ -363,7 +398,7 @@ def _ways_to_fix(v: dict, ctx: ui.Context, h: str) -> None:
             return  # worked out only when someone opens it
         found, words = _cached(ctx, ("hit", v["key"]), lambda: fixes.options(
             v, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx)))
-        _ways(found, words, ctx, h, v["rule"])
+        _ways(found, words, ctx, h, v["rule"], hit=v, pos=pos)
 
 
 def _review_line(v: dict) -> str:
@@ -415,34 +450,46 @@ def _scope(v: dict, ctx: ui.Context) -> dict:
     return {"departments": _departments(v, ctx), "mine": ctx.view.programs}
 
 
-def _approve(ctx: ui.Context, v: dict) -> None:
+def _approve(store, role: str, v: dict, scope: dict, h: str, pos: int) -> None:
     try:
-        rulesettings.approve(ctx.store, ctx.view.role, v, **_scope(v, ctx))
+        rulesettings.approve(store, role, v, **scope)
     except NotAllowed as e:
-        st.error(str(e))
+        _refused(h, e)
         return
-    assign.done(f"Approved as an exception: {v['rule']}. It stays listed under Allowed.")
+    _remember(v, h, pos, "approved", f"Approved as an exception: {v['rule']}. It stays listed under Allowed.")
 
 
-def _withdraw(ctx: ui.Context, rid: int, v: dict) -> None:
+def _withdraw(store, role: str, rid: int, v: dict, scope: dict, h: str, pos: int) -> None:
     try:
-        rulesettings.withdraw(ctx.store, ctx.view.role, rid, v, **_scope(v, ctx))
+        rulesettings.withdraw(store, role, rid, v, **scope)
     except NotAllowed as e:
-        st.error(str(e))
+        _refused(h, e)
         return
-    assign.done(f"Withdrawn: {v['rule']} counts as a conflict again.")
+    _remember(v, h, pos, "withdrawn", f"Withdrawn: {v['rule']} counts as a conflict again.")
 
 
-def _review(ctx: ui.Context, v: dict, state: str, reason: str, note: str) -> None:
+MISSING_WHY = "Pick why it's not a problem."
+
+
+def _review(store, role: str, v: dict, scope: dict, state: str, h: str, pos: int, noted: bool) -> None:
+    """I'm on it, or Not a problem: reads the pop-over's choice and note as they are at the click. Not a problem
+    without a reason saves nothing, and the pop-over says so (it stays open)."""
+    ss = st.session_state
+    reason = ""
+    if state == "not_a_problem":
+        reason = ss.get(f"nap-why-{h}") or ""
+        if not reason:
+            ss[f"nap-miss-{h}"] = True
+            return
+    note = str(ss.get(f"{'ioi' if state == 'in_hand' else 'nap'}-note-{h}") or "") if noted else ""
     try:
-        rulesettings.review(ctx.store, ctx.view.role, v, state, reason, note, **_scope(v, ctx))
+        rulesettings.review(store, role, v, state, reason, note, **scope)
     except NotAllowed as e:
-        st.error(str(e))
+        _refused(h, e)
         return
-    if state == "in_hand":
-        assign.done(f"In hand: {v['head']}. It still counts until it's fixed.")
-    else:
-        assign.done("Marked not a problem. It's under Show → Not a problem; Reopen brings it back.")
+    # The card's heading (or the stand-in's, in bold before it) already says which hit: not repeated here.
+    _remember(v, h, pos, state, "In hand. It still counts until it's fixed." if state == "in_hand"
+              else "Marked not a problem. It's under Show → Not a problem; Reopen brings it back.")
 
 
 def _note(key: str, noted: bool, placeholder: str = "") -> str:
@@ -463,16 +510,44 @@ def _shared(ctx: ui.Context) -> str:
     return ""
 
 
-def _reopen(ctx: ui.Context, v: dict, was: str) -> None:
+def _reopen(store, role: str, v: dict, was: str, scope: dict, h: str, pos: int) -> None:
     try:
-        rulesettings.reopen(ctx.store, ctx.view.role, v, was, **_scope(v, ctx))
+        rulesettings.reopen(store, role, v, was, **scope)
     except NotAllowed as e:
-        st.error(str(e))
+        _refused(h, e)
         return
-    assign.done("Reopened: it's back under To review.")
+    _remember(v, h, pos, "reopened", "Reopened: it's back under To review.")
 
 
-def _actions(v: dict, ctx: ui.Context, h: str) -> None:
+def _withdraw_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) -> None:
+    """Withdraw an approved exception: only the role that may approve it."""
+    rid_ = _approval_id(ctx, v["key"])
+    if rid_ is None or not rulesettings.may_approve(ctx.view.role, v["rule_id"], **scope):
+        return
+    k = ui.wkey("unapprove", v["key"])
+    st.button("Withdraw the approval", key=k, icon=":material/undo:", type="tertiary", on_click=_withdraw,
+              args=(ctx.store, ctx.view.role, rid_, v, scope, h, pos))
+    ui.name_button(k, f"Withdraw the approval: {v['rule']}, {_when(v)}")
+
+
+def _reopen_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) -> None:
+    """Reopen a review that still stands, for a role that may (rulesettings.may_reopen)."""
+    rid, sev = v["rule_id"], v["severity"]
+    raw = v.get("review_state") or ""
+    state = raw if raw in rulesettings.REVIEW_STATES else ""
+    # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
+    was = sev if sev != "cleared" else catalog.state(rid)["severity"]
+    if not state or not rulesettings.may_reopen(ctx.view.role, rid, was, v.get("reviewed_by") or "", **scope,
+                                                state=state):
+        return
+    k = f"reopen-{h}"
+    st.button("Reopen", key=k, icon=":material/undo:", type="tertiary", on_click=_reopen,
+              args=(ctx.store, ctx.view.role, v, was, scope, h, pos),
+              help="Back under To review: the review is kept in the change log.")
+    ui.name_button(k, f"Reopen: {v['rule']}, {_when(v)}")
+
+
+def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
     """I'm on it, Not a problem, Approve as an exception, Reopen: each only for a role that may
     (rulesettings.py: the role that answers for the rule, on its own programs; see may_clear for the rest)."""
     if ctx.store is None:
@@ -488,44 +563,66 @@ def _actions(v: dict, ctx: ui.Context, h: str) -> None:
     with st.container(horizontal=True, gap="small", key=f"ccact-{h}"):
         if open_ and state != "in_hand" and raw != fixes.WAITING and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
-                note = _note(f"ioi-note-{h}", noted, "For example: asking the pool for cover")
-                if st.button("Save", key=f"ioi-save-{h}", type="primary"):
-                    _review(ctx, v, "in_hand", "", note)
+                _note(f"ioi-note-{h}", noted, "For example: asking the pool for cover")
+                st.button("Save", key=f"ioi-save-{h}", type="primary", on_click=_review,
+                          args=(ctx.store, role, v, scope, "in_hand", h, pos, noted))
         if reasons:
             with st.popover("Not a problem", icon=":material/thumb_up:"):
-                why = st.radio("Why it's not a problem", reasons, index=None, key=f"nap-why-{h}")
-                note = _note(f"nap-note-{h}", noted)
+                st.radio("Why it's not a problem", reasons, index=None, key=f"nap-why-{h}")
+                if st.session_state.pop(f"nap-miss-{h}", False):
+                    st.markdown(assign.done_html(MISSING_WHY, ok=False), unsafe_allow_html=True)
+                _note(f"nap-note-{h}", noted)
                 st.caption("It stays listed under Show → Not a problem and counts nowhere." + _shared(ctx))
-                if st.button("Save", key=f"nap-save-{h}", type="primary"):
-                    if not why:
-                        st.error("Pick why it's not a problem.")
-                    else:
-                        _review(ctx, v, "not_a_problem", why, note)
+                st.button("Save", key=f"nap-save-{h}", type="primary", on_click=_review,
+                          args=(ctx.store, role, v, scope, "not_a_problem", h, pos, noted))
         if sev == "approved":
-            rid_ = _approval_id(ctx, v["key"])
-            if rid_ is not None and rulesettings.may_approve(role, rid, **scope):
-                k = ui.wkey("unapprove", v["key"])
-                if st.button("Withdraw the approval", key=k, icon=":material/undo:", type="tertiary"):
-                    _withdraw(ctx, rid_, v)
-                ui.name_button(k, f"Withdraw the approval: {v['rule']}, {_when(v)}")
+            _withdraw_button(v, ctx, h, pos, scope)
         elif sev == "conflict" and rulesettings.may_approve(role, rid, **scope):
             k = ui.wkey("approve", v["key"])
-            if st.button("Approve as an exception", key=k, icon=":material/verified:",
-                         help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
-                              "keeps who approved it. Nothing changes in Outlook or Salesforce." + _shared(ctx)):
-                _approve(ctx, v)
+            st.button("Approve as an exception", key=k, icon=":material/verified:", on_click=_approve,
+                      args=(ctx.store, role, v, scope, h, pos),
+                      help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
+                           "keeps who approved it. Nothing changes in Outlook or Salesforce." + _shared(ctx))
             ui.name_button(k, f"Approve as an exception: {v['rule']}, {_when(v)}")
-        # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
-        was = sev if sev != "cleared" else catalog.state(rid)["severity"]
-        if state and rulesettings.may_reopen(role, rid, was, v.get("reviewed_by") or "", **scope, state=state):
-            k = f"reopen-{h}"
-            if st.button("Reopen", key=k, icon=":material/undo:", type="tertiary",
-                         help="Back under To review: the review is kept in the change log."):
-                _reopen(ctx, v, was)
-            ui.name_button(k, f"Reopen: {v['rule']}, {_when(v)}")
+        _reopen_button(v, ctx, h, pos, scope)
 
 
-def _card(v: dict, ctx: ui.Context) -> None:
+# What a click leaves a hit as, for its line to still be true: In hand, Not a problem, Allowed; withdrawn,
+# anything but Allowed; reopened, open again. A ready-made fix's line holds as long as there's a line to show.
+_AFTER = {"in_hand": ("In hand",), "not_a_problem": ("Not a problem",), "approved": ("Allowed",),
+          "withdrawn": ("To review", "Checks", "In hand"), "reopened": ("To review", "Checks")}
+
+
+def _holds(j: dict, r: dict | None) -> bool:
+    if r is None:
+        return j["kind"] == "fix"
+    return j["kind"] not in _AFTER or r["bucket"] in _AFTER[j["kind"]]
+
+
+def _said(j: dict | None) -> None:
+    """What a click just did, on the card it was made on (between its buttons and "Rule from")."""
+    if j is not None:
+        st.markdown(assign.done_html(j["msg"]), unsafe_allow_html=True)
+
+
+def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
+    """In place of a card a click just took out of this view (decided, or settled by a draft): one line saying
+    what happened, with Reopen or Withdraw the approval where the role may, so it's undone where it was done.
+    No anchor: "Fix first" links only to cards."""
+    with st.container(border=True, key=f"ccjust-{j['h']}"):
+        st.markdown(f"<div class='rb-ok rb-done'>{icons.icon('ok')}<span><strong>{html.escape(j['title'])}"
+                    f"</strong> · {html.escape(j['msg'])}</span></div>", unsafe_allow_html=True)
+        if r is not None and ctx.store is not None and j["kind"] in ("in_hand", "not_a_problem", "approved"):
+            with st.container(horizontal=True, gap="small", key=f"ccjustact-{j['h']}"):
+                scope = _scope(r, ctx)
+                if r["severity"] == "approved":
+                    _withdraw_button(r, ctx, j["h"], j["pos"], scope)
+                _reopen_button(r, ctx, j["h"], j["pos"], scope)
+
+
+def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None:
+    """One hit. `pos`: its place in the list (a stand-in takes it if a click moves the hit out of this view);
+    `j`: what a click just did to it, said under its buttons."""
     h = v["anchor"].removeprefix("rb-c-")
     sev = v["severity"]
     tag = {"conflict": f"{WARN} Conflict", "check": f"{INFO} Check",
@@ -550,9 +647,7 @@ def _card(v: dict, ctx: ui.Context) -> None:
     draft = bool(ctx.draft_ids & set(v["event_ids"]))
     with st.container(border=True, key=f"cc-{h}"):
         ui.anchor_marker(v["anchor"])  # where "Fix first" jumps to
-        subject = str(v.get("subject") or "").strip()
-        ui.subsection((f"{subject}: {v['rule']}" if subject else v["rule"]) if settled else v["head"],
-                      style="rb-cc-title")
+        ui.subsection(_title(v), style="rb-cc-title")
         st.markdown((f"<div class='rb-cc-meta'>{' '.join(meta)}</div>" if meta else "")
                     + f"<div class='{cls}'><strong>{tag} · {html.escape(v['rule'])}</strong>"
                     f"<span class='rb-muted'> · {html.escape(_when(v))}</span>"
@@ -567,8 +662,10 @@ def _card(v: dict, ctx: ui.Context) -> None:
         if v["event_ids"]:
             _evidence(v, ctx, h)
         if sev in ("conflict", "check") and not waiting:
-            _ways_to_fix(v, ctx, h)
-        _actions(v, ctx, h)
+            _ways_to_fix(v, ctx, h, pos)
+        _actions(v, ctx, h, pos)
+        _said(j)
+        assign.show_done(f"cc-{h}")  # a refusal, said where it was asked
         r = catalog.rule(v["rule_id"])
         if r is not None:
             st.markdown(f"<div class='rb-muted' style='font-size:.82rem'>Rule from: {html.escape(r.source)}"
@@ -576,7 +673,35 @@ def _card(v: dict, ctx: ui.Context) -> None:
                         + "</div>", unsafe_allow_html=True)
 
 
-def _cards(shown: list[dict], total: int, ctx: ui.Context, show: list[str]) -> None:
+def _more() -> None:
+    """Show more (a callback): as many cards again, in the one run the click starts."""
+    st.session_state["conf_limit"] = st.session_state.get("conf_limit", CARDS) + CARDS
+
+
+def _rows(in_rules: list[dict], wanted: list[dict], shown: list[dict], present: set[str],
+          just: dict[str, dict]) -> list[tuple[str, dict | None, dict | None]]:
+    """The list in order, as ("card" | "left" | "gone", hit, what a click just did): a card for each hit shown;
+    a stand-in where a click just took a hit out of this view (still a hit, now under another Show choice); one
+    for a hit a ready-made fix settled (no longer a hit at all), back where its card was. Nothing past the
+    cards "Show more" holds back."""
+    on = {r["key"] for r in shown}
+    held_back = {r["key"] for r in wanted} - on
+    rows: list[tuple[str, dict | None, dict | None]] = []
+    for r in in_rules:
+        j = just.get(r["key"])
+        if r["key"] in on:
+            rows.append(("card", r, j))
+        elif r["key"] in held_back:
+            break
+        elif j is not None:
+            rows.append(("left", r, j))
+    for j in sorted((j for k, j in just.items() if k not in present), key=lambda j: j["pos"]):
+        rows.insert(min(j["pos"], len(rows)), ("gone", None, j))
+    return rows
+
+
+def _cards(rows: list[tuple[str, dict | None, dict | None]], shown: list[dict], total: int, ctx: ui.Context,
+           show: list[str]) -> None:
     ui.section(f"{', '.join(show)}: {ui.plural(total, 'item')}")
     if not total:
         if "To review" in show:
@@ -584,16 +709,17 @@ def _cards(shown: list[dict], total: int, ctx: ui.Context, show: list[str]) -> N
                         unsafe_allow_html=True)
         else:
             st.info("Nothing here in these dates. Pick another Show choice above.")
-        return
-    by_rule = pd.Series([r["rule"] for r in shown]).value_counts() if shown else pd.Series(dtype=int)
-    st.caption(" · ".join(f"{r}: {n}" for r, n in by_rule.items()))
-    for v in shown:
-        _card(v, ctx)
+    if shown:
+        by_rule = pd.Series([r["rule"] for r in shown]).value_counts()
+        st.caption(" · ".join(f"{r}: {n}" for r, n in by_rule.items()))
+    for pos, (what, v, j) in enumerate(rows):
+        if what == "card":
+            _card(v, ctx, pos, j)
+        else:
+            _stand_in(j, v, ctx)
     if total > len(shown):
         st.caption(f"Showing {len(shown)} of {total}, soonest first. Narrow the dates or rules, or show more.")
-        if st.button("Show more", key="conf_more", icon=":material/expand_more:"):
-            st.session_state["conf_limit"] = st.session_state.get("conf_limit", CARDS) + CARDS
-            st.rerun()
+        st.button("Show more", key="conf_more", icon=":material/expand_more:", on_click=_more)
 
 
 # ---------------------------------------------------------------------------
@@ -644,30 +770,55 @@ def _setting_input(rule_id: str, key: str, current, default, editable: bool):
     return None
 
 
-def _save_rule(ctx: ui.Context, r, enabled: bool, severity: str, values: dict, note: str) -> None:
+def _setting_now(rule_id: str, key: str, drawn):
+    """A setting as its inputs hold it at a click (read the way _setting_input drew them), for the Save
+    callback: a number typed and Save clicked at once arrive in the same run. `drawn` if an input is gone."""
+    f = rulesettings.field(rule_id, key)
+    k, ss = f"rs-{rule_id}-{key}", st.session_state
     try:
-        new = rulesettings.save(ctx.store, ctx.view.role, r.id, enabled=enabled, severity=severity,
-                                settings={k: v for k, v in values.items() if v is not None}, note=note,
-                                mine=ctx.view.programs)
+        if f.kind == "int":
+            return int(ss[k])
+        if f.kind == "range":
+            return [int(ss[f"{k}-lo"]), int(ss[f"{k}-hi"])]
+        if f.kind == "per_season":
+            return {season: int(ss[f"{k}-{season}"]) for season in rulesettings.choices("seasons")}
+        if f.kind == "time":
+            return f"{ss[k]:%H:%M}"
+        if f.kind in ("programs", "seasons", "departments", "event_types"):
+            return list(ss[k])
+    except (KeyError, TypeError, ValueError):
+        return drawn
+    return None
+
+
+def _save_rule(store, role: str, r, mine, enabled: bool, severity: str, drawn: dict) -> None:
+    """Save (a callback): the rule's inputs as they are at the click. What it did is said under the rule."""
+    ss = st.session_state
+    values = {key: _setting_now(r.id, key, value) for key, value in drawn.items()}
+    try:
+        new = rulesettings.save(store, role, r.id, enabled=bool(ss.get(f"rs-{r.id}-on", enabled)),
+                                severity=ss.get(f"rs-{r.id}-sev") or severity,
+                                settings={k: v for k, v in values.items() if v is not None},
+                                note=str(ss.get(f"rs-{r.id}-note") or ""), mine=mine)
     except NotAllowed as e:
-        st.error(str(e))
+        assign.note(str(e), f"rule-{r.id}", ok=False)
         return
     _forget(r.id)
     # Its name with the numbers just saved ("Fewer than 3 days off"), not the catalog's.
-    with catalog.using(rulesettings.overrides(planning.Plans.from_store(ctx.store))):
+    with catalog.using(rulesettings.overrides(planning.Plans.from_store(store))):
         name = rules.rule_name(r.id)
-    assign.done(f"Saved: “{name}”. Every page uses it now." if new is not None else
-                f"“{name}” is as NAC set it.")
+    assign.note(f"Saved: “{name}”. Every page uses it now." if new is not None else
+                f"“{name}” is as NAC set it.", f"rule-{r.id}")
 
 
-def _reset_rule(ctx: ui.Context, r) -> None:
+def _reset_rule(store, role: str, r, mine) -> None:
     try:
-        rulesettings.reset(ctx.store, ctx.view.role, r.id, mine=ctx.view.programs)
+        rulesettings.reset(store, role, r.id, mine=mine)
     except NotAllowed as e:
-        st.error(str(e))
+        assign.note(str(e), f"rule-{r.id}", ok=False)
         return
     _forget(r.id)
-    assign.done(f"“{r.name}” is back to NAC's default.")
+    assign.note(f"“{r.name}” is back to NAC's default.", f"rule-{r.id}")
 
 
 def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
@@ -677,52 +828,59 @@ def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
     label = f"{rules.rule_name(r.id)} · {words}" + (" · changed from NAC's default" if entry else "")
     box = st.expander(label, key=f"rs-x-{r.id}", on_change="rerun")
     with box:
-        if not box.open:
-            return
-        editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
-        st.markdown(ui._md(r.description))
-        if entry and entry.get("settings"):
-            st.caption("This describes the rule as NAC set it. The change below says what is in effect now.")
-        programs = "All programs" if "*" in r.programs else ", ".join(
-            rulesettings.choice_label("programs", p) for p in r.programs)
-        badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
-        st.markdown(f"<div class='rb-muted' style='font-size:.9rem'>Programs: {html.escape(programs)} · From: "
-                    f"{html.escape(r.source)}{badge}<br>Who may change it: {html.escape(rulesettings.who_may_change(r))}"
-                    f" · Exceptions approved by: {html.escape(r.exception_approver or 'Leadership')}</div>",
-                    unsafe_allow_html=True)
+        if box.open:
+            _rule_body(ctx, r, entry, state)
+    # What Save or Back to NAC's default just did: under the rule's heading, which may have new numbers now.
+    assign.show_done(f"rule-{r.id}")
+
+
+def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict) -> None:
+    """An open rule: what it is, who may change it, and its inputs with Save (callbacks: one run a click)."""
+    editable = rulesettings.may_change(ctx.view.role, r, ctx.view.programs) and ctx.store is not None
+    st.markdown(ui._md(r.description))
+    if entry and entry.get("settings"):
+        st.caption("This describes the rule as NAC set it. The change below says what is in effect now.")
+    programs = "All programs" if "*" in r.programs else ", ".join(
+        rulesettings.choice_label("programs", p) for p in r.programs)
+    badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
+    st.markdown(f"<div class='rb-muted' style='font-size:.9rem'>Programs: {html.escape(programs)} · From: "
+                f"{html.escape(r.source)}{badge}<br>Who may change it: {html.escape(rulesettings.who_may_change(r))}"
+                f" · Exceptions approved by: {html.escape(r.exception_approver or 'Leadership')}</div>",
+                unsafe_allow_html=True)
+    if entry:
+        note = f": {entry['note']}" if entry.get("note") else ""
+        st.markdown(f"<div class='rb-note'><span><strong>Changed {html.escape(rulesettings.when_text(entry['at']))} "
+                    f"by {html.escape(entry['role'])}</strong>{html.escape(note)}<br>"
+                    f"{html.escape(rulesettings.change_text(r.id, entry))}</span></div>", unsafe_allow_html=True)
+    if r.id in rulesettings.FIXED:
+        st.caption(rulesettings.FIXED[r.id])
+        for key, value in r.settings.items():
+            _setting_input(r.id, key, value, value, False)
+        return
+    if not editable:
+        who = rulesettings.who_may_change(r)
+        st.caption(f"Only {who[:1].lower() + who[1:] if who != 'Leadership' else who} can change this rule.")
+    enabled = st.toggle("On: Roundup checks this rule", value=state["enabled"], key=f"rs-{r.id}-on",
+                        disabled=not editable, help="Off: its hits disappear everywhere until it's on again.")
+    sevs = list(rulesettings.SEVERITY_WORDS)
+    severity = st.radio("Counts as", sevs, index=sevs.index(state["severity"]) if state["severity"] in sevs else 0,
+                        format_func=rulesettings.SEVERITY_WORDS.get, horizontal=True, key=f"rs-{r.id}-sev",
+                        disabled=not editable,
+                        help="A conflict counts everywhere (Home, the Needs attention strip, this page). A check "
+                             f"is worth a look. NAC's default: {rulesettings.SEVERITY_WORDS.get(r.severity)}.")
+    values = {key: _setting_input(r.id, key, state["settings"].get(key, default), default, editable)
+              for key, default in r.settings.items()}
+    if not editable:
+        return
+    st.text_input("Why (optional)", key=f"rs-{r.id}-note", max_chars=NOTE_MAX,
+                  placeholder="For example: agreed at the Dec scheduling meeting")
+    st.caption(NOTES + " Every change is kept in the change log.")
+    with st.container(horizontal=True, gap="small"):
+        st.button("Save", key=f"rs-{r.id}-save", type="primary", icon=":material/save:", on_click=_save_rule,
+                  args=(ctx.store, ctx.view.role, r, ctx.view.programs, enabled, severity, values))
         if entry:
-            note = f": {entry['note']}" if entry.get("note") else ""
-            st.markdown(f"<div class='rb-note'><span><strong>Changed {html.escape(rulesettings.when_text(entry['at']))} "
-                        f"by {html.escape(entry['role'])}</strong>{html.escape(note)}<br>"
-                        f"{html.escape(rulesettings.change_text(r.id, entry))}</span></div>", unsafe_allow_html=True)
-        if r.id in rulesettings.FIXED:
-            st.caption(rulesettings.FIXED[r.id])
-            for key, value in r.settings.items():
-                _setting_input(r.id, key, value, value, False)
-            return
-        if not editable:
-            who = rulesettings.who_may_change(r)
-            st.caption(f"Only {who[:1].lower() + who[1:] if who != 'Leadership' else who} can change this rule.")
-        enabled = st.toggle("On: Roundup checks this rule", value=state["enabled"], key=f"rs-{r.id}-on",
-                            disabled=not editable, help="Off: its hits disappear everywhere until it's on again.")
-        sevs = list(rulesettings.SEVERITY_WORDS)
-        severity = st.radio("Counts as", sevs, index=sevs.index(state["severity"]) if state["severity"] in sevs else 0,
-                            format_func=rulesettings.SEVERITY_WORDS.get, horizontal=True, key=f"rs-{r.id}-sev",
-                            disabled=not editable,
-                            help="A conflict counts everywhere (Home, the Needs attention strip, this page). A check "
-                                 f"is worth a look. NAC's default: {rulesettings.SEVERITY_WORDS.get(r.severity)}.")
-        values = {key: _setting_input(r.id, key, state["settings"].get(key, default), default, editable)
-                  for key, default in r.settings.items()}
-        if not editable:
-            return
-        note = st.text_input("Why (optional)", key=f"rs-{r.id}-note", max_chars=NOTE_MAX,
-                             placeholder="For example: agreed at the Dec scheduling meeting")
-        st.caption(NOTES + " Every change is kept in the change log.")
-        with st.container(horizontal=True, gap="small"):
-            if st.button("Save", key=f"rs-{r.id}-save", type="primary", icon=":material/save:"):
-                _save_rule(ctx, r, enabled, severity, values, note)
-            if entry and st.button("Back to NAC's default", key=f"rs-{r.id}-reset", icon=":material/restart_alt:"):
-                _reset_rule(ctx, r)
+            st.button("Back to NAC's default", key=f"rs-{r.id}-reset", icon=":material/restart_alt:",
+                      on_click=_reset_rule, args=(ctx.store, ctx.view.role, r, ctx.view.programs))
 
 
 def _any_of(kinds) -> str:
@@ -875,6 +1033,7 @@ def _needs_person(ev: dict | None, ctx: ui.Context) -> bool:
 
 def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
     ui.section("Needs attention")  # the h2 its "Ways to fix it" h3s sit under
+    assign.show_done("attn")  # what a ready-made fix below just added (its booking may have left the list)
     if attention.empty:
         st.info("Nothing is flagged as not staffed, overbooked or missing from the ski sheet in this range.")
         return
@@ -894,7 +1053,7 @@ def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
                 found = _cached(ctx, ("add", a["event_id"]), lambda ev=ev: fixes.judge_adds(
                     ev, fixes.add_options(ev, ctx.snap.events, ctx.snap.staff, ctx.plans), ctx.snap.events,
                     ctx.snap.staff, ctx.snap.resources, ctx.plans))
-                _ways(found, fixes.NONE_WORDS["person"], ctx, key, a["title"])
+                _ways(found, fixes.NONE_WORDS["person"], ctx, key, a["title"], where="attn")
             ui.event_detail(ctx.event(a["event_id"]), ctx, key=f"attn{i}")
 
 
@@ -915,6 +1074,8 @@ def render(ctx: ui.Context) -> None:
     st.title("Conflicts", anchor=False)
     ui.help_button(PAGE)
     assign.show_done()
+    if "conf_dates" not in st.session_state:  # the page opened afresh: what was decided here before is old news
+        st.session_state.pop(JUST, None)
     bluf = st.container(key="rb_bluf")  # the bottom line, filled in once the dates and filters are read
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
@@ -935,6 +1096,13 @@ def render(ctx: ui.Context) -> None:
     in_rules = [r for r in items if not picked or r["rule"] in picked]
     wanted = [r for r in in_rules if r["bucket"] in show]
     shown = wanted[:st.session_state.get("conf_limit", CARDS)]
+    # What clicks just did, kept while these dates and filters stay and while it's still true of its hit.
+    view = (first, last, tuple(show), tuple(picked))
+    by_key = {r["key"]: r for r in items}
+    just = {k: j for k, j in st.session_state.get(JUST, {}).items()
+            if j.get("view") == view and _holds(j, by_key.get(k))}
+    st.session_state[JUST], st.session_state[VIEW] = just, view
+    rows = _rows(in_rules, wanted, shown, set(by_key), just)
     with bluf:
         _bluf(items, counts, {r["key"] for r in shown}, ctx, first, last)
     st.markdown(_counts_html({name: sum(1 for r in in_rules if r["bucket"] == name) for name in SHOW}),
@@ -955,7 +1123,7 @@ def render(ctx: ui.Context) -> None:
                     f"Salesforce vs calendar ({len(found)})" if len(found) else "Salesforce vs calendar",
                     "Meeting agenda"])
     with tabs[0]:
-        _cards(shown, len(wanted), ctx, show)
+        _cards(rows, shown, len(wanted), ctx, show)
     with tabs[1]:
         _rules_tab(ctx)
     with tabs[2]:

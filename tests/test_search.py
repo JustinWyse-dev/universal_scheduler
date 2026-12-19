@@ -408,27 +408,37 @@ def test_a_booking_is_found_by_its_calendar_but_never_by_time_off():
 def test_what_a_click_opens(monkeypatch):
     import streamlit as st
     state: dict = {}
+    went: list = []
     monkeypatch.setattr(st, "session_state", state)
+    # The click switches page itself (one run of the next page, not three runs), never through a note for later.
+    monkeypatch.setattr(st, "switch_page", went.append)
+    monkeypatch.setattr(ui, "PAGES", {"home": "Home page", "my": "My schedule page"})
     lead = Viewer(PM)
     # A day opens Home on that day.
     find_page._pick(find("saturday")[0], lead, TODAY)
-    assert state[find_page.GO] == "home" and state[ui.DAY_KEY] == date(2026, 12, 19) and state[find_page.WHOLE]
+    assert went == ["Home page"] and state == {ui.DAY_KEY: date(2026, 12, 19)}
     # A person opens My schedule with them picked, from the day asked about.
-    state.clear()
+    state.clear(), went.clear()
     find_page._pick(find("pat friday")[0], lead, TODAY)
-    assert (state[find_page.GO], state["my_person"], state[ui.DAY_KEY]) == ("my", "pat-ember", date(2026, 12, 18))
+    assert went == ["My schedule page"]
+    assert (state["my_person"], state[ui.DAY_KEY]) == ("pat-ember", date(2026, 12, 18))
     # A staff member's own row opens their own schedule: nobody is picked for them.
-    state.clear()
+    state.clear(), went.clear()
     find_page._pick(find("pat", role=STAFF, staff_id="pat-ember")[0], Viewer(STAFF, "pat-ember"), TODAY)
-    assert state[find_page.GO] == "my" and "my_person" not in state and state[ui.DAY_KEY] == TODAY
-    # A horse opens its bookings in Details, on this page; a booking opens its own.
-    state.clear()
+    assert went == ["My schedule page"] and "my_person" not in state and state[ui.DAY_KEY] == TODAY
+    # A horse opens its bookings in Details, on this page (in the box's own run); a booking opens its own.
+    state.clear(), went.clear()
     find_page._pick(find("pepper saturday")[0], lead, TODAY)
-    assert find_page.GO not in state
-    assert state["_rb_dialog"] == {"ids": ["ride-sat"], "page": "find", "heading": "Pepper · Sat Dec 19"}
+    assert went == []
+    assert state == {"_rb_dialog": {"ids": ["ride-sat"], "page": "find", "heading": "Pepper · Sat Dec 19"}}
     state.clear()
     find_page._pick(find("sample scout troop")[0], lead, TODAY)
     assert state["_rb_dialog"] == {"ids": ["scout-fri"], "page": "find", "heading": "AR - Sample Scout Troop"}
+    # A page the menu doesn't have stays put.
+    monkeypatch.setattr(ui, "PAGES", {})
+    state.clear()
+    find_page._pick(find("saturday")[0], lead, TODAY)
+    assert went == [] and state[ui.DAY_KEY] == date(2026, 12, 19)
 
 
 def test_the_tips_say_yourself_only_when_there_is_someone_to_find():

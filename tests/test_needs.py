@@ -421,7 +421,7 @@ def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     new = db.rows("assignments").iloc[before:]
     assert len(new) == 1 and (new.iloc[0]["value"], new.iloc[0]["status"]) == (sid, "draft")
     assert "needs_free_asg" not in at.session_state  # the pop-up closed, and said what it did
-    assert any("Draft added" in t.value for t in at.toast)
+    assert any("Draft added" in m.value for m in at.markdown if "rb-done" in m.value) and not at.toast
 
 
 def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sample_snapshot):

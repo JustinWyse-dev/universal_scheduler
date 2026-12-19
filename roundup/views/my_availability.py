@@ -21,6 +21,7 @@ from .. import avail, icons, planning, people, rules, ui
 from .. import config as C
 from . import assign
 from .my_schedule import UNMATCHED
+from ..store import NotAllowed
 
 PAGE = "my-availability"
 OWN_ROLES = ("Staff member", "Volunteer")
@@ -129,25 +130,64 @@ def _form(ctx: ui.Context, person: dict, reqs: list[dict], today: date) -> None:
     st.markdown(f"<div class='rb-summary'>{icons.icon('available')}<span><strong>You're sending:</strong> "
                 f"{html.escape(text)}</span></div>", unsafe_allow_html=True)
     on_file = avail.week_spans(ctx.plans, sid, start) is not None
+    keys = (f"ma_grid_{sid}_{req['id'] if req else 'open'}", f"ma_off_{sid}_{req['id'] if req else 'open'}")
     with st.container(horizontal=True, gap="small", key=f"ma_buttons_{sid}"):
-        send = st.button("Send for approval" if approves else "Save my availability", type="primary",
-                         icon=":material/send:", key=f"ma_send_{sid}")
-        same = st.button("Nothing has changed", icon=":material/task_alt:", key=f"ma_same_{sid}",
-                         disabled=not (req and on_file),
-                         help="Sends what's already on file as your answer." if on_file else
-                              "There's nothing on file yet: tick when you can work and send that.")
-    if send:
+        st.button("Send for approval" if approves else "Save my availability", type="primary",
+                  icon=":material/send:", key=f"ma_send_{sid}", on_click=_send,
+                  args=(ctx, person, req, start, end, approves, keys, (grid, off)))
+        st.button("Nothing has changed", icon=":material/task_alt:", key=f"ma_same_{sid}",
+                  disabled=not (req and on_file), on_click=_same, args=(ctx, sid, req, start, end),
+                  help="Sends what's already on file as your answer." if on_file else
+                       "There's nothing on file yet: tick when you can work and send that.")
+    assign.show_done(f"ma-{sid}")
+    if approves:
+        st.caption("A program manager approves it on Team availability. Until then your current availability stands.")
+
+
+def _grid_now(ctx: ui.Context, person: dict, start: date, key: str, drawn: dict[int, set[str]]) -> dict[int, set[str]]:
+    """The grid as ticked at the click: what's on file (as _grid_editor drew it) with the editor's changes laid
+    over it, so a box ticked just before Send counts. The grid drawn last run if the changes can't be read."""
+    state = st.session_state.get(key)
+    if not isinstance(state, dict):
+        return drawn
+    try:
+        current = avail.spans_to_grid(avail.week_spans(ctx.plans, person["staff_id"], start) or {})
+        grid = {i: {p for p in avail.PARTS if p in current.get(i, set())} for i in range(len(avail.WEEKDAYS))}
+        for row, change in (state.get("edited_rows") or {}).items():
+            for part, on in change.items():
+                if part in avail.PARTS:
+                    (grid[int(row)].add if on else grid[int(row)].discard)(part)
+    except (KeyError, TypeError, ValueError):
+        return drawn
+    return grid
+
+
+def _send(ctx: ui.Context, person: dict, req: dict | None, start: date, end: date | None, approves: bool,
+          keys: tuple[str, str], drawn: tuple) -> None:
+    """Send (a callback): the grid and dates off as they are at the click; said under the buttons."""
+    sid = person["staff_id"]
+    grid = _grid_now(ctx, person, start, keys[0], drawn[0])
+    off = sorted(st.session_state.get(keys[1], drawn[1]) or [])
+    try:
         ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=avail.grid_to_spans(grid),
-                                      off_days=sorted(off), effective_from=start, effective_to=end,
-                                      request_id=int(req["id"]) if req else None, summary=text)
-        assign.done("Sent: a program manager will approve it." if approves else "Saved: thank you.")
-    if same:
+                                      off_days=off, effective_from=start, effective_to=end,
+                                      request_id=int(req["id"]) if req else None, summary=avail.summary(grid, off))
+    except NotAllowed as e:
+        assign.note(str(e), f"ma-{sid}", ok=False)
+        return
+    assign.note("Sent: a program manager will approve it." if approves else "Saved: thank you.", f"ma-{sid}")
+
+
+def _same(ctx: ui.Context, sid: str, req: dict, start: date, end: date | None) -> None:
+    """Nothing has changed (a callback): what's on file is the answer; said under the buttons."""
+    try:
         ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=[], off_days=[],
                                       effective_from=start, effective_to=end, request_id=int(req["id"]),
                                       kind="no_change", summary="No change")
-        assign.done("Sent: no change from what's on file.")
-    if approves:
-        st.caption("A program manager approves it on Team availability. Until then your current availability stands.")
+    except NotAllowed as e:
+        assign.note(str(e), f"ma-{sid}", ok=False)
+        return
+    assign.note("Sent: no change from what's on file.", f"ma-{sid}")
 
 
 def _history(ctx: ui.Context, person: dict) -> None:
