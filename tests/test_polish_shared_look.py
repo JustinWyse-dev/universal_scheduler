@@ -407,6 +407,26 @@ def test_one_rule_wraps_the_words_on_buttons_checkboxes_and_numbers_instead_of_d
                    '[data-testid="stPopover"] button', '[data-testid="stCheckbox"]', '[data-testid="stMetricValue"]'):
         assert widget in sel, widget
     assert "white-space:normal !important" in body and "text-overflow:clip !important" in body
+    # Between words only: Streamlit's break-word shrinks a word's room to a letter, so "Details" split in two.
+    assert "word-break:normal !important" in body and "anywhere" not in body
+
+
+def test_a_column_holding_only_a_button_or_a_number_keeps_room_for_its_longest_word(monkeypatch):
+    css = _sent(monkeypatch)
+    above_phones = f"(min-width: {access.PHONE_MAX_PX + 1}px)"
+    found = [(s, b) for s, b, at in _rules(css) if s.startswith('[data-testid="stColumn"]:has(') and above_phones in at]
+    assert len(found) == 1
+    sel, body = found[0]
+    assert "min-width:min-content" in body
+    # Only a column whose one element is the button or number: a column holding a table or a chart keeps
+    # shrinking with its row as before.
+    assert '[data-testid="stElementContainer"]:only-child >' in sel
+    for widget in (".stButton", ".stDownloadButton", '[data-testid="stLinkButton"]', '[data-testid="stPopover"]',
+                   '[data-testid="stMetric"]'):
+        assert widget in sel, widget
+    # Phones stack the columns (Streamlit's own minimum width there is left alone).
+    assert not [s for s, b, at in _rules(css) if s.startswith('[data-testid="stColumn"]:has(') and
+                "min-content" in b and above_phones not in at]
 
 
 def test_homes_rail_moves_under_the_schedule_when_narrow_and_its_names_stack(monkeypatch):

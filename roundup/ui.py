@@ -1615,11 +1615,20 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:normal;
   word-break:normal; }}
 /* So do the words on buttons, downloads, link buttons, pop-over buttons, checkboxes and toggles, and numbers:
-   another line instead of "…". */
+   another line instead of "…", between words only. Streamlit's own break-word lets a squeezed column shrink a
+   button below its longest word and split it ("Detail|s"); with word-break normal the column keeps room for
+   that word, and a row of columns that no longer fits wraps instead. */
 :is(.stButton button, .stDownloadButton button, .stFormSubmitButton button, [data-testid="stLinkButton"],
   [data-testid="stPopover"] button, [data-testid="stCheckbox"], [data-testid="stMetricValue"])
   :is(.stMarkdownEllipsis, .stMarkdownEllipsis p) {{ white-space:normal !important; overflow:visible !important;
-  text-overflow:clip !important; }}
+  text-overflow:clip !important; word-break:normal !important; overflow-wrap:break-word !important; }}
+/* A column that holds only a button, a download, a link button, a pop-over or a number keeps room for that longest
+   word: Streamlit lets a column shrink to its share of the row ("Details" split in two beside a long line at 768),
+   so its row wraps instead when the words don't fit. Phones stack the columns already. */
+@media (min-width: {access.PHONE_MAX_PX + 1}px) {{
+  [data-testid="stColumn"]:has(> [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:only-child >
+    :is(.stButton, .stDownloadButton, .stFormSubmitButton, [data-testid="stLinkButton"], [data-testid="stPopover"],
+    [data-testid="stMetric"])) {{ min-width:min-content; }} }}
 /* Home's rail sits beside the schedule while it has room for its words (12rem), and under it otherwise; its
    names and values stack in a narrow rail. */
 [data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] .rb-rail-head) {{
