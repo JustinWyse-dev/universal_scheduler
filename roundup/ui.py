@@ -957,6 +957,9 @@ def inject_css() -> None:
     # each threshold keeps .2rem for it, so a column is never under 7.5rem).
     overlay_fit = "\n".join(f"@container rb-ov (min-width: {9.7 + 7.5 * n:g}rem) {{ .rb-overlay {{ "
                             f"--rb-col:calc((100cqw - 9.5rem - 2px) / {n}); }} }}" for n in range(1, 13))
+    # A board of a whole week (six columns or more) whose cells carry their column's name; a board of two half
+    # days or of the parts of a day has room for its few columns and stays a grid.
+    week_board = ".rb-board-wrap:has(td[data-label]):has(thead th:nth-child(6))"
     s = settings()
     # A device that asks for more contrast gets the high-contrast colors without being asked.
     more = ("" if s.contrast else
@@ -1647,6 +1650,22 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   [data-testid="stLayoutWrapper"], [data-testid="stElementContainer"], [data-testid="stTabPanel"]):has(.rb-board-wrap) {{
   min-width:0; }}
 .rb-board:has(.rb-name) thead th:first-child {{ left:0; z-index:3; }}
+/* A week board whose days don't fit its frame (large text on a tablet or a narrow window) is drawn as on a phone,
+   a card per row with each cell under its day's name, instead of a grid that ends part-way through the week at
+   the frame's edge. */
+[data-testid="stMarkdownContainer"]:has(> .rb-board-wrap:not(.rb-overlay)) {{ container:rb-bd / inline-size; }}
+@container rb-bd (max-width: 36rem) {{
+  {week_board} {{ max-height:none; overflow:visible; border:none; border-radius:0; }}
+  {week_board} :is(.rb-board, tbody, tr, td, tbody th) {{ display:block; width:100%; }}
+  {week_board} thead {{ display:none; }}
+  {week_board} tbody tr {{ border:1px solid var(--rb-border); border-radius:8px; margin:0 0 .6rem;
+    background:var(--rb-card); overflow:hidden; }}
+  {week_board} .rb-name {{ position:static; white-space:normal; box-shadow:none; }}
+  {week_board} td {{ border-bottom:none; padding:.3rem .6rem .45rem; }}
+  {week_board} td[data-label]::before {{ content:attr(data-label); display:block; font-size:.72rem;
+    font-weight:700; color:var(--rb-muted); letter-spacing:.03em; margin-bottom:.15rem; }}
+  {week_board} :is(td:empty, td:has(> .rb-muted:only-child)) {{ display:none; }}
+  {week_board} tr.rb-section {{ border:none; background:transparent; margin:.8rem 0 .3rem; }} }}
 /* Program schedules in a narrow window: the list of programs sits above the board as a row of chips. */
 [data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] [class*="st-key-prognav_"]) {{
   container:rb-prog / inline-size; }}

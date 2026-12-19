@@ -457,6 +457,26 @@ def test_a_board_scrolls_inside_its_frame_and_never_widens_the_page(monkeypatch)
     assert "left:0" in corner and "z-index:3" in corner  # the heads are already sticky at the top
 
 
+def test_a_week_board_too_wide_for_its_frame_becomes_a_card_per_row(monkeypatch):
+    # Large text on a tablet: a week's grid ended part-way through Thursday at the frame's edge. Each board's frame
+    # is measured (Home's Time blocks grid has its own measure: it shows whole block columns instead).
+    css = _sent(monkeypatch)
+    assert "container:rb-bd / inline-size" in _one(
+        css, '[data-testid="stMarkdownContainer"]:has(> .rb-board-wrap:not(.rb-overlay))', exact=True)
+    narrow = "@container rb-bd (max-width: 36rem)"
+    week = ".rb-board-wrap:has(td[data-label]):has(thead th:nth-child(6))"
+    frame = _one(css, week, exact=True, at=narrow)
+    assert "max-height:none" in frame and "overflow:visible" in frame
+    assert "display:block" in _one(css, f"{week} :is(.rb-board, tbody, tr, td, tbody th)", exact=True, at=narrow)
+    assert "display:none" in _one(css, f"{week} thead", exact=True, at=narrow)
+    assert "content:attr(data-label)" in _one(css, f"{week} td[data-label]::before", exact=True, at=narrow)
+    assert "border-radius:8px" in _one(css, f"{week} tbody tr", exact=True, at=narrow)
+    # Only a week board (six columns or more, each cell named): two half days, or the parts of a day, keep their
+    # grid, and so does a board whose cells don't say their column.
+    inside = [s for s, _, at in _rules(css) if at == narrow]
+    assert len(inside) >= 8 and all(s.startswith(week) for s in inside)
+
+
 def test_the_program_list_sits_above_the_board_in_a_narrow_window(monkeypatch):
     css = _sent(monkeypatch)
     nav = '[data-testid="stColumn"] [class*="st-key-prognav_"]'
