@@ -2404,7 +2404,8 @@ def card_text(ev, ctx: Context, *, when: str = "", names: bool = False, sep: str
     """time · program · status · instructor · participants · volunteers · place, plus "⚠ Conflict".
     `names`: list confirmed volunteers by name where the rules allow it (Day, Agenda, details)."""
     st_ = ctx.status(ev)
-    bits = readiness.card_bits(ev, who(ev, ctx), st_, vol_names=names and ctx.volunteer_names_ok, when=when)
+    bits = readiness.card_bits(ev, who(ev, ctx), st_, vol_names=names and ctx.volunteer_names_ok, when=when,
+                               roster=ctx.roster)
     if ev["event_id"] in ctx.conflict_ids:
         bits.insert(min(len(bits), (2 if when else 1) + int(st_.applies)), "⚠︎ Conflict")
     return sep.join(bits)

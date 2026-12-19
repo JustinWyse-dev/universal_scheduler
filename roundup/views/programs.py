@@ -420,10 +420,14 @@ def _short_notes(notes: str) -> list[str]:
 
 
 def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
+    """One booking on the ski Day board. A lesson's volunteers are named (first name and initial) only where
+    volunteer names may show (ctx.volunteer_names_ok); otherwise counted: "with 1 volunteer"."""
     helpers = [ctx.staff_name(s) for s in ev["staff"] if s in vols]
     bits = []
     if ev["event_type"] == "individual lesson":
-        bits += [("with " + ", ".join(helpers)) if helpers else "", *_short_notes(ev["notes"])]
+        with_ = (", ".join(people.short_name(h) for h in helpers) if ctx.volunteer_names_ok
+                 else ui.plural(len(helpers), "volunteer"))
+        bits += [f"with {with_}" if helpers else "", *_short_notes(ev["notes"])]
     else:
         if pd.notna(ev.get("booked")):
             bits.append(f"{int(ev['booked'])} on the roster")

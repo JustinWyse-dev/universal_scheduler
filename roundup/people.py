@@ -71,6 +71,18 @@ def _first(name: str) -> str:
     return name.split()[0].lower() if name.split() else ""
 
 
+def helper_names(notes: str) -> list[str]:
+    """The people the "Interns/Volunteer:" note line names, its "1 needed" left out ("Wren, 1 needed": Wren)."""
+    return [n for n in _list(note_value(notes or "", _HELPERS_HEAD_RE)) if not _NEEDED_RE.search(n)]
+
+
+def on_helpers_line(notes: str, name: str) -> bool:
+    """Does the "Interns/Volunteer:" note line name this person? By first name, as `who` reads the line: a
+    coordinator who copies a spot picked up in Roundup into Outlook writes "Interns/Volunteer: Wren"."""
+    first = _first(str(name or ""))
+    return bool(first) and first in {_first(n) for n in helper_names(notes)}
+
+
 def participants(ev) -> list[str]:
     """Who takes part, without naming anyone: a lesson's initials, a group's name, a count."""
     if ev.get("event_type") not in PARTICIPANT_TYPES:
@@ -100,8 +112,20 @@ def _gone(ev, roster: Roster) -> set[str]:
     tags = ev.get("tags")
     if not isinstance(tags, (list, tuple)) or not tags:
         return set()
-    from . import planning  # planning never imports this module; kept here so people.py stays light
+    from . import planning  # imported here, not at the top: planning imports this module
     return {_first(str(roster.names.get(sid, sid))) for sid in planning.declined_by({"tags": list(tags)})}
+
+
+def _picked_up(ev, roster: Roster) -> set[str]:
+    """First names (lower case) of the volunteers who picked up one of its spots in Roundup and are still on it
+    (planning.volunteers_added). Roundup counts them from its own record (readiness.volunteer_counts,
+    ui.volunteering_words, the TV board), so a note line that names them too (the coordinator copied the pick-up
+    into Outlook) mustn't count them a second time."""
+    tags = ev.get("tags")
+    if not isinstance(tags, (list, tuple)) or not tags:
+        return set()
+    from . import planning  # imported here, not at the top: planning imports this module
+    return {_first(str(roster.names.get(sid, sid))) for sid in planning.volunteers_added(ev)}
 
 
 def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
@@ -110,7 +134,10 @@ def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
     Teaching: staff invited to it (interns marked), or the "Staff:" note line when nobody is invited.
     Volunteering: volunteers invited to it, and the "Interns/Volunteer:" note line ("2 needed" when it
     asks for people instead of naming them). Neither note line names someone who said in Roundup they
-    can't make it: like the TV board and My schedule, every list of who is on it leaves them out."""
+    can't make it: like the TV board and My schedule, every list of who is on it leaves them out. Nor does
+    the volunteer line name someone who picked up a spot in Roundup: they're never in its staff, so they
+    aren't listed here at all, and the pages that count them (readiness.volunteer_counts,
+    ui.volunteering_words, the TV board) count them once, from Roundup's own record."""
     fmt = short_name if short else str
     teach, vol = [], []
     for sid in ev.get("staff") if isinstance(ev.get("staff"), list) else []:
@@ -124,7 +151,7 @@ def who(ev, roster: Roster, short: bool = True) -> dict[str, list[str]]:
     gone = _gone(ev, roster)
     if not teach:
         teach = [n for n in _list(note_value(notes, "staff")) if _first(n) not in gone]
-    seen = {_first(n) for n in teach + vol} | gone
+    seen = {_first(n) for n in teach + vol} | gone | _picked_up(ev, roster)
     helpers = note_value(notes, _HELPERS_HEAD_RE)
     needed = _NEEDED_RE.search(helpers)
     if needed:

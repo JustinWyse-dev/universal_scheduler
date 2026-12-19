@@ -102,6 +102,17 @@ def test_board_html_shows_only_what_the_wall_may_show():
     assert "Sample data" in tv_view.board_html(b, as_of="", sample=True)
 
 
+def test_the_sample_pill_says_sample_data_in_plain_words_never_demo():
+    """Roundup is a real tool: the wall says "Sample data", and with a day set in the address (`&day=`) that its
+    clock is set to the sample day. Never "demo"."""
+    b = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 08:30"))
+    for set_day in (True, False):
+        page = tv_view.board_html(b, as_of="", sample=True, demo_clock=set_day)
+        seen = re.sub(r"<script>.*?</script>|<style>.*?</style>|<[^>]+>", " ", page, flags=re.S)
+        assert "Sample data · invented names" in seen and "demo" not in seen.lower()
+        assert ("clock set to the sample day" in seen) is set_day
+
+
 def test_board_html_says_when_the_day_is_done_or_stale():
     late = tv.build(_day(), _crew(), DAY, datetime.fromisoformat(f"{SAT} 16:00"))
     page = tv_view.board_html(late, as_of="", stale_minutes=200)

@@ -171,6 +171,44 @@ def test_a_volunteer_who_picked_up_a_spot_in_roundup_counts_as_on_it():
     assert readiness.volunteer_counts(people.who(gone, roster), readiness.status_of(gone), gone) == (1, 0)
 
 
+@pytest.mark.parametrize("names_on", [True, False])
+def test_a_pick_up_the_note_line_names_too_counts_once(monkeypatch, names_on):
+    """The coordinator copies a spot picked up in Roundup into Outlook: "Interns/Volunteer: Wren". The line and
+    Roundup's own record are the same volunteer, so the card, the calendar's day line, Details and the TV board
+    all count one, and name her once where volunteer names may show (sample data, or real data with the setting
+    on); otherwise she's counted, never named."""
+    from datetime import date
+    from pathlib import Path
+
+    from roundup import config as C
+    from roundup import data, people, planning, tv, ui
+    from tests.conftest import ev as booking
+    from tests.conftest import events, person, staff_df
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", False)
+    team = staff_df(person("s-sawyer", name="Sawyer Tamarack"),
+                    person("wren-vale", role="volunteer", name="Wren Vale", hourly=False))
+    lesson = booking("AR - Afternoon Group", event_id="lesson", staff=["s-sawyer"], notes="Interns/Volunteer: Wren")
+    took = pd.DataFrame([{"id": 1, "event_id": "lesson", "kind": planning.VOLUNTEER, "value": "wren-vale",
+                          "replaces": "", "status": "published"}])
+    merged = planning.merge(events(lesson), planning.Plans(assignments=took), team)
+    snap = data.Snapshot("sample" if names_on else "real", Path("."), merged, team, pd.DataFrame())
+    ctx = ui.Context(snap, pd.DataFrame(), pd.DataFrame(), ui.View(), date(2026, 12, 9))
+    assert ctx.volunteer_names_ok is names_on
+    e = ctx.by_id["lesson"]
+    st, w = ctx.status(e), ui.who(e, ctx)
+    assert st.key == READY and w["vol"] == []  # the line doesn't name her a second time
+    assert readiness.volunteer_counts(w, st, e) == (1, 0)  # the card and the calendar's day line
+    card = ui.card_text(e, ctx, names=True)
+    details = ui.volunteering_words(e, ctx, ui.who(e, ctx, short=False)["vol"])
+    if names_on:
+        assert "1 volunteer: Wren V." in card and card.count("Wren") == 1
+        assert details == "Wren V."
+    else:
+        assert "1 volunteer" in card and "Wren" not in card
+        assert details == "1 confirmed"
+    assert tv._volunteers(e, ctx.volunteer_ids) == 1  # the TV board counts her once too
+
+
 def test_no_instructor_card_says_it_once():
     e = ev(staff=[], staff_roles=[], notes="NOT STAFFED: needs an instructor")
     bits = readiness.card_bits(e, {"teach": [], "vol": [], "part": ["J.Q."]}, readiness.status_of(e))

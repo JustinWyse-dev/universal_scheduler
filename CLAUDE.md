@@ -178,9 +178,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   touches a network).
 - **Needs, who's free, overlay, reconciliation**: `roundup/needs.py` (open needs per event: an instructor,
   staff, volunteers or a horse; `who_is_free` reuses `rules.free_staff` and never lists volunteers; a
-  volunteer who picked up a spot in Roundup fills it, counted once even when the booking lists them too,
-  `planning.volunteers_added`, and `readiness.volunteer_counts` counts them on cards, Details, the
-  calendar's day lines and the TV board),
+  volunteer who picked up a spot in Roundup fills it (`planning.volunteers_added`) unless the booking lists
+  them already: in its staff, or by first name on its "Interns/Volunteer:" line (`planning.merge` tags them
+  `vol-listed`), whose "1 needed" was then written with them in it. Each is counted once: `people.who` leaves
+  them off that line, and `readiness.volunteer_counts` counts them on cards and the calendar's day lines,
+  `ui.volunteering_words` in Details and `tv._volunteers` on the TV board),
   `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header on every page
   is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
@@ -356,7 +358,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   the manager keeps Withdraw. On Home, "Find someone" for a shift someone can't make opens Open needs' Who
   could cover (`?offer=`) only when the shift is published and still needs an instructor or someone on it
   (`home.can_offer_now`); otherwise it goes to Assignments. Someone not on the staff list is "someone",
-  never an id (`ui.name_or_someone`). A duty gets the person on its own row; a lesson a published
+  never an id (`ui.name_or_someone`). A duty gets the person on its own row (in place of one who said they
+  can't make it: `store._said_no`; `avail.cover` then has nobody left to find for it); a lesson a published
   "staff" assignment; a volunteer spot a "volunteer" assignment, which fills a spot and never puts the
   volunteer in the event's `staff` (find a person's own spots with `planning.on_it` / `on_mask`, never
   `staff` alone). Volunteers are offered spots only as "Everyone free then", counted, never picked or

@@ -45,7 +45,7 @@ def _volunteers_needed(notes: str) -> int:
 
 def needs_of(ev) -> list[tuple[str, int, str]]:
     """(kind, how many, plain detail) for one event; [] when it has everything it needs."""
-    from .planning import DECLINED_VOL_TAG, UNCOVERED_TAG, volunteers_added
+    from .planning import DECLINED_VOL_TAG, UNCOVERED_TAG, VOL_LEFT_TAG, volunteers_added, volunteers_listed
     out = []
     notes = ev.get("notes") or ""
     tags = [str(t) for t in (ev.get("tags") if isinstance(ev.get("tags"), (list, tuple)) else [])]
@@ -68,10 +68,15 @@ def needs_of(ev) -> list[tuple[str, int, str]]:
         short = int(ev["staff_expected"] - ev["staff_assigned"])
         out.append(("staff", short, f"{int(ev['staff_assigned'])} of {int(ev['staff_expected'])} expected staff "
                                     "assigned in Salesforce"))
-    # A volunteer who can't make it leaves a spot to fill again; one who picked a spot up in Roundup fills it
-    # (once, and not if they were listed on the booking anyway).
-    vols = max(0, _volunteers_needed(notes) + sum(t.startswith(DECLINED_VOL_TAG + ":") for t in tags)
-               - len(volunteers_added(ev)))
+    # A volunteer who can't make it leaves a spot to fill again; one who picked a spot up in Roundup fills it,
+    # once, and only when the booking doesn't list them already: invited on it, or named on its note line,
+    # whose "1 needed" was then written with them in it ("vol-listed"). A pick-up the line names who then
+    # can't make it opens the spot the line had them in.
+    listed = volunteers_listed(ev)
+    fills = [sid for sid in volunteers_added(ev) if sid not in listed]
+    reopened = sum(t.startswith(DECLINED_VOL_TAG + ":") or (t.startswith(VOL_LEFT_TAG + ":")
+                                                            and t.split(":", 1)[1] in listed) for t in tags)
+    vols = max(0, _volunteers_needed(notes) + reopened - len(fills))
     if vols:
         out.append(("volunteers", vols, f"{vols} more volunteer{'s' if vols != 1 else ''} needed"))
     if ev["source"] == "equestrian_schedule" and pd.notna(ev.get("booked")):

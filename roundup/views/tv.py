@@ -249,8 +249,8 @@ def board_html(board: tv.Board, *, as_of: str, offset_ms: int = 0, reduce: bool 
                else f"{hours / 24:.0f} days")
         stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠︎ </span>This board may be out of date: "
                  f"the {source.lower()} behind it is {age} old. Changes since then aren't shown.</div>")
-    sample_pill = (f"<span class='tv-sample'>Sample data · invented names{' · demo clock' if demo_clock else ''}"
-                   "</span>") if sample else ""
+    sample_pill = (f"<span class='tv-sample'>Sample data · invented names"
+                   f"{' · clock set to the sample day' if demo_clock else ''}</span>") if sample else ""
     lessons = "lesson" if board.total == 1 else "lessons"
     if board.ahead:
         left = (f"Today's {board.today_done} {'lesson is' if board.today_done == 1 else 'lessons are'} over · "

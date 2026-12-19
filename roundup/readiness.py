@@ -237,9 +237,10 @@ def volunteers_needed(ev) -> int:
 
 def volunteer_counts(w: dict[str, list[str]], st: Status, ev=None) -> tuple[int, int]:
     """(volunteers on it, volunteers still needed). Give the event: its need then counts whatever status
-    wins, and a volunteer who picked up one of its spots in Roundup counts as on it (they're never in its staff,
-    so the names in `w` leave them out). Without it only a status about volunteers carries the number, so a
-    red card's need is missed."""
+    wins, and a volunteer who picked up one of its spots in Roundup counts as on it, once (they're never in its
+    staff, and people.who leaves them off the note line that may name them too, so the names in `w` never
+    include them). Without it only a status about volunteers carries the number, so a red card's need is
+    missed."""
     from .planning import volunteers_added  # planning never imports this module; kept light here as in needs
     if ev is None:
         return len(volunteers_on(w)), (st.count if st.rule_id == "need_volunteers" else 0)
@@ -253,19 +254,27 @@ def volunteers_text(have: int, need: int) -> str:
     return f"{have} volunteer{'s' if have != 1 else ''}" if have else ""
 
 
-def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool, ev=None) -> str:
+def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool, ev=None,
+                   roster: people.Roster | None = None) -> str:
     """'1 of 3 volunteers', '2 volunteers', or with names '2 of 3 volunteers: Sam R., Lee K.' (Day,
-    Agenda and details only). Written in full: '2/3' reads like a date. `ev` as in volunteer_counts."""
-    listed = volunteers_on(w)
+    Agenda and details only). Written in full: '2/3' reads like a date. `ev` as in volunteer_counts. Given the
+    `roster` too, the names include anyone who picked up a spot in Roundup (by first name and initial, as
+    ui.volunteering_words names them in Details): they're counted, so they're named where names are."""
+    listed = [people.short_name(v) for v in volunteers_on(w)]
+    if names and ev is not None and roster is not None:
+        from .planning import volunteers_added
+        listed += [people.short_name(roster.names[sid]) for sid in volunteers_added(ev) if sid in roster.names]
+    listed = list(dict.fromkeys(listed))
     text = volunteers_text(*volunteer_counts(w, st, ev))
     if text and names and listed:
-        text += ": " + ", ".join(people.short_name(v) for v in listed[:4]) + (" …" if len(listed) > 4 else "")
+        text += ": " + ", ".join(listed[:4]) + (" …" if len(listed) > 4 else "")
     return text
 
 
 def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = False, when: str = "",
-              teach_limit: int = 2) -> list[str]:
-    """The pieces of a card, in order. `when` is the time text ('' when the calendar shows its own)."""
+              teach_limit: int = 2, roster: people.Roster | None = None) -> list[str]:
+    """The pieces of a card, in order. `when` is the time text ('' when the calendar shows its own).
+    `roster`: so the volunteers named (`vol_names`) include anyone who picked up a spot in Roundup."""
     title, part = program_and_people(ev, w)
     teach = [t for t in (w.get("teach") or []) if t]
     bits = [when] if when else []
@@ -277,7 +286,7 @@ def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = Fals
         bits.append(", ".join(teach[:teach_limit]) + (f" +{len(teach) - teach_limit}" if len(teach) > teach_limit else ""))
     if part:
         bits.append(", ".join(part[:3]))
-    vols = volunteer_bits(w, st, vol_names, ev)
+    vols = volunteer_bits(w, st, vol_names, ev, roster)
     if vols:
         bits.append(vols)
     where = place(ev)

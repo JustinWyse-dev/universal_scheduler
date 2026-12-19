@@ -686,10 +686,11 @@ class Store:
         free then (offers.clash: nothing else of theirs at the time, no time off). A non-empty answer from
         `busy` raises NotFree with it: nothing is written and the offer stays open for everyone asked.
 
-        Picked up, a duty gets the person on its own row (still published); a lesson or program gets a
-        published "staff" assignment, as the Assign page would; a volunteer spot a "volunteer" assignment (a
-        volunteer fills a spot and is never listed as staff). Their answer is "confirmed". `what` and `who`
-        word the audit log; a volunteer is always "A volunteer" there."""
+        Picked up, a duty gets the person on its own row (still published; in the place of the one it named, if
+        they said they can't make it); a lesson or program gets a published "staff" assignment, as the Assign
+        page would; a volunteer spot a "volunteer" assignment (a volunteer fills a spot and is never listed as
+        staff). Their answer is "confirmed". `what` and `who` word the audit log; a volunteer is always "A
+        volunteer" there."""
         with self._lock:
             try:
                 result = self._take(role, own_staff_id, int(offer_id), what, who, busy, needed)
@@ -736,7 +737,9 @@ class Store:
         if duty is not None:  # a Roundup duty: the person goes on the duty itself
             if duty[1] != PUBLISHED:
                 return TAKE_WITHDRAWN
-            if duty[0]:
+            # Filled: someone is on it who hasn't said they can't make it. Someone who has is off it already
+            # (planning._apply_declines), so the taker goes on the duty in their place.
+            if duty[0] and not self._said_no(str(duty[0]), eid):
                 self._close_offer(role, batch, OFFER_FILLED, f"Closed the offer of {what}: it was filled another way")
                 return TAKE_FILLED
             self.conn.execute("UPDATE duties SET staff_id = ? WHERE id = ?", (sid, int(eid[5:])))
@@ -754,6 +757,13 @@ class Store:
             self._close_offer(role, batch, OFFER_GONE, f"Closed the offer of {what} for the others asked: it's taken")
         self._bump()
         return TAKE_OK
+
+    def _said_no(self, staff_id: str, event_id: str) -> bool:
+        """Is this person's answer still standing for this shift "can't make it"? (The caller holds the lock.)"""
+        row = self.conn.execute("SELECT state FROM confirmations WHERE event_id = ? AND staff_id = ? "
+                                "AND COALESCE(status, 'active') = 'active' ORDER BY id DESC LIMIT 1",
+                                (str(event_id), str(staff_id))).fetchone()
+        return row is not None and row[0] == DECLINED
 
     def _close_offer(self, role: str, batch: str, status: str, summary: str) -> int:
         """Close what's still open in an offer (caller holds the lock and commits): one audit row for all."""

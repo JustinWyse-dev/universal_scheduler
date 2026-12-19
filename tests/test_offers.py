@@ -322,6 +322,39 @@ def test_a_duty_picked_up_is_staffed_and_leaves_open_needs_and_to_do():
     assert picks(db, STAFF, "ash-cedar") == [] and planning.answer_for(pm.plans, eid, "ash-cedar") == "confirmed"
 
 
+def test_a_duty_whose_person_cant_make_it_can_be_picked_up(planner_view):
+    """Pat says they can't make a published duty: it's taken off them (planning._apply_declines), needs someone
+    and can be offered. The duty's own row still names Pat, but that isn't someone on it: the first to pick it up
+    goes on the duty in Pat's place, and nothing is left to offer or to find someone for."""
+    db = fresh()
+    duty = db.add("duties", PM, "Barn chores", title="Barn chores", kind="barn", department="Recreation",
+                  day="2026-12-18", start_time="13:00", end_time="14:00", staff_id="pat-ember", location="Barn",
+                  status="published", created_by_role=PM)
+    eid = f"duty-{duty}"
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", eid, store.DECLINED)
+    pm = ctx_for(db, PM)
+    assert pm.by_id[eid]["staff"] == [] and offers.offerable(pm.by_id[eid]) == [("staff", 1)]
+    assert any(t.title == "Find someone else for Barn chores" for t in todo.items(pm, now=NOW))
+    db.offer_shift(PM, eid, "staff", ["ash-cedar"])
+    got = db.take_offer(STAFF, "ash-cedar", offer_id(db, "ash-cedar", eid), what="Barn chores", who="Ash C.",
+                        needed=offer_view.still_needed_now(db, "sample"))
+    assert got == store.TAKE_OK
+    row = db.get("duties", duty)
+    assert (row["staff_id"], row["status"]) == ("ash-cedar", "published")
+    assert set(db.rows("shift_offers")["status"]) == {store.OFFER_TAKEN}
+    pm = ctx_for(db, PM)
+    d = pm.by_id[eid]
+    assert d["staff"] == ["ash-cedar"] and offers.offerable(d) == []
+    assert eid not in set(needs.open_needs(pm.snap.events)["event_id"])
+    # Pat's answer stands (Details still says Pat can't make it), but nobody is left to find for the duty.
+    assert planning.answer_for(pm.plans, eid, "pat-ember") == store.DECLINED
+    assert not any(eid in x.event_ids for x in todo.items(pm, now=NOW))
+    # Someone who is on the duty and hasn't said no still fills it: an offer left open says so.
+    db.offer_shift(PM, eid, "staff", ["sky-larch"])
+    assert db.take_offer(STAFF, "sky-larch", offer_id(db, "sky-larch", eid)) == store.TAKE_FILLED
+    assert db.get("duties", duty)["staff_id"] == "ash-cedar"
+
+
 def test_someone_who_cant_make_it_is_never_offered_it_again():
     db = fresh()
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pat", store.DECLINED)

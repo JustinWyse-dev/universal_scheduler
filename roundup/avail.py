@@ -315,7 +315,8 @@ def cover(plans: planning.Plans, events: pd.DataFrame, now: datetime, *, volunte
           volunteers: bool = False, event_ids: set[str] | None = None,
           staff_ids: set[str] | None = None) -> list[tuple[dict, dict]]:
     """Shifts someone said they can't make ("Can't make it") that haven't started and that nobody else has
-    been put on since: (the answer, the event) pairs, oldest answer first. `events` is the whole schedule.
+    been put on since (an assignment, or on a Roundup duty its own row naming someone else now): (the answer,
+    the event) pairs, oldest answer first. `events` is the whole schedule.
 
     A planner's are the ones on their events (`event_ids`) or about their people (`staff_ids`); None:
     every one. `volunteers` gives the volunteer team's instead: a volunteer who can't make it (never named)."""
@@ -341,8 +342,28 @@ def cover(plans: planning.Plans, events: pd.DataFrame, now: datetime, *, volunte
                       & (a["created_at"].astype(str) >= str(r.get("created_at") or ""))]
             if not later.empty:
                 continue
+        if _duty_restaffed(plans, eid, sid):
+            continue
         out.append((r, ev))
     return out
+
+
+def _duty_restaffed(plans: planning.Plans, event_id: str, staff_id: str) -> bool:
+    """A Roundup duty whose own row named this person names someone else now: that someone was put on the duty
+    itself in their place (an offer picked up, or a change published on Assignments), the way a duty gets a new
+    person. Someone added beside the duty's person by an assignment was never the one its row names, so their
+    "can't make it" still waits for a planner."""
+    d = plans.duties
+    if not str(event_id).startswith("duty-") or d is None or d.empty:
+        return False
+    row = d[d["id"].astype(str) == str(event_id)[5:]]
+    if row.empty or planning.blank(row.iloc[0]["staff_id"]) or str(row.iloc[0]["staff_id"]) == str(staff_id):
+        return False
+    a = plans.assignments
+    beside = (a is not None and not a.empty
+              and bool(((a["event_id"] == event_id) & (a["kind"] == "staff") & (a["value"] == staff_id)
+                        & a["status"].isin(["draft", "published"])).any()))
+    return not beside
 
 
 def waiting(plans: planning.Plans, staff: pd.DataFrame, programs=(), *, events: pd.DataFrame | None = None,

@@ -56,6 +56,49 @@ def test_needs_never_name_volunteers():
     assert needs.open_needs(df).iloc[0]["detail"] == "1 more volunteer needed"
 
 
+def test_a_pick_up_the_note_line_names_takes_no_second_spot():
+    """Wren picks up one of a lesson's two volunteer spots in Roundup, and the coordinator copies that into Outlook:
+    "Interns/Volunteer: Wren, 1 needed". The line was written with her in it, so her pick-up doesn't take a second
+    spot off the one it still asks for: the open spot stays on Open needs, the Volunteers tab and the TV board."""
+    from roundup import offers, readiness
+    team = staff_df(person("sky-larch", name="Sky Larch"),
+                    person("wren-vale", role="volunteer", name="Wren Vale", hourly=False),
+                    person("rue-aster", role="volunteer", name="Rue Aster", hourly=False))
+    roster = people.Roster.from_staff(team)
+
+    def lesson(notes, *took, staff=("sky-larch",), declined=()):
+        """The lesson as planning.merge lays it out, after these volunteers picked up a spot (and these said
+        they can't make it)."""
+        df = events(ev("HR - Sample Lesson", event_type="session", staff=list(staff), notes=notes, event_id="lesson"))
+        picked = pd.DataFrame([{"id": i + 1, "event_id": "lesson", "kind": planning.VOLUNTEER, "value": sid,
+                                "replaces": "", "status": "published"} for i, sid in enumerate(took)])
+        said = pd.DataFrame([{"id": i + 1, "event_id": "lesson", "staff_id": sid, "state": "declined", "note": None,
+                              "by_role": "Volunteer", "status": "active", "created_at": "2026-12-08T10:00:00"}
+                             for i, sid in enumerate(declined)])
+        return planning.merge(df, planning.Plans(assignments=picked, confirmations=said), team).iloc[0].to_dict()
+
+    e = lesson("Interns/Volunteer: Wren, 1 needed", "wren-vale")
+    assert needs.needs_of(e) == [("volunteers", 1, "1 more volunteer needed")]
+    st = readiness.status_of(e)
+    assert st.label == "Needs 1 volunteer" and offers.offerable(e) == [("volunteers", 1)]
+    assert readiness.volunteer_counts(people.who(e, roster), st, e) == (1, 1)  # "1 of 2 volunteers"
+    assert planning.on_it(e, "wren-vale")  # still hers on My schedule and the TV board
+    # The line names her by first name, as people.who reads it; nobody more is needed when that's all it says.
+    assert needs.needs_of(lesson("Interns/Volunteer: Wren", "wren-vale")) == []
+    # A pick-up the line doesn't name fills one of the spots it asks for, as before.
+    assert needs.needs_of(lesson("Interns/Volunteer: 2 needed", "wren-vale")) == [
+        ("volunteers", 1, "1 more volunteer needed")]
+    assert needs.needs_of(lesson("Interns/Volunteer: Wren, 1 needed", "wren-vale", "rue-aster")) == []
+    # Named on the line, then she can't make it: the spot the line had her in opens again.
+    gone = lesson("Interns/Volunteer: Wren, 1 needed", "wren-vale", declined=["wren-vale"])
+    assert needs.needs_of(gone) == [("volunteers", 2, "2 more volunteers needed")]
+    assert not planning.on_it(gone, "wren-vale") and people.who(gone, roster)["vol"] == ["1 needed"]
+    # Invited in Outlook as well as picked up, then she can't make it: off it altogether, her spot open again.
+    both = lesson("Volunteers: 1 needed", "wren-vale", staff=("sky-larch", "wren-vale"), declined=["wren-vale"])
+    assert not planning.on_it(both, "wren-vale") and planning.volunteers_added(both) == []
+    assert needs.needs_of(both) == [("volunteers", 2, "2 more volunteers needed")]
+
+
 # ---------------------------------------------------------------------------
 # Who's free
 # ---------------------------------------------------------------------------

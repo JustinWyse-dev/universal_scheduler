@@ -244,6 +244,29 @@ def test_the_ski_day_says_who_is_on_flex_and_what_is_offsite():
     assert not programs.ski_flex_offsite(ctx, date(2026, 12, 16))["sheet"]
 
 
+@pytest.mark.parametrize("mode, names_on", [("sample", False), ("real", True), ("real", False)])
+def test_the_ski_day_names_a_lessons_volunteers_only_where_names_may_show(monkeypatch, mode, names_on):
+    """The ski sheet puts a lesson's volunteers on it (staff list role "volunteer"). The Day board names them by
+    first name and initial where volunteer names may show (sample data, or real data with the setting on);
+    otherwise it counts them: "with 1 volunteer", "with 2 volunteers". Never a full name."""
+    monkeypatch.setattr(C, "SHOW_VOLUNTEER_NAMES", names_on)
+    one = _ski("BI SKI · A.B.", "individual lesson", ["inst-a", "vol-w"], event_id="one")
+    two = _ski("BI SKI · C.D.", "individual lesson", ["inst-a", "vol-w", "vol-r"], event_id="two")
+    team = staff_df(person("inst-a", name="Indy Alder"), person("vol-w", role="volunteer", name="Wren Vale"),
+                    person("vol-r", role="volunteer", name="Rue Aster"))
+    snap = data.Snapshot(mode, Path("."), events(one, two), team, pd.DataFrame())
+    ctx = ui.Context(snap, pd.DataFrame(), pd.DataFrame(), ui.View(), date(2026, 12, 15))
+    named = ctx.volunteer_names_ok
+    assert named is (mode == "sample" or names_on)
+    cells = [html.unescape(programs._ski_cell(ctx.by_id[i], ctx, {"vol-w", "vol-r"})) for i in ("one", "two")]
+    assert "Wren Vale" not in " ".join(cells) and "Rue Aster" not in " ".join(cells)
+    if named:
+        assert "with Wren V." in cells[0] and "with Wren V., Rue A." in cells[1]
+    else:
+        assert "with 1 volunteer" in cells[0] and "with 2 volunteers" in cells[1]
+        assert "Wren" not in " ".join(cells) and "Rue" not in " ".join(cells)
+
+
 def test_the_ski_board_has_a_day_tab_and_a_tomorrow_button(monkeypatch):
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": "ski", "day": "2026-12-15"})
     assert errors(at) == []

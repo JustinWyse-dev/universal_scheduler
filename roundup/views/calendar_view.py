@@ -340,7 +340,7 @@ def _card_parts(ev: dict, ctx: ui.Context, names: bool) -> tuple[str, str, list[
     conflict = ev["event_id"] in ctx.conflict_ids
     info = C.STATUSES.get(status, {"icon": "•", "label": status})
     booking = "" if status in ("confirmed", "cancelled") else f"{info['icon']} {info['label']}"
-    bits = readiness.card_bits(ev, ui.who(ev, ctx), st_, vol_names=names)
+    bits = readiness.card_bits(ev, ui.who(ev, ctx), st_, vol_names=names, roster=ctx.roster)
     title, rest = bits[0], bits[1:]
     chip = rest.pop(0) if st_.applies and rest else ("– Cancelled" if status == "cancelled" else "")
     flags = " · ".join(x for x in (chip, f"{CONFLICT_MARK} Conflict" if conflict else "", booking) if x)

@@ -7,8 +7,9 @@
   can't make a shift is taken off it (tagged "declined:<id>"), and an event left with nobody to teach it
   needs someone ("uncovered"). Duties join the schedule first, so a person put on a duty shows on it. A
   volunteer put on an event in Roundup (kind "volunteer": they picked up a spot offered to them) fills one
-  of its volunteer spots ("vol-added:<id>"); they're never added to its staff, so they never show as its
-  instructor or staff, and `on_it` / `on_mask` find their own spots for their own pages.
+  of its volunteer spots ("vol-added:<id>"; "vol-listed:<id>" too when the booking's note line names them
+  already); they're never added to its staff, so they never show as its instructor or staff, and `on_it` /
+  `on_mask` find their own spots for their own pages.
 - Weekly availability: `hours_on()` says when someone works on a day (their approved weekly pattern,
   minus approved time off, plus approved extra days). None means "no pattern on file": nothing is judged.
 - `draft_violations()` picks out the conflicts a draft would cause.
@@ -22,7 +23,7 @@ from datetime import date, datetime, time
 
 import pandas as pd
 
-from . import calendars, catalog
+from . import calendars, catalog, people
 from . import config as C
 from .schema import normalize_events
 
@@ -36,8 +37,14 @@ DECLINED_VOL_TAG = "declined-vol"
 UNCOVERED_TAG = "uncovered"
 # A volunteer put on an event in Roundup: "vol-added:<staff id>" (needs.needs_of counts one spot filled).
 VOL_ADDED_TAG = "vol-added"
+# That volunteer is named on the booking's own "Interns/Volunteer:" note line too: "vol-listed:<staff id>",
+# beside "vol-added". The coordinator copied the pick-up into Outlook, so what the line still asks for
+# ("Interns/Volunteer: Wren, 1 needed") was written with them in it: needs.needs_of doesn't take their spot off
+# it a second time. My schedule (on_it) and the TV board read "vol-added" alone, as before.
+VOL_LISTED_TAG = "vol-listed"
 # A volunteer who picked a spot up in Roundup and then said they can't make it: "vol-left:<staff id>". Their
-# vol-added tag comes off (the spot is open again); this only says who, so it counts no spot of its own.
+# vol-added tag comes off (the spot is open again); this only says who, so it counts no spot of its own,
+# unless the note line names them too ("vol-listed"): then the spot the line had them in opens again.
 VOL_LEFT_TAG = "vol-left"
 VOLUNTEER = "volunteer"  # the assignment kind for a volunteer who picked up a spot (store.VOLUNTEER)
 # What a person confirms (a shift, lesson, program, duty or training; not a meeting, time off or a booking).
@@ -206,7 +213,8 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
 
     A volunteer's assignment (kind "volunteer"; an older "staff" one naming a volunteer reads the same) fills
     one volunteer spot ("vol-added:<id>") and never goes in `staff`: a volunteer is never listed as an
-    event's staff or instructor."""
+    event's staff or instructor. When the booking's "Interns/Volunteer:" note line names them as well (by
+    first name, as people.who reads it), they're also "vol-listed:<id>": the line was written with them in it."""
     out = events.copy()
     moved = False
     duties = duty_events(plans.duties)
@@ -221,6 +229,7 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
         index = {eid: i for i, eid in enumerate(out["event_id"])}
         vols = (set(staff.loc[staff["role"] == "volunteer", "staff_id"])
                 if staff is not None and not staff.empty else set())
+        names = dict(zip(staff["staff_id"], staff["name"])) if staff is not None and not staff.empty else {}
         for col in ("staff", "equipment", "rooms", "vehicles", "tags"):
             out[col] = out[col].apply(list)
         for a in plans.assignments.to_dict("records"):
@@ -241,6 +250,8 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
                 tag = f"{VOL_ADDED_TAG}:{a['value']}"
                 if tag not in out.at[pos, "tags"]:
                     out.at[pos, "tags"] = [*out.at[pos, "tags"], tag]
+                    if people.on_helpers_line(str(out.at[pos, "notes"] or ""), names.get(a["value"], "")):
+                        out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{VOL_LISTED_TAG}:{a['value']}"]
                 what = str(a["value"])
             else:
                 col = KIND_COLUMN.get(a["kind"])
@@ -299,6 +310,12 @@ def volunteers_added(ev) -> list[str]:
     listed = {str(s) for s in staff} if isinstance(staff, (list, tuple)) else set()
     added = dict.fromkeys(str(t).split(":", 1)[1] for t in _tags_of(ev) if str(t).startswith(VOL_ADDED_TAG + ":"))
     return [sid for sid in added if sid not in listed]
+
+
+def volunteers_listed(ev) -> set[str]:
+    """The volunteers who picked up a spot here in Roundup whom the booking's "Interns/Volunteer:" note line
+    names too ("vol-listed", from merge): what the line still asks for already leaves their spot out."""
+    return {str(t).split(":", 1)[1] for t in _tags_of(ev) if str(t).startswith(VOL_LISTED_TAG + ":")}
 
 
 # ---------------------------------------------------------------------------
@@ -379,7 +396,9 @@ def _apply_declines(out: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None)
             continue  # not on it (any more): nothing to take off
         out.at[pos, "staff"] = [s for s in out.at[pos, "staff"] if s != sid]
         volunteer = sid in vols
-        tags = [*out.at[pos, "tags"], f"{DECLINED_VOL_TAG if volunteer else DECLINED_TAG}:{sid}"]
+        # Off it altogether: a spot they had also picked up in Roundup ("vol-added") mustn't keep them on it.
+        tags = [t for t in out.at[pos, "tags"] if t != f"{VOL_ADDED_TAG}:{sid}"]
+        tags.append(f"{DECLINED_VOL_TAG if volunteer else DECLINED_TAG}:{sid}")
         if not volunteer:
             if pd.notna(out.at[pos, "staff_assigned"]):
                 out.at[pos, "staff_assigned"] = max(0, out.at[pos, "staff_assigned"] - 1)
