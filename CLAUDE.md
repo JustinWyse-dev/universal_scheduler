@@ -125,7 +125,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `reviews`; approvals `overrides`. The Rules tab writes store table `rule_settings`
   (`roundup/rulesettings.py`), laid over the catalog with `catalog.using` / `catalog.activate`, and lists
   the catalog's standing exceptions. "Ways to fix it" (`roundup/fixes.py`) works out swaps, moves and
-  adds from Roundup's own data and saves one as a draft: an assignment with `replaces` takes that
+  adds from Roundup's own data (never with someone who said they can't make that booking,
+  `fixes.free_people`) and saves one as a draft: an assignment with `replaces` takes that
   person's or resource's place; kind `move` gives a new time and keeps the old one in `replaces`, and
   `planning.merge` drops a move whose booking changed in its source since (Assignments says so).
   Rights stay narrow (`rulesettings.py`, which every write goes through): the catalog's exception
@@ -176,7 +177,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Tests: `tests/test_salesforce.py`, `tests/test_salesforce_live.py` (a fake transport; nothing
   touches a network).
 - **Needs, who's free, overlay, reconciliation**: `roundup/needs.py` (open needs per event: an instructor,
-  staff, volunteers or a horse; `who_is_free` reuses `rules.free_staff` and never lists volunteers),
+  staff, volunteers or a horse; `who_is_free` reuses `rules.free_staff` and never lists volunteers; a
+  volunteer who picked up a spot in Roundup fills it, counted once even when the booking lists them too,
+  `planning.volunteers_added`, and `readiness.volunteer_counts` counts them on cards, Details, the
+  calendar's day lines and the TV board),
   `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header on every page
   is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
@@ -262,7 +266,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   save a decision there say everyone sees it and how long it lasts (`assign.mode_note`,
   `conflicts._shared`), never with the word "demo". `roundup/planning.py` lays assignments and
   duties over the events (drafts tagged `draft`, seen only by roles that can publish), works out weekly
-  hours and time off, and `preview()`s what a new assignment would break. `rules.run_all_checks(...,
+  hours and time off, and `preview()`s what a new assignment would break. A published duty never goes
+  back to draft: "Save as a draft" on one adds a draft change beside it (a "staff" assignment on
+  `duty-<id>` with `replaces`, `assign._duty_change`, seen by planners only, one at a time, named in the
+  Duties tab's Status) and publishing it makes it the duty's own (`assign.fold_into_duties`, from
+  `publish_drafts`). `rules.run_all_checks(...,
   plans=)` adds the availability and horse checks. Pages: `views/assign.py` (Assignments) and
   `views/my_schedule.py` (My schedule). Time off never has a reason, anywhere. Tests:
   `tests/test_store.py`.
@@ -300,11 +308,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Help on every page**: `roundup/help.py`. `HELP` holds each page's help (what it answers, two or three
   things to do, where the data comes from; a new page needs an entry, `tests/test_help.py` checks) and the
   color key, built from `readiness` and `config.STATUSES`. A page draws its h1 with Help beside it with
-  `help.title(PAGE, name)` (a question as the title keeps the page's name for screen readers), or adds
-  `ui.help_button(PAGE)` under a title it draws itself; `help.empty` is an empty list that says what is
-  empty, for which dates and what to do. `help.run_page(nav)` shows "This page couldn't load" instead of
-  a broken page (app.py calls it in place of `nav.run()` once wired) and hides error details on a
-  deployed copy, never inside a test. Import it as `help as page_help`: a bare `help` hides Python's own.
+  `help.title(PAGE, name)` (a question as the title keeps the page's name for screen readers; `shown=` for
+  other words on screen, "Pat Example's schedule"), or, in a toolbar row (Home, Calendar, Program schedules,
+  Open needs), `help.title_row` and `help.title_beside`; the row never wraps, so Help stays beside a long
+  title, which wraps between words and never inside one (`access.TITLE_ROWS`; a week's dates are joined,
+  "14–18"). Where the row is too narrow for the title's longest word and Help's label (a phone, or large text
+  with the side menu open), Help shows only its icon and still reads "Help"; a page's own title row
+  (`access.PAGE_TITLE_ROW`) measures itself for this (a CSS container query) and makes its title smaller
+  when narrower still. Every page but the TV board has exactly one h1 and one Help (`tests/test_pages.py`).
+  `help.empty` is an empty list that says what is empty, for which dates and what to do. app.py runs every
+  page through `help.run_page(nav)`, which shows "This page couldn't load" instead of a broken page, and calls
+  `help.quiet_errors_when_deployed()` right after st.set_page_config, so a deployed copy hides error
+  details from its first run (never inside a test: the option is the whole process's). With sign-in on,
+  a broken page shows no details, so `test_pages.errors` counts that message as an error too. Import it as
+  `help as page_help`: a bare `help` hides Python's own.
 - **Home**: `views/home.py`. Every role starts with "To do" (below). Planning roles then get "Shifts you
   offered", tiles for the day (per role), filters (calendars in a
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
@@ -344,8 +361,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   volunteer in the event's `staff` (find a person's own spots with `planning.on_it` / `on_mask`, never
   `staff` alone). Volunteers are offered spots only as "Everyone free then", counted, never picked or
   named ("Taken by a volunteer"; the audit log says "A volunteer"). Someone who said they can't make a
-  shift is never offered it again nor listed for it in "Who could cover" or the Assign form's Person
-  picker (`offers.decliners`): put back on, they'd come straight off until they confirm it. A draft
+  shift is never offered it again nor listed for it in "Who could cover", the Assign form's Person
+  picker (`offers.decliners`) or Open needs' Who's free for what's booked then (`offers.declined_all`: who
+  said no to every booking at that time): put back on, they'd come straight off until they confirm it. A
+  volunteer asking for something is "A volunteer" to everyone else, and to an admin viewing as them with
+  names off (`assign.asker`, `View.hide_name`). A draft
   can't be offered (publish it first). The TV board's "Shifts to pick up" band tags an offered shift
   "Offered on Home", never to whom, and drops it once it's taken. Tests: `tests/test_offers.py`,
   `tests/test_tv.py`.

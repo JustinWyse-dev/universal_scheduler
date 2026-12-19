@@ -34,6 +34,7 @@ files by itself. Roundup still writes nothing to Outlook, Salesforce, Metabase o
 | `DATA_MODE` | `real` | Read the snapshot in the data folder. The image's default is `sample` |
 | `ROUNDUP_DATA_DIR` | `/mnt/roundup-data` | Where the data folder is (the mounted share). Unset, it's `data/raw/` |
 | `ROUNDUP_AUTH` | `azure` | Take who is signed in, and their role, from App Service Authentication. Off unless set |
+| `ROUNDUP_ADMIN_VIEW_AS` | leave unset (on) | Lets admins (app role `Roundup.Admin`) pick any role or person under "View as". `off` locks admins to their own Roundup role like everyone else; anything but `on`, `1`, `true` or `yes` counts as off, so a typo locks rather than unlocks |
 | `WEBSITES_PORT` | `8000` | Tells App Service which port the container listens on (Option A only) |
 | `TZ` | `America/Denver` | NAC's clock for times the app stamps itself (the image sets it too) |
 | `ROUNDUP_TV_HOME_ADDRESS` | optional, e.g. `roundup.example.org/home` | The short address the TV board's "Shifts to pick up" band shows. With sign-in on, the board uses the address it is open at; set this only if a proxy hides it |
@@ -206,16 +207,19 @@ Roundup sign-in > **App roles** > Create app role), one per row, allowed member 
 | `Roundup.Staff` | Staff member | Roundup - Staff |
 | `Roundup.Volunteer` | Volunteer | None for now: volunteers have no NAC accounts (ask 3 in [ASKS.md](ASKS.md)) |
 | `Roundup.Display` | Display (TV board) | One display account for the TV screens, holding this role only (ask 2 in [ASKS.md](ASKS.md)) |
+| `Roundup.Admin` | Admin: picks any view under "View as" (see "Admins" below) | None: assign it to named people, not a group |
 
-Or create all eight from PowerShell (the role IDs are new GUIDs; run it once, on a registration that
-has no Roundup roles yet):
+Or create all nine from PowerShell (the role IDs are new GUIDs; run it once, on a registration that
+has no Roundup roles yet: `az ad app update --app-roles` replaces every role the registration has, so to
+add one later, such as Admin, use the portal as in "Admins" below):
 
 ```powershell
 $signinAppId = "<Application (client) ID of NAC Roundup sign-in>"
 $roles = @(@("Roundup.Leadership","Leadership"), @("Roundup.ProgramManager","Program manager"),
            @("Roundup.Groups","Group reservations"), @("Roundup.Lodge","Lodge & operations"),
            @("Roundup.VolunteerTeam","Volunteer team"), @("Roundup.Staff","Staff member"),
-           @("Roundup.Volunteer","Volunteer"), @("Roundup.Display","Display (TV board)")) | ForEach-Object {
+           @("Roundup.Volunteer","Volunteer"), @("Roundup.Display","Display (TV board)"),
+           @("Roundup.Admin","Admin")) | ForEach-Object {
     [ordered]@{ allowedMemberTypes = @("User"); description = "Roundup view: $($_[1])"; displayName = $_[1]
                 id = [guid]::NewGuid().ToString(); isEnabled = $true; value = $_[0] } }
 ConvertTo-Json -InputObject @($roles) -Depth 3 | Set-Content -Encoding ascii app-roles.json
@@ -248,6 +252,47 @@ data, so each test person gets the role Entra gives them:
 
 ```powershell
 az webapp config appsettings set --resource-group $rg --name $app --settings ROUNDUP_AUTH=azure DATA_MODE=sample
+```
+
+#### Admins: viewing Roundup as anyone
+
+Testers sign in with their own accounts and get one role each. The project owner, and anyone else who must
+check every view, also gets the app role **Roundup.Admin**. It unlocks the sidebar's **View as** for them
+alone: any role, or one staff member or volunteer, starting as Leadership. The header then says so ("Admin
+viewing as Staff member · …"). Nobody else can switch: their role comes only from their sign-in, and `?as=`
+in the address is ignored on Azure, for admins too.
+
+- **What an admin changes** is saved as the role they're viewing as, with that role's rights, and
+  Assignments > Change log marks it **(admin)**. The log keeps no admin's name or address. Treat the mark as
+  a hint, not proof: a note someone types can end "(admin)" too.
+- **Volunteers stay unnamed.** With real data and volunteer names off (`ROUNDUP_SHOW_VOLUNTEER_NAMES`
+  unset, the default), View as lists volunteers as "Volunteer 1", "Volunteer 2" and so on, and the header
+  says only "Volunteer".
+- **Shared computers.** Sign out (`/.auth/logout`) and close every Roundup tab when you're done. An
+  admin's open tab checks its sign-in every 30 seconds and whenever it comes back into view, and reloads
+  once the sign-in has ended or someone else opens Roundup in that browser, but a tab left open between
+  those checks still shows what you were viewing.
+
+To add the role to a registration that already has the other eight: Entra admin center > App registrations >
+NAC Roundup sign-in > **App roles** > **Create app role**.
+
+| Field | Value |
+|---|---|
+| Display name | Admin |
+| Allowed member types | Users/Groups |
+| Value | `Roundup.Admin` |
+| Description | Roundup admin: can view Roundup as any role or person |
+| Enable this app role | Checked |
+
+Then Enterprise applications > NAC Roundup sign-in > Users and groups > **Add user/group**: choose the
+person, select the role **Admin**, then **Assign**. Assign it to named people, not a group, and keep the list
+short. An admin needs no other Roundup role. Like any role change, it reaches Roundup the next time the
+person signs in.
+
+To lock admins to their own role (for example once Roundup is in daily use):
+
+```powershell
+az webapp config appsettings set --resource-group $rg --name $app --settings ROUNDUP_ADMIN_VIEW_AS=off
 ```
 
 ### A7. Switch to real data
@@ -338,11 +383,16 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
       sign-in; `curl.exe -s -o NUL -w "%{http_code}" "https://<default domain>/"` answers 302, not 200.
 - [ ] App roles exist; **Assignment required** is Yes; each group has its role.
 - [ ] One test person per role, except Volunteer (no one holds that role for now: ask 3 in
-      [ASKS.md](ASKS.md)), signs in and sees the right view (the role comes from Entra; there is no
-      "View as" selector, and `?as=` in the address is ignored). Someone with no role is refused at
+      [ASKS.md](ASKS.md)), signs in and sees the right view (the role comes from Entra; "View as" is
+      locked, and `?as=` in the address is ignored). Someone with no role is refused at
       Microsoft's sign-in (Assignment required); if that setting is ever off, Roundup shows only "doesn't
       have a Roundup role yet". A staff member sees their own schedule when their sign-in address is one of
       the addresses on the shared calendars; a program manager opens on the program their address belongs to.
+- [ ] Admins: `Roundup.Admin` is assigned only to named people, never a group. An admin can switch
+      "View as" and the header says "Admin viewing as …"; with names off, volunteers are "Volunteer 1",
+      "Volunteer 2" and so on; a change they save shows "(admin)" in Assignments > Change log. With
+      `ROUNDUP_ADMIN_VIEW_AS=off` (if chosen) an admin is locked to their own role. Admins know to sign out
+      and close Roundup tabs on a shared computer.
 - [ ] App settings: `DATA_MODE=real`, `ROUNDUP_DATA_DIR=/mnt/roundup-data`, `ROUNDUP_AUTH=azure`,
       `WEBSITES_PORT=8000` (Option A), `TZ=America/Denver`. No secrets in the repository or the image.
 - [ ] The share is mounted; a refresh has been uploaded; the header's **Data as of** is today's;
