@@ -212,6 +212,19 @@ def test_a_click_never_greys_the_page_out(monkeypatch):
     frame = _calls(monkeypatch)[0][1]
     fade = _one(frame, '[data-stale="true"], .stale-element', exact=True)
     assert "opacity:1 !important" in fade and "transition:none !important" in fade
+    # A part whose code is still loading keeps its room without flashing a grey placeholder.
+    assert "visibility:hidden !important" in _one(frame, '[data-testid="stSkeleton"]', exact=True)
+
+
+def test_homes_tiles_show_once_the_row_is_whole(monkeypatch):
+    # The tiles arrive one at a time: while the row is the last thing on the page (more tiles may follow) it
+    # keeps its room out of sight, so tiles never jump from two across to five as Home loads. Never once the
+    # page goes on below it (a rerun keeps the page's parts, so a click never hides the row).
+    css = _sent(monkeypatch)
+    hold = _one(css, '[data-testid="stLayoutWrapper"]:has(> .st-key-rb_kpis):last-child > .st-key-rb_kpis', exact=True)
+    assert "visibility:hidden" in hold and "display" not in hold
+    assert not [s for s, b, _ in _rules(css) if ".st-key-rb_kpis" in s and "visibility:hidden" in b
+                and ":last-child >" not in s]
 
 
 def test_a_run_shows_one_still_line_under_the_top_bar_instead_of_the_running_figure(monkeypatch):

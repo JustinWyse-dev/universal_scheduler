@@ -890,9 +890,10 @@ def _frame_css() -> str:
 
     Calm runs live here too, since this block never changes (the main styles are swapped when a setting
     changes, and for that moment their rules are gone): what's on screen stays crisp while the page works out
-    the next answer (as on the TV board; Streamlit's grey-out made every click flash), and a run that takes
-    longer than half a second shows one thin, still line under the top bar in place of Streamlit's running
-    figure (both appear at the same moment)."""
+    the next answer (as on the TV board; Streamlit's grey-out made every click flash), a part still loading
+    keeps its room without flashing a grey placeholder, and a run that takes longer than half a second shows
+    one thin, still line under the top bar in place of Streamlit's running figure (both appear at the same
+    moment)."""
     return f"""
 :root {{ --rb-bar: 68px; --rb-logo: 48px; --rb-side: 300px; }}
 .block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; padding-left: clamp(16px, 4vw, 80px) !important;
@@ -922,6 +923,7 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box):not(:has([data-testid="stPageLink"])) ~ * {{
   display: none !important; }}
 [data-stale="true"], .stale-element {{ opacity:1 !important; transition:none !important; }}
+[data-testid="stSkeleton"] {{ visibility:hidden !important; }}
 header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; right:0; bottom:-6px; height:3px;
   background:var(--rb-link, {C.NAVY}); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
 html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
@@ -1080,6 +1082,9 @@ html, body {{ font-variant-emoji: text; }}
   .st-key-rb_kpis:has(> :nth-child(5):last-child) {{ --rb-kpi-cols:5; }}
   .st-key-rb_kpis:has(> :nth-child(5):last-child) > :nth-child(n) {{ grid-column:auto; }} }}
 .st-key-rb_kpis > div {{ width:100% !important; min-width:0; }}
+/* The tiles arrive one at a time as a page loads: the row shows once it is whole (the next part of the page has
+   arrived after it), so the tiles never jump from two across to five. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-rb_kpis):last-child > .st-key-rb_kpis {{ visibility:hidden; }}
 /* (Streamlit draws a tile twice, with and without its hover hint, and shows one by the kind of screen: these
    rules leave which one is shown alone.) */
 .st-key-rb_kpis > [data-testid="stElementContainer"], .st-key-rb_kpis [data-testid="stButton"] {{
