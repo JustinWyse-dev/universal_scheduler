@@ -826,16 +826,52 @@ def _theme_marker() -> str:
     if (cur !== top + 'px') document.documentElement.style.setProperty('--rb-cal-top', top + 'px');
   }
   window.addEventListener('resize', fit);
+  // A chart drawn anew (a picked bar starts the Timeline afresh, so the next pick counts) keeps its room until
+  // it's drawn, so what's under it never jumps up and back down. The box (st-key-rb_hold_...) is watched: as soon
+  // as its contents change (before the browser lays the page out again) and whenever its size does, its frame
+  // holds the last height while the box has no chart drawn in it.
+  var watch = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { hold(e.target); }); })
+                                    : null;
+  var swap = window.MutationObserver ? new MutationObserver(function (ms) {
+    var seen = [];
+    ms.forEach(function (m) {
+      var box = m.target.closest ? m.target.closest('[class*="st-key-rb_hold_"]') : null;
+      if (box && seen.indexOf(box) < 0) { seen.push(box); hold(box); }
+    });
+  }) : null;
+  function hold(box) {
+    var frame = box.parentElement;
+    if (!frame) return;
+    var drawn = Array.prototype.some.call(box.querySelectorAll('[data-testid="stVegaLiteChart"]'), function (c) {
+      return c.getBoundingClientRect().height > 0 && c.querySelector('canvas, svg');
+    });
+    if (drawn) {
+      if (frame.style.minHeight) frame.style.minHeight = '';
+      box.rbHeight = box.getBoundingClientRect().height;
+    } else if (box.rbHeight && !frame.style.minHeight) {
+      frame.style.minHeight = box.rbHeight + 'px';
+    }
+  }
+  function holdAll() {
+    document.querySelectorAll('[class*="st-key-rb_hold_"]').forEach(function (box) {
+      if (box.rbWatched) return;
+      box.rbWatched = true;
+      if (watch) watch.observe(box);
+      if (swap) swap.observe(box, {childList: true, subtree: true});
+      hold(box);
+    });
+  }
   var root = document.documentElement;
   apply();
   rbBar();
   fit();
+  holdAll();
   // The side menu glides only once the page has been drawn (CSS scopes the glide to html.rb-ready): a reload,
   // a new page or the switch to dark mode lands with everything in place.
   requestAnimationFrame(function () { requestAnimationFrame(function () {
     setTimeout(function () { root.classList.add('rb-ready'); }, 350);
   }); });
-  setInterval(function () { apply(); rbBar(); fit(); }, 400);
+  setInterval(function () { apply(); rbBar(); fit(); holdAll(); }, 400);
 })();
 </script>""" % (names, json.dumps(C.LOGO_ALT))).replace("/*RB_BAR*/", brand.bar_script(C.LOGO_ALT))
 
@@ -2995,21 +3031,37 @@ def board_clicks(page: str) -> None:
         open_details(ids, page, str(asked.get("heading", ""))[:120])
 
 
+def _picked(state, field: str) -> list:
+    """What a table's ticked rows ("rows") or a chart's picked points (its selection's name) hold, from the
+    state Streamlit keeps under the widget's key; [] when nothing is picked."""
+    sel = getattr(state, "selection", None)
+    if sel is None and isinstance(state, dict):
+        sel = state.get("selection")
+    got = getattr(sel, field, None)
+    if got is None and isinstance(sel, dict):
+        got = sel.get(field)
+    return list(got or [])
+
+
 def event_table(table: pd.DataFrame, event_ids, key: str, page: str, headings=None,
                 hint: str = "Tick a row to open it.", **kwargs) -> None:
     """A table whose rows are events, in the order of `event_ids` (an id, or a list of ids, per row);
-    ticking a row opens it in the Details pop-up, so a table is never a dead end."""
+    ticking a row opens it in the Details pop-up, so a table is never a dead end. The tick is read before
+    the page runs again (a callback), so one click is one run and the pop-up opens in it."""
     ids = list(event_ids)
-    state = st.dataframe(table, hide_index=True, on_select="rerun", selection_mode="single-row",
-                         key=f"{key}-{nonce(key)}", **kwargs)
+    heads = list(headings) if headings is not None else None
+    widget = f"{key}-{nonce(key)}"
+
+    def ticked() -> None:
+        picked = _picked(st.session_state.get(widget), "rows")
+        chosen = ids[picked[0]] if picked and picked[0] < len(ids) else None
+        if chosen is not None and len(chosen):  # a row with no event behind it (a plan not booked yet) opens nothing
+            open_details(list(chosen) if isinstance(chosen, (list, tuple)) else [chosen], page,
+                         heads[picked[0]] if heads is not None else "")
+            bump(key)  # a fresh table next run: the tick doesn't stay
+
+    st.dataframe(table, hide_index=True, on_select=ticked, selection_mode="single-row", key=widget, **kwargs)
     st.caption(hint)
-    picked = state.selection.rows if state and state.selection else []
-    chosen = ids[picked[0]] if picked and picked[0] < len(ids) else None
-    if chosen is not None and len(chosen):  # a row with no event behind it (a plan not booked yet) opens nothing
-        open_details(list(chosen) if isinstance(chosen, (list, tuple)) else [chosen], page,
-                     list(headings)[picked[0]] if headings is not None else "")
-        bump(key)
-        st.rerun()
 
 
 def show_details(ctx: Context, page: str) -> None:
@@ -3304,16 +3356,17 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     alt_text = (f"Timeline for {day:%A, %B} {day.day}, from {rules.fmt_time(lo)} to {rules.fmt_time(hi)}: "
                 + "; ".join(f"{calendars.label(c)}, {n} item{'s' if n != 1 else ''}" for c, n in counts.items())
                 + ". For the same day as a list, choose Show schedules as: Lists in Accessibility & display.")
-    state = st.altair_chart(chart, width="stretch", on_select="rerun", selection_mode="pick", alt=alt_text,
-                            key=f"tl-{page}-{day}-{nonce('tl-' + page)}")
-    picked = (state or {}).get("selection", {}).get("pick") if state else None
-    if picked:
-        hit = lookup.get(picked[0].get("key"))
+    widget = f"tl-{page}-{day}-{nonce('tl-' + page)}"
+
+    def clicked() -> None:  # read before the page runs again: one click, one run, and the pop-up opens in it
+        points = _picked(st.session_state.get(widget), "pick")
+        hit = lookup.get(points[0].get("key")) if points and isinstance(points[0], dict) else None
         if hit:
-            heading = f"{calendars.label(hit['cal'])} · {hit['tip_title']} · {hit['tip_when']}"
-            open_details(hit["ids"], page, heading)
-            bump("tl-" + page)
-            st.rerun()
+            open_details(hit["ids"], page, f"{calendars.label(hit['cal'])} · {hit['tip_title']} · {hit['tip_when']}")
+            bump("tl-" + page)  # a fresh chart next run: the bar doesn't stay picked
+
+    with st.container(key=f"rb_hold_tl_{page}"):  # keeps its room while the chart is drawn anew (_theme_marker)
+        st.altair_chart(chart, width="stretch", on_select=clicked, selection_mode="pick", alt=alt_text, key=widget)
 
 
 def _fit(text: str, length: pd.Timedelta, scale: float = 1.0) -> str:

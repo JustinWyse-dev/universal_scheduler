@@ -347,3 +347,64 @@ def test_what_needs_fixing_is_a_box_and_a_suggested_fix_line_stays_plain(monkeyp
     plain = [b for s, b, _ in _rules(css) if s == ".rb-fix"]
     assert len(plain) == 1 and "border" not in plain[0]  # "Suggested fix: …" under a To do item or a hit
     assert "border-left:6px solid" in _one(css, ".rb-fixbox", exact=True)
+
+
+# ---------------------------------------------------------------------------
+# One run per click: a bar on the Timeline opens Details from a callback
+# ---------------------------------------------------------------------------
+def _timeline(monkeypatch, items, day=None):
+    """Draw ui.day_timeline over these bars; returns what st.altair_chart was given and the page's state."""
+    import pandas as pd
+
+    from roundup import data
+    day = day or pd.Timestamp("2026-12-09").date()
+    drawn, state = {}, {}
+    monkeypatch.setattr(ui.st, "session_state", state)
+    monkeypatch.setattr(ui, "timeline_items", lambda events, d, ctx, lanes: (items, pd.DataFrame()))
+    monkeypatch.setattr(ui, "_allday_strip", lambda *a, **kw: None)
+    monkeypatch.setattr(ui, "settings", lambda: Settings())
+    monkeypatch.setattr(data, "mountain_now", lambda: pd.Timestamp("2026-12-01 09:00"))
+    monkeypatch.setattr(ui.st, "altair_chart", lambda chart, **kw: drawn.update(kw, chart=chart))
+    real_container = ui.st.container
+
+    def container(*a, **kw):
+        drawn.setdefault("boxes", []).append(kw.get("key"))
+        return real_container(*a, **kw)
+
+    monkeypatch.setattr(ui.st, "container", container)
+    ui.day_timeline(pd.DataFrame(), day, None, "home")
+    return drawn, state
+
+
+def _bar(n, start, end, title="Adaptive ski lesson", cal="adventure"):
+    import pandas as pd
+    s, e = pd.Timestamp(f"2026-12-09 {start}"), pd.Timestamp(f"2026-12-09 {end}")
+    return {"cal": cal, "s": s, "e": e, "ids": [f"e{n}"], "label": title, "status": "confirmed", "lane": 0,
+            "tip_title": title, "tip_when": f"{start}-{end}", "tip_more": ""}
+
+
+def test_a_click_on_a_timeline_bar_opens_details_in_the_same_run(monkeypatch):
+    opened, bumped, reruns = [], [], []
+    monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
+    monkeypatch.setattr(ui, "bump", lambda key: bumped.append(key))
+    monkeypatch.setattr(ui.st, "rerun", lambda *a, **kw: reruns.append(True))
+    drawn, state = _timeline(monkeypatch, [_bar(1, "09:00", "10:00"), _bar(2, "11:00", "13:00", "Group day")])
+    assert callable(drawn["on_select"]) and drawn["selection_mode"] == "pick" and not opened
+    state[drawn["key"]] = {"selection": {"pick": [{"key": "b1"}]}}
+    drawn["on_select"]()
+    assert [a[:2] for a in opened] == [(["e2"], "home")] and "Group day" in opened[0][2]
+    assert bumped == ["tl-home"] and reruns == []
+    # A click on empty space picks nothing and opens nothing.
+    state[drawn["key"]] = {"selection": {"pick": []}}
+    drawn["on_select"]()
+    assert len(opened) == 1
+
+
+def test_a_chart_drawn_anew_after_a_click_keeps_its_room(monkeypatch):
+    # The picked bar starts the chart afresh (a new key), so the next pick counts. Until the new chart is
+    # drawn, its box keeps the last height: what's under it never jumps up and back down.
+    drawn, _ = _timeline(monkeypatch, [_bar(1, "09:00", "10:00")])
+    assert "rb_hold_tl_home" in drawn["boxes"]
+    js = ui._theme_marker()
+    assert "new MutationObserver" in js and "new ResizeObserver" in js and 'st-key-rb_hold_' in js
+    assert "frame.style.minHeight = box.rbHeight + 'px'" in js

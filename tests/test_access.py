@@ -333,27 +333,38 @@ def test_ticking_a_table_row_opens_that_row(monkeypatch, ids, headings, expected
     import pandas as pd
 
     from roundup import ui
-    opened, reruns = [], []
-    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: _Ticked([1]))
+    opened, bumped, reruns, drawn = [], [], [], {}
+    state: dict = {}
+    monkeypatch.setattr(ui.st, "session_state", state)
+    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: drawn.update(kw))
     monkeypatch.setattr(ui.st, "caption", lambda *a, **kw: None)
-    monkeypatch.setattr(ui.st, "rerun", lambda: reruns.append(True))
+    monkeypatch.setattr(ui.st, "rerun", lambda *a, **kw: reruns.append(True))
     monkeypatch.setattr(ui, "nonce", lambda key: 0)
-    monkeypatch.setattr(ui, "bump", lambda key: None)
+    monkeypatch.setattr(ui, "bump", lambda key: bumped.append(key))
     monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
     ui.event_table(pd.DataFrame({"Event": ["x", "y", "z"]}), ids, "t", "resources", headings=headings)
-    assert opened == [expected] and reruns == [True]
+    # The tick is read by a callback, before the page runs again: one click, one run.
+    assert callable(drawn["on_select"]) and not opened
+    state[drawn["key"]] = _Ticked([1])
+    drawn["on_select"]()
+    assert opened == [expected] and bumped == ["t"] and reruns == []
 
 
 def test_an_untouched_table_opens_nothing(monkeypatch):
     import pandas as pd
 
     from roundup import ui
-    opened = []
-    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: _Ticked([]))
+    opened, drawn = [], {}
+    state: dict = {}
+    monkeypatch.setattr(ui.st, "session_state", state)
+    monkeypatch.setattr(ui.st, "dataframe", lambda *a, **kw: drawn.update(kw))
     monkeypatch.setattr(ui.st, "caption", lambda *a, **kw: None)
     monkeypatch.setattr(ui, "nonce", lambda key: 0)
     monkeypatch.setattr(ui, "open_details", lambda *a: opened.append(a))
     ui.event_table(pd.DataFrame({"Event": ["x"]}), ["e1"], "t", "resources")
+    assert opened == []
+    state[drawn["key"]] = _Ticked([])
+    drawn["on_select"]()
     assert opened == []
 
 
