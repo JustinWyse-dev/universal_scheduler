@@ -222,6 +222,8 @@ class Context:
     default_day: date
     store: rstore.Store | None = None
     plans: planning.Plans = field(default_factory=planning.Plans)
+    # The store's version these plans were read at (context(), fresh); -1: not read from a store this way.
+    version: int = -1
 
     def can(self, right: str) -> bool:
         """May the current "View as" role make this kind of change? (store.RIGHTS)"""
@@ -756,13 +758,32 @@ def context() -> Context:
     db = open_store(mode)
     if view.admin:
         db = admin_store(db)  # saved as the role viewed as, marked "(admin)" in the audit log
+    version = db.version()  # before the plans are read: a write in between only means reading them again (fresh)
     snap, violations, attention, plans = load_planned(mode, view.role, db)
     # Rules as changed on Conflicts > Rules, for everything this run works out (hour limits on Staff,
     # who's free, Find availability). A context variable: this session's script thread only.
     catalog.activate(rulesettings.overrides(plans))
     if st.session_state.get("_rb_access_open"):
         _access_dialog()
-    return Context(snap, violations, attention, view, data.app_today(base.events, base.mode, base.window), db, plans)
+    return Context(snap, violations, attention, view, data.app_today(base.events, base.mode, base.window), db, plans,
+                   version)
+
+
+def fresh(ctx: Context) -> Context:
+    """`ctx` with Roundup's store as it is now. A pop-up (st.dialog) is a fragment: a click in it runs only the
+    pop-up again, with the context of the page's last run, so after a change saved there (Assign and publish, a
+    best fit in Details) it would still show the schedule from before the change. Pop-ups that save call this
+    first. Read again only when the store has changed since (cached by the store's fingerprint, as every run is);
+    the page behind catches up when the pop-up closes."""
+    db = ctx.store
+    if db is None or ctx.version < 0:
+        return ctx
+    now = db.version()
+    if now == ctx.version:
+        return ctx
+    snap, violations, attention, plans = load_planned(ctx.snap.mode, ctx.view.role, db)
+    catalog.activate(rulesettings.overrides(plans))
+    return replace(ctx, snap=snap, violations=violations, attention=attention, plans=plans, version=now)
 
 
 # ---------------------------------------------------------------------------
@@ -993,25 +1014,40 @@ def _theme_marker() -> str:
     if (pageSwap) pageSwap.observe(main, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});
     if (pageWatch) pageWatch.observe(main.querySelector('[data-testid="stMainBlockContainer"]') || main);
   }
-  // A chart drawn anew (a picked bar starts the Timeline afresh, so the next pick counts) keeps its room until
-  // it's drawn, so what's under it never jumps up and back down. The box (st-key-rb_hold_...) is watched: as soon
-  // as its contents change (before the browser lays the page out again) and whenever its size does, its frame
-  // holds the last height while the box has no chart drawn in it.
+  // A box (st-key-rb_hold_...) keeps its room while what's in it is drawn anew: a chart started afresh (a picked
+  // bar starts the Timeline over, so the next pick counts) or another view of the day (Home's Timeline, Time
+  // blocks, List), so what's under it never jumps up and back down. It's watched: as soon as its contents change
+  // or go stale (before the browser lays the page out again) and whenever its size does, its frame holds the last
+  // height until the box is drawn again. A chart's own box (rb_hold_tl_...) is drawn once its chart is; any other
+  // box once the run is over (a part can arrive after the one before it has gone), nothing in it is left over from
+  // the last run and every chart and chart box in it is drawn (a chart's box arrives empty, its chart a moment
+  // later).
   var watch = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { hold(e.target); }); })
                                     : null;
   var swap = window.MutationObserver ? new MutationObserver(function (ms) {
     var seen = [];
-    ms.forEach(function (m) {
+    ms.forEach(function (m) {  // the box the change is in, then each box around it, innermost first
       var box = m.target.closest ? m.target.closest('[class*="st-key-rb_hold_"]') : null;
-      if (box && seen.indexOf(box) < 0) { seen.push(box); hold(box); }
+      while (box) {
+        if (seen.indexOf(box) < 0) { seen.push(box); hold(box); }
+        box = box.parentElement ? box.parentElement.closest('[class*="st-key-rb_hold_"]') : null;
+      }
     });
   }) : null;
+  function chartDrawn(c) { return c.getBoundingClientRect().height > 0 && !!c.querySelector('canvas, svg'); }
+  function isDrawn(box) {
+    var charts = box.querySelectorAll('[data-testid="stVegaLiteChart"]');
+    if (/(^| )st-key-rb_hold_tl_/.test(box.className)) return Array.prototype.some.call(charts, chartDrawn);
+    var app = document.querySelector('[data-testid="stApp"]');
+    if (app && app.getAttribute('data-test-script-state') === 'running') return false;
+    return !!box.querySelector('[data-testid="stElementContainer"]') && !box.querySelector('[data-stale="true"]')
+      && Array.prototype.every.call(charts, chartDrawn)
+      && Array.prototype.every.call(box.querySelectorAll('[class*="st-key-rb_hold_"]'), isDrawn);
+  }
   function hold(box) {
     var frame = box.parentElement;
     if (!frame) return;
-    var drawn = Array.prototype.some.call(box.querySelectorAll('[data-testid="stVegaLiteChart"]'), function (c) {
-      return c.getBoundingClientRect().height > 0 && c.querySelector('canvas, svg');
-    });
+    var drawn = isDrawn(box);
     if (drawn) {
       if (frame.style.minHeight) frame.style.minHeight = '';
       box.rbHeight = box.getBoundingClientRect().height;
@@ -1019,12 +1055,21 @@ def _theme_marker() -> str:
       frame.style.minHeight = box.rbHeight + 'px';
     }
   }
+  // The end of a run lets the boxes go (each is looked at again when the run starts or stops).
+  var runWatch = window.MutationObserver ? new MutationObserver(function () {
+    document.querySelectorAll('[class*="st-key-rb_hold_"]').forEach(hold);
+  }) : null;
   function holdAll() {
+    var app = document.querySelector('[data-testid="stApp"]');
+    if (app && runWatch && !app.rbRunWatched) {
+      app.rbRunWatched = true;
+      runWatch.observe(app, {attributes: true, attributeFilter: ['data-test-script-state']});
+    }
     document.querySelectorAll('[class*="st-key-rb_hold_"]').forEach(function (box) {
       if (box.rbWatched) return;
       box.rbWatched = true;
       if (watch) watch.observe(box);
-      if (swap) swap.observe(box, {childList: true, subtree: true});
+      if (swap) swap.observe(box, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-stale']});
       hold(box);
     });
   }
@@ -1635,6 +1680,13 @@ button.rb-cell {{ width:100%; text-align:left; font:inherit; line-height:1.3; cu
   border-right:0; border-bottom:0; min-height:2.25rem; }}
 button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration: underline; }}
 .rb-board button.rb-cell:focus-visible {{ outline-offset:-3px !important; }}
+/* Home's Who's working: a list that grows with its rows (never a frame of its own to scroll), each name a button
+   that opens the person's day, and the whole row reacts to a click. */
+.rb-board-wrap.rb-working, .rb-board-wrap.rb-free {{ max-height:none; }}
+.rb-working tbody tr[data-rb-open] {{ cursor:pointer; }}
+button.rb-who {{ background:none; border:0; margin:0; padding:.1rem 0; font:inherit; font-weight:700; text-align:left;
+  color:var(--rb-link); text-decoration:underline; text-underline-offset:.15em; cursor:pointer; line-height:1.4; }}
+button.rb-who:hover {{ text-decoration-thickness:2px; }}
 [class*="st-key-rb_board_clicks"] {{ display:none !important; }}
 [class*="st-key-evb-"] {{ margin-bottom:-.55rem; }}
 [class*="st-key-evb-"] button {{ justify-content:flex-start !important; text-align:left; padding:.3rem .5rem !important;
@@ -2646,6 +2698,27 @@ def _kv(rows: list[tuple[str, str]]) -> str:
                                          for k, v in rows if v) + "</dl>"
 
 
+def table_html(table: pd.DataFrame, label: str, cls: str = "") -> str:
+    """A short table drawn as HTML that wraps (an rb-board, as Who's working), so every word shows: a canvas table
+    cuts what doesn't fit its column at the pop-up's edge. The first column names the row; each cell keeps its
+    column's name (data-label) for the phone layout, where rows become cards."""
+    def cell(v) -> str:
+        if v is None or (isinstance(v, float) and pd.isna(v)):
+            return ""
+        return f"{v:g}" if isinstance(v, float) else str(v)
+    heads = "".join(f"<th scope='col'>{html.escape(str(c))}</th>" for c in table.columns)
+    rows = []
+    for r in table.itertuples(index=False):
+        cells = []
+        for i, (c, v) in enumerate(zip(table.columns, r)):
+            tag, attrs = ("th", " scope='row'") if i == 0 else ("td", "")
+            cells.append(f"<{tag}{attrs} data-label='{html.escape(str(c))}'>{html.escape(keep_together(cell(v)))}"
+                         f"</{tag}>")
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    return (f"<div class='rb-board-wrap {cls}' role='region' aria-label=\"{html.escape(label)}\" tabindex='0'>"
+            f"<table class='rb-board'><thead><tr>{heads}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+
+
 def board_link(ev) -> tuple[str, str] | None:
     """(calendar key, label) of the program board this event appears on, if it has one."""
     for k in (ev.get("cals") or [ev.get("cal", "other")]):
@@ -2737,14 +2810,51 @@ def need_lines(ev, st_: readiness.Status) -> list[str]:
     return out
 
 
-def status_panel(ev, ctx: Context, key: str = "") -> None:
+def _fit_key(key: str, ev) -> str:
+    return wkey("fit", key, ev["event_id"])
+
+
+def _fit_said(ctx: Context, ev, key: str) -> None:
+    """What a best fit's button just did (assign.save_assignment), where the best fit was, with Undo beside it."""
+    from .views import assign as assign_view
+    assign_view.show_said(ctx, _fit_key(key, ev))
+
+
+def _best_fit(ctx: Context, ev, key: str) -> bool:
+    """How to fix, first: the best fit for a booking that needs an instructor or more staff (fixes.best_add), why,
+    what adding them would break (planning.preview's hits, in the Assign form's words), and one click to put them on
+    it right here: Assign and publish, with Save as a draft beside it (a draft only when it would break a
+    conflict). The Assign form and Offer this shift stay below as the other ways. False when nobody is free."""
+    from .views import assign as assign_view
+    evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+    found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans)
+    if found is None:
+        return False
+    f, new, person = found
+    name = ctx.staff_name(person["staff_id"])
+    why = " and ".join(w for w in (fixes.pool_words(evd), "free for the whole block") if w)
+    st.markdown(f"<strong>How to fix:</strong> {html.escape(keep_together(name))} is the best fit: {html.escape(why)}. "
+                f"{html.escape(keep_together(fixes.about(person)))}.", unsafe_allow_html=True)
+    first = fixes.first_name(name)
+    st.markdown(assign_view.problems_html(new, f"Adding {first} breaks no rule Roundup checks."),
+                unsafe_allow_html=True)
+    asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": ""}
+    summary = f"{name} on {ev['title']} ({assign_view.when(ev)})"
+    assign_view.save_buttons(ctx, asg, summary, name, str(ev["title"]), _fit_key(key, ev), int(f.breaks_conflict))
+    return True
+
+
+def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     """What's wrong with an event and how to fix it: the status, the rule behind it in plain words, who and
     what is involved, who could fill a missing instructor (the same checks as Find a time), how many
     volunteers are still needed, and where the information came from and when. Someone who doesn't plan
     (plans_here) gets the status, what it still needs in a line (need_lines) and the source: never the
-    planners' table, steps or advice."""
+    planners' table, steps or advice. `fit`: a booking shown on its own in Details, so a planner who may assign
+    gets its best fit first, to put on it in one click (_best_fit); a list of bookings keeps to the table."""
     st_ = ctx.status(ev)
     conflict = ev["event_id"] in ctx.conflict_ids
+    if fit:
+        _fit_said(ctx, ev, key)  # what its best fit's button did, even once the booking needs no one
     if not st_.applies and not conflict:
         return
     planner = plans_here(ctx)
@@ -2768,12 +2878,15 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
             st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
                        "(double-booking, weekly hours, days off). Ask a flex or on-call instructor, or move the lesson.")
         else:
-            st.markdown("<strong>How to fix:</strong> these people are free for the whole block, with no conflict "
-                        "(the same checks as Find a time):", unsafe_allow_html=True)
+            best = (fit and ctx.can("assignments") and ctx.store is not None  # a booking still to come
+                    and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)) and _best_fit(ctx, ev, key))
+            st.markdown(f"<strong>{'Everyone free then' if best else 'How to fix'}:</strong> these people are free "
+                        "for the whole block, with no conflict (the same checks as Find a time):",
+                        unsafe_allow_html=True)
             table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(columns={
                 "name": "Who", "status": "Where they are", "usual": "Weekly hours", "hours_this_week": "Hours this week",
                 "before": "Just before", "after": "Just after"})
-            st.dataframe(table, hide_index=True, width="stretch", key=wkey("free", key, ev["event_id"]))
+            st.markdown(table_html(table, f"Free for {ev['title']}", "rb-free"), unsafe_allow_html=True)
     elif planner and st_.rule_id == "need_volunteers":
         helpers = people.note_value(ev.get("notes") or "", people._HELPERS_HEAD_RE)
         role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
@@ -2791,13 +2904,14 @@ def status_panel(ev, ctx: Context, key: str = "") -> None:
         st.link_button(label, url, icon=":material/open_in_new:", key=wkey("sheet", key, ev["event_id"]))
 
 
-def event_detail(ev, ctx: Context, key: str = "") -> None:
-    """Full details for one event: what, when, where, who, any problems with a fix, and links."""
+def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
+    """Full details for one event: what, when, where, who, any problems with a fix, and links. `fit`: shown on its
+    own, so a booking that needs someone gets its best fit first (status_panel)."""
     chips = "".join(cal_chip(k) for k in (ev.get("cals") or [ev.get("cal", "other")]))
     badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
     st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(ev['department'])} · "
                 f"{html.escape(type_label(ev))}</span>", unsafe_allow_html=True)
-    status_panel(ev, ctx, key)
+    status_panel(ev, ctx, key, fit=fit)
     named = who(ev, ctx, short=False)
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
     staffing, total = _staff_rows(ev, ctx, named["teach"])
@@ -3005,6 +3119,7 @@ def soft_breaks(text: str, mark: str = "<wbr>") -> str:
 
 
 NBSP = "\u00a0"  # a space a line never breaks at
+WJ = "\u2060"  # a word joiner: no line break on either side of it, and nothing to see
 _MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t|tember)?"
           r"|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
 _KEEP = tuple((re.compile(p), r) for p, r in (
@@ -3015,16 +3130,34 @@ _KEEP = tuple((re.compile(p), r) for p, r in (
     (r"\b([A-Z][a-z]+) (?=[A-Z]\.(?![A-Za-z]))", r"\1" + NBSP),       # a first name and its initial: Sam R.
     (r"(?<=\S) (&|&amp;) (?=\S)", NBSP + r"\1" + NBSP),                # Ski & Snowboard, escaped or not
     (r" (?=[·–](?: |$))", NBSP),                                       # a line never starts with · or –
+    (r"(?:(?<=\d)|(?<=[AP]M))–(?=\d)", "–" + WJ),                      # 6:45 PM–8:00 PM never breaks at its dash
 ))
 
 
 def keep_together(text: str) -> str:
     """What a line must never be broken inside, joined by no-break spaces: a time and its AM or PM ("9:30 AM"),
-    a date ("Thu Dec 17", "Jan 11, 2027"), a first name and its initial ("Sam R."), "Ski & Snowboard", and the
-    word before a "·" or "–" (so no line starts with one). The words still wrap between those. For plain text or
-    HTML already escaped (it never touches a tag's or an entity's own characters)."""
+    a range of times ("6:45 PM–8:00 PM", a word joiner after its dash), a date ("Thu Dec 17", "Jan 11, 2027"), a
+    first name and its initial ("Sam R."), "Ski & Snowboard", and the word before a "·" or "–" (so no line starts
+    with one). The words still wrap between those. For plain text or HTML already escaped (it never touches a
+    tag's or an entity's own characters)."""
     out = str(text)
     for pattern, repl in _KEEP:
+        out = pattern.sub(repl, out)
+    return out
+
+
+_COUNTS = tuple((re.compile(p), r) for p, r in (
+    (r"(?<![\d:.,/])\b(\d{1,4}) (?=[a-z])", r"\1" + NBSP),                     # a count and its noun: 2 riders
+    (r"\b([A-Z][A-Za-z]{1,15}) (\d{1,3})\b(?![:.,/]?\d)", r"\1" + NBSP + r"\2"),  # a name and its number: Session 1
+))
+
+
+def keep_counts(text: str) -> str:
+    """A board cell's words (programs._cell) with each count kept with its noun ("2 riders", "1 volunteer") and a
+    name with the number that ends it ("Winter Session 1", "Van 12"), so a narrow cell never leaves a number or a
+    word alone on a line. On top of keep_together."""
+    out = keep_together(text)
+    for pattern, repl in _COUNTS:
         out = pattern.sub(repl, out)
     return out
 
@@ -3079,9 +3212,10 @@ ACTIONS = {
 }
 # The first words of each decision's label and the kind it is drawn as (tests/test_actions.py holds every page
 # to it): an Approve looks like every other Approve.
-ACTION_WORDS = {"Approve": "approve", "Publish": "publish", "Confirm": "confirm", "Pick it up": "pick_up",
-                "Decline": "decline", "No thanks": "decline", "Discard": "discard", "Withdraw": "undo",
-                "Reopen": "undo", "I can make it after all": "undo", "Decide later": "later", "Not now": "later"}
+ACTION_WORDS = {"Approve": "approve", "Publish": "publish", "Assign and publish": "publish", "Confirm": "confirm",
+                "Pick it up": "pick_up", "Decline": "decline", "No thanks": "decline", "Discard": "discard",
+                "Withdraw": "undo", "Reopen": "undo", "Undo": "undo", "I can make it after all": "undo",
+                "Decide later": "later", "Not now": "later"}
 
 
 def action_button(kind: str, label: str, key: str, spoken: str = "", **kwargs) -> bool:
@@ -3277,6 +3411,21 @@ def keep_dates_inside(key: str, lo: date, hi: date) -> None:
     vals = val if isinstance(val, (list, tuple)) else [val]
     if any(isinstance(d, date) and not lo <= d <= hi for d in vals):
         del st.session_state[key]
+
+
+def date_range_value(ctx: Context, default_days: int = 7, key: str = "") -> tuple[date, date]:
+    """What date_range_input(..., key) gives this run, read before it's drawn, so a part of the page above it that
+    follows its dates can be drawn first: the choice remembered under `key` while it's inside the dates covered,
+    else the default range."""
+    lo, hi = covered_dates(ctx)
+    first = min(max(lo, ctx.default_day), hi)
+    last = min(hi, first + timedelta(days=default_days - 1))
+    if key:
+        keep_dates_inside(key, lo, hi)
+        picked = st.session_state.get(key)
+        if isinstance(picked, (list, tuple)) and len(picked) in (1, 2):
+            return picked[0], picked[-1]
+    return first, last
 
 
 def date_range_input(label: str, ctx: Context, default_days: int = 7, key: str = "") -> tuple[date, date]:
@@ -3540,6 +3689,7 @@ def _close_details() -> None:
 
 @st.dialog("Details", width="large", on_dismiss=_close_details)
 def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
+    ctx = fresh(ctx)  # after a best fit saved here, the pop-up shows the schedule with it in
     evs = ctx.snap.events[ctx.snap.events["event_id"].isin(ids)].sort_values(["start", "title"])
     if evs.empty:
         st.info("This event isn't in the current snapshot any more.")
@@ -3547,7 +3697,7 @@ def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
     if len(evs) == 1:
         ev = evs.iloc[0]
         subsection(ev["title"])
-        event_detail(ev, ctx, key="dlg")
+        event_detail(ev, ctx, key="dlg", fit=True)
         return
     subsection(heading or f"{len(evs)} events")
     st.caption("Open any one for details, who needs to know and a link to the source." if plans_here(ctx)
@@ -3747,11 +3897,17 @@ def text_px(text: str, size: float = 12, readable: bool = False) -> int:
     return round(w * size / 12 * (1.35 if readable else 1.08) + 2)
 
 
+_FILLER = {"sample", "the", "a", "an"}  # words that name nothing on their own ("Sample Climbing Night" is "Climbing")
+
+
 def _code(ev: dict) -> str:
-    """What a short bar is called: its program code, or its title's first word ("IC", "Private")."""
+    """What a short bar is called: its program code, or its title's first word that names something ("IC",
+    "Private", "Climbing" for "Sample Climbing Night", never "Sample")."""
     code = str(ev.get("program_code") or "").split("/")[0].strip()
     if not code:
         words = str(ev.get("title") or "").replace("-", " ").split()
+        while len(words) > 1 and words[0].lower() in _FILLER:
+            words = words[1:]
         code = words[0][:10] if words else ""
     return code
 
@@ -3886,6 +4042,18 @@ def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
                   on_click=open_details, args=(e["ids"], page, heading), width="stretch")
 
 
+def next_start(items: list[dict], it: dict, end, now=None) -> pd.Timestamp:
+    """Where the next bar on `it`'s row of the timeline starts (its calendar and lane), or `end` (the day's last
+    hour on the chart) when nothing comes after it: the room its label may use. The "Now" line (`now`, when the
+    chart draws it) stops a label that would run on past its bar across the line."""
+    after = [x["s"] for x in items if x is not it and x["cal"] == it["cal"] and x["lane"] == it["lane"]
+             and x["s"] >= it["e"]]
+    stop = pd.Timestamp(min(after)) if after else pd.Timestamp(end)
+    if now is not None and pd.Timestamp(it["e"]) <= pd.Timestamp(now) < stop:
+        stop = pd.Timestamp(now)
+    return stop
+
+
 def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_lanes: int = 3,
                  height_step: int = 30) -> None:
     """The day at a glance: a row per calendar, bars in calendar colors, click a bar for details."""
@@ -3900,12 +4068,21 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     readable = settings().readable
     height_step = round(height_step * k)
     order = {c: i for i, c in enumerate(C.CALENDARS)}
+    earliest = min(it["s"] for it in items)
+    latest = max(it["e"] for it in items)
+    base = pd.Timestamp(day)
+    lo = min(base + pd.Timedelta(hours=7), earliest.floor("h"))
+    hi = max(base + pd.Timedelta(hours=18), latest.ceil("h"))
+    now = data.mountain_now()
+    now_shown = now.date() == day and lo <= pd.Timestamp(now) <= hi
     rows, lookup = [], {}
     for n, it in enumerate(items):
         key = f"b{n}"
         lookup[key] = it
-        rows.append({"key": key, "row": f"{order.get(it['cal'], 99):02d}|{calendars.label(it['cal'])}|{it['lane']}",
+        row = f"{order.get(it['cal'], 99):02d}|{calendars.label(it['cal'])}|{it['lane']}"
+        rows.append({"key": key, "row": row,
                      "cal": it["cal"], "s": it["s"].isoformat(), "e": it["e"].isoformat(),
+                     "n": next_start(items, it, hi, pd.Timestamp(now) if now_shown else None).isoformat(),
                      "label": it["label"], "short": it.get("short") or "", "code": it.get("code") or "",
                      **{w: text_px(it.get(f) or "", round(12 * k), readable) for w, f in
                         (("fw", "label"), ("sw", "short"), ("cw", "code"))},
@@ -3914,11 +4091,6 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
                      "Calendar": calendars.label(it["cal"])})
     df = pd.DataFrame(rows)
     row_order = sorted(df["row"].unique())
-    earliest = min(it["s"] for it in items)
-    latest = max(it["e"] for it in items)
-    base = pd.Timestamp(day)
-    lo = min(base + pd.Timedelta(hours=7), earliest.floor("h"))
-    hi = max(base + pd.Timedelta(hours=18), latest.ceil("h"))
     cals = [c for c in C.CALENDARS if c in set(df["cal"])]
     sw = {c: swatch(c) for c in cals}
     fill = alt.Scale(domain=cals, range=[sw[c]["fill"] for c in cals])
@@ -3947,11 +4119,13 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     accent = alt.Chart(df).mark_tick(thickness=4, size=bar_px, xOffset=2, cornerRadius=2).encode(
         x="s:T", y=alt.Y("row:N", sort=row_order), color=alt.Color("cal:N", scale=stroke, legend=None),
         tooltip=tooltip)
-    # A label fits its bar, measured in pixels on the chart's own time scale ("x", shared by the layers): the
-    # whole label where it fits, else a short form (program code and start), else the code alone, else nothing
-    # (the bar still opens on a click and names itself on hover). Widths are generous guesses (text_px), so a
-    # word is never cut to "…"; the limit is only a guard at the bar's end.
-    room = "(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - 15)"
+    # A label fits the room it has, measured in pixels on the chart's own time scale ("x", shared by the layers):
+    # from its bar's start to the next bar on its row, the "Now" line or the day's end (next_start), so a short
+    # bar ("Open the building", 15 minutes) names itself in the empty time after it instead of saying nothing.
+    # The whole label where it fits, else a short form (program code and start), else the code alone, else
+    # nothing (the bar still opens on a click and names itself on hover). Widths are generous guesses (text_px),
+    # so a word is never cut to "…"; the limit is only a guard at the next bar.
+    room = "(scale('x', toDate(datum.n)) - scale('x', toDate(datum.s)) - 15)"
     labels = alt.Chart(df).mark_text(
         align="left", baseline="middle", dx=9, fontSize=round(12 * k), color=text_color, cursor="pointer",
         text=alt.ExprRef(f"{room} >= datum.fw ? datum.label : {room} >= datum.sw ? datum.short : "
@@ -3959,8 +4133,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         limit=alt.ExprRef(f"max(1, {room})"),
     ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
     layers = [bars, accent, labels]
-    now = data.mountain_now()
-    if now.date() == day and lo <= pd.Timestamp(now) <= hi:
+    if now_shown:
         now_df = pd.DataFrame({"t": [pd.Timestamp(now).isoformat()], "tag": [f"Now {rules.fmt_time(now)}"]})
         layers.append(alt.Chart(now_df).mark_rule(color=C.ORANGE, strokeWidth=2).encode(x="t:T"))
     chart = style_chart(alt.layer(*layers).properties(height=alt.Step(height_step))).configure_view(stroke=None)

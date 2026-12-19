@@ -345,6 +345,7 @@ def test_the_now_line_runs_under_the_cards():
 # A time, a date or a name never splits across two lines; no line starts with a dot
 # ---------------------------------------------------------------------------
 NB = "\u00a0"
+WJ = "\u2060"  # ui.WJ
 SPLIT = re.compile(r"\d [AP]M\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d|\d, \d{4}\b"
                    r"|\b[A-Z][a-z]+ [A-Z]\.(?![A-Za-z])| & | [·–] ")
 
@@ -353,7 +354,11 @@ def test_times_dates_and_names_keep_together():
     """Seen in the review: '12:45 / PM–2:00 PM', '9:30 / AM', 'Jan 11, / 2027', 'Harper / C.', '· 6 more kinds' at
     the start of a line, and 'Ski / & Snowboard'."""
     k = ui.keep_together
-    assert k("Harper C. is booked 12:45 PM–2:00 PM") == f"Harper{NB}C. is booked 12:45{NB}PM–2:00{NB}PM"
+    assert k("Harper C. is booked 12:45 PM–2:00 PM") == f"Harper{NB}C. is booked 12:45{NB}PM–{WJ}2:00{NB}PM"
+    # A range stays on one line too: seen on Home's "more on this day" pop-up as "(6:45 PM–" / "8:00 PM)." A word
+    # joiner after the dash (no break on either side of it, nothing to see); once is enough.
+    assert k("(6:45 PM–8:00 PM).") == f"(6:45{NB}PM–{WJ}8:00{NB}PM)." == k(k("(6:45 PM–8:00 PM)."))
+    assert k("Dec 14–18") == f"Dec{NB}14–{WJ}18" and k("Ski–Snowboard") == "Ski–Snowboard"
     assert k("covers Dec 7 – Jan 11, 2027") == f"covers Dec{NB}7{NB}– Jan{NB}11,{NB}2027"
     assert k("Room double-booked (3) · Weekly hours (1) · 6 more kinds") == \
         f"Room double-booked (3){NB}· Weekly hours (1){NB}· 6 more kinds"

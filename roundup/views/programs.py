@@ -215,13 +215,15 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None)
 # Shared bits
 # ---------------------------------------------------------------------------
 def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "", ids=(),
-          heading: str = "", *, ctx: ui.Context | None = None) -> str:
+          heading: str = "", *, ctx: ui.Context | None = None, counts: bool = True) -> str:
     """One booking in a board. The hover tip is also written out for screen readers (hover alone
     can't be reached by keyboard or touch). With event ids it is a button that opens them in the
     Details pop-up (several ids open as a list under `heading`). Given this session's `ctx`, it is
     colored by the loudest status among them (roundup/readiness.py), with the status's icon and words:
     never color alone. Without a ctx it shows no status at all, never another session's. A time, a date or a name
-    in it is never split across two lines in a narrow column ("9:00 AM", ui.keep_together)."""
+    in it is never split across two lines in a narrow column ("9:00 AM", ui.keep_together), nor a count from its
+    noun ("2 riders", ui.keep_counts; `counts=False` for a week of narrow day columns whose text is all counts,
+    which would then need more width than the screen has)."""
     if ids and ctx is not None:
         worst, conflict = ctx.worst(list(ids))
         if worst is not None:
@@ -233,11 +235,11 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
         if conflict:
             cls += " rb-conflict"
             small = " · ".join(x for x in ("\u26a0\ufe0e Conflict", small) if x)
-    sub = f"<small>{html.escape(ui.keep_together(small))}</small>" if small else ""
+    sub = f"<small>{html.escape(ui.keep_counts(small))}</small>" if small else ""
     title = f' title="{html.escape(tip)}"' if tip else ""
     extra = tip[len(text):].lstrip(" ·") if tip.startswith(text) else tip
     said = f"<span class='rb-sr'> · {html.escape(extra)}</span>" if extra else ""
-    inner = f"{html.escape(ui.keep_together(text))}{sub}{said}"
+    inner = f"{html.escape(ui.keep_counts(text) if counts else ui.keep_together(text))}{sub}{said}"
     if ids:
         return (f'<button type="button" class="rb-cell rb-cal-{cal or "other"} {cls}"{title}'
                 f'{ui.open_attr(ids, heading)}>{inner}</button>')
@@ -402,7 +404,7 @@ def _sync_cell(ctx: ui.Context, half: dict | None, empty: str = "Nothing in Sale
     cls = {"alert": "rb-sync rb-sync-alert", "ok": "rb-sync rb-sync-ok"}.get(level, "rb-sync")
     day = half["date"]
     return _cell(skisync.booked_text(half), "", cls, small, ids=list(half.get("offering_ids") or []),
-                 heading=f"Booked in Salesforce · {day:%a %b} {day.day} {half['half']}", ctx=ctx)
+                 heading=f"Booked in Salesforce · {day:%a %b} {day.day} {half['half']}", ctx=ctx, counts=False)
 
 
 def _sheet_span(ctx: ui.Context) -> str:

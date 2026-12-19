@@ -464,8 +464,13 @@ def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     assert errors(at) == []
     new = db.rows("assignments").iloc[before:]
     assert len(new) == 1 and (new.iloc[0]["value"], new.iloc[0]["status"]) == (sid, "draft")
-    assert "needs_free_asg" not in at.session_state  # the pop-up closed, and said what it did
-    assert any("Draft added" in m.value for m in at.markdown if "rb-done" in m.value) and not at.toast
+    # One run: the pop-up stays open on the person and says what it did where the buttons were (closing it
+    # redraws the page behind), with nothing said anywhere else and no toast.
+    assert at.session_state["needs_free_asg"]["staff_id"] == sid
+    [box] = at.get("dialog")
+    said = [m.value for m in box.markdown if "rb-done" in m.value]
+    assert len(said) == 1 and "Draft added" in said[0] and not at.toast
+    assert sum("rb-done" in m.value for m in at.markdown) == 1
 
 
 def _free_rows(node) -> set[str]:

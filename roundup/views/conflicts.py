@@ -1073,6 +1073,26 @@ def _keep_choices_valid(rule_names: list[str]) -> None:
         st.session_state["conf_rules"] = [p for p in picked if p in rule_names]
 
 
+def _chosen(ctx: ui.Context) -> tuple[date, date, list[str], list[str]]:
+    """The dates, rules and Show choices the filters will give this run, read from their state before they're
+    drawn (as ui.date_range_input, the Rules list and the Show choices give them), so the bottom line above them
+    can be drawn first."""
+    first, last = ui.date_range_value(ctx, ui.CONFLICT_DAYS, "conf_dates")
+    picked = list(st.session_state.get("conf_rules") or [])
+    show = list(st.session_state.get("conf_show", ["To review"]) or ["To review"])
+    return first, last, picked, show
+
+
+def _bluf_for(items: list[dict], chosen: tuple, ctx: ui.Context) -> None:
+    """The bottom line for these choices: every rule counted (as the menu's badge), Fix first from the cards the
+    filters show."""
+    first, last, picked, show = chosen
+    counts = {name: sum(1 for r in items if r["bucket"] == name) for name in SHOW}
+    wanted = [r for r in items if (not picked or r["rule"] in picked) and r["bucket"] in show]
+    shown = wanted[:st.session_state.get("conf_limit", CARDS)]
+    _bluf(items, counts, {r["key"] for r in shown}, ctx, first, last)
+
+
 def render(ctx: ui.Context) -> None:
     from .. import help as page_help  # help.py imports ui, so not at the top
     # Help beside the title, as on every other page; the title stays the page's name (the menu's word).
@@ -1082,23 +1102,32 @@ def render(ctx: ui.Context) -> None:
     assign.show_done()
     if "conf_dates" not in st.session_state:  # the page opened afresh: what was decided here before is old news
         st.session_state.pop(JUST, None)
-    bluf = st.container(key="rb_bluf")  # the bottom line, filled in once the dates and filters are read
+    bluf = st.container(key="rb_bluf")  # the bottom line, above the filters it follows
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
     _keep_choices_valid(rule_names)
-    c = st.columns([2, 2.8, 2])
+    today = ui.today(ctx)
+    now = todo.now_for(ctx.snap.mode, today)
+    # The filters' choices are read before they're drawn, so the bottom line is drawn first: filled in after them,
+    # it pushed them (and everything under them) down once they were on screen.
+    chosen = _chosen(ctx)
+    items = _items(all_v, ctx, chosen[0], chosen[1], today, now)
+    with bluf:
+        _bluf_for(items, chosen, ctx)
+    c = st.columns([2, 3])
     with c[0]:
         first, last = ui.date_range_input("Dates", ctx, default_days=ui.CONFLICT_DAYS, key="conf_dates")
-    show = c[1].segmented_control("Show", list(SHOW), selection_mode="multi", default=["To review"],
-                                  key="conf_show", help=SHOW_HELP) or ["To review"]
-    picked = c[2].multiselect("Rules", rule_names, key="conf_rules")
+    picked = c[1].multiselect("Rules", rule_names, key="conf_rules")
+    # A row of its own: beside the dates and the rules its five choices wrapped, "Not a problem" alone on a second
+    # row, at 1366 wide and less.
+    show = st.segmented_control("Show", list(SHOW), selection_mode="multi", default=["To review"],
+                                key="conf_show", help=SHOW_HELP) or ["To review"]
     st.caption("Fixes made here are drafts in Roundup until someone publishes them on Assignments. Nothing here "
                "changes Outlook or Salesforce.")
 
-    today = ui.today(ctx)
-    items = _items(all_v, ctx, first, last, today, todo.now_for(ctx.snap.mode, today))
+    if (first, last) != chosen[:2]:  # never expected: the dates drawn aren't the ones their state said
+        items = _items(all_v, ctx, first, last, today, now)
     # The bottom line counts every rule (as the menu's badge does); the tiles follow the Rules picked too.
-    counts = {name: sum(1 for r in items if r["bucket"] == name) for name in SHOW}
     in_rules = [r for r in items if not picked or r["rule"] in picked]
     wanted = [r for r in in_rules if r["bucket"] in show]
     shown = wanted[:st.session_state.get("conf_limit", CARDS)]
@@ -1109,8 +1138,6 @@ def render(ctx: ui.Context) -> None:
             if j.get("view") == view and _holds(j, by_key.get(k))}
     st.session_state[JUST], st.session_state[VIEW] = just, view
     rows = _rows(in_rules, wanted, shown, set(by_key), just)
-    with bluf:
-        _bluf(items, counts, {r["key"] for r in shown}, ctx, first, last)
     st.markdown(_counts_html({name: sum(1 for r in in_rules if r["bucket"] == name) for name in SHOW}),
                 unsafe_allow_html=True)
     st.caption(_counts_caption(first, last, picked))

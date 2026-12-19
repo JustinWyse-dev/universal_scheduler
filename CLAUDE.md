@@ -370,7 +370,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
   manager), the schedule with a rail (top three things needing attention, the rest in a pop-up, "N more on
   this day", whose Details takes its place; on duty; availability), and
-  Tomorrow / Who's working / Vehicles & rooms in tabs. A staff member or volunteer gets "My day": their
+  Tomorrow / Who's working / Vehicles & rooms in tabs (Who's working is an HTML list that wraps,
+  `home.working_html`, each name opening that person's day). The day's view is drawn in one box
+  (`home.DAY_BOX`, an `rb_hold_` box: `ui._theme_marker` keeps its height until the new view is drawn), so a
+  view switch moves nothing under it twice. A staff member or volunteer gets "My day": their
   To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
   stays listed, muted, with "I can make it after all", and nothing to do with nothing booked is one empty
   state with "Tell us when you're free". The tiles (`home.day_tiles`, worked out without drawing them) are
@@ -441,7 +444,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `needs.NEEDS_SOURCES`, `FREE_SOURCES` (no volunteer shifts) or `SPOT_SOURCES`; a sheet that holds one
   department's bookings (ski, Equestrian) counts only when that department is shown (`needs.sources_for`).
   One pop-up at a time: a
-  page that opens its own pop-up closes Details first (`ui._close_details`). Tests: `tests/test_needs.py`.
+  page that opens its own pop-up closes Details first (`ui._close_details`). A pop-up (`st.dialog`) reruns on
+  its own with the Context of the last full run: start it with `ctx = ui.fresh(ctx)`. Details puts a best fit
+  first for a booking to come that needs an instructor or staff (`fixes.best_add`, `ui._best_fit`): why, what
+  adding them breaks (`planning.preview`'s hits) and the Assign form's own buttons (`assign.save_buttons`:
+  "Assign and publish" and "Save as a draft", callbacks that say what they did in place, with Undo).
+  Tests: `tests/test_needs.py`, `tests/test_presentation_repairs.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`). A volunteer's availability needs no approval: the weeks they send and the
@@ -496,8 +504,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   calendars") are rows at least 2.5rem tall that react to a click anywhere on the row; in "My
   calendars" a master row per group (`ui._master_row`) says in words how many are on. Nothing about
   an event is a dead end: bookings on the HTML boards in `programs.py` are buttons (pass `ids=` to
-  `_cell`; `ui.board_clicks(PAGE)` hands the click on), a table of events is `ui.event_table` (tick a
-  row to open it), and a page that opens Details ends with `ui.show_details(ctx, PAGE)`. The "Skip to
+  `_cell`; `ui.board_clicks(PAGE)` hands the click on, once per page), a table of events is `ui.event_table`
+  (tick a row to open it), and a page that opens Details ends with `ui.show_details(ctx, PAGE)`. A short table
+  whose words must all show is HTML (`ui.table_html`), never a canvas table that cuts them. The "Skip to
   the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
 - **Polish (owner, Dec 18, 2026)**: no text spills past, overlaps or is cut off by its card, tile, chip,
   cell or button, at any width or setting; no word breaks mid-word; no label sits on content; cards grow

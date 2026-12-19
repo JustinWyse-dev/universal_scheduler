@@ -155,6 +155,15 @@ def _qualified(ev: dict, person: dict | None, staff: pd.DataFrame) -> pd.DataFra
     return pool[pool["role"] != "volunteer"]
 
 
+def pool_words(ev: dict) -> str:
+    """Who _qualified draws from for a booking, in words: "on this program's team" (its staff pool), "in
+    Recreation" (its department), or "" when it could be anyone on the staff list."""
+    if [c for c in rules.codes_of(ev) if c in C.STAFF_POOLS]:
+        return "on this program's team"
+    dept = ev.get("department")
+    return f"in {dept}" if dept and dept != C.UNASSIGNED else ""
+
+
 def free_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, instead_of: str | None = None,
                 n: int = 4) -> list[dict]:
     """People free for the whole booking who can do it, under their hour and days-off limits (rules.free_staff
@@ -184,6 +193,10 @@ def _about(p: dict) -> str:
     return f"{_first(p['name'])} has {_h(p['hours_this_week'])} this week{usual}"
 
 
+about = _about  # "Sam has 3.5 h this week, usually works then" (Details' best fit says why with it)
+first_name = _first
+
+
 def _swap(ev: dict, p: dict, sid: str, who: str, on: bool = False) -> Fix:
     return Fix(f"Swap in {p['name']}" + (f" · {_short(ev)}" if on else ""),
                f"{p['name']} takes {who}'s place on {_title(ev)} ({_when(ev)}). {_about(p)}.",
@@ -191,12 +204,42 @@ def _swap(ev: dict, p: dict, sid: str, who: str, on: bool = False) -> Fix:
                f"Swapped in {p['name']} for {who} on {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
 
 
+def _add(ev: dict, p: dict) -> Fix:
+    return Fix(f"Add {p['name']}", f"{p['name']} goes on {_title(ev)} ({_when(ev)}). {_about(p)}.",
+               ({"event_id": ev["event_id"], "kind": "staff", "value": p["staff_id"], "replaces": ""},),
+               f"Added {p['name']} to {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
+
+
 def add_options(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, n: int = LIMIT) -> list[Fix]:
     """"Add <name>" for a booking that still needs an instructor or more staff."""
-    return [Fix(f"Add {p['name']}", f"{p['name']} goes on {_title(ev)} ({_when(ev)}). {_about(p)}.",
-                ({"event_id": ev["event_id"], "kind": "staff", "value": p["staff_id"], "replaces": ""},),
-                f"Added {p['name']} to {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
-            for p in free_people(ev, events, staff, plans, n=n)]
+    return [_add(ev, p) for p in free_people(ev, events, staff, plans, n=n)]
+
+
+def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
+             n: int = LIMIT) -> tuple[Fix, pd.DataFrame, dict] | None:
+    """The best fit for a booking that still needs an instructor or more staff (Details' How to fix): of the people
+    free for the whole booking who can do it, in free_people's order (who usually works then first, then the
+    fewest hours this week; never by seniority), the first whose adding breaks nothing, else the one that breaks
+    the fewest rules, a conflict last. Returns (the fix, what adding them would break: the new hits
+    planning.preview gives, the rules over the booking's week with them in, so it is said before anyone presses
+    the button, and the person as free_people has them). None when nobody qualified is free then."""
+    people = free_people(ev, events, staff, plans, n=n)
+    if not people:
+        return None
+    trial = planning.Trial(events, staff, resources, plans, pd.Timestamp(ev["start"]).date())
+    best = None
+    for i, p in enumerate(people):
+        f = _add(ev, p)
+        new, _ = trial.after(list(f.rows))
+        new = new[~new["severity"].isin(rules.QUIET)].reset_index(drop=True) if not new.empty else new
+        conflict = bool(not new.empty and (new["severity"] == "conflict").any())
+        if best is None or (conflict, len(new), i) < best[0]:
+            best = ((conflict, len(new), i), f, new, p)
+        if new.empty:
+            break  # the first who breaks nothing, in the people's own order
+    (conflict, _, _), f, new, p = best
+    return replace(f, breaks=tuple(dict.fromkeys(new["rule"])) if not new.empty else (),
+                   breaks_conflict=conflict), new, p
 
 
 def _person_fixes(v, evs, events, staff, plans) -> list[Fix]:

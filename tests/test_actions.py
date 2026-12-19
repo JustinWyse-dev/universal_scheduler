@@ -8,6 +8,7 @@ list. The checks read the source, so a new page can't draw its own Approve by ha
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 from roundup import ui
@@ -51,6 +52,36 @@ def test_every_decision_button_is_drawn_by_the_shared_helper():
     hand_made = [f"{path}:{node.lineno} {label!r}" for path, node in _calls(BUTTONS)
                  if (label := _label(_arg(node, 0, "label"))) and _verb(label)]
     assert hand_made == [], "draw these with ui.action_button"
+
+
+# A decision's word anywhere in a label ("Assign and publish"), not only first; and the icons of saying yes.
+DECISION_WORDS = re.compile(r"\b(publish|approve|decline|discard)\b", re.I)
+YES_ICONS = {icon for kind, icon in ui.ACTIONS.values() if kind == "primary"}
+
+
+def _texts(node: ast.expr | None) -> str:
+    """Every fixed piece of a label, an f-string's too."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return " ".join(str(v.value) for v in node.values if isinstance(v, ast.Constant))
+    if isinstance(node, ast.IfExp):
+        return f"{_texts(node.body)} {_texts(node.orelse)}"
+    return ""
+
+
+def test_no_button_drawn_by_hand_looks_or_reads_like_a_decision():
+    """The Assign pop-up's "Assign and publish" was drawn by hand with the publish icon: its label doesn't start
+    with a decision's word, so the check above missed it. A button by hand never carries a yes's icon nor a
+    decision's word anywhere in its label."""
+    found = []
+    for path, node in _calls(BUTTONS):
+        icon = _arg(node, 99, "icon")
+        icon = icon.value if isinstance(icon, ast.Constant) else ""
+        words = _texts(_arg(node, 0, "label"))
+        if icon in YES_ICONS or DECISION_WORDS.search(words):
+            found.append(f"{path}:{node.lineno} {words!r} {icon}")
+    assert found == [], "draw these with ui.action_button"
 
 
 def test_each_verb_has_one_kind_of_button():

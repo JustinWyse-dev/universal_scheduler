@@ -575,13 +575,15 @@ def test_a_chart_drawn_anew_after_a_click_keeps_its_room(monkeypatch):
 # ---------------------------------------------------------------------------
 # Timeline labels fit their bars, in pixels
 # ---------------------------------------------------------------------------
-def test_a_timeline_label_fits_its_bar_in_pixels_and_never_runs_past_its_end(monkeypatch):
+def test_a_timeline_label_fits_its_room_in_pixels_and_never_runs_into_the_next_bar(monkeypatch):
+    """A label's room runs from its bar's start to the next bar on its row (or the chart's end), so a short bar
+    names itself in the empty time after it, and no label is ever drawn over another bar."""
     short_bar = {**_bar(2, "16:00", "16:20", "Group day"), "short": "GD 4:00", "code": "GD"}
     drawn, _ = _timeline(monkeypatch, [_bar(1, "09:00", "16:00", "Adaptive ski lesson"), short_bar])
     spec = drawn["chart"].to_dict()
     text = next(layer for layer in spec["layer"] if (layer["mark"].get("type") if isinstance(layer["mark"], dict)
                                                        else layer["mark"]) == "text")
-    room = "(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - 15)"  # the layers share one x scale
+    room = "(scale('x', toDate(datum.n)) - scale('x', toDate(datum.s)) - 15)"  # the layers share one x scale
     assert text["mark"]["limit"] == {"expr": f"max(1, {room})"}
     assert text["mark"]["text"] == {"expr": f"{room} >= datum.fw ? datum.label : {room} >= datum.sw ? datum.short : "
                                             f"{room} >= datum.cw ? datum.code : ''"}
@@ -590,6 +592,8 @@ def test_a_timeline_label_fits_its_bar_in_pixels_and_never_runs_past_its_end(mon
     long, short = rows["b0"], rows["b1"]
     assert long["label"] == "Adaptive ski lesson" and long["fw"] == ui.text_px("Adaptive ski lesson")
     assert short["short"] == "GD 4:00" and short["code"] == "GD" and short["cw"] < short["sw"] < short["fw"]
+    # The long bar's room stops where the short one starts on the same row; the short one's at the chart's end.
+    assert (long["n"], short["n"]) == (short["s"], "2026-12-09T18:00:00")
     # A bar's short form is its program code (or its title's first word) and its start.
     assert ui._code({"program_code": "IC/TB", "title": "IC - A.B."}) == "IC"
     assert ui._code({"program_code": None, "title": "Private lesson"}) == "Private"

@@ -488,6 +488,29 @@ def _rail_attention(ctx: ui.Context, items: list[dict], day: date) -> None:
 
 
 VIEWS = ["Timeline", "Time blocks", "List"]
+DAY_BOX = "rb_hold_home_day"  # the one box the day's view is drawn in
+
+
+def _day_view(ctx: ui.Context, view: str, focus: bool, shown: pd.DataFrame, on, day: date, ski_note: str) -> None:
+    """The day as the view picked, in one box: switching views swaps what's in the box, so the tabs under it stay
+    where they are (nothing after it is drawn anew), and the box keeps its last height until the new view is
+    drawn (ui._theme_marker's hold), so nothing under it jumps up and back down."""
+    with st.container(key=DAY_BOX):
+        if focus and shown.empty:
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing needs attention on this day."
+                        "</span></div>", unsafe_allow_html=True)
+        elif view == "Time blocks":
+            _overlay(ctx, calendars.visible(shown, on), day)
+            st.caption("Each program sits in the time block its lesson starts in (staff set-up time left out), using "
+                       "Recreation's blocks; Early and Evening hold the rest. An orange edge = a conflict or something "
+                       "it still needs, said in words under it. Select any item for details." + ski_note)
+        elif view == "List":
+            ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
+            st.caption(f"Who: {people.LEGEND_MD}. Select any item for details." + ski_note)
+        else:
+            ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
+            st.caption(f"Who: {people.LEGEND_MD}. Click a bar for details, or show the day as a list to use the "
+                       "keyboard. Dashed outline = on hold or requested, dotted = draft or estimate." + ski_note)
 
 
 def _view_choice() -> str:
@@ -541,7 +564,6 @@ def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
                 f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption>"
                 f"<thead><tr><th scope='col'>Calendar</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>"
                 + OVERLAY_NAV, unsafe_allow_html=True)
-    ui.board_clicks(PAGE)
 
 
 # Under the Time blocks grid when its blocks don't all fit beside the calendars' names (the page's CSS shows it then,
@@ -603,32 +625,71 @@ def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
             unsafe_allow_html=True)
 
 
-def _working(ctx: ui.Context, day: date) -> None:
-    """Everyone working this day, with their hours (the "Who's working" tab)."""
+WORKING_HINT = "Click a person to open everything they're on that day."
+
+
+def working_rows(ctx: ui.Context, day: date) -> list[dict]:
+    """Everyone working this day: name, role, department, their first start and last end, their hours, and each
+    booking they're on ((start time, title), in order), with the ids that open them. By department, then name."""
     day_all = ui.on_day(rules.active(ctx.events), day)
     work = rules._work(day_all)
     work = work[work["start"].dt.date == day] if not work.empty else work
     if work.empty:
-        st.caption("No one is on the shared calendars for this day in this view.")
-        return
+        return []
     hours = rules.staff_daily_hours(day_all)
     hours = hours[hours["date"] == day].set_index("staff_id")["hours"].to_dict() if not hours.empty else {}
     staff = ctx.snap.staff.set_index("staff_id")
     rows = []
     for sid, grp in work.groupby("staff_id"):
         person = staff.loc[sid] if sid in staff.index else None
-        rows.append({"Name": ctx.staff_name(sid), "Role": person["role"] if person is not None else "",
-                     "Department": person["department"] if person is not None else "",
-                     "First": rules.fmt_time(grp["start"].min()), "Last": rules.fmt_time(grp["end"].max()),
-                     "Hours": round(hours.get(sid, 0.0), 2),
-                     "On": "; ".join(dict.fromkeys(grp.sort_values("start")["title"])),
-                     "ids": list(dict.fromkeys(grp.sort_values("start")["event_id"]))})
-    table = pd.DataFrame(rows).sort_values(["Department", "Name"])
-    ui.event_table(table.drop(columns=["ids"]), table["ids"], "home-duty", PAGE,
-                   headings=[f"{n} · {day:%a %b} {day.day}" for n in table["Name"]],
-                   hint="Tick a row to open everything that person is on that day.",
-                   column_config={"Hours": st.column_config.NumberColumn(format="%.2f h"),
-                                  "On": st.column_config.TextColumn("Scheduled on", width="large")})
+        grp = grp.sort_values(["start", "title"]).drop_duplicates("event_id")
+        rows.append({"name": ctx.staff_name(sid), "role": str(person["role"]) if person is not None else "",
+                     "department": str(person["department"]) if person is not None else "",
+                     "first": grp["start"].min(), "last": grp["end"].max(), "hours": round(hours.get(sid, 0.0), 2),
+                     "on": [(rules.fmt_time(s), str(t)) for s, t in zip(grp["start"], grp["title"])],
+                     "ids": [str(i) for i in grp["event_id"]]})
+    return sorted(rows, key=lambda r: (r["department"], r["name"]))
+
+
+def _hours_words(h: float) -> str:
+    return "1 hour" if h == 1 else f"{h:g} hours"
+
+
+def working_html(rows: list[dict], day: date) -> str:
+    """The "Who's working" list as an HTML table that wraps: every title in full, each on a line with its start
+    time, so nothing is cut at the table's edge beside the rail (a canvas table cut the long ones). Each name is a
+    button, and the whole row reacts to a click, opening everything that person is on that day (ui.board_clicks
+    hands the click on). One department for everyone: no Department column. On a phone each row is a card."""
+    one_dept = len({r["department"] for r in rows}) <= 1
+    heads = ["Name", "Role", *([] if one_dept else ["Department"]), "Hours", "Scheduled on"]
+    body = []
+    for r in rows:
+        attr = ui.open_attr(r["ids"], f"{r['name']} · {day:%a %b} {day.day}")
+        on = "".join(f"<div class='rb-line'><span class='rb-muted'>{html.escape(ui.keep_together(t))}</span>"
+                     f"{ui.NBSP}{html.escape(title)}</div>" for t, title in r["on"])
+        span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"])))
+        cells = [("Role", html.escape(r["role"])),
+                 *([] if one_dept else [("Department", html.escape(r["department"]))]),
+                 ("Hours", f"{span}<div class='rb-muted'>{_hours_words(r['hours'])}</div>"),
+                 ("Scheduled on", on)]
+        body.append(f"<tr{attr}><th scope='row' class='rb-name'><button type='button' class='rb-who'{attr}>"
+                    f"{html.escape(r['name'])}</button></th>"
+                    + "".join(f"<td data-label='{k}'>{v}</td>" for k, v in cells) + "</tr>")
+    name = f"Who's working, {day:%A, %B} {day.day}"
+    return (f"<div class='rb-board-wrap rb-working' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
+            f"<table class='rb-board'><caption class='rb-sr'>{html.escape(name)}</caption><thead><tr>"
+            + "".join(f"<th scope='col'>{h}</th>" for h in heads)
+            + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
+
+
+def _working(ctx: ui.Context, day: date) -> None:
+    """Everyone working this day, with their hours (the "Who's working" tab)."""
+    rows = working_rows(ctx, day)
+    if not rows:
+        st.caption("No one is on the shared calendars for this day in this view.")
+        return
+    st.markdown(working_html(rows, day), unsafe_allow_html=True)
+    st.caption(WORKING_HINT)
 
 
 def _next_day(ctx: ui.Context, events: pd.DataFrame, day: date, on: set[str]) -> None:
@@ -814,14 +875,17 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
 # ---------------------------------------------------------------------------
 # The rail beside the schedule
 # ---------------------------------------------------------------------------
-def _rail_duty(ctx: ui.Context, day: date) -> None:
+def _rail_duty(ctx: ui.Context, day: date, events: pd.DataFrame | None = None) -> None:
+    """The manager on duty (for the whole center), who is off, and who is on call, in the programs on screen
+    (`events`: My programs, or the whole center): a Recreation manager isn't told about ski flex instructors."""
     everyone = ui.on_day(ctx.snap.events, day)
     mod = everyone[everyone["event_type"] == "MOD"]
     managers = "; ".join(t.replace("MOD:", "").strip() for t in mod["title"]) if not mod.empty else ""
     off = rules.explode_staff(rules.active(ui.on_day(ctx.events, day)))
     off = off[off["event_type"] == "time off"] if not off.empty else off
     n_off = off["staff_id"].nunique() if not off.empty else 0
-    oncall = everyone[everyone["event_type"] == "on call"]
+    shown = ui.on_day(ctx.events if events is None else events, day)
+    oncall = shown[shown["event_type"] == "on call"]
     n_call = len({s for ids in oncall["staff"] for s in ids})
     st.markdown(f"<div class='rb-rail-head'>{icons.icon('staff')}On duty</div>", unsafe_allow_html=True)
     st.markdown(ui._kv([("Manager", managers or "None listed"),
@@ -1077,21 +1141,7 @@ def render(ctx: ui.Context) -> None:
         main, rail = st.columns([3.1, 1], gap="large")
     with main:
         ui.banner_line(day_events, day, PAGE)
-        if focus and shown.empty:
-            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing needs attention on this day."
-                        "</span></div>", unsafe_allow_html=True)
-        elif view == "Time blocks":
-            _overlay(ctx, calendars.visible(shown, on), day)
-            st.caption("Each program sits in the time block its lesson starts in (staff set-up time left out), using "
-                       "Recreation's blocks; Early and Evening hold the rest. An orange edge = a conflict or something "
-                       "it still needs, said in words under it. Select any item for details." + ski_note)
-        elif view == "List":
-            ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
-            st.caption(f"Who: {people.LEGEND_MD}. Select any item for details." + ski_note)
-        else:
-            ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
-            st.caption(f"Who: {people.LEGEND_MD}. Click a bar for details, or show the day as a list to use the "
-                       "keyboard. Dashed outline = on hold or requested, dotted = draft or estimate." + ski_note)
+        _day_view(ctx, view, focus, shown, on, day, ski_note)
         more = st.tabs(["Tomorrow", "Who's working", "Vehicles & rooms"], key="home_more")
         with more[0]:
             _next_day(ctx, events, day, on)
@@ -1102,8 +1152,9 @@ def render(ctx: ui.Context) -> None:
     with rail:
         if not phone:
             _rail_attention(ctx, items, day)
-        _rail_duty(ctx, day)
+        _rail_duty(ctx, day, events)
         _rail_availability(ctx)
     ui.keep_day_in_address(day)
     _show_more(items, day)
+    ui.board_clicks(PAGE)  # once: the Time blocks grid and Who's working open Details through it
     ui.show_details(ctx, PAGE)

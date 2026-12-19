@@ -77,6 +77,7 @@ def _open_form_on(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> N
 
 @st.dialog("Who could cover", width="large", on_dismiss=_close_cover)
 def _cover_dialog(ctx: ui.Context, need: dict) -> None:
+    ctx = ui.fresh(ctx)  # after an assignment or an offer saved here, the pop-up shows it
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
     code = need.get("program_code") or ""
@@ -98,6 +99,7 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
 
 @st.dialog("Offer to volunteers", width="large", on_dismiss=_close_cover)
 def _volunteer_dialog(ctx: ui.Context, need: dict) -> None:
+    ctx = ui.fresh(ctx)  # after an offer saved here, the pop-up shows it
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     n = int(need.get("count") or 1)
     ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
@@ -149,6 +151,7 @@ def _preset(ctx: ui.Context, event_id: str, staff_id: str) -> None:
 @st.dialog("Assign", width="large", on_dismiss=_close_assign)
 def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
     from . import assign
+    ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
     sid = asked["staff_id"]
     name = ctx.staff_name(sid)
     start, end = pd.Timestamp(asked["start"]), pd.Timestamp(asked["end"])

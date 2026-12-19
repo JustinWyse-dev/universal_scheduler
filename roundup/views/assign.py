@@ -287,12 +287,14 @@ def on_it_now(ctx: ui.Context, ev) -> list[str]:
 def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "") -> None:
     """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft.
     "Instead of" makes it a swap: the choice takes that person's or resource's place (`replaces`); from
-    Conflicts it comes preset with the one in the conflict."""
+    Conflicts it comes preset with the one in the conflict. What a save did is said here, at the top of the form
+    (in the pop-up it's in), and the form starts over."""
     ev = ctx.event(event_id)
     if ev is None:
         st.info("This event isn't in the current snapshot any more.")
         return
     ui.subsection(f"{ev['title']} · {when(ev)}")
+    show_said(ctx, key)
     st.caption(" · ".join(on_it_now(ctx, ev)))
     if not ctx.can("assignments"):
         st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers assign here.")
@@ -352,43 +354,88 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     if instead:
         what += f" instead of {dict(current).get(instead, instead)}"
     summary = f"{what} on {ev['title']} ({when(ev)})"
-    # Covering a booking is often urgent (someone called out this morning): one click puts it everywhere, so
-    # Home, the Calendar and the TV board show it at once. A draft is for planning ahead; it reaches no one
-    # until it's published on Assignments → Drafts. With a conflict, only a draft (fix it or publish later).
-    publish = ctx.can("publish") and not conflicts
-    if publish:
-        now_col, later_col = st.columns(2)
-        go = now_col.button("Assign and publish", key=f"{key}-publish", type="primary", icon=":material/publish:",
-                            width="stretch",
-                            help="Puts it on everyone's Home and the Calendar now, and on the TV board within "
-                                 f"{C.TV_REFRESH_SECONDS} seconds.")
-        draft = later_col.button("Save as a draft", key=f"{key}-add", icon=":material/edit_note:",
-                                 width="stretch",
-                                 help="Only people who plan see a draft until it's published on Assignments → Drafts.")
-    else:
-        go = False
-        draft = st.button("Add as a draft anyway" if conflicts else "Add as a draft", key=f"{key}-add",
-                          type="secondary" if conflicts else "primary", icon=":material/add:",
-                          help="Drafts show only to people who plan; publish them on Assignments → Drafts.")
-    if not (go or draft):
-        return
+    save_buttons(ctx, asg, summary, what, str(ev["title"]), key, conflicts)
+
+
+def save_buttons(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str, conflicts: int) -> None:
+    """Assign and publish, then Save as a draft: the Assign form's and a best fit's (Details) buttons, the same
+    everywhere. Covering a booking is often urgent (someone called out this morning): one click puts it
+    everywhere, so Home, the Calendar and the TV board show it at once. A draft is for planning ahead; it reaches
+    no one until it's published on Assignments → Drafts. With a conflict, only a draft (fix it or publish later).
+    Side by side, the yes first (ui.action_button); each a callback (save_assignment), so a click is one run."""
+    args = (ctx, asg, summary, what, title, key)
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"{key}-acts"):
+        if ctx.can("publish") and not conflicts:
+            ui.action_button("publish", "Assign and publish", f"{key}-publish", f"Assign and publish: {summary}",
+                             help="Puts it on everyone's Home and the Calendar now, and on the TV board within "
+                                  f"{C.TV_REFRESH_SECONDS} seconds.", on_click=save_assignment, args=(*args, True))
+            st.button("Save as a draft", key=f"{key}-add", icon=":material/edit_note:", on_click=save_assignment,
+                      args=(*args, False),
+                      help="Only people who plan see a draft until it's published on Assignments → Drafts.")
+        else:
+            st.button("Add as a draft anyway" if conflicts else "Add as a draft", key=f"{key}-add",
+                      type="secondary" if conflicts else "primary", icon=":material/add:", on_click=save_assignment,
+                      args=(*args, False),
+                      help="Drafts show only to people who plan; publish them on Assignments → Drafts.")
+
+
+UNDO = "_rb_assign_undo"  # {where: (assignment id, who, title)}: what a just-published best fit's Undo takes back
+
+
+def show_said(ctx: ui.Context, key: str) -> None:
+    """What save_buttons just did (note at `key`-said), in place, with Undo beside an assignment it published."""
+    where = f"{key}-said"
+    undo = st.session_state.get(UNDO, {}).pop(where, None)
+    show_done(where)
+    if undo is not None and ctx.can("assignments"):
+        row_id, what, title = undo
+        ui.action_button("undo", "Undo", f"{key}-undo", f"Undo: {what} on {title}", on_click=undo_assignment,
+                         args=(ctx, row_id, what, title, where))
+
+
+def undo_assignment(ctx: ui.Context, row_id: int, what: str, title: str, where: str) -> None:
+    """Undo (a callback): take back an assignment just published from a best fit, said in the same place."""
     try:
-        if duty:
-            _duty_change(ctx, row, value, summary, publish_now=bool(go))
+        ctx.store.remove("assignments", int(row_id), ctx.view.role, f"Undone: {what} on {title}")
+    except NotAllowed as e:
+        note(str(e), where, ok=False)
+        return
+    note(f"Undone: {what} is off {title} again.", where)
+
+
+def duty_row(store, event_id) -> dict | None:
+    """The duties row behind a Roundup duty's event id ("duty-<id>"), or None for any other booking."""
+    eid = str(event_id)
+    return store.get("duties", int(eid[5:])) if eid.startswith("duty-") and eid[5:].isdigit() else None
+
+
+def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str,
+                    publish_now: bool) -> None:
+    """Save a choice from the Assign form or a best fit in Details (a callback, so a click is one run): published
+    at once (the store checks the right again), or as a draft. A Roundup duty gets the person itself
+    (_duty_change). Said at the top of the form (`key`-said), and the form starts over with nothing picked, so
+    a second click can't add it twice."""
+    where = f"{key}-said"
+    try:
+        row = duty_row(ctx.store, asg["event_id"])
+        if row is not None:
+            _duty_change(ctx, row, asg["value"], summary, publish_now=publish_now)
         else:
             new_id = ctx.store.add("assignments", ctx.view.role, f"Draft: {summary}",
                                    created_by_role=ctx.view.role, status="draft", **asg)
-            if go:  # the store checks the right to publish again
+            if publish_now:
                 publish_drafts(ctx, "assignments", [new_id], f"Published: {summary}")
+                st.session_state.setdefault(UNDO, {})[where] = (new_id, what, title)
     except NotAllowed as e:
-        st.error(str(e))
+        note(str(e), where, ok=False)
         return
-    st.session_state.pop("_rb_assign", None)
-    if go:
-        done(f"Assigned: {what} on {ev['title']}. It's on Home and the Calendar now, and on the TV board within "
-             f"{C.TV_REFRESH_SECONDS} seconds.")
+    for k in (f"{key}-who", f"{key}-eq", f"{key}-{asg['kind']}", f"{key}-instead-{asg['kind']}"):
+        st.session_state.pop(k, None)  # nothing picked: nothing to add twice
+    if publish_now:
+        note(f"Assigned: {what} on {title}. It's on Home and the Calendar now, and on the TV board within "
+             f"{C.TV_REFRESH_SECONDS} seconds.", where)
     else:
-        done(f"Draft added: {what} on {ev['title']}. Publish it from the Drafts tab.")
+        note(f"Draft added: {what} on {title}. Publish it on Assignments → Drafts.", where)
 
 
 def _open_assign(event_id: str, kind: str, replaces: str = "") -> None:
@@ -406,6 +453,7 @@ def _close_assign() -> None:
 
 @st.dialog("Assign", width="large", on_dismiss=_close_assign)
 def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
+    ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
     assign_form(ctx, asked["event_id"], asked.get("kind", "staff"), key=f"dlg-{asked['event_id']}",
                 replaces=asked.get("replaces", ""))
 
@@ -576,6 +624,7 @@ def _duties_tab(ctx: ui.Context, day: date) -> None:
         with st.expander("Add a duty", icon=":material/add_task:", expanded=duties.empty):
             _duty_form(ctx, day)
     if duties.empty:
+        show_done(DUTIES)  # the last one removed: said here
         st.info(f"No duties planned {day:%b} {day.day} – {last:%b} {last.day}.")
         return
     st.caption(f"{ui.plural(len(duties), 'duty', 'duties')} {day:%b} {day.day} – {last:%b} {last.day}: barn chores, "
@@ -588,15 +637,24 @@ def _duties_tab(ctx: ui.Context, day: date) -> None:
                          key=f"duty_pick-{ui.nonce('duty_pick')}")
     picked = [int(duties.iloc[i]["id"]) for i in (state.selection.rows if state and state.selection else [])]
     st.caption("Tick duties to publish, open or remove them.")
-    if not picked:
-        return
+    show_done(DUTIES)  # what Publish or Remove did, where its buttons were (the ticks and the buttons are gone)
+    if picked:
+        duty_actions(ctx, picked)
+
+
+DUTIES = "duties"  # where the Duties tab's Publish and Remove say what they did: under the list (note, show_done)
+
+
+def duty_actions(ctx: ui.Context, picked: list[int]) -> None:
+    """The buttons for the ticked duties, side by side, the yes first (ui.action_button); each a callback, so a
+    click is one run. Publish only when a ticked duty has a draft to publish (none: no greyed-out "Publish 0")."""
     drafts = [i for i in picked if ctx.store.get("duties", i)["status"] == "draft"]
     changes = _duty_changes(ctx.store, picked)  # drafts saved on published duties (_duty_change)
     n = len(drafts) + len(changes)
-    # Side by side, the yes first (ui.action_button); each a callback, so a click is one run.
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key="duty_acts"):
-        ui.action_button("publish", f"Publish {ui.plural(n, 'draft')}", "duty_pub",
-                         disabled=not n or not ctx.can("publish"), on_click=_publish_duties, args=(ctx, drafts, changes))
+        if n:
+            ui.action_button("publish", f"Publish {ui.plural(n, 'draft')}", "duty_pub",
+                             disabled=not ctx.can("publish"), on_click=_publish_duties, args=(ctx, drafts, changes))
         st.button("Open", key="duty_open", icon=":material/open_in_new:", on_click=ui.open_details,
                   args=([f"duty-{i}" for i in picked], PAGE, "Duties"))
         st.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:", on_click=_remove_duties,
@@ -604,7 +662,7 @@ def _duties_tab(ctx: ui.Context, day: date) -> None:
 
 
 def _publish_duties(ctx: ui.Context, drafts: list[int], changes: list[int]) -> None:
-    """Publish the ticked duties' drafts (a callback): said at the top of the page."""
+    """Publish the ticked duties' drafts (a callback): said under the list, where the buttons were."""
     n = len(drafts) + len(changes)
     try:
         if drafts:
@@ -613,14 +671,14 @@ def _publish_duties(ctx: ui.Context, drafts: list[int], changes: list[int]) -> N
             publish_drafts(ctx, "assignments", changes,
                            f"Published {ui.plural(len(changes), 'change')} of who is on a duty")
     except NotAllowed as e:
-        note(str(e), ok=False)
+        note(str(e), DUTIES, ok=False)
         return
     ui.bump("duty_pick")
-    note(f"Published {ui.plural(n, 'draft')}: everyone in Roundup sees them now.")
+    note(f"Published {ui.plural(n, 'draft')}: everyone in Roundup sees {'it' if n == 1 else 'them'} now.", DUTIES)
 
 
 def _remove_duties(ctx: ui.Context, picked: list[int]) -> None:
-    """Remove the ticked duties (a callback): said at the top of the page."""
+    """Remove the ticked duties (a callback): said under the list, where the buttons were."""
     try:
         for i in picked:
             row = ctx.store.get("duties", i)
@@ -630,10 +688,10 @@ def _remove_duties(ctx: ui.Context, picked: list[int]) -> None:
                 ctx.store.remove("assignments", c, ctx.view.role, f"Removed with its duty: {row['title']}, {row['day']}")
             ctx.store.remove("duties", i, ctx.view.role, f"Removed duty: {row['title']}, {row['day']}")
     except NotAllowed as e:
-        note(str(e), ok=False)
+        note(str(e), DUTIES, ok=False)
         return
     ui.bump("duty_pick")
-    note(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.")
+    note(f"Removed {ui.plural(len(picked), 'duty', 'duties')}.", DUTIES)
 
 
 # ---------------------------------------------------------------------------
