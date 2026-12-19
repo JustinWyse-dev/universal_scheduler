@@ -1,6 +1,8 @@
 """About the data: what was loaded, what couldn't be read, and what still needs a decision."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -42,19 +44,28 @@ def _folder(folder) -> str:
     return folder.relative_to(C.ROOT).as_posix() if folder.is_relative_to(C.ROOT) else folder.as_posix()
 
 
+def path_html(path: str) -> str:
+    """A path as code (for st.markdown with HTML on) that wraps only after a / or a \\, never inside a folder's
+    name: <wbr> after each separator, each name escaped."""
+    sep = {"/": "/<wbr>", "\\": "&#92;<wbr>"}
+    return "<code>" + "".join(sep.get(part) or ui._md(part) for part in re.split(r"([/\\])", path)) + "</code>"
+
+
 def render(ctx: ui.Context) -> None:
     page_help.title(PAGE, "About the data")
     st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read.")
     snap = ctx.snap
     ev = snap.events
-    m = st.columns(4)
-    m[0].metric("Mode", "Real snapshot" if snap.mode == "real" else "Sample data")
-    m[1].metric("Events", len(ev))
-    m[2].metric("Staff seen", len(snap.staff))
-    m[3].metric("Resources", len(snap.resources))
+    # Numbers only in the tiles (a word like "Sample data" ran out of room there); the mode is said in words below.
+    m = st.columns(3)
+    m[0].metric("Events", len(ev))
+    m[1].metric("Staff seen", len(snap.staff))
+    m[2].metric("Resources", len(snap.resources))
     window = f"{snap.window[0]} to {snap.window[1]}" if snap.window[0] else "unknown"
-    st.markdown(f"**Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · **Window:** {window} · "
-                f"**Folder:** `{_folder(snap.folder)}`")
+    mode = "Real snapshot" if snap.mode == "real" else "Sample data"
+    st.markdown(f"**Mode:** {mode} · **Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · "
+                f"**Window:** {ui._md(window)} · **Folder:** {path_html(_folder(snap.folder))}",
+                unsafe_allow_html=True)
     if snap.mode == "real":
         st.caption("Real data stays in its own folder, never in the code (git-ignored on a computer, a private file "
                    "share on Azure). Run /refresh-data in Claude Code to pull a new snapshot; the app reloads it "

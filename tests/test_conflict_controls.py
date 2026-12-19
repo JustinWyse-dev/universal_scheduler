@@ -444,6 +444,12 @@ def _to_review(at) -> int:
     return int(re.search(r"rb-kpi-n'>(\d+)</span><span class='rb-kpi-label'>[^<]*To review", tiles).group(1))
 
 
+def _said(at) -> list[str]:
+    """The lines saying in place what a click did (assign.done_html; no toast), as words: no icon, no markup."""
+    return [html.unescape(re.sub(r"<[^>]+>", "", re.sub(r'<span class="rb-ms[^>]*>[^<]*</span>', "", m.value)))
+            for m in at.markdown if "rb-done" in m.value]
+
+
 def _pin_to_the_sample_week(monkeypatch) -> None:
     """The page starts at today: pin today (8:00 AM) to the sample's own week, so the hits these tests pick
     are still ahead whatever the real date is."""
@@ -622,7 +628,7 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     added = db.rows("assignments")
     assert len(added) == before + 1 and added.iloc[-1]["status"] == "draft" and added.iloc[-1]["replaces"]
     assert h not in [x for x, _ in _cards(at)]
-    assert any("Saved as a draft" in str(t.value) for t in at.toast)
+    assert any("Saved as a draft" in line for line in _said(at)) and not at.toast
 
 
 # ---------------------------------------------------------------------------
@@ -888,7 +894,7 @@ def test_a_rule_label_shows_the_numbers_in_effect(monkeypatch):
     at.button(key="rs-days_off-save").click().run()
     assert errors(at) == []
     # The note that it saved names the rule with the number just saved, too.
-    assert [t.value for t in at.toast] == ["Saved: “Fewer than 3 days off”. Every page uses it now."]
+    assert _said(at) == ["Saved: “Fewer than 3 days off”. Every page uses it now."] and not at.toast
     at.run()
     assert errors(at) == []
     assert any(e.label.startswith("Fewer than 3 days off · ") for e in at.expander)

@@ -4,7 +4,8 @@ Type and the answer is there, in words ("Teaches 3 lessons in the next 7 days ·
 a booking opens its details; a person opens their schedule (My schedule, from the day asked about); a horse,
 room, vehicle or piece of equipment opens its bookings; a day opens on Home. The search itself is
 roundup/search.py (pure); this page only draws it. The box and its results rerun on their own while you type
-(a fragment), so the rest of the page stays still.
+(a fragment), so the rest of the page stays still. A pick is one run: a booking's details open inside the box's
+own run, and a person or a day switches page from the click itself.
 """
 from __future__ import annotations
 
@@ -20,8 +21,6 @@ from .. import icons, search, todo, ui
 PAGE = "find"
 KEY = "find_q"            # the box
 LAST = "_rb_find_last"    # what was typed, kept while another page is open
-GO = "_rb_find_go"        # the page a click asked for (opened on the next run of the whole page)
-WHOLE = "_rb_find_whole"  # a click in the box's fragment that needs the whole page (a pop-up, another page)
 FINDER = "_rb_finder"     # (role, the events, Finder): kept for this session, so each keystroke is quick
 
 LABEL = "Find a person, a group, a horse, a room or vehicle, or a day"
@@ -50,7 +49,10 @@ _CSS = f"""
   border:1px dashed var(--rb-border); border-radius:10px; color:var(--rb-muted); font-size:.9rem; line-height:1.35; }}
 .rb-find-still strong {{ display:block; color:var(--rb-ink); font-family:{C.HEADING_FONT_STACK}; font-size:1rem; }}
 .rb-find-still .rb-ms {{ color:var(--rb-heading); font-size:1.4rem; }}
-.st-key-rb_find_examples button {{ min-height:2.5rem; }}
+.st-key-rb_find_examples button {{ min-height:2.5rem; height:auto; max-width:100%; text-align:left; }}
+/* An example too long for a phone wraps between words instead of ending in "…". */
+.st-key-rb_find_examples button * {{ white-space:normal !important; overflow:visible !important;
+  text-overflow:clip !important; }}
 </style>
 """
 # The box has the focus when the page opens (unless you're already typing somewhere else), once per visit.
@@ -74,15 +76,11 @@ _FOCUS = """
 
 
 def render(ctx: ui.Context) -> None:
-    target = st.session_state.pop(GO, None)
-    if target and ui.PAGES.get(target) is not None:
-        st.switch_page(ui.PAGES[target])
     page_help.title(PAGE, "Find")
     st.caption("A person, a group, a booking, a horse, a room, a vehicle or a day. Words can come in any order, "
                "and part of a word is enough.")
     st.html(_CSS + _FOCUS, unsafe_allow_javascript=True)
     _find(ctx)
-    ui.show_details(ctx, PAGE)
 
 
 def _viewer(ctx: ui.Context) -> search.Viewer:
@@ -105,8 +103,13 @@ def _finder(ctx: ui.Context, viewer: search.Viewer) -> search.Finder:
 
 @st.fragment
 def _find(ctx: ui.Context) -> None:
-    if st.session_state.pop(WHOLE, False):
-        st.rerun(scope="app")  # a pop-up or another page: the whole page draws it
+    _box(ctx)
+    # A picked booking (or a horse's, room's or vehicle's bookings) opens here, in the box's own run: no second
+    # run of the whole page. The pop-up is the one every page uses.
+    ui.show_details(ctx, PAGE)
+
+
+def _box(ctx: ui.Context) -> None:
     if KEY not in st.session_state and st.session_state.get(LAST):
         st.session_state[KEY] = st.session_state[LAST]  # back from another page: what you typed is still there
     try:
@@ -181,20 +184,26 @@ def _hint(r: search.Result, viewer: search.Viewer) -> str:
 
 
 def _pick(r: search.Result, viewer: search.Viewer, today) -> None:
-    """What a click on a result opens (a callback: it only notes it; the whole page then opens it)."""
-    st.session_state[WHOLE] = True
+    """What a click on a result opens (a callback). A booking's details open in the box's own run (_find); a
+    day or a person switches page right here, so the click's run stops before it draws and the next page is the
+    only one drawn."""
     if r.kind == "booking":
         ui.open_details(r.event_ids, PAGE, r.title)
     elif r.kind == "date":
         ui.set_day(r.day)
-        st.session_state[GO] = "home"
+        _go("home")
     elif r.kind == "person" and (not r.volunteer or r.key == viewer.staff_id):
         if viewer.role not in search.PERSONAL:
             st.session_state["my_person"] = r.key  # My schedule's "Whose schedule"
         ui.set_day(r.day or today)
-        st.session_state[GO] = "my"
+        _go("my")
     elif r.event_ids:
         ui.open_details(r.event_ids, PAGE, r.heading or r.title)
+
+
+def _go(page: str) -> None:
+    if ui.PAGES.get(page) is not None:  # (a page the menu doesn't have stays put)
+        st.switch_page(ui.PAGES[page])
 
 
 # ---------------------------------------------------------------------------
