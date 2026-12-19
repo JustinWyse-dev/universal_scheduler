@@ -179,18 +179,21 @@ def test_every_rule_sent_is_one_a_browser_keeps(monkeypatch, setting):
 
 
 def test_a_click_never_greys_the_page_out(monkeypatch):
-    css = _sent(monkeypatch)
-    fade = _one(css, '.stApp [data-stale="true"], .stApp .stale-element', exact=True)
+    # In the frame, which never changes: the main styles are swapped when a setting changes, and the grey-out
+    # showed for that moment. The pop-ups (drawn outside .stApp) keep full strength too.
+    frame = _calls(monkeypatch)[0][1]
+    fade = _one(frame, '[data-stale="true"], .stale-element', exact=True)
     assert "opacity:1 !important" in fade and "transition:none !important" in fade
 
 
 def test_a_run_shows_one_still_line_under_the_top_bar_instead_of_the_running_figure(monkeypatch):
-    css = _sent(monkeypatch)
-    line = _one(css, 'header[data-testid="stHeader"]::after', exact=True)
+    frame = _calls(monkeypatch)[0][1]
+    line = _one(frame, 'header[data-testid="stHeader"]::after', exact=True)
     assert "height:3px" in line and "opacity:0" in line and "animation" not in line
     running = '[data-testid="stStatusWidgetRunningIcon"]'
-    assert "opacity:.85" in _one(css, f'html:has({running}) header[data-testid="stHeader"]::after', exact=True)
-    assert "visibility:hidden" in _one(css, f'[data-testid="stStatusWidget"]:has({running})', exact=True)
+    assert "opacity:.85" in _one(frame, f'html:has({running}) header[data-testid="stHeader"]::after', exact=True)
+    assert "visibility:hidden" in _one(frame, f'[data-testid="stStatusWidget"]:has({running})', exact=True)
+    css = _sent(monkeypatch)
     # Reduce motion (the device's or the Less motion setting) stops its fade too.
     assert "transition: none !important" in _one(css, "*, *::before, *::after", exact=True, at="prefers-reduced-motion")
     assert "*::after { animation: none !important; transition: none !important;" in access.css(Settings(motion=True))
@@ -248,6 +251,80 @@ def test_what_is_under_the_menu_waits_out_of_sight_until_the_menu_is_drawn(monke
 def test_saving_shows_no_spinner_and_a_cold_start_still_says_what_its_doing():
     assert ui._with_plans._info.show_spinner is False
     assert ui._load._info.show_spinner.startswith("Loading the schedule snapshot")
+
+
+# ---------------------------------------------------------------------------
+# Accessibility & display: a change runs the page once and is saved once
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def settings_app(monkeypatch, tmp_path):
+    """About the data (a light page) with the Accessibility & display pop-up open, in sample mode only (data/raw/
+    pointed at an empty folder), counting the page's runs and the pop-up's draws."""
+    from streamlit.testing.v1 import AppTest
+
+    from roundup import config as C
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "health")
+    seen = {"runs": 0, "drawn": []}
+    css, panel = ui.inject_css, ui.access_panel
+
+    def counted_css():
+        seen["runs"] += 1
+        css()
+
+    def counted_panel(where):
+        seen["drawn"].append(where)
+        panel(where)
+
+    monkeypatch.setattr(ui, "inject_css", counted_css)
+    monkeypatch.setattr(ui, "access_panel", counted_panel)
+    at = AppTest.from_file(str(ROOT / "tests" / "apps" / "page_runner.py"), default_timeout=120)
+    at.run()
+    at.button(key="side_access").click().run()
+    assert not at.exception and seen["drawn"] == ["dlg"]
+    seen.update(runs=0, drawn=[])
+    return at, seen
+
+
+def _saved(at) -> list[str]:
+    """The scripts this run sends that write the rb_access cookie."""
+    bodies = [str(getattr(h.proto, "body", "")) for h in at.get("html")]
+    return [b for b in bodies if f"{access.COOKIE}=" in b]
+
+
+@pytest.mark.parametrize("change, expected", [
+    (lambda at: at.toggle(key="dlg_acc_contrast").set_value(True), Settings(contrast=True)),
+    (lambda at: at.radio(key="dlg_acc_text").set_value("large"), Settings(text="large")),
+    (lambda at: at.toggle(key="dlg_acc_motion").set_value(True), Settings(motion=True)),
+])
+def test_a_setting_changes_the_whole_page_in_one_run_and_is_saved_once(settings_app, change, expected):
+    at, seen = settings_app
+    change(at).run()
+    assert not at.exception
+    assert at.session_state["rb_access"] == expected
+    # The page runs once with the new setting, the pop-up still open: never the pop-up alone first and then the
+    # page again.
+    assert seen == {"runs": 1, "drawn": ["dlg"]}
+    saved = _saved(at)
+    assert len(saved) == 1 and access.dump(expected) in saved[0]
+    # Reset to defaults: the same, one run and one save.
+    seen.update(runs=0, drawn=[])
+    at.button(key="dlg_acc_reset").click().run()
+    assert at.session_state["rb_access"] == Settings() and seen == {"runs": 1, "drawn": ["dlg"]}
+    assert len(_saved(at)) == 1
+
+
+def test_dark_mode_saves_the_settings_once_in_the_script_that_reloads_the_page(settings_app):
+    at, seen = settings_app
+    at.toggle(key="dlg_acc_dark").set_value(True).run()
+    assert not at.exception and seen["runs"] == 1
+    saved = _saved(at)
+    # One script saves the cookie and the theme for every page, then reloads (with no glide: html.rb-ready is
+    # added only once the new page is drawn).
+    assert len(saved) == 1 and "stActiveTheme-" in saved[0]
+    assert "JSON.stringify('Dark')" in saved[0] and "window.location.reload()" in saved[0]
 
 
 # ---------------------------------------------------------------------------

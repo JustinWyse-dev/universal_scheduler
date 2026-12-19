@@ -677,8 +677,8 @@ def context() -> Context:
                        "charts. Saved in this browser.")
         mode = _sidebar_mode()
         _demo_box(mode)
-        _apply_theme_choice()
-        if st.session_state.pop("_rb_save_access", False):
+        themed = _apply_theme_choice()  # saves the settings too, before it reloads
+        if st.session_state.pop("_rb_save_access", False) and not themed:
             st.html(access.cookie_script(settings()), unsafe_allow_javascript=True)
     base, _, _ = _load(mode, data.snapshot_stamp(mode), _today_key())
     try:
@@ -886,7 +886,13 @@ def _frame_css() -> str:
     itself starts only once the page has been drawn (inject_css, html.rb-ready). Before the sidebar is drawn,
     the page already keeps its room on a computer (Streamlit opens it there). The bar is sized in pixels
     (--rb-bar, smaller on phones) so larger text doesn't make it eat the screen; navy in every mode, with an
-    orange rule under it. The page's side margins grow with the window, from 16px on a phone to 80px."""
+    orange rule under it. The page's side margins grow with the window, from 16px on a phone to 80px.
+
+    Calm runs live here too, since this block never changes (the main styles are swapped when a setting
+    changes, and for that moment their rules are gone): what's on screen stays crisp while the page works out
+    the next answer (as on the TV board; Streamlit's grey-out made every click flash), and a run that takes
+    longer than half a second shows one thin, still line under the top bar in place of Streamlit's running
+    figure (both appear at the same moment)."""
     return f"""
 :root {{ --rb-bar: 68px; --rb-logo: 48px; --rb-side: 300px; }}
 .block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; padding-left: clamp(16px, 4vw, 80px) !important;
@@ -915,6 +921,11 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
 [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style.rb-frame) {{ display: none !important; }}
 html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box):not(:has([data-testid="stPageLink"])) ~ * {{
   display: none !important; }}
+[data-stale="true"], .stale-element {{ opacity:1 !important; transition:none !important; }}
+header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; right:0; bottom:-6px; height:3px;
+  background:var(--rb-link, {C.NAVY}); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
+html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
+[data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]) {{ visibility:hidden; }}
 """
 
 
@@ -1563,14 +1574,8 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 [data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] [data-testid="stMetricLabel"] {{
   flex:1 1 auto; align-items:start; align-content:start; }}
 /* ---- Calm: a click runs the page once, and nothing flickers or jumps while it does. ---- */
-/* What's on screen stays crisp while the page works out the next answer (as on the TV board): Streamlit's
-   grey-out made every click flash. A run that takes longer than half a second shows one thin, still line
-   under the top bar instead, in place of Streamlit's running figure (both appear at the same moment). */
-.stApp [data-stale="true"], .stApp .stale-element {{ opacity:1 !important; transition:none !important; }}
-header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; right:0; bottom:-6px; height:3px;
-  background:var(--rb-link); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
-html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
-[data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]) {{ visibility:hidden; }}
+/* (No grey-out while a page runs, and the thin line under the top bar instead of the running figure: in
+   _frame_css, which never changes, so they hold while a new setting swaps these styles.) */
 /* ---- Shared layout: tab bars, links and labels wrap; Home's rail and the boards fit the screen. ---- */
 /* Every tab bar wraps onto more rows instead of hiding tabs past its edge (a phone, a tablet, large text). The
    chosen tab is underlined by a line of its own, so the mark stays under it on any row. */
@@ -1710,17 +1715,23 @@ def _wkey_for(panel: str, name: str) -> str:
 
 def _store(s: access.Settings) -> None:
     st.session_state[ACCESS_KEY] = s
-    st.session_state["_rb_save_access"] = True
-    st.session_state["_rb_access_dirty"] = True
+    st.session_state["_rb_save_access"] = True  # the run this change starts saves it in the browser, once
     for panel in _PANELS:
         for name in access.NAMES:
             st.session_state[_wkey_for(panel, name)] = getattr(s, name)
+
+
+def _whole_page() -> None:
+    """Called last in a setting's callback: the change runs the whole page once, so it shows everywhere at once
+    (without it, the pop-up would run first and then have to run the page again)."""
+    st.rerun(scope="app")
 
 
 def _setting_changed(panel: str, name: str) -> None:
     value = st.session_state.get(_wkey_for(panel, name))
     if value is not None:
         _store(replace(settings(), **{name: value}))
+        _whole_page()
 
 
 def _reset_settings() -> None:
@@ -1729,15 +1740,18 @@ def _reset_settings() -> None:
         st.session_state[_wkey_for(panel, "dark")] = False
     if is_dark():
         st.session_state["_rb_apply_theme"] = "Light"
+    _whole_page()
 
 
 def _dark_changed(key: str) -> None:
     st.session_state["_rb_apply_theme"] = "Dark" if st.session_state.get(key) else "Light"
+    _whole_page()
 
 
-def _apply_theme_choice() -> None:
+def _apply_theme_choice() -> bool:
     """Streamlit remembers the chosen theme per page address in localStorage; this sets it for
-    every page, then reloads so the new theme applies everywhere (other settings are in the cookie)."""
+    every page, then reloads so the new theme applies everywhere (other settings are in the cookie, which
+    this saves first). True when it did."""
     choice = st.session_state.pop("_rb_apply_theme", None)
     if choice:
         paths = ",".join(f"'{p}'" for p in PAGE_PATHS)
@@ -1750,6 +1764,7 @@ def _apply_theme_choice() -> None:
   window.location.reload();
 }})();
 </script>""", unsafe_allow_javascript=True)
+    return bool(choice)
 
 
 def access_panel(panel: str) -> None:
@@ -1818,9 +1833,8 @@ def _close_access() -> None:
 
 @st.dialog("Accessibility & display", width="large", on_dismiss=_close_access)
 def _access_dialog() -> None:
+    # A change runs the whole page from its callback (_whole_page), once: the new setting shows straight away.
     access_panel("dlg")
-    if st.session_state.pop("_rb_access_dirty", False):
-        st.rerun()  # the whole page, so the new setting shows straight away
 
 
 def brand_bar() -> None:
