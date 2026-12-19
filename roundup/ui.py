@@ -2714,7 +2714,9 @@ _NEED_NOUNS = {"individual lesson": "lesson", "session": "lesson", "offering": "
 def need_lines(ev, st_: readiness.Status) -> list[str]:
     """What a booking still needs, for someone who doesn't plan it (a staff member, a volunteer): a line each,
     with no rule, table or steps. "This lesson needs an instructor. Program managers see it on Open needs.",
-    "2 volunteer spots open, 9:00 AM–10:15 AM." """
+    "2 volunteer spots open." Each fact once: a volunteer need the status already says ("! Needs 2 volunteers")
+    gets no line of its own, and the line gives no time (the When row has the booking's; on a session sheet's
+    lesson the volunteers' own shift is in Notes, and often starts earlier)."""
     from . import needs as needs_mod
     noun = _NEED_NOUNS.get(str(ev.get("event_type") or ""), "booking")
     out = []
@@ -2727,9 +2729,8 @@ def need_lines(ev, st_: readiness.Status) -> list[str]:
     if out:
         out[0] += " Program managers see it on Open needs."
     vols = sum(n for kind, n, _ in needs_mod.needs_of(ev) if kind == "volunteers")
-    if vols:
-        when = "all day" if ev.get("all_day") else rules.fmt_range(ev["start"], ev["end"])
-        out.append(f"{plural(vols, 'volunteer spot')} open, {when}.")
+    if vols and st_.rule_id != "need_volunteers":
+        out.append(f"{plural(vols, 'volunteer spot')} open.")
     return out
 
 

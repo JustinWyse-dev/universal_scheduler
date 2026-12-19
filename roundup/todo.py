@@ -42,7 +42,6 @@ from .store import OFFER_FILLED, OFFER_GONE, OFFER_OPEN
 
 SHIFT_DAYS = C.MY_SCHEDULE_DAYS   # shifts to confirm: the next two weeks, as My schedule shows
 NO_INSTRUCTOR_DAYS = 7            # a program manager's lessons with nobody to teach them
-VOLUNTEER_DAYS = 3                # volunteer spots still open soon
 FOLLOW_UP_DAYS = 7                # follow up on availability from a week before it's due
 HOLD_DAYS = 14                    # bookings on hold or requested, coming up
 SHOWN = 5                         # rows Home shows before "Show all"
@@ -144,8 +143,10 @@ def _event_line(ev) -> str:
 
 
 def _first_titles(evs: list[dict], today: date, limit: int = 2) -> str:
-    """'Thu, Dec 17 · IC - Winter Session 1; Fri, Dec 18 · Barn chores and 3 more'."""
-    bits = [f"{day_words(pd.Timestamp(e['start']).date(), today)} · {e['title']}" for e in evs[:limit]]
+    """'IC - Winter Session 1; Fri, Dec 18 · Barn chores and 3 more': the first one without its day, which the
+    row's `when` already says ("first one Thu, Dec 17, 3:45 PM"; each fact once), the next ones with theirs."""
+    bits = [e["title"] if i == 0 else f"{day_words(pd.Timestamp(e['start']).date(), today)} · {e['title']}"
+            for i, e in enumerate(evs[:limit])]
     more = f" and {len(evs) - limit} more" if len(evs) > limit else ""
     return "; ".join(bits) + more
 
@@ -547,27 +548,31 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
 
 
 def _volunteer_spots(ctx, events: pd.DataFrame, now: datetime, *, team: bool) -> Todo | None:
-    """Volunteer spots still open soon. The volunteer team fills them; a program manager sees them for their
-    information only (listed last, not counted as a thing to do)."""
+    """Volunteer spots still open soon, counted as Open needs counts them "within N days" (needs.spots_soon:
+    the same days, bookings and the ski team's shifts, nothing already over), and opening it on today. The
+    volunteer team fills every program's spots; a program manager sees their programs' for their information
+    only (listed last, not counted as a thing to do)."""
     today = now.date()
-    found = needs_mod.open_needs(_fold_ski(ctx, _not_over(events, now, VOLUNTEER_DAYS)))
-    found = found[found["kind"] == "volunteers"] if not found.empty else found
+    ski = getattr(ctx.snap, "ski_volunteers", None)
+    if not team and ctx.view.programs and C.PROGRAM_DEPARTMENTS["SKI"] not in ctx.view.programs:
+        ski = None  # the ski team's own front- and back-of-house shifts
+    found = needs_mod.spots_soon(_fold_ski(ctx, events), ski, today, now=now)
     if found.empty:
         return None
-    spots = int(found["count"].sum())
+    spots, n, days = int(found["spots"].sum()), len(found), needs_mod.soon_days()
     first = found.iloc[0]["date"]
-    evs = [{"start": r["start"], "title": f"{r['title']} ({r['count']})"} for r in found.to_dict("records")]
-    n = found["event_id"].nunique()
-    title = (f"Fill {plural(spots, 'volunteer spot')} in the next {VOLUNTEER_DAYS} days" if team
-             else f"{plural(spots, 'volunteer spot')} still open in the next {VOLUNTEER_DAYS} days")
+    evs = [{"start": r["start"], "title": f"{r['what']} ({r['spots']})"} for r in found.to_dict("records")]
+    title = (f"Fill {plural(spots, 'volunteer spot')} within {plural(days, 'day')}" if team
+             else f"{plural(spots, 'volunteer spot')} still open within {plural(days, 'day')}")
     # One booking: its day is already in `when`, so the detail is its title alone (each fact once).
-    what = evs[0]["title"] if n == 1 and len(evs) == 1 else _first_titles(evs, today)
+    what = evs[0]["title"] if n == 1 else _first_titles(evs, today)
     return Todo(key="vol-spots", title=title, detail=what
                 + ("" if team else " · the volunteer team fills them in HandsOn Connect"),
                 due=first, when=_first(n, day_words(first, today)),
                 urgency=urgency(first, today), count=spots,
-                icon="volunteer", page="needs", params={"tab": "volunteers"}, label="Open needs",
-                event_ids=tuple(dict.fromkeys(found["event_id"])), info=not team)
+                icon="volunteer", page="needs", params={"tab": "volunteers", "day": today.isoformat()},
+                label="Open needs", event_ids=tuple(dict.fromkeys(e for e in found["event_id"] if e)),
+                info=not team)
 
 
 def _follow_up(ctx, audience: str, team: set[str] | None, today: date) -> list[Todo]:
@@ -682,9 +687,9 @@ def _hoc_file(ctx, events: pd.DataFrame, today: date) -> Todo | None:
 
 def _volunteer_team(ctx, now: datetime) -> list[Todo]:
     today = now.date()
-    scoped = _scoped(ctx)
     out = []
-    spots = _volunteer_spots(ctx, scoped, now, team=True)
+    # Every program's spots, as Open needs lists them: the volunteer team fills them all.
+    spots = _volunteer_spots(ctx, ctx.snap.events, now, team=True)
     out += [spots] if spots else []
     out += _declined(ctx, avail.cover(ctx.plans, ctx.snap.events, now, volunteer_ids=_volunteers(ctx),
                                       volunteers=True), now, volunteers=True)
@@ -824,20 +829,25 @@ def _last_loaded(ctx) -> date | None:
     return None if events.empty else pd.Timestamp(events["end"].max()).date()
 
 
-def next_up(ctx, now: datetime | None = None) -> str:
-    """For the empty list: the next thing on a person's own schedule ('' for the people who plan). A spot a
+def next_event(ctx, now: datetime | None = None) -> dict | None:
+    """The next booking on a person's own schedule that hasn't started (never time off), or None. A spot a
     volunteer picked up counts (planning.on_mask), as everywhere else."""
-    if ctx.view.role not in PERSONAL or not ctx.view.staff_id:
-        return ""
+    if ctx.view.role not in PERSONAL or not ctx.view.staff_id or ctx.snap.events.empty:
+        return None
     now = now or now_for(ctx.snap.mode, ctx.default_day)
-    events = ctx.snap.events
-    if events.empty:
-        return ""
-    mine = rules.active(events)
+    mine = rules.active(ctx.snap.events)
     mine = mine[(mine["start"] >= pd.Timestamp(now)) & planning.on_mask(mine, ctx.view.staff_id)
                 & (mine["event_type"] != "time off")].sort_values("start")
-    if mine.empty:
+    return None if mine.empty else mine.iloc[0].to_dict()
+
+
+def next_up(ctx, now: datetime | None = None) -> str:
+    """For the empty list: the next thing on a person's own schedule (next_event; '' for the people who plan)."""
+    if ctx.view.role not in PERSONAL or not ctx.view.staff_id or ctx.snap.events.empty:
+        return ""
+    now = now or now_for(ctx.snap.mode, ctx.default_day)
+    ev = next_event(ctx, now)
+    if ev is None:
         last = _last_loaded(ctx)
         return f"Nothing else booked through {last:%a %b} {last.day}." if last else "Nothing else booked."
-    ev = mine.iloc[0]
     return f"Next on your schedule: {ev['title']}, {at_words(ev, now.date())}."

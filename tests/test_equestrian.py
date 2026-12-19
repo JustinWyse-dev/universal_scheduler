@@ -331,6 +331,26 @@ def test_the_day_sheet_is_a_board_that_never_cuts_a_volunteer_line(equestrian_pa
     assert any(re.fullmatch(r"\d+ of \d+ filled\u00a0· \w.+", x) for x in lines), lines
 
 
+def test_todays_lessons_needing_volunteers_show_their_whole_day(monkeypatch, tmp_path):
+    """"Lessons that still need volunteers" starts with today's, whose Day reads "Tue 12/8 · today": at 80 px it was
+    cut to "Tue 12/8 · t". The column has room for the longest ("Wed 12/16 · today", about 115 px)."""
+    from roundup.views import programs
+
+    from .test_pages import run_page
+
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))  # before that day's lessons
+    at = run_page(monkeypatch, "programs", "Program manager",
+                  {"cal": "equestrian", "day": "2026-12-08", "tab": "volunteer-spots"})
+    assert not at.exception
+    [table] = [df for df in at.dataframe if list(df.value.columns)[:3] == ["Day", "Lesson", "Volunteer time"]]
+    assert table.value.iloc[0]["Day"] == "Tue 12/8 · today"
+    width = json.loads(table.proto.columns)["Day"]["width"]
+    assert width == programs.EQ_DAY_PX >= 125
+
+
 # ---------------------------------------------------------------------------
 # Spots picked up in Roundup count on the Day sheet and in Volunteer spots, as Open needs counts them
 # ---------------------------------------------------------------------------

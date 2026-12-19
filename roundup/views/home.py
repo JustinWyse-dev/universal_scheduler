@@ -24,6 +24,7 @@ from the ski sheet (with the instructor) on days it covers, from Salesforce on d
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, timedelta
 
 import pandas as pd
@@ -851,14 +852,26 @@ def _whole_center(ctx: ui.Context) -> bool:
 # A staff member's or volunteer's own day
 # ---------------------------------------------------------------------------
 SOON_SHOWN = 8  # Coming up rows before "N more on My schedule"
+MINE = "mine"   # the list an answer given on a person's own rows belongs to (answer.take_done)
+# A status mark and the word after it ("✓ Ready", "⚠︎ Conflict", "! Needs 2 volunteers"), at the start of a piece.
+_MARK_WORD = re.compile(r"(^|(?<=\s))([✕!✓?–]|\u26a0\ufe0e?) ")
+
+
+def row_label(*parts: str) -> str:
+    """A person's row as a button label (Markdown): its parts joined by " · " so that no line starts with the dot,
+    nothing is broken inside a time, a date or a name (ui.keep_together), and a status mark stays on the line of
+    its word. The same rules as the rows drawn as HTML (_words)."""
+    text = ui.keep_together(f"{ui.NBSP}· ".join(p for p in parts if p))
+    return _MARK_WORD.sub(lambda m: f"{m.group(1)}{m.group(2)}{ui.NBSP}", text)
 
 
 def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = False,
-              gone: set[str] | frozenset = frozenset()) -> None:
+              gone: set[str] | frozenset = frozenset(), done: answer.Done | None = None) -> None:
     """Everything a person is on (shifts too), each a button that opens its details; under Coming up
     (`dated`) each starts with its day. Each card shows its status the same way as the Calendar
     (roundup/readiness.py). One they said they can't make (an id in `gone`) stays, muted, saying so, with
-    "I can make it after all" while it hasn't started: a tap by mistake is easy to take back."""
+    "I can make it after all" while it hasn't started: a tap by mistake is easy to take back. What that answer
+    did (`done`) shows in the place its button was, under the row it was given on, as a To do row shows its own."""
     now = answer.now(ctx) if gone else None
     sid = ctx.view.staff_id
     for n, e in enumerate(evs.to_dict("records")):
@@ -866,21 +879,33 @@ def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = Fa
         when = _time_or_days(e, start.date() if dated else day)
         when = f"{start:%a %b} {start.day} · {when}" if dated else when
         k = ui.wkey("soon" if dated else "my", day, n, e["event_id"])
+        row = f"{'soon' if dated else 'my'}-{e['event_id']}"  # the same row from one run to the next
+        said = answer.done_html(done.ok, done.words) if done is not None and done.row == row else ""
         cal = e.get("cal") or "other"
         if e["event_id"] in gone:
             # Grey (the "-sx-" card) and the words say why: never the color alone.
-            st.button(f"**{ui._md(when)}** · You said you can't make it · {ui._md(e['title'])}",
+            st.button(row_label(f"**{ui._md(when)}**", "You said you can't make it", ui._md(e["title"])),
                       key=f"evb-{cal}-c-sx-{k}", on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]),
                       width="stretch")
-            if answer.can_answer(ctx, sid) and answer.answerable(e, now):
+            can = answer.can_answer(ctx, sid) and answer.answerable(e, now)
+            if can or said:
                 with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_gone_{k}"):
-                    answer.buttons(ctx, e, sid, f"home-gone-{k}", state="declined", name=answer.words(e))
+                    if said:  # it didn't go through: why, beside the button to try again (if it hasn't started)
+                        st.markdown(said, unsafe_allow_html=True)
+                    if can:
+                        answer.buttons(ctx, e, sid, f"home-gone-{k}", state="declined", name=answer.words(e),
+                                       spot=(MINE, row))
             continue
-        status = "" if e["status"] in ("confirmed", "cancelled") else f"{ui.status_text(e['status'])} · "
-        label = f"**{ui._md(when)}** · {status}{ui._md(ui.card_text(e, ctx, names=True))}"
+        status = "" if e["status"] in ("confirmed", "cancelled") else ui.status_text(e["status"])
+        label = row_label(f"**{ui._md(when)}**", status, ui._md(ui.card_text(e, ctx, names=True)))
         flag = ui.status_flag(ctx.status(e), e["event_id"] in ctx.conflict_ids)
         st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{k}",
                   on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")
+        if said:
+            # "I can make it after all" just now: what it did, where its button was (the same block, so nothing
+            # under it moves into another's place).
+            with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_gone_{k}"):
+                st.markdown(said, unsafe_allow_html=True, width="stretch")
 
 
 def _with_given_up(evs: pd.DataFrame, gone: pd.DataFrame) -> pd.DataFrame:
@@ -927,25 +952,30 @@ def _personal(ctx: ui.Context) -> None:
     gone_day = gone[gone["start"].dt.date <= day] if not gone.empty else gone
     gone_soon = gone[gone["start"].dt.date > day] if not gone.empty else gone
     found = todo.items(ctx, dismissed=ui.dismissed())
+    # What "I can make it after all" just did: under the row it was given on, never at the top of To do.
+    done = answer.take_done(MINE)
     if not found and mine.empty and soon.empty and gone.empty:
         # Nothing to do and nothing booked: one empty state with the next step, not three in a row.
         _todo_panel(ctx, found, empty_day=day)
     else:
+        later = _with_given_up(soon, gone_soon)
         # What's waiting on them comes first: availability they've been asked for, shifts to confirm. What's
-        # next on their schedule is said there only when the page doesn't list it below.
-        _todo_panel(ctx, found, next_up=soon.empty and gone_soon.empty)
+        # next on their schedule is said there only when the page doesn't list it below (under the day, later
+        # today, or under Coming up).
+        nxt = todo.next_event(ctx)
+        listed = set(mine["event_id"]) | set(later.head(SOON_SHOWN)["event_id"])
+        _todo_panel(ctx, found, next_up=nxt is None or nxt["event_id"] not in listed)
         ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
         if mine.empty and gone_day.empty:
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
                         "</span></div>", unsafe_allow_html=True)
         else:
-            _my_items(ctx, _with_given_up(mine, gone_day), day, gone=set(gone_day["event_id"]))
+            _my_items(ctx, _with_given_up(mine, gone_day), day, gone=set(gone_day["event_id"]), done=done)
         ui.section("Coming up")
-        later = _with_given_up(soon, gone_soon)
         if later.empty:
             st.caption("Nothing on your schedule in the next 7 days.")
         else:
-            _my_items(ctx, later.head(SOON_SHOWN), day, dated=True, gone=set(gone_soon["event_id"]))
+            _my_items(ctx, later.head(SOON_SHOWN), day, dated=True, gone=set(gone_soon["event_id"]), done=done)
             if len(later) > SOON_SHOWN:
                 st.caption(f"{len(later) - SOON_SHOWN} more on My schedule.")
     if ui.PAGES.get("my") is not None:

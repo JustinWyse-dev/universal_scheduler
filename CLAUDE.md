@@ -387,8 +387,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Items due today and late ones are ordered by kind (`todo.KIND_ORDER`: a shift someone can't make, a
   lesson with no instructor, approvals, drafts, conflicts, holds, follow-ups, volunteer spots); a due date
   with no time counts as the end of that day. A program manager's volunteer spots are for information only
-  (the volunteer team fills them). Each fact once: the day in when, the hours and place in the detail.
-  "Confirm all" reads "Confirm both" for two (`answer.confirm_all_label`). Tests: `tests/test_todo.py`.
+  (the volunteer team fills them). Volunteer spots count as Open needs' Volunteers tab counts them "within N
+  days" (`needs.spots_soon`; N is `needs.soon_days`, the catalog's `volunteer_unfilled.days_out`; nothing
+  already over), and the row opens that tab on today. Each fact once: the day in when, the hours and place in
+  the detail (with several, the first one's day only in when, `todo._first_titles`). "Confirm all" reads
+  "Confirm both" for two (`answer.confirm_all_label`). Tests: `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager

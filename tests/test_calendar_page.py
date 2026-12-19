@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import access
+from roundup import access, people, ui
 from roundup import config as C
 from roundup.views import calendar_view as cv
 
@@ -125,3 +125,23 @@ def test_a_phone_picks_its_view_from_a_menu(monkeypatch):
     menu.set_value("Week").run()
     assert errors(at) == [] and at.session_state["cal_view"] == "Week"
     assert main_calendar(at)["options"]["initialView"] == "timeGridWeek"
+
+
+@pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])
+def test_the_staff_filter_never_lists_a_volunteer(monkeypatch, role):
+    """More filters' Staff choices are staff only: a list of names isn't one of the places a volunteer may be named
+    (Day and Agenda, a Week card's hover text, Details), and with real data and names off nowhere at all. Before,
+    it listed every volunteer on the week's bookings by full name, for Leadership and the volunteer team."""
+    from roundup import data
+    staff = data.load_snapshot("sample").staff
+    vols = staff[staff["role"] == "volunteer"]
+    names = set(vols["name"]) | {people.short_name(n) for n in vols["name"]}
+    at = open_calendar(monkeypatch, view_role=role)
+    assert errors(at) == []
+    pick = by_key(at.multiselect, "cal_staff")
+    if pick is None:
+        assert "calendar" in ui.MENU_HIDE.get(role, set()), role  # only where the page is closed to the role
+        return
+    shown = [str(o) for o in pick.options]
+    assert shown, role  # the week's bookings have staff on them
+    assert not set(shown) & names, sorted(set(shown) & names)

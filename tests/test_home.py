@@ -192,7 +192,7 @@ def test_a_volunteer_sees_one_empty_state_then_the_spot_they_picked_up(monkeypat
     assert "Coming up" in _h2s(at)
     start = pd.Timestamp(snap.events.set_index("event_id").loc[eid, "start"])
     [card] = [b for b in at.button if str(b.key or "").startswith("evb-")]
-    assert card.label.startswith(f"**{start:%a %b} {start.day} · ")  # Coming up: its day first
+    assert card.label.replace(ui.NBSP, " ").startswith(f"**{start:%a %b} {start.day} · ")  # Coming up: its day first
     card.click().run()
     assert errors(at) == []
     assert at.session_state["_rb_dialog"]["ids"] == [eid]
@@ -215,3 +215,120 @@ def test_someone_who_cant_make_a_shift_still_sees_it_on_home_and_can_take_it_bac
     assert errors(at) == []
     assert planning.answer_for(planning.Plans.from_store(_store(at)), eid, sid) == "confirmed"
     assert not any("You said you can't make it" in b.label for b in at.button)
+    # What it did shows where its button was, under the row (back to normal), not at the top of To do far above.
+    from .test_polish_home import _block, _blocks, _texts
+    assert "Confirmed: " not in _texts(_block(at, "home_todo_list"))
+    [place] = [b for b in _blocks(at.main) if str(b.key or "").startswith("rb_gone_") and "Confirmed: " in _texts(b)]
+    rows = [b for b in at.button if str(b.key or "").startswith("evb-")]
+    [row] = [b for b in rows if str(b.key).endswith(place.key.removeprefix("rb_gone_"))]
+    assert "You said you can't make it" not in row.label
+    at.run()  # the next click: it has said what it did
+    assert errors(at) == [] and not any("Confirmed: " in str(m.value) for m in at.markdown)
+
+
+# ---------------------------------------------------------------------------
+# A person's rows read as the rows drawn in HTML do (no line starts with a dot)
+# ---------------------------------------------------------------------------
+def test_a_rows_label_never_starts_a_line_with_a_dot_nor_parts_a_mark_from_its_word():
+    label = home.row_label("**Thu Dec 17 · 9:00 AM–10:00 AM**", "",
+                           "IC - Sample Transition Program · ✓ Ready · Hollis G. · \u26a0\ufe0e Conflict")
+    # Every " · " keeps a no-break space before its dot: a line may end with the dot, never start with it.
+    assert " ·" not in label and label.count(f"{ui.NBSP}· ") == 5
+    assert f"✓{ui.NBSP}Ready" in label and f"\u26a0\ufe0e{ui.NBSP}Conflict" in label  # a mark keeps its word
+    assert f"9:00{ui.NBSP}AM" in label and f"Thu{ui.NBSP}Dec{ui.NBSP}17" in label and f"Hollis{ui.NBSP}G." in label
+    assert home.row_label("**all day**", "On hold", "! Needs 2 volunteers") == (
+        f"**all day**{ui.NBSP}· On hold{ui.NBSP}· !{ui.NBSP}Needs 2 volunteers")
+    assert home.row_label("a", "", "b") == f"a{ui.NBSP}· b"  # nothing between two dots for an empty part
+
+
+def test_a_persons_rows_on_home_never_start_a_line_with_a_dot(monkeypatch, sample_snapshot):
+    """Coming up and the day's rows are buttons, whose labels wrap like any text: " · IC - Sample Transition Program"
+    started a line on a phone at extra-large text, and "⚠" sat on one line with "Conflict" on the next."""
+    snap, plans = _merged(Store.open("sample"), sample_snapshot)
+    week = rules.active(ui.in_range(snap.events, TODAY, TODAY + timedelta(days=7)))
+    staff = snap.staff[snap.staff["role"] != "volunteer"].sort_values("name")
+    sid = next((s for s in staff["staff_id"] if planning.on_mask(week, s).sum() >= 3), None)
+    if sid is None:
+        pytest.skip("No sample staff member has three bookings this week")
+    at = open_as(monkeypatch, "home", STAFF, view_person=sid)
+    assert errors(at) == []
+    labels = [b.label for b in at.button if str(b.key or "").startswith("evb-")]
+    assert len(labels) >= 3
+    for label in labels:
+        assert " ·" not in label and not label.startswith("·"), label
+        assert not re.search(r"(^|\s)([✕!✓?]|\u26a0\ufe0e?) ", label), label
+
+
+# ---------------------------------------------------------------------------
+# What's next is said once
+# ---------------------------------------------------------------------------
+def _later_today_only(snap: data.Snapshot, plans: planning.Plans) -> tuple[str, date, pd.Timestamp] | None:
+    """A staff member, a day and a booking that starts after 8 AM that day, with nothing else on their schedule
+    in the 7 days after it (and nothing they gave up): what's next is on the page under the day, and only there."""
+    act = rules.active(snap.events)
+    act = act[act["event_type"] != "time off"]
+    first, last = data.app_today(snap.events, snap.mode, snap.window), pd.Timestamp(snap.window[1]).date()
+    for sid in snap.staff.loc[snap.staff["role"] != "volunteer"].sort_values("name")["staff_id"]:
+        mine = act[planning.on_mask(act, sid)].sort_values("start")
+        for e in mine.to_dict("records"):
+            d = e["start"].date()
+            if not (first <= d <= last - timedelta(days=7)) or e["start"].hour < 8 or e["all_day"]:
+                continue
+            after = pd.concat([mine[(mine["start"].dt.date == d) & (mine["start"] > e["start"])],
+                               ui.in_range(mine, d + timedelta(days=1), d + timedelta(days=7))])
+            before = mine[(mine["start"].dt.date == d) & (mine["start"] < e["start"])
+                          & (mine["end"] > e["start"] - pd.Timedelta(hours=1))]
+            ctx = _person(snap, plans, STAFF, sid)
+            if after.empty and before.empty and given_up(ctx, sid, d, d + timedelta(days=7)).empty:
+                return sid, d, e["start"]
+    return None
+
+
+def test_whats_next_is_said_once_when_the_day_lists_it(monkeypatch, sample_snapshot):
+    """With nothing to do, To do says what's next on the person's schedule, unless the page lists it below: under
+    Coming up, or under the day when it's later today (it said "Next on your schedule: …, today, 2:15 PM." over
+    the same booking under Today)."""
+    snap, plans = _merged(Store.open("sample"), sample_snapshot)
+    found = _later_today_only(snap, plans)
+    if found is None:
+        pytest.skip("No sample staff member has a booking later in a day and nothing in the week after it")
+    sid, day, start = found
+    now = (start - pd.Timedelta(hours=1)).to_pydatetime()
+    monkeypatch.setattr(data, "mountain_now", lambda: now)
+    monkeypatch.setattr(todo, "items", lambda *_, **__: [])  # nothing to do: what's next would show here
+    at = open_as(monkeypatch, "home", STAFF, {"day": day.isoformat()}, view_person=sid)
+    assert errors(at) == []
+    assert "Coming up" in _h2s(at) and "Nothing on your schedule in the next 7 days." in _words(at)
+    assert "Nothing to do. You're all set." in _words(at)
+    assert "Next on your schedule" not in _words(at)  # it's the row under Today
+
+
+# ---------------------------------------------------------------------------
+# Volunteer spots: To do counts what Open needs lists
+# ---------------------------------------------------------------------------
+def _spots_on_open_needs(monkeypatch, at) -> tuple[int, int]:
+    from .test_pages import again
+    at.query_params["tab"] = "volunteers"
+    again(monkeypatch, at, "needs")
+    assert errors(at) == []
+    [pill] = [m for m in (re.search(r"<b>(\d+)</b> spots? within (\d+) days?", x.value) for x in at.markdown) if m]
+    return int(pill.group(1)), int(pill.group(2))
+
+
+def test_the_volunteer_teams_spots_to_fill_are_the_number_open_needs_shows(monkeypatch):
+    """To do said "Fill 1 volunteer spot in the next 3 days" (bookings only, today to the day after tomorrow) over
+    an Open needs that said "12 spots within 3 days" (bookings, the session sheet and the ski team's shifts, today
+    to three days on). One count now, with one number of days (needs.soon_days), and the row opens Open needs on
+    today."""
+    at = open_as(monkeypatch, "home", VT)
+    assert errors(at) == []
+    said = r"Fill (\d+) volunteer spots? (within|in the next) (\d+) days?"
+    shown = [m for m in (re.search(said, x.value) for x in at.markdown) if m]
+    assert shown, "the sample has volunteer spots to fill in its next few days"
+    count, words, days = int(shown[0].group(1)), shown[0].group(2), int(shown[0].group(3))
+    assert (words, days) == ("within", needs.soon_days())  # Open needs' words for the same days
+    # The row's link (the menu has one to Open needs too): its Volunteers tab, from today.
+    assert f"tab=volunteers&day={TODAY.isoformat()}" in [pl.proto.query_string for pl in at.get("page_link")
+                                                          if pl.proto.label == "Open needs"]
+    assert _spots_on_open_needs(monkeypatch, at) == (count, days)
+

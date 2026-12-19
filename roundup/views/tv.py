@@ -536,6 +536,10 @@ def page_css(kiosk: bool) -> str:
 /* Narrower than a TV (a phone or a small window): every lesson in one list, no paging. */
 @container (max-width: 800px) {{
   .tv {{ --fs: 17px; height: auto; overflow: visible; }}
+  /* Nothing left to show: the board still fills the screen, as on a TV, so its message has room above and below
+     and the line of totals sits at the bottom, not part-way down an empty screen. */
+  .tv:has(> .tv-empty) {{ min-height: calc(100vh - {top}); }}
+  .tv-empty {{ padding: 3em 1em; }}
   .tv-top {{ flex-wrap: wrap; gap: .4em; }}
   .tv-sample {{ display: block; width: fit-content; margin: .3em 0 0; }}
   .tv-head {{ display: none; }}

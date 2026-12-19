@@ -8,6 +8,7 @@ clock is pinned, so nothing here depends on the real date or time of day.
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -141,8 +142,13 @@ def test_the_volunteers_board_counts_volunteers_and_never_names_them(monkeypatch
     # One row per booking, each day's count in its cell ("1 of 2" while it asks for more), and the totals.
     for title in ("BI SKI · A.B.", "Sample Trail Day", "Sample Desk Help"):
         assert f"class='rb-name'>{title}</th>" in text
-    for count in ("2 volunteers<", "1 of 2 volunteers<", "1 volunteer<"):
-        assert count in text, count
+    # The count alone, kept on one line ("1 of 2" never wraps from its numbers), so a day keeps the narrow column a
+    # number needs and the week fits; in full on a hover and for a screen reader.
+    cells = re.findall(r'<button type="button" class="rb-cell[^"]*"[^>]*>(.*?)<small>', text)
+    assert sorted(c.replace(NBSP, " ").lstrip("!✓?✕ ") for c in cells) == ["1", "1 of 2", "2"]
+    assert all(" " not in c and "volunteer" not in c for c in cells), cells
+    for full in ("2 volunteers", "1 of 2 volunteers", "1 volunteer"):
+        assert f'title="{full}"' in text.replace(NBSP, " "), full
     assert "<b>2</b> volunteers this week" in text
     assert "Volunteers are counted here, never named." in text
 

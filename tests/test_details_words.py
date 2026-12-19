@@ -5,6 +5,7 @@ picked by what they need, never by their invented names (those may change)."""
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, datetime
 from types import SimpleNamespace
 
@@ -87,9 +88,13 @@ def test_details_give_a_volunteer_one_line_and_a_manager_the_ways_to_fix(page, s
     # A pop-up's links wrap on a phone and at large text instead of being cut off.
     css = "".join(getattr(e.proto, "body", "") for e in at.get("html"))
     assert '[data-testid="stDialog"] [data-testid="stPageLink"] p { white-space:normal; }' in css
-    assert "volunteer spot open" in said or "volunteer spots open" in said
+    # The need is said by the status ("! Needs 1 volunteer") and its detail, not a third time with a time of its
+    # own that could differ from the volunteers' shift in Notes.
+    [box] = re.findall(r"<div class='rb-fixbox .*?</div></div>", said, re.S)
+    assert re.search(r"Needs \d+ volunteers?</span>", box), box
+    assert "volunteer spot" not in box
     when = rules.fmt_range(short["start"], short["end"])
-    assert f"open, {html.escape(when)}." in said
+    assert html.escape(when) not in box
     # No rule id, code, table, steps or planners' advice: those are for the people who plan.
     for word in ("<code>", *RULE_IDS, "Rule:", "How to fix", "Suggested fix", "Who needs to know", "Prepare files",
                  "HandsOn Connect"):
@@ -130,8 +135,10 @@ def test_what_a_booking_needs_is_a_line_each_in_plain_words():
     lesson, camp = df.iloc[0], df.iloc[1]
     nobody = readiness.Status(readiness.NO_INSTRUCTOR, "No instructor", "", "need_instructor", 1)
     assert ui.need_lines(lesson, nobody) == [
-        "This lesson needs an instructor. Program managers see it on Open needs.",
-        f"2 volunteer spots open, {rules.fmt_range(lesson['start'], lesson['end'])}."]
+        "This lesson needs an instructor. Program managers see it on Open needs.", "2 volunteer spots open."]
+    # Short only of volunteers: the status says so ("! Needs 2 volunteers"), so no line says it again.
+    vols = readiness.Status(readiness.NEEDS, "Needs 2 volunteers", "2 more volunteers needed", "need_volunteers", 2)
+    assert ui.need_lines(lesson, vols) == []
     short = readiness.Status(readiness.NEEDS, "Needs 2 more staff", "", "need_staff", 2)
     assert ui.need_lines(camp, short) == ["This camp needs 2 more staff members. Program managers see it on Open needs."]
     one = readiness.Status(readiness.NEEDS, "Needs 1 more staff", "", "need_staff", 1)
@@ -249,7 +256,9 @@ def test_view_as_says_how_sign_in_sets_the_role_never_draft_or_demo(page):
     assert "draft" not in view_as.help.lower() and "demo" not in view_as.help.lower()
 
 
-def test_the_change_log_says_the_role_never_the_name(monkeypatch):
+def test_the_change_log_says_only_what_is_true_about_names(monkeypatch):
+    """The log's Details name staff ("Pat E. can't make it: …", "Proposed Pat Ember: Tuesdays, …"), so its caption
+    promises only what holds: the role that made each change, volunteers never named, no reason for time off."""
     from roundup.views import assign
     said = []
     monkeypatch.setattr(assign.st, "caption", lambda text, **_: said.append(text))
@@ -257,6 +266,22 @@ def test_the_change_log_says_the_role_never_the_name(monkeypatch):
     log = pd.DataFrame([{"id": 1, "at": "2026-12-16T09:00:00", "role": "Program manager", "action": "add",
                          "table_name": "assignments", "summary": "An invented change"}])
     assign._log_tab(SimpleNamespace(store=SimpleNamespace(rows=lambda table: log)))
-    assert said == ["Every change made in Roundup, newest first, with the role that made it, never the person's "
-                    "name. Reasons for time off are never kept."]
+    assert said == ["Every change made in Roundup, newest first, with the role that made it. Volunteers are never "
+                    "named, and no reason for time off is kept."]
+    assert "never the person's name" not in said[0] and "can't say who" not in said[0]
     assert not any(w in said[0].lower() for w in ("demo", "draft", "login"))
+
+
+def test_the_change_log_never_names_a_volunteer_who_answers(monkeypatch):
+    """What the caption promises: a volunteer's answer goes in the log as "A volunteer", a staff member's by name."""
+    from roundup.store import Store
+    from roundup.views import answer
+    db = Store.open("sample", seed=C.ROOT / "does-not-exist.json")
+    monkeypatch.setattr(answer, "say", lambda *_, **__: None)
+    answer._save(db, "Volunteer", "wren-vale", "wren-vale", [("lesson", "AR - Sample Group, Thu Dec 17 at 9:00 AM")],
+                 "confirmed", "Wren V.", True)
+    answer._save(db, "Staff member", "pat-ember", "pat-ember", [("other", "AR - Sample Group, Thu Dec 17 at 9:00 AM")],
+                 "declined", "Pat E.", False)
+    said = list(db.rows("audit_log")["summary"])
+    assert said == ["A volunteer confirmed: AR - Sample Group, Thu Dec 17 at 9:00 AM",
+                    "Pat E. can't make it: AR - Sample Group, Thu Dec 17 at 9:00 AM"]

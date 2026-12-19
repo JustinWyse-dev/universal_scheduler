@@ -184,9 +184,25 @@ SPOT_COLUMNS = ["date", "start", "end", "when", "what", "program", "spots", "eve
 SHIFT_WORDS = {"AM": "AM shift", "PM": "PM shift", "Day": "All day"}
 
 
+def soon_days() -> int:
+    """How many days after today a volunteer spot still to fill counts as soon: Open needs' "12 spots within 3
+    days", Home's To do ("Fill 12 volunteer spots within 3 days") and the volunteer_unfilled check all count
+    these days, the catalog's days_out (a rule setting), so they say the same number."""
+    from . import catalog
+    return int(catalog.setting("volunteer_unfilled", "days_out", 3))
+
+
+def spots_soon(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, today: date,
+               now: datetime | None = None) -> pd.DataFrame:
+    """The volunteer spots still to fill from today through soon_days() days after it (volunteer_spots), each
+    once: what Home's To do counts, and what Open needs counts "within N days" on a list that starts today."""
+    return volunteer_spots(events, ski_volunteers, today, today + timedelta(days=soon_days()), now=now)
+
+
 def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, first: date,
-                    last: date) -> pd.DataFrame:
-    """Every volunteer spot still to fill from first to last (both included), each once, soonest first.
+                    last: date, now: datetime | None = None) -> pd.DataFrame:
+    """Every volunteer spot still to fill from first to last (both included), each once, soonest first. Given
+    `now`, a booking or ski shift already over is left out: nobody can fill it any more.
 
     - Bookings that ask for volunteers (needs_of, kind "volunteers"): a note line such as
       "Interns/Volunteer: 2 needed", the Equestrian session sheet's open spots, less any picked up in Roundup.
@@ -220,6 +236,8 @@ def volunteer_spots(events: pd.DataFrame, ski_volunteers: pd.DataFrame | None, f
                      "spots": int(r["short"]), "event_id": "", "area": r["area"], "shift": r["shift"],
                      "role": r["role"]})
     out = pd.DataFrame(rows, columns=SPOT_COLUMNS)
+    if not out.empty and now is not None:
+        out = out[pd.to_datetime(out["end"]) > pd.Timestamp(now)]
     if out.empty:
         return out
     return out.sort_values(["date", "start"], kind="stable").reset_index(drop=True)

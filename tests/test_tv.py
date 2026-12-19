@@ -291,6 +291,24 @@ def test_no_row_or_shift_is_cut_short_on_the_wall():
     assert "font-size: .8em" in rule(".tv-who, .tv-where")
 
 
+def test_an_empty_board_on_a_phone_has_room_and_its_totals_at_the_bottom():
+    """On a phone the board is as tall as what it holds, so "No lessons on the schedule today." sat right under the
+    header and the line of totals part-way down an empty screen. Narrower than a TV, an empty board still fills
+    the screen and its message has room around it; nothing holding text gets a fixed height."""
+    for kiosk, top in ((True, "0px"), (False, "calc(var(--rb-bar, 68px) + 0.5rem)")):
+        css = tv_view.page_css(kiosk=kiosk)
+        phone = css.split("@container (max-width: 800px) {", 1)[1].split("\n}\n", 1)[0]
+        assert re.search(r"\.tv:has\(> \.tv-empty\) \{ ?min-height: calc\(100vh - " + re.escape(top) + r"\); ?\}", phone)
+        empty = re.search(r"\.tv-empty \{(.*?)\}", phone)
+        assert empty and "padding: 3em 1em" in empty.group(1)
+        assert not re.search(r"(?<![-\w])height:", empty.group(1))  # it grows with its words
+    # The message is a child of the board itself (what :has(> .tv-empty) looks for): every box opened before it
+    # inside the board is closed again.
+    board = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=datetime.fromisoformat(f"{SAT} 08:00"))
+    before = board.split('<div class="tv" ', 1)[1].split("<div class='tv-empty'>", 1)[0]
+    assert before.count("<div") == before.count("</div>")
+
+
 def test_the_tail_of_a_g_is_never_cut_off():
     """A cell, a lesson's name and a shift line cut off what runs past them, and their lines are set tighter than
     the letters are tall, so "Morgan" read "Morqan". Each now keeps room under its last line for the tails."""

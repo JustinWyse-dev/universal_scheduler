@@ -1352,6 +1352,9 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
                "limits are checked there too.")
 
 
+EQ_DAY_PX = 125  # "Lessons that still need volunteers": the Day column, at the default text size
+
+
 def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
     """Volunteer spots the sheet asks for: per day by role, and the lessons that still need someone. Titled
     with the week it shows, which isn't always this week."""
@@ -1426,7 +1429,8 @@ def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
     ui.event_table(pd.DataFrame(table), ids, "eq-need", PAGE, width="stretch",
                    hint="Tick a row to open the lesson. Counts come from the sheet's Volunteers assigned column, "
                         "plus spots picked up in Roundup; names are never read.",
-                   column_config={"Day": st.column_config.TextColumn(width=_px(80)),
+                   # Room for "Sat 12/19 · today" whole: today's lessons come first, and at 80 px read "Sat 12/19 · t".
+                   column_config={"Day": st.column_config.TextColumn(width=_px(EQ_DAY_PX)),
                                   "Lesson": st.column_config.TextColumn(width=_px(210)),
                                   "Volunteer time": st.column_config.TextColumn(width=_px(150)),
                                   "Open": st.column_config.TextColumn(width=_px(60)),
@@ -1939,6 +1943,21 @@ def _volunteers_on(ev: dict, vols: set[str]) -> set[str]:
     return {s for s in ev["staff"] if s in vols} | set(planning.volunteers_added(ev))
 
 
+def volunteer_count(have: int, need: int) -> tuple[str, str]:
+    """A cell of the Volunteers board: the count alone, on one line ("2", or "1 of 3" while it asks for more), and
+    the same in full for a hover and a screen reader ("1 of 3 volunteers", readiness.volunteers_text). The board,
+    its Volunteers row and its caption say what is counted, so each day keeps the narrow column a number needs and
+    the whole week stays in view."""
+    count = f"{have}{NBSP}of{NBSP}{have + need}" if need else str(have)
+    return count, readiness.volunteers_text(have, need).replace(" ", NBSP, 2 if need else 0)
+
+
+def _volunteer_cell(ev: dict, vols: set[str], ctx: ui.Context) -> str:
+    count, full = volunteer_count(len(_volunteers_on(ev, vols)), readiness.volunteers_needed(ev))
+    when = " / ".join(_halves(ev)) if ev["source"] == "ski_schedule" else rules.fmt_range(ev["start"], ev["end"])
+    return _cell(count, ev["cal"], small=when, tip=full, ids=[ev["event_id"]], ctx=ctx)
+
+
 def _handson_loaded(ctx: ui.Context) -> bool:
     return any(s.key == "handson" and s.as_of for s in data.source_times(ctx.snap))
 
@@ -1959,12 +1978,7 @@ def view_volunteers(ctx: ui.Context, cal: str, days: list[date], today: date) ->
         cells = []
         for d in days:
             hits = [e for e in recs if e["title"] == title and _overlaps_day(e, d)]
-            # "2 volunteers", or "1 of 3 volunteers" while it asks for more (readiness.volunteers_text).
-            cells.append("".join(_cell(readiness.volunteers_text(len(_volunteers_on(e, vols)),
-                                                                 readiness.volunteers_needed(e)), e["cal"],
-                                       small=" / ".join(_halves(e)) if e["source"] == "ski_schedule"
-                                       else rules.fmt_range(e["start"], e["end"]), ids=[e["event_id"]], ctx=ctx)
-                                 for e in hits))
+            cells.append("".join(_volunteer_cell(e, vols, ctx) for e in hits))
         rows.append((title, cells))
     per_day = [len({s for e in recs if _overlaps_day(e, d) for s in _volunteers_on(e, vols)}) for d in days]
     rows.append(("Volunteers", [f"<strong>{n}</strong>" for n in per_day], "rb-total"))

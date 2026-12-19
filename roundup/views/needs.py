@@ -25,7 +25,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import calendars, catalog, data, icons, offers, skiseason
+from .. import calendars, data, icons, offers, skiseason
 from .. import config as C
 from .. import help as page_help
 from .. import needs as needs_mod
@@ -406,14 +406,17 @@ def _spot_need(ctx: ui.Context, r: dict) -> dict:
 
 def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     """Every volunteer spot still to fill, once, soonest first: bookings that ask for volunteers and the ski
-    team's front- and back-of-house shifts. Days already over are left out."""
+    team's front- and back-of-house shifts. Bookings and shifts already over are left out."""
     today = ui.today(ctx)
     span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="vol_span",
-                                help=RANGE_HELP + " Days already over are left out.", required=True) or "Next 14 days"
+                                help=RANGE_HELP + " Bookings and shifts already over are left out.",
+                                required=True) or "Next 14 days"
     first, last = needs_mod.range_days(span, max(day, today))
-    soon = int(catalog.setting("volunteer_unfilled", "days_out", 3))
+    # "Within N days" counts what Home's To do counts (needs.spots_soon): the same days, and nothing already over.
+    soon = needs_mod.soon_days()
+    from ..todo import now_for
     spots = needs_mod.volunteer_spots(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)),
-                                      ctx.snap.ski_volunteers, first, last)
+                                      ctx.snap.ski_volunteers, first, last, now=now_for(ctx.snap.mode, today))
     ui.subsection(f"Volunteer spots to fill · {_span(first, last)}")
     _stops_line(ctx, needs_mod.SPOT_SOURCES, last)
     if ctx.snap.ski_volunteers is None and first <= C.SKI_SEASON[1] and last >= C.SKI_SEASON[0]:
@@ -434,7 +437,7 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     if n_ski:
         pills.append(f"<span class='rb-stat'><b>{n_ski}</b> ski {'shift' if n_ski == 1 else 'shifts'} short</span>")
     pills.append(f"<span class='rb-stat{' rb-stat-alert' if near else ''}'><b>{near}</b> "
-                 f"{'spot' if near == 1 else 'spots'} within {soon} days</span>")
+                 f"{'spot' if near == 1 else 'spots'} within {ui.plural(soon, 'day')}</span>")
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
     table = pd.DataFrame({
         "Day": [f"{d:%a %b} {d.day}" for d in spots["date"]],

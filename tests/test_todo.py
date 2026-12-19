@@ -122,6 +122,8 @@ def test_a_staff_member_is_asked_for_availability_and_to_confirm_their_shifts():
     assert (avail_.when, avail_.page, avail_.label) == ("due Sat, Dec 19", "my-availability", "Send availability")
     assert later.action == "confirm_all" and later.event_ids == ("mon", "tue") and later.count == 2
     assert later.when == "first one Mon, Dec 21, 12:45 PM"
+    # Each fact once: the first one's day is in `when`, so the detail names it without its day.
+    assert later.detail == "AR - Monday Group; Tue, Dec 22 · AR - Tuesday Group"
     assert todo.headline(found) == "You have 4 things to do. First: confirm AR - Morning Group, today."
     # Someone else's list has none of Pat's things; Sky has one lesson tomorrow and the January request.
     assert titles(todo.items(context(db, STAFF, "sky-larch"), now=NOW)) == [
@@ -430,10 +432,11 @@ def test_volunteer_spots_are_the_volunteer_teams_job_and_a_managers_information(
     # The volunteer team: the volunteer who can't make it first, then the spots to fill (the first starts earlier).
     team_ = todo.items(context(db, "Volunteer team", evs=evs), now=NOW)
     assert [(t.key, t.info) for t in team_] == [("declined-lesson-wren-vale", False), ("vol-spots", False)]
-    assert team_[1].title == "Fill 3 volunteer spots in the next 3 days"
+    assert team_[1].title == "Fill 3 volunteer spots within 3 days"  # as Open needs says it ("within 3 days")
+    assert team_[1].params == {"tab": "volunteers", "day": "2026-12-16"}  # Open needs, from today
     # A program manager: for their information only, after anything to do, and never counted as a thing to do.
     [spots] = todo.items(context(db, PM, programs=["Recreation"], evs=evs), now=NOW)
-    assert (spots.key, spots.info, spots.title) == ("vol-spots", True, "3 volunteer spots still open in the next 3 days")
+    assert (spots.key, spots.info, spots.title) == ("vol-spots", True, "3 volunteer spots still open within 3 days")
     assert todo.headline([spots]) == "Nothing to do. You're all set."
 
 
@@ -445,6 +448,22 @@ def test_a_spot_a_volunteer_picked_up_is_next_on_their_schedule():
     assert todo.next_up(ctx, now=NOW) == "Next on your schedule: AR - Sky Group, tomorrow, 9:00 AM."
     # Nothing ahead: says where the schedule Roundup has stops, never "in the dates loaded".
     assert todo.next_up(context(fresh(), VOL, "wren-vale"), now=NOW) == "Nothing else booked through Tue Dec 22."
+
+
+def test_volunteer_spots_count_the_days_open_needs_counts_and_nothing_already_over():
+    """Today through soon_days() days on (Open needs' "within 3 days"), the ski team's short shifts too, and never a
+    booking that's already over: nobody can fill it now."""
+    db = fresh()
+    evs = events(ev("HR - Over Lesson", start="2026-12-16 05:00", end="2026-12-16 06:00", event_type="session",
+                    staff=["sky-larch"], notes="Interns/Volunteer: 1 needed", event_id="over"),
+                 ev("HR - Last Lesson", start="2026-12-19 15:00", end="2026-12-19 16:00", event_type="session",
+                    staff=["sky-larch"], notes="Interns/Volunteer: 2 needed", event_id="last"),
+                 ev("HR - Too Late", start="2026-12-20 09:00", end="2026-12-20 10:00", event_type="session",
+                    staff=["sky-larch"], notes="Interns/Volunteer: 4 needed", event_id="later"))
+    assert needs.soon_days() == 3
+    [spots] = [t for t in todo.items(context(db, "Volunteer team", evs=evs), now=NOW) if t.key == "vol-spots"]
+    assert (spots.count, spots.event_ids, spots.title) == (2, ("last",), "Fill 2 volunteer spots within 3 days")
+    assert spots.when == "Sat, Dec 19" and spots.detail == "HR - Last Lesson (2)"
 
 
 def test_confirm_all_says_both_for_two():

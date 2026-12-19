@@ -1001,7 +1001,10 @@ def _more_filters(events: pd.DataFrame, ctx: ui.Context, folded: bool = True, wi
         if not folded:
             st.markdown("<div class='rb-calhead'>More filters</div>", unsafe_allow_html=True)
         cols = st.columns(4) if wide else [st.container()] * 4
-        staff_ids = sorted({s for ids in events["staff"] for s in ids}, key=ctx.staff_name)
+        # Staff only: a list of names isn't one of the places a volunteer may be named (Day and Agenda, a Week
+        # card's hover text, Details), so volunteers are never among its choices.
+        vols = ctx.volunteer_ids
+        staff_ids = sorted({s for ids in events["staff"] for s in ids if s not in vols}, key=ctx.staff_name)
         people = cols[0].multiselect("Staff", staff_ids, format_func=ctx.staff_name, key="cal_staff")
         locs = cols[1].multiselect("Location", sorted(x for x in events["location"].unique() if x), key="cal_loc")
         statuses = cols[2].multiselect("Status", [s for s in C.STATUSES if s in set(events["status"])],

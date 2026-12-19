@@ -1271,8 +1271,8 @@ def _log_tab(ctx: ui.Context) -> None:
         "Role": log["role"], "Did": log["action"].str.capitalize(),
         "What": log["table_name"].map(lambda t: TABLE_WORDS.get(t, t.replace("_", " "))), "Details": log["summary"]})
     st.dataframe(table, hide_index=True, key="log_tbl", column_config={"Details": st.column_config.TextColumn(width="large")})
-    st.caption("Every change made in Roundup, newest first, with the role that made it, never the person's name. "
-               "Reasons for time off are never kept.")
+    st.caption("Every change made in Roundup, newest first, with the role that made it. Volunteers are never named, "
+               "and no reason for time off is kept.")
 
 
 # ---------------------------------------------------------------------------
