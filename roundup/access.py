@@ -147,6 +147,9 @@ h1, h2, h3, h4, h5, h6 {{ letter-spacing: .01em !important; line-height: 1.3 !im
   letter-spacing: .02em !important; }}
 em, i, .rb-cell.rb-off {{ font-style: normal !important; }}
 .rb-allday, .rb-chip, .rb-cal, .rb-status {{ white-space: normal !important; }}
+/* A text block's last paragraph keeps the 1rem Streamlit pulls back up under it, so the shorter paragraph
+   spacing above never draws the last line into the box or block below. */
+.stMarkdown [data-testid="stMarkdownContainer"] > p:last-child:not([class]) {{ margin-bottom: 1rem; }}
 """
 
 # Bigger buttons and links: on for touch screens anyway (see RESPONSIVE_CSS).
@@ -186,6 +189,11 @@ a { text-decoration: underline !important; text-underline-offset: .15em; }
 .rb-board td, .rb-board th { border-bottom-color: var(--rb-border) !important; }
 a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,
 [tabindex]:focus-visible { outline-width: 4px !important; }
+/* Home's tiles keep their tone's edge (red, orange, a dashed conflict, green) over the plain dark one above. */
+.st-key-rb_kpis [class*="st-key-rb_kpi_r_"] button { border: 2px solid var(--st-no_instructor-border) !important; }
+.st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button { border: 2px solid var(--st-needs-border) !important; }
+.st-key-rb_kpis [class*="st-key-rb_kpi_k_"] button { border: 2px dashed var(--st-conflict-border) !important; }
+.st-key-rb_kpis [class*="st-key-rb_kpi_g_"] button { border-left: 5px solid var(--st-ready-border) !important; }
 """
 
 RESPONSIVE_CSS = f"""

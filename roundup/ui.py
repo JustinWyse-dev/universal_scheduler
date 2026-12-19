@@ -846,6 +846,9 @@ def inject_css() -> None:
         f".st-key-calon_{k} label:has(input:checked), .st-key-prognav_{k} {{ --bar: var(--cal-{k}-bar); "
         f"--fill: var(--cal-{k}-fill); --text: var(--cal-{k}-text); }}"
         for k in C.CALENDARS)
+    # The Time blocks grid gives each block column a readable width: the table knows how many blocks it has.
+    overlay_cols = "\n".join(f".rb-overlay .rb-board:has(thead th:nth-child({n + 1})) {{ --rb-blocks:{n}; }}"
+                             for n in range(1, 13))
     s = settings()
     # A device that asks for more contrast gets the high-contrast colors without being asked.
     more = ("" if s.contrast else
@@ -950,16 +953,46 @@ html, body {{ font-variant-emoji: text; }}
 .rb-kpi-ok {{ border-left:5px solid {C.GREEN}; }}
 .rb-kpi .rb-ms {{ color:var(--rb-heading); font-size:1.05rem; }}
 /* The same tiles as buttons: each opens the list it counts. Tone from the key: r red (no instructor),
-   o orange (needs), k conflict, g nothing to fix, n neutral. */
-.st-key-rb_kpis {{ display:grid !important; grid-template-columns:repeat(auto-fit, minmax(10.5rem, 1fr));
+   o orange (needs), k conflict, g nothing to fix, n neutral.
+   As many to a row as fit with room for every label's longest word, and never one tile alone on a row: five
+   tiles go 5 across, else 3 then 2, else the first across the top and 2 + 2 under it, else one to a row; four
+   go 4 across, else 2 + 2. The row's width decides (a container query), so text size and the side menu count.
+   Every tile in a row is as tall as the row, its words start at the top, and the numbers share one line. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-rb_kpis) {{ container: rb-kpis / inline-size; }}
+.st-key-rb_kpis {{ display:grid !important; --rb-kpi-cols:1; --rb-kpi-n:1.65rem;
+  grid-template-columns:repeat(var(--rb-kpi-cols), minmax(0, 1fr)) !important; align-items:stretch !important;
   gap:.6rem !important; margin:.2rem 0 .9rem 0; }}
+@container rb-kpis (min-width: 18.6rem) {{
+  .st-key-rb_kpis {{ --rb-kpi-cols:2; }}
+  .st-key-rb_kpis:has(> :nth-child(5):last-child) > :first-child {{ grid-column:1 / -1; }} }}
+@container rb-kpis (min-width: 28.2rem) {{
+  .st-key-rb_kpis:has(> :nth-child(5):last-child) {{ --rb-kpi-cols:6; }}
+  .st-key-rb_kpis:has(> :nth-child(5):last-child) > :nth-child(n) {{ grid-column:span 2; }}
+  .st-key-rb_kpis:has(> :nth-child(5):last-child) > :nth-child(n+4) {{ grid-column:span 3; }} }}
+@container rb-kpis (min-width: 37.8rem) {{ .st-key-rb_kpis:has(> :nth-child(4):last-child) {{ --rb-kpi-cols:4; }} }}
+@container rb-kpis (min-width: 47.4rem) {{
+  .st-key-rb_kpis:has(> :nth-child(5):last-child) {{ --rb-kpi-cols:5; }}
+  .st-key-rb_kpis:has(> :nth-child(5):last-child) > :nth-child(n) {{ grid-column:auto; }} }}
 .st-key-rb_kpis > div {{ width:100% !important; min-width:0; }}
+/* (Streamlit draws a tile twice, with and without its hover hint, and shows one by the kind of screen: these
+   rules leave which one is shown alone.) */
+.st-key-rb_kpis > [data-testid="stElementContainer"], .st-key-rb_kpis [data-testid="stButton"] {{
+  display:flex !important; flex-direction:column !important; min-width:0; }}
+.st-key-rb_kpis [data-testid="stButton"], .st-key-rb_kpis [data-testid="stButton"] > * {{ flex:1 1 auto; }}
+.st-key-rb_kpis [data-testid="stTooltipIcon"], .st-key-rb_kpis [data-testid="stTooltipHoverTarget"] {{
+  height:100%; width:100%; }}
 .st-key-rb_kpis button {{ border:1px solid var(--rb-border); border-radius:10px; background:var(--rb-card);
-  padding:.55rem .85rem; min-height:4.4rem; height:100%; justify-content:flex-start; text-align:left;
-  align-items:center; gap:.5rem; }}
+  padding:.55rem .85rem; min-height:4.4rem; height:100%; flex:1 1 auto; width:100%; justify-content:flex-start;
+  text-align:left; align-items:flex-start; gap:.5rem; }}
+.st-key-rb_kpis button > div, .st-key-rb_kpis button > div > span {{ justify-content:flex-start !important;
+  align-items:flex-start !important; min-width:0; }}
+/* The icon sits on the number's line. */
+.st-key-rb_kpis button > div > span > span:first-child {{ display:flex; align-items:center; flex:none;
+  height:calc(var(--rb-kpi-n) * 1.1); }}
 .st-key-rb_kpis button p {{ color:var(--rb-muted); font-size:.84rem; line-height:1.3; text-align:left; margin:0; }}
-.st-key-rb_kpis button * {{ white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }}
-.st-key-rb_kpis button strong {{ display:block; font-family:{C.HEADING_FONT_STACK}; font-size:1.65rem;
+.st-key-rb_kpis button * {{ white-space:normal !important; overflow:visible !important; text-overflow:clip !important;
+  overflow-wrap:normal; word-break:normal; }}
+.st-key-rb_kpis button strong {{ display:block; font-family:{C.HEADING_FONT_STACK}; font-size:var(--rb-kpi-n);
   font-weight:700; color:var(--rb-heading); line-height:1.1; }}
 .st-key-rb_kpis button [data-testid="stIconMaterial"] {{ color:var(--rb-heading); font-size:1.25rem; }}
 .st-key-rb_kpis button:disabled {{ opacity:1; cursor:default; }}
@@ -975,9 +1008,8 @@ html, body {{ font-variant-emoji: text; }}
 .st-key-rb_kpis [class*="st-key-rb_kpi_o_"] button [data-testid="stIconMaterial"] {{ color:var(--st-needs-text); }}
 .st-key-rb_kpis [class*="st-key-rb_kpi_k_"] button {{ border:2px dashed var(--st-conflict-border); }}
 .st-key-rb_kpis [class*="st-key-rb_kpi_g_"] button {{ border-left:5px solid var(--st-ready-border); }}
-@media (max-width: 640px) {{ .st-key-rb_kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap:.45rem !important; }}
-  .st-key-rb_kpis button {{ padding:.45rem .6rem; min-height:3.6rem; }}
-  .st-key-rb_kpis button strong {{ font-size:1.35rem; }} }}
+@media (max-width: 640px) {{ .st-key-rb_kpis {{ gap:.45rem !important; --rb-kpi-n:1.35rem; }}
+  .st-key-rb_kpis button {{ padding:.45rem .6rem; min-height:3.6rem; }} }}
 @media (max-width: 640px) {{ .rb-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap:.45rem; }}
   .rb-kpi {{ padding:.5rem .65rem; }} .rb-kpi-n {{ font-size:1.4rem; }} .rb-hide-phone {{ display:none; }}
   .rb-meta {{ gap:.25rem .6rem; }} }}
@@ -990,7 +1022,7 @@ html, body {{ font-variant-emoji: text; }}
 [class*="st-key-rb_todo_u0"] {{ border-left:5px solid var(--rb-accent) !important; }}
 .rb-todo {{ display:flex; gap:.6rem; align-items:flex-start; line-height:1.4; min-width:0; }}
 .rb-todo > .rb-ms {{ color:var(--rb-heading); font-size:1.35rem; margin:.05rem 0 0 0; }}
-.rb-todo-text {{ min-width:0; overflow-wrap:anywhere; }}
+.rb-todo-text {{ min-width:0; overflow-wrap:break-word; }}
 .rb-todo-title {{ font-weight:700; color:var(--rb-ink); }}
 .rb-todo-meta {{ color:var(--rb-muted); font-size:.88rem; }}
 .rb-todo-when {{ font-weight:700; color:var(--rb-ink); }}
@@ -1095,16 +1127,21 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-banner {{ background:var(--rb-surface); border-left:6px solid var(--rb-heading); color:var(--rb-ink);
   padding:.55rem .9rem; border-radius:6px; margin-bottom:.8rem; }}
 .rb-chip {{ display:inline-block; padding:.05rem .45rem; border-radius:4px; font-size:.78rem; font-weight:700;
-  margin-right:.3rem; white-space:nowrap; }}
+  margin-right:.3rem; white-space:normal; max-width:100%; }}
 {dept_rules}
 {cal_rules}
-.rb-cal {{ display:inline-flex; align-items:center; gap:.3rem; padding:.02rem .45rem .02rem .35rem;
-  border-radius:999px; font-size:.78rem; font-weight:700; margin-right:.35rem; white-space:nowrap;
+/* A calendar's chip: a pill on one line; where its box is too narrow for the name it wraps between words
+   (its corners then round off at about 10px, since the radius is set in em, not as a pill's 999px), with the
+   dot on the first line. */
+.rb-cal {{ display:inline-flex; align-items:flex-start; gap:.3rem; padding:.02rem .45rem .02rem .35rem;
+  border-radius:.85em; font-size:.78rem; font-weight:700; margin-right:.35rem; white-space:normal;
+  line-height:1.3; max-width:100%; overflow-wrap:normal; word-break:normal;
   background: var(--fill); color: var(--text); border:1px solid var(--bar); }}
 .rb-dot {{ width:.62rem; height:.62rem; border-radius:50%; background: var(--bar); display:inline-block; flex:none; }}
+.rb-cal > .rb-dot {{ margin-top:calc(.65em - .31rem); }}
 .rb-status {{ display:inline-block; padding:.02rem .45rem; border-radius:4px; font-size:.78rem; font-weight:700;
   border:2px solid var(--rb-heading); color:var(--rb-heading); background:var(--rb-chip_bg); margin-right:.3rem;
-  white-space:nowrap; }}
+  white-space:normal; max-width:100%; }}
 .rb-status-hold, .rb-status-request {{ border-style:dashed; }}
 .rb-status-draft, .rb-status-estimate {{ border-style:dotted; color:var(--rb-muted); border-color:var(--rb-muted); }}
 .rb-status-cancelled {{ text-decoration: line-through; color:var(--rb-muted); border-color:var(--rb-muted); }}
@@ -1289,8 +1326,9 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 [class*="st-key-evb-"][class*="-sgk-"] button, [class*="st-key-evb-"][class*="-suk-"] button,
 [class*="st-key-evb-"][class*="-snk-"] button, [class*="st-key-evb-"][class*="-sxk-"] button {{
   outline:2px dashed var(--st-conflict-border); outline-offset:1px; }}
-.rb-st {{ display:inline-flex; align-items:center; gap:.25rem; border-radius:999px; padding:.05rem .5rem;
-  font-size:.78rem; font-weight:700; line-height:1.4; white-space:nowrap; border:1.5px solid transparent; }}
+.rb-st {{ display:inline-flex; align-items:center; gap:.25rem; border-radius:.9em; padding:.05rem .5rem;
+  font-size:.78rem; font-weight:700; line-height:1.4; white-space:normal; max-width:100%;
+  border:1.5px solid transparent; }}
 .rb-st-no_instructor {{ background:var(--st-no_instructor-fill); color:var(--st-no_instructor-text);
   border-color:var(--st-no_instructor-border); }}
 .rb-st-needs {{ background:var(--st-needs-fill); color:var(--st-needs-text); border-color:var(--st-needs-border); }}
@@ -1376,11 +1414,17 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   border-bottom:1px solid var(--rb-border); font-size:.88rem; }}
 .rb-sources li span:last-child {{ text-align:right; color:var(--rb-muted); }}
 .rb-sources li.rb-stale span:last-child {{ color:var(--rb-ink); font-weight:700; }}
-/* The time-block overlay on Home: every block of the day across, every calendar down, no sideways scroll
-   on a computer. */
-.rb-overlay .rb-board {{ table-layout:fixed; }}
+/* The time-block overlay on Home: every block of the day across, every calendar down. The calendars' column
+   keeps 9.5rem (a fixed table takes its widths from the first row, the header) and each block keeps room for
+   its longest word, so no word breaks in two and a calendar's name never sits over a lesson: when the blocks
+   don't all fit, the grid scrolls sideways inside its frame, with the names and the corner pinned. */
+.rb-overlay .rb-board {{ table-layout:fixed; min-width:calc(9.5rem + var(--rb-blocks, 6) * 7.5rem); }}
+{overlay_cols}
 .rb-overlay .rb-board thead th {{ white-space:normal; font-size:.72rem; }}
-.rb-overlay .rb-board .rb-name {{ white-space:normal; width:9.5rem; }}
+.rb-overlay .rb-board thead th:first-child {{ width:9.5rem; left:0; z-index:3; }}
+.rb-overlay .rb-board th, .rb-overlay .rb-board td {{ overflow-wrap:normal; word-break:normal; }}
+.rb-overlay .rb-board .rb-name {{ white-space:normal; }}
+.rb-overlay .rb-board .rb-name .rb-cal {{ margin-right:0; }}
 .rb-overlay .rb-cell {{ font-size:.82rem; }}
 .rb-cell.rb-needs {{ border-left:4px solid var(--rb-accent); }}
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
@@ -1411,6 +1455,30 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
 /* A card's review buttons wrap their words on a phone with large text instead of cutting them off. */
 [class*="st-key-ccact-"] button * {{ white-space:normal !important; overflow:visible !important;
   text-overflow:clip !important; }}
+/* ---- One finished look on every page: a box grows to fit its words, words wrap only between them, and
+   nothing sits on anything else. ---- */
+/* Streamlit pulls every text block up by 1rem, to cancel a closing paragraph's margin. Roundup's own block
+   HTML (a To do row, the lines of a box) ends in a div instead, so its last line was drawn over the card's
+   bottom edge. These keep their own spacing. Not every text block: a heading's spacing and the zero-height
+   anchors rely on the pull-up. */
+[data-testid="stMarkdownContainer"]:has(> .rb-todo:last-child),
+[class*="st-key-cc-"] > [data-testid="stElementContainer"]:last-child
+  [data-testid="stMarkdownContainer"]:has(> div:last-child),
+.st-key-rb_bluf > [data-testid="stElementContainer"]:last-child [data-testid="stMarkdownContainer"],
+.st-key-home_more [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] >
+  [data-testid="stElementContainer"]:last-child [data-testid="stMarkdownContainer"]:has(> div:last-child) {{
+  margin-bottom:0 !important; }}
+/* A row of numbers (st.metric in columns): where one label takes two lines, the numbers still share a line. */
+[data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) {{
+  align-items:stretch !important; }}
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] >
+  [data-testid="stElementContainer"]:only-child:has(> [data-testid="stMetric"]) {{ display:flex !important;
+  flex-direction:column; flex:1 1 auto; }}
+[data-testid="stElementContainer"]:only-child > [data-testid="stMetric"],
+[data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] > div {{ display:flex; flex-direction:column;
+  flex:1 1 auto; }}
+[data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] [data-testid="stMetricLabel"] {{
+  flex:1 1 auto; align-items:start; align-content:start; }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>
