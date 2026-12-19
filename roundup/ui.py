@@ -78,7 +78,9 @@ def open_store(mode: str) -> rstore.Store:
     return st.session_state[key]
 
 
-@st.cache_resource(show_spinner="Adding Roundup's plans…", max_entries=24)
+# No spinner: this runs after most saves (a new plan changes the fingerprint) and usually takes well under a
+# second, so a spinner only flashed. The thin bar under the top bar says a run is going instead (inject_css).
+@st.cache_resource(show_spinner=False, max_entries=24)
 def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plans, today: str = ""):
     snap, _, _ = _load(mode, stamp, today)
     merged = planning.merge(snap.events, _plans, snap.staff)
@@ -824,15 +826,68 @@ def _theme_marker() -> str:
     if (cur !== top + 'px') document.documentElement.style.setProperty('--rb-cal-top', top + 'px');
   }
   window.addEventListener('resize', fit);
+  var root = document.documentElement;
   apply();
   rbBar();
   fit();
+  // The side menu glides only once the page has been drawn (CSS scopes the glide to html.rb-ready): a reload,
+  // a new page or the switch to dark mode lands with everything in place.
+  requestAnimationFrame(function () { requestAnimationFrame(function () {
+    setTimeout(function () { root.classList.add('rb-ready'); }, 350);
+  }); });
   setInterval(function () { apply(); rbBar(); fit(); }, 400);
 })();
 </script>""" % (names, json.dumps(C.LOGO_ALT))).replace("/*RB_BAR*/", brand.bar_script(C.LOGO_ALT))
 
 
+def _frame_css() -> str:
+    """The page's frame: the top bar, the sidebar and the page's margins. Sent first, in a plain text block,
+    which Streamlit draws at once (st.html loads its code first), so the bar, the sidebar and the page land in
+    place on a reload or a new page instead of jumping when the rest of the styles arrive.
+
+    The sidebar keeps one width and only slides; on a computer the page's left edge moves with the sidebar's
+    right edge (Streamlit's own way squeezes the width to nothing, which runs ahead of the slide). The glide
+    itself starts only once the page has been drawn (inject_css, html.rb-ready). Before the sidebar is drawn,
+    the page already keeps its room on a computer (Streamlit opens it there). The bar is sized in pixels
+    (--rb-bar, smaller on phones) so larger text doesn't make it eat the screen; navy in every mode, with an
+    orange rule under it. The page's side margins grow with the window, from 16px on a phone to 80px."""
+    return f"""
+:root {{ --rb-bar: 68px; --rb-logo: 48px; --rb-side: 300px; }}
+.block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; padding-left: clamp(16px, 4vw, 80px) !important;
+  padding-right: clamp(16px, 4vw, 80px) !important; }}
+header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(--rb-bar) !important;
+  min-height: 0 !important; border-bottom: 3px solid {C.ORANGE}; position: fixed !important; left: 0 !important;
+  right: 0 !important; width: auto !important; z-index: 999993 !important; }}
+[data-testid="stHeaderLogoContainer"], [data-testid="stSidebarHeader"] {{ display: none !important; }}
+[data-testid="stSidebar"] {{ position: fixed !important; top: var(--rb-bar) !important; left: 0 !important;
+  bottom: 0 !important; height: auto !important; margin-top: 0 !important; min-height: 0 !important;
+  width: var(--rb-side) !important; min-width: var(--rb-side) !important; max-width: var(--rb-side) !important;
+  border-right: 1px solid var(--rb-border, #D5DCE3); transform: translateX(0) !important; transition: none !important; }}
+[data-testid="stSidebar"][data-collapsed="true"] {{ transform: translateX(-100%) !important; box-shadow: none !important; }}
+[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ height: 100% !important; min-height: 0 !important; }}
+[data-testid="stSidebarContent"] {{ padding-top: .85rem; scrollbar-gutter: auto !important; }}
+@media (min-width: 768px) {{
+  [data-testid="stSidebar"][data-collapsed="false"] ~ div {{ margin-left: var(--rb-side); }} }}
+@media (min-width: 769px) {{
+  [data-testid="stAppViewContainer"]:not(:has(> [data-testid="stSidebar"])) > div:has(> [data-testid="stMain"]) {{
+    margin-left: var(--rb-side); }} }}
+@media (max-width: 767px) {{ :root {{ --rb-side: min(320px, 86vw); }} }}
+@media (max-width: {access.PHONE_MAX_PX}px) {{
+  :root {{ --rb-bar: 60px; --rb-logo: 40px; }}
+  .block-container {{ padding-left: 1rem !important; padding-right: 1rem !important;
+    padding-top: calc(var(--rb-bar) + .75rem) !important; padding-bottom: 3rem !important; }} }}
+[data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style.rb-frame) {{ display: none !important; }}
+html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box):not(:has([data-testid="stPageLink"])) ~ * {{
+  display: none !important; }}
+"""
+
+
 def inject_css() -> None:
+    """The page's styles, the theme marker script and (on the Azure copy) the sign-in checks. The frame (the top
+    bar, the sidebar's place, the page's margins) goes first, in a plain text block: Streamlit draws its HTML
+    sooner than an st.html block, so on a reload the bar and the sidebar land in place before the menu and
+    the page are drawn."""
+    st.markdown("<style class='rb-frame'>" + " ".join(_frame_css().split()) + "</style>", unsafe_allow_html=True)
     dept_rules = "\n".join(
         f".rb-dept-{i} {{ background:{d['bg']}; color:{d['text']}; }}" for i, d in enumerate(C.DEPARTMENTS.values()))
     cal_rules = "\n".join(
@@ -1033,10 +1088,7 @@ html, body {{ font-variant-emoji: text; }}
    pixels (--rb-bar, smaller on phones) so larger text doesn't make the bar eat the screen; the menu
    words still grow with the text. The sidebar's top strip matches it, so the white logo always sits
    on navy. */
-:root {{ --rb-bar: 68px; --rb-logo: 48px; }}
-.block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; }}
-header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(--rb-bar) !important;
-  min-height: 0 !important; border-bottom: 3px solid {C.ORANGE}; }}
+/* (The bar's size, colors and place, and the sidebar's, are in _frame_css: they arrive first.) */
 [data-testid="stHeader"] [data-testid="stToolbar"] {{ height: 100% !important; align-items: center; }}
 [data-testid="stHeaderLogoContainer"] {{ height: auto !important; margin-right: 1.75rem; }}
 [data-testid="stHeaderLogo"], [data-testid="stSidebarLogo"] {{ height: var(--rb-logo) !important; width: auto !important;
@@ -1057,29 +1109,19 @@ header[data-testid="stHeader"] {{ background: {C.NAVY} !important; height: var(-
    and the page eases over to make room. Streamlit's own logo copies and sidebar buttons stay in the page,
    out of sight: the menu button works them. */
 :root {{ --rb-ease: cubic-bezier(.32, .72, 0, 1); --rb-glide: 460ms; }}
-header[data-testid="stHeader"] {{ position: fixed !important; left: 0 !important; right: 0 !important;
-  width: auto !important; z-index: 999993 !important; }}
-[data-testid="stHeaderLogoContainer"], [data-testid="stSidebarHeader"] {{ display: none !important; }}
 [data-testid="stExpandSidebarButton"] {{ position: absolute !important; width: 1px !important; height: 1px !important;
   overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; }}
 /* The sidebar keeps one width and only slides; on a computer the page's left edge moves with the sidebar's
    right edge, on the same curve and clock, so there is never a gap or a jump between them. (Streamlit's
-   own way squeezes the width to nothing, which runs ahead of the slide.) */
-:root {{ --rb-side: 300px; }}
-[data-testid="stSidebar"] {{ position: fixed !important; top: var(--rb-bar) !important; left: 0 !important;
-  bottom: 0 !important; height: auto !important; margin-top: 0 !important; min-height: 0 !important;
-  width: var(--rb-side) !important; min-width: var(--rb-side) !important; max-width: var(--rb-side) !important;
-  border-right: 1px solid var(--rb-border); transform: translateX(0) !important;
+   own way squeezes the width to nothing, which runs ahead of the slide.)
+   It glides only once the page has been drawn (the page script adds html.rb-ready): a reload, a new
+   page or the switch to dark mode lands with the menu already in place, and the page doesn't slide. */
+html.rb-ready [data-testid="stSidebar"] {{
   transition: transform var(--rb-glide) var(--rb-ease), box-shadow var(--rb-glide) var(--rb-ease) !important; }}
-[data-testid="stSidebar"][data-collapsed="true"] {{ transform: translateX(-100%) !important; box-shadow: none !important; }}
 [data-testid="stSidebarResizeHandle"] {{ display: none !important; }}
-[data-testid="stSidebar"] ~ div {{ transition: margin-left var(--rb-glide) var(--rb-ease); }}
-@media (min-width: 768px) {{
-  [data-testid="stSidebar"][data-collapsed="false"] ~ div {{ margin-left: var(--rb-side); }} }}
-[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"] {{ height: 100% !important; min-height: 0 !important; }}
-[data-testid="stSidebarContent"] {{ padding-top: .85rem; scrollbar-gutter: auto !important; }}
+html.rb-ready [data-testid="stSidebar"] ~ div {{ transition: margin-left var(--rb-glide) var(--rb-ease); }}
 /* Inside, the menu settles in a beat behind the panel: a soft fade and a short slide, never a bounce. */
-[data-testid="stSidebarUserContent"] {{ transition: opacity calc(var(--rb-glide) * .8) var(--rb-ease),
+html.rb-ready [data-testid="stSidebarUserContent"] {{ transition: opacity calc(var(--rb-glide) * .8) var(--rb-ease),
   transform var(--rb-glide) var(--rb-ease); }}
 [data-testid="stSidebar"][data-collapsed="true"] [data-testid="stSidebarUserContent"] {{ opacity: 0;
   transform: translateX(-14px); }}
@@ -1104,15 +1146,16 @@ header[data-testid="stHeader"] {{ position: fixed !important; left: 0 !important
 .rb-lockup .rb-word {{ font-family: {C.HEADING_FONT_STACK}; font-weight: 600; color: #FFFFFF; line-height: 1;
   font-size: calc(var(--rb-logo) * .5); letter-spacing: .005em; }}
 @media (max-width: 767px) {{
-  /* A phone: the menu is a sheet over the page, and the page behind it dims. */
-  :root {{ --rb-side: min(320px, 86vw); }}
+  /* A phone: the menu is a sheet over the page (its width is in _frame_css), and the page behind it dims. */
   [data-testid="stSidebar"][data-collapsed="false"] {{ box-shadow: 0 0 0 100vmax rgba(0, 20, 40, .32),
     10px 0 30px rgba(0, 0, 0, .18); }}
   .rb-lockup {{ gap: .55rem; }}
 }}
 @media (max-width: 380px) {{ .rb-lockup .rb-rule, .rb-lockup .rb-nac {{ display: none; }} }}
 @media (prefers-reduced-motion: reduce) {{ [data-testid="stSidebar"], [data-testid="stSidebarUserContent"],
-  [data-testid="stSidebar"] ~ div {{ transition: none !important; }} }}
+  [data-testid="stSidebar"] ~ div, html.rb-ready [data-testid="stSidebar"],
+  html.rb-ready [data-testid="stSidebarUserContent"], html.rb-ready [data-testid="stSidebar"] ~ div {{
+  transition: none !important; }} }}
 @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation: none !important;
   transition: none !important; scroll-behavior: auto !important; }} }}
 a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible,
@@ -1479,6 +1522,15 @@ button.rb-cell:hover {{ box-shadow: inset 0 0 0 1px var(--bar); text-decoration:
   flex:1 1 auto; }}
 [data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] [data-testid="stMetricLabel"] {{
   flex:1 1 auto; align-items:start; align-content:start; }}
+/* ---- Calm: a click runs the page once, and nothing flickers or jumps while it does. ---- */
+/* What's on screen stays crisp while the page works out the next answer (as on the TV board): Streamlit's
+   grey-out made every click flash. A run that takes longer than half a second shows one thin, still line
+   under the top bar instead, in place of Streamlit's running figure (both appear at the same moment). */
+.stApp [data-stale="true"], .stApp .stale-element {{ opacity:1 !important; transition:none !important; }}
+header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; right:0; bottom:-6px; height:3px;
+  background:var(--rb-link); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
+html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
+[data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]) {{ visibility:hidden; }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>

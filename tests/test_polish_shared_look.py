@@ -5,25 +5,34 @@ layout itself is checked in a browser with tests/layout_check.py."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 
 from roundup import access, ui
 from roundup.access import Settings
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _calls(monkeypatch, **setting) -> list[tuple[str, str]]:
+    """What ui.inject_css sends to the page, in order: ("markdown" or "html", the body)."""
+    sent: list[tuple[str, str]] = []
+    monkeypatch.setattr(ui.st, "html", lambda body, **kw: sent.append(("html", body)))
+    monkeypatch.setattr(ui.st, "markdown", lambda body, **kw: sent.append(("markdown", body)))
+    monkeypatch.setattr(ui, "settings", lambda: Settings(**setting))
+    ui.inject_css()
+    return sent
+
 
 def _sent(monkeypatch, **setting) -> str:
     """Everything ui.inject_css sends to the page with these Accessibility & display settings."""
-    sent: list[str] = []
-    monkeypatch.setattr(ui.st, "html", lambda body, **kw: sent.append(body))
-    monkeypatch.setattr(ui, "settings", lambda: Settings(**setting))
-    ui.inject_css()
-    return "\n".join(sent)
+    return "\n".join(body for _, body in _calls(monkeypatch, **setting))
 
 
 def _rules(css: str) -> list[tuple[str, str, str]]:
     """(selector, declarations, the @media or @container it sits in) for every rule in the <style> blocks."""
-    text = "\n".join(re.findall(r"<style>(.*?)</style>", css, flags=re.S)) or css
+    text = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", css, flags=re.S)) or css
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     out, stack, start = [], [], 0
     for i, ch in enumerate(text):
@@ -145,3 +154,97 @@ def test_numbers_in_a_row_share_a_line(monkeypatch):
                                               '[data-testid="stMetric"])')
     assert "flex:1 1 auto" in _one(css, '[data-testid="stElementContainer"]:only-child > [data-testid="stMetric"] '
                                         '[data-testid="stMetricLabel"]')
+
+
+# ---------------------------------------------------------------------------
+# Calm: one run per click, nothing greyed out, nothing jumping on a reload
+# ---------------------------------------------------------------------------
+def _nested_has(selector: str) -> bool:
+    """A :has() inside another :has() makes the browser drop the whole rule."""
+    for m in re.finditer(r":has\(", selector):
+        depth, i = 1, m.end()
+        while i < len(selector) and depth:
+            if selector.startswith(":has(", i):
+                return True
+            depth += {"(": 1, ")": -1}.get(selector[i], 0)
+            i += 1
+    return False
+
+
+@pytest.mark.parametrize("setting", [{}, {"contrast": True}, {"text": "xlarge", "readable": True, "targets": True,
+                                                                 "motion": True}])
+def test_every_rule_sent_is_one_a_browser_keeps(monkeypatch, setting):
+    css = _sent(monkeypatch, **setting)
+    assert not [s for s, _, _ in _rules(css) if _nested_has(s)]
+
+
+def test_a_click_never_greys_the_page_out(monkeypatch):
+    css = _sent(monkeypatch)
+    fade = _one(css, '.stApp [data-stale="true"], .stApp .stale-element', exact=True)
+    assert "opacity:1 !important" in fade and "transition:none !important" in fade
+
+
+def test_a_run_shows_one_still_line_under_the_top_bar_instead_of_the_running_figure(monkeypatch):
+    css = _sent(monkeypatch)
+    line = _one(css, 'header[data-testid="stHeader"]::after', exact=True)
+    assert "height:3px" in line and "opacity:0" in line and "animation" not in line
+    running = '[data-testid="stStatusWidgetRunningIcon"]'
+    assert "opacity:.85" in _one(css, f'html:has({running}) header[data-testid="stHeader"]::after', exact=True)
+    assert "visibility:hidden" in _one(css, f'[data-testid="stStatusWidget"]:has({running})', exact=True)
+    # Reduce motion (the device's or the Less motion setting) stops its fade too.
+    assert "transition: none !important" in _one(css, "*, *::before, *::after", exact=True, at="prefers-reduced-motion")
+    assert "*::after { animation: none !important; transition: none !important;" in access.css(Settings(motion=True))
+
+
+def test_the_menu_glides_only_once_the_page_is_drawn(monkeypatch):
+    css = _sent(monkeypatch)
+    for s, b, at in _rules(css):
+        if "transition" in b and "none" not in b and ('[data-testid="stSidebar"]' in s or "stSidebarUserContent" in s):
+            assert s.startswith("html.rb-ready "), s
+    assert "transition: none !important" in _one(css, '[data-testid="stSidebar"]', exact=True)
+    assert "classList.add('rb-ready')" in ui._theme_marker()
+    # Reduce motion and the Less motion setting keep it still once the page is ready, too.
+    still = _one(css, 'html.rb-ready [data-testid="stSidebar"]', at="prefers-reduced-motion")
+    assert "transition: none !important" in still
+    assert 'html.rb-ready [data-testid="stSidebar"]' in access.css(Settings(motion=True))
+
+
+def test_the_frame_goes_first_in_a_block_drawn_at_once(monkeypatch):
+    calls = _calls(monkeypatch)
+    kind, frame = calls[0]
+    assert kind == "markdown" and frame.startswith("<style class='rb-frame'>") and frame.endswith("</style>")
+    # The bar, the sidebar's place and the room the page keeps for it before it's drawn.
+    assert "position: fixed !important" in _one(frame, 'header[data-testid="stHeader"]', exact=True)
+    assert "position: fixed !important" in _one(frame, '[data-testid="stSidebar"]', exact=True)
+    assert "margin-left: var(--rb-side)" in _one(
+        frame, '[data-testid="stAppViewContainer"]:not(:has(> [data-testid="stSidebar"])) > div:has(> '
+               '[data-testid="stMain"])', at="min-width: 769px")
+    # A text block: no comments or words a page's text could pick up, and it takes no room.
+    assert "/*" not in frame and "\n" not in frame
+    assert "display: none !important" in _one(frame, '[data-testid="stElementContainer"]:has(> '
+                                                     '[data-testid="stMarkdown"] style.rb-frame)')
+    assert all(kind == "html" for kind, _ in calls[1:])
+
+
+def test_the_pages_side_margins_grow_with_the_window(monkeypatch):
+    frame = _calls(monkeypatch)[0][1]
+    block = _one(frame, ".block-container", exact=True, at="")
+    assert "padding-left: clamp(16px, 4vw, 80px) !important" in block
+    assert "padding-right: clamp(16px, 4vw, 80px) !important" in block
+    assert "5rem" not in _sent(monkeypatch).split("rb-frame", 1)[0]
+
+
+def test_what_is_under_the_menu_waits_out_of_sight_until_the_menu_is_drawn(monkeypatch):
+    frame = _calls(monkeypatch)[0][1]
+    wait = _one(frame, 'html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box)'
+                       ':not(:has([data-testid="stPageLink"])) ~ *', exact=True)
+    assert "display: none !important" in wait  # drawn anew when shown, so nothing counts as moving
+    app = (ROOT / "app.py").read_text(encoding="utf-8")
+    order = [app.index(s) for s in ("ui.inject_css()", "ui.brand_bar()", 'st.sidebar.container(key="rb_menu_box")',
+                                    "ui.context()")]
+    assert order == sorted(order)
+
+
+def test_saving_shows_no_spinner_and_a_cold_start_still_says_what_its_doing():
+    assert ui._with_plans._info.show_spinner is False
+    assert ui._load._info.show_spinner.startswith("Loading the schedule snapshot")

@@ -167,6 +167,8 @@ button[role="tab"], [data-testid^="stBaseButton-pills"], [data-testid^="stBaseBu
 
 _NO_MOTION_CSS = """
 *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+html.rb-ready [data-testid="stSidebar"], html.rb-ready [data-testid="stSidebarUserContent"],
+html.rb-ready [data-testid="stSidebar"] ~ div { transition: none !important; }
 """
 
 # Colors come from the high-contrast palettes (ui.LIGHT_HC / ui.DARK_HC); this adds the rest.
