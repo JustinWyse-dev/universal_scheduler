@@ -408,3 +408,38 @@ def test_a_chart_drawn_anew_after_a_click_keeps_its_room(monkeypatch):
     js = ui._theme_marker()
     assert "new MutationObserver" in js and "new ResizeObserver" in js and 'st-key-rb_hold_' in js
     assert "frame.style.minHeight = box.rbHeight + 'px'" in js
+
+
+# ---------------------------------------------------------------------------
+# Timeline labels fit their bars, in pixels
+# ---------------------------------------------------------------------------
+def test_a_timeline_label_fits_its_bar_in_pixels_and_never_runs_past_its_end(monkeypatch):
+    short_bar = {**_bar(2, "16:00", "16:20", "Group day"), "short": "GD 4:00", "code": "GD"}
+    drawn, _ = _timeline(monkeypatch, [_bar(1, "09:00", "16:00", "Adaptive ski lesson"), short_bar])
+    spec = drawn["chart"].to_dict()
+    text = next(layer for layer in spec["layer"] if (layer["mark"].get("type") if isinstance(layer["mark"], dict)
+                                                       else layer["mark"]) == "text")
+    room = "(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - 15)"  # the layers share one x scale
+    assert text["mark"]["limit"] == {"expr": f"max(1, {room})"}
+    assert text["mark"]["text"] == {"expr": f"{room} >= datum.fw ? datum.label : {room} >= datum.sw ? datum.short : "
+                                            f"{room} >= datum.cw ? datum.code : ''"}
+    assert "text" not in text["encoding"]  # the label is picked per bar, never a fixed string cut to "…"
+    rows = {r["key"]: r for d in spec["datasets"].values() for r in d if "fw" in r}
+    long, short = rows["b0"], rows["b1"]
+    assert long["label"] == "Adaptive ski lesson" and long["fw"] == ui.text_px("Adaptive ski lesson")
+    assert short["short"] == "GD 4:00" and short["code"] == "GD" and short["cw"] < short["sw"] < short["fw"]
+    # A bar's short form is its program code (or its title's first word) and its start.
+    assert ui._code({"program_code": "IC/TB", "title": "IC - A.B."}) == "IC"
+    assert ui._code({"program_code": None, "title": "Private lesson"}) == "Private"
+    assert ui._cluster("ski", [{"s": short_bar["s"], "e": short_bar["e"], "event_id": f"e{n}",
+                                "event_type": "individual lesson"} for n in range(3)])["short"] == "\u25a6 3"
+
+
+def test_label_widths_are_guessed_on_the_generous_side():
+    # Widths measured in a browser in the chart's font (Source Sans, 12px).
+    for text, measured in (("SS 9:00", 35.9), ("Sample 10:30", 67.3), ("Group", 31.1), ("MMMMMMMMMM", 87.2),
+                           ("abcdefghijklmnopqrstuvwxyz", 147.1), ("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 176.7),
+                           ("Hold · Pending request · Group visit", 175.4)):
+        assert measured <= ui.text_px(text) <= measured * 1.25 + 4, text
+    assert ui.text_px("Group visit", 18) > ui.text_px("Group visit") * 1.4  # larger text
+    assert ui.text_px("Group visit", readable=True) > ui.text_px("Group visit")  # the Readable font is wider

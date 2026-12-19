@@ -3111,6 +3111,7 @@ def cluster_label(evs: list[dict]) -> str:
 def _cluster(cal: str, evs: list[dict]) -> dict:
     s, e = min(x["s"] for x in evs), max(x["e"] for x in evs)
     return {"cal": cal, "s": s, "e": e, "ids": [x["event_id"] for x in evs], "label": f"▦ {cluster_label(evs)}",
+            "short": f"▦ {len(evs)}", "code": f"▦ {len(evs)}",
             "status": "confirmed", "tip_title": cluster_label(evs),
             "tip_when": rules.fmt_range(s, e), "tip_more": "Click to list them"}
 
@@ -3119,7 +3120,8 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     who = glance(ev, ctx, limit=3)
     status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
     return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]],
-            "label": f"{status}{ev['title']}" + (f" · {who}" if who else ""),
+            "label": f"{status}{ev['title']}" + (f" · {who}" if who else ""), "code": _code(ev),
+            "short": f"{_code(ev)} {pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')}".strip(),
             "status": ev["status"], "tip_title": ev["title"],
             "tip_when": rules.fmt_range(ev["start"], ev["end"]),
             "tip_more": " · ".join(x for x in [ev["location"], who] if x)}
@@ -3154,6 +3156,28 @@ def timeline_items(events: pd.DataFrame, day: date, ctx: Context | None = None,
                 _lanes(bars)
         items += bars
     return items, all_day
+
+
+_NARROW, _WIDE = set("iljtfrI.,:;'!|()-·/"), set("mwMW@%&")
+
+
+def text_px(text: str, size: float = 12, readable: bool = False) -> int:
+    """About how wide a chart's text is in pixels, on the generous side: Source Sans letter widths at this font
+    size (the Readable font is wider). Used to pick a label that fits without being cut to "…"."""
+    w = 0.0
+    for ch in str(text):
+        w += (2.4 if ch == " " else 3.6 if ch in _NARROW else 9.0 if ch in _WIDE else 6.0 if ch.isdigit()
+              else 6.9 if ch.isupper() else 5.8 if ch.islower() else 12.0 if ord(ch) > 0x2000 else 6.5)
+    return round(w * size / 12 * (1.35 if readable else 1.08) + 2)
+
+
+def _code(ev: dict) -> str:
+    """What a short bar is called: its program code, or its title's first word ("IC", "Private")."""
+    code = str(ev.get("program_code") or "").split("/")[0].strip()
+    if not code:
+        words = str(ev.get("title") or "").replace("-", " ").split()
+        code = words[0][:10] if words else ""
+    return code
 
 
 def _merge_overlaps(cal: str, evs: list[dict]) -> list[dict]:
@@ -3297,6 +3321,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         st.info("Nothing with a start and end time on the calendars that are switched on.")
         return
     k = text_scale()
+    readable = settings().readable
     height_step = round(height_step * k)
     order = {c: i for i, c in enumerate(C.CALENDARS)}
     rows, lookup = [], {}
@@ -3305,7 +3330,10 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         lookup[key] = it
         rows.append({"key": key, "row": f"{order.get(it['cal'], 99):02d}|{calendars.label(it['cal'])}|{it['lane']}",
                      "cal": it["cal"], "s": it["s"].isoformat(), "e": it["e"].isoformat(),
-                     "label": _fit(it["label"], it["e"] - it["s"], k), "dash": _DASH.get(it["status"], "solid"),
+                     "label": it["label"], "short": it.get("short") or "", "code": it.get("code") or "",
+                     **{w: text_px(it.get(f) or "", round(12 * k), readable) for w, f in
+                        (("fw", "label"), ("sw", "short"), ("cw", "code"))},
+                     "dash": _DASH.get(it["status"], "solid"),
                      "What": it["tip_title"], "When": it["tip_when"], "More": it["tip_more"] or " ",
                      "Calendar": calendars.label(it["cal"])})
     df = pd.DataFrame(rows)
@@ -3343,9 +3371,17 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     accent = alt.Chart(df).mark_tick(thickness=4, size=bar_px, xOffset=2, cornerRadius=2).encode(
         x="s:T", y=alt.Y("row:N", sort=row_order), color=alt.Color("cal:N", scale=stroke, legend=None),
         tooltip=tooltip)
-    labels = alt.Chart(df).mark_text(align="left", baseline="middle", dx=9, fontSize=round(12 * k), color=text_color,
-                                     cursor="pointer").encode(
-        x="s:T", y=alt.Y("row:N", sort=row_order), text="label:N", tooltip=tooltip)
+    # A label fits its bar, measured in pixels on the chart's own time scale ("x", shared by the layers): the
+    # whole label where it fits, else a short form (program code and start), else the code alone, else nothing
+    # (the bar still opens on a click and names itself on hover). Widths are generous guesses (text_px), so a
+    # word is never cut to "…"; the limit is only a guard at the bar's end.
+    room = "(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - 15)"
+    labels = alt.Chart(df).mark_text(
+        align="left", baseline="middle", dx=9, fontSize=round(12 * k), color=text_color, cursor="pointer",
+        text=alt.ExprRef(f"{room} >= datum.fw ? datum.label : {room} >= datum.sw ? datum.short : "
+                         f"{room} >= datum.cw ? datum.code : ''"),
+        limit=alt.ExprRef(f"max(1, {room})"),
+    ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
     layers = [bars, accent, labels]
     now = data.mountain_now()
     if now.date() == day and lo <= pd.Timestamp(now) <= hi:
@@ -3369,7 +3405,3 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         st.altair_chart(chart, width="stretch", on_select=clicked, selection_mode="pick", alt=alt_text, key=widget)
 
 
-def _fit(text: str, length: pd.Timedelta, scale: float = 1.0) -> str:
-    """Trim a label to roughly what fits in its bar (about 9 characters an hour at the default text size)."""
-    room = max(4, int(length.total_seconds() / 3600 * 9 / scale))
-    return text if len(text) <= room else text[: room - 1].rstrip() + "…"
