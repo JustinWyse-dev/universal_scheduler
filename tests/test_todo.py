@@ -12,7 +12,7 @@ import pytest
 from roundup import config as C
 from roundup import data, needs, people, planning, readiness, rules, store, todo, ui
 from roundup.store import NotAllowed, Store
-from roundup.views import assign
+from roundup.views import answer, assign
 
 from .conftest import ev, events, person, staff_df
 from .test_pages import errors, h1s, run_page
@@ -115,12 +115,14 @@ def test_a_staff_member_is_asked_for_availability_and_to_confirm_their_shifts():
     assert titles(found) == ["Confirm AR - Morning Group", "Confirm AR - Afternoon Group",
                              "Send your availability for January", "Confirm 2 shifts next week"]
     today, tomorrow, avail_, later = found
-    assert (today.when, today.urgency, today.action, today.event_ids) == ("today, 9:00 AM", 0, "confirm", ("today",))
-    assert tomorrow.when == "tomorrow, 12:45 PM" and tomorrow.urgency == 1
+    # Each fact once: the day in `when`, the hours and place in the detail.
+    assert (today.when, today.urgency, today.action, today.event_ids) == ("today", 0, "confirm", ("today",))
+    assert today.detail == "9:00 AM–11:00 AM · The Ranch"
+    assert tomorrow.when == "tomorrow" and tomorrow.urgency == 1
     assert (avail_.when, avail_.page, avail_.label) == ("due Sat, Dec 19", "my-availability", "Send availability")
     assert later.action == "confirm_all" and later.event_ids == ("mon", "tue") and later.count == 2
     assert later.when == "first one Mon, Dec 21, 12:45 PM"
-    assert todo.headline(found).startswith("You have 4 things to do. First: confirm AR - Morning Group, today, 9:00 AM")
+    assert todo.headline(found) == "You have 4 things to do. First: confirm AR - Morning Group, today."
     # Someone else's list has none of Pat's things; Sky has one lesson tomorrow and the January request.
     assert titles(todo.items(context(db, STAFF, "sky-larch"), now=NOW)) == [
         "Confirm AR - Sky Group", "Send your availability for January"]
@@ -234,9 +236,10 @@ def test_a_sub_is_asked_to_confirm_covering_for_someone():
     group = ctx.by_id["tomorrow"]
     assert group["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in group["tags"]
     cover = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("cover-"))
-    assert cover.title == "Cover Thu Dec 17, 12:45 PM AR - Afternoon Group for Pat E."
+    assert cover.title == "Cover AR - Afternoon Group for Pat E."
     assert (cover.action, cover.event_ids) == ("confirm", ("tomorrow",))
-    assert cover.detail.endswith("you're taking it over")
+    # The day once (when), the hours once (detail).
+    assert (cover.when, cover.detail) == ("tomorrow", "12:45 PM–2:00 PM · The Ranch · you're taking it over")
     assert "Confirm AR - Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
     # The manager isn't asked to find someone any more; once Sky confirms, Sky's item is done too.
     assert not any(t.key.startswith("declined-") for t in todo.items(context(db, PM, programs=["Recreation"]),
@@ -259,7 +262,7 @@ def test_someone_not_on_the_staff_list_is_someone_never_an_id():
            replaces="pat-ember", status="published", created_by_role=PM)
     cover = next(t for t in todo.items(context(db, STAFF, "sky-larch", staff=without_pat), now=NOW)
                  if t.key.startswith("cover-"))
-    assert cover.title == "Cover Thu Dec 17, 12:45 PM AR - Afternoon Group for someone"
+    assert cover.title == "Cover AR - Afternoon Group for someone"
     assert not any("pat-ember" in f"{t.title} {t.detail}" for t in [*manager, cover])
     # On the staff list, they're named as before.
     assert todo._who(context(db, PM), "pat-ember", set()) == "Pat E."
@@ -334,7 +337,8 @@ def test_a_program_manager_sees_drafts_and_groups_with_no_instructor():
     assert (drafts.title, drafts.when, drafts.page, drafts.params) == ("Publish 1 draft", "Mon, Dec 21", "assign",
                                                                        {"tab": "drafts"})
     open_ = next(t for t in found if t.title == "Find an instructor for AR - Open Group")
-    assert (open_.action, open_.params, open_.when) == ("assign", {"event": "open"}, "Fri, Dec 18, 9:00 AM")
+    assert (open_.action, open_.params, open_.when) == ("assign", {"event": "open"}, "Fri, Dec 18")
+    assert open_.detail == "9:00 AM–11:00 AM · The Ranch"  # the hours once, under the day
     # Another program's manager isn't asked about Recreation's groups.
     assert todo.items(context(db, PM, programs=["Equestrian"]), now=NOW) == []
     # Leadership only looks at today and tomorrow; Friday's open group isn't theirs yet.
@@ -366,6 +370,85 @@ def test_leadership_decides_the_exceptions_only_leadership_can_approve():
                              dismissed={hits.iloc[1]["key"]})) == ["Decide on 1 exception only Leadership can approve"]
     ops = todo.items(context(db, "Lodge & operations", violations=hits, evs=evs), now=NOW)
     assert titles(ops) == ["Fix 1 double-booked room this week"] and ops[0].detail == "MPR1"
+
+
+# ---------------------------------------------------------------------------
+# Each fact once, and what comes first
+# ---------------------------------------------------------------------------
+def test_an_availability_request_says_its_dates_once():
+    db = fresh()
+    ask_for_january(db)
+    db.add("availability_requests", PM, "Asked Recreation instructors for the winter", title="Winter season",
+           audience="instructors", department="Recreation", first_day=date(2027, 1, 4), last_day=date(2027, 3, 28),
+           due_day=date(2026, 12, 23), status="open", created_by_role=PM)
+    found = {t.title.replace(ui.NBSP, " "): t.detail.replace(ui.NBSP, " ")  # a date is kept on one line
+             for t in todo.items(context(db, STAFF, "pat-ember"), now=NOW) if t.key.startswith("avail-")}
+    # The month in the title, its dates under it; dates in the title, the request's name under it.
+    assert found == {"Send your availability for January": "Jan 4 – Jan 31",
+                     "Send your availability for Jan 4 – Mar 28": "Winter season"}
+
+
+def test_an_offered_shift_says_its_day_once_and_its_hours_once():
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch"])
+    [pick] = [t for t in todo.items(context(db, STAFF, "sky-larch"), now=NOW) if t.action == "offer"]
+    assert (pick.when, pick.detail) == ("Fri, Dec 18", "9:00 AM–11:00 AM · The Ranch · needs someone on it")
+
+
+def test_a_shift_today_comes_before_something_due_today():
+    """A day with no time counts as the end of that day: the 9:00 AM group today is listed before the
+    availability due today (it came first, as if due at midnight)."""
+    db = fresh()
+    db.add("availability_requests", PM, "Asked Recreation instructors for January", title="January",
+           audience="instructors", department="Recreation", first_day=date(2027, 1, 4),
+           last_day=date(2027, 1, 31), due_day=TODAY, status="open", created_by_role=PM)
+    found = todo.items(context(db, STAFF, "pat-ember"), now=NOW)
+    assert titles(found)[:2] == ["Confirm AR - Morning Group", "Send your availability for January"]
+
+
+def test_someone_who_cant_make_a_shift_comes_before_a_group_nobody_was_teaching():
+    """Weighed by kind: a shift someone just dropped out of is asked about before a group with no instructor,
+    even one that starts earlier the same day."""
+    db = fresh()
+    evs = events(ev("AR - Open Group", start="2026-12-16 09:00", end="2026-12-16 10:00", notes="NOT STAFFED",
+                    event_id="open"),
+                 ev("AR - Morning Group", start="2026-12-16 10:00", end="2026-12-16 11:00", staff=["pat-ember"],
+                    event_id="today"))
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "today", store.DECLINED)
+    found = todo.items(context(db, PM, programs=["Recreation"], evs=evs), now=NOW)
+    assert [t.key for t in found][:2] == ["declined-today-pat-ember", "noinst-programs"]
+
+
+def test_volunteer_spots_are_the_volunteer_teams_job_and_a_managers_information():
+    db = fresh()
+    evs = events(ev("HR - Sample Lesson", start="2026-12-16 10:00", end="2026-12-16 11:00", event_type="session",
+                    staff=["sky-larch", "wren-vale"], event_id="lesson"),
+                 ev("HR - Early Lesson", start="2026-12-16 08:00", end="2026-12-16 09:00", event_type="session",
+                    staff=["sky-larch"], notes="Interns/Volunteer: 2 needed", event_id="early"))
+    evs["cals"] = [["equestrian"] for _ in range(len(evs))]  # on the calendars the volunteer team looks after
+    db.confirm_shift(VOL, "wren-vale", "wren-vale", "lesson", store.DECLINED)
+    # The volunteer team: the volunteer who can't make it first, then the spots to fill (the first starts earlier).
+    team_ = todo.items(context(db, "Volunteer team", evs=evs), now=NOW)
+    assert [(t.key, t.info) for t in team_] == [("declined-lesson-wren-vale", False), ("vol-spots", False)]
+    assert team_[1].title == "Fill 3 volunteer spots in the next 3 days"
+    # A program manager: for their information only, after anything to do, and never counted as a thing to do.
+    [spots] = todo.items(context(db, PM, programs=["Recreation"], evs=evs), now=NOW)
+    assert (spots.key, spots.info, spots.title) == ("vol-spots", True, "3 volunteer spots still open in the next 3 days")
+    assert todo.headline([spots]) == "Nothing to do. You're all set."
+
+
+def test_a_spot_a_volunteer_picked_up_is_next_on_their_schedule():
+    db = fresh()
+    db.add("assignments", PM, "Wren picked up a spot", event_id="sky", kind=store.VOLUNTEER, value="wren-vale",
+           status="published", created_by_role=PM)
+    ctx = context(db, VOL, "wren-vale")
+    assert todo.next_up(ctx, now=NOW) == "Next on your schedule: AR - Sky Group, tomorrow, 9:00 AM."
+    # Nothing ahead: says where the schedule Roundup has stops, never "in the dates loaded".
+    assert todo.next_up(context(fresh(), VOL, "wren-vale"), now=NOW) == "Nothing else booked through Tue Dec 22."
+
+
+def test_confirm_all_says_both_for_two():
+    assert [answer.confirm_all_label(n) for n in (1, 2, 3)] == ["Confirm", "Confirm both", "Confirm all 3 shifts"]
 
 
 # ---------------------------------------------------------------------------

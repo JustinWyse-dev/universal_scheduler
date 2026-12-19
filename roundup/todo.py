@@ -11,8 +11,9 @@ Each role gets the few things that are theirs, most urgent first:
 - **Program manager** (their programs; every program when none are picked): availability answers, time
   off and hours to approve, drafts to publish, someone who can't make a shift (find someone else); all
   three counted by avail.waiting, as Team availability, Assignments and the page menu count them. Then
-  lessons with nobody to teach them in the next 7 days, volunteer spots still open in the next 3 days,
-  people who haven't answered an availability request that's nearly due, and conflicts this week.
+  lessons with nobody to teach them in the next 7 days, people who haven't answered an availability
+  request that's nearly due, and conflicts this week; volunteer spots still open in the next 3 days are
+  for their information (the volunteer team fills them).
 - **Leadership**: conflicts only Leadership can approve as an exception, the rest of this week's
   conflicts, and lessons with no instructor today and tomorrow.
 - **Volunteer team**: volunteer spots open in the next 3 days, a volunteer who can't make a shift (never
@@ -23,7 +24,9 @@ Each role gets the few things that are theirs, most urgent first:
 
 Every item says what to do in a few words, when it's due ("due today", "due Fri, Jan 8", "2 days late"),
 and where to do it: a page, the Assign pop-up for one event, or Confirm and Can't make it right on Home
-(store.Store.confirm_shift writes the answer).
+(store.Store.confirm_shift writes the answer). Each fact is said once: the day in "when", the hours and
+place in the detail. The list puts today's and late ones first, then by kind (KIND_ORDER: someone who can't
+make a shift and a lesson with no instructor come before approvals, drafts and conflicts).
 """
 from __future__ import annotations
 
@@ -45,6 +48,10 @@ HOLD_DAYS = 14                    # bookings on hold or requested, coming up
 SHOWN = 5                         # rows Home shows before "Show all"
 PERSONAL = ("Staff member", "Volunteer")
 PLANNERS = ("Leadership", "Program manager", "Volunteer team", "Lodge & operations", "Group reservations")
+# What an instructor teaches: "no instructor" means one of these with nobody to teach it. A duty or shift with
+# nobody on it needs someone too, but it isn't a lesson (Home counts it with what needs people).
+TEACH_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")
+HOLD_STATUSES = ("hold", "request")
 
 
 @dataclass
@@ -266,10 +273,16 @@ def _availability(plans: planning.Plans, person: dict, today: date) -> list[Todo
             continue  # sent (one waiting for approval shows on My availability)
         due = planning._d(req["due_day"])
         again = status == "declined"
+        # Each fact once: the dates go in the detail only when the title names the month instead.
+        period = _period_name(req)
+        dates = avail.period_text(req)
+        bits = [str(req["title"])] if str(req["title"]).strip() != period else []
+        bits += [dates] if period != dates else []
+        bits += ["the last one was sent back"] if again else []
         out.append(Todo(
             key=f"avail-{req['id']}", icon="requests", page="my-availability",
-            title=f"Send your availability {'again ' if again else ''}for {_period_name(req)}",
-            detail=f"{req['title']} · {avail.period_text(req)}" + (" · the last one was sent back" if again else ""),
+            title=f"Send your availability {'again ' if again else ''}for {period}",
+            detail=" · ".join(bits),
             due=due, when=due_words(due, today), urgency=urgency(due, today),
             label="Send it again" if again else "Send availability"))
     return out
@@ -301,9 +314,11 @@ def to_confirm(ctx, staff_id: str, now: datetime) -> pd.DataFrame:
 
 
 def _shift(ev: dict, staff_id: str, today: date) -> Todo:
+    """One shift to confirm. Each fact once: the day goes in `when` ("today"), the hours and place in the
+    detail ("9:00 AM–11:00 AM · The Ranch")."""
     d = pd.Timestamp(ev["start"]).date()
     return Todo(key=f"shift-{ev['event_id']}-{staff_id}", title=f"Confirm {ev['title']}", detail=_event_line(ev),
-                due=pd.Timestamp(ev["start"]).to_pydatetime(), when=at_words(ev, today), urgency=urgency(d, today),
+                due=pd.Timestamp(ev["start"]).to_pydatetime(), when=day_words(d, today), urgency=urgency(d, today),
                 icon="date", action="confirm", event_ids=(ev["event_id"],), staff_id=staff_id)
 
 
@@ -321,8 +336,8 @@ def _shifts(ctx, staff_id: str, now: datetime) -> list[Todo]:
             item = _shift(ev, staff_id, today)
             item.key = f"cover-{ev['event_id']}-{staff_id}"
             item.icon = "people"
-            item.title = (f"Cover {d:%a %b} {d.day}, {at_words(ev, today).split(', ')[-1]} {ev['title']} "
-                          f"for {_who(ctx, instead, vols, start=False)}")
+            # The day is in `when` and the hours in the detail, as for any shift: the title says whose it is.
+            item.title = f"Cover {ev['title']} for {_who(ctx, instead, vols, start=False)}"
             item.detail = f"{_event_line(ev)} · you're taking it over"
             out.append(item)
         elif d <= today + timedelta(days=1):
@@ -384,8 +399,9 @@ def _offers(ctx, staff_id: str, now: datetime) -> list[Todo]:
         due = pd.Timestamp(ev["start"]).to_pydatetime()
         if r["status"] == OFFER_OPEN and offers.still_needed(ev, r["kind"]):
             out.append(Todo(key=f"offer-{r['id']}", title=f"Pick up {ev['title']}",
-                            detail=f"{line} · {offers.NEED_WORDS.get(r['kind'], 'needs someone')}", due=due,
-                            when=at_words(ev, today), urgency=urgency(d, today), icon="add", action="offer",
+                            # The day in `when`, the hours and place in the detail (each fact once).
+                            detail=f"{_event_line(ev)} · {offers.NEED_WORDS.get(r['kind'], 'needs someone')}",
+                            due=due, when=day_words(d, today), urgency=urgency(d, today), icon="add", action="offer",
                             event_ids=(ev["event_id"],), staff_id=staff_id, offer_id=int(r["id"])))
         elif r["status"] == OFFER_GONE:
             out.append(Todo(key=f"offer-gone-{r['id']}", title=f"Taken: {ev['title']}",
@@ -497,9 +513,8 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
     sts = readiness.statuses(win, _volunteers(ctx))
     hits = [e for e in win.sort_values("start").to_dict("records")
             if sts[e["event_id"]].key == readiness.NO_INSTRUCTOR and e["event_id"] not in skip]
-    teach_types = (*C.PROGRAM_EVENT_TYPES, "training")
-    lessons = [e for e in hits if e["event_type"] in teach_types]
-    others = [e for e in hits if e["event_type"] not in teach_types]
+    lessons = [e for e in hits if e["event_type"] in TEACH_TYPES]
+    others = [e for e in hits if e["event_type"] not in TEACH_TYPES]
     one = "lesson" if lessons and all(e["event_type"] == "individual lesson" for e in lessons) else "program"
     span = "today or tomorrow" if days == 2 else f"in the next {days} days"
     out = []
@@ -512,7 +527,8 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
                     icon="teach" if lessons is group else "staff", count=len(group),
                     event_ids=tuple(e["event_id"] for e in group),
                     detail=_first_titles(group, today) if len(group) > 1 else _event_line(group[0]),
-                    when=f"first one {at_words(group[0], today)}" if len(group) > 1 else at_words(group[0], today))
+                    # One: the day here and its hours in the detail (each fact once).
+                    when=f"first one {at_words(group[0], today)}" if len(group) > 1 else day_words(d, today))
         if manager:
             item.title = (f"Find {who} for {group[0]['title']}" if len(group) == 1
                           else f"Find {who} for {plural(len(group), noun, nouns)}")
@@ -531,6 +547,8 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
 
 
 def _volunteer_spots(ctx, events: pd.DataFrame, now: datetime, *, team: bool) -> Todo | None:
+    """Volunteer spots still open soon. The volunteer team fills them; a program manager sees them for their
+    information only (listed last, not counted as a thing to do)."""
     today = now.date()
     found = needs_mod.open_needs(_fold_ski(ctx, _not_over(events, now, VOLUNTEER_DAYS)))
     found = found[found["kind"] == "volunteers"] if not found.empty else found
@@ -539,14 +557,17 @@ def _volunteer_spots(ctx, events: pd.DataFrame, now: datetime, *, team: bool) ->
     spots = int(found["count"].sum())
     first = found.iloc[0]["date"]
     evs = [{"start": r["start"], "title": f"{r['title']} ({r['count']})"} for r in found.to_dict("records")]
+    n = found["event_id"].nunique()
     title = (f"Fill {plural(spots, 'volunteer spot')} in the next {VOLUNTEER_DAYS} days" if team
-             else f"Check {plural(spots, 'open volunteer spot')} in the next {VOLUNTEER_DAYS} days")
-    return Todo(key="vol-spots", title=title, detail=_first_titles(evs, today)
+             else f"{plural(spots, 'volunteer spot')} still open in the next {VOLUNTEER_DAYS} days")
+    # One booking: its day is already in `when`, so the detail is its title alone (each fact once).
+    what = evs[0]["title"] if n == 1 and len(evs) == 1 else _first_titles(evs, today)
+    return Todo(key="vol-spots", title=title, detail=what
                 + ("" if team else " · the volunteer team fills them in HandsOn Connect"),
-                due=first, when=_first(found["event_id"].nunique(), day_words(first, today)),
+                due=first, when=_first(n, day_words(first, today)),
                 urgency=urgency(first, today), count=spots,
                 icon="volunteer", page="needs", params={"tab": "volunteers"}, label="Open needs",
-                event_ids=tuple(dict.fromkeys(found["event_id"])))
+                event_ids=tuple(dict.fromkeys(found["event_id"])), info=not team)
 
 
 def _follow_up(ctx, audience: str, team: set[str] | None, today: date) -> list[Todo]:
@@ -674,6 +695,13 @@ def _volunteer_team(ctx, now: datetime) -> list[Todo]:
     return out
 
 
+def on_hold(events: pd.DataFrame, first: date) -> pd.DataFrame:
+    """Bookings on hold or requested that start from `first` through the next HOLD_DAYS days, soonest first:
+    what To do asks Lodge & operations and Group reservations to follow up on, and what Home's tile counts."""
+    found = _on_days(events, first, first + timedelta(days=HOLD_DAYS - 1))
+    return found[found["status"].isin(HOLD_STATUSES)].sort_values("start") if not found.empty else found
+
+
 def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
     """Lodge & operations and Group reservations."""
     today = now.date()
@@ -702,13 +730,14 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
                         due=first, when=_first(len(busy), day_words(first, today)), urgency=urgency(first, today),
                         count=len(busy), icon="lodge", page="programs", params={"cal": "lodge"}, label="Turnovers",
                         event_ids=tuple(dict.fromkeys(i for ids in busy["event_ids"] for i in ids))))
-    holds = _on_days(scoped, today, today + timedelta(days=HOLD_DAYS - 1))
-    holds = holds[holds["status"].isin(["hold", "request"])].sort_values("start") if not holds.empty else holds
+    holds = on_hold(scoped, today)
     if not holds.empty:
         evs = holds.to_dict("records")
         first = evs[0]["start"].date()
+        # One booking: its day is already in `when`, so the detail is its title alone (each fact once).
         out.append(Todo(key="holds", title=f"Follow up on {plural(len(evs), 'booking')} on hold or requested",
-                        detail=_first_titles(evs, today), due=first, when=_first(len(evs), day_words(first, today)),
+                        detail=evs[0]["title"] if len(evs) == 1 else _first_titles(evs, today), due=first,
+                        when=_first(len(evs), day_words(first, today)),
                         urgency=urgency(first, today), count=len(evs), icon="waiting", action="details",
                         label="See them", event_ids=tuple(e["event_id"] for e in evs)))
     return out
@@ -717,11 +746,36 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
 # ---------------------------------------------------------------------------
 # The list
 # ---------------------------------------------------------------------------
+# What comes first among a planner's things to do, by the start of the item's key: a shift someone can't make,
+# then a lesson with no instructor, then approvals, drafts, conflicts (and double-bookings), lodge turnovers and
+# holds, follow-ups (and the HandsOn Connect file), and volunteer spots. Anything else (a person's own shifts
+# and availability) after them.
+KIND_ORDER = (("declined-", 0), ("noinst-", 1), ("approve", 2), ("drafts", 3), ("conflicts", 4), ("lead-approve", 4),
+              ("double-", 4), ("turnovers", 5), ("holds", 5), ("follow-", 6), ("hoc", 6), ("vol-spots", 7))
+OTHER_KINDS = 8
+
+
+def _kind_rank(t: Todo) -> int:
+    return next((rank for prefix, rank in KIND_ORDER if t.key.startswith(prefix)), OTHER_KINDS)
+
+
+def _due_at(t: Todo) -> pd.Timestamp:
+    """When it's due, to sort by: a day with no time counts as the end of that day, so a lesson at 2:15 PM
+    today comes before something due "today"."""
+    if t.due is None:
+        return pd.Timestamp.max
+    if isinstance(t.due, datetime):
+        return pd.Timestamp(t.due)
+    if isinstance(t.due, date):
+        return pd.Timestamp(datetime.combine(t.due, time.max))
+    return pd.Timestamp(t.due)
+
+
 def _sort_key(t: Todo):
     """Most urgent first (today's and late ones), then the rest; within each, a shift offered to the person
-    comes first (first come, first served), then by how soon. Information last."""
-    due = pd.Timestamp(t.due) if t.due is not None else pd.Timestamp.max
-    return (t.info, t.urgency > 0, t.action != "offer", t.urgency, due, t.title)
+    comes first (first come, first served), then by kind (KIND_ORDER: a shift someone can't make or a lesson
+    with no instructor before anyone else's job), then by how soon. Information last."""
+    return (t.info, t.urgency > 0, t.action != "offer", _kind_rank(t), t.urgency, _due_at(t), t.title)
 
 
 def items(ctx, now: datetime | None = None, dismissed=frozenset()) -> list[Todo]:
@@ -757,8 +811,22 @@ def headline(todos: list[Todo]) -> str:
     return f"You have {plural(len(work), 'thing')} to do. First: {title}{when}."
 
 
+def _last_loaded(ctx) -> date | None:
+    """The last day the loaded schedule covers (the snapshot's window, else its last booking)."""
+    window = getattr(ctx.snap, "window", None) or (None, None)
+    last = window[1] if len(window) > 1 else None
+    try:
+        if last:
+            return pd.Timestamp(last).date()
+    except (ValueError, TypeError):
+        pass
+    events = ctx.snap.events
+    return None if events.empty else pd.Timestamp(events["end"].max()).date()
+
+
 def next_up(ctx, now: datetime | None = None) -> str:
-    """For the empty list: the next thing on a person's own schedule ('' for the people who plan)."""
+    """For the empty list: the next thing on a person's own schedule ('' for the people who plan). A spot a
+    volunteer picked up counts (planning.on_mask), as everywhere else."""
     if ctx.view.role not in PERSONAL or not ctx.view.staff_id:
         return ""
     now = now or now_for(ctx.snap.mode, ctx.default_day)
@@ -766,9 +834,10 @@ def next_up(ctx, now: datetime | None = None) -> str:
     if events.empty:
         return ""
     mine = rules.active(events)
-    mine = mine[(mine["start"] >= pd.Timestamp(now)) & mine["staff"].apply(lambda s: ctx.view.staff_id in s).astype(bool)
+    mine = mine[(mine["start"] >= pd.Timestamp(now)) & planning.on_mask(mine, ctx.view.staff_id)
                 & (mine["event_type"] != "time off")].sort_values("start")
     if mine.empty:
-        return "Nothing else on your schedule in the dates loaded."
+        last = _last_loaded(ctx)
+        return f"Nothing else booked through {last:%a %b} {last.day}." if last else "Nothing else booked."
     ev = mine.iloc[0]
     return f"Next on your schedule: {ev['title']}, {at_words(ev, now.date())}."

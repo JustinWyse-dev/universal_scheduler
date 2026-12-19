@@ -10,7 +10,12 @@ a program manager their own program or the whole center), then the schedule with
 the few things that need attention first, who is on duty, and availability answers waiting. Everything
 else (tomorrow, who's working, vehicles and rooms) is one tab away under the schedule.
 
-For a staff member or a volunteer: then their own day ("My day") and what's coming up.
+For a staff member or a volunteer: then their own day ("My day") and what's coming up, each booking a button
+that opens its details. One they said they can't make stays listed, muted, with "I can make it after all".
+With nothing to do and nothing booked, one empty state with the next step ("Tell us when you're free").
+
+The tiles count what they open: red is a lesson or program with no instructor; a duty or shift with nobody on
+it needs people (orange). The approvals tile is the one count To do and the menu show (avail.to_approve).
 
 The day is shared with Calendar and Program schedules and kept in the address. Ski lessons show once:
 from the ski sheet (with the instructor) on days it covers, from Salesforce on days it doesn't yet
@@ -31,7 +36,7 @@ from .. import avail, icons, offers, overlay, people, planning, readiness, rules
 from .. import needs as needs_mod
 from .. import store as rstore
 from . import answer, offer
-from .my_schedule import UNMATCHED
+from .my_schedule import UNMATCHED, given_up
 from .programs import _cell
 
 PAGE = "home"
@@ -167,7 +172,8 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
         answer.buttons(ctx, ctx.by_id[t.event_ids[0]], t.staff_id, k, name=t.title, spot=spot)
     elif t.action == "confirm_all":
         answer.confirm_all(ctx, t.event_ids, t.staff_id, f"{k}-all", spot)
-        ui.name_button(f"{k}-all", f"Confirm all: {t.title}")
+        n = sum(1 for i in t.event_ids if i in ctx.by_id)  # as the button counts them: its words start its name
+        ui.name_button(f"{k}-all", f"{answer.confirm_all_label(n)}: {t.title}")
     if t.action == "details" or (t.action in ("confirm", "assign", "offer") and t.event_ids):
         label = t.label if t.action == "details" else "Details"
         heading = t.title if len(t.event_ids) > 1 else ""
@@ -190,7 +196,9 @@ def _todo_row(ctx: ui.Context, t: todo.Todo, k: str, note: str = "") -> None:
     under them on a phone). `k` is the row's own key, from the to-do itself and never its place in the list, so
     it is the same row from one run to the next. `note` (HTML) goes under its words."""
     spot = ("todo", k, t)
-    with st.container(key=f"rb_todo_u{t.urgency}{'i' if t.info else ''}_{k}", border=True):
+    # Today's and late ones get the accent edge (rb_todo_u0); something for information never does.
+    edge = 2 if t.info else t.urgency
+    with st.container(key=f"rb_todo_u{edge}{'i' if t.info else ''}_{k}", border=True):
         if ui.is_phone():
             st.markdown(_todo_text(t, note), unsafe_allow_html=True)
             with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_todo_act_{k}"):
@@ -248,20 +256,26 @@ def _done_details(t: todo.Todo, ids: list[str], k: str) -> None:
     ui.name_button(f"{k}-see", f"Details: {t.title}")
 
 
-def _todo_panel(ctx: ui.Context) -> None:
+def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: bool = True,
+                empty_day: date | None = None) -> None:
     """What this person has to do, most urgent first: the bottom line, then up to five rows ("Show all").
     An answer just given (Confirm, Can't make it, Pick it up, No thanks) says what it did in its row's place,
     one after another, until the next other click. One block of its own whose rows keep their places
-    (placed()), so an answer redraws only its own row and nothing under it moves into another's place."""
-    found = todo.items(ctx, dismissed=ui.dismissed())
+    (placed()), so an answer redraws only its own row and nothing under it moves into another's place.
+    With nothing to do, a staff member or volunteer is told what's next on their schedule, unless the page
+    already lists it under the day or Coming up (`next_up` False); with nothing booked either (`empty_day`),
+    the one empty state with the next step (_nothing_booked)."""
+    found = todo.items(ctx, dismissed=ui.dismissed()) if found is None else found
     done = answer.take_done("todo")
     kept = _answers("todo", done)
     with st.container(key="home_todo_list"):
         ui.section("To do")
         if found:
             st.markdown(f"<p class='rb-todo-sum'>{_words(todo.headline(found))}</p>", unsafe_allow_html=True)
+        elif empty_day is not None:
+            _nothing_booked(ctx, empty_day)
         else:
-            nxt = todo.next_up(ctx)
+            nxt = todo.next_up(ctx) if next_up else ""
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing to do. You're all set."
                         + (f"<br><span class='rb-muted'>{html.escape(nxt)}</span>" if nxt else "") + "</span></div>",
                         unsafe_allow_html=True)
@@ -642,8 +656,27 @@ def _tile_button(i: int, t: dict, day: date) -> None:
 TILE_WORDS_MAX = 15
 
 
-def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, found: pd.DataFrame,
-           day: date) -> None:
+def _says(n: int, one: str, many: str) -> str:
+    """A tile's words after its number, in a real plural: 'vehicle in use' for 1, 'vehicles in use'."""
+    return one if n == 1 else many
+
+
+def _is_lodge(room) -> bool:
+    return str(room).lower().startswith("lodge room")
+
+
+def _lodge_tile(recs: list[dict]) -> dict:
+    """Lodge rooms booked on the day, each room once; opens the bookings that hold them."""
+    lodge_ev = [e for e in recs if any(_is_lodge(r) for r in e["rooms"])]
+    n = len({r for e in lodge_ev for r in e["rooms"] if _is_lodge(r)})
+    return {"n": n, "label": _says(n, "lodge room", "lodge rooms"), "icon": "lodge",
+            "ids": [e["event_id"] for e in lodge_ev], "help": "Lodge rooms booked on this day."}
+
+
+def day_tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, found: pd.DataFrame,
+              day: date, events: pd.DataFrame | None = None) -> list[dict]:
+    """The day's numbers for this role, each with the words after it ("label") and the events it opens
+    ("ids"), or the page it opens ("page"). `events` is what the role looks at (ctx.events when None)."""
     role = ctx.view.role
     progs = day_live[day_live["event_type"].isin(C.PROGRAM_EVENT_TYPES)]
     work = rules._work(day_live)
@@ -653,22 +686,28 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
     def need_ids(*kinds: str) -> list:
         return list(found.loc[found["kind"].isin(kinds), "event_id"]) if not found.empty else []
 
-    # The same statuses as every card: red = nobody teaching, orange = short of volunteers, staff or a horse.
+    # The same statuses as every card: red = a lesson or program nobody is teaching; orange = short of
+    # volunteers, staff or a horse, or a duty or shift with nobody on it (it needs someone, but it isn't a lesson).
     sts = readiness.statuses(day_live, ctx.volunteer_ids)
-    no_inst = [i for i, s in sts.items() if s.applies and s.key == readiness.NO_INSTRUCTOR]
+    types = dict(zip(day_live["event_id"], day_live["event_type"])) if not day_live.empty else {}
+    no_one = [i for i, s in sts.items() if s.applies and s.key == readiness.NO_INSTRUCTOR]
+    no_inst = [i for i in no_one if types.get(i) in todo.TEACH_TYPES]
     vol_ids = ([i for i, s in sts.items() if s.applies and s.key == readiness.NEEDS]
+               + [i for i in no_one if i not in no_inst]
                if role != "Volunteer team" else list(dict.fromkeys(need_ids("volunteers"))))
     conf = {"n": n_conf, "label": "conflict" if n_conf == 1 else "conflicts", "icon": "warning", "ids": conf_ids,
             "tone": "k" if n_conf else "g", "help": "Double-bookings and other rule conflicts on this day."}
     # Each tile is a number and a word or two, short enough for one line in the narrowest tile (TILE_WORDS_MAX);
     # the help says in full what it counts.
     red = {"n": len(no_inst), "label": "no instructor", "icon": "needs", "ids": no_inst,
-           "tone": "r" if no_inst else "g", "help": "Bookings on this day with nobody to teach them yet."}
+           "tone": "r" if no_inst else "g", "help": "Lessons, programs and trainings on this day with nobody to teach "
+                                                    "them yet."}
     if role == "Volunteer team":
         orange = {"n": len(vol_ids), "label": "to fill", "help": "Bookings on this day still short of volunteers."}
     else:
         orange = {"n": len(vol_ids), "label": "needs people" if len(vol_ids) == 1 else "need people",
-                  "help": "Bookings on this day still short of staff, volunteers or a horse."}
+                  "help": "Bookings on this day still short of staff, volunteers or a horse, and duties or shifts "
+                          "with nobody on them."}
     orange.update({"icon": "volunteer", "ids": vol_ids, "tone": "o" if vol_ids else "g"})
     programs = {"n": len(progs), "label": "booking" if len(progs) == 1 else "bookings", "icon": "date",
                 "ids": list(progs["event_id"]), "help": "Programs, groups and lessons on this day."}
@@ -679,25 +718,27 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
                  orange, programs, conf]
     elif role == "Lodge & operations":
         recs = day_live.to_dict("records")
-        lodge_ev = [e for e in recs if any(str(r).lower().startswith("lodge room") for r in e["rooms"])]
         veh_ev = [e for e in recs if e["vehicles"]]
-        room_ev = [e for e in recs if any(not str(r).lower().startswith("lodge room") for r in e["rooms"])]
-        n_lodge = len({r for e in lodge_ev for r in e["rooms"] if str(r).lower().startswith("lodge room")})
-        tiles = [{"n": n_lodge, "label": "lodge room" if n_lodge == 1 else "lodge rooms", "icon": "lodge",
-                  "ids": [e["event_id"] for e in lodge_ev], "help": "Lodge rooms booked on this day."},
-                 {"n": len({v for e in veh_ev for v in e["vehicles"]}), "label": "vehicles in use", "icon": "vehicle",
+        room_ev = [e for e in recs if any(not _is_lodge(r) for r in e["rooms"])]
+        n_veh = len({v for e in veh_ev for v in e["vehicles"]})
+        n_rooms = sum(1 for e in room_ev for r in e["rooms"] if not _is_lodge(r))
+        tiles = [_lodge_tile(recs),
+                 {"n": n_veh, "label": _says(n_veh, "vehicle in use", "vehicles in use"), "icon": "vehicle",
                   "ids": [e["event_id"] for e in veh_ev], "help": "Vehicles booked on this day."},
-                 {"n": sum(1 for e in room_ev for r in e["rooms"] if not str(r).lower().startswith("lodge room")),
-                  "label": "room bookings", "icon": "room", "ids": [e["event_id"] for e in room_ev],
-                  "help": "Rooms booked on this day, outside the lodge."}, conf]
+                 {"n": n_rooms, "label": _says(n_rooms, "room booking", "room bookings"), "icon": "room",
+                  "ids": [e["event_id"] for e in room_ev], "help": "Rooms booked on this day, outside the lodge."},
+                 conf]
     elif role == "Group reservations":
         groups = day_live[day_live["event_type"].isin(C.GROUP_EVENT_TYPES)]
-        pend = day_live[day_live["status"].isin(C.PENDING_STATUSES)]
-        tiles = [{"n": len(groups), "label": "groups" if len(groups) != 1 else "group", "icon": "group",
+        # On hold or requested from this day through the next two weeks: what To do asks them to follow up on.
+        held = todo.on_hold(ctx.events if events is None else events, day)
+        tiles = [{"n": len(groups), "label": _says(len(groups), "group", "groups"), "icon": "group",
                   "ids": list(groups["event_id"]), "help": "Group bookings on this day."},
-                 {"n": len(pend), "label": "pending", "icon": "waiting", "ids": list(pend["event_id"]),
-                  "help": "Bookings on hold or requested, not confirmed yet."},
-                 programs, conf]
+                 {"n": len(held), "label": "to follow up", "icon": "waiting",
+                  "ids": list(held["event_id"]) if not held.empty else [],
+                  "help": f"Bookings on hold or requested from this day through the next {todo.HOLD_DAYS} days: "
+                          "the ones To do asks you to follow up on."},
+                 _lodge_tile(day_live.to_dict("records")), conf]
     else:
         working = work["staff_id"].nunique() if not work.empty else 0
         second = {"n": working, "label": "on shift", "icon": "staff", "ids": list(work["event_id"]) if not work.empty
@@ -711,6 +752,12 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
                       "help": f"{avail.label(found)}." if waiting else "Nothing is waiting for your approval.",
                       "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""}
         tiles = [programs, second, red, orange, conf]
+    return tiles
+
+
+def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, found: pd.DataFrame,
+           day: date, events: pd.DataFrame | None = None) -> None:
+    tiles = day_tiles(ctx, day_live, conflicts, found, day, events)
     # The tones go first, in a block of their own that takes no room, so each tile is drawn in its tone.
     st.html(f"<style>{ui.tile_tones_css([t.get('tone', 'n') for t in tiles], ui.settings().contrast)}</style>")
     with st.container(key="rb_kpis", horizontal=True):
@@ -803,16 +850,60 @@ def _whole_center(ctx: ui.Context) -> bool:
 # ---------------------------------------------------------------------------
 # A staff member's or volunteer's own day
 # ---------------------------------------------------------------------------
-def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date) -> None:
-    """Everything a person is on this day (shifts too), each a button that opens its details. Each card
-    shows its status the same way as the Calendar (roundup/readiness.py)."""
+SOON_SHOWN = 8  # Coming up rows before "N more on My schedule"
+
+
+def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = False,
+              gone: set[str] | frozenset = frozenset()) -> None:
+    """Everything a person is on (shifts too), each a button that opens its details; under Coming up
+    (`dated`) each starts with its day. Each card shows its status the same way as the Calendar
+    (roundup/readiness.py). One they said they can't make (an id in `gone`) stays, muted, saying so, with
+    "I can make it after all" while it hasn't started: a tap by mistake is easy to take back."""
+    now = answer.now(ctx) if gone else None
+    sid = ctx.view.staff_id
     for n, e in enumerate(evs.to_dict("records")):
-        status = "" if e["status"] in ("confirmed", "cancelled") else f"{ui.status_text(e['status'])} · "
-        label = f"**{ui._md(_time_or_days(e, day))}** · {status}{ui._md(ui.card_text(e, ctx, names=True))}"
+        start = pd.Timestamp(e["start"])
+        when = _time_or_days(e, start.date() if dated else day)
+        when = f"{start:%a %b} {start.day} · {when}" if dated else when
+        k = ui.wkey("soon" if dated else "my", day, n, e["event_id"])
         cal = e.get("cal") or "other"
+        if e["event_id"] in gone:
+            # Grey (the "-sx-" card) and the words say why: never the color alone.
+            st.button(f"**{ui._md(when)}** · You said you can't make it · {ui._md(e['title'])}",
+                      key=f"evb-{cal}-c-sx-{k}", on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]),
+                      width="stretch")
+            if answer.can_answer(ctx, sid) and answer.answerable(e, now):
+                with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_gone_{k}"):
+                    answer.buttons(ctx, e, sid, f"home-gone-{k}", state="declined", name=answer.words(e))
+            continue
+        status = "" if e["status"] in ("confirmed", "cancelled") else f"{ui.status_text(e['status'])} · "
+        label = f"**{ui._md(when)}** · {status}{ui._md(ui.card_text(e, ctx, names=True))}"
         flag = ui.status_flag(ctx.status(e), e["event_id"] in ctx.conflict_ids)
-        st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{ui.wkey('my', day, n, e['event_id'])}",
+        st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{k}",
                   on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")
+
+
+def _with_given_up(evs: pd.DataFrame, gone: pd.DataFrame) -> pd.DataFrame:
+    """A person's bookings and the ones they said they can't make, in time order (each once)."""
+    if gone.empty:
+        return evs.sort_values(["start", "title"])
+    both = pd.concat([evs, gone[~gone["event_id"].isin(set(evs["event_id"]))]], ignore_index=True)
+    return both.sort_values(["start", "title"])
+
+
+def _nothing_booked(ctx: ui.Context, day: date) -> None:
+    """The one empty state for a person with nothing to do and nothing booked this day or the next 7, with
+    the next step: telling Roundup when they're free."""
+    nxt = todo.next_up(ctx)
+    later = nxt.startswith("Next on your schedule")
+    last = day + timedelta(days=7)
+    title = f"Nothing booked through {last:%a %b} {last.day}." if later else "Nothing booked yet."
+    line = nxt if later else "When you're booked on a lesson or shift, it shows here."
+    st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>{html.escape(title)}"
+                f"<br><span class='rb-muted'>{html.escape(line)}</span></span></div>", unsafe_allow_html=True)
+    if ui.PAGES.get("my-availability") is not None:
+        st.page_link(ui.PAGES["my-availability"], label="Tell us when you're free",
+                     icon=_PAGE_ICONS["my-availability"])
 
 
 def _personal(ctx: ui.Context) -> None:
@@ -826,27 +917,37 @@ def _personal(ctx: ui.Context) -> None:
     if not ctx.view.staff_id:
         st.info(UNMATCHED, icon=":material/link_off:")
         return
-    # What's waiting on them comes first: availability they've been asked for, shifts to confirm.
-    _todo_panel(ctx)
+    sid = ctx.view.staff_id
     mine = rules.active(ui.on_day(ctx.events, day))
-    mine = mine[planning.on_mask(mine, ctx.view.staff_id)]
-    ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
-    if mine.empty:
-        st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
-                    "</span></div>", unsafe_allow_html=True)
-    else:
-        _my_items(ctx, mine.sort_values(["start", "title"]), day)
-    ui.section("Coming up")
+    mine = mine[planning.on_mask(mine, sid)]
     soon = rules.active(ui.in_range(ctx.events, day + timedelta(days=1), day + timedelta(days=7)))
-    soon = soon[planning.on_mask(soon, ctx.view.staff_id)].sort_values("start")
-    if soon.empty:
-        st.caption("Nothing on your schedule in the next 7 days.")
+    soon = soon[planning.on_mask(soon, sid)].sort_values("start")
+    # What they said they can't make: off it now, but still listed (muted) so they can take it back.
+    gone = given_up(ctx, sid, day, day + timedelta(days=7))
+    gone_day = gone[gone["start"].dt.date <= day] if not gone.empty else gone
+    gone_soon = gone[gone["start"].dt.date > day] if not gone.empty else gone
+    found = todo.items(ctx, dismissed=ui.dismissed())
+    if not found and mine.empty and soon.empty and gone.empty:
+        # Nothing to do and nothing booked: one empty state with the next step, not three in a row.
+        _todo_panel(ctx, found, empty_day=day)
     else:
-        rows = [(f"{e['start']:%a %b} {e['start'].day}", _time_or_days(e, e["start"].date()), e["title"])
-                for e in soon.head(8).to_dict("records")]
-        st.markdown(_rows_html(rows), unsafe_allow_html=True)
-        if len(soon) > 8:
-            st.caption(f"{len(soon) - 8} more on My schedule.")
+        # What's waiting on them comes first: availability they've been asked for, shifts to confirm. What's
+        # next on their schedule is said there only when the page doesn't list it below.
+        _todo_panel(ctx, found, next_up=soon.empty and gone_soon.empty)
+        ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
+        if mine.empty and gone_day.empty:
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
+                        "</span></div>", unsafe_allow_html=True)
+        else:
+            _my_items(ctx, _with_given_up(mine, gone_day), day, gone=set(gone_day["event_id"]))
+        ui.section("Coming up")
+        later = _with_given_up(soon, gone_soon)
+        if later.empty:
+            st.caption("Nothing on your schedule in the next 7 days.")
+        else:
+            _my_items(ctx, later.head(SOON_SHOWN), day, dated=True, gone=set(gone_soon["event_id"]))
+            if len(later) > SOON_SHOWN:
+                st.caption(f"{len(later) - SOON_SHOWN} more on My schedule.")
     if ui.PAGES.get("my") is not None:
         st.page_link(ui.PAGES["my"], label="My schedule", icon=":material/arrow_forward:")
     ui.keep_day_in_address(day)
@@ -882,7 +983,7 @@ def render(ctx: ui.Context) -> None:
     shown = ctx.fold_ski(day_events)
     day_live = rules.active(shown)
     found = needs_mod.open_needs(day_live, day, day)
-    _tiles(ctx, day_live, conflicts, found, day)
+    _tiles(ctx, day_live, conflicts, found, day, events)
     on, view, focus = _filters(ctx, day_live)
     if focus:
         ids = set(found["event_id"]) | {i for v in conflicts["event_ids"] for i in v} | set(attention["event_id"])

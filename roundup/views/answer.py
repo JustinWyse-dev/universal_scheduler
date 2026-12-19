@@ -179,6 +179,11 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
     ui.name_button(k, f"Can't make it: {name}")
 
 
+def confirm_all_label(n: int) -> str:
+    """'Confirm' for one shift, 'Confirm both' for two, 'Confirm all 4 shifts' for more."""
+    return "Confirm" if n == 1 else ("Confirm both" if n == 2 else f"Confirm all {n} shifts")
+
+
 def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str, spot: tuple | None = None) -> None:
     """Confirm all of a few shifts at once."""
     if ctx.store is None:
@@ -186,7 +191,7 @@ def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str, spot: tuple | Non
     items = [(str(i), words(ctx.by_id[i])) for i in ids if i in ctx.by_id]
     if not items:
         return
-    st.button(f"Confirm all {len(items)}", key=key, icon=":material/done_all:", type="primary",
+    st.button(confirm_all_label(len(items)), key=key, icon=":material/done_all:", type="primary",
               on_click=_save, args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
                                     _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode, spot))
 
