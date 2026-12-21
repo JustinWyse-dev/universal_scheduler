@@ -1692,6 +1692,21 @@ _CANDIDATE_CHECKS = (check_no_double_booked_programs, check_bike_sharing, check_
                      check_block_capacity, check_time_blocks, check_weekdays_only, check_oc_groups_by_request)
 
 
+def out_of_season(program_code: str, d: date) -> str:
+    """Why a program can't be booked on a day for its season, in plain words ("Challenge Course runs in Spring,
+    Summer and Fall only."), or "" when it runs then. Find a time's reason, and what Booking's group schedule
+    says when it leaves an activity out."""
+    prog = C.PROGRAMS[program_code]
+    if season_for(d) not in prog["seasons"]:
+        runs = [name for name, _, _ in C.SEASONS if name in prog["seasons"]]
+        when = ", ".join(runs[:-1]) + " and " + runs[-1] if len(runs) > 1 else "".join(runs)
+        return f"{prog['name']} runs in {when} only."
+    if prog.get("ski_season_only") and not in_ski_season(d):
+        first, last = C.SKI_SEASON
+        return f"{prog['name']} runs in ski season only ({first:%b} {first.day} to {last:%b} {last.day})."
+    return ""
+
+
 def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
                       start_date: date, end_date: date, program_code: str, group_size: int,
                       support_level: str, booking_type: str = "day group") -> pd.DataFrame:
@@ -1758,11 +1773,8 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
     for cand in cands:
         cid, start, end, d = cand["event_id"], cand["start"], cand["end"], cand["start"].date()
         reasons, request_reasons, notes = [], [], []
-        season = season_for(d)
-        if season not in prog["seasons"]:
-            reasons.append(f"{prog['name']} isn't offered in {season} (config).")
-        elif prog.get("ski_season_only") and not in_ski_season(d):
-            reasons.append("Outside ski season.")
+        if season := out_of_season(program_code, d):
+            reasons.append(season)
         offers = portal[(portal["start"] < end) & (portal["end"] > start)]
         known = offers["spots_remaining"].dropna()
         spots = int(known.clip(lower=0).sum()) if not known.empty else None
