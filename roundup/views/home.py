@@ -669,17 +669,22 @@ def working_html(rows: list[dict], day: date) -> str:
     """The "Who's working" list as an HTML table that wraps: every title in full, each on a line with its start
     time, so nothing is cut at the table's edge beside the rail (a canvas table cut the long ones). Each name is a
     button, and the whole row reacts to a click, opening everything that person is on that day (ui.board_clicks
-    hands the click on). One department for everyone: no Department column. On a phone each row is a card."""
+    hands the click on). One department for everyone: nothing says it. Several (Leadership, Whole center): each
+    person's department sits under their role, so the table keeps its four columns and fits beside the rail with
+    extra-large text too (a fifth column was cut at the box's edge there). On a phone each row is a card."""
     one_dept = len({r["department"] for r in rows}) <= 1
-    heads = ["Name", "Role", *([] if one_dept else ["Department"]), "Hours", "Scheduled on"]
+    role_head = "Role" if one_dept else "Role and department"
+    heads = ["Name", role_head, "Hours", "Scheduled on"]
     body = []
     for r in rows:
         attr = ui.open_attr(r["ids"], f"{r['name']} · {day:%a %b} {day.day}")
         on = "".join(f"<div class='rb-line'><span class='rb-muted'>{html.escape(ui.keep_together(t))}</span>"
                      f"{ui.NBSP}{html.escape(title)}</div>" for t, title in r["on"])
         span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"])))
-        cells = [("Role", html.escape(r["role"])),
-                 *([] if one_dept else [("Department", html.escape(r["department"]))]),
+        role = html.escape(r["role"])
+        if not one_dept:
+            role += f"<div class='rb-muted'>{html.escape(r['department'])}</div>"
+        cells = [(role_head, role),
                  ("Hours", f"{span}<div class='rb-muted'>{_hours_words(r['hours'])}</div>"),
                  ("Scheduled on", on)]
         body.append(f"<tr{attr}><th scope='row' class='rb-name'><button type='button' class='rb-who'{attr}>"

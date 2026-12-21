@@ -79,9 +79,13 @@ def test_whos_working_says_every_booking_in_full_with_its_time_and_each_name_ope
     for when, title in rows[0]["on"]:  # every title whole, each on a line with its start time
         assert f"{when} {title}" in words
     assert "10:30 AM–6:30 PM" in words and "5.25 hours" in words and "1 hour" in words
-    # One department for everyone: the column would say the same thing on every row.
-    assert ">Department<" not in out and "data-label='Department'" not in out
-    assert ">Department<" in home.working_html([rows[0], {**rows[1], "department": "Adventure"}], SAT)
+    # One department for everyone: nothing says it, since it would say the same thing on every row.
+    assert "Department" not in out and "department" not in _text(out).lower()
+    # Several: each under its person's role, never a fifth column (extra-large text cut it at the box's edge).
+    several = home.working_html([rows[0], {**rows[1], "department": "Adventure"}], SAT)
+    assert ">Role and department<" in several and ">Department<" not in several
+    assert "data-label='Role and department'" in several and "intern Adventure" in _text(several)
+    assert several.count("<th scope='col'>") == 4
     # Each name is a button, and its row too, opening everything that person is on that day.
     buttons = re.findall(r"<button type='button' class='rb-who' data-rb-open=\"([^\"]+)\">([^<]+)</button>", out)
     assert [n for _, n in buttons] == ["Ash Example", "Bo Example"]
