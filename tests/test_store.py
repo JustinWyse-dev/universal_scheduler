@@ -254,6 +254,18 @@ def test_a_horse_out_or_over_its_limits_is_flagged():
     assert planning.horse_limits(plans, "Pepper") == (C.HORSE_DAILY_LIMIT, C.HORSE_WEEKLY_LIMIT)
 
 
+def test_swapping_a_horse_on_a_lesson_named_for_initials_ends_with_one_period():
+    """'Swap Pepper for another horse on Private lesson · M.S..' had two periods: a riding lesson's title ends in
+    its rider's initials."""
+    df = events(ev("Private lesson · M.S.", source="equestrian_schedule", event_type="session",
+                   equipment=["Dusty"], event_id="out"))
+    plans = _plans(horse_unavailable=[{"id": 1, "horse": "Dusty", "first_day": WED, "last_day": WED,
+                                       "reason": "Vet or farrier"}])
+    [hit] = [v for v in rules.check_horses(df, resources_df(("Dusty", "Dusty", "horse")), plans)
+             if v.rule_id == "horse_unavailable"]
+    assert hit.recommendation == "Swap Dusty for another horse on Private lesson · M.S."
+
+
 def test_no_plans_means_no_new_checks(sample_snapshot):
     s = sample_snapshot
     base = rules.run_all_checks(s.events, s.staff, s.resources, s.window)

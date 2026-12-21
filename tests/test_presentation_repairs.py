@@ -233,6 +233,17 @@ def test_a_title_that_ends_in_initials_ends_the_sentence_once(monkeypatch):
     assert not any(".." in s for s in said.values())
 
 
+def test_details_name_a_department_the_calendar_chip_does_not():
+    """Details led with "Equestrian Equestrian · individual lesson": the chip names the calendar, so a department
+    of the same name is left out; one the chip doesn't name stays."""
+    from roundup import calendars
+    cal = next(k for k in C.CALENDARS if calendars.label(k) == "Equestrian")
+    ev = {"department": "Equestrian", "event_type": "individual lesson"}
+    assert ui.kind_line(ev, [cal]) == ui.type_label(ev)
+    assert ui.kind_line({**ev, "department": "Lodge"}, [cal]) == f"Lodge · {ui.type_label(ev)}"
+    assert ui.kind_line({**ev, "department": ""}, [cal]) == ui.type_label(ev)
+
+
 def test_leadership_assigns_the_best_fit_from_details_and_it_counts_at_once(monkeypatch, reruns):
     """The owner, Dec 21, 2026: Leadership assigns instructors and fixes problems the way a program manager does,
     in every program, and its yes is final. Its Details offer the same best fit with Assign and publish, and one

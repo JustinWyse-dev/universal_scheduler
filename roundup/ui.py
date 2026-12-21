@@ -2949,13 +2949,22 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         st.link_button(label, url, icon=":material/open_in_new:", key=wkey("sheet", key, ev["event_id"]))
 
 
+def kind_line(ev, cals) -> str:
+    """Details' line beside the calendar chips: department · kind of booking. A department the chips already
+    name is left out ("Equestrian · individual lesson" beside the Equestrian chip read "Equestrian Equestrian")."""
+    dept = str(ev.get("department") or "")
+    named = {calendars.label(k).casefold() for k in cals}
+    return " · ".join(x for x in (dept if dept.casefold() not in named else "", type_label(ev)) if x)
+
+
 def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     """Full details for one event: what, when, where, who, any problems with a fix, and links. `fit`: shown on its
     own, so a booking that needs someone gets its best fit first (status_panel)."""
-    chips = "".join(cal_chip(k) for k in (ev.get("cals") or [ev.get("cal", "other")]))
+    cals = ev.get("cals") or [ev.get("cal", "other")]
+    chips = "".join(cal_chip(k) for k in cals)
     badge = "" if ev["status"] == "confirmed" else status_badge(ev["status"])
-    st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(ev['department'])} · "
-                f"{html.escape(type_label(ev))}</span>", unsafe_allow_html=True)
+    st.markdown(f"{chips}{badge}<span class='rb-muted'>{html.escape(kind_line(ev, cals))}</span>",
+                unsafe_allow_html=True)
     status_panel(ev, ctx, key, fit=fit)
     named = who(ev, ctx, short=False)
     rows = [("When", when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]

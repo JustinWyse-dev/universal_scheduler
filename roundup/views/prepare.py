@@ -331,7 +331,7 @@ def _withdraw_request(ctx: ui.Context, row_id: int, kind: str, what: str, where:
     except NotAllowed as e:
         assign.note(str(e), where, ok=False)
         return
-    assign.note(f"Withdrawn: {kind.lower()} on {what}.", where)
+    assign.note(f"Withdrawn: {kind.lower()} on {assign.full_stop(what)}", where)
 
 
 def _initials(name: str) -> str:

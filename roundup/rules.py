@@ -935,7 +935,7 @@ def check_horses(events: pd.DataFrame, resources: pd.DataFrame, plans) -> list[V
             found.append(Violation(
                 "horse_unavailable", RULE_NAMES["horse_unavailable"], d, (ev["event_id"],), h,
                 f"{h} is out on {_day(ev['start'])} ({why.lower()}) but is booked for {describe(ev)}.",
-                f"Swap {h} for another horse on {ev['title']}."))
+                f"Swap {h} for another horse on {str(ev['title']).rstrip('.')}."))  # a title may end in initials
         per_day.setdefault((h, d), []).append(ev)
         per_week.setdefault((h, week_start(d)), []).append(ev)
     for (h, d), evs in per_day.items():
