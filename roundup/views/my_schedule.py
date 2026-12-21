@@ -3,48 +3,68 @@
 What a staff member or volunteer opens on their phone: everything they're on (lessons, groups, shifts,
 duties, meetings), day by day, each one a tap away from its details, and under each shift whether
 they've confirmed it, with Confirm and Can't make it (views/answer.py; a program manager can answer
-for someone who phoned in). Something they can't make stays listed, marked so, with "I can make it after
-all". Then a calendar file to add to Outlook or a phone; a link to My availability (where weekly hours
-are sent) and "Ask for time off", which a program manager approves on Team availability. Neither time off
-nor Can't make it asks why.
+for someone who phoned in), and Confirm all when two or more wait. A booking during time off they asked
+for (or were given) in Roundup asks for no answer: a program manager finds cover. Something they can't
+make stays listed, marked so, with "I can make it after all". The week's hours count Monday to Sunday,
+spots picked up in Roundup too. Then a calendar file to add to Outlook or a phone; a link to My
+availability (where weekly hours are sent) and "Ask for time off", which a program manager approves on
+Team availability. Neither time off nor Can't make it asks why.
 
-Other roles pick a person (a manager checking someone's week). A staff member or volunteer Roundup can't
-match to anyone sees nothing personal and never a list of staff: only UNMATCHED. Drafts show only to
-people who plan.
+Other roles pick a person (a manager checking someone's week): the picker starts empty ("Pick a person"),
+a program manager's own programs first. A staff member or volunteer Roundup can't match to anyone sees
+nothing personal and never a list of staff: only UNMATCHED. Drafts show only to people who plan.
 """
 from __future__ import annotations
 
 import html
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 import streamlit as st
 
 from .. import config as C
 from .. import help as page_help
-from .. import planning, rules, ui
+from .. import icons, planning, rules, ui
 from ..ics import to_ics
 from . import answer, assign
 
 PAGE = "my"
 PERSONAL = ("Staff member", "Volunteer")
 UNMATCHED = "We couldn't match you to a schedule yet; the Roundup administrator can link you."
+NOBODY = ("", "")  # _person: a planner hasn't picked anyone yet
+PICK = "Pick a person to see their schedule."
+
+
+def pool(ctx: ui.Context) -> pd.DataFrame:
+    """Whom a planner may pick: staff (volunteers aren't listed), a program manager's own programs (My programs)
+    first, then everyone else, each by name."""
+    staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"]
+    if staff.empty:
+        return staff
+    later = ~staff["department"].isin(ctx.view.programs) if ctx.view.programs else False
+    return staff.assign(_later=later).sort_values(["_later", "name"], kind="stable").drop(columns="_later")
 
 
 def _person(ctx: ui.Context) -> tuple[str, str] | None:
+    """(staff_id, name) of the person shown; NOBODY while a planner's picker is empty; None when there's nobody
+    to show (no staff, or a staff member or volunteer Roundup can't match)."""
     if ctx.view.role in PERSONAL:
         # Their own schedule or nothing: never a picker of everyone's. Picked by number under "View as"
         # (real data, volunteer names off): the calendar file isn't named either.
         if not ctx.view.staff_id:
             return None
         return ctx.view.staff_id, ctx.view.role if ctx.view.hide_name else ctx.view.staff_name
-    staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"].sort_values("name")
+    staff = pool(ctx)
     if staff.empty:
         return None
     names = dict(zip(staff["staff_id"], staff["name"] + " · " + staff["role"]))
-    sid = st.selectbox("Whose schedule", list(names), format_func=names.get, key="my_person",
-                       width=round(360 * ui.text_scale()),
+    # Starts empty: a planner opens it to look someone up, so it asks whom rather than showing whoever comes
+    # first by name. Find fills it in (views/search.py sets "my_person").
+    sid = st.selectbox("Whose schedule", list(names), format_func=names.get, key="my_person", index=None,
+                       placeholder="Pick a person", width=round(360 * ui.text_scale()),
                        help="Viewing as a staff member shows your own schedule here without asking.")
+    if sid is None or sid not in names:
+        return NOBODY
     return sid, ctx.staff_name(sid)
 
 
@@ -107,16 +127,84 @@ def _hours(ev) -> float:
     return 0.0 if ev["all_day"] else (ev["end"] - ev["start"]).total_seconds() / 3600
 
 
-def _answer_row(ctx: ui.Context, ev: dict, staff_id: str, key: str, now, state: str) -> None:
+def time_off_spans(ctx: ui.Context, staff_id: str, first: date, last: date) -> dict[date, list[tuple]]:
+    """The person's time off kept in Roundup, asked for ("proposed") or approved, by day:
+    [(start, end, status)], start and end None for all day. Never a reason."""
+    out: dict[date, list[tuple]] = {}
+    exc = ctx.plans.availability_exceptions
+    if exc is None or exc.empty:
+        return out
+    exc = exc[(exc["staff_id"] == staff_id) & (exc["kind"] == "off") & exc["status"].isin(["approved", "proposed"])]
+    for r in exc.to_dict("records"):
+        d = date.fromisoformat(str(r["day"])[:10])
+        if first <= d <= last:
+            start = planning._t(r.get("start_time"))
+            span = (start, planning._t(r.get("end_time")) or time.max) if start else (None, None)
+            out.setdefault(d, []).append((*span, str(r["status"])))
+    return out
+
+
+def away_from(ev, spans: dict[date, list[tuple]]) -> str:
+    """'proposed' or 'approved' when the person's time off covers this booking (all day, or hours that overlap
+    it; approved wins), '' when it doesn't."""
+    begin, finish = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    d = begin.date()
+    found = ""
+    for start, end, status in spans.get(d, ()):
+        if start is None or ev.get("all_day") or (datetime.combine(d, start) < finish
+                                                  and begin < datetime.combine(d, end)):
+            found = "approved" if "approved" in (found, status) else status
+    return found
+
+
+def away_words(status: str, volunteer: bool) -> str:
+    """What a booking during time off says in place of Confirm and Can't make it."""
+    who = "the volunteer team" if volunteer else "a program manager"
+    return f"Time off asked for: {who} will find cover." if status == "proposed" else \
+        f"Time off: {who} will find cover."
+
+
+def _answer_row(ctx: ui.Context, ev: dict, staff_id: str, key: str, now, state: str, away: str = "") -> None:
     """Under a shift: whether it's confirmed (words and an icon, never color alone), then Confirm and
-    Can't make it, or "I can make it after all" for one they gave up."""
+    Can't make it, or "I can make it after all" for one they gave up. During time off asked for or approved in
+    Roundup (`away`) there's nothing to answer: one line says who finds cover instead."""
     may = answer.can_answer(ctx, staff_id) and answer.answerable(ev, now)
     if not (may or state):
         return
+    off = bool(away) and may and state != "declined"
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_myans_{key}"):
-        st.markdown(answer.state_chip(state), unsafe_allow_html=True, width="content")
-        if may:
+        if not (off and not state):  # "Not confirmed yet" would ask for the answer the time off replaces
+            st.markdown(answer.state_chip(state), unsafe_allow_html=True, width="content")
+        if off:
+            st.markdown(f"<span class='rb-muted'>{icons.icon('unavailable')}"
+                        f"{html.escape(away_words(away, staff_id in ctx.volunteer_ids))}</span>",
+                        unsafe_allow_html=True)
+        elif may:
             answer.buttons(ctx, ev, staff_id, key, state=state, name=answer.words(ev))
+
+
+def unanswered(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date, now) -> list[str]:
+    """The bookings on the page that still show Confirm, soonest first: not started (answer.answerable), no
+    answer on file, and not during time off (those ask for no answer). Within the next two weeks these are
+    todo.to_confirm's, the shifts Home's To do asks about."""
+    if events.empty:
+        return []
+    spans = time_off_spans(ctx, staff_id, first, last)
+    return [str(e["event_id"]) for e in events.to_dict("records")
+            if answer.answerable(e, now) and not planning.answer_for(ctx.plans, e["event_id"], staff_id)
+            and not away_from(e, spans)]
+
+
+def _confirm_all(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date) -> None:
+    """Confirm all, above the days, when two or more bookings on the page still wait for a Confirm (the same
+    button as Home's To do: answer.confirm_all)."""
+    ids = unanswered(ctx, events, staff_id, first, last, answer.now(ctx))
+    if len(ids) < 2:
+        return
+    answer.confirm_all(ctx, ids, staff_id, "my-all")
+    n = len(ids)
+    ui.name_button("my-all", f"Confirm {'both' if n == 2 else f'all {n}'} shifts not confirmed yet, "
+                             f"{first:%a %b} {first.day} to {last:%a %b} {last.day}")
 
 
 def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date,
@@ -130,13 +218,13 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
         return
     now = answer.now(ctx)
     gone_ids = set(gone["event_id"])
+    spans = time_off_spans(ctx, staff_id, first, last)
     for d in days:
         today = d == ui.today(ctx)
         ui.subsection(f"{d:%A, %B} {d.day}" + (" · today" if today else ""))
-        hours = planning.hours_on(ctx.plans, staff_id, d)
+        hours = usually(ctx, staff_id, d)
         if hours:
-            st.caption("Weekly hours: " + ", ".join(rules.fmt_range(datetime.combine(d, a), datetime.combine(d, b))
-                                                   for a, b in hours))
+            st.caption(hours)
         if d in off:
             st.markdown(f"<div class='rb-cell rb-off'>{html.escape(off[d])}</div>", unsafe_allow_html=True)
         todays = both[both["start"].dt.date == d].sort_values(["start", "title"]) if not both.empty else both
@@ -156,19 +244,40 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
             st.button(label, key=f"evb-{cal}-{flag}-{key}",
                       on_click=ui.open_details, args=([ev["event_id"]], PAGE, ev["title"]), width="stretch")
             state = "declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
-            _answer_row(ctx, ev, staff_id, f"my-a-{key}", now, state)
+            _answer_row(ctx, ev, staff_id, f"my-a-{key}", now, state, away=away_from(ev, spans))
     if days[-1] < last:
         st.caption(f"Nothing else on the shared calendars through {last:%a %b} {last.day}.")
 
 
-def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date) -> None:
+def usually(ctx: ui.Context, staff_id: str, d: date) -> str:
+    """The hours the person said they can work on `d` (their weekly hours, or a week they sent for a set period;
+    planning.hours_on), in words that can't be read as hours worked: "Usually available 9:00 AM–5:00 PM". ""
+    with nothing on file, or none that day."""
+    spans = [rules.fmt_range(datetime.combine(d, a), datetime.combine(d, b))
+             for a, b in planning.hours_on(ctx.plans, staff_id, d) or () if a and b]
+    return ui.keep_together("Usually available " + ", ".join(spans)) if spans else ""
+
+
+def week_hours(ctx: ui.Context, staff_id: str, first: date) -> tuple[date, float, int]:
+    """(Monday, hours, days working) for the week `first` falls in, Monday to Sunday whatever day the page opens
+    on: every booking the person is on that week (rules.staff_daily_hours: merged, setup and takedown time
+    included), a spot they picked up in Roundup too (planning.on_it: it never lists them in `staff`)."""
     week = rules.week_start(first)
-    wk = events[(events["start"].dt.date >= week) & (events["start"].dt.date <= week + timedelta(days=6))] \
-        if not events.empty else events
-    daily = rules.staff_daily_hours(wk) if not wk.empty else pd.DataFrame(columns=["staff_id", "date", "hours"])
-    mine_daily = daily[daily["staff_id"] == staff_id] if not daily.empty else daily
-    hours = float(mine_daily["hours"].sum()) if not mine_daily.empty else 0.0
-    days = int(mine_daily["date"].nunique()) if not mine_daily.empty else 0
+    wk = mine(ctx, staff_id, week, week + timedelta(days=6))
+    if not wk.empty:
+        wk = wk[wk["start"].dt.date >= week]  # one that began the Sunday before (overnight) is that week's
+    if wk.empty:
+        return week, 0.0, 0
+    wk = wk.assign(staff=[list(s) if staff_id in s else [*s, staff_id] for s in wk["staff"]])
+    daily = rules.staff_daily_hours(wk)
+    daily = daily[daily["staff_id"] == staff_id] if not daily.empty else daily
+    if daily.empty:
+        return week, 0.0, 0
+    return week, float(daily["hours"].sum()), int(daily["date"].nunique())
+
+
+def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date) -> None:
+    week, hours, days = week_hours(ctx, staff_id, first)
     v = ctx.violations
     v = v[~v["severity"].isin(rules.QUIET)] if not v.empty else v  # allowed or "not a problem": nothing to do
     probs = v[v["event_ids"].apply(lambda e: bool(set(e) & set(events["event_id"])))] if not v.empty and not events.empty \
@@ -176,7 +285,8 @@ def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date) 
     probs = probs[(~probs["rule_id"].isin(rules.STAFF_RULES)) | (probs["subject"] == ctx.staff_name(staff_id))] \
         if not probs.empty else probs
     c1, c2, c3 = st.columns(3)
-    c1.metric(f"Hours, week of {week:%b} {week.day}", f"{hours:.1f}")
+    c1.metric(f"Hours, week of {week:%b} {week.day}", f"{hours:.1f}",
+              help="Monday to Sunday: everything this person is on that week, setup and takedown time included.")
     c2.metric("Days working that week", days)
     c3.metric("Conflicts and checks", len(probs),
               help="On anything this person is booked on in these two weeks. See them on the Conflicts page.")
@@ -213,6 +323,11 @@ def render(ctx: ui.Context) -> None:
             st.info("No staff found on the shared calendars.")
         return
     staff_id, name = picked
+    if not staff_id:  # a planner's picker, still empty
+        with head:
+            page_help.title(PAGE, "My schedule", shown="Someone's schedule")
+        st.info(PICK, icon=":material/person_search:")
+        return
     first = ui.current_day(ctx)
     last = first + timedelta(days=C.MY_SCHEDULE_DAYS - 1)
     with head:
@@ -233,6 +348,7 @@ def render(ctx: ui.Context) -> None:
             st.caption(f"Confirm each shift so {planner} knows you'll be there. Can't make one? Say so here, "
                        "no need to say why." if ctx.view.staff_id == staff_id else
                        "Mark a shift confirmed, or can't make it, for someone who phoned in.")
+            _confirm_all(ctx, events, staff_id, first, last)
         _agenda(ctx, events, staff_id, first, last, gone=given_up(ctx, staff_id, first, last))
         if not events.empty:
             st.download_button(
