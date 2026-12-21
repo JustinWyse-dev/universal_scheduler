@@ -252,6 +252,8 @@ def test_publish_and_discard_write_in_the_click_and_say_so_where_the_draft_was(m
 def test_sending_availability_and_approving_it_are_one_run_each(monkeypatch, pinned, runs):
     staff = run_page(monkeypatch, "my-availability", "Staff member")
     who = staff.session_state["view_person"]
+    [off] = [m for m in staff.multiselect if m.label.startswith("Dates you can't make it")]
+    off.select(off.options[-1]).run()  # a change: Send waits for one (an untouched week is never sent)
     _zero(runs)
     staff.button(key=f"ma_send_{who}").click().run()
     assert errors(staff) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
