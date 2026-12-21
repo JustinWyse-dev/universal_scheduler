@@ -438,8 +438,10 @@ def test_only_the_approver_or_leadership_says_a_conflict_is_not_a_problem():
     # that isn't about people's time (hours outside someone's usual week and two departments are).
     assert rulesettings.may_take_on(LODGE, "room_double_booked", "conflict")
     assert not rulesettings.may_take_on(LODGE, "staff_double_booked", "conflict")
-    assert not rulesettings.may_take_on(LEAD, "staff_double_booked", "conflict")
+    assert not rulesettings.may_take_on(LEAD, "vehicle_double_booked", "conflict")  # Lodge & operations' rule
     assert rulesettings.may_take_on(LEAD, "days_off", "conflict")
+    # Leadership answers for a program manager's rules too, in every program (Dec 21, 2026).
+    assert rulesettings.may_take_on(LEAD, "staff_double_booked", "conflict", ["Equestrian"])
     assert rulesettings.may_take_on(GR, "lodge_turnover", "check")
     assert not rulesettings.may_take_on(GR, "outside_availability", "check")
     assert not rulesettings.may_take_on(GR, "two_departments", "check")
@@ -447,12 +449,21 @@ def test_only_the_approver_or_leadership_says_a_conflict_is_not_a_problem():
     # Approving an exception: only the named approver, on what it answers for.
     assert rulesettings.may_approve(PM, "staff_double_booked", ["Recreation"], ["Recreation"])
     assert not rulesettings.may_approve(PM, "staff_double_booked", ["Equestrian"], ["Recreation"])
-    assert not rulesettings.may_approve(LEAD, "staff_double_booked") and rulesettings.may_approve(LEAD, "weekly_hours")
+    assert rulesettings.may_approve(LEAD, "weekly_hours")
+    assert not rulesettings.may_approve(LEAD, "vehicle_double_booked")  # Lodge & operations', as before
     assert rulesettings.may_approve(LODGE, "vehicle_double_booked")
     assert not rulesettings.may_approve(LODGE, "horse_double_booked") and not rulesettings.may_approve(GR, "room_double_booked")
     with pytest.raises(NotAllowed):
-        rulesettings.approve(db, LEAD, _conflict("staff_double_booked"))
+        rulesettings.approve(db, LEAD, _conflict("vehicle_double_booked"))
     assert db.rows("overrides").empty
+    # Leadership approves a program manager's exceptions too, in every program, and its yes is final: the
+    # approval stands at once, under Leadership's name. Changing the rule itself stays with program managers.
+    for depts in ((), ["Recreation"], ["Equestrian"]):
+        assert rulesettings.may_approve(LEAD, "staff_double_booked", depts), depts
+    rulesettings.approve(db, LEAD, _conflict("staff_double_booked"))
+    approved = db.rows("overrides").iloc[-1]
+    assert approved["status"] == "active" and approved["approved_by_role"] == LEAD
+    assert not rulesettings.may_change(LEAD, "staff_double_booked")
 
 
 # ---------------------------------------------------------------------------
@@ -656,6 +667,35 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     assert len(added) == before + 1 and added.iloc[-1]["status"] == "draft" and added.iloc[-1]["replaces"]
     assert h not in [x for x, _ in _cards(at)]
     assert any("Saved as a draft" in line for line in _said(at)) and not at.toast
+
+
+def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
+    """The owner, Dec 21, 2026: Leadership fixes problems the way a program manager does, and its yes is final.
+    The same click puts the fix in place, published, with nothing left to publish on Assignments."""
+    _pin_to_the_sample_week(monkeypatch)
+    at = run_page(monkeypatch, "conflicts", LEAD)
+    assert errors(at) == []
+    assert any(c.value.startswith("Fixes you pick here are published at once") for c in at.caption)
+    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
+    at.session_state[f"ways-{h}"] = True
+    at.run()
+    assert errors(at) == []
+    buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-{h}-")]
+    assert buttons and buttons[0].label.startswith("Move to ") and not buttons[0].disabled
+    assert buttons[0].help.startswith("Puts this in place now")
+    db = at.session_state["_rb_store_sample"]
+    before = len(db.rows("assignments"))
+    buttons[0].click().run()
+    assert errors(at) == []
+    added = db.rows("assignments")
+    assert len(added) == before + 1
+    row = added.iloc[-1]
+    assert (row["status"], row["created_by_role"]) == ("published", LEAD) and row["replaces"]
+    log = db.rows("audit_log")
+    assert list(log.tail(2)["action"]) == ["added", "published"] and set(log.tail(2)["role"]) == {LEAD}
+    assert h not in [x for x, _ in _cards(at)]
+    said = [line for line in _said(at) if "Published: it's on Home and the Calendar now." in line]
+    assert said and not any("Saved as a draft" in line for line in _said(at)) and not at.toast
 
 
 # ---------------------------------------------------------------------------

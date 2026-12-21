@@ -14,8 +14,10 @@ Each role gets the few things that are theirs, most urgent first:
   lessons with nobody to teach them in the next 7 days, people who haven't answered an availability
   request that's nearly due, and conflicts this week; volunteer spots still open in the next 3 days are
   for their information (the volunteer team fills them).
-- **Leadership**: conflicts only Leadership can approve as an exception, the rest of this week's
-  conflicts, and lessons with no instructor today and tomorrow.
+- **Leadership** (every program; it assigns, publishes and approves as a program manager does): availability
+  answers, time off and hours to approve, drafts to publish, someone who can't make a shift (find someone
+  else), conflicts only Leadership can approve as an exception, the rest of this week's conflicts, and
+  lessons with no instructor today and tomorrow (find someone).
 - **Volunteer team**: volunteer spots open in the next 3 days, a volunteer who can't make a shift (never
   named), volunteers who haven't sent availability, and the HandsOn Connect file when the Equestrian
   sheet changed since the last one.
@@ -505,8 +507,8 @@ def _not_over(events: pd.DataFrame, now: datetime, days: int) -> pd.DataFrame:
 
 def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: set[str], *,
                    manager: bool) -> list[Todo]:
-    """Lessons and programs with nobody to teach them, and duties or shifts with nobody on them. A program
-    manager finds someone; Leadership looks (Open needs)."""
+    """Lessons and programs with nobody to teach them, and duties or shifts with nobody on them. A role that
+    assigns (`manager`: a program manager, Leadership) finds someone; one that can't looks (Open needs)."""
     today = now.date()
     win = _fold_ski(ctx, _not_over(events, now, days))
     if win.empty:
@@ -641,11 +643,18 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
 
 
 def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
+    """What a program manager is asked, for every program (Leadership assigns, publishes and approves as one does,
+    store.RIGHTS, Dec 21, 2026): what waits for its yes, drafts to publish and a shift someone can't make. Then
+    the exceptions only Leadership can approve and the rest of this week's conflicts, and lessons with nobody to
+    teach them, only today and tomorrow: every program's whole week would bury the rest."""
     today = now.date()
     v = _this_week(_open_conflicts(ctx.violations, dismissed), today)
-    # Leadership may approve anyone's availability (every program) once store.RIGHTS gives it the right.
-    found = _approvals(ctx, avail.waiting_for(ctx)) if ctx.can("approve") else None
-    out = [found] if found else []
+    waiting = avail.waiting_for(ctx, now)  # every program: Leadership has no My programs
+    out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None,
+                       _drafts(waiting, today) if ctx.can("publish") else None) if t is not None]
+    plans = ctx.can("assignments")
+    covered = _declined(ctx, waiting["cover"], now, volunteers=False) if plans else []
+    out += covered
     if not v.empty:
         mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
         ask, rest = v[mine.astype(bool)], v[~mine.astype(bool)]
@@ -659,7 +668,7 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
             f" · {plural(len(counts) - 4, 'more program')}" if len(counts) > 4 else "")
         found = _conflicts(rest, today, "conflicts", f"Review {plural(len(rest), 'conflict')} this week", detail)
         out += [found] if found else []
-    out += _no_instructor(ctx, ctx.snap.events, now, 2, set(), manager=False)
+    out += _no_instructor(ctx, ctx.snap.events, now, 2, {i for t in covered for i in t.event_ids}, manager=plans)
     return out
 
 

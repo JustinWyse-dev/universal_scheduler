@@ -183,17 +183,25 @@ def test_to_do_says_the_same_count_and_what_it_counts():
     assert (item.page, item.params) == ("team", {"tab": "approve"})
     item = approve_item(todo.items(context(db, PM, ["Equestrian"]), now=NOW))
     assert (item.title, item.count) == ("Approve 1 time-off request", 1)
-    # Leadership has no right to approve yet (store.RIGHTS), so nothing to approve on its list ...
-    assert approve_item(todo.items(context(db, LEAD), now=NOW)) is None
 
 
-def test_leadership_would_approve_everyone(monkeypatch):
-    """Once Leadership has the right to approve, its count is every program's."""
-    monkeypatch.setitem(store.RIGHTS, LEAD, store.RIGHTS[LEAD] | {"approve"})
+def test_leadership_approves_everyone_and_its_yes_is_final():
+    """The owner, Dec 21, 2026: Leadership approves as a program manager does, for every program, and nothing it
+    approves goes anywhere else. Its count is every program's, and one Approve settles it."""
+    assert store.can(LEAD, "approve")
     db = fresh()
     send_things(db)
     item = approve_item(todo.items(context(db, LEAD), now=NOW))
     assert item is not None and item.count == 5 and item.detail == "Sent in by people in every program"
+    assert (item.page, item.params, item.label) == ("team", {"tab": "approve"}, "Review and approve")
+    ctx = context(db, LEAD)
+    assert avail.to_approve(avail.waiting_for(ctx)) == 5  # the menu's "Team availability (5)" and the page's note
+    # One Approve, and it counts at once: nothing waits for anyone after Leadership.
+    [(table, row)] = avail.waiting_for(ctx)["time_off"][:1]
+    db.decide(table, int(row["id"]), LEAD, True, "Approved: invented time off")
+    assert db.get(table, int(row["id"]))["status"] == "approved"
+    assert avail.to_approve(avail.waiting_for(context(db, LEAD))) == 4
+    assert db.rows("audit_log").iloc[-1]["role"] == LEAD
 
 
 # ---------------------------------------------------------------------------

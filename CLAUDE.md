@@ -130,16 +130,21 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`roundup/rulesettings.py`), laid over the catalog with `catalog.using` / `catalog.activate`, and lists
   the catalog's standing exceptions. "Ways to fix it" (`roundup/fixes.py`) works out swaps, moves and
   adds from Roundup's own data (never with someone who said they can't make that booking,
-  `fixes.free_people`) and saves one as a draft: an assignment with `replaces` takes that
-  person's or resource's place; kind `move` gives a new time and keeps the old one in `replaces`, and
-  `planning.merge` drops a move whose booking changed in its source since (Assignments says so).
-  Rights stay narrow (`rulesettings.py`, which every write goes through): the catalog's exception
+  `fixes.free_people`) and saves one as a draft (Leadership's is published at once, below): an assignment
+  with `replaces` takes that person's or resource's place; kind `move` gives a new time and keeps the old one
+  in `replaces`, and `planning.merge` drops a move whose booking changed in its source since (Assignments
+  says so). Rights stay narrow (`rulesettings.py`, which every write goes through): the catalog's exception
   approver decides a rule's hits (a program manager on its own programs) and Leadership may also say any
   hit isn't a problem; nobody clears another team's hit. Others may say "I'm on it" on a check, never on
   a hit about people's time, and those hits take no free-text note (no reason for time off is ever
-  kept). Ready-made fixes show only to roles that plan, and Leadership. The owner decided (Dec 16,
-  2026) that Leadership, Lodge & operations and the Volunteer team review and edit (hits, rule
-  settings, exceptions) for what they answer for: Leadership is not view-only. A review keeps a
+  kept). Ready-made fixes show only to roles that assign (program managers and Leadership). The owner decided
+  (Dec 16, 2026) that Leadership, Lodge & operations and the Volunteer team review and edit (hits, rule
+  settings, exceptions) for what they answer for: Leadership is not view-only. And (Dec 21, 2026) that
+  Leadership assigns instructors and fixes problems the way a program manager does, for every program, and
+  that its yes is final: it decides a program manager's rules' hits too (`rulesettings.answers_for`; changing
+  those rules stays with program managers, `may_change`), and a ready-made fix it picks is published at once
+  (`store.AT_ONCE`, `store.publishes_at_once`; one that would break a conflict itself stays a draft, as the
+  Assign form keeps one). A review keeps a
   fingerprint of the hit it saw (`rulesettings.fingerprint`): once the hit's bookings, times or numbers
   change, the review stops applying (state `changed`, "Changed since it was reviewed") and the hit counts
   again. Until `reviews` has a `fingerprint` column it rides after the key (`<key>|fp=<12 hex>`), so read
@@ -290,16 +295,19 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
 - **Roundup's own store and plans**: `roundup/store.py` (SQLite tables shaped like future Salesforce
   objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
-  `audit_log`). `ui.open_store()` gives real mode the one file in `data/raw/` and sample mode a copy of
-  `data/sample/store_seed.json` (built by `roundup/sample_store.py`; regenerate it with `sample_data`),
-  one shared by every visitor when `DEMO_STORE = "shared"`, which starts over each night and whenever
+  `audit_log`; since Dec 21, 2026 Leadership may do what a program manager may, for every program, except
+  make import files, set instructor levels or ask for availability). `ui.open_store()` gives real mode the
+  one file in `data/raw/` and sample mode a copy of `data/sample/store_seed.json` (built by
+  `roundup/sample_store.py`; regenerate it with `sample_data`), one shared by every visitor when
+  `DEMO_STORE = "shared"`, which starts over each night and whenever
   Roundup is updated. The sidebar's "Sample data" box says so; its "Start the sample data over" clears
   everyone's changes and asks for the code in the Streamlit secret `ROUNDUP_DEMO_RESET_CODE` (or the
   environment variable of that name; `ui.demo_reset_code`). With no code set it isn't shown; a wrong code
   changes nothing. The owner sets the secret on Streamlit Community Cloud next to `DATA_MODE`. Pages that
   save a decision there say everyone sees it and how long it lasts (`assign.mode_note`,
   `conflicts._shared`), never with the word "demo". `roundup/planning.py` lays assignments and
-  duties over the events (drafts tagged `draft`, seen only by roles that can publish), works out weekly
+  duties over the events (drafts tagged `draft`, seen only by roles that can publish: program managers and,
+  since Dec 21, 2026, Leadership, whose Home and Conflicts so count a draft's conflicts too), works out weekly
   hours and time off, and `preview()`s what a new assignment would break. A published duty never goes
   back to draft: "Save as a draft" on one adds a draft change beside it (a "staff" assignment on
   `duty-<id>` with `replaces`, `assign._duty_change`, seen by planners only, one at a time, named in the
@@ -408,12 +416,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   days" (`needs.spots_soon`; N is `needs.soon_days`, the catalog's `volunteer_unfilled.days_out`; nothing
   already over), and the row opens that tab on today. Each fact once: the day in when, the hours and place in
   the detail (with several, the first one's day only in when, `todo._first_titles`). "Confirm all" reads
-  "Confirm both" for two (`answer.confirm_all_label`). Tests: `tests/test_todo.py`.
+  "Confirm both" for two (`answer.confirm_all_label`). Leadership gets a program manager's items for every
+  program (approvals, drafts, a shift someone can't make, and "Find an instructor" with the Assign pop-up for
+  lessons with nobody today and tomorrow), then its exceptions and this week's conflicts (`todo._leadership`).
+  Tests: `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
-  `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager
-  offers an open shift from Open needs (Who could cover, the Volunteers tab, or an event's details); each
-  person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?" with Confirm and
+  `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager (or
+  Leadership) offers an open shift from Open needs (Who could cover, the Volunteers tab, or an event's
+  details); each person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?" with Confirm and
   "Decide later" (which closes the question and keeps the offer); "No thanks" on the row passes
   (`pass_offer`). The first to confirm is put on it, after a re-check that they're still free (one
   transaction; `take_offer` says why it refused); the others see "Taken: …". A need filled another way
@@ -446,7 +457,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   range, the session sheet, and the ski team's front- and back-of-house shifts, `skiseason.short`),
   counted and never named. Who's free opens on the first of My programs with that program's time blocks
   and staff pool (`program_choices`, `time_blocks`, `pool_code`), one row per person; a program manager's
-  Assign beside a name opens `assign.assign_form` on that person for what's booked then (`bookings_at`).
+  (or Leadership's) Assign beside a name opens `assign.assign_form` on that person for what's booked then
+  (`bookings_at`).
   Behind a pop-up opened for one booking, Open needs and Assignments name it (`needs.focus_line`,
   `booking_focus`) and never say nothing needs anyone; an all-clear says only what was checked
   (`nothing_open`, `no_spots`). Each tab's "where data stops" line is `data.where_data_stops` with
@@ -483,8 +495,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   only a button decides). Approve and Decline
   show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked); the
   store doesn't check programs until there is a sign-in. "Publish the N drafts" on Assignments publishes
-  only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership has
-  no `approve` right yet (`store.RIGHTS`), so it gets no count. Tests: `tests/test_approvals_count.py`.
+  only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership
+  approves too (Dec 21, 2026): its count is every program's, Approve and Decline show for anyone, and what it
+  approves counts at once. Tests: `tests/test_approvals_count.py`.
 - **Find**: `roundup/search.py` (pure: `Finder`, `search`, `examples`, `parse`, `has_initials`) and the
   page `views/search.py` at `/find`, in every role's Today menu right after Home, with Help beside its
   title. One box finds a person, a booking, a horse, a room, a vehicle, equipment or a day, words in any

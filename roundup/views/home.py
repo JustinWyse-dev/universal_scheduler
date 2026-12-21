@@ -922,7 +922,7 @@ def _rail_duty(ctx: ui.Context, day: date, events: pd.DataFrame | None = None) -
 
 def _rail_availability(ctx: ui.Context) -> None:
     """Program managers, the volunteer team and Leadership: how open requests are going, and for a role that
-    approves (a program manager) what waits for its yes, counted as the tile and To do count it."""
+    approves (a program manager, Leadership) what waits for its yes, counted as the tile and To do count it."""
     if ctx.view.role not in ("Program manager", "Volunteer team", "Leadership"):
         return
     reqs = ctx.plans.availability_requests

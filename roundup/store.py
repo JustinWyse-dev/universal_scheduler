@@ -241,16 +241,22 @@ TAKE_OK, TAKE_TAKEN, TAKE_WITHDRAWN, TAKE_ANSWERED, TAKE_FILLED, TAKE_CANCELLED 
 # "overrides" (approve an exception). These say only which tables a role may write. Which rules and hits
 # it may act on is narrower, and lives in roundup/rulesettings.py: the role the rules catalog names to
 # approve a rule's exceptions decides its hits (a program manager on its own programs), because that is
-# the role that runs what the rule is about. Leadership approves hours and days off; Lodge & operations
-# vehicles and rooms; the volunteer team volunteers still needed. Leadership may also clear any hit. Group
-# reservations runs no rule, so it clears nothing: it may say "I'm on it" on a check.
+# the role that runs what the rule is about. Leadership approves hours and days off (and, since Dec 21, 2026,
+# what a program manager approves, on every program); Lodge & operations vehicles and rooms; the volunteer team
+# volunteers still needed. Leadership may also clear any hit. Group reservations runs no rule, so it clears
+# nothing: it may say "I'm on it" on a check.
 # Decided by the owner on Dec 16, 2026: Leadership, Lodge & operations and the Volunteer team review and edit
 # (review hits, change rule settings, approve exceptions) for what they answer for. Leadership is not view-only.
+# And on Dec 21, 2026: Leadership assigns instructors and fixes problems the way a program manager does, for
+# every program (it has no My programs), and what it does takes effect at once (AT_ONCE): it assigns and
+# publishes, approves time off and hours, offers open shifts and answers for someone who can't make one. The
+# import files, instructor levels and availability requests stay with the program managers.
 # Shifts: "confirm" answers for your own shifts (I'll be there / I can't make it) and picks up a shift
 # offered to you; "confirmations" answers for anyone. "offers": offer an open shift to people (volunteer
 # spots need only "volunteer_needs", so the volunteer team can offer those).
 RIGHTS: dict[str, set[str]] = {
-    "Leadership": {"review", "rules", "overrides"},
+    "Leadership": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs", "publish",
+                   "confirmations", "offers", "review", "rules", "overrides"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
                         "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels",
                         "requests", "review", "rules", "confirmations", "offers"},
@@ -271,10 +277,20 @@ TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions
                "confirmations": "confirmations", "shift_offers": "offers"}
 # Roles whose own availability needs no approval: a volunteer's is an offer, not working hours.
 SELF_APPROVED = {"Volunteer"}
+# Roles whose yes is the last word (the owner, Dec 21, 2026: "an immediate approval, does not need to go anywhere"):
+# a ready-made fix they pick on Conflicts is published at once, not left as a draft for someone to publish. A
+# program manager's stays a draft until they publish it on Assignments. Either way a fix that would break a
+# conflict itself waits as a draft, as the Assign form keeps one.
+AT_ONCE = {"Leadership"}
 
 
 def can(role: str, right: str) -> bool:
     return right in RIGHTS.get(role, set())
+
+
+def publishes_at_once(role: str) -> bool:
+    """Does what this role puts in place take effect at once (AT_ONCE, and the right to publish)?"""
+    return role in AT_ONCE and can(role, "publish")
 
 
 def can_edit_anything(role: str) -> bool:
@@ -282,7 +298,8 @@ def can_edit_anything(role: str) -> bool:
 
 
 def can_offer(role: str, kind: str) -> bool:
-    """May this role offer an open shift of this kind? Program managers any; the volunteer team, volunteer spots."""
+    """May this role offer an open shift of this kind? Program managers and Leadership any; the volunteer team,
+    volunteer spots."""
     return kind in OFFER_KINDS and (can(role, "offers") or (kind == "volunteers" and can(role, "volunteer_needs")))
 
 

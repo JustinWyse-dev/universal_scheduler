@@ -12,7 +12,7 @@ for? These people, in this order:
 | Who | Their question | Main screen | What they can change in the demo |
 |---|---|---|---|
 | Program managers and schedulers | Is my day covered, and what's broken? | Their program view, Conflicts, Booking | Assignments, availability, duties, volunteer needs, change requests, exports, open shifts to offer; on Conflicts, the hits and rules for their own programs |
-| Leadership (the chief programming officer and the associate program directors) | The whole picture of the day and week | Home, the time-block overlay | On Conflicts only: clear any hit, and decide the hours, days-off and specialist-hours rules and their exceptions |
+| Leadership (the chief programming officer and the associate program directors) | The whole picture of the day and week | Home, the time-block overlay | What a program manager changes, for every program, taking effect at once: assignments (published as they're made), duties, availability and time off to approve, open shifts to offer; on Conflicts, clear any hit, decide a program manager's hits and exceptions, and the hours, days-off and specialist-hours rules. Not the import files, instructor levels or availability requests |
 | Instructors, specialists and interns (many without Salesforce, some without Outlook) | Where am I, when, and with what? | My schedule, `.ics`, the TV board | Their own availability (proposed; a manager approves), and their shifts: confirm one, say they can't make it, or pick up one offered to them |
 | Volunteer team | What volunteer needs are there, and are they covered? | Volunteer needs | Volunteer needs and volunteer spots to offer, availability requests to volunteers, the HandsOn Connect export; on Conflicts, volunteers still needed |
 | Lodge and operations | Rooms, turnovers, vans | Lodge by night, Vehicles & rooms | On Conflicts only: the hits and rules about vehicles, rooms and lodge turnovers |
@@ -23,7 +23,9 @@ what each person would see and change; they don't protect anything. The Conflict
 owner's decision of Dec 16, 2026: Leadership, Lodge and operations and the Volunteer team review and
 edit for what they answer for, and Group reservations, which runs no rule of its own, reviews only (it
 may say "I'm on it" on a check). Details are under "Who may act on Conflicts" in
-[DECISIONS.md](DECISIONS.md#who-may-act-on-conflicts).
+[DECISIONS.md](DECISIONS.md#who-may-act-on-conflicts). On Dec 21, 2026 the owner added that Leadership
+assigns and fixes as a program manager does, for every program, and that its yes is final
+([DECISIONS.md](DECISIONS.md#leadership-assigns-and-fixes-and-its-yes-is-final)).
 
 ## Three doors, one record
 

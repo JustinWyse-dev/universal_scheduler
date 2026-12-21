@@ -35,7 +35,7 @@ def test_every_write_checks_the_role_and_lands_in_the_audit_log():
     with pytest.raises(NotAllowed):
         db.add("assignments", STAFF, "nope", event_id="e1", kind="staff", value="pat")
     with pytest.raises(NotAllowed):
-        db.remove("assignments", new, LEAD, "nope")
+        db.remove("assignments", new, "Lodge & operations", "nope")
     assert len(db.rows("assignments")) == 1 and len(db.rows("audit_log")) == 1
     db.publish(PM, "assignments", [new], "Published")
     assert db.get("assignments", new)["status"] == "published"
@@ -49,11 +49,35 @@ def test_rights_follow_the_brief():
     assert store.can("Volunteer team", "volunteer_needs") and not store.can("Volunteer team", "publish")
     # Conflicts are reviewed on the Conflicts page by the roles that run what they are about (which rules
     # and hits each may act on is narrower: roundup/rulesettings.py). Reviewing never lets a role plan or
-    # publish; the TV display still changes nothing.
-    for role in (LEAD, "Lodge & operations", "Group reservations"):
+    # publish (Leadership plans because it may, below); the TV display still changes nothing.
+    for role in ("Lodge & operations", "Group reservations"):
         assert store.can(role, "review") and not store.can(role, "assignments") and not store.can(role, "publish")
+    assert store.can(LEAD, "review")
     assert not store.can_edit_anything(C.DISPLAY_ROLE)
     assert set(store.RIGHTS) == set(C.VIEW_ROLES)
+
+
+def test_leadership_assigns_and_fixes_like_a_program_manager_and_its_word_is_final():
+    """The owner, Dec 21, 2026: Leadership assigns instructors and fixes problems the way a program manager does,
+    for every program, and what it does takes effect at once. The import files, instructor levels and
+    availability requests stay with the program managers."""
+    for right in ("assignments", "duties", "availability", "approve", "horses", "volunteer_needs", "publish",
+                  "confirmations", "offers", "review", "rules", "overrides"):
+        assert store.can(LEAD, right) and store.can(PM, right), right
+    for right in ("exports", "export_gomeddo", "change_requests", "levels", "requests"):
+        assert store.can(PM, right) and not store.can(LEAD, right), right
+    assert all(store.can_offer(LEAD, k) for k in store.OFFER_KINDS)
+    # Its fixes go out at once; a program manager's stay drafts until they publish them. Nobody else's do.
+    assert store.publishes_at_once(LEAD)
+    assert not any(store.publishes_at_once(r) for r in C.VIEW_ROLES if r != LEAD)
+    # Every change is still checked and logged as Leadership's.
+    db = fresh()
+    new = db.add("assignments", LEAD, "Draft: Pat on a lesson", event_id="e1", kind="staff", value="pat",
+                 status="draft", created_by_role=LEAD)
+    db.publish(LEAD, "assignments", [new], "Published: Pat on a lesson")
+    assert db.get("assignments", new)["status"] == "published"
+    log = db.rows("audit_log")
+    assert list(log["role"]) == [LEAD, LEAD] and list(log["action"]) == ["added", "published"]
 
 
 def test_every_table_names_its_salesforce_object_and_fields():

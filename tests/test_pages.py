@@ -232,16 +232,18 @@ def _texts(at: AppTest) -> str:
 
 
 def test_assignments_lets_a_program_manager_plan_and_others_only_look(monkeypatch):
-    at = run_page(monkeypatch, "assign", "Program manager")
-    assert errors(at) == []
-    labels = [b.label for b in at.button]
-    # Each of the seed's drafts can be published (publishing all at once is for My programs only, from today on:
-    # tests/test_approvals_count.py).
-    assert "Publish" in labels
-    assert "draft" in _texts(at)
-    # Availability waiting for approval is on Team availability, linked from here.
-    assert any("waiting for approval" in str(pl.proto) for pl in at.get("page_link"))
-    at = run_page(monkeypatch, "assign", "Leadership")
+    # Program managers plan here, and Leadership as they do, in every program (the owner, Dec 21, 2026).
+    for role in ("Program manager", "Leadership"):
+        at = run_page(monkeypatch, "assign", role)
+        assert errors(at) == []
+        labels = [b.label for b in at.button]
+        # Each of the seed's drafts can be published (publishing all at once is for My programs only, from today
+        # on: tests/test_approvals_count.py).
+        assert "Publish" in labels, role
+        assert "draft" in _texts(at) and "can see published plans here but not change them" not in _texts(at), role
+        # Availability waiting for approval is on Team availability, linked from here.
+        assert any("waiting for approval" in str(pl.proto) for pl in at.get("page_link")), role
+    at = run_page(monkeypatch, "assign", "Lodge & operations")
     assert errors(at) == []
     assert "can see published plans here but not change them" in _texts(at)
     labels = [b.label for b in at.button]
@@ -351,7 +353,8 @@ def test_a_program_manager_approves_and_withdraws_an_exception(monkeypatch):
 
 def test_only_the_named_approver_sees_the_approve_button(monkeypatch):
     # The rules catalog names who approves an exception to each rule: Leadership the hours and days-off
-    # rules, a program manager most of the rest. Each button's spoken name says which rule it is for.
+    # rules, a program manager most of the rest, and Leadership a program manager's too, in every program (the
+    # owner, Dec 21, 2026), never another team's. Each button's spoken name says which rule it is for.
     from roundup import catalog, rules
     approver = {r.name: r.exception_approver for r in catalog.rules().values()}
     approver.update({rules.rule_name(rid): catalog.rule(rid).exception_approver for rid in rules.WEEKLY_RULES})
@@ -366,7 +369,7 @@ def test_only_the_named_approver_sees_the_approve_button(monkeypatch):
         spoken = at.session_state["_rb_btn_names"]
         for b in approve:
             rule = spoken[b.key].split(": ", 1)[1].rsplit(", ", 1)[0]
-            assert approver[rule] == role, (role, rule)
+            assert approver[rule] in ({role, "Program manager"} if role == "Leadership" else {role}), (role, rule)
 
 
 def test_the_volunteer_team_opens_on_its_own_tab(monkeypatch):

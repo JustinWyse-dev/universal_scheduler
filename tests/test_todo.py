@@ -165,8 +165,8 @@ def test_only_the_person_or_a_program_manager_can_answer_for_a_shift():
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "today", store.CONFIRMED)
     db.confirm_shift(VOL, "wren-vale", "wren-vale", "today", store.CONFIRMED)
     db.confirm_shift(PM, "", "sky-larch", "sky", store.DECLINED, note="  I could swap   with someone  ")
-    for role, own, sid in ((STAFF, "pat-ember", "sky-larch"), (LEAD, "", "pat-ember"), ("Volunteer team", "", "wren-vale"),
-                           (STAFF, "", "")):
+    for role, own, sid in ((STAFF, "pat-ember", "sky-larch"), ("Lodge & operations", "", "pat-ember"),
+                           ("Volunteer team", "", "wren-vale"), (STAFF, "", "")):
         with pytest.raises(NotAllowed):
             db.confirm_shift(role, own, sid, "today", store.CONFIRMED)
     with pytest.raises(ValueError):
@@ -177,6 +177,9 @@ def test_only_the_person_or_a_program_manager_can_answer_for_a_shift():
     # Only the fixed choices are kept: free text (where a health or personal reason would go) never is.
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "mon", store.DECLINED, note="Invented free text " + "x" * 500)
     assert not db.rows("confirmations").iloc[-1]["note"]
+    # Leadership answers for anyone too, as a program manager does (it fixes problems the same way, Dec 21, 2026).
+    db.confirm_shift(LEAD, "", "sky-larch", "sky", store.CONFIRMED)
+    assert db.rows("confirmations").iloc[-1]["by_role"] == LEAD
 
 
 def test_a_newer_answer_replaces_the_older_one_and_the_log_never_holds_the_note():
@@ -291,9 +294,10 @@ def test_the_cant_make_it_note_is_for_planners_only():
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED, note=store.ANSWER_NOTES[0])
     [row] = planning.answers_on(planning.Plans.from_store(db), "tomorrow")
     said = "Pat E. can't make it (said so in Roundup)"
-    assert ui.answer_line(context(db, PM, programs=["Recreation"]), row) == \
-        f"{said} · note: “I could take another shift that week”"
-    for role in (STAFF, VOL, LEAD, "Volunteer team", "Lodge & operations"):
+    # The planners who find someone else: a program manager, and Leadership (which does it the same way).
+    for ctx in (context(db, PM, programs=["Recreation"]), context(db, LEAD)):
+        assert ui.answer_line(ctx, row) == f"{said} · note: “I could take another shift that week”"
+    for role in (STAFF, VOL, "Volunteer team", "Lodge & operations"):
         assert ui.answer_line(context(db, role), row) == said, role
 
 
@@ -343,8 +347,31 @@ def test_a_program_manager_sees_drafts_and_groups_with_no_instructor():
     assert open_.detail == "9:00 AM–11:00 AM · The Ranch"  # the hours once, under the day
     # Another program's manager isn't asked about Recreation's groups.
     assert todo.items(context(db, PM, programs=["Equestrian"]), now=NOW) == []
-    # Leadership only looks at today and tomorrow; Friday's open group isn't theirs yet.
-    assert todo.items(context(db, LEAD), now=NOW) == []
+    # Leadership publishes drafts in every program too (its yes is final), but looks only at today and tomorrow
+    # for a group nobody teaches: Friday's open group isn't on its list yet.
+    assert titles(todo.items(context(db, LEAD), now=NOW)) == ["Publish 1 draft"]
+
+
+def test_leadership_finds_someone_in_every_program_as_a_program_manager_does():
+    """The owner, Dec 21, 2026: Leadership assigns instructors and fixes problems the way a program manager does,
+    for every program. A group nobody teaches tomorrow and a shift someone can't make are Leadership's to fill
+    (the Assign pop-up), next to what waits for its yes; a program manager sees only their own programs'."""
+    db = fresh()
+    crew = staff_df(person("pat-ember", name="Pat Ember"),
+                    person("sky-larch", name="Sky Larch", department="Equestrian"))
+    evs = events(ev("AR - Open Group", start="2026-12-17 09:00", end="2026-12-17 11:00", notes="NOT STAFFED",
+                    event_id="open"),
+                 ev("HR - Sample Ride", start="2026-12-17 13:00", end="2026-12-17 14:00", staff=["sky-larch"],
+                    department="Equestrian", event_type="session", event_id="ride"))
+    db.confirm_shift(STAFF, "sky-larch", "sky-larch", "ride", store.DECLINED)
+    found = todo.items(context(db, LEAD, evs=evs, staff=crew), now=NOW)
+    assert titles(found) == ["Find someone else for HR - Sample Ride", "Find an instructor for AR - Open Group"]
+    for t in found:
+        assert (t.action, t.page, t.label) == ("assign", "assign", "Find someone"), t.title
+    assert found[1].params == {"event": "open"} and found[0].detail == "Sky L. can't make it"
+    # A Recreation manager is asked about the Recreation group only.
+    assert titles(todo.items(context(db, PM, programs=["Recreation"], evs=evs, staff=crew), now=NOW)) == [
+        "Find an instructor for AR - Open Group"]
 
 
 def _hit(rule_id: str, day: date, ids: list[str], subject: str = "") -> dict:

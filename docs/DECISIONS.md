@@ -188,3 +188,20 @@ keeps working as it does today.
   Tests: `tests/test_conflict_controls.py`.
 - **Until sign-in:** anyone can pick any role under "View as", so these rights show what each role would
   do and protect nothing yet.
+
+### Leadership assigns and fixes, and its yes is final
+
+- **Decided:** Dec 21, 2026, by the owner. Leadership assigns instructors and fixes problems the way a
+  program manager does, for every program, and what it approves takes effect at once: it doesn't go to
+  anyone else.
+- **What Roundup does:** `RIGHTS` in `roundup/store.py` gives Leadership a program manager's planning
+  rights (assign, duties, availability, approve, horses, volunteer needs, publish, answer for someone's
+  shift, offer a shift), but not the import files, instructor levels or availability requests. Leadership
+  has no My programs, so it sees and approves every program's. `answers_for` in `roundup/rulesettings.py`
+  lets it decide a program manager's rules' hits too (changing those rules stays with program managers). A
+  ready-made fix it picks on Conflicts is published at once (`AT_ONCE`, `publishes_at_once`); one that
+  would break a conflict itself is saved as a draft, as the Assign form keeps one. Its menu has Open needs,
+  Assignments and Team availability, and its To do lists what a program manager's does, for every program.
+- **Where:** `roundup/store.py`, `roundup/rulesettings.py`, `roundup/todo.py`, `roundup/views/conflicts.py`,
+  `ui.MENUS`. Tests: `tests/test_store.py`, `tests/test_conflict_controls.py`, `tests/test_todo.py`,
+  `tests/test_approvals_count.py`, `tests/test_presentation_repairs.py`.

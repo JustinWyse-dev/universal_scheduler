@@ -93,13 +93,14 @@ def test_a_program_manager_offers_an_open_group_to_the_people_free_then():
 
 
 def test_only_planners_offer_shifts_and_the_volunteer_team_only_volunteer_spots():
-    for role in (PM,):
+    # Program managers, and Leadership, which fixes problems the way they do (Dec 21, 2026).
+    for role in (PM, "Leadership"):
         assert all(store.can_offer(role, k) for k in store.OFFER_KINDS)
     assert [k for k in store.OFFER_KINDS if store.can_offer(VT, k)] == ["volunteers"]
-    for role in (STAFF, VOL, "Leadership", "Lodge & operations"):
+    for role in (STAFF, VOL, "Lodge & operations", "Group reservations"):
         assert not any(store.can_offer(role, k) for k in store.OFFER_KINDS), role
     db = fresh()
-    for role in (STAFF, VOL, "Leadership"):
+    for role in (STAFF, VOL, "Lodge & operations"):
         with pytest.raises(NotAllowed):
             db.offer_shift(role, "open", "staff", ["sky-larch"])
     with pytest.raises(NotAllowed):
@@ -805,7 +806,8 @@ def test_find_someone_opens_open_needs_only_for_a_shift_it_can_offer():
     pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert home.can_offer_now(pm, "open")
     assert not home.can_offer_now(pm, "draft") and not home.can_offer_now(pm, "gone")
-    assert not home.can_offer_now(context(db, "Leadership", evs=evs, staff=crew()), "open")
+    assert home.can_offer_now(context(db, "Leadership", evs=evs, staff=crew()), "open")  # it may offer it too
+    assert not home.can_offer_now(context(db, "Lodge & operations", evs=evs, staff=crew()), "open")
 
 
 def test_find_someone_never_opens_the_volunteer_offer():

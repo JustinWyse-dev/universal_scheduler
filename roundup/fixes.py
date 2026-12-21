@@ -29,6 +29,8 @@ from . import needs, planning, rules, rulesettings
 
 LIMIT = 4
 SAVED = "Saved as a draft; publish it from Assignments."
+# Said in SAVED's place when a role whose yes is the last word (store.AT_ONCE) put the fix in place at once.
+PUBLISHED = "Published: it's on Home and the Calendar now."
 PERSON_RULES = ("staff_double_booked", "on_time_off", "outside_availability")
 HOURS_RULES = ("weekly_hours", "days_off", "specialist_hours")
 RESOURCE_RULES = {"vehicle_double_booked": ("vehicle", "vehicles"), "room_double_booked": ("room", "rooms")}

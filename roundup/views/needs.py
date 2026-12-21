@@ -232,8 +232,9 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
                + ("Assign beside a name opens the Assign form on them: Assign and publish puts them on everyone's "
                   "Home and the TV board at once, or save it as a draft to publish later. Neither changes Outlook "
                   "or Salesforce."
-                  if on_assign else "" if can_assign else "Program managers can assign someone in Roundup; Outlook "
-                                                          "and Salesforce change only in those systems."))
+                  if on_assign else "" if can_assign else "Program managers and Leadership can assign someone in "
+                                                          "Roundup; Outlook and Salesforce change only in those "
+                                                          "systems."))
     rows = free.to_dict("records")
     for p in rows[:FREE_SHOWN]:
         _person_row(p, key, levels, on_assign, target)

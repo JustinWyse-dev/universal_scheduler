@@ -139,15 +139,16 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   What's wrong is written in the cell, with an orange edge: "Conflict:" on Recreation's snowshoeing and
   pickleball bookings and on the Camps Winter Club, "needs volunteers" on three Equestrian lessons. On a smaller
   screen the later blocks are one click away with **Later →**.
-- The row of numbers for the day: 26 bookings, 26 on shift, 0 with no instructor, 3 that need people and 8
-  conflicts.
+- The row of numbers for the day: 26 bookings, 26 on shift, 0 with no instructor, 3 that need people and 9
+  conflicts. One of them is van V12, from a program manager's draft: Leadership sees drafts now, because it
+  can publish them.
 - Turn on **Only what needs attention**: only the programs with a conflict or a need stay.
 - Turn **Only what needs attention** off again and switch **Show the day as** to **Timeline**: every program
   across the day on one screen.
 - The **Tomorrow** tab counts Thursday, calendar by calendar.
 
-Say: Leadership sees the whole center and its problems in one place. Each fix belongs to the team that
-runs what it's about.
+Say: Leadership sees the whole center and its problems in one place, and can fix any of them as a program
+manager would: what Leadership assigns or approves takes effect at once, with nothing left to approve.
 
 ## Close: what it takes to go live (30 seconds)
 

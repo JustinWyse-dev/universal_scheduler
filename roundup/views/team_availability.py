@@ -5,8 +5,9 @@ Tabs, so only one thing is on screen at a time:
 - **Requests**: each open request with its progress ("9 of 14 sent · 2 waiting · 3 not yet"), who
   hasn't answered (instructors by name; volunteers as a count only: Roundup has no HandsOn Connect IDs,
   and an ID made from a name would name them), and a form to ask for more.
-- **To approve**: instructors' weeks, time off and hours waiting for a program manager. Approve and
-  Decline show only for people in My programs (anyone when none are picked). The note above the tabs
+- **To approve**: instructors' weeks, time off and hours waiting for a program manager (or Leadership, for
+  anyone). Approve and Decline show only for people in My programs (anyone when none are picked, and for
+  Leadership, whose yes is final). The note above the tabs
   and the page menu count the same (avail.waiting). Nothing of a volunteer's waits here: what they send
   counts at once (store.SELF_APPROVED), so no volunteer is ever listed.
 - **Coverage**: how many people are free in each part of each day, with gaps marked, and which staff

@@ -4,7 +4,8 @@ Top to bottom: the bottom line (how many conflicts need a decision, which to fix
 filters with the counts, then one card per rule hit that leads with what to do, by when and who decides.
 Each card shows the bookings involved ("Fix it" opens the Assign pop-up with the person or resource in
 the conflict already picked to be replaced), ready-made fixes worked out from Roundup's own data ("Ways
-to fix it": one click adds the fix as a draft, roundup/fixes.py), and the review buttons: I'm on it, Not
+to fix it": one click adds the fix as a draft, or for Leadership publishes it at once, store.AT_ONCE;
+roundup/fixes.py), and the review buttons: I'm on it, Not
 a problem, Approve as an exception, Reopen. A review that saw the hit otherwise (other bookings, times or
 numbers) no longer stands: the card says "Changed since it was reviewed" and it counts again. A hit left only
 because a published move hasn't reached a copy of the booking in another system, and gone once that copy has
@@ -14,7 +15,8 @@ standing exceptions. Who may press what is narrow, and decided in roundup/rulese
 runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
 
 Every change goes through the store (rights checked, kept in the change log). Nothing here writes to
-Outlook or Salesforce: fixes are Roundup drafts until someone publishes them on Assignments.
+Outlook or Salesforce: fixes are Roundup drafts until someone publishes them on Assignments (Leadership's are
+published at once: its yes is the last word).
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ import streamlit as st
 
 from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, todo, ui
 from .. import config as C
-from ..store import NOTE_MAX, NotAllowed
+from ..store import NOTE_MAX, NotAllowed, publishes_at_once
 from . import assign
 
 PAGE = "conflicts"
@@ -288,7 +290,7 @@ def _evidence(v: dict, ctx: ui.Context, h: str) -> None:
                 st.button("Fix it", key=k, icon=":material/build:", on_click=_fix_it,
                           args=(eid, kind, _replaces(v, ev, kind, ctx)),
                           help="Opens Assign with the one in this conflict picked to be replaced: pick who or "
-                               "what takes over and add it as a draft.")
+                               "what takes over, then assign and publish it or save it as a draft.")
                 ui.name_button(k, f"Fix it: {ev['title']}")
             k = ui.wkey("det", h, eid)
             st.button("Details", key=k, on_click=ui.open_details, args=([eid], PAGE), icon=":material/open_in_new:",
@@ -342,21 +344,31 @@ def _refused(h: str, e: NotAllowed) -> None:
     assign.note(str(e), f"cc-{h}", ok=False)
 
 
-def _apply(store, role: str, f: fixes.Fix, titles: tuple[str, ...], why: str, hit: dict | None, h: str,
+def _at_once(ctx: ui.Context, f: fixes.Fix) -> bool:
+    """Is this fix published as it's picked? For a role whose yes is the last word (store.AT_ONCE: Leadership),
+    unless the fix breaks a conflict itself: that waits as a draft, as the Assign form keeps one."""
+    return publishes_at_once(ctx.view.role) and not f.breaks_conflict
+
+
+def _apply(ctx: ui.Context, f: fixes.Fix, titles: tuple[str, ...], why: str, hit: dict | None, h: str,
            pos: int, where: str) -> None:
-    """Add a fix's rows as drafts, the same way the Assign pop-up does (a callback). On a card, what it did
-    stays with the card, or in its place if the draft settles the hit; elsewhere it's said at `where`."""
+    """Add a fix's rows the same way the Assign pop-up does (a callback): as drafts, or published at once
+    (_at_once) through assign.publish_drafts, which closes the offers they fill. On a card, what it did stays
+    with the card, or in its place if the change settles the hit; elsewhere it's said at `where`."""
+    role, now = ctx.view.role, _at_once(ctx, f)
     try:
-        for row, title in zip(f.rows, titles):
-            store.add("assignments", role, f"Draft from Conflicts ({why}): {f.label} on {title}",
-                      created_by_role=role, status="draft", **row)
+        ids = [ctx.store.add("assignments", role, f"Draft from Conflicts ({why}): {f.label} on {title}",
+                             created_by_role=role, status="draft", **row) for row, title in zip(f.rows, titles)]
+        if now:
+            assign.publish_drafts(ctx, "assignments", ids, f"Published from Conflicts ({why}): {f.label}")
     except NotAllowed as e:
         assign.note(str(e), where or f"cc-{h}", ok=False)
         return
+    done = f.done.replace(fixes.SAVED, fixes.PUBLISHED) if now else f.done
     if hit is not None:
-        _remember(hit, h, pos, "fix", f.done)
+        _remember(hit, h, pos, "fix", done)
     else:
-        assign.note(f.done, where)
+        assign.note(done, where)
 
 
 def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: str, hit: dict | None = None,
@@ -369,17 +381,22 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
         return
     can = ctx.can("assignments") and ctx.store is not None
     st.caption("Worked out from what Roundup holds: who's free and qualified, hours, days off, vehicles, rooms, "
-               "horses and time blocks. Each one adds a draft in Roundup only; publish it from Assignments.")
+               "horses and time blocks. " + (
+                   "Each one is published as you pick it, in Roundup only (one that would break a conflict itself "
+                   "is saved as a draft)." if publishes_at_once(ctx.view.role) else
+                   "Each one adds a draft in Roundup only; publish it from Assignments."))
     if not can:
-        st.caption(f"Viewing as {ctx.view.role}: a program manager adds these as drafts.")
+        st.caption(f"Viewing as {ctx.view.role}: a program manager or Leadership puts these in place.")
     for i, f in enumerate(found):
         best = i == 0 and f.solves and not f.breaks
         k = f"fix-{key}-{i}"
         titles = tuple(ctx.by_id[r["event_id"]]["title"] if r["event_id"] in ctx.by_id else r["event_id"]
                        for r in f.rows)
         st.button(f.label, key=k, type="primary" if best else "secondary", icon=":material/add_task:",
-                  disabled=not can, help="Adds this as a draft. Nothing changes in Outlook or Salesforce.",
-                  on_click=_apply, args=(ctx.store, ctx.view.role, f, titles, why, hit, key, pos, where))
+                  disabled=not can, help=("Puts this in place now: on everyone's Home and the Calendar. Nothing "
+                                          "changes in Outlook or Salesforce." if _at_once(ctx, f) else
+                                          "Adds this as a draft. Nothing changes in Outlook or Salesforce."),
+                  on_click=_apply, args=(ctx, f, titles, why, hit, key, pos, where))
         ui.name_button(k, f"{f.label}: {why}")
         if f.breaks:
             sort = "a conflict" if f.breaks_conflict else "a check"
@@ -611,7 +628,7 @@ def _said(j: dict | None) -> None:
 
 
 def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
-    """In place of a card a click just took out of this view (decided, or settled by a draft): one line saying
+    """In place of a card a click just took out of this view (decided, or settled by a fix): one line saying
     what happened, with Reopen or Withdraw the approval where the role may, so it's undone where it was done.
     No anchor: "Fix first" links only to cards."""
     with st.container(border=True, key=f"ccjust-{j['h']}"):
@@ -919,10 +936,11 @@ def _standing_exceptions() -> None:
 
 def _rules_tab(ctx: ui.Context) -> None:
     changed = rulesettings.overrides(ctx.plans)
-    st.caption("NAC's rules as Roundup checks them. Each rule is changed by the role that approves its "
+    st.caption("NAC's rules as Roundup checks them. Each rule is changed by the role named to approve its "
                "exceptions: a program manager for its own programs, Leadership for hours and days off, Lodge & "
-               "operations for vehicles and rooms, the volunteer team for volunteers. A change applies on every "
-               "page at once, and the change log keeps who made it.")
+               "operations for vehicles and rooms, the volunteer team for volunteers. Leadership approves a "
+               "program manager's exceptions too, in every program, and changes only its own rules. A change "
+               "applies on every page at once, and the change log keeps who made it.")
     if ctx.snap.mode == "sample" and C.DEMO_STORE == "shared":
         st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>Changes here apply to everyone using the "
                     "sample data. Changes last until the sample data starts over (each night and whenever Roundup "
@@ -1052,7 +1070,7 @@ def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
             if not box.open or ev is None:
                 continue
             if not _sees_fixes(ctx):
-                st.caption("A program manager can add someone from here.")
+                st.caption("A program manager or Leadership can add someone from here.")
             elif _needs_person(ev, ctx):
                 ui.subsection("Ways to fix it")
                 found = _cached(ctx, ("add", a["event_id"]), lambda ev=ev: fixes.judge_adds(
@@ -1124,8 +1142,10 @@ def render(ctx: ui.Context) -> None:
     # row, at 1366 wide and less.
     show = st.segmented_control("Show", list(SHOW), selection_mode="multi", default=["To review"],
                                 key="conf_show", help=SHOW_HELP) or ["To review"]
-    st.caption("Fixes made here are drafts in Roundup until someone publishes them on Assignments. Nothing here "
-               "changes Outlook or Salesforce.")
+    st.caption("Fixes you pick here are published at once, in Roundup only (one that would break a conflict itself "
+               "is saved as a draft). Nothing here changes Outlook or Salesforce." if publishes_at_once(ctx.view.role)
+               else "Fixes made here are drafts in Roundup until someone publishes them on Assignments. Nothing here "
+                    "changes Outlook or Salesforce.")
 
     if (first, last) != chosen[:2]:  # never expected: the dates drawn aren't the ones their state said
         items = _items(all_v, ctx, first, last, today, now)

@@ -243,7 +243,8 @@ def active_rows(db, rule_id: str) -> pd.DataFrame:
 # catalog already says who that is for each rule (its exception_approver):
 #  - a program manager: the program rules, people double-booked or on time off, horses, equipment; and only
 #    on its own programs (My programs; every program when none is picked: there is no login in this draft);
-#  - Leadership: hours, days off and specialists' hours;
+#  - Leadership: hours, days off and specialists' hours; and a program manager's rules too, on every program
+#    (the owner, Dec 21, 2026: Leadership fixes problems the way a program manager does, and its yes is final);
 #  - Lodge & operations: vehicles and rooms (and lodge turnover);
 #  - the volunteer team: volunteers still needed. Group reservations runs no rule of its own.
 # Leadership may also say any hit is "Not a problem": it answers for the whole schedule. Nobody else clears
@@ -274,9 +275,15 @@ def answers_for(role: str, rule, departments=(), mine=()) -> bool:
     """Does this role decide this rule's hits? The role the catalog names to approve its exceptions, and a
     program manager only on its own programs: `mine` (My programs; empty = every program) against the
     hit's programs, `departments`. When the hit's programs aren't known, the rule's own programs stand in;
-    a rule for every program then belongs to no one program, so only a manager of every program decides."""
+    a rule for every program then belongs to no one program, so only a manager of every program decides.
+    Leadership decides a program manager's rules too, on every program (Dec 21, 2026). Changing a rule
+    itself stays with the role the catalog names (may_change)."""
     r = _rule(rule)
-    if r is None or not role or r.exception_approver != role:
+    if r is None or not role:
+        return False
+    if role == LEADERSHIP and r.exception_approver == PROGRAM_MANAGER:
+        return True
+    if r.exception_approver != role:
         return False
     if role == PROGRAM_MANAGER and mine:
         covers = set(departments) if departments else rule_departments(r)

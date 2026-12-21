@@ -2298,10 +2298,11 @@ def fmt_stamp(text: str) -> str:
 # Keys are app.make_pages() keys. Pages a role never needs are left out of its "More".
 MENU_GROUPS = ("Today", "Fix", "Plan", "People")
 MENUS: dict[str, list[tuple[str, list[str]]]] = {
+    # Leadership assigns and fixes as a program manager does, in every program (store.RIGHTS, Dec 21, 2026).
     "Leadership": [("Today", ["home", "find", "calendar", "programs"]),
-                   ("Fix", ["conflicts"]),
-                   ("Plan", ["sales"]),
-                   ("People", ["staff"])],
+                   ("Fix", ["conflicts", "needs"]),
+                   ("Plan", ["assign", "sales"]),
+                   ("People", ["team", "staff"])],
     "Program manager": [("Today", ["home", "find", "programs", "calendar"]),
                         ("Fix", ["conflicts", "needs"]),
                         ("Plan", ["assign", "availability"]),

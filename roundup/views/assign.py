@@ -297,7 +297,8 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     show_said(ctx, key)
     st.caption(" · ".join(on_it_now(ctx, ev)))
     if not ctx.can("assignments"):
-        st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers assign here.")
+        st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers and "
+                "Leadership assign here.")
         return
     duty = ev["source"] == planning.SOURCE  # a Roundup duty: the person goes on the duty itself
     kinds = ["staff"] if duty else list(ASSIGN_KINDS)
@@ -1369,7 +1370,8 @@ def render(ctx: ui.Context) -> None:
                    "when they're right. " + mode_note(ctx))
     else:
         st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
-                    "</strong>: you can see published plans here but not change them. Program managers plan here; "
+                    "</strong>: you can see published plans here but not change them. Program managers and "
+                    "Leadership plan here; "
                     "staff send their own availability on <em>My availability</em>.</div>", unsafe_allow_html=True)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asg_toolbar"):
         st.button("Today", key="asg_today", on_click=ui.set_day, args=(ui.today(ctx),))

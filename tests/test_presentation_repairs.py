@@ -211,6 +211,35 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     assert f"Undone: {name} is off {ev['title']} again." in _text(" ".join(m.value for m in box.markdown))
 
 
+def test_leadership_assigns_the_best_fit_from_details_and_it_counts_at_once(monkeypatch, reruns):
+    """The owner, Dec 21, 2026: Leadership assigns instructors and fixes problems the way a program manager does,
+    in every program, and its yes is final. Its Details offer the same best fit with Assign and publish, and one
+    click puts the person on the booking, published, under Leadership's name. Its menu has the pages to do it."""
+    sections, _ = ui.menu_for(LEAD)
+    mine = {k for _, keys in sections for k in keys}
+    assert {"conflicts", "needs", "assign", "team"} <= mine
+    ev = _need_with_a_fit(_planned(LEAD))
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()},
+                 _rb_dialog={"ids": [ev["event_id"]], "page": "home", "heading": ""})
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    said = _text(" ".join(m.value for m in box.markdown))
+    assert "is the best fit" in said and "Who needs to know:" in said
+    [go] = [b for b in box.button if b.label == "Assign and publish"]
+    assert (go.proto.type, go.proto.icon) == ("primary", ":material/publish:")
+    assert "Assign someone or something to this" in [p.proto.label for p in at.get("page_link")]
+    db = at.session_state["_rb_store_sample"]
+    before = len(db.rows("assignments"))
+    go.click().run()
+    assert errors(at) == [] and reruns["rerun"] == 0  # saved in its callback: one run
+    assert len(db.rows("assignments")) == before + 1
+    added = db.rows("assignments").iloc[-1]
+    assert (added["event_id"], added["status"], added["created_by_role"]) == (ev["event_id"], store.PUBLISHED, LEAD)
+    assert set(db.rows("audit_log").tail(2)["role"]) == {LEAD}  # added, then published, both Leadership's
+    [box] = at.get("dialog")
+    assert "Assigned: " in _text(" ".join(m.value for m in box.markdown))
+
+
 def test_a_pop_up_reads_the_store_again_after_a_change_saved_in_it():
     """A pop-up is a fragment: a click in it runs only the pop-up, with the page's last context. ui.fresh reads
     the plans again once the store has changed, and only then."""
