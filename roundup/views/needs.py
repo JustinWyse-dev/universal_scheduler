@@ -43,6 +43,7 @@ ASK = "needs_free_asg"      # Who's free: whose Assign button was pressed, for w
 ASG = "free-asg"            # the keys of the Assign pop-up's form (assign.assign_form) start with this
 PRESET = "_rb_free_asg_preset"
 SKI_SHEETS_LINK = "Ski & Snowboard on Program schedules (Front of house and Back of house tabs)"
+FREE_ME = "You're free then. Tell your program manager if you can take it."  # Who's free, to a staff member on it
 
 
 def _cover(need: dict) -> None:
@@ -89,7 +90,8 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     form = f"cover-asg-{need['event_id']}"
     # Assign beside a name opens the Assign form under the list on that person.
     _free_table(free, f"cover-{need['event_id']}", code, can, ctx.levels, target=need["title"],
-                on_assign=(lambda sid: _open_form_on(ctx, form, need["event_id"], sid)) if can else None)
+                on_assign=(lambda sid: _open_form_on(ctx, form, need["event_id"], sid)) if can else None,
+                me=ctx.view.staff_id)
     if can:
         from . import assign
         ui.section("Assign someone")
@@ -174,10 +176,16 @@ def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
     assign.assign_form(ctx, eid, "staff", key=ASG)
 
 
-def person_html(p: dict, levels: dict | None = None) -> str:
+def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str:
     """One person's words: name and level, where they are (in words), role, hours this week, what's just before
     and after. HTML. Lines wrap where they read well (ui.soft_breaks: after a slash between names, never inside
-    a time), so nothing runs off a phone's screen or splits a word."""
+    a time), so nothing runs off a phone's screen or splits a word. `brief` (a role that doesn't plan): the name
+    and "Already at work" or "Free then" only, never a colleague's hours, level or other bookings."""
+    if brief:
+        return (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
+                f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(p['name']))}</div>"
+                f"<div class='rb-todo-meta'><span class='rb-todo-when'>"
+                f"{'Already at work' if p['status'] == needs_mod.AT_WORK else 'Free then'}</span></div></div></div>")
     level = (levels or {}).get(p["staff_id"], "")
     head = " · ".join(x for x in (p["name"], level) if x)
     who = ", ".join(x for x in (str(p["role"] or "").capitalize(), str(p["department"] or "")) if x)
@@ -192,9 +200,9 @@ def person_html(p: dict, levels: dict | None = None) -> str:
             + "</div></div>")
 
 
-def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str) -> None:
+def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str, brief: bool = False) -> None:
     """One person (person_html), with Assign beside them when `on_assign` is given."""
-    text = person_html(p, levels)
+    text = person_html(p, levels, brief)
     if on_assign is None:
         st.markdown(text, unsafe_allow_html=True)
         return
@@ -218,16 +226,23 @@ def free_words(n: int, who: str, at_work: int) -> str:
 
 
 def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False,
-                levels: dict | None = None, on_assign=None, target: str = "") -> None:
+                levels: dict | None = None, on_assign=None, target: str = "", me: str = "") -> None:
     """Who's free, one row per person (people already at work first), in words that fit any screen. With
-    `on_assign`, each row has an Assign button (it gets the person's staff_id)."""
+    `on_assign`, each row has an Assign button (it gets the person's staff_id). A role that doesn't assign sees
+    names only (person_html's `brief`), and `me`, the person viewing, is told first when they're free then."""
     who = needs_mod.who_words(code)
     if free.empty:
         st.markdown(f"<div class='rb-attn'>No one {html.escape(who)} is free then without breaking a staff rule "
                     "(hours, days off, or another booking).</div>", unsafe_allow_html=True)
         return
+    if not can_assign and me and me in set(free["staff_id"]):
+        st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>{html.escape(FREE_ME)}</span></div>",
+                    unsafe_allow_html=True)
     at_work = int((free["status"] == needs_mod.AT_WORK).sum())
-    st.caption(free_words(len(free), who, at_work) + " Volunteers aren't listed: the volunteer team finds volunteer "
+    n = len(free)
+    head = (free_words(n, who, at_work) if can_assign
+            else f"{ui.plural(n, 'person', 'people')} {who} {'is' if n == 1 else 'are'} free then.")
+    st.caption(head + " Volunteers aren't listed: the volunteer team finds volunteer "
                "cover in HandsOn Connect. "
                + ("Assign beside a name opens the Assign form on them: Assign and publish puts them on everyone's "
                   "Home and the TV board at once, or save it as a draft to publish later. Neither changes Outlook "
@@ -237,11 +252,11 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
                                                           "systems."))
     rows = free.to_dict("records")
     for p in rows[:FREE_SHOWN]:
-        _person_row(p, key, levels, on_assign, target)
+        _person_row(p, key, levels, on_assign, target, brief=not can_assign)
     if len(rows) > FREE_SHOWN:
         with st.expander(ui.plural(len(rows) - FREE_SHOWN, "more person", "more people")):
             for p in rows[FREE_SHOWN:]:
-                _person_row(p, key, levels, on_assign, target)
+                _person_row(p, key, levels, on_assign, target, brief=not can_assign)
 
 
 def _span(first: date, last: date) -> str:
@@ -342,8 +357,11 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
 
 
 def _default_time(ctx: ui.Context, day: date, blocks: list[dict]) -> time:
-    if day == ui.today(ctx) and ctx.snap.mode == "real":
-        now = data.mountain_now()
+    """Today, the first program block still to start (Utah's clock, in sample mode too: todo.now_for); another
+    day, the first block."""
+    if day == ui.today(ctx):
+        from ..todo import now_for
+        now = now_for(ctx.snap.mode, day)
         for b in blocks:
             if b["kind"] == "program" and b["start"] >= now.time():
                 return b["start"]
@@ -390,7 +408,7 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
     can = ctx.can("assignments")
     on_assign = (lambda sid: _ask_assign(sid, start, end, choice)) if can and not targets.empty else None
     target = targets.iloc[0]["title"] if len(targets) == 1 else "a booking then"
-    _free_table(free, "free-now", choice, can, ctx.levels, on_assign=on_assign, target=target)
+    _free_table(free, "free-now", choice, can, ctx.levels, on_assign=on_assign, target=target, me=ctx.view.staff_id)
     if can and targets.empty and not free.empty:
         scope = "" if choice == needs_mod.ANY_PROGRAM else f" for {needs_mod.program_label(choice)}"
         st.caption(f"Nothing is booked then{scope}, so there's no booking to assign anyone to.")
@@ -415,19 +433,27 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="vol_span",
                                 help=RANGE_HELP + " Bookings and shifts already over are left out.",
                                 required=True) or "Next 14 days"
+    # My programs first, as on What needs people; the volunteer team (no programs of its own) sees every program.
+    shown = ui.program_choice(ctx, "needs_vol_dept", help="The volunteer team sees every program's spots.",
+                              width=round(360 * ui.text_scale()))
     first, last = needs_mod.range_days(span, max(day, today))
     # "Within N days" counts what Home's To do counts (needs.spots_soon): the same days, and nothing already over.
     soon = needs_mod.soon_days()
     from ..todo import now_for
     spots = needs_mod.volunteer_spots(ctx.fold_ski(ui.in_range(ctx.snap.events, first, last)),
                                       ctx.snap.ski_volunteers, first, last, now=now_for(ctx.snap.mode, today))
+    if shown is not None and not spots.empty:
+        spots = spots[spots["program"].isin(shown)]  # a ski shift's program is Ski & Snowboard
+    ski = shown is None or C.PROGRAM_DEPARTMENTS["SKI"] in shown
     ui.subsection(f"Volunteer spots to fill · {_span(first, last)}")
-    _stops_line(ctx, needs_mod.SPOT_SOURCES, last)
-    if ctx.snap.ski_volunteers is None and first <= C.SKI_SEASON[1] and last >= C.SKI_SEASON[0]:
+    _stops_line(ctx, needs_mod.sources_for(needs_mod.SPOT_SOURCES, shown), last)
+    if ski and ctx.snap.ski_volunteers is None and first <= C.SKI_SEASON[1] and last >= C.SKI_SEASON[0]:
         st.caption("Ski front- and back-of-house shifts aren't counted here yet: the ski team's volunteer sheet "
                    "hasn't been imported.")
     if spots.empty:
         words = needs_mod.no_spots((focus or {}).get("kind") or "")
+        if shown is not None:  # only what was checked: "No volunteer spots to fill in Recreation then."
+            words = words.replace(" then.", f" in {ui.programs_phrase(shown)} then.")
         st.markdown(f"<div class='rb-ok'>{OK} {html.escape(words)}</div>", unsafe_allow_html=True)
         return
     booked = spots[spots["event_id"] != ""]
@@ -452,13 +478,19 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
         "How soon": [(f"{WARN} " if d <= today + timedelta(days=soon) else "") + _days_out(d, today)
                      for d in spots["date"]]})
     ui.event_table(table, [e if e else [] for e in spots["event_id"]], "needs-vol", PAGE, width="stretch",
-                   hint=f"Tick a booking to open it. Ski shifts come from the ski team's front- and back-of-house "
-                        f"sheets (Program schedules, Ski & Snowboard). A booking short within {soon} days also shows "
+                   hint="Tick a booking to open it. " + ("Ski shifts come from the ski team's front- and back-of-house "
+                                                         "sheets (Program schedules, Ski & Snowboard). " if ski else "")
+                        + f"A booking short within {soon} days also shows "
                         "as a check on Conflicts. Volunteers are counted from the program's notes, the session sheet, "
                         "the ski sheets and HandsOn Connect; never named.")
-    if rstore.can_offer(ctx.view.role, "volunteers") and not booked.empty:
-        # Offer a booking's spot to the volunteers free then: it goes to the top of their Home ("Pick it up").
-        rows = booked.drop_duplicates("event_id").to_dict("records")
+    # Offer a booking's spot to the volunteers free then: it goes to the top of their Home ("Pick it up"). Only
+    # bookings in My programs (every program for the volunteer team and Leadership, who have none of their own).
+    mine = booked[booked["program"].isin(ctx.view.programs)] if ctx.view.programs else booked
+    if rstore.can_offer(ctx.view.role, "volunteers") and not booked.empty and mine.empty:
+        st.caption(f"Spots in My programs ({ui.programs_phrase(ctx.view.programs)}) can be offered here; the "
+                   "volunteer team offers the rest.")
+    if rstore.can_offer(ctx.view.role, "volunteers") and not mine.empty:
+        rows = mine.drop_duplicates("event_id").to_dict("records")
         labels = {r["event_id"]: f"{r['what']} · {r['date']:%a %b} {r['date'].day}, {r['when']}" for r in rows}
         with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_vol_offer"):
             pick = st.selectbox("Offer a spot to volunteers", list(labels), format_func=labels.get, key="needs_vol_pick",
@@ -473,7 +505,8 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
         # (?tab= opens the first of them where Program schedules keeps its tab in the address).
         st.page_link(ui.PAGES["programs"], label=SKI_SHEETS_LINK, icon=":material/view_timeline:",
                      query_params={"cal": "ski", "tab": "front-of-house"})
-    if ui.PAGES.get("prepare") is not None and "prepare" not in ui.MENU_HIDE.get(ctx.view.role, set()):
+    if (ui.PAGES.get("prepare") is not None and "prepare" not in ui.MENU_HIDE.get(ctx.view.role, set())
+            and (shown is None or C.PROGRAM_DEPARTMENTS["EAL"] in shown)):
         st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for the Equestrian session sheet "
                                                 "(Prepare files)", icon=":material/upload_file:")
 

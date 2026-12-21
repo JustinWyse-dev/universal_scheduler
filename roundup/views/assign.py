@@ -541,6 +541,10 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
 # ---------------------------------------------------------------------------
 # Tab: Duties
 # ---------------------------------------------------------------------------
+# The kind of duty the Add a duty form opens on, by the program it opens on (any other: "Other duty").
+DUTY_KIND_FOR = {"Equestrian": "barn", "Recreation": "opening", "Adventure": "opening"}
+
+
 def _repeat_days(first: date, how: str, until: date) -> list[date]:
     if how == "Once" or until <= first:
         return [first]
@@ -555,12 +559,14 @@ def _repeat_days(first: date, how: str, until: date) -> list[date]:
 
 def _duty_form(ctx: ui.Context, day: date) -> None:
     kinds = list(DUTY_KINDS)
-    c1, c2 = st.columns(2)
-    kind = c1.selectbox("Kind of duty", kinds, format_func=DUTY_KINDS.get, key="duty_kind")
-    title = c2.text_input("Name on the schedule", key="duty_title", max_chars=60,
-                          placeholder=DUTY_KINDS[kind]).strip() or DUTY_KINDS[kind]
     depts = sorted(d for d in C.DEPARTMENTS if d != C.UNASSIGNED)
     mine = ctx.view.department if ctx.view.department in depts else ("Equestrian" if "Equestrian" in depts else depts[0])
+    c1, c2 = st.columns(2)
+    # The kind opens on what the program's duties usually are: barn chores for Equestrian, opening for Recreation.
+    kind = c1.selectbox("Kind of duty", kinds, index=kinds.index(DUTY_KIND_FOR.get(mine, "other")),
+                        format_func=DUTY_KINDS.get, key="duty_kind")
+    title = c2.text_input("Name on the schedule", key="duty_title", max_chars=60,
+                          placeholder=DUTY_KINDS[kind]).strip() or DUTY_KINDS[kind]
     c1, c2, c3 = st.columns([1.3, 1, 1])
     dept = c1.selectbox("Program", depts, index=depts.index(mine), key="duty_dept")
     first = c2.date_input("Day", value=day, key="duty_day", format="MM/DD/YYYY")
@@ -631,18 +637,27 @@ def _duty_table(ctx: ui.Context, duties: pd.DataFrame) -> pd.DataFrame:
 def _duties_tab(ctx: ui.Context, day: date) -> None:
     duties = ctx.plans.duties
     last = day + timedelta(days=13)
+    hidden = 0
     if not duties.empty:
         d = duties["day"].astype(str).str[:10]
         duties = duties[(d >= day.isoformat()) & (d <= last.isoformat())].sort_values(["day", "start_time"])
+        if ctx.view.programs:  # My programs' duties only (every program's when none are picked)
+            mine = duties["department"].isin(ctx.view.programs)
+            hidden, duties = int((~mine).sum()), duties[mine]
     if ctx.can("duties"):
         with st.expander("Add a duty", icon=":material/add_task:", expanded=duties.empty):
             _duty_form(ctx, day)
+    where = f" in {ui.programs_phrase(ctx.view.programs)}" if ctx.view.programs else ""
+    verb = "isn't" if hidden == 1 else "aren't"
+    left_out = (f" {ui.plural(hidden, 'duty', 'duties')} in other programs {verb} shown (My programs, in the side "
+                "menu)." if hidden else "")
     if duties.empty:
         show_done(DUTIES)  # the last one removed: said here
-        st.info(f"No duties planned {day:%b} {day.day} – {last:%b} {last.day}.")
+        st.info(f"No duties planned{where} {day:%b} {day.day} – {last:%b} {last.day}.{left_out}")
         return
-    st.caption(f"{ui.plural(len(duties), 'duty', 'duties')} {day:%b} {day.day} – {last:%b} {last.day}: barn chores, "
-               "opening and closing, schooling, trainings and the rest of the work that isn't a booking.")
+    st.caption(f"{ui.plural(len(duties), 'duty', 'duties')}{where} {day:%b} {day.day} – {last:%b} {last.day}: barn "
+               f"chores, opening and closing, schooling, trainings and the rest of the work that isn't a booking."
+               f"{left_out}")
     table = _duty_table(ctx, duties)
     if not ctx.can("duties"):
         ui.event_table(table, [f"duty-{int(i)}" for i in duties["id"]], "duty_tbl", PAGE, headings=table["Duty"])
@@ -885,36 +900,116 @@ def time_off_at_once(ctx: ui.Context) -> bool:
     return ctx.can("availability") or ctx.view.role in SELF_APPROVED
 
 
+TIME_OFF_DAYS = 31  # the most days one time-off request covers (each day is its own row, approved on its own)
+LISTED = 5  # bookings named under "You're on N bookings…" before "and N more"
+
+
+def _days(first: date, last: date) -> list[date]:
+    """first to last, both included; never more than TIME_OFF_DAYS, nor before first."""
+    last = min(max(last, first), first + timedelta(days=TIME_OFF_DAYS - 1))
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+
+def booked_in(ctx: ui.Context, staff_id: str, days: list[date], t1: time | None = None,
+              t2: time | None = None) -> pd.DataFrame:
+    """The person's bookings on these days (in those hours each day, when given), soonest first: whatever they're
+    on (planning.on_mask, a spot picked up in Roundup too), cancelled ones, time off and day banners left out."""
+    ev = ctx.snap.events
+    if ev.empty or not staff_id or not days:
+        return ev.iloc[0:0]
+    act = rules.active(ui.in_range(ev, days[0], days[-1]))
+    act = act[~act["event_type"].isin(["time off", "banner"])]
+    act = act[planning.on_mask(act, staff_id)]
+    if t1 is not None and t2 is not None and not act.empty:
+        wins = [(pd.Timestamp(datetime.combine(d, t1)), pd.Timestamp(datetime.combine(d, t2))) for d in days]
+        act = act[[any(s < b and e > a for a, b in wins) for s, e in zip(act["start"], act["end"])]]
+    return act.sort_values("start")
+
+
+def cover_html(ctx: ui.Context, staff_id: str, found: pd.DataFrame, days: list[date], partial: bool) -> str:
+    """"You're on 2 bookings in these days; a program manager will need to find cover." and the bookings, before
+    time off is added or asked for. HTML; "" when they're on nothing then."""
+    if found.empty:
+        return ""
+    n = len(found)
+    then = "then" if partial else "that day" if len(days) == 1 else "in these days"
+    finder = "the volunteer team" if str(staff_id) in ctx.volunteer_ids else "a program manager"
+    head = (f"You're on {ui.plural(n, 'booking')} {then}; {finder} will need to find cover."
+            if str(staff_id) == ctx.view.staff_id else
+            f"{asker(ctx, staff_id)} is on {ui.plural(n, 'booking')} {then}; {finder} will need to find cover.")
+    items = "".join(f"<div class='rb-fix'>{_booking_line(r)}</div>" for r in found.head(LISTED).to_dict("records"))
+    more = f"<div class='rb-fix'>and {n - LISTED} more</div>" if n > LISTED else ""
+    return f"<div class='rb-cover'><strong>{html.escape(head)}</strong>{items}{more}</div>"
+
+
+def _booking_line(ev: dict) -> str:
+    """'Wed Dec 23, 8:30 AM–3:30 PM · Ski lesson', HTML. The date and each time stay whole; the line may break
+    after the range's dash and between the title's words (each "·" stays with the word before it), so it fits My
+    schedule's narrow side column at any text size without breaking a word, and never starts with "·"."""
+    s, e = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    day = html.escape(ui.keep_together(f"{s:%a %b} {s.day}"))
+    if bool(ev.get("all_day")) or e - s >= pd.Timedelta(hours=14):
+        when = "all day"
+    else:
+        when = "–<wbr>".join(html.escape(ui.keep_together(rules.fmt_time(t))) for t in (s, e))
+    title = html.escape(str(ev["title"]).replace(" · ", f"{ui.NBSP}· "))
+    return f"{day}, {when}{ui.NBSP}· {title}"
+
+
 def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
-    """Time off: never asks why (it shows as "Time off"). The change log is shared, so it never names a
+    """Time off for one day or several (From and To, at most TIME_OFF_DAYS): never asks why (it shows as "Time
+    off"). Before the button, the bookings the person is on then. The change log is shared, so it never names a
     volunteer."""
     if staff_id is None:
         people = _people(ctx, None)
         staff_id = st.selectbox("Person", list(people["staff_id"]),
                                 format_func=dict(zip(people["staff_id"], people["name"])).get, key=f"{key}-who")
-    c1, c2 = st.columns([1.2, 2])
-    first = c1.date_input("Day", value=on, key=f"{key}-day", format="MM/DD/YYYY")
-    whole = c2.toggle("All day", value=True, key=f"{key}-all")
+    # Side by side where there's room, one under the other in a narrow column (My schedule's side panel): each
+    # box as wide as a whole date, so none is cut.
+    wide = round(170 * ui.text_scale())
+    with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key=f"{key}-days"):
+        first = st.date_input("From", value=on, key=f"{key}-day", format="MM/DD/YYYY", width=wide)
+        # To opens on From, and goes back to it when From moves past it (Streamlit resets a value outside its range).
+        last = st.date_input("To", value=first, min_value=first, max_value=first + timedelta(days=TIME_OFF_DAYS - 1),
+                             key=f"{key}-until", format="MM/DD/YYYY", width=wide,
+                             help=f"The last day off. Up to {TIME_OFF_DAYS} days at a time.")
+    whole = st.toggle("All day", value=True, key=f"{key}-all")
     t1 = t2 = None
     if not whole:
-        c3, c4 = st.columns(2)
-        t1 = c3.time_input("From", value=time(8, 0), key=f"{key}-from", step=900)
-        t2 = c4.time_input("To", value=time(12, 0), key=f"{key}-to", step=900)
+        with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key=f"{key}-hours"):
+            t1 = st.time_input("Start time", value=time(8, 0), key=f"{key}-from", step=900, width=wide)
+            t2 = st.time_input("End time", value=time(12, 0), key=f"{key}-to", step=900, width=wide)
         if t2 <= t1:
             st.warning("The end time is before the start time.")
             return
+    days = _days(first, last or first)
+    if staff_id:
+        found = cover_html(ctx, staff_id, booked_in(ctx, staff_id, days, t1, t2), days, not whole)
+        if found:
+            st.markdown(found, unsafe_allow_html=True)
     st.caption("No reason is asked for or kept: it shows as “Time off”.")
     at_once = time_off_at_once(ctx)
     st.button("Add time off" if at_once else "Ask for time off", key=f"{key}-save", type="primary",
-              icon=":material/event_busy:", on_click=_save_time_off, args=(ctx, staff_id, key, (first, whole, t1, t2)))
+              icon=":material/event_busy:", on_click=_save_time_off,
+              args=(ctx, staff_id, key, (first, whole, t1, t2, last)))
     show_done(key)
 
 
+def time_off_done(at_once: bool, n: int) -> str:
+    """What saving time off says: added at once, or asked for (each day is approved or declined on its own)."""
+    if at_once:
+        return "Time off added." if n == 1 else f"Time off added for {n} days."
+    if n == 1:
+        return "Asked: your program manager will approve or decline it."
+    return f"Asked for {n} days: your program manager will approve or decline each day."
+
+
 def _save_time_off(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple) -> None:
-    """Add or ask for time off (a callback): the form as it is at the click; said under the button. Never a
-    reason, and the shared change log never names a volunteer."""
+    """Add or ask for time off (a callback): the form as it is at the click, one row per day; said under the
+    button. Never a reason, and the shared change log never names a volunteer."""
     ss = st.session_state
     first, whole = ss.get(f"{key}-day", drawn[0]), ss.get(f"{key}-all", drawn[1])
+    last = ss.get(f"{key}-until", drawn[4] if len(drawn) > 4 else first) or first
     t1 = t2 = None
     if not whole:
         t1, t2 = ss.get(f"{key}-from", drawn[2] or time(8, 0)), ss.get(f"{key}-to", drawn[3] or time(12, 0))
@@ -924,18 +1019,20 @@ def _save_time_off(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple
     staff_id = staff_id if staff_id is not None else ss.get(f"{key}-who")
     at_once = time_off_at_once(ctx)
     span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
-    day = f"{first:%a %b} {first.day}, {span}"
-    text = (f"a volunteer's time off, {day}" if str(staff_id) in ctx.volunteer_ids
-            else f"{ctx.staff_name(staff_id)}: time off, {day}")
+    days = _days(first, last)
     try:
-        ctx.store.propose_availability(
-            ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if at_once else "Asked for ") + text,
-            "availability_exceptions", day=first.isoformat(), kind="off",
-            start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
+        for d in days:
+            day = f"{d:%a %b} {d.day}, {span}"
+            text = (f"a volunteer's time off, {day}" if str(staff_id) in ctx.volunteer_ids
+                    else f"{ctx.staff_name(staff_id)}: time off, {day}")
+            ctx.store.propose_availability(
+                ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if at_once else "Asked for ") + text,
+                "availability_exceptions", day=d.isoformat(), kind="off",
+                start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
     except NotAllowed as e:
         note(str(e), key, ok=False)
         return
-    note("Time off added." if at_once else "Asked: a program manager will approve or decline it.", key)
+    note(time_off_done(at_once, len(days)), key)
 
 
 def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = None) -> None:
@@ -1398,24 +1495,28 @@ def render(ctx: ui.Context) -> None:
         st.page_link(ui.PAGES["team"], label=avail.label(found, "waiting for approval"),
                      icon=":material/hourglass_top:", query_params={"tab": "approve"})
     stale_moves_box(ctx)
-    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab.
-    tabs = ["Needs someone", "Duties", "Horses"]
+    # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab. Horses only
+    # for Equestrian in My programs (or every program, none picked).
+    tabs = ["Needs someone", "Duties"]
+    if not ctx.view.programs or C.PROGRAM_DEPARTMENTS["EAL"] in ctx.view.programs:
+        tabs.append("Horses")
     if ctx.can("publish"):
         tabs.append("Drafts")
     tabs.append("Change log")
     # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts).
     first = "Drafts" if st.query_params.get("tab") == "drafts" and "Drafts" in tabs else None
-    shown = st.tabs(tabs, key="asg_tabs", default=first)
-    with shown[0]:
+    shown = dict(zip(tabs, st.tabs(tabs, key="asg_tabs", default=first)))
+    with shown["Needs someone"]:
         _needs_tab(ctx, day)
-    with shown[1]:
+    with shown["Duties"]:
         _duties_tab(ctx, day)
-    with shown[2]:
-        _horses_tab(ctx, day)
-    if ctx.can("publish"):
-        with shown[3]:
+    if "Horses" in shown:
+        with shown["Horses"]:
+            _horses_tab(ctx, day)
+    if "Drafts" in shown:
+        with shown["Drafts"]:
             _drafts_tab(ctx, items, counted)
-    with shown[-1]:
+    with shown["Change log"]:
         _log_tab(ctx)
     assign_dialog_if_asked(ctx)
     ui.show_details(ctx, PAGE)
