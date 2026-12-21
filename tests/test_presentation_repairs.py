@@ -206,13 +206,31 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     assert (added["event_id"], added["status"], added["kind"]) == (ev["event_id"], store.PUBLISHED, "staff")
     [box] = at.get("dialog")  # still open on the booking, saying what it did, with Undo beside it
     said = _text(" ".join(m.value for m in box.markdown))
-    assert f"Assigned: {name} on {ev['title']}." in said and "is the best fit" not in said
+    assert f"Assigned: {name} on {assign.full_stop(ev['title'])} It's on" in said and "is the best fit" not in said
     [undo] = [b for b in box.button if b.label == "Undo"]
     assert (undo.proto.type, undo.proto.icon) == ("tertiary", ":material/undo:")
     undo.click().run()
     assert errors(at) == [] and len(db.rows("assignments")) == before
     [box] = at.get("dialog")
     assert f"Undone: {name} is off {ev['title']} again." in _text(" ".join(m.value for m in box.markdown))
+
+
+def test_a_title_that_ends_in_initials_ends_the_sentence_once(monkeypatch):
+    """'Assigned: … on Ski lesson · G.S.. It's on Home…' had two periods: a ski or riding lesson's title ends in
+    the initials of whom it's for, and so in a period of its own."""
+    assert assign.full_stop("Ski lesson · G.S.") == "Ski lesson · G.S."
+    assert assign.full_stop("IC - Winter Session 1") == "IC - Winter Session 1."
+    said = {}
+    ctx = SimpleNamespace(store=SimpleNamespace(get=lambda *a: None, add=lambda *a, **k: 7),
+                          view=SimpleNamespace(role=LEAD))
+    monkeypatch.setattr(assign, "publish_drafts", lambda *a, **k: 1)
+    monkeypatch.setattr(assign, "note", lambda message, where="", ok=True: said.update({where: message}))
+    asg = {"event_id": "ski:x", "kind": "staff", "value": "s1"}
+    assign.save_assignment(ctx, asg, "Pat on Ski lesson · G.S.", "Pat", "Ski lesson · G.S.", "k", True)
+    assign.save_assignment(ctx, asg, "Pat on Ski lesson · G.S.", "Pat", "Ski lesson · G.S.", "d", False)
+    assert said["k-said"].startswith("Assigned: Pat on Ski lesson · G.S. It's on Home")
+    assert said["d-said"] == "Draft added: Pat on Ski lesson · G.S. Publish it on Assignments → Drafts."
+    assert not any(".." in s for s in said.values())
 
 
 def test_leadership_assigns_the_best_fit_from_details_and_it_counts_at_once(monkeypatch, reruns):

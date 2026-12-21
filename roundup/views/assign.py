@@ -49,6 +49,13 @@ DONE = "_rb_assign_done"  # the page's own line: a message, or (ok, message)
 NOTES = "_rb_assign_notes"  # {where: (ok, message)}: the line for one card or row
 
 
+def full_stop(title) -> str:
+    """A booking's title at the end of a sentence: one period, never two (a title such as "Ski lesson · G.S."
+    ends in its own)."""
+    title = str(title)
+    return title if title.endswith((".", "!", "?")) else f"{title}."
+
+
 def note(message: str, where: str = "", ok: bool = True) -> None:
     """Say what a button's callback did, for show_done(where) to draw in place on the run the click starts:
     no st.rerun, so a click is one run. `where` names the card or row it belongs to ("" is the page's own
@@ -439,10 +446,10 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
         after = (" To change it, use Assignments → Duties." if duty else
                  " The person asked to pick it up sees it's filled." if closed == 1 else
                  f" The {closed} people asked to pick it up see it's filled." if closed else "")
-        note(f"Assigned: {what} on {title}. It's on Home and the Calendar now, and on the TV board within "
+        note(f"Assigned: {what} on {full_stop(title)} It's on Home and the Calendar now, and on the TV board within "
              f"{C.TV_REFRESH_SECONDS} seconds.{after}", where)
     else:
-        note(f"Draft added: {what} on {title}. Publish it on Assignments → Drafts.", where)
+        note(f"Draft added: {what} on {full_stop(title)} Publish it on Assignments → Drafts.", where)
 
 
 def _open_assign(event_id: str, kind: str, replaces: str = "") -> None:

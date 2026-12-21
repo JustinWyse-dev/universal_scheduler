@@ -319,7 +319,8 @@ def _add_request(ctx: ui.Context, eid: str, kind: str, reason: str, field: str, 
     except NotAllowed as e:
         assign.note(str(e), "cr-add", ok=False)
         return
-    assign.note(f"Added: {kind.lower()} on {ev['title']}. It shows as “Requested” in the booking's details.", "cr-add")
+    assign.note(f"Added: {kind.lower()} on {assign.full_stop(ev['title'])} It shows as “Requested” in the booking's "
+                "details.", "cr-add")
 
 
 def _withdraw_request(ctx: ui.Context, row_id: int, kind: str, what: str, where: str) -> None:
