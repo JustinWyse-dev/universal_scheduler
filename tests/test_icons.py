@@ -20,7 +20,10 @@ CHECKED = {"co_present", "volunteer_activism", "groups", "badge", "pets", "warni
            "schedule_send", "task_alt", "diversity_3",
            # Already on screen through Streamlit's own icons: the Calendar page's menu icon (calendar_month),
            # Conflicts' "Fix it" button (build) and the Calendar page's search box (search).
-           "build", "calendar_month", "search"}
+           "build", "calendar_month", "search",
+           # The top bar's weather (checked Dec 21, 2026: each draws one square glyph, as a real name does).
+           "sunny", "clear_night", "partly_cloudy_day", "partly_cloudy_night", "cloud", "rainy", "weather_snowy",
+           "thunderstorm", "foggy", "air", "thermostat"}
 
 
 def test_no_emoji_in_the_app():

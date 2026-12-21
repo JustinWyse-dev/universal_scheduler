@@ -44,6 +44,12 @@ def test_the_bar_and_the_logo_have_their_sizes_whichever_block_the_browser_draws
         assert "--rb-bar: 68px" in sizes and "--rb-logo: 48px" in sizes
         assert "--rb-logo: 40px" in _one(block, ":root", at=f"max-width: {ui.access.PHONE_MAX_PX}px")
         assert f"background: {C.NAVY} !important" in _top_level(block, 'header[data-testid="stHeader"]')
+    # The live corner after the logos (date, time, Park City's weather) is sized in pixels, like the word
+    # "Roundup", so larger text can't push it out of the bar; under 1100px it keeps only the time and the
+    # temperature, and a phone, with no room left beside the two logos, has none of it.
+    assert "font-size: 17px" in _one(main, ".rb-now .rb-time, .rb-now .rb-temp", exact=True)
+    assert "display: none" in _one(main, ".rb-now .rb-date, .rb-now .rb-place", exact=True, at="max-width: 1099px")
+    assert "display: none" in _one(main, ".rb-now", exact=True, at=f"max-width: {ui.access.PHONE_MAX_PX}px")
     # The bar is built only once its sizes are in the page.
     script = brand.bar_script("NAC logo")
     built = script.index("bar = D.createElement('div')")
@@ -484,6 +490,17 @@ def test_the_ski_tabs_have_short_names_and_old_links_still_open_them(monkeypatch
     at = run_page(monkeypatch, "programs", PM, {"cal": "ski", "tab": "week-at-a-glance", "day": "2026-12-15"})
     assert errors(at) == []
     assert at.session_state["prog_tab_ski"] == "Week" and programs._OLD_TABS["week-at-a-glance"] == "week"
+
+
+def test_conflicts_program_lists_wrap_after_a_slash_never_inside_a_word(monkeypatch):
+    """At 375px Conflicts' "Fix first" split "Camps/Community/Education" mid-word (layout check, Dec 21): the
+    program lists there and on each card may now wrap after each slash, as every line of names does."""
+    at = run_page(monkeypatch, "conflicts", "Program manager", {"day": "2026-12-08"})
+    assert errors(at) == []
+    page = "\n".join(str(m.value) for m in at.markdown)
+    parts = re.findall(r"<ol class='rb-bluf-list'>.*?</ol>|<div class='rb-cc-meta'>.*?</div>", page, flags=re.S)
+    assert parts and any("/<wbr>" in p for p in parts)
+    assert not any(re.search(r"[A-Za-z]{3}/(?!<wbr>)[A-Za-z]{3}", p) for p in parts)
 
 
 def test_what_needs_something_has_an_orange_edge_in_every_setting(monkeypatch):

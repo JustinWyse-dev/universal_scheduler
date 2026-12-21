@@ -42,6 +42,18 @@ ICONS = {
     "equipment": "build",           # shared equipment (a bike fleet)
     "day": "calendar_month",        # a day on the calendar
     "search": "search",
+    # The weather in the top bar (brand.WEATHER_WORDS): day and night where the font has both.
+    "wx-clear": "sunny",
+    "wx-clear-night": "clear_night",
+    "wx-partly": "partly_cloudy_day",
+    "wx-partly-night": "partly_cloudy_night",
+    "wx-cloud": "cloud",
+    "wx-rain": "rainy",
+    "wx-snow": "weather_snowy",
+    "wx-storm": "thunderstorm",
+    "wx-fog": "foggy",
+    "wx-wind": "air",
+    "wx-temp": "thermostat",        # forecast words with no icon of their own
 }
 
 

@@ -92,6 +92,31 @@ def test_roundup_mark_has_one_source_and_a_tab_icon():
     assert Image.open(C.ROOT / C.ICON_PATH).size == (192, 192)
 
 
+def test_the_bar_shows_the_date_time_and_park_city_weather_after_the_logos():
+    # The owner asked (Dec 21, 2026) for a live date, clock and Park City weather to the right of both logos.
+    import json
+
+    from roundup import brand, icons
+    bar = brand.bar_html("NAC logo")
+    assert bar.index('class="rb-lockup"') < bar.index('class="rb-now"') and bar.endswith(brand.now_html())
+    now = brand.now_html()
+    assert 'class="rb-time"' in now and 'class="rb-date"' in now and 'class="rb-place">Park City<' in now
+    # The weather waits hidden until a reading arrives, and its link opens the forecast in a new tab.
+    assert f'<a class="rb-wx" href="{brand.WEATHER_PAGE}" target="_blank" rel="noopener noreferrer" hidden>' in now
+    script = brand.bar_script("NAC logo")
+    # Utah's clock wherever the screen is, and the National Weather Service's forecast (no key), asked by the
+    # browser itself and kept in its own storage, so Roundup's server still reads only files.
+    assert brand.TIME_ZONE == "America/Denver" and f"var tz = {json.dumps(brand.TIME_ZONE)}" in script
+    assert brand.WEATHER_URL.startswith("https://api.weather.gov/gridpoints/") and json.dumps(brand.WEATHER_URL) in script
+    assert "localStorage" in script and "rbNow();" in script and "__" not in script.replace("__rbWx", "")
+    # Every icon the weather can pick is one of Roundup's icons, which the font draws (tests/test_icons.py).
+    picks = {icon for _, icon in brand.WEATHER_WORDS} | {"wx-temp"}
+    assert picks <= set(icons.ICONS) and {p + "-night" for p in ("wx-clear", "wx-partly")} <= set(icons.ICONS)
+    # Storms, snow and rain win over clouds, and "partly" over "cloud".
+    words = [w for w, _ in brand.WEATHER_WORDS]
+    assert words.index("snow") < words.index("shower") < words.index("cloud") and words.index("partly") < words.index("cloud")
+
+
 def test_page_scripts_survive_st_html_cleaning():
     # st.html cleans its body with DOMPurify, which deletes a whole <script> whose text looks like
     # markup ("<" then a letter, "/" or "!"). The script then never runs: no menu button, no skip link.

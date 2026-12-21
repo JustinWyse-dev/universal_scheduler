@@ -18,6 +18,8 @@ import json
 import re
 from pathlib import Path
 
+from . import icons
+
 MARK_FILE = Path(__file__).resolve().parent.parent / "assets" / "roundup-mark.svg"
 
 
@@ -55,13 +57,42 @@ MENU_SVG = (
 
 WORDMARK = "Roundup"
 
+# The bar's live corner, after the two logos: the date and time on Utah's clock, and the weather in Park City.
+# The weather is the National Weather Service's hourly forecast for Park City (api.weather.gov: free, no key,
+# open to any site), looked up once (Dec 21, 2026) from https://api.weather.gov/points/40.6461,-111.4980.
+# Each browser asks for it itself and keeps a reading WEATHER_MINUTES in its own storage, so Roundup's server
+# still reads only files, and the request carries nothing about the person.
+TIME_ZONE = "America/Denver"
+WEATHER_PLACE = "Park City"
+WEATHER_URL = "https://api.weather.gov/gridpoints/SLC/113,169/forecast/hourly"
+WEATHER_PAGE = "https://forecast.weather.gov/MapClick.php?lat=40.6461&lon=-111.498"
+WEATHER_MINUTES = 15
+# The forecast's words -> an icon (icons.ICONS). The first match wins, so storms, snow and rain come before
+# clouds, and "partly" before "cloud". Words that match nothing show a thermometer.
+WEATHER_WORDS = (("thunder", "wx-storm"), ("snow", "wx-snow"), ("flurr", "wx-snow"), ("blizzard", "wx-snow"),
+                 ("sleet", "wx-snow"), ("rain", "wx-rain"), ("shower", "wx-rain"), ("drizzle", "wx-rain"),
+                 ("fog", "wx-fog"), ("haze", "wx-fog"), ("smoke", "wx-fog"), ("partly", "wx-partly"),
+                 ("mostly sunny", "wx-partly"), ("mostly clear", "wx-partly"), ("cloud", "wx-cloud"),
+                 ("overcast", "wx-cloud"), ("wind", "wx-wind"), ("breez", "wx-wind"), ("sunny", "wx-clear"),
+                 ("clear", "wx-clear"), ("fair", "wx-clear"))
+
+
+def now_html() -> str:
+    """The bar's live corner, filled in by the page script (bar_script). The weather stays hidden until a
+    reading arrives, and its link opens the forecast in a new tab."""
+    return ('<div class="rb-now"><span class="rb-rule" aria-hidden="true"></span>'
+            '<span class="rb-clock"><span class="rb-time"></span><span class="rb-date"></span></span>'
+            f'<a class="rb-wx" href="{WEATHER_PAGE}" target="_blank" rel="noopener noreferrer" hidden>'
+            '<span class="rb-ms" aria-hidden="true"></span><span class="rb-wx-text"><span class="rb-temp"></span>'
+            f'<span class="rb-place">{WEATHER_PLACE}</span></span></a></div>')
+
 
 def bar_html(logo_alt: str) -> str:
     return (f'<button id="rb-menu" type="button" aria-controls="stSidebar" aria-expanded="false" '
             f'aria-label="Open the menu">{MENU_SVG}</button>'
             f'<div class="rb-lockup"><img class="rb-nac" alt="{logo_alt}" src="" hidden>'
             f'<span class="rb-rule" aria-hidden="true"></span>{MARK_SVG}'
-            f'<span class="rb-word">{WORDMARK}</span></div>')
+            f'<span class="rb-word">{WORDMARK}</span></div>{now_html()}')
 
 
 def bar_script(logo_alt: str) -> str:
@@ -101,6 +132,7 @@ def bar_script(logo_alt: str) -> str:
     }
     var sb = D.querySelector('[data-testid="stSidebar"]');
     if (sb) rbSync(sb.getAttribute('data-collapsed') === 'false');
+    rbNow();
   }
   function rbSync(open) {
     var m = document.getElementById('rb-menu');
@@ -109,11 +141,72 @@ def bar_script(logo_alt: str) -> str:
     m.setAttribute('aria-label', open ? 'Close the menu' : 'Open the menu');
     document.documentElement.dataset.rbMenu = open ? 'open' : 'closed';
   }
-""" % script_string(bar_html(logo_alt))
+""" % script_string(bar_html(logo_alt)) + now_script()
 
 
-def script_string(text: str) -> str:
-    """A JavaScript string literal for `text` that is safe inside st.html's <script>.
+def now_script() -> str:
+    """JavaScript for the bar's live corner: the clock every ten seconds, on Utah's clock wherever the screen is,
+    and the weather every five minutes from the browser's own copy, asking the forecast again only when that
+    copy is WEATHER_MINUTES old. If the forecast can't be had, the last reading stays up to three hours; after
+    that the weather hides rather than show something stale."""
+    glyphs = {k: v for k, v in icons.ICONS.items() if k.startswith("wx-")}
+    return """
+  function rbNow() {
+    var box = document.querySelector('#rb-brand .rb-now');
+    if (!box || box.dataset.on) return;
+    box.dataset.on = '1';
+    var tz = __TZ__, time = box.querySelector('.rb-time'), date = box.querySelector('.rb-date');
+    var fTime = new Intl.DateTimeFormat('en-US', {timeZone: tz, hour: 'numeric', minute: '2-digit'});
+    var fDate = new Intl.DateTimeFormat('en-US', {timeZone: tz, weekday: 'short', month: 'short', day: 'numeric'});
+    var fSay = new Intl.DateTimeFormat('en-US', {timeZone: tz, weekday: 'long', month: 'long', day: 'numeric'});
+    function tick() {
+      var d = new Date(), t = fTime.format(d), day = fDate.format(d);
+      if (time.textContent !== t) time.textContent = t;
+      if (date.textContent !== day) { date.textContent = day; box.querySelector('.rb-clock').title = fSay.format(d); }
+    }
+    tick(); setInterval(tick, 10000);
+    rbWeather(); setInterval(rbWeather, 300000);
+  }
+  function rbWeather() {
+    var box = document.querySelector('#rb-brand .rb-wx');
+    if (!box || window.__rbWx) return;
+    var key = 'rb-weather', fresh = __MINUTES__ * 60000, saved = null;
+    try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { saved = null; }
+    if (saved && Date.now() - saved.at < fresh) { rbShowWeather(box, saved); return; }
+    window.__rbWx = true;
+    fetch(__URL__).then(function (r) {
+      if (!r.ok) throw new Error('weather ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var now = Date.now(), ps = (j.properties || {}).periods || [], p = null;
+      for (var i = 0; i < ps.length && !p; i++) if (Date.parse(ps[i].endTime) > now) p = ps[i];
+      if (!p || typeof p.temperature !== 'number') throw new Error('no forecast');
+      var w = {at: now, temp: p.temperature, unit: p.temperatureUnit || 'F', words: p.shortForecast || '', day: !!p.isDaytime};
+      try { localStorage.setItem(key, JSON.stringify(w)); } catch (e) {}
+      rbShowWeather(box, w);
+    }).catch(function () {
+      if (saved && Date.now() - saved.at < 3 * 3600000) rbShowWeather(box, saved); else box.hidden = true;
+    }).then(function () { window.__rbWx = false; });
+  }
+  function rbShowWeather(box, w) {
+    var words = String(w.words), low = words.toLowerCase(), pick = 'wx-temp', map = __WORDS__, glyph = __GLYPHS__;
+    for (var i = 0; i < map.length; i++) if (low.indexOf(map[i][0]) !== -1) { pick = map[i][1]; break; }
+    if (!w.day && glyph[pick + '-night']) pick += '-night';
+    var temp = Math.round(w.temp) + '\u00b0' + w.unit;
+    box.querySelector('.rb-ms').textContent = glyph[pick];
+    box.querySelector('.rb-temp').textContent = temp;
+    box.setAttribute('aria-label', __PLACE__ + ' weather: ' + temp + (words ? ', ' + words : '') +
+      '. The National Weather Service forecast opens in a new tab.');
+    box.title = __PLACE__ + (words ? ': ' + words : '') + ' (National Weather Service)';
+    box.hidden = false;
+  }
+""".replace("__TZ__", script_string(TIME_ZONE)).replace("__MINUTES__", str(WEATHER_MINUTES)) \
+        .replace("__URL__", script_string(WEATHER_URL)).replace("__PLACE__", script_string(WEATHER_PLACE)) \
+        .replace("__WORDS__", script_string(WEATHER_WORDS)).replace("__GLYPHS__", script_string(glyphs))
+
+
+def script_string(text) -> str:
+    """A JavaScript literal for `text` (a string, or a list or dict of them) that is safe inside st.html's <script>.
 
     st.html cleans its body with DOMPurify, which deletes a whole <script> whose text looks like markup
     ("<" then a letter, "/" or "!"). A tag in a string would do that, and the script would never run.

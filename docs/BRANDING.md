@@ -110,5 +110,9 @@ geometric font close to Futura.
   tile and no border, straight on the navy as NAC's logo is, 58px tall (50px on phones) so the horse, the
   calendar and the hat can be seen. The raised arm, navy on the tile, is light blue there. The browser tab's
   Roundup icon keeps the navy tile.
+- After the logos, a thin rule and a live corner: the time over the date (on Utah's clock), then Park City's
+  weather, an icon and the temperature over "Park City", from the National Weather Service's hourly forecast.
+  White on the navy, in pixels like the word "Roundup". Under 1100px only the time and the temperature; on a
+  phone none of it, as the phone's own status bar has the time.
 - The browser tab uses the icon (`page_icon`). If a logo file is missing, the page header shows
   "National Ability Center" in navy text instead.

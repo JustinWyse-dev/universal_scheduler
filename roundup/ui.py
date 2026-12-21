@@ -1481,6 +1481,23 @@ html.rb-ready [data-testid="stSidebarUserContent"] {{ transition: opacity calc(v
   display: block; flex: none; margin-right: -.1rem; }}
 .rb-lockup .rb-word {{ font-family: {C.HEADING_FONT_STACK}; font-weight: 600; color: #FFFFFF; line-height: 1;
   font-size: calc(var(--rb-logo) * .5); letter-spacing: .005em; }}
+/* The live corner after the logos (brand.now_html): the date and time, then Park City's weather, in pixels like
+   the word "Roundup" so larger text doesn't push it out of the bar. Under 1100px only the time and the
+   temperature; on a phone none of it (the phone's own status bar has the time). */
+.rb-now {{ display: flex; align-items: center; gap: 14px; margin-left: 10px; color: #FFFFFF; white-space: nowrap;
+  font-family: {C.HEADING_FONT_STACK}; user-select: none; }}
+.rb-now .rb-rule {{ width: 1px; height: calc(var(--rb-logo) * .62); background: rgba(255, 255, 255, .38); }}
+.rb-now .rb-clock, .rb-now .rb-wx-text {{ display: flex; flex-direction: column; justify-content: center; line-height: 1.15; }}
+.rb-now .rb-time, .rb-now .rb-temp {{ font-size: 17px; font-weight: 700; }}
+.rb-now .rb-date, .rb-now .rb-place {{ font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .84); }}
+.rb-now .rb-wx {{ display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 4px; border-radius: 10px;
+  color: #FFFFFF !important; text-decoration: none !important; }}
+.rb-now .rb-wx[hidden] {{ display: none; }}
+.rb-now .rb-wx .rb-ms {{ font-size: 28px; }}
+.rb-now .rb-wx:hover {{ background: rgba(255, 255, 255, .14); }}
+.rb-now .rb-wx:focus-visible {{ outline: 3px solid #FFFFFF !important; outline-offset: 1px !important; }}
+@media (max-width: 1099px) {{ .rb-now .rb-date, .rb-now .rb-place {{ display: none; }} }}
+@media (max-width: {access.PHONE_MAX_PX}px) {{ .rb-now {{ display: none; }} }}
 @media (max-width: 767px) {{
   /* A phone: the menu is a sheet over the page (its width is in _frame_css), and the page behind it dims. */
   [data-testid="stSidebar"][data-collapsed="false"] {{ box-shadow: 0 0 0 100vmax rgba(0, 20, 40, .32),

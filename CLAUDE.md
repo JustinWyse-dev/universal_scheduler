@@ -540,7 +540,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
   accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
   signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in
-  `tests/test_branding.py`.
+  `tests/test_branding.py`. The top bar (`roundup/brand.py`) holds NAC's logo, Roundup's mark (the drawing
+  alone, no tile, nearly the bar's height) and the word, then a live corner (`brand.now_html`, `now_script`):
+  the date and time on Utah's clock, and Park City's temperature with an icon from the National Weather
+  Service's hourly forecast (`brand.WEATHER_URL`, no key). Each browser asks for the weather itself and keeps
+  it `brand.WEATHER_MINUTES` in its own storage, so Roundup's server still reads only files; it hides when
+  no reading is under three hours old. Under 1100px only the time and temperature show; on a phone, none.
 
 ## Refresh procedure
 

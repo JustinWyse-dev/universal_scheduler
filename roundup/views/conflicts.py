@@ -216,7 +216,9 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
         lead = f"<a href='#{r['anchor']}'>{what}</a>" if r["key"] in drawn else f"<strong>{what}</strong>"
         about = " · ".join(x for x in (_programs(r, ctx), f"Decided by: {_approver(r['rule_id'])}"
                                        if _approver(r["rule_id"]) else "") if x)
-        rows.append(f"<li>{lead}<span class='rb-muted'>{ui.NBSP + '· ' + _t(about) if about else ''}</span></li>")
+        # A program list may wrap after each slash ("Camps/Community/Education"), never inside a word.
+        rows.append(f"<li>{lead}<span class='rb-muted'>{ui.NBSP + '· ' + ui.soft_breaks(_t(about)) if about else ''}"
+                    "</span></li>")
     more = f"<p class='rb-muted rb-bluf-more'>And {n - FIX_FIRST} more below.</p>" if n > FIX_FIRST else ""
     st.markdown(f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}", unsafe_allow_html=True)
 
@@ -644,7 +646,7 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
     meta = [] if settled else [f"<span>{icons.icon('time')}<b>{_t(_due_words(v))}</b></span>"]
     progs = _programs(v, ctx)
     if progs:
-        meta.append(f"<span>{_t(progs)}</span>")
+        meta.append(f"<span>{ui.soft_breaks(_t(progs))}</span>")
     if approver:
         meta.append(f"<span>{icons.icon('person')}Decided by: {_t(approver)}</span>")
     draft = bool(ctx.draft_ids & set(v["event_ids"]))
