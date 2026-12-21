@@ -387,11 +387,13 @@ def test_leadership_decides_the_exceptions_only_leadership_can_approve():
                  ev("AR - Afternoon Group", start="2026-12-17 10:00", end="2026-12-17 12:00", staff=["pat-ember"],
                     rooms=["MPR1"], event_id="tomorrow"))
     hits = pd.DataFrame([_hit("weekly_hours", date(2026, 12, 14), ["today"], "Pat Ember"),
+                         _hit("staff_double_booked", date(2026, 12, 17), ["sky", "tomorrow"], "Sky Larch"),
                          _hit("room_double_booked", date(2026, 12, 17), ["sky", "tomorrow"], "MPR1"),
                          _hit("room_double_booked", date(2027, 1, 7), ["sky", "tomorrow"], "MPR1")],  # not this week
                         columns=rules.VIOLATION_COLUMNS)
     found = todo.items(context(db, LEAD, violations=hits, evs=evs), now=NOW)
-    assert titles(found) == ["Decide on 1 exception only Leadership can approve", "Review 1 conflict this week"]
+    # A program manager's rule is Leadership's to decide too; a double-booked room waits on Lodge & operations.
+    assert titles(found) == ["Decide on 1 exception only Leadership can approve", "Decide 1 conflict this week"]
     assert found[0].page == "conflicts" and found[0].when == "today"  # a weekly rule counts from its Monday
     assert found[1].detail == "Recreation 1" and found[1].when == "tomorrow"
     # Dismissed in this browser session: gone.

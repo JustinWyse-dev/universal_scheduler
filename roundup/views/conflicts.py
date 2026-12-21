@@ -1,7 +1,9 @@
 """Conflicts: where conflicts are decided, bottom line up front.
 
-Top to bottom: the bottom line (how many conflicts need a decision, which to fix first), the dates and
-filters with the counts, then one card per rule hit that leads with what to do, by when and who decides.
+Top to bottom: the bottom line (how many conflicts are yours to decide, which to fix first, and what waits on
+another team: rulesettings.yours, the menu's count too), the dates and filters with the counts, then one card
+per rule hit that leads with what to do, by when and who decides. A staff member's own hit about their hours is
+said to them ("outside the hours you gave"); a rule NAC hasn't confirmed yet names no source on its cards.
 Each card shows the bookings involved ("Fix it" opens the Assign pop-up with the person or resource in
 the conflict already picked to be replaced), ready-made fixes worked out from Roundup's own data ("Ways
 to fix it": one click adds the fix as a draft, or for Leadership publishes it at once, store.AT_ONCE;
@@ -74,13 +76,8 @@ def _approver(rule_id: str) -> str:
 
 
 def _departments(v: dict, ctx: ui.Context) -> list[str]:
-    """The programs a hit is about: its bookings' departments, and for a rule about people the person's
-    own program too (its manager answers for them)."""
-    depts = [e.get("department") for e in _events_of(v, ctx)]
-    if v["rule_id"] in rules.STAFF_RULES:
-        staff = ctx.snap.staff
-        depts += list(staff.loc[staff["name"] == v["subject"], "department"])
-    return [d for d in dict.fromkeys(depts) if d and d != C.UNASSIGNED]
+    """The programs a hit is about (rulesettings.hit_departments)."""
+    return rulesettings.hit_departments(v, ctx.by_id, ctx.snap.staff)
 
 
 def _programs(v: dict, ctx: ui.Context) -> str:
@@ -149,10 +146,34 @@ def _mid_sentence(text: str) -> str:
     return text[0].lower() + text[1:] if first in _VERBS else text
 
 
+# A person's own hit about their hours, said to them (a staff member or volunteer looking at their own): the
+# rule's words (rules.py) are for planners and speak about the person.
+OWN_RULES = ("outside_availability",)
+PERSONAL = ("Staff member", "Volunteer")
+
+
+def _own(v: dict, ctx: ui.Context) -> bool:
+    name = ctx.view.staff_name
+    return (ctx.view.role in PERSONAL and bool(name) and v.get("rule_id") in OWN_RULES
+            and str(v.get("subject") or "") == name)
+
+
+def _to_you(v: dict, ctx: ui.Context) -> tuple[str, str]:
+    """(heading, words) for a person's own hit, in the second person: "Check you can do “AR - Morning Group”",
+    "This lesson is outside the hours you gave. Update your weekly hours on My availability or tell your
+    program manager." """
+    evs = _events_of(v, ctx)
+    ev = evs[0] if evs else None
+    title = f"“{rules._short_title(ev)}”" if ev is not None else "this booking"
+    noun = "lesson" if ev is not None and ev.get("event_type") in C.PROGRAM_EVENT_TYPES else "booking"
+    return (f"Check you can do {title}", f"This {noun} is outside the hours you gave. Update your weekly hours on "
+                                         "My availability or tell your program manager.")
+
+
 def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today: date,
            now: datetime | None = None) -> list[dict]:
-    """Hits in the dates, each with its bucket, headline and decide-by, soonest decide-by first, conflicts
-    before checks, then the most urgent rule."""
+    """Hits in the dates, each with its bucket, headline, decide-by and whether it's yours to decide
+    (rulesettings.yours), soonest decide-by first, conflicts before checks, then the most urgent rule."""
     if all_v.empty:
         return []
     v = all_v
@@ -172,8 +193,13 @@ def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today:
             if r.get("review_state") == fixes.WAITING else None
         if r["waiting"]:
             r["head"] = _waiting_head(r["waiting"])
+        # Said to the person it's about, never put in "message": a review's fingerprint reads that.
+        r["to_you"] = ""
+        if _own(r, ctx):
+            r["head"], r["to_you"] = _to_you(r, ctx)
         r["due"], r["due_text"], r["overdue"] = _due(r, ctx, today, now)
         r["anchor"] = f"rb-c-{ui.wkey(r['key'])}"
+        r["yours"] = rulesettings.yours(ctx.view.role, r, _departments(r, ctx), ctx.view.programs)
         out.append(r)
     urgency = {rid: i for i, rid in enumerate(rules.RULE_URGENCY)}
     rank = {"conflict": 0, "check": 1, "cleared": 2, "approved": 3}
@@ -192,27 +218,41 @@ def _span(first: date, last: date) -> str:
     return f"from {first:%b} {first.day} to {last:%b} {last.day}"
 
 
-def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context, first: date,
-          last: date) -> None:
-    """Drawn in the box at the top of the page (key rb_bluf): one bold sentence, then "Fix first"."""
-    to_review = [r for r in items if r["bucket"] == "To review"]
-    held = counts["In hand"]
-    if not to_review:
-        line = f"Nothing needs a decision {_span(first, last)}."
-        if held:
-            line = (f"Nothing new needs a decision {_span(first, last)}. {ui.plural(held, 'conflict')} "
-                    f"{'is' if held == 1 else 'are'} in hand.")
-        st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {_t(line)}</p>", unsafe_allow_html=True)
-        return
-    n, top = len(to_review), to_review[0]
-    start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
-    line = (f"{ui.plural(n, 'conflict')} need{'s' if n == 1 else ''} a decision {_span(first, last)}."
-            + (f" {held} more {'is' if held == 1 else 'are'} in hand." if held else "")
-            + f" Start with {start}: {_mid_sentence(top['head'])}.")
-    st.markdown(f"<p class='rb-bluf-line'>{WARN} {_t(line)}</p>", unsafe_allow_html=True)
-    ui.section("Fix first")
+def _is_are(n: int) -> str:
+    return "is" if n == 1 else "are"
+
+
+def _decider_words(who: str, n: int, viewer: str) -> str:
+    """The role `n` hits wait on, in words: "Leadership", "Lodge & operations", "the volunteer team", "a program
+    manager" ("another program manager" to a program manager, whose own programs' hits are theirs)."""
+    if who == rulesettings.PROGRAM_MANAGER:
+        if viewer == rulesettings.PROGRAM_MANAGER:
+            return "another program manager" if n == 1 else "other program managers"
+        return "a program manager" if n == 1 else "program managers"
+    return rulesettings.ROLE_WORDS.get(who, who) or "another team"
+
+
+def _waiting_on(others: list[dict], viewer: str) -> str:
+    """'Leadership (3) and Lodge & operations (2)': whom the hits that aren't yours wait on, the most first."""
+    counts: dict[str, int] = {}
+    for r in others:
+        who = rulesettings.decider(r["rule_id"])
+        counts[who] = counts.get(who, 0) + 1
+    parts = [f"{_decider_words(who, n, viewer)} ({n})"
+             for who, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+# Under what comes just before "Waiting on others": the room a heading has above it (Streamlit pulls each text
+# block up by the gap under it, so without it the fold sat against the words).
+BEFORE_FOLD = "margin-bottom:.55rem"
+
+
+def _bluf_list(found: list[dict], drawn: set[str], ctx: ui.Context, before_fold: bool = False) -> str:
+    """The first few hits as a numbered list, each linking to its card (when drawn), with its programs and who
+    decides it; "And N more below." for the rest."""
     rows = []
-    for r in to_review[:FIX_FIRST]:
+    for r in found[:FIX_FIRST]:
         when = f"{r['due_text']} (already due)" if r["overdue"] else r["due_text"]
         what = f"{_t(when)}: {_t(r['head'])}"
         lead = f"<a href='#{r['anchor']}'>{what}</a>" if r["key"] in drawn else f"<strong>{what}</strong>"
@@ -221,8 +261,48 @@ def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Co
         # A program list may wrap after each slash ("Camps/Community/Education"), never inside a word.
         rows.append(f"<li>{lead}<span class='rb-muted'>{ui.NBSP + '· ' + ui.soft_breaks(_t(about)) if about else ''}"
                     "</span></li>")
+    n = len(found)
     more = f"<p class='rb-muted rb-bluf-more'>And {n - FIX_FIRST} more below.</p>" if n > FIX_FIRST else ""
-    st.markdown(f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}", unsafe_allow_html=True)
+    body = f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}"
+    return f"<div style='{BEFORE_FOLD}'>{body}</div>" if before_fold else body
+
+
+def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context, first: date,
+          last: date) -> None:
+    """Drawn in the box at the top of the page (key rb_bluf): one bold sentence, then "Fix first" (the hits
+    that are yours to decide, rulesettings.yours) and "Waiting on others" (folded: the rest, each with the role
+    that decides it). The first number is the menu's badge (ui.decisions_due)."""
+    to_review = [r for r in items if r["bucket"] == "To review"]
+    held = counts["In hand"]
+    span = _span(first, last)
+    if not to_review:
+        line = f"Nothing needs a decision {span}."
+        if held:
+            line = (f"Nothing new needs a decision {span}. {ui.plural(held, 'conflict')} {_is_are(held)} in hand.")
+        st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {_t(line)}</p>", unsafe_allow_html=True)
+        return
+    mine = [r for r in to_review if r["yours"]]
+    others = [r for r in to_review if not r["yours"]]
+    in_hand = f" {held} more {_is_are(held)} in hand." if held else ""
+    waiting = _waiting_on(others, ctx.view.role) if others else ""
+    if mine:
+        n, top = len(mine), mine[0]
+        start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
+        line = (f"{ui.plural(n, 'conflict')} {_is_are(n)} yours to decide {span}"
+                + (f"; {len(others)} more {_is_are(len(others))} waiting on {waiting}." if others else ".")
+                + in_hand + f" Start with {start}: {_mid_sentence(top['head'])}.")
+        st.markdown(f"<p class='rb-bluf-line'>{WARN} {_t(line)}</p>", unsafe_allow_html=True)
+        ui.section("Fix first")
+        st.markdown(_bluf_list(mine, drawn, ctx, before_fold=bool(others)), unsafe_allow_html=True)
+    else:
+        line = (f"Nothing is yours to decide {span}. {ui.plural(len(others), 'conflict')} {_is_are(len(others))} "
+                f"waiting on {waiting}." + in_hand)
+        st.markdown(f"<p class='rb-bluf-line' style='{BEFORE_FOLD}'>{INFO} {_t(line)}</p>", unsafe_allow_html=True)
+    if others:
+        # The count stays with its words when the label wraps.
+        with st.expander(f"Waiting on others{ui.NBSP}({len(others)})", key="rb_bluf_waiting",
+                         icon=icons.md("waiting")):
+            st.markdown(_bluf_list(others, drawn, ctx), unsafe_allow_html=True)
 
 
 def _counts_caption(first: date, last: date, picked: list[str]) -> str:
@@ -675,8 +755,9 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
                     f"<span class='rb-muted'>{ui.NBSP}· {_t(_when(v))}</span>"
                     + (f" {ui.status_badge('draft')}<span class='rb-muted'> a Roundup draft is involved</span>"
                        if draft else "")
-                    + f"<br>{_t(v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
-        rec = str(v.get("recommendation") or "").strip()
+                    + f"<br>{_t(v.get('to_you') or v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
+        # Said to the person it's about, the words already say what to do: no planner's fix about them.
+        rec = "" if v.get("to_you") else str(v.get("recommendation") or "").strip()
         if rec and not settled and not waiting and rec.rstrip(".") != v["head"]:
             st.markdown(f"**Suggested fix:** {ui._md(ui.keep_together(rec))}")
         if draft and ui.PAGES.get("assign") is not None:
@@ -688,11 +769,12 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
         _actions(v, ctx, h, pos)
         _said(j)
         assign.show_done(f"cc-{h}")  # a refusal, said where it was asked
+        # Where the rule comes from, only once NAC has confirmed it: a rule still to confirm says so on the Rules
+        # tab, not on every card.
         r = catalog.rule(v["rule_id"])
-        if r is not None:
-            st.markdown(f"<div class='rb-muted' style='font-size:.82rem'>Rule from: {html.escape(r.source)}"
-                        + (" <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else "")
-                        + "</div>", unsafe_allow_html=True)
+        if r is not None and r.status == "confirmed":
+            st.markdown(f"<div class='rb-muted' style='font-size:.82rem'>Rule from: {html.escape(r.source)}</div>",
+                        unsafe_allow_html=True)
 
 
 def _more() -> None:
@@ -865,8 +947,10 @@ def _rule_body(ctx: ui.Context, r, entry: dict | None, state: dict) -> None:
     programs = "All programs" if "*" in r.programs else ", ".join(
         rulesettings.choice_label("programs", p) for p in r.programs)
     badge = " <span class='rb-badge'>Numbers to confirm</span>" if r.status != "confirmed" else ""
-    st.markdown(f"<div class='rb-muted' style='font-size:.9rem'>Programs: {_t(programs)}{ui.NBSP}· From: "
-                f"{_t(r.source)}{badge}<br>Who may change it: {_t(rulesettings.who_may_change(r))}"
+    # A source the catalog hasn't named yet ("which document: TO CONFIRM") is said in words.
+    source = "Source not confirmed yet" if "TO CONFIRM" in r.source.upper() else f"From: {r.source}"
+    st.markdown(f"<div class='rb-muted' style='font-size:.9rem'>Programs: {_t(programs)}{ui.NBSP}· "
+                f"{_t(source)}{badge}<br>Who may change it: {_t(rulesettings.who_may_change(r))}"
                 f"{ui.NBSP}· Exceptions approved by: {_t(r.exception_approver or 'Leadership')}</div>",
                 unsafe_allow_html=True)
     if entry:
