@@ -267,9 +267,12 @@ def test_paging_the_calendar_keeps_its_frame_and_its_download(monkeypatch, compu
         date.fromisoformat(before["options"]["validRange"]["start"])
     assert moved.days == 7
     # The download waits in a container (not st.empty(), which took the last run's button away at the start of
-    # each run), and the page script measures the calendar's own box, never a frame that is still loading.
+    # each run): at the end of the chips' row on a computer, at the end of the folded panel on a phone. The page
+    # script measures the calendar's own box, never a frame that is still loading.
     source = (C.ROOT / "roundup" / "views" / "calendar_view.py").read_text(encoding="utf-8")
-    assert 'return st.container(key="cal_download")' in source and "return st.empty()" not in source
+    assert 'slot = st.container(key="cal_download", width="content")' in source
+    assert 'download_slot = st.container(key="cal_download")' in source
+    assert not re.search(r"^[^#\n]*\bst\.empty\(\)", source, flags=re.M)  # only a comment names it
     script = ui._theme_marker()
     fit = script[script.index("function fit()"):script.index("window.addEventListener('resize', fit)")]
     assert "querySelector('.st-key-cal_frame')" in fit and "iframe" not in fit

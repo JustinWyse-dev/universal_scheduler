@@ -412,10 +412,12 @@ def named(text: str, parts: set[str]) -> list[str]:
 
 
 def main_text(at: AppTest) -> str:
-    """What the page shows or says aloud, the sidebar aside (spoken button names are in the main area's markdown)."""
+    """What the page shows or says aloud, the sidebar aside (spoken button names are in the main area's markdown).
+    A script's words are neither: the top bar's weather words ("rain") are no one's name."""
     m = at.main
     return " ".join([x.value for x in m.markdown] + [x.value for x in m.caption] + [x.label for x in m.button]
-                    + [x.value for x in m.info] + [str(x.proto) for x in m.get("html")])
+                    + [x.value for x in m.info]
+                    + [re.sub(r"(?is)<script\b.*?</script>", " ", str(x.proto)) for x in m.get("html")])
 
 
 def test_a_volunteer_is_never_counted_as_waiting_and_an_empty_staff_list_counts_nothing():

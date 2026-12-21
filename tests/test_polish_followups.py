@@ -104,7 +104,8 @@ def test_the_attention_strip_is_one_block_on_the_page_whatever_it_holds(monkeypa
     """A day with something to do (buttons, and links under them) and a day outside the data (one line) draw the
     same things in the same places on the page: only what's inside the strip's box changes, so nothing under it
     is rebuilt and nothing jumps."""
-    at = open_as(monkeypatch, "calendar", PM, query={"day": C.SAMPLE_ANCHOR_DATE.isoformat()})
+    # Assignments: the Calendar has no strip any more (its chips count the same problems, ui.STRIP_PAGES).
+    at = open_as(monkeypatch, "assign", PM, query={"day": C.SAMPLE_ANCHOR_DATE.isoformat()})
     assert errors(at) == []
     busy = _top(at)
     assert "rb_strip" in _keys(_strip_box(at)), "the day's counts are buttons inside the strip's box"

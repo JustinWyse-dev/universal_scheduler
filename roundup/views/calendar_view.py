@@ -572,23 +572,35 @@ def _show_all() -> None:
     st.session_state[PICKED_KEY] = []
 
 
-def _legend(counts: dict[str, int]) -> set[str]:
+def _legend(counts: dict[str, int], phone: bool = False):
     """The chips: a count of each status on screen that is also the key to the cards' colors and
-    marks. Picking one or more shows only those cards. Returns the picked chips."""
+    marks. Picking one or more shows only those cards. On a computer the row ends with the download's slot, at its
+    right, so it is drawn even with no chips (Download always has its place); on a phone the download is at the end
+    of the folded panel. Returns the picked chips and the download's slot (None on a phone)."""
     picked = set(st.session_state.get(PICKED_KEY) or [])
     options = [k for k in CHIPS if counts.get(k) or k in picked]
-    if not options:
-        return set()
-    # The chips start from the remembered choice on every run (the options change with what's on screen).
-    st.session_state[LEGEND_KEY] = [k for k in options if k in picked]
+    if not options and phone:
+        return set(), None
+    slot = None
     with st.container(key="cal_legend", horizontal=True, vertical_alignment="center", gap="small"):
-        st.pills("Show only", options, selection_mode="multi", key=LEGEND_KEY, on_change=_picked_changed,
-                 format_func=lambda k: chip_phrase(k, counts.get(k, 0)), label_visibility="collapsed")
-        if picked:
-            st.button("Show all", key="cal_show_all", on_click=_show_all, type="tertiary",
-                      icon=":material/close:", help="Show every card again")
-    st.html(legend_css(options))
-    return picked & set(options)
+        if options:
+            # The chips start from the remembered choice on every run (the options change with what's on screen).
+            st.session_state[LEGEND_KEY] = [k for k in options if k in picked]
+            # In a box of their own, which takes the row's room left of Download: chips that don't fit one line
+            # wrap inside it, and Download keeps its place at the right of their first line.
+            with st.container(key="cal_chips_box", horizontal=True, vertical_alignment="center", gap="small"):
+                st.pills("Show only", options, selection_mode="multi", key=LEGEND_KEY, on_change=_picked_changed,
+                         format_func=lambda k: chip_phrase(k, counts.get(k, 0)), label_visibility="collapsed")
+                if picked:
+                    st.button("Show all", key="cal_show_all", on_click=_show_all, type="tertiary",
+                              icon=":material/close:", help="Show every card again")
+        if not phone:
+            # The download goes here once the calendar knows what it shows. A container, not st.empty(): an empty
+            # slot took the last run's button away at the start of each run, and the calendar jumped up and back.
+            slot = st.container(key="cal_download", width="content")
+    if options:
+        st.html(legend_css(options))
+    return picked & set(options), slot
 
 
 @dataclass(frozen=True)
@@ -908,9 +920,10 @@ def _block_heading(block: dict) -> str:
 # ---------------------------------------------------------------------------
 # Pieces of the page
 # ---------------------------------------------------------------------------
-def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool):
-    """Today, back, forward, the title and the view. On a phone the view is a drop-down, so the first
-    four share one line under the title. Returns the toolbar's slot for the download (a computer)."""
+def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool) -> None:
+    """Today, back, forward, the title and the view, on one row on a computer (ui.inject_css says how it fits at
+    1366 px with the menu open; Download is at the end of the chips' row, _legend). On a phone the view is a
+    drop-down, so the first four share one line under the title."""
     today = today_for(ctx)
     # A row that wraps on a narrow screen (st.columns would stack every button on its own line).
     with st.container(key="cal_toolbar", horizontal=True, vertical_alignment="center", gap="small"):
@@ -927,12 +940,9 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool):
             st.session_state[key] = view  # e.g. a click on a day in Month opened Day
         if phone:
             st.selectbox("View", views, key=key, on_change=_set_view, args=(key,), label_visibility="collapsed")
-            return None
-        st.segmented_control("View", views, key=key, on_change=_set_view, args=(key,), required=True,
-                             label_visibility="collapsed")
-        # The download goes here once the calendar knows what it shows. A container, not st.empty(): an empty
-        # slot took the last run's button away at the start of each run, and the calendar jumped up and back.
-        return st.container(key="cal_download")
+        else:
+            st.segmented_control("View", views, key=key, on_change=_set_view, args=(key,), required=True,
+                                 label_visibility="collapsed")
 
 
 def _download(slot, in_view: pd.DataFrame, ctx: ui.Context, first: date, phone: bool) -> None:
@@ -943,8 +953,9 @@ def _download(slot, in_view: pd.DataFrame, ctx: ui.Context, first: date, phone: 
             st.markdown("<div class='rb-calhead'>Download this view</div>", unsafe_allow_html=True)
             ui.downloads(in_view.sort_values("start"), ctx, f"calendar-{first:%Y%m%d}", key="cal")
         return
-    with slot.container(), st.popover("Download", icon=":material/download:",
-                                      help="What this view shows, as a spreadsheet or a calendar file"):
+    # At the right end of the chips' row (_legend), so the toolbar keeps to one row.
+    with slot, st.popover("Download", icon=":material/download:",
+                          help="What this view shows, as a spreadsheet or a calendar file"):
         ui.downloads(in_view.sort_values("start"), ctx, f"calendar-{first:%Y%m%d}", key="cal")
 
 
@@ -1304,7 +1315,8 @@ def render(ctx: ui.Context) -> None:
     anchor, view = _anchor(ctx), _view()
     first, last = _range(view, anchor)
     phone = ui.is_phone()
-    download_slot = _toolbar(ctx, view, first, last, phone)
+    _toolbar(ctx, view, first, last, phone)
+    download_slot = None  # the chips' row's end (a phone: the end of the folded panel)
     dark, p = ui.is_dark(), ui.pal()
     grid = view in TIME_GRID
     side = not phone and st.session_state.get("cal_side", False)
@@ -1376,7 +1388,9 @@ def render(ctx: ui.Context) -> None:
         if last < ctx.first_day - timedelta(days=1) or first > ctx.last_day + timedelta(days=1):
             st.info(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                     f"{ctx.last_day.day}, {ctx.last_day.year}. Nothing outside it is loaded yet.")
-        picked = _legend(chip_counts(on_screen, ctx))
+        picked, legend_slot = _legend(chip_counts(on_screen, ctx), phone)
+        if legend_slot is not None:
+            download_slot = legend_slot
         shown = only(shown, picked, ctx)
         singles, blocks = grouped_events(shown.to_dict("records"), GROUP_AT.get(view), first - pad, last + pad)
         named = view == "Agenda"
@@ -1402,8 +1416,8 @@ def render(ctx: ui.Context) -> None:
                      custom_css=look, callbacks=callbacks, key=key,
                      on_change=functools.partial(_clicked, key, clickable))
         in_view = ui.in_range(shown, first, last)
-    # The download sits in the toolbar (a phone: under the panel), so nothing under the calendar makes the
-    # page scroll.
+    # The download sits at the end of the chips' row (a phone: under the panel), so nothing under the calendar makes
+    # the page scroll.
     _download(download_slot, in_view, ctx, first, phone)
     ui.keep_day_in_address(anchor)
     ui.show_details(ctx, PAGE)

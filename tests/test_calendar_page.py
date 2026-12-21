@@ -55,6 +55,29 @@ def main_calendar(at: AppTest) -> dict:
     return {}
 
 
+def block_keys(node, out: list[str] | None = None) -> list[str]:
+    """The keys of every block inside `node`, in the order they are drawn."""
+    out = [] if out is None else out
+    for i in sorted(getattr(node, "children", {}) or {}):
+        child = node.children[i]
+        if hasattr(child, "children"):
+            out.append(str(getattr(child, "key", "") or ""))
+            block_keys(child, out)
+    return out
+
+
+def find_block(node, key: str):
+    """The block keyed `key` anywhere inside `node`, or None."""
+    for i in sorted(getattr(node, "children", {}) or {}):
+        child = node.children[i]
+        if str(getattr(child, "key", "") or "") == key:
+            return child
+        found = find_block(child, key) if hasattr(child, "children") else None
+        if found is not None:
+            return found
+    return None
+
+
 def chips_shown(at: AppTest) -> list[str]:
     """The chips above the calendar, as their keys (cv.CHIPS), in the order they show."""
     pills = by_key(at.button_group, cv.LEGEND_KEY)
@@ -114,6 +137,36 @@ def test_the_side_panel_says_what_the_small_months_underline_means(monkeypatch):
     at = open_calendar(monkeypatch, cal_side=True)
     assert errors(at) == []
     assert any(cv.MINI_NOTE in c.value for c in at.caption)
+
+
+@pytest.mark.parametrize("role", ["Program manager", "Leadership"])
+def test_the_calendar_starts_high_with_download_at_the_end_of_the_chips_row(monkeypatch, role):
+    """The owner (Dec 21, 2026): the headers above the calendar took almost half the screen. The toolbar is Today,
+    back, forward, the title with Help and the view (one row at 1366 px with the menu open); Download ends the chips'
+    row, which is drawn even with no chips so Download always has its place; and there is no attention strip, since
+    the chips and each day's "N to fix" chip count the same problems for the dates on screen."""
+    at = open_calendar(monkeypatch, view_role=role)
+    assert errors(at) == []
+    assert "rb_strip_box" not in block_keys(at.main)
+    toolbar, legend = find_block(at.main, "cal_toolbar"), find_block(at.main, "cal_legend")
+    assert toolbar is not None and legend is not None
+    assert "cal_download" not in block_keys(toolbar)
+    keys = block_keys(legend)
+    assert chips_shown(at) and keys.index("cal_chips_box") < keys.index("cal_download")
+    # Long after the sample's dates nothing is on screen, so there are no chips: Download keeps its place.
+    at.query_params["day"] = "2030-03-04"
+    at.run()
+    assert errors(at) == [] and chips_shown(at) == []
+    legend = find_block(at.main, "cal_legend")
+    assert legend is not None and "cal_download" in block_keys(legend) and "cal_chips_box" not in block_keys(legend)
+
+
+def test_a_phone_keeps_download_at_the_end_of_the_folded_panel(monkeypatch):
+    at = open_calendar(monkeypatch, rb_access=access.Settings(layout="phone"))
+    assert errors(at) == []
+    assert "cal_download" not in block_keys(find_block(at.main, "cal_legend"))
+    [panel] = [e for e in at.main.expander if str(e.label).startswith("Search, calendars and filters")]
+    assert "cal_download" in block_keys(panel)
 
 
 def test_a_phone_picks_its_view_from_a_menu(monkeypatch):

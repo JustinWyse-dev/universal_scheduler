@@ -1813,6 +1813,18 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 [data-testid="stLayoutWrapper"]:has(> .st-key-home_title), [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title),
 [data-testid="stLayoutWrapper"]:has(> .st-key-prog_title),
 [data-testid="stLayoutWrapper"]:has(> .st-key-needs_title) {{ min-width: fit-content; }}
+/* The Calendar's toolbar is one row on a computer, 1366 px wide with the menu open: Today, back, forward, the title
+   with Help, the view (Download is at the end of the chips' row). Its gaps are half the usual and the view's options a
+   little narrower. The title keeps its line while it is up to 21.5rem with Help (every week inside one month); a
+   longer one (a week across two months, a long weekday) wraps between words beside the view first, and only where
+   even that doesn't fit (a narrower window, larger text) does the view move to a row of its own. A phone keeps its
+   own layout (access.RESPONSIVE_CSS). */
+@media (min-width: {access.PHONE_MAX_PX + 1}px) {{
+  .st-key-cal_toolbar, .st-key-cal_title {{ column-gap: .5rem !important; }}
+  .st-key-cal_view_w button[data-variant="segmented_control"] {{ padding-left: .6rem !important;
+    padding-right: .6rem !important; }}
+  [data-testid="stLayoutWrapper"]:has(> .st-key-cal_title) {{ min-width: min(100%, 21.5rem) !important; }}
+}}
 /* Any title with Help beside it (help.title, help.title_row) wraps between words, never inside one: it is never
    narrower than its longest word (Streamlit lets a heading break anywhere), and it always leaves Help its room. */
 {access.TITLE_ROWS} > [data-testid="stElementContainer"]:has(h1) {{ min-width:auto !important;
@@ -1858,11 +1870,23 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .st-key-rb_strip_links {{ margin:-.55rem 0 .55rem 0; }}
 /* The Calendar page fills the window: the calendar's frame runs from where it starts to the bottom of the
    window (the page script measures --rb-cal-top), its time grid scrolls inside, and nothing below it
-   makes the page scroll. Phones get the plain flowing list instead. */
+   makes the page scroll (the footer's box is gone too, not only its words: an empty box still took a gap below the
+   calendar). Phones get the plain flowing list instead. */
 @media (min-width: 768px) {{
   .st-key-cal_frame iframe {{ height: calc(100dvh - var(--rb-cal-top, 300px) - 14px) !important; min-height: 420px; }}
-  body:has(.st-key-cal_frame) .rb-footer {{ display:none; }}
+  body:has(.st-key-cal_frame) [data-testid="stElementContainer"]:has(.rb-footer) {{ display:none; }}
   body:has(.st-key-cal_frame) [data-testid="stMainBlockContainer"] {{ padding-bottom: 0 !important; }}
+}}
+/* ...and on a computer it starts high: the rows above it (the header line, the toolbar, the panel, the chips) sit
+   half the usual gap apart, on this page only (its toolbar is the first thing it draws, so they are close from the
+   start). Download ends the chips' row, at its right: chips that don't fit beside it wrap in their own box, and
+   only a box narrower than 13rem sends Download to a line of its own (still at the right). A phone keeps its
+   spacing. */
+@media (min-width: {access.PHONE_MAX_PX + 1}px) {{
+  body:has(.st-key-cal_toolbar) [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"],
+  [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > .st-key-cal_frame) {{ row-gap: .5rem !important; }}
+  .st-key-cal_legend > [data-testid="stLayoutWrapper"]:has(> .st-key-cal_chips_box) {{ min-width: min(100%, 13rem) !important; }}
+  .st-key-cal_legend > [data-testid="stLayoutWrapper"]:has(> .st-key-cal_download) {{ margin-left: auto; }}
 }}
 .st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
 /* Each source's "as of" */
@@ -2397,9 +2421,11 @@ def day_needs(ctx: "Context", day: date) -> pd.DataFrame:
 
 
 # The strip is for the people who plan, on the pages where they plan; Home, the personal pages and the
-# pages that are themselves lists of needs or conflicts have their own.
+# pages that are themselves lists of needs or conflicts have their own. Not the Calendar: its own chips ("✕ 2 need
+# an instructor", "⚠ 1 with a conflict") and each day's "N to fix" chip already count the same problems for the
+# dates on screen, each opening what it counts, so the strip only took the calendar's height (Dec 21, 2026).
 STRIP_ROLES = {"Leadership", "Program manager", "Volunteer team", "Lodge & operations"}
-STRIP_PAGES = {"calendar", "programs", "assign", "staff", "resources"}
+STRIP_PAGES = {"programs", "assign", "staff", "resources"}
 
 
 def attention_strip(ctx: "Context", page: str = "") -> None:

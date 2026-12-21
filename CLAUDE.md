@@ -192,8 +192,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   them off that line, and `readiness.volunteer_counts` counts them on cards and the calendar's day lines,
   `ui.volunteering_words` in Details and `tv._volunteers` on the TV board),
   `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
-  against the Adventure Schedule, both ways). The "Needs attention" strip under the header on every page
-  is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests: `tests/test_needs.py`.
+  against the Adventure Schedule, both ways). The "Needs attention" strip under the header (planning roles,
+  on `ui.STRIP_PAGES`) is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests:
+  `tests/test_needs.py`.
 - **One booking, one row; the program overview**: `roundup/twins.py` (pure). `pairs` finds a Salesforce
   offering's Outlook or sheet twin (`rules.same_booking`; in Ski & Snowboard and Equestrian (one program
   code for the whole department) the titles must name the same program too, `rules.same_activity`); two
@@ -232,6 +233,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `visibleRange`), never draw a new one. Month cards wrap to three lines between words; a time stays whole,
   and a card too narrow for it leaves it out. A week's days are 10rem (the grid scrolls sideways past that),
   narrowing to 7.5rem only in a frame that then holds the whole week (`DAY_FIT_REM`: 1366 px beside the menu).
+  The calendar gets the height (Dec 21, 2026): no "Needs attention" strip here (not in `ui.STRIP_PAGES`; the
+  chips and each day's "N to fix" chip count the same problems); the toolbar (Today, ‹ ›, the title with Help,
+  the view) is one row at 1366 px beside the menu, wrapping the title between words, then the view, only where
+  it must; Download ends the chips' row (`cal_legend`: the chips in `cal_chips_box`, then the `cal_download`
+  container, drawn even with no chips), and on a phone the folded panel; on a computer the rows above the
+  calendar sit half the usual gap apart, so at 1366x768 it starts about 260 px down (it was 448).
   Tests: `tests/test_calendar_view.py`, `tests/test_calendar_page.py` (AppTest).
 - **Program schedule files**: `roundup/sources/ski.py` (the ski sheet, a Google Sheet downloaded as
   Excel and imported with `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<xlsx>"`) and
