@@ -170,6 +170,22 @@ def _needs_from(table: pd.DataFrame) -> tuple[tuple[str, int, str], ...]:
     return tuple(out)
 
 
+def _in_season(needs: tuple[tuple[str, int, str], ...], days: list) -> tuple[tuple[tuple[str, int, str], ...], str]:
+    """The needs whose program runs on at least one of the group's days, and one line naming the rest and when
+    they run ("Left out: Challenge Course runs in Spring, Summer and Fall only."), so a preset works all year:
+    what doesn't run on the dates is left out, never failed."""
+    if not days:
+        return needs, ""
+    kept, why = [], {}
+    for need in needs:
+        reasons = [rules.out_of_season(need[0], d) for d in days]
+        if all(reasons):
+            why.setdefault(need[0], reasons[0])
+        else:
+            kept.append(need)
+    return tuple(kept), ("Left out: " + " ".join(why.values())) if why else ""
+
+
 def _preset_changed() -> None:
     preset = C.BOOKING_PRESETS.get(st.session_state.get("gb_preset"))
     if not preset:
@@ -206,6 +222,11 @@ def _card(p: dict) -> None:
         st.caption(staff + (f" · {p['note']}" if p["note"] else ""))
 
 
+def _day_head(d) -> str:
+    """A day's heading on the draft board: "Mon Dec 21", as every other page writes a day."""
+    return f"<div class='rb-dayhead'><span>{d:%a} {d:%b}&nbsp;<b>{d.day}</b></span></div>"
+
+
 def _board(placed: pd.DataFrame, days: list) -> None:
     for i in range(0, len(days), 7):
         week = days[i:i + 7]
@@ -213,8 +234,7 @@ def _board(placed: pd.DataFrame, days: list) -> None:
         for col, d in zip(cols, week):
             mine = placed[placed["date"] == d]
             with col:
-                st.markdown(f"<div class='rb-dayhead'>{d:%a} <b>{d.day}</b> <span class='rb-muted'>{d:%b}</span>"
-                            "</div>", unsafe_allow_html=True)
+                st.markdown(_day_head(d), unsafe_allow_html=True)
                 if mine.empty:
                     st.markdown("<div class='rb-muted rb-empty'>Nothing</div>", unsafe_allow_html=True)
                 for p in mine.to_dict("records"):
@@ -274,9 +294,11 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
         st.info("Pick a first and a last day.")
         return
     days = booking.group_days(first, last, bool(weekdays))
-    needs = _needs_from(table)
+    needs, left_out = _in_season(_needs_from(table), days)
     if not days or not needs:
-        st.info("Add at least one program and pick dates that include a day the group can come.")
+        st.info(ui.keep_together(f"{left_out} Add a program that runs on these dates, or pick other dates.")
+                if days and left_out else
+                "Add at least one program and pick dates that include a day the group can come.")
         return
     cutoff = ""
     if ctx.snap.mode == "real":
@@ -295,6 +317,8 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
     m[2].metric("Couldn't place", int(unplaced["missing"].sum()) if not unplaced.empty else 0)
     m[3].metric("Conflicts", len(conflicts), help="Rule breaks the draft would cause next to everything already "
                                                   "on the calendars")
+    if left_out:
+        st.caption(ui.keep_together(left_out))
     for u in unplaced.to_dict("records"):
         times = "" if u["missing"] == 1 else f" ({u['missing']} times)"
         st.warning(f"**Couldn't place {u['program']}{times}.** {u['reason']}", icon=":material/event_busy:")
