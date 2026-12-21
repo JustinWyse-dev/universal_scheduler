@@ -298,7 +298,9 @@ def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch)
     assert db.rows("audit_log").iloc[-1]["action"] == "approved"
 
 
-def test_a_program_manager_makes_a_file_and_old_data_is_refused(monkeypatch):
+def test_a_program_manager_makes_a_file(monkeypatch):
+    """Making a file from the sample. A file refused for old data is covered in tests/test_exports.py
+    (test_old_or_unknown_sources_stop_a_file): Prepare files has no pretend clock to show it."""
     at = run_page(monkeypatch, "prepare", "Program manager")
     assert errors(at) == []
     make = at.button(key="cr-make")
@@ -311,11 +313,6 @@ def test_a_program_manager_makes_a_file_and_old_data_is_refused(monkeypatch):
     assert any(b.label.startswith("Download RU-") or b.label.startswith("Download ")
                for b in at.get("download_button"))
     assert "never email" in _texts(at).lower() or "Never email" in _texts(at)
-    # A day later the same file is refused until the data is refreshed.
-    at.toggle(key="prep_pretend").set_value(True).run()
-    assert errors(at) == []
-    assert at.button(key="cr-make").disabled and at.button(key="hoc-make").disabled
-    assert "Can't make this file yet" in _texts(at)
 
 
 def test_only_the_right_roles_can_make_files(monkeypatch):

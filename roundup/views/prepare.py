@@ -425,9 +425,6 @@ def render(ctx: ui.Context) -> None:
         st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
                     "</strong>: you can look, but program managers and the volunteer team make these files."
                     "</div>", unsafe_allow_html=True)
-    if ctx.snap.mode == "sample":
-        st.toggle("Pretend a day has passed (to see a file refused for old data)", key="prep_pretend",
-                  help=f"Files are refused when a source is more than {C.EXPORT_MAX_AGE_HOURS} hours old.")
     default = TABS[2] if st.query_params.get("cr") else TABS[0]
     tabs = st.tabs(TABS, default=default, key="prep_tabs")
     with tabs[0]:

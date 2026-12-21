@@ -12,9 +12,12 @@ from .. import catalog
 from .. import config as C
 from .. import data
 from .. import help as page_help
-from .. import skisync, ui
+from .. import sampleshift, skisync, ui
 
 PAGE = "health"
+# Where each thing on this page is set (setting names, files, folders, commands): one collapsed box at the end,
+# for the roles that plan and an admin viewing as anyone (_admin_words). Everything else on the page is plain.
+ADMIN = "For the Roundup administrator"
 
 
 def _ski_sync(ctx: ui.Context) -> None:
@@ -38,7 +41,7 @@ def _ski_sync(ctx: ui.Context) -> None:
     stamp = f", imported {ui.fmt_stamp(ctx.snap.ski_imported_at)}" if ctx.snap.ski_imported_at and days else ""
     st.caption(f"{span}{stamp}. Bookings come from Salesforce and instructors from the ski sheet. Nothing links one "
                "booking to one lesson, so the two are compared as totals per half day. The sheet is imported as a "
-               "file: import it again after it changes (the README has the command).")
+               "file: after it changes, the Roundup administrator imports it again.")
 
 
 def _folder(folder) -> tuple[str, str]:
@@ -61,6 +64,34 @@ def path_html(path: str) -> str:
     return "<code>" + "".join(sep.get(part) or ui._md(part) for part in re.split(r"([/\\])", path)) + "</code>"
 
 
+def folder_html(snap) -> str:
+    """The data folder as the page shows it (HTML): the sample moved forward to follow today (sampleshift) reads
+    "data/sample, moved forward to follow today", never the moved copy's temp folder."""
+    if snap.mode == "sample" and Path(snap.folder).parent.name == sampleshift.COPIES:
+        return f"{path_html(_folder(C.SAMPLE_DIR)[0])}, moved forward to follow today"
+    folder, where = _folder(snap.folder)
+    return f"{path_html(folder)}{where}"
+
+
+# An inline block, so a name moves to the next line whole; 1em short of the line, so the "." or "," after one that
+# had to wrap still fits beside it.
+CODE = "<code style='display:inline-block;max-width:calc(100% - 1em)'>"
+
+
+def code_html(text: str) -> str:
+    """A setting's name, a file or a command as code (for st.markdown with HTML on), kept whole: it moves to the
+    next line as one piece, and only one wider than the line wraps, after a "/" or a "_" between letters, never
+    inside a word (SUBJECT_<wbr>DEPARTMENT_<wbr>KEYWORDS, roundup/<wbr>config.py)."""
+    parts = re.split(r"(?<=[^\W_])([/_])(?=[^\W_])", text)
+    return CODE + "".join(ui._md(p) + ("<wbr>" if i % 2 else "") for i, p in enumerate(parts)) + "</code>"
+
+
+def _admin_words(ctx: ui.Context) -> bool:
+    """Setting names, files, folders and commands are for the roles that plan and an admin viewing as anyone; a
+    staff member or volunteer reads only the plain words."""
+    return ui.plans_here(ctx) or ctx.view.admin
+
+
 def render(ctx: ui.Context) -> None:
     page_help.title(PAGE, "About the data")
     st.caption("Where the schedule comes from, when it was last refreshed, and anything the app couldn't read.")
@@ -73,14 +104,13 @@ def render(ctx: ui.Context) -> None:
     m[2].metric("Resources", len(snap.resources))
     window = f"{snap.window[0]} to {snap.window[1]}" if snap.window[0] else "unknown"
     mode = "Real snapshot" if snap.mode == "real" else "Sample data"
-    folder, where = _folder(snap.folder)
+    folder = f" · **Folder:** {folder_html(snap)}" if _admin_words(ctx) else ""
     st.markdown(f"**Mode:** {mode} · **Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · "
-                f"**Window:** {ui._md(window)} · **Folder:** {path_html(folder)}{where}",
+                f"**Window:** {ui._md(window)}{folder}",
                 unsafe_allow_html=True)
     if snap.mode == "real":
-        st.caption("Real data stays in its own folder, never in the code (git-ignored on a computer, a private file "
-                   "share on Azure). Run /refresh-data in Claude Code to pull a new snapshot; the app reloads it "
-                   "automatically.")
+        st.caption("Real data stays in its own folder, never in the code, and the app picks up each new copy of the "
+                   "schedule by itself.")
 
     ui.section("When each source was read")
     st.caption("Roundup shows each source as of the last time it got a copy. “Out of date” marks a copy older than "
@@ -88,8 +118,7 @@ def render(ctx: ui.Context) -> None:
     st.markdown(ui.sources_html(data.source_times(snap)), unsafe_allow_html=True)
     sf_label = {"sample": "invented sample records", "snapshot": "the Metabase copy (read-only)",
                 "live": "Salesforce itself, read-only"}.get(snap.sf_mode, snap.sf_mode)
-    st.caption(f"Salesforce is read from {sf_label}. Live reading runs only on a computer NAC approves; "
-               "see docs/ARCHITECTURE.md.")
+    st.caption(f"Salesforce is read from {sf_label}. Live reading runs only on a computer NAC approves.")
 
     ui.section("Counts by source")
     by_source = ev.groupby("source").agg(Events=("event_id", "size"), First=("start", "min"), Last=("end", "max"))
@@ -120,7 +149,8 @@ def render(ctx: ui.Context) -> None:
             st.caption("None.")
         else:
             st.caption("These didn't follow a known subject pattern (HOLD -, REQUEST, GF -, B05-, MOD:, program "
-                       "codes…). Rename them at the source or add a pattern in roundup/sources/outlook.py.")
+                       "codes…). Rename them where they were booked, or ask the Roundup administrator to add the "
+                       "pattern.")
             ui.event_table(pd.DataFrame({"Title": unparsed["title"], "Calendar": unparsed["calendar"],
                                          "When": unparsed.apply(ui.when_text, axis=1),
                                          "Link": unparsed["web_link"]}), unparsed["event_id"], "health-unparsed",
@@ -131,9 +161,8 @@ def render(ctx: ui.Context) -> None:
         if unassigned.empty:
             st.caption("None.")
         else:
-            st.caption("No calendar, program code, category or subject keyword mapped these to a department. Add a "
-                       "mapping in roundup/config.py (CALENDAR_DEPARTMENTS, CATEGORY_DEPARTMENTS, "
-                       "SUBJECT_DEPARTMENT_KEYWORDS, PORTAL_PROGRAM_DEPARTMENTS, BUCKET_DEPARTMENTS).")
+            st.caption("No calendar, program code, category or subject keyword tied these to a department. The "
+                       "Roundup administrator can add one.")
             ui.event_table(pd.DataFrame({"Title": unassigned["title"], "Source": unassigned["source"].map(C.SOURCES),
                                          "Type": unassigned["event_type"],
                                          "Tags": unassigned["tags"].apply("; ".join)}),
@@ -148,11 +177,11 @@ def render(ctx: ui.Context) -> None:
 
     known = {r for rs in C.LOCATIONS.values() for r in rs} | set(C.ROOM_MAILBOXES.values())
     areas = snap.resources[(snap.resources["resource_type"] == "area") & ~snap.resources["name"].isin(known)]
-    with st.expander(f"Rooms or places not in config ({len(areas)})"):
+    with st.expander(f"Rooms or places not on Roundup's list ({len(areas)})"):
         if areas.empty:
             st.caption("None.")
         else:
-            st.caption("Seen in event locations but not listed in LOCATIONS or ROOM_MAILBOXES. They're treated as "
+            st.caption("Seen in event locations but not on Roundup's list of rooms and places. They're treated as "
                        "shared areas (never double-booked).")
             st.dataframe(areas[["name"]].rename(columns={"name": "Name"}), hide_index=True)
 
@@ -164,40 +193,77 @@ def render(ctx: ui.Context) -> None:
 
     ui.section("Staff")
     staff = snap.staff
-    st.caption("People come from calendar attendees. Roles and departments are inferred unless set in "
-               "staff_overrides.csv (same folder as the snapshot).")
+    st.caption("People come from calendar attendees. Their roles and departments are worked out from the calendars "
+               "unless the Roundup administrator has set them.")
     st.dataframe(staff.groupby(["department", "role"]).size().rename("People").reset_index()
                  .rename(columns={"department": "Department", "role": "Role"}), hide_index=True)
-
-    if snap.messages:
-        ui.section("Manual drops")
-        for msg in snap.messages:
-            st.markdown(f"- {ui._md(msg)}")
 
     _rules_catalog()
 
     ui.section("Still to confirm")
-    st.markdown(
+    ski = ("- **Ski & Snowboard calendar** isn't connected to Roundup yet: instructors come from the ski sheet and "
+           "bookings from Salesforce.\n") if not C.SKI_CALENDAR_SHARED else ""
+    st.markdown(ui.keep_together(
         "- **Season boundaries** (max programs per block): Winter Nov 25 – Apr 15, Spring to May 31, Summer to "
-        "Aug 31, Fall to Nov 24 (`SEASONS` in config.py).\n"
+        "Aug 31, Fall to Nov 24.\n"
         "- **Support ratios** used by Find a time: I = 6, II = 3, III = 1 participants per staff member.\n"
         "- **Park City Mountain Village** is mapped to McGrath Mountain Center.\n"
         "- **Ski lesson location:** Salesforce lists ski lessons at the organization's name, so they are shown at "
         "McGrath Mountain Center.\n"
         "- **Cancelled offerings:** a Salesforce offering whose name starts with CXL is shown as cancelled.\n"
-        "- **Ski lesson times:** mornings 9:00–11:30 AM, afternoons 12:30–3:00 PM (`SKI_HALF_DAYS` in config.py).\n"
-        "- **Ski & Snowboard calendar** (`nac.skiboard@`) isn't shared with the account that runs /refresh-data yet. "
-        "Instructors come from the ski sheet (imported as a file) and bookings from Salesforce.\n"
-        "- **HandsOn Connect** (volunteer shifts) isn't in Metabase; drop an export in data/raw/manual/ to include it.\n"
-        "- **Logo:** add the full-color logo as assets/nac_logo.png (the site only has a white version).")
+        "- **Ski lesson times:** mornings 9:00–11:30 AM, afternoons 12:30–3:00 PM.\n"
+        f"{ski}"
+        "- **HandsOn Connect** (volunteer shifts) isn't in Metabase: its shifts show once the volunteer team's export "
+        "is loaded."))
+    if _admin_words(ctx):
+        _for_admin(ctx)
     ui.show_details(ctx, PAGE)
+
+
+def _for_admin(ctx: ui.Context) -> None:
+    """Where each thing on this page is set, in one collapsed box: setting names, files, folders and commands, and
+    any messages from loading the data (a file added by hand that Roundup couldn't use, live Salesforce off)."""
+    c = code_html
+    config = c("roundup/config.py")
+
+    def names(*each: str) -> str:
+        # Side by side, with nothing after a long one that could be left on a line of its own once it wraps.
+        return " ".join(c(n) for n in each)
+
+    lines = [
+        f"**How Salesforce is read:** {c('docs/ARCHITECTURE.md')}",
+        f"**Subject patterns** (unparsed events): {c('roundup/sources/outlook.py')}",
+        f"**Departments** (unassigned events), in {config}: " + names(
+            "CALENDAR_DEPARTMENTS", "CATEGORY_DEPARTMENTS", "SUBJECT_DEPARTMENT_KEYWORDS", "PORTAL_PROGRAM_DEPARTMENTS",
+            "BUCKET_DEPARTMENTS"),
+        f"**Rooms and places**, in {config}: {names('LOCATIONS', 'ROOM_MAILBOXES')}",
+        f"**Staff roles and departments** set by hand, in the data folder: {c('staff_overrides.csv')}",
+        "**The ski sheet:** the README has the command that imports it.",
+        f"**Rules and their numbers:** {c('roundup/rules_catalog.toml')}",
+        f"**Season boundaries, ski lesson times and support ratios** (marked TO CONFIRM), in {config}: "
+        + names("SEASONS", "SKI_HALF_DAYS", "SUPPORT_RATIO"),
+        f"**HandsOn Connect:** drop its export in {c('data/raw/manual/')}, with an entry for each file in "
+        f"{c('MANUAL_SOURCES')}",
+    ]
+    if not C.SKI_CALENDAR_SHARED:
+        lines.insert(-1, f"**Ski & Snowboard calendar:** {c('nac.skiboard@')} isn't shared with the account that runs "
+                         f"{c('/refresh-data')} yet. Its settings, in {config}: "
+                         + names("OUTLOOK_CALENDARS", "SKI_CALENDAR_SHARED"))
+    if ctx.snap.mode == "real":
+        lines.insert(0, f"**A new copy of the schedule:** run {c('/refresh-data')} in Claude Code. Real data stays in "
+                        "its own folder, never in the code: git-ignored on a computer, a private file share on Azure.")
+    with st.expander(ADMIN):
+        st.markdown("\n".join(f"- {line}" for line in lines), unsafe_allow_html=True)
+        if ctx.snap.messages:
+            st.markdown("**Messages from loading the data:**\n"
+                        + "\n".join(f"- {ui._md(msg)}" for msg in ctx.snap.messages))
 
 
 def _rules_catalog() -> None:
     """Every rule Roundup checks, where it comes from and who may approve an exception (rules_catalog.toml)."""
     ui.section("Rules Roundup checks")
     rules_ = catalog.rules()
-    st.caption(f"{ui.plural(len(rules_), 'rule')} from roundup/rules_catalog.toml: each one's source, whether it is "
+    st.caption(f"{ui.plural(len(rules_), 'rule')}: each one's source, whether it is "
                "a conflict or something to check, and the role that may approve an exception on Conflicts. "
                "“TO CONFIRM” means NAC hasn't signed off on the numbers yet.")
     sev = {"conflict": "⚠︎ Conflict", "check": "ⓘ To check"}
