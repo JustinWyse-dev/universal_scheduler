@@ -86,13 +86,18 @@ you to a schedule yet; the Roundup administrator can link you." The volunteer te
 > Please set up NAC's internal copy of Roundup on Azure App Service as the attached guide (AZURE_DEPLOY.md)
 > sets out in steps A1 to A6, with sample data (invented names) first: a resource group, a Linux App
 > Service plan with one instance, a container registry, a storage account with a file share and daily
-> backup, a deploy identity for GitHub that stores no password (or IT deploys by hand), and the "NAC
-> Roundup sign-in" app registration with Require authentication, Roundup's eight app roles, Assignment
-> required set to Yes and one test person per role (for `Roundup.Volunteer`, a test guest once ask 3 is on). Once A6 works,
-> please also set the app setting `ROUNDUP_AUTH=azure` and keep `DATA_MODE=sample`, so Roundup takes each
-> person's role from Entra while it still shows invented data; step A7 later adds only `ROUNDUP_DATA_DIR`
-> and `DATA_MODE=real`. Please also tell us which IT role will look after the registration and assign
-> roles. Today the only copy several people can open is the public demo, where anyone can pick any role and
+> backup (the app mounts the share with the account's shared key, so shared-key access has to stay on),
+> a deploy identity for GitHub that stores no password (or IT deploys by hand), and the "NAC Roundup
+> sign-in" app registration with Require authentication, Roundup's nine app roles (eight views, and
+> `Roundup.Admin` for the owner), Assignment required set to Yes and one test person per view (for
+> `Roundup.Volunteer`, a test guest once ask 3 is on). Once A6 works, please also set the app setting
+> `ROUNDUP_AUTH=azure` and keep `DATA_MODE=sample`, so Roundup takes each person's role from Entra while
+> it still shows invented data; step A7 later adds `ROUNDUP_DATA_DIR` and `DATA_MODE=real`. From A7 on,
+> the refresh PC uploads each refresh to the share, so please also put the Azure CLI on that PC and give
+> whoever uploads a role on the storage account that can list its keys (for example Storage Account
+> Contributor). That role can read and change everything in the account, Roundup's planning store
+> included. Please also tell us which IT role will look after the registration and assign roles. Today
+> the only copy several people can open is the public demo, where anyone can pick any role and
 > the change log can't tell testers apart; on Azure everyone signs in with their NAC account and Entra
 > decides their role. Real data comes later (step A7), only after sign-in works and the owner signs off.
 > To check, on sample data, the sign-in items of the guide's go-live checklist: the address answers with a
@@ -101,10 +106,12 @@ you to a schedule yet; the Roundup administrator can link you." The volunteer te
 > at Microsoft's sign-in.
 
 Later asks for IT come with later steps; section 5 of
-[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md) lists them. With ask 5: the app's
-outbound IP addresses for the Salesforce admin, and a Key Vault for the Salesforce secret. For live
-calendars: a calendar-reading app limited to the shared calendar mailboxes. For a staff list: reading
-names, emails and departments from the directory.
+[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md) lists them. With ask 5: for the
+Salesforce admin, every outbound IP address the app may use (`possibleOutboundIpAddresses`), not only the
+ones it uses today, which change when the plan changes tier; and a Key Vault for the Salesforce secret.
+For live calendars: a calendar-reading app limited to the shared calendar mailboxes. For a staff list:
+reading names, emails and departments from the directory. For the program sheets: a Google account that
+can view the ski and Equestrian sheets, from NAC's Google Workspace admin.
 
 ## The Salesforce admin
 
@@ -118,7 +125,9 @@ send it with the ask. Live reading runs only on a host NAC approves, such as the
 > Only** permission set (Read on the objects it lists, field-level security
 > on the listed fields only, API Enabled, nothing else); an integration user with the Salesforce
 > Integration license and the Minimum Access - API Only Integrations profile, its login IP ranges limited
-> to Roundup's host; and an External Client App using the client credentials flow with the `api` scope
+> to Roundup's host (the Azure app's outbound addresses, which NAC IT lists; they change when the app's
+> plan moves to another tier, so allow every address it may use); and an External Client App using the
+> client credentials flow with the `api` scope
 > only, running as that user. Please also name the objects and fields behind the offerings and group
 > estimates Roundup reads today from the Metabase copy, include Equestrian GoMeddo reservations and
 > resources, and tell us whether HandsOn Connect is in NAC's org or its own. Today Roundup's Salesforce

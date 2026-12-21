@@ -131,8 +131,11 @@ az webapp config storage-account add --resource-group $rg --name $app --custom-i
 Remove-Variable key
 ```
 
-The key stays in this PowerShell window only; don't paste it into a file, a ticket or chat. The app
-setting `ROUNDUP_DATA_DIR` is added in step A7, once sign-in is on.
+App Service mounts the share with the storage account's shared key (`--access-key` above): on Linux it
+has no other way to mount Azure Files, and the upload from the refresh PC (below) uses the key too. If
+NAC's security baseline turns shared-key access off on storage accounts, this one has to keep it on, or
+the mount fails. The key stays in this PowerShell window only; don't paste it into a file, a ticket or
+chat. The app setting `ROUNDUP_DATA_DIR` is added in step A7, once sign-in is on.
 
 ### A5. Let GitHub deploy without a stored password (OIDC)
 
@@ -307,6 +310,11 @@ Upload the first snapshot (next section), then open the app. The header's **Data
 refresh time and the About the data page shows "Real snapshot". Until a snapshot is on the share,
 Roundup falls back to sample data and says so.
 
+Azure's planning store starts empty: Roundup creates a new `roundup.db` on the share the first time it
+opens it. Nothing kept in the refresh PC's own `roundup.db` moves over (availability and time off,
+duties, assignments, the horse roster, decisions and rule changes made on Conflicts, the change log);
+the upload below never sends it.
+
 ## Option B: App Service code deploy (no container)
 
 Same settings, share, sign-in and real-data steps (A3, A4, A6, A7; `WEBSITES_PORT` does nothing
@@ -351,11 +359,15 @@ Remove-Variable key
 ```
 
 The copy folder sits inside `data\raw\`, which Git ignores, and is deleted at the end. The person who
-uploads needs a role on the storage account that can list its keys (for example Storage Account
-Contributor). Within a minute the app shows the new **Data as of** time.
+uploads needs the Azure CLI on the refresh PC and a role on the storage account that can list its keys
+(for example Storage Account Contributor; ask 4 in [ASKS.md](ASKS.md) asks IT for it). That role can
+read and change everything in the storage account, the planning store `roundup.db` included. Within a
+minute the app shows the new **Data as of** time.
 
-Don't set `ROUNDUP_DATA_DIR` on the refresh PC: the refresh and import commands check that their output
-folder is inside the repository and ignored by Git, and refuse to run otherwise.
+Don't set `ROUNDUP_DATA_DIR` on the refresh PC: there, real data belongs in `data\raw\`, which the upload
+above copies from. The refresh and import commands stop when their output folder is inside the
+repository and Git doesn't ignore it, but they don't check a folder outside the repository: they would
+write real data there.
 
 ### The planning store (SQLite) on the share
 
@@ -369,10 +381,10 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
 - **Back it up.** In the portal: Storage account > File shares > `roundup-data` > **Backup**, daily,
   keeping 30 days. For a one-off copy kept on the refresh PC:
   `az storage file download --account-name $sa --account-key $key --share-name $share --path roundup.db --dest .\data\raw\roundup-azure-backup.db`
-- **Check it once before go-live:** make a test assignment, restart the app
-  (`az webapp restart --resource-group $rg --name $app`), and check it's still there. If the app ever
-  reports "database is locked" or can't create the file, tell the developer: the fix is to keep the
-  store off the share, a small code change.
+- **Check it at the first start on real data (A7):** make a test assignment, restart the app
+  (`az webapp restart --resource-group $rg --name $app`), and check it's still there. On sample data
+  this can't pass: the sample store is held in memory and starts over at every restart, by design. If
+  the app ever reports "database is locked" or can't create the file, tell the developer.
 
 ## Go-live checklist
 
@@ -386,7 +398,8 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
       on) signs in and sees the right view (the role comes from Entra; "View as" is
       locked, and `?as=` in the address is ignored). Someone with no role is refused at
       Microsoft's sign-in (Assignment required); if that setting is ever off, Roundup shows only "doesn't
-      have a Roundup role yet". A staff member sees their own schedule when their sign-in address is one of
+      have a Roundup role yet", except on the TV board's address, which doesn't check sign-in yet (see
+      "Not covered yet"). A staff member sees their own schedule when their sign-in address is one of
       the addresses on the shared calendars; a program manager opens on the program their address belongs to.
 - [ ] Admins: `Roundup.Admin` is assigned only to named people, never a group. An admin can switch
       "View as" and the header says "Admin viewing as …"; with names off, volunteers are "Volunteer 1",
@@ -397,7 +410,9 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
       `WEBSITES_PORT=8000` (Option A), `TZ=America/Denver`. No secrets in the repository or the image.
 - [ ] The share is mounted; a refresh has been uploaded; the header's **Data as of** is today's;
       every page opens, About the data included.
-- [ ] The planning store survives a restart; daily backup of the share is on.
+- [ ] At the first start on real data, the planning store survives a restart (make a test assignment,
+      restart the app, check it's still there; on sample data the store starts over at every restart,
+      by design). Daily backup of the share is on.
 - [ ] Logs on, for troubleshooting:
       `az webapp log config --resource-group $rg --name $app --docker-container-logging filesystem`,
       then `az webapp log tail --resource-group $rg --name $app`. Logs can mention schedule details:
@@ -428,3 +443,6 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
   names for Prepare files, the Salesforce mapping) aren't on Azure; Prepare files' volunteer file needs
   them in real mode.
 - Running more than one instance (needs the planning store off SQLite, and sticky sessions tested).
+- Roundup code still to be built before real data: the TV board's sign-in check, a way to sign out, a
+  People list that links each sign-in to a schedule, and store rights by program. See "Before real
+  data" in [AZURE_READINESS.md](AZURE_READINESS.md).
