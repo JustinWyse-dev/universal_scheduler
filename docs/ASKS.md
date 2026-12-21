@@ -20,7 +20,7 @@ Fill in the dates as you go.
 |---|---|---|---|
 | 1. Share the Ski & Snowboard calendar | NAC IT, or the calendar's owner | | |
 | 2. A display account for the TV boards | NAC IT | | |
-| 3. Keep volunteers out of sign-in for now | NAC IT | | |
+| 3. Guest sign-in for volunteers | NAC IT, after the staff pilot | | |
 | 4. Azure and Microsoft sign-in for Roundup | NAC IT | | |
 | 5. A read-only integration user | Salesforce admin | | |
 | 6. Plans and data exports | HandsOn Connect's account contact | | |
@@ -60,16 +60,24 @@ shows the calendar's events, and its "isn't shared with Roundup yet" note goes a
 > for every program) and no menu or other page opens; the session length, and who signs the screens in
 > again when it runs out, are written down.
 
-### 3. Keep volunteers out of sign-in for now
+### 3. Guest sign-in for volunteers
 
-**To:** NAC IT.
+**To:** NAC IT, once ask 4 works for staff.
 
-> Please leave the `Roundup.Volunteer` app role on "NAC Roundup sign-in" unassigned for now, and don't
-> create guest accounts for volunteers. Volunteers have no NAC Microsoft accounts, Roundup shows
-> volunteers only as counts (or as a first name and last initial on NAC's own copy, if the owner turns that
-> on), so they need no sign-in, and volunteers keep signing up for shifts in HandsOn Connect; the
-> volunteer team has its own role, `Roundup.VolunteerTeam`. To check: in the Entra admin center,
-> Enterprise applications > NAC Roundup sign-in > Users and groups lists nobody with `Roundup.Volunteer`.
+> Volunteers will use Roundup too: each sees their own shifts and the spots offered to them, and picks a
+> spot up there. Volunteers have no NAC Microsoft accounts, so please turn on guest sign-in for them: each
+> active volunteer is invited as a guest in Microsoft Entra, signs in with their own email address and a
+> one-time code (no new password), and holds the `Roundup.Volunteer` app role on "NAC Roundup sign-in".
+> Please agree with the owner and the volunteer team who invites a volunteer, who removes one who stops
+> volunteering, and how each guest is linked to their HandsOn Connect volunteer ID (for example, an ID the
+> volunteer team fills in on the guest account), so Roundup matches people by that ID and never reads their
+> contact details. To check: a test guest signs in with a one-time code and opens Roundup's Home as a
+> volunteer.
+
+**Then (owner):** volunteers come after the staff pilot. A signed-in volunteer sees their own shifts once
+HandsOn Connect's shifts come in by volunteer ID (ask 6); until then Roundup tells them "We couldn't match
+you to a schedule yet; the Roundup administrator can link you." The volunteer team keeps its own role,
+`Roundup.VolunteerTeam`. (Owner's decision, Dec 21, 2026: everyone uses Roundup, volunteers included.)
 
 ### 4. Azure and Microsoft sign-in for Roundup
 
@@ -80,7 +88,7 @@ shows the calendar's events, and its "isn't shared with Roundup yet" note goes a
 > Service plan with one instance, a container registry, a storage account with a file share and daily
 > backup, a deploy identity for GitHub that stores no password (or IT deploys by hand), and the "NAC
 > Roundup sign-in" app registration with Require authentication, Roundup's eight app roles, Assignment
-> required set to Yes and one test person per role except `Roundup.Volunteer` (see ask 3). Once A6 works,
+> required set to Yes and one test person per role (for `Roundup.Volunteer`, a test guest once ask 3 is on). Once A6 works,
 > please also set the app setting `ROUNDUP_AUTH=azure` and keep `DATA_MODE=sample`, so Roundup takes each
 > person's role from Entra while it still shows invented data; step A7 later adds only `ROUNDUP_DATA_DIR`
 > and `DATA_MODE=real`. Please also tell us which IT role will look after the registration and assign
@@ -130,9 +138,10 @@ send it with the ask. Live reading runs only on a host NAC approves, such as the
 > Digital in March 2026, now offers HandsOn Connect. Could you tell us your plans for it over the next
 > year, especially anything that changes how it runs on Salesforce or what it can export? We would also
 > like to know how NAC can get a regular export of shifts (date and time, opportunity, place, volunteers
-> needed and signed up), as a scheduled report or through a read-only API user, and whether NAC's HandsOn
-> Connect is its own Salesforce org. We need counts only, never volunteers' names or contact details. A
-> short written answer and the export's list of columns would be all we need.
+> needed and signed up, and which volunteers hold each shift by HandsOn Connect volunteer ID, so each
+> volunteer can see their own shifts), as a scheduled report or through a read-only API user, and whether
+> NAC's HandsOn Connect is its own Salesforce org. We need counts and volunteer IDs only, never volunteers'
+> names or contact details. A short written answer and the export's list of columns would be all we need.
 
 **Why (for the owner):** Roundup reads volunteer shifts from a HandsOn Connect file dropped in by hand
 (`roundup/sources/manual.py`). If the tool or its export changes, Roundup needs a new reader, not a new

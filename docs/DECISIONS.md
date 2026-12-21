@@ -205,3 +205,17 @@ keeps working as it does today.
 - **Where:** `roundup/store.py`, `roundup/rulesettings.py`, `roundup/todo.py`, `roundup/views/conflicts.py`,
   `ui.MENUS`. Tests: `tests/test_store.py`, `tests/test_conflict_controls.py`, `tests/test_todo.py`,
   `tests/test_approvals_count.py`, `tests/test_presentation_repairs.py`.
+
+### Everyone uses Roundup, volunteers included
+
+- **Decided:** Dec 21, 2026, by the owner: "everyone goes here - staff, managers, leadership, volunteers -
+  this is the one stop shop for all." Each person signs in and Roundup opens on their own list: staff,
+  program managers and Leadership with their NAC Microsoft account (Entra ID), volunteers with a guest
+  account of their own (their email and a one-time code).
+- **What Roundup does:** the role comes from the person's Entra app role (`roundup/auth.py`), including
+  `Roundup.Volunteer`; a volunteer's Home, My schedule and My availability already show only their own
+  shifts and the spots offered to them (see them today under "View as" in the sample). A signed-in volunteer
+  Roundup can't match to a schedule yet sees `my_schedule.UNMATCHED`, never anyone else's.
+- **Still needed:** guest sign-in for volunteers from NAC IT (ask 3 in [ASKS.md](ASKS.md), after the staff
+  pilot), and HandsOn Connect's shifts by volunteer ID (ask 6), so each guest is matched by that ID and
+  Roundup never reads contact details. This replaces the earlier ask to keep volunteers out of sign-in.

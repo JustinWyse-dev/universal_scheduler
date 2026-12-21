@@ -8,8 +8,8 @@ The public demo is a different thing and stays where it is: Streamlit Community 
 only (invented names), at https://nac-roundup-demo.streamlit.app. Never point the public demo at real
 data, and never give the Azure copy a public, sign-in-free address.
 
-The owner's short asks for IT that go with this guide (the display account, keeping volunteers out of
-sign-in, and this setup) are in [ASKS.md](ASKS.md).
+The owner's short asks for IT that go with this guide (the display account, guest sign-in for volunteers
+after the staff pilot, and this setup) are in [ASKS.md](ASKS.md).
 
 ## What gets deployed
 
@@ -205,7 +205,7 @@ Roundup sign-in > **App roles** > Create app role), one per row, allowed member 
 | `Roundup.Lodge` | Lodge & operations | Roundup - Lodge and operations |
 | `Roundup.VolunteerTeam` | Volunteer team | Roundup - Volunteer team |
 | `Roundup.Staff` | Staff member | Roundup - Staff |
-| `Roundup.Volunteer` | Volunteer | None for now: volunteers have no NAC accounts (ask 3 in [ASKS.md](ASKS.md)) |
+| `Roundup.Volunteer` | Volunteer | Guest accounts for volunteers (they have no NAC accounts), after the staff pilot (ask 3 in [ASKS.md](ASKS.md)) |
 | `Roundup.Display` | Display (TV board) | One display account for the TV screens, holding this role only (ask 2 in [ASKS.md](ASKS.md)) |
 | `Roundup.Admin` | Admin: picks any view under "View as" (see "Admins" below) | None: assign it to named people, not a group |
 
@@ -382,8 +382,8 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
 - [ ] Authentication is on with **Require authentication**; a private browser window is sent to the NAC
       sign-in; `curl.exe -s -o NUL -w "%{http_code}" "https://<default domain>/"` answers 302, not 200.
 - [ ] App roles exist; **Assignment required** is Yes; each group has its role.
-- [ ] One test person per role, except Volunteer (no one holds that role for now: ask 3 in
-      [ASKS.md](ASKS.md)), signs in and sees the right view (the role comes from Entra; "View as" is
+- [ ] One test person per role (for Volunteer, a test guest once ask 3 in [ASKS.md](ASKS.md) is
+      on) signs in and sees the right view (the role comes from Entra; "View as" is
       locked, and `?as=` in the address is ignored). Someone with no role is refused at
       Microsoft's sign-in (Assignment required); if that setting is ever off, Roundup shows only "doesn't
       have a Roundup role yet". A staff member sees their own schedule when their sign-in address is one of
