@@ -664,6 +664,11 @@ def test_behind_a_staffing_pop_up_the_volunteers_tab_never_says_else(needs_page,
     at.segmented_control(key="vol_span").set_value("The day").run()
     assert errors(at) == []
     text = " ".join(m.value for m in _tab(at, "Volunteers").markdown)
+    # The manager's own programs only (Recreation, the first), and it says so.
+    assert "No volunteer spots to fill in Recreation then." in text and "Nothing else needs volunteers" not in text
+    at.selectbox(key="needs_vol_dept").set_value("All programs").run()
+    assert errors(at) == []
+    text = " ".join(m.value for m in _tab(at, "Volunteers").markdown)
     assert needs.no_spots("staff") in text and "Nothing else needs volunteers" not in text
 
 

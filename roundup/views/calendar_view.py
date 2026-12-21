@@ -1197,8 +1197,9 @@ def _agenda_css(scale: float) -> str:
 def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
              hours: tuple[int, int] = (6, 22), fit: bool = False, picked: bool = False) -> dict:
     """FullCalendar's options. `picked`: chips are picked, so an empty list says that is why."""
-    now = data.mountain_now() if ctx.snap.mode == "real" else pd.Timestamp(ctx.default_day) + pd.Timedelta(hours=10)
-    now = pd.Timestamp(now)
+    # Utah's clock, in sample mode too while the sample shows today (else the start of its day): todo.now_for.
+    from ..todo import now_for
+    now = pd.Timestamp(now_for(ctx.snap.mode, ctx.default_day))
     month = view == "Month"
     roomy = _roomy() and not fit
     first, last = _range(view, anchor)
