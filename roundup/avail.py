@@ -113,6 +113,121 @@ def summary(grid: dict[int, set[str]], off_days: list[date] | tuple = ()) -> str
 
 
 # ---------------------------------------------------------------------------
+# What a person sends: the hours on file stay exact on every day they didn't change
+# ---------------------------------------------------------------------------
+def _clock(hhmm: str) -> str:
+    """"10:30" -> "10:30 AM" (as rules.fmt_time writes a time)."""
+    t = _t(hhmm)
+    return f"{t.hour % 12 or 12}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def as_list(spans: dict[int, list[tuple[time, time]]] | None) -> list[tuple[int, str, str]]:
+    """week_spans' hours as the store takes them, [(weekday, "HH:MM", "HH:MM")], each day's in order. A span
+    missing a start or an end is left out (nothing can be judged against it)."""
+    return [(int(wd), f"{a:%H:%M}", f"{b:%H:%M}") for wd in sorted(spans or {})
+            for a, b in sorted(x for x in spans[wd] if x[0] is not None and x[1] is not None)]
+
+
+def changed_days(before: dict[int, set[str]], after: dict[int, set[str]]) -> list[int]:
+    """The weekdays whose ticks differ between the grid as it was filled in from what's on file and as sent."""
+    return [wd for wd in range(7) if set(before.get(wd, ())) != set(after.get(wd, ()))]
+
+
+def merge_spans(on_file: dict[int, list[tuple[time, time]]] | None, before: dict[int, set[str]],
+                after: dict[int, set[str]]) -> list[tuple[int, str, str]]:
+    """The week to send. A day whose ticks weren't changed keeps its hours on file exactly: the grid shows them
+    rounded to parts (10:30 AM–6:30 PM ticks only Afternoon), so sending the ticks back would change hours
+    nobody touched. A changed day becomes its ticks (grid_to_spans for that day only)."""
+    kept = dict.fromkeys(range(7), ())
+    for wd, a, b in as_list(on_file):
+        kept[wd] = (*kept[wd], (wd, a, b))
+    changed = set(changed_days(before, after))
+    out: list[tuple[int, str, str]] = []
+    for wd in range(7):
+        out.extend(grid_to_spans({wd: set(after.get(wd, ()))}) if wd in changed else kept[wd])
+    return out
+
+
+def day_hours(spans: list[tuple[int, str, str]]) -> list[str]:
+    """One line per weekday with hours: "Wed 10:30 AM–6:30 PM" (several spans: "Mon 8:00 AM–12:00 PM, 5:00 PM–
+    8:00 PM"). The day and its first time are joined by a no-break space."""
+    days: dict[int, list[str]] = {}
+    for wd, a, b in spans:
+        days.setdefault(int(wd), []).append(f"{_clock(a)}–{_clock(b)}")
+    return [f"{WEEKDAYS[wd][:3]}\u00a0{', '.join(days[wd])}" for wd in sorted(days)]
+
+
+def week_summary(spans: list[tuple[int, str, str]], off_days: list[date] | tuple = ()) -> str:
+    """summary() for the hours themselves: a day whose hours are exactly some parts says them ("mornings and
+    afternoons"); any other day says its hours ("10:30 AM–6:30 PM"). Days that say the same are grouped. 'Not
+    available' when there are no hours and no dates off."""
+    days: dict[int, list[tuple[str, str]]] = {}
+    for wd, a, b in spans:
+        days.setdefault(int(wd), []).append((a, b))
+    groups: dict[str, list[str]] = {}
+    for wd in sorted(days):
+        items = sorted(days[wd])
+        parts = [p for p in PARTS if any(a <= C.AVAILABILITY_PARTS[p][0] and C.AVAILABILITY_PARTS[p][1] <= b
+                                         for a, b in items)]
+        exact = parts and [(a, b) for _, a, b in grid_to_spans({wd: set(parts)})] == items
+        words = (("all day" if len(parts) == len(PARTS) else " and ".join(p.lower() + "s" for p in parts))
+                 if exact else ", ".join(f"{_clock(a)}–{_clock(b)}" for a, b in items))
+        groups.setdefault(words, []).append(WEEKDAYS[wd][:3])
+    bits = [f"{', '.join(found)}: {words}" for words, found in groups.items()]
+    if off_days:
+        n = len(off_days)
+        bits.append(f"{n} date{'s' if n != 1 else ''} off")
+    return " · ".join(bits) or "Not available"
+
+
+def outside_hours(events: pd.DataFrame, staff_id: str, spans: list[tuple[int, str, str]], days,
+                  off_days, first: date, last: date) -> pd.DataFrame:
+    """What the person is booked on from `first` to `last` (both included) that the availability being sent
+    wouldn't cover: on a date they say they can't make, anything timed; on a weekday whose hours change (`days`),
+    a booking the new hours don't hold, as the weekly-hours check (rules.check_availability) would flag it once
+    they count. Shifts are the working time itself, so only a date off flags one. Nothing cancelled, nothing
+    all-day. Soonest first."""
+    cols = list(events.columns) if events is not None else []
+    if events is None or events.empty:
+        return pd.DataFrame(columns=cols)
+    off = set(off_days or ())
+    days = set(days or ())
+    if not (off or days):
+        return events.iloc[0:0]
+    ev = events[(events["start"] >= pd.Timestamp(first)) & (events["start"] < pd.Timestamp(last) + pd.Timedelta(days=1))]
+    if ev.empty:
+        return ev
+    ev = ev[planning.on_mask(ev, staff_id) & (ev["status"] != "cancelled") & ~ev["all_day"].astype(bool)
+            & (ev["event_type"] != "time off")]
+    hours: dict[int, list[tuple[time, time]]] = {}
+    for wd, a, b in spans:
+        hours.setdefault(int(wd), []).append((_t(a), _t(b)))
+    keep = []
+    for idx, e in zip(ev.index, ev.to_dict("records")):
+        start, end = pd.Timestamp(e["start"]), pd.Timestamp(e["end"])
+        if start.date() in off:
+            keep.append(idx)
+        elif start.weekday() in days and e["event_type"] not in C.SHIFT_LIKE_TYPES and not any(
+                a <= start.time() and end.time() <= b for a, b in hours.get(start.weekday(), ())):
+            keep.append(idx)
+    return ev.loc[keep].sort_values(["start", "title"])
+
+
+def with_regular_week(plans: planning.Plans, staff_ids, on: date) -> list[str]:
+    """Who of `staff_ids` (in that order) has regular weekly hours on file that haven't ended by `on`: approved,
+    and not a week sent for a set period (an answer to a request covers only its dates)."""
+    pats = planning._approved(plans.availability_patterns)
+    if pats.empty:
+        return []
+    reg = planning._regular(plans, pats)
+    if reg.empty:
+        return []
+    live = reg[reg["effective_to"].apply(lambda x: planning._blank(x) or planning._d(x) >= on).astype(bool)]
+    have = set(live["staff_id"].astype(str))
+    return [s for s in staff_ids if str(s) in have]
+
+
+# ---------------------------------------------------------------------------
 # Requests and who has answered
 # ---------------------------------------------------------------------------
 def audience(staff: pd.DataFrame, req: dict) -> pd.DataFrame:

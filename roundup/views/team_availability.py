@@ -11,8 +11,12 @@ Tabs, so only one thing is on screen at a time:
   and the page menu count the same (avail.waiting). Nothing of a volunteer's waits here: what they send
   counts at once (store.SELF_APPROVED), so no volunteer is ever listed.
 - **Coverage**: how many people are free in each part of each day, with gaps marked, and which staff
-  they are (on a phone too, where each cell also says its part of the day), and who isn't counted.
-- **Weekly hours**: the hours on file for a team, time off coming up, and instructor levels.
+  they are (on a phone too, where each cell also says its part of the day), and who isn't counted. It starts
+  today (never on days already past), or on the first day of an open request to the team when that is later;
+  when nobody has anything on file for the days shown, it says so and offers "Ask for availability" instead
+  of a grid of zeros that would read as "nobody free".
+- **Weekly hours**: the hours on file for a team, time off coming up, and instructor levels; for volunteers,
+  how many have a regular week on file (never who), with the same "Ask for availability".
 
 Volunteers are never named here: counts only.
 """
@@ -36,6 +40,10 @@ PAGE = "team"
 # "Staff" covers instructors and everyone else on a program's team (approvals, hours, coverage); requests
 # to staff go to the instructor roles in config.REQUEST_AUDIENCES.
 AUDIENCE = {"Staff": "instructors", "Volunteers": "volunteers"}
+NOUN = {"Staff": "staff member", "Volunteers": "volunteer"}  # one of the team: "No volunteer has sent ..."
+TABS = ["Requests", "To approve", "Coverage", "Weekly hours"]
+ASK_OPEN = "team_ask_open"  # the Requests tab's "Ask for availability" expander, open or shut
+SPANS = {"1 week": 7, "2 weeks": 14, "4 weeks": 28}  # how much of Coverage to show, from its first day
 
 
 def _audience_default(ctx: ui.Context) -> str:
@@ -180,13 +188,19 @@ def _ask(ctx: ui.Context, drawn: tuple) -> None:
     assign.note(f"Asked {ui.plural(n, 'person', 'people')}. They'll see it on My availability.", "team-ask")
 
 
-def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:
+def _open_requests(ctx: ui.Context, who: str, depts: list[str] | None) -> pd.DataFrame:
+    """The open requests to this team: its audience, and for staff the programs shown (or every program)."""
     reqs = ctx.plans.availability_requests
     reqs = reqs[reqs["status"] == "open"] if reqs is not None and not reqs.empty else pd.DataFrame()
     if not reqs.empty:
         reqs = reqs[reqs["audience"] == AUDIENCE[who]]
         if depts is not None and who == "Staff":
             reqs = reqs[reqs["department"].fillna("").isin([*depts, ""])]
+    return reqs
+
+
+def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> None:
+    reqs = _open_requests(ctx, who, depts)
     where = f" in {ui.programs_phrase(depts)}" if depts else ""
     if reqs.empty:
         assign.show_rest("team-req", 0)  # the last one, just closed
@@ -200,8 +214,34 @@ def _requests_tab(ctx: ui.Context, who: str, depts: list[str] | None, today: dat
     if found:
         assign.show_rest("team-req", len(found))
     if ctx.can("requests"):
-        with st.expander("Ask for availability", icon=":material/schedule_send:"):
+        # Kept open or shut across runs (a key), so "Ask for availability" on Coverage or Weekly hours opens it.
+        with st.expander("Ask for availability", icon=":material/schedule_send:", key=ASK_OPEN, on_change="rerun"):
             _ask_form(ctx, today)
+
+
+def _may_ask(ctx: ui.Context, who: str) -> bool:
+    """May this role ask this team for its availability (the volunteer team asks volunteers only)?"""
+    return ctx.can("requests") and (who == "Volunteers" or ctx.view.role != "Volunteer team")
+
+
+def _ask_button(ctx: ui.Context, who: str, key: str) -> None:
+    """"Ask for availability": opens Requests with its Ask form set for this team. A role that can't ask is
+    told who can."""
+    if _may_ask(ctx, who):
+        st.button("Ask for availability", key=key, icon=":material/schedule_send:", on_click=_go_ask,
+                  args=(ctx.view.role, who))
+    else:
+        st.caption("A program manager, or the volunteer team for volunteers, can ask for it under Requests.")
+
+
+def _go_ask(role: str, who: str) -> None:
+    """Ask for availability (a callback): the Requests tab, with its Ask form open and asking this team."""
+    st.session_state["team_tabs"] = "Requests"
+    st.session_state[ASK_OPEN] = True
+    if who == "Volunteers" or role == "Volunteer team":
+        st.session_state["team_ask_who"] = "Volunteers"
+    else:
+        st.session_state["team_ask_who"] = "Instructors"
 
 
 # ---------------------------------------------------------------------------
@@ -264,16 +304,52 @@ def _decide_week(ctx: ui.Context, sid: int, yes: bool, text: str, where: str) ->
 # ---------------------------------------------------------------------------
 # Coverage
 # ---------------------------------------------------------------------------
-def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date) -> None:
-    start = rules_week(ui.current_day(ctx))
-    weeks = st.segmented_control("Show", ["This week", "Next 2 weeks", "Next 4 weeks"], default="Next 2 weeks",
-                                 key="team_cov_span", required=True) or "Next 2 weeks"
-    n_days = {"This week": 7, "Next 2 weeks": 14, "Next 4 weeks": 28}[weeks]
+def coverage_start(ctx: ui.Context, who: str, depts: list[str] | None, today: date) -> tuple[date, dict | None]:
+    """Coverage's first day: today (or the day picked, if later: never a day already past), or the first day of
+    an open request to this team when that comes later and none is under way, since that is what is being
+    collected. With the request that moved it (None: it didn't)."""
+    start = max(today, ui.current_day(ctx))
+    reqs = _open_requests(ctx, who, depts)
+    ahead = [r for r in (reqs.to_dict("records") if not reqs.empty else [])
+             if planning._d(r["last_day"]) >= start]
+    if not ahead:
+        return start, None
+    first = min(ahead, key=lambda r: (planning._d(r["first_day"]), str(r["due_day"])))
+    day = planning._d(first["first_day"])
+    return (day, first) if day > start else (start, None)
+
+
+def nobody_on_file(cov: pd.DataFrame, ids: list[str]) -> bool:
+    """Has nobody of `ids` anything on file for any day shown (not_on_file's "nothing on file" is everyone)?"""
+    return bool(ids) and not cov.empty and all(set(ids) <= set(found) for found in cov["unknown_ids"])
+
+
+def from_line(start: date, title: str) -> str:
+    """Why Coverage starts on a later day than today: "From Mon Jan 18, the first day asked for in “Winter session
+    availability.”", one period even when the request's title ends in its own (assign.full_stop); the date kept
+    whole (ui.keep_together). Plain text: escape it for markdown (ui._md)."""
+    return ui.keep_together(f"From {start:%a %b} {start.day}, the first day asked for in "
+                            f"“{assign.full_stop(title)}”")
+
+
+def _coverage_tab(ctx: ui.Context, people: pd.DataFrame, who: str, today: date,
+                  depts: list[str] | None = None) -> None:
+    start, asked = coverage_start(ctx, who, depts, today)
+    weeks = st.segmented_control("Show", list(SPANS), default="2 weeks", key="team_cov_days",
+                                 required=True) or "2 weeks"
+    n_days = SPANS[weeks]
     ids = list(people["staff_id"])
     if not ids:
         st.info(f"No {who.lower()} in this program.")
         return
+    if asked:  # not today: say why it starts where it does
+        st.caption(ui._md(from_line(start, asked["title"])))
     cov = avail.coverage(ctx.plans, ids, start, start + timedelta(days=n_days - 1))
+    if nobody_on_file(cov, ids):  # a grid of zeros would read as "nobody free"; it means nothing is on file
+        st.markdown(f"<div class='rb-empty-state'>{icons.icon('requests')}<span>No {NOUN[who]} has sent "
+                    "availability for these dates yet.</span></div>", unsafe_allow_html=True)
+        _ask_button(ctx, who, "team_cov_ask")
+        return
     # Staff are named under each number (short names, as on Home); volunteers are counted, never named. The
     # names are muted text, not .rb-sub (hidden on a phone); data-label says the part of the day on a phone,
     # where the board's head row is hidden (access.RESPONSIVE_CSS).
@@ -329,10 +405,6 @@ def not_on_file(cov: pd.DataFrame, ids: list[str], short: dict[str, str]) -> str
              "nothing on file for some of these days and aren't counted on those")) if x)
 
 
-def rules_week(d: date) -> date:
-    return d - timedelta(days=d.weekday())
-
-
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
@@ -351,8 +423,9 @@ def render(ctx: ui.Context) -> None:
                     + (f": {html.escape(kinds)}" if kinds else "") + ". See <em>To approve</em>.</span></div>",
                     unsafe_allow_html=True)
     # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab. Home's
-    # To do ("Approve 3 availability answers") opens on To approve (?tab=approve).
-    tabs = st.tabs(["Requests", "To approve", "Coverage", "Weekly hours"], key="team_tabs",
+    # To do ("Approve 3 availability answers") opens on To approve (?tab=approve). The open tab is kept (a key
+    # that tracks it), so "Ask for availability" on Coverage or Weekly hours can open Requests.
+    tabs = st.tabs(TABS, key="team_tabs", on_change="rerun",
                    default="To approve" if st.query_params.get("tab") == "approve" else None)
     with tabs[0]:
         _requests_tab(ctx, who, dept, today)
@@ -360,14 +433,25 @@ def render(ctx: ui.Context) -> None:
         _approve_tab(ctx, people, who)
     with tabs[2]:
         _shortages(ctx, who, dept, today)
-        _coverage_tab(ctx, people, who, today)
+        _coverage_tab(ctx, people, who, today, dept)
     with tabs[3]:
         if who == "Staff":
             assign.availability_tab(ctx, ui.current_day(ctx), people)
         else:
-            st.markdown(f"<div class='rb-empty-state'>{icons.icon('people')}<span>Volunteers are counted, not named: "
-                        "see <em>Coverage</em> for how many are free when.</span></div>", unsafe_allow_html=True)
+            _volunteer_weeks(ctx, people, max(today, ui.current_day(ctx)))
     ui.show_details(ctx, PAGE)
+
+
+def _volunteer_weeks(ctx: ui.Context, people: pd.DataFrame, day: date) -> None:
+    """Weekly hours for volunteers: how many have a regular week on file, never who, and a way to ask."""
+    ids = list(people["staff_id"])
+    have = avail.with_regular_week(ctx.plans, ids, day)
+    text = (f"{len(have)} of {ui.plural(len(ids), 'volunteer')} {'has' if len(have) == 1 else 'have'} a regular "
+            "week on file." if have else "No volunteer has a regular week on file yet.")
+    st.markdown(f"<div class='rb-empty-state'>{icons.icon('people')}<span>{html.escape(text)} Volunteers are "
+                "counted, not named: see <em>Coverage</em> for how many are free when.</span></div>",
+                unsafe_allow_html=True)
+    _ask_button(ctx, "Volunteers", "team_wk_ask")
 
 
 # ---------------------------------------------------------------------------
