@@ -82,6 +82,9 @@ class Todo:
     staff_id: str = ""
     info: bool = False             # for information only: listed last, not counted as a thing to do
     offer_id: int = 0              # the shift_offers row ("offer")
+    # The line under it once it's answered (Home shows the answer in the row's place): its time and place,
+    # without what it needed, which picking it up settles. Empty: `detail` as it is.
+    settled: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -405,7 +408,8 @@ def _offers(ctx, staff_id: str, now: datetime) -> list[Todo]:
                             # The day in `when`, the hours and place in the detail (each fact once).
                             detail=f"{_event_line(ev)} · {offers.NEED_WORDS.get(r['kind'], 'needs someone')}",
                             due=due, when=day_words(d, today), urgency=urgency(d, today), icon="add", action="offer",
-                            event_ids=(ev["event_id"],), staff_id=staff_id, offer_id=int(r["id"])))
+                            event_ids=(ev["event_id"],), staff_id=staff_id, offer_id=int(r["id"]),
+                            settled=_event_line(ev)))
         elif r["status"] == OFFER_GONE:
             out.append(Todo(key=f"offer-gone-{r['id']}", title=f"Taken: {ev['title']}",
                             detail=f"{line} · someone else picked it up first", due=due, icon="block", info=True,

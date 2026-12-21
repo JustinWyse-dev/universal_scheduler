@@ -222,7 +222,8 @@ def _todo_done(ctx: ui.Context, done: answer.Done, slot: str) -> None:
         st.markdown(answer.done_html(False, done.words), unsafe_allow_html=True)
         return
     t = done.item if isinstance(done.item, todo.Todo) else None
-    detail = _words(t.detail) if t is not None and t.detail else ""
+    line = (t.settled or t.detail) if t is not None else ""  # "It's yours" never sits over "needs a volunteer"
+    detail = _words(line) if line else ""
     text = (f"<div class='rb-todo'>{icons.icon('ok')}<div class='rb-todo-text'>"
             f"<div>{_words(done.words)}</div>"
             + (f"<div class='rb-todo-meta'>{detail}</div>" if detail else "") + "</div></div>")

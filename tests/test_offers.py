@@ -253,6 +253,8 @@ def test_volunteer_spots_go_to_the_volunteers_free_then_and_fill_one_by_one():
     db.offer_shift(VT, "lesson", "volunteers", list(free["staff_id"]), spots=2)
     [t] = picks(db, VOL, "wren-vale")
     assert t.title == "Pick up HR - Sample Lesson" and t.detail.endswith("· needs a volunteer")
+    # Once it's answered, the row keeps its time and place: picking it up settles what it needed.
+    assert t.settled and t.detail == f"{t.settled} · needs a volunteer"
     assert db.take_offer(VOL, "wren-vale", t.offer_id) == store.TAKE_OK
     # One spot left: Rue can still pick it up; the lesson needs one more volunteer.
     assert offers.offerable(ctx_for(db, PM).by_id["lesson"]) == [("volunteers", 1)]
@@ -592,6 +594,9 @@ def test_pick_it_up_on_home_asks_first_then_puts_the_person_on_it(monkeypatch):
     assert (a["event_id"], a["value"], a["status"]) == (e["event_id"], sid, "published")
     assert db.rows("confirmations").iloc[-1]["state"] == "confirmed"
     assert any("It's yours" in m.value or "It&#x27;s yours" in m.value for m in at.markdown)
+    # The answer shows in the row's place with its time and place, never "It's yours" over "needs an instructor".
+    said = " ".join(m.value for m in at.markdown if "s yours" in m.value)
+    assert not any(w in said for w in offers.NEED_WORDS.values()), said
     assert _button(at, "-pick") is None  # nothing left to pick up
 
 
