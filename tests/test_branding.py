@@ -80,7 +80,14 @@ def test_roundup_mark_has_one_source_and_a_tab_icon():
     assert brand.MARK_FILE.name == "roundup-mark.svg"
     assert brand.MARK_SVG.startswith('<svg class="rb-mark"') and 'aria-hidden="true"' in brand.MARK_SVG
     assert "<title>" not in brand.MARK_SVG and "<!--" not in brand.MARK_SVG
-    assert brand.MARK_SVG.count("<svg") == 1 and 'id="rbMarkBg"' in brand.MARK_SVG
+    assert brand.MARK_SVG.count("<svg") == 1
+    # In the bar the drawing sits straight on the navy, with no tile or border (as NAC's own logo does), and its
+    # raised arm turns light so it shows there. The file keeps the tile for the browser tab's icon.
+    assert "rb-tile" not in brand.MARK_SVG and "rb-ground" not in brand.MARK_SVG and "rbMarkBg" not in brand.MARK_SVG
+    assert f'class="rb-arm" d="M53 40L44 37L34.5 22" fill="none" stroke="{brand.BAR_ARM}"' in brand.MARK_SVG
+    x, y, w, h = brand.ART_BOX
+    assert f'viewBox="{x} {y} {w} {h}"' in brand.MARK_SVG
+    assert 'class="rb-tile"' in brand.MARK_FILE.read_text(encoding="utf-8")
     assert C.ICON_PATH == "assets/roundup-icon.png"
     assert Image.open(C.ROOT / C.ICON_PATH).size == (192, 192)
 

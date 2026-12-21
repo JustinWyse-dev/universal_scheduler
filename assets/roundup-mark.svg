@@ -3,16 +3,18 @@
   <!-- The Roundup mark: a calendar in a cowboy hat riding a bucking bronco, one gloved hand on the rein and
        the other thrown up for balance. NAC navy tile, white horse, Moab-family orange hat, white calendar
        with today's dot in orange. An original drawing.
-       roundup/brand.py reads this file for the top bar, so there is one copy. The browser-tab icon
-       (assets/roundup-icon.png) is this mark drawn at 192 pixels. -->
+       roundup/brand.py reads this file for the top bar, so there is one copy. The bar shows the drawing
+       alone, straight on its navy as NAC's own logo is: it leaves out the tile (rb-tile) and the ground
+       shadow (rb-ground), and turns the raised arm (rb-arm) light. The browser-tab icon
+       (assets/roundup-icon.png) is this whole mark, tile and all, drawn at 192 pixels. -->
   <defs>
     <linearGradient id="rbMarkBg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1B6098"/>
       <stop offset="1" stop-color="#003C69"/>
     </linearGradient>
   </defs>
-  <path d="M64 0C108.8 0 128 19.2 128 64S108.8 128 64 128 0 108.8 0 64 19.2 0 64 0Z" fill="url(#rbMarkBg)"/>
-  <ellipse cx="88" cy="113.5" rx="19" ry="3" fill="#00223D" opacity=".55"/>
+  <path class="rb-tile" d="M64 0C108.8 0 128 19.2 128 64S108.8 128 64 128 0 108.8 0 64 19.2 0 64 0Z" fill="url(#rbMarkBg)"/>
+  <ellipse class="rb-ground" cx="88" cy="113.5" rx="19" ry="3" fill="#00223D" opacity=".55"/>
   <!-- The bronco: tail streaming back, hindquarters tipped up and kicking, front legs braced, head up. -->
   <g fill="#FFFFFF" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
     <path d="M41 47C35 41 27 36.5 17 34.5C14.5 34 12 35 11.5 37C18 39 24 42 28 45.5C24 45.5 20.5 47 19 49.5C26 49 32 50.5 38 53.5Z" stroke="none"/>
@@ -43,7 +45,7 @@
   <!-- The rider: a calendar leaning back in a cowboy hat. The free arm goes up and back (drawn first, so the
        calendar covers the shoulder), the other hand holds the rein, one boot down the horse's side. -->
   <g transform="translate(-5 -1) rotate(-10 64 52)">
-    <path d="M53 40L44 37L34.5 22" fill="none" stroke="#003C69" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="rb-arm" d="M53 40L44 37L34.5 22" fill="none" stroke="#003C69" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M60 52L59 61L64.5 62.5" fill="none" stroke="#003C69" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="51" y="30" width="26" height="24" rx="4.5" fill="#FFFFFF"/>
     <path d="M51 34.5a4.5 4.5 0 0 1 4.5-4.5h17a4.5 4.5 0 0 1 4.5 4.5V40H51z" fill="#CFDDEA"/>

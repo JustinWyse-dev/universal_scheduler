@@ -3,7 +3,9 @@
 The mark (assets/roundup-mark.svg, and assets/roundup-icon.png for the browser tab): a calendar in a
 cowboy hat riding a bucking bronco, every program's schedule rounded up in one place. NAC navy tile, a
 white horse, an orange hat, today's dot in orange. MARK_SVG is read from the file, so there is one copy;
-redraw the PNG from the SVG when the mark changes.
+redraw the PNG from the SVG when the mark changes. In the top bar the drawing has no tile and no border:
+it sits straight on the navy, as NAC's own logo does, nearly as tall as the bar, so the horse, the
+calendar and the hat can be seen.
 
 The top bar (`bar_script`): one bar across the whole window, above the sidebar. At its left, always in the
 same place, the menu button and the lockup "NAC logo | mark Roundup". The sidebar glides in under the bar
@@ -19,12 +21,25 @@ from pathlib import Path
 MARK_FILE = Path(__file__).resolve().parent.parent / "assets" / "roundup-mark.svg"
 
 
+# The drawing's bounds in the file's 128 x 128 grid (x, y, width, height), tile and ground shadow left out:
+# the top bar's view box, so the picture fills its box. ui.py sizes the box from ART_RATIO.
+ART_BOX = (9, 1, 110, 113)
+ART_RATIO = ART_BOX[2] / ART_BOX[3]
+# The raised arm is navy, drawn over the tile's lighter top; on the bar's own navy it would vanish, so there it
+# takes the light blue of the calendar's top row.
+BAR_ARM = "#CFDDEA"
+
+
 def _inline_mark(svg: str) -> str:
-    """The file's mark for use beside the word "Roundup": decorative (the word says it), so no title,
-    comments or label, and one line."""
-    svg = re.sub(r"<!--.*?-->|<title>.*?</title>", "", svg, flags=re.S)
-    svg = re.sub(r"<svg\b[^>]*>", '<svg class="rb-mark" viewBox="0 0 128 128" aria-hidden="true" '
-                                   'focusable="false">', svg, count=1)
+    """The file's drawing for the top bar, beside the word "Roundup": no tile, no ground shadow, the raised arm
+    light, the view box cropped to the drawing. Decorative (the word says it), so no title, comments or
+    label, and one line. Its own width and height hold its size until the page's styles arrive."""
+    svg = re.sub(r"<!--.*?-->|<title>.*?</title>|<defs>.*?</defs>", "", svg, flags=re.S)
+    svg = re.sub(r'<\w+ class="rb-(?:tile|ground)"[^>]*/>', "", svg)
+    svg = re.sub(r'(<path class="rb-arm"[^>]*?) stroke="#003C69"', rf'\1 stroke="{BAR_ARM}"', svg)
+    x, y, w, h = ART_BOX
+    svg = re.sub(r"<svg\b[^>]*>", f'<svg class="rb-mark" viewBox="{x} {y} {w} {h}" width="{w // 2}" '
+                                   f'height="{h // 2}" aria-hidden="true" focusable="false">', svg, count=1)
     return re.sub(r">\s+<", "><", svg).strip()
 
 

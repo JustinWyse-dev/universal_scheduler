@@ -105,5 +105,10 @@ geometric font close to Futura.
   moves to its top strip, which is navy too.
 - The logo is never shown on a light background: it's white. Don't stretch it, add effects, box it or
   redraw it. For a full-color version on white, ask NAC marketing.
+- Roundup's own mark (`assets/roundup-mark.svg`: a calendar in a cowboy hat riding a bucking bronco) follows
+  NAC's logo after a thin white rule, then the word "Roundup". In the bar it is the drawing alone, with no
+  tile and no border, straight on the navy as NAC's logo is, 58px tall (50px on phones) so the horse, the
+  calendar and the hat can be seen. The raised arm, navy on the tile, is light blue there. The browser tab's
+  Roundup icon keeps the navy tile.
 - The browser tab uses the icon (`page_icon`). If a logo file is missing, the page header shows
   "National Ability Center" in navy text instead.

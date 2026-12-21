@@ -490,7 +490,8 @@ def test_what_needs_something_has_an_orange_edge_in_every_setting(monkeypatch):
     """The Time blocks caption promises an orange edge on what needs something; it was as thin as a calendar's own
     edge, and high contrast (a 6px edge in the calendar's color on every cell) took it away."""
     # Every Time blocks cell that says it needs something carries the edge, a counted one ("7 sessions") too.
-    at = open_as(monkeypatch, "home", "Leadership", home_view="Time blocks")
+    # On a day of the sample with Equestrian lessons that need volunteers (today's date ran out of them).
+    at = open_as(monkeypatch, "home", "Leadership", {"day": "2026-12-16"}, home_view="Time blocks")
     assert errors(at) == []
     [grid] = [str(m.value) for m in at.markdown if "rb-overlay" in str(m.value) and "<table" in str(m.value)]
     cells = re.findall(r'class="(rb-cell [^"]*)"[^>]*>(.*?)</button>', grid)
