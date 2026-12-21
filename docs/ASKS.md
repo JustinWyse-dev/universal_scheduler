@@ -70,13 +70,15 @@ shows the calendar's events, and its "isn't shared with Roundup yet" note goes a
 > one-time code (no new password), and holds the `Roundup.Volunteer` app role on "NAC Roundup sign-in".
 > Please agree with the owner and the volunteer team who invites a volunteer, who removes one who stops
 > volunteering, and how each guest is linked to their HandsOn Connect volunteer ID (for example, an ID the
-> volunteer team fills in on the guest account), so Roundup matches people by that ID and never reads their
-> contact details. To check: a test guest signs in with a one-time code and opens Roundup's Home as a
-> volunteer.
+> volunteer team fills in on the guest account), so Roundup can match people by that ID and never reads
+> their contact details. To check: a test guest signs in with a one-time code and opens Roundup's Home as
+> a volunteer.
 
 **Then (owner):** volunteers come after the staff pilot. A signed-in volunteer sees their own shifts once
-HandsOn Connect's shifts come in by volunteer ID (ask 6); until then Roundup tells them "We couldn't match
-you to a schedule yet; the Roundup administrator can link you." The volunteer team keeps its own role,
+HandsOn Connect's shifts come in by volunteer ID (ask 6) and Roundup can link a guest's sign-in to that
+ID, which isn't built yet (the People list under "Before real data" in
+[AZURE_READINESS.md](AZURE_READINESS.md)). Until then Roundup tells them "We couldn't match you to a
+schedule yet; the Roundup administrator can link you." The volunteer team keeps its own role,
 `Roundup.VolunteerTeam`. (Owner's decision, Dec 21, 2026: everyone uses Roundup, volunteers included.)
 
 ### 4. Azure and Microsoft sign-in for Roundup
@@ -94,21 +96,24 @@ you to a schedule yet; the Roundup administrator can link you." The volunteer te
 > `ROUNDUP_AUTH=azure` and keep `DATA_MODE=sample`, so Roundup takes each person's role from Entra while
 > it still shows invented data; step A7 later adds `ROUNDUP_DATA_DIR` and `DATA_MODE=real`. From A7 on,
 > the refresh PC uploads each refresh to the share, so please also put the Azure CLI on that PC and give
-> whoever uploads a role on the storage account that can list its keys (for example Storage Account
-> Contributor). That role can read and change everything in the account, Roundup's planning store
-> included. Please also tell us which IT role will look after the registration and assign roles. Today
-> the only copy several people can open is the public demo, where anyone can pick any role and
-> the change log can't tell testers apart; on Azure everyone signs in with their NAC account and Entra
-> decides their role. Real data comes later (step A7), only after sign-in works and the owner signs off.
+> whoever uploads a role on the storage account that can list its keys (for example Reader and Data
+> Access, which can't change or delete the account). That role can still read and change every file in
+> the account, Roundup's planning store included. Please also tell us which IT role will look after the
+> registration and assign roles. Today the only copy several people can open is the public demo, where
+> anyone can pick any role; on Azure everyone signs in with their NAC account and Entra decides their
+> role. Real data comes later (step A7), only after sign-in works and the owner signs off.
 > To check, on sample data, the sign-in items of the guide's go-live checklist: the address answers with a
 > redirect (302) to the NAC sign-in page, and a private browser window is sent there; each test person
 > sees their own role's view, with no "View as" selector; and an account with no Roundup role is refused
-> at Microsoft's sign-in.
+> at Microsoft's sign-in. On sample data a staff or volunteer tester sees "We couldn't match you to a
+> schedule yet", since the sample's people are invented: that's expected.
 
-Later asks for IT come with later steps; section 5 of
-[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md) lists them. With ask 5: for the
-Salesforce admin, every outbound IP address the app may use (`possibleOutboundIpAddresses`), not only the
-ones it uses today, which change when the plan changes tier; and a Key Vault for the Salesforce secret.
+Later asks for IT come with later steps;
+[FUNCTIONAL_REVIEW_2026-12-16.md](FUNCTIONAL_REVIEW_2026-12-16.md) has the detail ("Asks for IT" 4 to 8
+in section 5, and section 4 for the Google account; its count of app roles is out of date: Roundup has
+nine). With ask 5: for the Salesforce admin, every outbound IP address the app may use
+(`possibleOutboundIpAddresses`), not only the ones it uses today, which can change when the plan moves
+to another tier (B2 to P1v3, for one); and a Key Vault for the Salesforce secret.
 For live calendars: a calendar-reading app limited to the shared calendar mailboxes. For a staff list:
 reading names, emails and departments from the directory. For the program sheets: a Google account that
 can view the ski and Equestrian sheets, from NAC's Google Workspace admin.
@@ -125,9 +130,9 @@ send it with the ask. Live reading runs only on a host NAC approves, such as the
 > Only** permission set (Read on the objects it lists, field-level security
 > on the listed fields only, API Enabled, nothing else); an integration user with the Salesforce
 > Integration license and the Minimum Access - API Only Integrations profile, its login IP ranges limited
-> to Roundup's host (the Azure app's outbound addresses, which NAC IT lists; they change when the app's
-> plan moves to another tier, so allow every address it may use); and an External Client App using the
-> client credentials flow with the `api` scope
+> to Roundup's host (the Azure app's outbound addresses, which NAC IT lists; they can change when the
+> app's plan moves to another tier, so allow every address it may use); and an External Client App using
+> the client credentials flow with the `api` scope
 > only, running as that user. Please also name the objects and fields behind the offerings and group
 > estimates Roundup reads today from the Metabase copy, include Equestrian GoMeddo reservations and
 > resources, and tell us whether HandsOn Connect is in NAC's org or its own. Today Roundup's Salesforce
