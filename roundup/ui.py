@@ -3541,10 +3541,11 @@ CONFLICT_DAYS = 28  # the Conflicts page's dates start at today and run this lon
 
 
 def decisions_due(ctx: Context, days: int = CONFLICT_DAYS) -> int:
-    """Conflicts that still need a decision (not in hand, not allowed, not cleared) over the Conflicts
-    page's own dates: today and the next `days` - 1 days. The menu badge says this, so it matches the
-    page's bottom line ("14 conflicts need a decision from Dec 16 to Jan 12"); past days never count. A
-    weekly hit (hours, days off) counts while any day of its week is in the dates."""
+    """Conflicts that are yours to decide (rulesettings.yours: the role that answers for the rule, a program
+    manager on its own programs) and still need a decision (not in hand, not allowed, not cleared) over the
+    Conflicts page's own dates: today and the next `days` - 1 days. The menu badge says this, so it matches the
+    page's bottom line ("1 conflict is yours to decide from Dec 16 to Jan 12"); a hit another team decides and
+    past days never count. A weekly hit (hours, days off) counts while any day of its week is in the dates."""
     v = ctx.scoped_violations
     if v.empty:
         return 0
@@ -3555,7 +3556,10 @@ def decisions_due(ctx: Context, days: int = CONFLICT_DAYS) -> int:
     reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
     state = v["review_state"].fillna("") if "review_state" in v else pd.Series("", index=v.index)
     open_ = (v["severity"] == "conflict") & ~state.isin(["in_hand", fixes.WAITING])
-    return int((open_ & (reach >= first) & (v["date"] <= last)).sum())
+    due = v[open_ & (reach >= first) & (v["date"] <= last)]
+    role, mine = ctx.view.role, ctx.view.programs
+    return sum(rulesettings.yours(role, r, rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff), mine)
+               for r in due.to_dict("records"))
 
 
 # ---------------------------------------------------------------------------

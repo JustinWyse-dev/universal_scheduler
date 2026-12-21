@@ -12,17 +12,18 @@ Each role gets the few things that are theirs, most urgent first:
   off and hours to approve, drafts to publish, someone who can't make a shift (find someone else); all
   three counted by avail.waiting, as Team availability, Assignments and the page menu count them. Then
   lessons with nobody to teach them in the next 7 days, people who haven't answered an availability
-  request that's nearly due, and conflicts this week; volunteer spots still open in the next 3 days are
-  for their information (the volunteer team fills them).
+  request that's nearly due, and this week's conflicts that are theirs to decide (rulesettings.yours, as
+  Conflicts counts them); volunteer spots still open in the next 3 days are for their information (the
+  volunteer team fills them).
 - **Leadership** (every program; it assigns, publishes and approves as a program manager does): availability
   answers, time off and hours to approve, drafts to publish, someone who can't make a shift (find someone
-  else), conflicts only Leadership can approve as an exception, the rest of this week's conflicts, and
-  lessons with no instructor today and tomorrow (find someone).
+  else), conflicts only Leadership can approve as an exception, the rest of this week's conflicts it decides,
+  and lessons with no instructor today and tomorrow (find someone).
 - **Volunteer team**: volunteer spots open in the next 3 days, a volunteer who can't make a shift (never
   named), volunteers who haven't sent availability, and the HandsOn Connect file when the Equestrian
   sheet changed since the last one.
-- **Lodge & operations, Group reservations**: double-booked vehicles and rooms this week, lodge turnover
-  days, and bookings on hold or requested.
+- **Lodge & operations, Group reservations**: double-booked vehicles and rooms this week (Lodge & operations
+  decides those), lodge turnover days, and bookings on hold or requested.
 
 Every item says what to do in a few words, when it's due ("due today", "due Fri, Jan 8", "2 days late"),
 and where to do it: a page, the Assign pop-up for one event, or Confirm and Can't make it right on Home
@@ -37,7 +38,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import avail, catalog, groupsplan, offers, people, planning, readiness, rules, skisync
+from . import avail, catalog, groupsplan, offers, people, planning, readiness, rules, rulesettings, skisync
 from . import config as C
 from . import needs as needs_mod
 from .store import OFFER_FILLED, OFFER_GONE, OFFER_OPEN
@@ -265,6 +266,22 @@ def _rule_counts(v: pd.DataFrame, limit: int = 3) -> str:
 
 def _first_due(v: pd.DataFrame, today: date) -> date:
     return max(min(v["date"].apply(_date)), today)
+
+
+def _yours(ctx, v: pd.DataFrame) -> pd.DataFrame:
+    """Only the hits that are the viewer's to decide (rulesettings.yours: the role that answers for the rule, a
+    program manager on its own programs), as Conflicts' bottom line and the menu's count say. A hit another
+    team decides waits on them, not on this To do."""
+    if v.empty:
+        return v
+    by_id = getattr(ctx, "by_id", None)
+    if by_id is None:
+        evs = ctx.snap.events
+        by_id = {e["event_id"]: e for e in evs.to_dict("records")} if not evs.empty else {}
+    role, mine = ctx.view.role, ctx.view.programs
+    keep = [rulesettings.yours(role, r, rulesettings.hit_departments(r, by_id, ctx.snap.staff), mine)
+            for r in v.to_dict("records")]
+    return v[pd.Series(keep, index=v.index, dtype=bool)]
 
 
 # ---------------------------------------------------------------------------
@@ -641,7 +658,8 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     out += [spots] if spots else []
     out += _follow_up(ctx, "instructors", avail.team(ctx.snap.staff, ctx.view.programs), today)
     v = _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), dismissed), today)
-    found_c = _conflicts(v, today, "conflicts", f"Review {plural(len(v), 'conflict')} this week")
+    v = _yours(ctx, v)
+    found_c = _conflicts(v, today, "conflicts", f"Decide {plural(len(v), 'conflict')} this week")
     out += [found_c] if found_c else []
     return out
 
@@ -649,10 +667,11 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
 def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     """What a program manager is asked, for every program (Leadership assigns, publishes and approves as one does,
     store.RIGHTS, Dec 21, 2026): what waits for its yes, drafts to publish and a shift someone can't make. Then
-    the exceptions only Leadership can approve and the rest of this week's conflicts, and lessons with nobody to
-    teach them, only today and tomorrow: every program's whole week would bury the rest."""
+    the exceptions only Leadership can approve and the rest of this week's conflicts it decides (a program
+    manager's rules, every program; a vehicle, a room or a volunteer spot waits on its own team), and lessons
+    with nobody to teach them, only today and tomorrow: every program's whole week would bury the rest."""
     today = now.date()
-    v = _this_week(_open_conflicts(ctx.violations, dismissed), today)
+    v = _yours(ctx, _this_week(_open_conflicts(ctx.violations, dismissed), today))
     waiting = avail.waiting_for(ctx, now)  # every program: Leadership has no My programs
     out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None,
                        _drafts(waiting, today) if ctx.can("publish") else None) if t is not None]
@@ -670,7 +689,7 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
         counts = by_dept.value_counts()
         detail = " · ".join(f"{d} {n}" for d, n in counts.head(4).items()) + (
             f" · {plural(len(counts) - 4, 'more program')}" if len(counts) > 4 else "")
-        found = _conflicts(rest, today, "conflicts", f"Review {plural(len(rest), 'conflict')} this week", detail)
+        found = _conflicts(rest, today, "conflicts", f"Decide {plural(len(rest), 'conflict')} this week", detail)
         out += [found] if found else []
     out += _no_instructor(ctx, ctx.snap.events, now, 2, {i for t in covered for i in t.event_ids}, manager=plans)
     return out
@@ -721,11 +740,12 @@ def on_hold(events: pd.DataFrame, first: date) -> pd.DataFrame:
 
 
 def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
-    """Lodge & operations and Group reservations."""
+    """Lodge & operations and Group reservations. A double-booked vehicle or room is Lodge & operations' to decide
+    (rulesettings.yours): Group reservations runs no rule of its own."""
     today = now.date()
     scoped = _scoped(ctx)
-    v = _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), dismissed),
-                   today)
+    v = _yours(ctx, _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff),
+                                               dismissed), today))
     out = []
     for rule_id, noun, icon in (("vehicle_double_booked", "vehicle", "vehicle"), ("room_double_booked", "room", "room")):
         hits = v[v["rule_id"] == rule_id] if not v.empty else v

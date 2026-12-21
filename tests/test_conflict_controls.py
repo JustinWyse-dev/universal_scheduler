@@ -266,7 +266,8 @@ def test_the_conflicts_badge_counts_what_the_bottom_line_counts(monkeypatch):
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
     [line] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
-    found = re.search(r"(\d+) conflicts? needs? a decision", line)
+    # The badge counts what is yours to decide, the bottom line's first number (tests/test_conflicts_yours.py).
+    found = re.search(r"(\d+) conflicts? (?:is|are) yours to decide", line)
     n = int(found.group(1)) if found else 0
     labels = [p.proto.label for p in at.get("page_link")]
     [badge] = [x for x in labels if x.startswith("Conflicts")]
@@ -504,11 +505,12 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     assert errors(at) == []
     md = [m.value for m in at.markdown]
     [line] = [x for x in md if "rb-bluf-line" in x]
-    assert re.search(r"\d+ conflicts? needs? a decision from \w{3}\s\d+ to \w{3}\s\d+\.", line) and "Start with" in line
+    assert re.search(r"\d+ conflicts? (?:is|are) yours to decide from \w{3}\s\d+ to \w{3}\s\d+[;.]", line) \
+        and "Start with" in line
     # "Fix first" is a real h2 (ui.section), then the list, each with who decides.
     assert md.index(line) < md.index("<h2 class='rb-h2'>Fix first</h2>")
-    [fix_first] = [x for x in md if "rb-bluf-list" in x]
-    assert "Decided by: " in fix_first and "href='#rb-c-" in fix_first
+    fix_first = md[md.index("<h2 class='rb-h2'>Fix first</h2>") + 1]  # (another team's are under Waiting on others)
+    assert "rb-bluf-list" in fix_first and "Decided by: " in fix_first and "href='#rb-c-" in fix_first
     assert not any("<h2" in x or "<h3" in x for x in md if "rb-bluf-list" in x or "rb-cc-meta" in x)
     # Every card leads with its heading (ui.subsection, the anchor Fix first links to), then by when and who.
     cards = _cards(at)
