@@ -79,9 +79,12 @@ def _eid(ev) -> str:
 
 def is_sheet_lesson(ctx: ui.Context, ev) -> bool:
     """One of the ski sheet's lessons on its grid (skicover.is_sheet_lesson): Who could cover, the must-rules and
-    the preference checks are worked out for it."""
+    the preference checks are worked out for it. Any other booking is told apart by its own source and type first,
+    so its Details never works out the ski sheet."""
+    if ev is None or not skicover.is_sheet_lesson(ev):
+        return False
     ski = _inputs(ctx)
-    return ev is not None and ski is not None and skicover.is_sheet_lesson(ev, ski)
+    return ski is not None and skicover.is_sheet_lesson(ev, ski)
 
 
 def problems(ctx: ui.Context, ev) -> list:
