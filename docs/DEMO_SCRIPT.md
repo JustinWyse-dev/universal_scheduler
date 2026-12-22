@@ -68,9 +68,12 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   counted here). It counts from today, not from the day on screen, so its list changes from one day to
   the next: point it out and move on. The number beside **Conflicts** in the menu counts only what is
   yours to decide, too.
-- The row of numbers for the day answers the question at a glance: 9 bookings, 3 to approve, 1 with no
-  instructor, 0 that need people and 8 conflicts. Each booking counts once: a session and its Salesforce
-  offering are one booking.
+- Under To do, one line sums up your program for the day: **Recreation: 8 lessons · ✕ 1 needs an instructor ·
+  ✓ 6 ready · ? 1 staffing unknown · 1 instructor on time off · ⚠︎ 8 conflicts**. Each count opens what it
+  counts: the lessons in **Details**, the conflicts in a pop-up.
+- The row of numbers under it answers the question at a glance: 1 with no instructor ("1 on time off" under
+  it), 0 that need people, 8 conflicts, 1 staff unknown and 3 to approve, each opening as many as it says.
+  Each booking counts once: a session and its Salesforce offering are one booking.
 - **Needs attention**, beside the schedule (on a smaller screen, below it and its tabs), puts the most serious
   first: van V12 is booked for a school field trip and a snowshoeing group at the same time, and room MPR3 is
   double-booked. Each has a **Details** button.
@@ -82,9 +85,10 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   ✕ No instructor · ⚠︎ Conflict · 1 instructor on time off: its only instructor is away, so it needs someone,
   and Roundup never says why. Its **Details** offers the best fit with **Assign and publish**; the lesson is
   then ✓ Ready, and the time-off conflict stays until someone checks the time off.
-- Open the **Tomorrow** tab under the schedule (Thursday: 5 Recreation programs) and click **Open
-  Thursday**: no conflicts, but ✕ 1 lesson has no instructor. It's the 2:15 PM cycling club, whose
-  instructor said they can't make it. The other lines say Ready or Staffing unknown.
+- Open the **Next day** tab under the schedule (on today it reads **Tomorrow**): Thursday counted as the
+  numbers count (1 no instructor, 0 need people, 0 conflicts), then Recreation: 5 lessons · ✕ 1 needs an
+  instructor · ✓ 4 ready. Click **Open Thursday**: ✕ 1 lesson has no instructor. It's the 2:15 PM cycling
+  club, whose instructor said they can't make it. The other four say ✓ Ready.
 - Click the cycling club. **Details** opens on **How to fix**: the best fit, why, and that adding them
   breaks no rule. Click **Assign and publish**: they're on the lesson at once and it says ✓ Ready, with
   **Undo** beside what it did. Click **Undo** to leave the lesson as it was, and close the pop-up.
@@ -104,13 +108,14 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
    start time (volunteers are counted under the list, never named). Click the name of the instructor who is on three things that day, 10:30 AM to 6:30 PM (in the sample,
    Harper Cirque, an invented name). Their day opens: a 10:30 AM Teambuilding group and a 12:45 PM Fat Tire
    Biking group, each with a second instructor, and a 5:15 PM Indoor Climbing lesson they teach alone.
-2. Close it. In the sidebar menu, under **Fix**, open **Open needs**, then its **Who's free** tab.
+2. Close it. Under **On duty** beside the schedule, click **Who's free**: Open needs opens on its **Who's free**
+   tab, on this Saturday (or, in the sidebar menu under **Fix**, open **Open needs**, then **Who's free**).
 3. Pick **Program** Indoor Climbing (IC), the lesson with nobody else on it, and **Time block** 5:15–6:30 PM:
    11 people who can teach it are free then. Each row says whether asking them adds hours, their hours this
    week, what they have just before and after, and their level.
 4. Pick Fat Tire Biking (FTB) and 12:45–2:00 PM: 9 people are free, and the first is already at work and
    free then, so asking them adds no hours.
-5. If there's time: under **Fix**, open **Someone called out** (Who's free links to it too), pick Harper
+5. If there's time: under **Fix**, open **Someone called out** (Who's free and On duty link to it too), pick Harper
    Cirque and this Saturday, and click **Mark Harper C. out of 3 shifts** (nobody is asked why). The two
    groups are covered by their second instructor; the 5:15 PM Indoor Climbing lesson lists the 11 people free
    then, your programs first, and why the others can't. **Assign** beside a name, then **Assign and publish**.
@@ -148,19 +153,28 @@ says what's short before the morning starts.
 
 https://nac-roundup-demo.streamlit.app/?as=leadership
 
-- Go to next Wednesday (the arrow beside **Today**, or the date box's calendar). Home shows **Time blocks**: a
-  row per calendar (Rec, Ski & Snowboard, Equestrian, Camps, SLC School District) and a column per time block.
-  What's wrong is written in the cell, with an orange edge: "Conflict:" on Recreation's snowshoeing and
-  pickleball bookings and on the Camps Winter Club, "needs an instructor" on the 2:15 PM pickleball lesson,
-  "needs volunteers" on three Equestrian lessons. On a smaller screen the later blocks are one click away
-  with **Later →**.
-- The row of numbers for the day: 24 bookings, 26 on shift, 1 with no instructor (the pickleball lesson whose
-  instructor is on time off), 3 that need people and 9 conflicts. One of them is van V12, from a program
-  manager's draft: Leadership sees drafts now, because it can publish them.
-- Turn on **Only what needs attention**: only the programs with a conflict or a need stay.
+- Go to next Wednesday (the arrow beside **Today**, or the date box's calendar). Under To do, a line per
+  program: Recreation (8 lessons · ✕ 1 needs an instructor · ✓ 6 ready · ? 1 staffing unknown · 1 instructor
+  on time off · ⚠︎ 8 conflicts), Ski & Snowboard (all 6 lessons ready), Equestrian (6 lessons · ! 3 need
+  people · ✓ 3 ready) and Camps/Community/Education (3 lessons · ✓ 1 ready · ? 2 staffing unknown · ⚠︎ 6
+  conflicts). A conflict between two programs' bookings counts in both lines.
+- The row of numbers for the day: 1 with no instructor ("1 on time off" under it: the pickleball lesson whose
+  instructor is away), 3 that need people, 9 conflicts, 3 staff unknown and 3 to approve. Click **9
+  conflicts**: all nine open in a pop-up, each with a suggested fix and **Details**. One of them is van V12,
+  from a program manager's draft: Leadership sees drafts, because it can publish them.
+- Home shows **Time blocks** across the page's width: a row per calendar (Rec, Ski & Snowboard, Equestrian,
+  Camps, SLC School District) and a column per time block. Each cell says what's wrong in words, with its
+  mark: "⚠︎ Conflict" and a dashed outline on Recreation's snowshoeing and pickleball bookings and on the Camps
+  Winter Club; the 2:15 PM pickleball lesson is filled red, "✕ PB · Q.G.", and says "needs an instructor";
+  three Equestrian lessons have "!" and an orange fill and say "needs 1 volunteer" or "needs 2 volunteers". At
+  1366 px or narrower the later blocks are one click away with **Later →**. Needs attention, On duty and
+  Availability sit side by side under the grid.
+- Turn on **Only what needs attention**: only the programs with a conflict or a need stay (Rec, Equestrian
+  and Camps).
 - Turn **Only what needs attention** off again and switch **Show the day as** to **Timeline**: every program
   across the day on one screen.
-- The **Tomorrow** tab counts Thursday, calendar by calendar.
+- The **Next day** tab counts Thursday as the numbers count (1 no instructor, 4 need people, 0 conflicts,
+  3 staff unknown), then each program's line.
 
 Say: Leadership sees the whole center and its problems in one place, and can fix any of them as a program
 manager would: what Leadership assigns or approves takes effect at once, with nothing left to approve.
