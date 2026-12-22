@@ -522,7 +522,8 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     labels = [e.label for e in at.expander]
     for ids in rulesettings.GROUPS.values():
         for rid in ids:
-            assert any(x.startswith(catalog.rule(rid).name) for x in labels), rid
+            r = catalog.rule(rid)  # a ski rule leads with its label, as About the data writes it ("SKI-PREF-01 · ...")
+            assert any(x.startswith(f"{r.label} · {r.name}" if r.label else r.name) for x in labels), rid
     assert "<h2 class='rb-h2'>Standing exceptions</h2>" in md
     standing = next(x for x in md if "rb-standing" in x)
     assert all(html.escape(a.description) in standing for a in catalog.allowed())

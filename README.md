@@ -495,8 +495,13 @@ The step-by-step guide for the Salesforce admin and IT, with the go / no-go chec
 | `roundup/sample_data.py` | Generates `data/sample/` |
 | `roundup/views/` | One file per page (`programs.py` holds the tailored program schedules) |
 | `roundup/calendars.py` | Which calendar each event belongs to, and calendar colors in light and dark |
-| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski or Equestrian sheet, ski volunteer shifts, CE trainings) into `data/raw/` |
+| `roundup/import_schedule.py` | Imports a program's own schedule file (the ski or Equestrian sheet, ski volunteer shifts, CE trainings, the ski check-offs and lesson coverage sheet, Salesforce's ski daily log) into `data/raw/`, printing counts only |
 | `roundup/skisync.py` | Lines the Salesforce ski bookings up with the ski sheet, by day and half day |
+| `roundup/skischema.py` | The ski column lists (sheet rows, ski bookings, check-offs, lesson coverage), the one place every reader, the sample and the audit read them from |
+| `roundup/skidays.py`, `roundup/skicover.py` | What every ski screen shares: the days that need an instructor, who could cover a ski lesson (check-offs and the day's grid), the preference checks and the lesson coverage requests |
+| `roundup/skiaudit.py` | Matches Salesforce's ski bookings to the ski sheet lesson by lesson (AUD-01 to AUD-12) and says what changed between copies; `python -m roundup.skiaudit summary` prints counts only |
+| `roundup/skikey.py`, `roundup/snapshots.py` | Participant keys (a keyed hash, never a name, only with lesson-by-lesson matching on) and the dated copies of the ski sheet and ski bookings |
+| `roundup/profile_exports.py` | Profiles the ski exports for the audit's first step without writing a name (PROFILE.md beside them; counts and fill colors on screen) |
 | `roundup/skiseason.py` | The ski season week by week, and the volunteer and CE sheets in numbers |
 | `roundup/tv.py` | What the ski TV board shows (`views/tv.py` draws it) |
 | `roundup/eqsync.py` | Lines the Equestrian sheet up with the NAC Equestrian Outlook calendar (groups) and with GoMeddo (lessons and their readiness) |

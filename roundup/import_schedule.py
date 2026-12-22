@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import warnings
 from pathlib import Path
 
 import pandas as pd
@@ -85,6 +86,8 @@ def main(argv: list[str] | None = None) -> None:
                     help="ski-bookings only: the mapping file with the report's [ski_bookings] columns (default: "
                          "data_private/salesforce/mapping.toml, else the committed example)")
     args = ap.parse_args(argv)
+    # openpyxl's warnings can name a tab ("Print area cannot be set to ..."), and a tab can be named for a person.
+    warnings.filterwarnings("ignore", module="openpyxl")
 
     src = Path(args.path)
     if not src.exists():

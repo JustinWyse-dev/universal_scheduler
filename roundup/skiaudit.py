@@ -1090,7 +1090,7 @@ def _change(side: str, kind: str, rec: dict, what: str, before: str, after: str,
     start = _start(rec.get("start"))
     half = _half_of(rec.get("half"), start)
     when = _lesson_dt(day, half, start)
-    far = when is not None and when - t1 > pd.Timedelta(days=C.SKI_UNALERTED_DAYS)
+    far = when is not None and when - t1 > timedelta(days=C.SKI_UNALERTED_DAYS)
     return {"side": side, "kind": kind, "day": day, "half": half, "start": _hhmm(start),
             "initials": _text(rec.get("initials")), "what": what, "before": before, "after": after,
             "before_at": t0, "after_at": t1, "between": between(t0, t1, now), "unalerted": far,
@@ -1218,7 +1218,7 @@ def _whole_day(value) -> bool:
     return isinstance(value, date) or bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", _text(value)))
 
 
-def since(found: pd.DataFrame, choice, now, last_refresh, custom=None) -> pd.DataFrame:
+def since(changes: pd.DataFrame, choice, now, last_refresh, custom=None) -> pd.DataFrame:
     """The changes seen (their later snapshot) since a choice of SINCE:
     - "Last refresh": what the newest snapshot brought. last_refresh is its time (`latest(snapshots)`), or a dict
       {side: time} when the sheet and Salesforce were last read at different times; None (or a side left out): that
@@ -1227,14 +1227,14 @@ def since(found: pd.DataFrame, choice, now, last_refresh, custom=None) -> pd.Dat
       sample mode, so the sample's changes show on any weekday).
     - "Custom", with custom=(first, last): days, each whole, or times. A (first, last) pair given as the choice is
       Custom too."""
-    if found is None:
+    if changes is None:
         return pd.DataFrame(columns=list(CHANGE_COLUMNS))
-    if found.empty:
-        return found.copy()
+    if changes.empty:
+        return changes.copy()
     if isinstance(choice, (tuple, list)):
         choice, custom = "Custom", choice
     pick = _text(choice).casefold()
-    seen = pd.to_datetime(found["after_at"])
+    seen = pd.to_datetime(changes["after_at"])
     ref = _ts(now)
     if ref is None:
         ref = seen.max()
@@ -1244,28 +1244,28 @@ def since(found: pd.DataFrame, choice, now, last_refresh, custom=None) -> pd.Dat
         else:
             cut = _ts(last_refresh)
             cuts = {} if cut is None else {"sheet": cut, "salesforce": cut}
-        keep = pd.Series(False, index=found.index)
-        for side, part in found.groupby("side"):
+        keep = pd.Series(False, index=changes.index)
+        for side, part in changes.groupby("side"):
             mine = seen[part.index]
             cut = cuts.get(side)
             keep[part.index] = mine >= (mine.max() if cut is None else cut)
     elif pick == "24 hours":
-        keep = seen >= ref - pd.Timedelta(hours=24)
+        keep = seen >= ref - timedelta(hours=24)
     elif pick == "since monday":
-        keep = seen >= ref.normalize() - pd.Timedelta(days=ref.weekday())
+        keep = seen >= ref.normalize() - timedelta(days=ref.weekday())
     elif pick == "custom":
         if not custom:
-            return found.copy()
+            return changes.copy()
         a, b = custom
         lo, hi = _ts(a), _ts(b)
-        keep = pd.Series(True, index=found.index)
+        keep = pd.Series(True, index=changes.index)
         if lo is not None:
             keep &= seen >= lo
         if hi is not None:  # a day (not a time) counts whole
-            keep &= seen < hi + pd.Timedelta(days=1) if _whole_day(b) else seen <= hi
+            keep &= seen < hi + timedelta(days=1) if _whole_day(b) else seen <= hi
     else:
         raise ValueError(f"No such choice: {choice!r} (one of {', '.join(SINCE)})")
-    return found[keep.to_numpy()].reset_index(drop=True)
+    return changes[keep.to_numpy()].reset_index(drop=True)
 
 
 # ---------------------------------------------------------------------------

@@ -280,8 +280,8 @@ def _coverage_time_off(coverage: pd.DataFrame, staff: pd.DataFrame, events: pd.D
                 sheet_off.append((sid, start, end))
     added, done = [], set()
     for req in coverage.fillna("").astype(str).to_dict("records"):
-        sid = req["staff_id"].strip()
-        if req["state"].strip().lower() != "approved" or req["sub_staff_id"].strip() or sid not in names:
+        sid = req["staff_id"].strip()  # "" when the sheet's name matched nobody on the staff list: no event
+        if not sid or req["state"].strip().lower() != "approved" or req["sub_staff_id"].strip() or sid not in names:
             continue
         try:
             day = date.fromisoformat(req["day"].strip()[:10])

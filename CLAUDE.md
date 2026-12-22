@@ -77,6 +77,11 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
   COACH and Equestrian subjects (`MASK_NAME_CALENDARS`, `outlook.mask_names`); NAC people invited to
   the event keep theirs. The Equestrian session sheet keeps riders as initials and counts volunteers;
   its notes columns are never read
+- Ski participants: initials only, plus a keyed hash (`roundup/skikey.py`, under the host's secret
+  `ROUNDUP_MATCH_KEY`, never a value in a file) only with `ROUNDUP_SKI_AUDIT_PARTICIPANTS=1`; a lesson's
+  equipment or support words only as a generic discipline term with `ROUNDUP_SKI_AUDIT_DISCIPLINE=1`. Both are
+  off until the owner says yes (sample mode uses invented values either way). Never a HandsOn Connect number
+  (only whether a cell had one), and the lesson coverage sheet's reasons are never read
 - Program sheets' health, disability, age and notes columns: never read, in any mode
 
 **Volunteer names (approved Dec 16, 2026).** Roundup is an inward-facing tool, so confirmed volunteers
@@ -126,6 +131,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   that may approve an exception, status, settings); `[[allowed]]` overlaps, `[[pool]]` shared equipment
   and `[[pilot]]` departments live there too. A new rule needs a catalog entry: `tests/test_catalog.py`
   fails otherwise. Rule names and numbers come from the catalog; `config.py` reads its numbers from it.
+  Ski rules carry a `label` (AUD-01 to AUD-12, SKI-PREF-01 to 03), shown before the name in About the data and
+  on Conflicts > Rules, whose Ski & Snowboard group holds the ski numbers (`rulesettings.GROUPS`; SKI-PREF-03's
+  0 means no flag); `[[ski_checkoff]]` tables map a lesson's discipline to the check-offs it needs
+  (`catalog.ski_checkoffs()`, TO CONFIRM; "slider" is left unmapped on purpose).
 - **Rule settings**: `roundup/config.py` (time blocks, seasons, per-block limits, weekdays-only
   programs, support ratios, booking priority) and the catalog (hour limits, days off, bike sharing,
   horse limits, arena, pools, turnovers). Values marked `TO CONFIRM` still need NAC sign-off.
@@ -200,7 +209,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   template weeks are left out, with three that run into week A (the session banner, a resident's lodge stay
   and a Sunday-to-Tuesday ski training), so the world has no Lodge Rooms 104, 105 or 201 (the owner accepted,
   Dec 21, 2026). Every file in data/sample is in exactly one of `sampleshift.TILED`, `REKEYED`,
-  `FOLLOW_TODAY`, `COPIED`, `WRITTEN` or `DERIVED`; a new sample file fails a test until it is placed. The
+  `FOLLOW_TODAY`, `COPIED`, `WRITTEN`, `DERIVED` or `REBUILT`; a new sample file fails a test until it is placed.
+  `REBUILT` are the two copies of the ski sheet and of the ski bookings in snapshots/, made again in every world
+  from its own files (`sampleshift.ski_snapshots`, never in the world id): six hours apart, the second at the
+  world's "as of", the first with changes to the lessons just ahead taken back out (a Deer Valley swap 24 to 48
+  hours out for AUD-12, one past 54 hours and a Canyons swap that aren't, and Salesforce changes). The
   world is built once a week in `<temp>/roundup-sample/<world id>-<tiling code>-<first Monday>-<last Monday>`,
   with its own store seed (`store_seed-<code digest>.json`, planted the week after today's) and rule results
   worked out from it. The seed's van draft never goes on what the rules take for the van's own trip
@@ -313,10 +326,45 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   picked up in Roundup count on the Day sheet and in Volunteer spots (`programs._eq_filled`); "Lessons that
   still need volunteers" lists only lessons still to come. Tests: `tests/test_equestrian.py`.
 - **Ski sheet and Salesforce**: `roundup/skisync.py`. Salesforce knows what is booked and never lists an
-  instructor; the ski sheet knows who teaches. They are matched by day and half day and compared as
-  totals, never booking by booking (that would take participant records). Never add instructors to a
+  instructor; the ski sheet knows who teaches. skisync matches them by day and half day and compares totals;
+  matching lesson by lesson is `skiaudit`'s (below), on participant keys, never names, and only in sample mode
+  or with `ROUNDUP_SKI_AUDIT_PARTICIPANTS=1`. Never add instructors to a
   Salesforce offering's `staff`: the same person would then look double-booked. Home and Calendar show
   each lesson once (`ui.Context.fold_ski`). Tests: `tests/test_skisync.py`.
+- **Ski & Snowboard handoff (Wave 4)**: `roundup/skischema.py` holds every ski column list (sheet rows, ski
+  bookings, check-offs, lesson coverage, lessons, audit issues): a column changes there and nowhere else.
+  - Sources: `sources/ski.py`'s rows carry start, section, lesson_type, fill, below_grid, resort, hoc, initials,
+    pkey, discipline and tab (layout words `BELOW_GRID_WORDS`, `START_TIME_RE` TO CONFIRM); a line under a
+    cancelled heading is below_grid, cancelled and makes no event. `sources/ski_checkoffs.py` and
+    `ski_coverage.py` read the check-off document and the lesson coverage sheet (names matched to the staff list
+    in memory, a name that matches nobody only counted; coverage reads only `HEADER_WORDS` columns).
+    `salesforce/ski_bookings.py` is Salesforce's "Ski and Snowboard daily log" (the sample's fixture, or
+    data/raw/ski_bookings.csv through the mapping's `[ski_bookings]` columns; nothing is imported while matching
+    is off). `snapshots.py` keeps dated copies of the sheet and the bookings in data/raw/snapshots/, pruned after
+    `SNAPSHOT_KEEP_DAYS`. Imports: `import_schedule ski-checkoffs`, `ski-coverage`, `ski-bookings` (counts
+    only); `python -m roundup.profile_exports <folder>` profiles the real exports without a name (PROFILE.md
+    beside them; it refuses a folder git doesn't ignore). `data.Snapshot` gains ski_rows (with each row's
+    event_id), ski_checkoffs, ski_coverage and ski_bookings (with its fields and "as of"); an approved coverage
+    request with no sub is "Time off" (`data._coverage_time_off`), so the away marks see it. The ski bookings go
+    out of date on the sheet's rule; the check-offs and coverage never raise the banner.
+  - Facts every ski screen shares (pure): `skidays.py` (`posted_window`, `lessons`, `needs_instructor`: none,
+    draft or covered; `day_lines` / `line_words`, "Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · DV
+    1", never "red day"); `skicover.py` (`Inputs` / `inputs(snap)`; `cover_lists`: Same resort, Resort change
+    and Call list on `needs.who_is_free`, each by fewest equipment lessons, then lessons, then name, and
+    "Can't check ..." with nobody listed when a check-off can't be checked; `must_problems` for AUD-08 and 09;
+    SKI-PREF-01 to 03; `open_requests`, `short_notice`, `dv_line`). `skiaudit.py` (pure): `belongs(status)`;
+    `audit()` pairs grid rows with ski bookings on day, half day and participant key, never guessing ("Possible
+    match: check."), AUD-01 to AUD-12 with each fix's words, every count equal to the rows its filter lists
+    (`rows_for`, `count_for`); `changes` / `since` (What changed between snapshots); `python -m roundup.skiaudit
+    summary [--from] [--days]` prints counts only. Ski checks read the catalog when they run and none is in
+    `rules.CHECKS`, so Conflicts counts nothing twice.
+  - The sample: `sample_data._SkiPlanter` (its docstring lists every plant by weekday) puts AUD-01 to AUD-11,
+    the lessons with no instructor, check-offs, coverage and the preference cases in both template weeks; the
+    snapshots make AUD-12. `sample_store` plants `SKI_SEED`'s call-out, a published and a draft assignment.
+  - Tests: `tests/test_ski_sources.py`, `test_ski_bookings.py`, `test_snapshots.py`, `test_ski_readers.py`,
+    `test_profile_exports.py`, `test_skidays.py`, `test_skicover.py`, `test_ski_audit.py`, `test_sample_ski.py`.
+    The managers' Audit tab, the ski-only TV board, Who could cover for ski lessons and the Ski lessons page come
+    in Wave 4's second stage.
 - **Program schedules boards**: `views/programs.py`. Each program's tabs come from `_tabs(view, labels)`,
   which keeps the open tab per program and in the address (`?tab=`). Lodge & operations opens on Lodge,
   Group reservations on Groups & Military, a program manager on My programs. A booking's status mark
@@ -410,7 +458,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **About the data** (`views/health.py`) speaks plainly to every role: setting names, files, folders and
   commands sit only in its closed "For the Roundup administrator" box (`health._for_admin`), drawn for the
   roles that plan and an admin, never a staff member or volunteer; the moved sample reads "data/sample, moved
-  forward to follow today" (`health.folder_html`). Tests: `tests/test_words.py`.
+  forward to follow today" (`health.folder_html`). Its rules table puts a ski rule's label before its name; the
+  administrator's box lists the ski files with their import kinds, snapshots/, the `[[ski_checkoff]]` tables and
+  the ski switches, each on or off (`ROUNDUP_MATCH_KEY` only as set or not set). Tests: `tests/test_words.py`,
+  `tests/test_catalog.py`.
 - **Pages**: `roundup/views/` (one file per page; tailored program views in `programs.py`); shared UI,
   branding, the shared day (`?day=`) and the event pop-up in `roundup/ui.py`. Every page is registered
   with `st.navigation(position="hidden")`; the menu is `ui.page_menu` in the sidebar: each role's own
@@ -723,7 +774,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
    `aa.lodge_reservations`, `aa.group_exp` future estimates, and `aa.group_exp` past group bookings two
    years back: organizations only, no revenue) into `data/raw/staging/`. If the user
    gives the ski sheet or the Equestrian session sheet as an Excel file, it imports that too, so both
-   sides of each comparison are fresh.
+   sides of each comparison are fresh (and the ski check-offs, lesson coverage sheet and daily log, when given).
 2. It then runs `.\.venv\Scripts\python.exe -m roundup.refresh --start YYYY-MM-DD --end YYYY-MM-DD`,
    which cleans again, writes `data/raw/*.csv` and `refreshed_at.txt`, deletes staging, then works the
    rules out once into `data/raw/rule_results.json` (skipped with live Salesforce; a failure never fails

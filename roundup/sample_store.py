@@ -19,6 +19,7 @@ Run by `python -m roundup.sample_data`. Everything is invented and fits the samp
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -244,8 +245,15 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
                 "summary": "Added Juniper to the horse roster"})
     eq_week = week_ev[(week_ev["source"] == "equestrian_schedule") & (week_ev["equipment"].apply(len) > 0)]
     if not eq_week.empty:
-        first = eq_week.sort_values("start").iloc[0]
-        horse, d = first["equipment"][0], first["start"].date()
+        # The week's first day with a lesson on a horse, and a horse that works only one lesson that day, so the
+        # vet's visit is one conflict to fix. By start, then title: lessons that start together come in no set
+        # order (the loaded events are sorted by start alone), and the pick must not follow it.
+        d = eq_week["start"].min().date()
+        that_day = eq_week[eq_week["start"].dt.date == d]
+        uses = Counter(h for hs in that_day["equipment"] for h in hs)
+        picks = sorted((ev["start"], ev["title"], h) for ev in that_day.to_dict("records")
+                       for h in ev["equipment"] if uses[h] == 1)
+        horse = picks[0][2] if picks else min(uses)
         seed["horse_unavailable"].append({"horse": horse, "first_day": d.isoformat(), "last_day": d.isoformat(),
                                           "reason": "Vet or farrier", "created_by_role": MGR})
         log.append({"at": at(d - timedelta(days=1), 17), "role": MGR, "action": "added",

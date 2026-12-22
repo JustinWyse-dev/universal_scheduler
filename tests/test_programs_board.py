@@ -291,8 +291,9 @@ def test_every_source_says_where_it_stops_in_sample_mode(sample_snapshot):
     snap = sample_snapshot
     times = data.source_times(snap)
     ends = {s.key: s.covers_to for s in times}
-    # Every source the copy has says where it stops; only HandsOn Connect, which the sample has no copy of, can't.
-    assert {s.key for s in times if s.covers_to is None} == {"handson"}
+    # Every source the copy has says where it stops; only HandsOn Connect, which the sample has no copy of, and the
+    # ski check-offs, which are not dated, can't.
+    assert {s.key for s in times if s.covers_to is None} == {"handson", "ski_checkoffs"}
     assert all(s.as_of for s in times if s.key != "handson")
     window_end = date.fromisoformat(snap.window[1])
     assert ends["outlook"] == ends["sf:offerings"] == ends["sf:gomeddo_reservations"] == window_end
@@ -394,7 +395,7 @@ def test_a_ski_day_past_the_sheet_says_the_sheet_isnt_out_yet(monkeypatch):
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": "ski", "day": "2026-12-21"})
     assert errors(at) == []
     text = _texts(at)
-    assert "The ski sheet ends Fri Dec 18; later days aren't on it yet." in text
+    assert "The ski sheet ends Sun Dec 20; later days aren't on it yet." in text  # its two template weeks
     assert "No sheet yet for this day" in text
 
 

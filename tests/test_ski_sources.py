@@ -383,7 +383,11 @@ def test_the_snapshot_holds_the_ski_rows_with_their_event_ids(ski_snapshot):
     rows = snap.ski_rows
     assert list(rows.columns) == [*skischema.SHEET_COLUMNS, "event_id"] and len(rows)
     assert set(rows["event_id"]) - {""} <= set(snap.events["event_id"])
-    assert (rows.loc[rows["kind"] == "lesson", "event_id"] != "").all()
+    # Every lesson on a day's grid made an event; a line below the grid (the sheet's record of a cancellation, which
+    # the sample has on a few days) makes none.
+    below = rows["below_grid"] == "1"
+    assert (rows.loc[(rows["kind"] == "lesson") & ~below, "event_id"] != "").all()
+    assert below.any() and (rows.loc[below, "event_id"] == "").all()
 
 
 def test_the_snapshot_holds_check_offs_coverage_and_ski_bookings(ski_snapshot):

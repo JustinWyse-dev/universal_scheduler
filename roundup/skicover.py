@@ -42,6 +42,7 @@ from . import config as C
 from . import people as people_mod
 from .skischema import COVER_EXTRA
 from .sources.common import staff_id_for
+from .sources.ski_checkoffs import plain
 
 SOURCE = "ski_schedule"  # the ski sheet's events (sources/ski.py)
 SKI_DEPARTMENT = C.PROGRAM_DEPARTMENTS.get("SKI", "Ski & Snowboard")
@@ -138,8 +139,9 @@ def _ts(value) -> pd.Timestamp:
 
 
 def _norm(term) -> str:
-    """A discipline or check-off as the catalog compares them: no case, hyphens or extra spaces."""
-    return re.sub(r"\s+", " ", _text(term).casefold().replace("-", " ")).strip()
+    """A discipline or check-off as the catalog compares them, the check-off reader's way (sources/ski_checkoffs.plain):
+    no case or accents, and punctuation as spaces, so the document's "Bi-Ski" is the catalog's "bi-ski"."""
+    return plain(_text(term))
 
 
 def _ids(value) -> list[str]:

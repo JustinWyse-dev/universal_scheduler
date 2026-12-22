@@ -169,6 +169,33 @@ be as fresh as the Salesforce pull.
 - The last line it prints says how the sheet lines up with Salesforce. Pass that on.
 - If the user has no fresh copy, skip this step and say so: the ski board shows when the sheet was last
   imported, and days past the sheet show Salesforce bookings without instructors.
+- Before the first import of the check-off document, the lesson coverage sheet or the Salesforce "Ski and
+  Snowboard daily log" export (the ski audit's step 1), ask the user to save the exports under
+  `data_private\schedule-sources\ski\<date>\` with participant notes, medical, disability, age, weight and
+  contact columns deleted. Check that `git check-ignore` prints a path there, then run
+  `.\.venv\Scripts\python.exe -m roundup.profile_exports "data_private\schedule-sources\ski\<date>"`. It prints
+  only file, tab and row counts and fill colors, and writes PROFILE.md beside the exports. Never open
+  PROFILE.md or the exports: the user reads it and passes on structure facts only (what each fill means, the
+  heading over cancelled rows, section words, the start-time format, column headings, the check-offs'
+  new-hire divider, whether rows carry a Salesforce or HandsOn Connect id).
+- When the user gives them, import the ski team's other documents after the refresh (both match names to the
+  staff list in `data/raw/`, so the refresh comes first; a name that matches nobody is only counted):
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-checkoffs "<path to the check-off .xlsx>"
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-coverage "<path to the lesson coverage .xlsx>"
+```
+
+- Salesforce's ski bookings (the "Ski and Snowboard daily log" report, exported to Excel) only on a host with
+  `ROUNDUP_SKI_AUDIT_PARTICIPANTS=1`, `ROUNDUP_MATCH_KEY` set and NAC's `[ski_bookings]` columns in
+  `data_private\salesforce\mapping.toml`; otherwise it says matching is off and imports nothing:
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-bookings "<path to the daily log .xlsx>"
+```
+
+- Each prints counts only. The ski and ski-bookings imports also keep a dated copy in `data/raw/snapshots/`
+  (What changed, and AUD-12), deleted after 30 days.
 
 ## 7. Equestrian session sheet (when the user has it)
 

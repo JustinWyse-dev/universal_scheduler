@@ -29,6 +29,8 @@ $env:DATA_MODE = "sample"; .\.venv\Scripts\streamlit.exe run app.py
 | The ski sheet | Download the Google Sheet as Excel, then `.\.venv\Scripts\python.exe -m roundup.import_schedule ski "<file>.xlsx"` | `data/raw/ski_schedule.csv` |
 | The Equestrian session sheet | Same, with `equestrian` | `data/raw/equestrian_schedule.csv` |
 | Ski volunteer shifts, CE trainings | Same, with `ski-volunteers` or `ski-ce` (counts only) | `data/raw/ski_volunteers.csv`, `ski_ce_trainings.csv` |
+| The ski check-offs and lesson coverage sheet | Same, with `ski-checkoffs` or `ski-coverage`, after the refresh (names matched to the staff list; counts only) | `data/raw/ski_checkoffs.csv`, `ski_coverage.csv` |
+| Salesforce's ski daily log | Same, with `ski-bookings`, only where lesson-by-lesson matching is on (`ROUNDUP_SKI_AUDIT_PARTICIPANTS=1` and the host's `ROUNDUP_MATCH_KEY`) | `data/raw/ski_bookings.csv`, with dated copies in `data/raw/snapshots/` |
 | The Big Picture plan | Same, with `bigpicture` (group names, days, head counts, rooms) | `data/raw/big_picture.csv` |
 | HandsOn Connect shifts | Drop the export in `data/raw/manual/` | read as it is |
 

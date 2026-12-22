@@ -933,8 +933,11 @@ def _reset_rule(store, role: str, r, mine) -> None:
 def _rule(ctx: ui.Context, r, entry: dict | None) -> None:
     state = catalog.state(r.id)
     words = "Off" if not state["enabled"] else rulesettings.SEVERITY_WORDS.get(state["severity"], state["severity"])
-    # The rule's name with its numbers as changed here ("Fewer than 3 days off"), not the catalog's.
-    label = f"{rules.rule_name(r.id)} · {words}" + (" · changed from NAC's default" if entry else "")
+    # The rule's name with its numbers as changed here ("Fewer than 3 days off"), not the catalog's, after its label
+    # when it has one ("SKI-PREF-01 · ...", as About the data's rules table writes it).
+    name = rules.rule_name(r.id)
+    label = (f"{r.label} · {name}" if r.label else name) + f" · {words}" + (
+        " · changed from NAC's default" if entry else "")
     box = st.expander(label, key=f"rs-x-{r.id}", on_change="rerun")
     with box:
         if box.open:

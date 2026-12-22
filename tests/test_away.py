@@ -223,10 +223,24 @@ def test_never_a_reason_and_never_who():
 # The planted lesson, the same on all five pages
 # ---------------------------------------------------------------------------
 def _all_away(merged: pd.DataFrame, volunteer_ids) -> list[dict]:
-    """The lessons nobody can teach because everyone on them is on time off."""
+    """The lessons nobody can teach because everyone on them is on time off, but for the ski sheet's: the sample's
+    lesson coverage sheet approves an instructor's time off with no sub while the sheet still has them on a lesson
+    (AUD-09, a Thursday afternoon in each template week), and that lesson reads the same way. The seed's own is
+    the other one."""
     return [r for r in merged.to_dict("records")
             if away.who(r) and readiness.status_of(r, volunteer_ids).detail.endswith("on time off.")
-            and readiness.status_of(r, volunteer_ids).key == NO_INSTRUCTOR]
+            and readiness.status_of(r, volunteer_ids).key == NO_INSTRUCTOR and r["source"] != "ski_schedule"]
+
+
+def test_the_ski_sheets_approved_time_off_reads_the_same(sample_snapshot):
+    """An approved lesson coverage request with no sub is time off (data._coverage_time_off), so the ski lesson its
+    instructor is still on reads "No instructor": the instructor on it is on time off."""
+    s = sample_snapshot
+    vols = set(s.staff.loc[s.staff["role"] == "volunteer", "staff_id"])
+    ski = [r for r in s.events.to_dict("records")  # marked as the snapshot loads
+           if r["source"] == "ski_schedule" and away.who(r) and readiness.status_of(r, vols).key == NO_INSTRUCTOR]
+    assert [(r["start"].strftime("%a"), r["start"].hour >= 12) for r in ski] == [("Thu", True), ("Thu", True)]
+    assert all(readiness.status_of(r, vols).detail == ONE for r in ski)
 
 
 def test_the_planted_lesson_reads_the_same_on_all_five_pages(sample_snapshot):

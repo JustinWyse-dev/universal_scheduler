@@ -1759,6 +1759,7 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-cell.rb-sync.rb-sync-ok {{ border-left-color:{C.GREEN}; }}
 .rb-cell.rb-sync.rb-sync-alert {{ border-left-color:var(--rb-accent); }}
 .rb-cell.rb-sync.rb-sync-alert small {{ color:var(--rb-ink); font-weight:700; }}
+.rb-cell.rb-sync.rb-st-no_instructor small, .rb-cell.rb-sync.rb-st-needs small {{ color:inherit; }}
 .rb-board tr.rb-summary td, .rb-board tr.rb-summary .rb-name {{ background:var(--rb-surface);
   border-bottom:2px solid var(--rb-border); }}
 .rb-legend {{ display:flex; flex-wrap:wrap; gap:.35rem .2rem; align-items:center; font-size:.82rem; }}
@@ -2570,7 +2571,10 @@ def sources_html(times: list) -> str:
             elif s.stale:
                 when += " (older than " + plural(C.STALE_AFTER_HOURS, "hour") + ")"
         cls = " class='rb-stale'" if (s.stale or not s.ok) else ""
-        rows.append(f"<li{cls}><span>{html.escape(s.label)}</span><span>{html.escape(when)}</span></li>")
+        # A narrow column never breaks a time ("7:00 AM"), a date, or a word at its hyphen ("check-offs"). Only
+        # this list joins the hyphen: SourceTime.label keeps its plain one, for text elsewhere that names it.
+        label = keep_together(html.escape(s.label)).replace("-", "-\u2060")
+        rows.append(f"<li{cls}><span>{label}</span><span>{keep_together(html.escape(when))}</span></li>")
     return f"<ul class='rb-sources'>{''.join(rows)}</ul>"
 
 
@@ -2992,7 +2996,7 @@ def _staff_rows(ev, ctx: Context, crew: list[str]) -> tuple[list[tuple[str, str]
 
 
 SOURCE_KEYS = {"outlook": "outlook", "ski_schedule": "ski", "equestrian_schedule": "equestrian",
-               "school_district": "school"}
+               "school_district": "school", "ski_coverage": "ski_coverage"}
 
 
 def source_as_of(ctx: Context, ev) -> str:

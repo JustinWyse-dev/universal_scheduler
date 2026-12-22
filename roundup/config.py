@@ -317,6 +317,7 @@ SOURCES = {
     "ski_schedule": "Ski & Snowboard sheet (imported file)",
     "school_district": "SLC School District schedule",
     "equestrian_schedule": "Equestrian session sheet (imported file)",
+    "ski_coverage": "Ski lesson coverage sheet (imported file)",  # its approved time off (data._coverage_time_off)
     "roundup": "Planned in Roundup (duties)",
 }
 
@@ -326,8 +327,10 @@ SOURCES = {
 # Imported with:  python -m roundup.import_schedule ski "<path to .xlsx>"
 # Only the schedule shape is kept: instructors, volunteers, AM/PM assignments,
 # flex (on call) instructors, request markers as plain notes and roster head
-# counts. Participant names become initials; equipment and support notes
-# (bi-ski, mono, VI, …) are dropped; roster names are counted, never stored.
+# counts. Participant names become initials (and, with SKI_AUDIT_PARTICIPANTS on,
+# a keyed hash: roundup/skikey.py); equipment and support notes (bi-ski, mono,
+# VI, …) are dropped, or kept as a generic term only with SKI_AUDIT_DISCIPLINE
+# on; roster names are counted, never stored. Columns: roundup/skischema.py.
 SKI_SCHEDULE_FILE = "ski_schedule.csv"
 # Lesson times per half day (TO CONFIRM) and the instructor shift around them.
 SKI_HALF_DAYS = {"AM": (time(9, 0), time(11, 30)), "PM": (time(12, 30), time(15, 0))}
