@@ -62,7 +62,7 @@ RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_boo
                 "arena_horse_limit", "equipment_pool", "specialist_hours", "days_off", "horse_work_limit",
                 "staffable_capacity", "volunteer_unfilled", "lodge_turnover", "outside_availability",
                 "two_departments")
-RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing",
+RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "room_closed", "horse_double_booked", "bike_sharing",
                   "horse_unavailable", "horse_work_limit", "arena_horse_limit", "equipment_pool", "lodge_turnover")
 STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours", "on_time_off",
                "outside_availability", "two_departments", "staffable_capacity")
@@ -884,11 +884,12 @@ def _resource_double_booking(events, resources, types, rule_id) -> list[Violatio
 
 # A closure ("CLOSED - MPR2: floor refinishing", sources/outlook.py) is its own kind of entry: the room, lodge room
 # or shared area it names is closed then. It is never one side of a double-booking; a booking in the place while
-# it's closed is a room_closed hit. One that names no place closes the whole center (closed_days).
+# it's closed is a room_closed hit. One that names no place closes the whole center (closed_days). The school
+# district's "Unavailable: MPR2, MPR3" (sources/school.py) is one too, and "unavailable" says no more than "closed".
 CLOSURE = "closure"
 CLOSED_PLACE_TYPES = ("room", "lodge room", "area")
 _CLOSED_HEAD = re.compile(r"^\s*(?:closed|closure)\b\s*[-–:]?\s*", re.I)
-_CLOSED_WORDS = re.compile(r"\b(?:rooms?\s+)?(?:(?:is|are)\s+)?closed\b", re.I)
+_CLOSED_WORDS = re.compile(r"\b(?:rooms?\s+)?(?:(?:is|are)\s+)?(?:closed|unavailable)\b", re.I)
 # What may join the places a closure names ("MPR2 and MPR3", "MPR2, The Hub & MPR3"): nothing said about why.
 _PLACE_JOINS = re.compile(r"(?<![\w-])(?:and|the)(?![\w-])|[,&+/]", re.I)
 

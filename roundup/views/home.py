@@ -1049,9 +1049,14 @@ def _is_lodge(room) -> bool:
     return str(room).lower().startswith("lodge room")
 
 
+def _booked(rec: dict) -> bool:
+    """A booking, never a closure ("CLOSED - MPR2: ..."): a closed room is no room booking or lodge stay."""
+    return rec.get("event_type") != rules.CLOSURE
+
+
 def _lodge_tile(recs: list[dict]) -> dict:
     """Lodge stays on the day, each once; opens them (a stay holding two rooms is one stay, one booking)."""
-    lodge_ev = [e for e in recs if any(_is_lodge(r) for r in e["rooms"])]
+    lodge_ev = [e for e in recs if _booked(e) and any(_is_lodge(r) for r in e["rooms"])]
     n = len(lodge_ev)
     return {"n": n, "label": _says(n, "lodge stay", "lodge stays"), "icon": "lodge",
             "ids": [e["event_id"] for e in lodge_ev], "help": "Lodge stays on this day (each booking once, however "
@@ -1128,7 +1133,7 @@ def day_tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, 
     elif role == "Lodge & operations":
         # Bookings, each once however many vehicles or rooms it holds: each tile opens the bookings it counts.
         veh_ev = [e for e in rows if e["vehicles"]]
-        room_ev = [e for e in rows if any(not _is_lodge(r) for r in e["rooms"])]
+        room_ev = [e for e in rows if _booked(e) and any(not _is_lodge(r) for r in e["rooms"])]
         tiles = [_lodge_tile(rows),
                  {"n": len(veh_ev), "label": _says(len(veh_ev), "vehicle trip", "vehicle trips"), "icon": "vehicle",
                   "ids": [e["event_id"] for e in veh_ev], "help": "Bookings on this day that use a vehicle."},

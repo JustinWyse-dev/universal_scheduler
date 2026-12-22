@@ -140,6 +140,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Rule settings**: `roundup/config.py` (time blocks, seasons, per-block limits, weekdays-only
   programs, support ratios, booking priority) and the catalog (hour limits, days off, bike sharing,
   horse limits, arena, pools, turnovers). Values marked `TO CONFIRM` still need NAC sign-off.
+- **Closed is closed**: a closure ("CLOSED - MPR2: floor refinishing", "Board Room is closed",
+  `outlook.is_closure`; the school district's "Unavailable: MPR2, MPR3" rows) is event_type `closure` with the
+  rooms it names (`rules.CLOSURE`), never one side of a double-booking and never a booking (Home's room and lodge
+  tiles, Vehicles & rooms' "Closed" bar); rule `room_closed` (Lodge & operations, TO CONFIRM) flags a booking in a
+  closed room, lodge room or shared area, and its ready-made fix moves the booking to another room (`fixes.py`). A
+  closure that names no place closes the center. Red days and full-lodge days are the catalog's `[[red_day]]` and
+  `[[full_lodge_day]]` (config.RED_DAYS, FULL_LODGE_DAYS; Christmas and New Year's, TO CONFIRM): `rules.closed_days`
+  gives each closed day and why, by the real date. They close days in Booking only (and a ready-made move to
+  another time): a booking already on one still shows everywhere and is never flagged for it
+  (`tests/test_sampleshift.py`). Lodge turnover is `rooms` in `window_hours` before check-in (25 in 6, TO
+  CONFIRM; `rules.turnover_limit`, which the Lodge board and the Big Picture read too).
 - **Conflicts page** (`roundup/views/conflicts.py`): the bottom line first: how many conflicts are yours to
   decide (`rulesettings.yours`: `answers_for` on the hit's programs, `rulesettings.hit_departments`) and whom
   the rest wait on (`rulesettings.decider`), then "Fix first" (yours) and a folded "Waiting on others (N)";
@@ -203,7 +214,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`page_css(kiosk=True)`; a pop-up on the kiosk would have to undo that). With `ROUNDUP_DEMO_STORE=private`
   in sample mode the TV says changes made elsewhere don't reach it (`PRIVATE_NOTE`). Tests: `tests/test_tv_live.py`.
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
-  program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
+  `CLOSED -`, program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
 - **Loading**: `roundup/data.py` is the only module pages call for data. Where each source's copy stops
   is `SourceTime.covers_to`; `data.where_data_stops(snap, keys, last)` gives the one plain line a page
@@ -801,7 +812,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   organization, date, program, group size; never revenue, contacts or participants); sample mode has
   invented history. Open spots, follow-ups and Open times for groups count from now (`availability._now`), so
   what has started isn't for sale. Tests: `tests/test_sales.py`.
-- **Booking** (`views/availability.py`): a group schedule leaves out an activity that runs on none of its days
+- **Booking** (`views/availability.py`): it opens on Find a time, on My programs (Indoor Climbing when it's one of
+  them, or none are picked), and searches one program, all of a department's or any program (a Program column;
+  programs out of season named once, "Left out: ..."); its table's columns are the words on screen ("Qualified
+  staff free"). A closed day (Closed is closed, above) is never offered, and says why ("Closed: Fri Dec 25
+  (Christmas Day)."). A group schedule leaves out an activity that runs on none of its days
   and says when it runs ("Left out: Challenge Course runs in Spring, Summer and Fall only."), so one preset
   works all year; Find a time gives the same reason (`rules.out_of_season`, outside the rule digest), as one
   line when the program runs on none of the days picked (`_out_of_season`), as Sales' Open times for groups

@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from roundup import eqsync, groupsplan, planning
+from roundup import catalog, eqsync, groupsplan, planning, rules
 from roundup.sources import bigpicture, outlook
 from tests.conftest import MON, WED, ev, events
 from tests.test_parsers import row
@@ -122,9 +122,22 @@ def test_by_night_compares_rooms_as_totals():
 
 def test_turnovers_count_out_in_and_same_day():
     evs = events(*[_stay(n, MON, WED) for n in range(101, 106)], _stay(101, WED, "2026-12-11"))
-    turns = groupsplan.turnovers(evs, date(2026, 12, 9), date(2026, 12, 9)).iloc[0]
+    with catalog.using({"lodge_turnover": {"settings": {"rooms": 4}}}):  # as set on Conflicts > Rules
+        turns = groupsplan.turnovers(evs, date(2026, 12, 9), date(2026, 12, 9)).iloc[0]
     assert (turns["out"], turns["in"], turns["same_day"]) == (5, 1, 1)
     assert turns["over"] and turns["capacity"] == 4
+
+
+def test_turnovers_read_the_rules_own_limit():
+    """The Lodge board and the Big Picture count against the lodge_turnover rule's own number (rules.turnover_limit):
+    25 rooms by default, so 5 rooms out is no problem, and a day the board flags is a day the rule flags."""
+    evs = events(*[_stay(n, MON, WED) for n in range(101, 106)])
+    turns = groupsplan.turnovers(evs, date(2026, 12, 9), date(2026, 12, 9)).iloc[0]
+    assert turns["capacity"] == rules.turnover_limit()[0] == 25 and not turns["over"]
+    assert rules.check_lodge_turnover(evs) == []
+    with catalog.using({"lodge_turnover": {"settings": {"rooms": 4}}}):
+        assert groupsplan.turnovers(evs, date(2026, 12, 9), date(2026, 12, 9)).iloc[0]["over"]
+        assert [h.date for h in rules.check_lodge_turnover(evs)] == [date(2026, 12, 9)]
 
 
 # ---------------------------------------------------------------------------

@@ -38,7 +38,10 @@ SAVED = "Saved as a draft; publish it from Assignments."
 PUBLISHED = "Published: it's on Home and the Calendar now."
 PERSON_RULES = ("staff_double_booked", "on_time_off", "outside_availability")
 HOURS_RULES = ("weekly_hours", "days_off", "specialist_hours")
-RESOURCE_RULES = {"vehicle_double_booked": ("vehicle", "vehicles"), "room_double_booked": ("room", "rooms")}
+# A booking in a closed room (room_closed) moves to another room free then; the closure itself never moves, and the
+# closed room counts as busy (a closure is an active event with its rooms).
+RESOURCE_RULES = {"vehicle_double_booked": ("vehicle", "vehicles"), "room_double_booked": ("room", "rooms"),
+                  "room_closed": ("room", "rooms")}
 HORSE_RULES = ("horse_double_booked", "horse_unavailable", "horse_work_limit")
 TIME_RULES = ("block_capacity", "weekdays_only", "time_blocks", "double_booked_program", "program_vs_session",
               "bike_sharing", "equipment_pool")
@@ -49,6 +52,8 @@ NONE_WORDS = {
     "vehicle": "No other vehicle is free then. Move one trip to another time, or approve it as an exception.",
     "room": "No other room of this kind is free then. Move one booking to another time, or approve it as an "
             "exception.",
+    "closed room": "No other room of this kind is free then. Move the booking to a time the room is open, or "
+                   "approve it as an exception.",
     "horse": "No other horse is free, in work and under its limits then. Move a lesson, or approve it as an "
              "exception.",
     "time": "No free block nearby. Move it by hand, or approve it as an exception.",
@@ -466,7 +471,8 @@ def _over(v) -> bool:
 # ---------------------------------------------------------------------------
 def _resource_fixes(v, evs, events, resources) -> list[Fix]:
     kind, col = RESOURCE_RULES[v["rule_id"]]
-    types = ("vehicle",) if kind == "vehicle" else ("room", "lodge room")
+    types = (("vehicle",) if kind == "vehicle" else rules.CLOSED_PLACE_TYPES if v["rule_id"] == "room_closed"
+             else ("room", "lodge room"))  # a closed shared area moves to another area, a room to another room
     res = resources[resources["resource_type"].isin(types)]
     lookup = rules.resource_lookup(res)
     label = str(v["subject"])
@@ -476,6 +482,7 @@ def _resource_fixes(v, evs, events, resources) -> list[Fix]:
     where = mine.iloc[0]["location"] if not mine.empty else ""
     others = res[(res["resource_type"] == rtype) & (res["resource_id"] != rid)]
     act = rules.active(events)
+    evs = [e for e in evs if e.get("event_type") != rules.CLOSURE]  # a closure never moves: its booking does
     out = []
     for i, ev in enumerate(_move_first(evs)):
         token = next((t for t in ev[col] if lookup.get(t, t) == rid), None)
@@ -613,6 +620,8 @@ def none_words(rule_id: str, v=None) -> str:
         return NONE_WORDS["more hours"]
     if rule_id in HOURS_RULES:
         return NONE_WORDS["hours"]
+    if rule_id == "room_closed":
+        return NONE_WORDS["closed room"]
     if rule_id in RESOURCE_RULES:
         return NONE_WORDS[RESOURCE_RULES[rule_id][0]]
     if rule_id in HORSE_RULES:

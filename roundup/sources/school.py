@@ -8,7 +8,8 @@ Columns: date, start, end, school, level, programs, status, rooms, note
 - programs: NAC codes as the schedule writes them, e.g. "IC/TB" or "NS/SSH"
   (aliases such as SSH are mapped in config.PROGRAM_CODE_ALIASES)
 - rooms: rooms the visit uses, or the rooms a closure takes away ("MPR2; MPR3")
-- a row with no school and no programs is a room closure
+- a row with no school and no programs is a room closure: event_type "closure" ("Unavailable: MPR2, MPR3"), so the
+  rooms it names are closed then (rule room_closed), never one side of a double-booking
 """
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
         codes = codes_for(programs)
         if closure:
             title = "Unavailable: " + (", ".join(rooms) if rooms else "rooms")
-            event_type = "room booking"
+            event_type = "closure"
         else:
             title = f"{programs} - {school}" if programs else school
             event_type = "day group"

@@ -553,7 +553,8 @@ def test_closure_reason_in_a_few_words():
     # A closure of several rooms: what it says after them, never the other room's name.
     two = {"title": "CLOSED - MPR2 and MPR3: floor refinishing", "rooms": ["MPR2", "MPR3"]}
     assert rules.closure_reason(two, "MPR2") == rules.closure_reason(two, "MPR3") == "floor refinishing"
-    assert rules.closure_reason({"title": "Unavailable: MPR2, MPR3", "rooms": ["MPR2", "MPR3"]}, "MPR3") == "Unavailable"
+    # The school district's day the rooms are unavailable says nothing more than that they're closed.
+    assert rules.closure_reason({"title": "Unavailable: MPR2, MPR3", "rooms": ["MPR2", "MPR3"]}, "MPR3") == ""
     assert rules.closure_reason({"title": "Closure: MPR2 & The Hub", "rooms": ["MPR2", "The Hub"]}, "The Hub") == ""
 
 
@@ -601,11 +602,19 @@ def test_find_a_time_never_offers_a_closed_day_or_a_block_in_a_closed_room(monke
 def test_the_sample_plants_a_room_closure(sample_snapshot):
     s = sample_snapshot
     shut = s.events[s.events["event_type"] == "closure"]
-    assert sorted(shut["title"]) == ["CLOSED - Building maintenance", "CLOSED - MPR2: floor refinishing"]
+    assert sorted(shut["title"]) == ["CLOSED - Building maintenance", "CLOSED - MPR2: floor refinishing",
+                                     "Unavailable: MPR2, MPR3"]  # the last from the school district's schedule
     v = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
-    [hit] = v[v["rule_id"] == "room_closed"].to_dict("records")
-    assert pd.Timestamp(hit["date"]).date() == date(2026, 12, 10) and hit["subject"] == "MPR2"
+    closed = v[v["rule_id"] == "room_closed"]
+    [hit] = closed[closed["subject"] == "MPR2"].to_dict("records")
+    assert pd.Timestamp(hit["date"]).date() == date(2026, 12, 10)
     assert "(floor refinishing)" in hit["message"]
+    # The school district's Wednesday the MPRs are unavailable: each of MPR3's five bookings that day is in a closed
+    # room (they were five double-bookings with the closure before closed was closed).
+    school = closed[closed["subject"] == "MPR3"]
+    assert len(school) == 5 and {pd.Timestamp(d).date() for d in school["date"]} == {date(2026, 12, 16)}
+    assert all(m.endswith("is booked in MPR3, which is closed then.") for m in school["message"])
+    assert set(closed["subject"]) == {"MPR2", "MPR3"}
     doubles = v[v["rule_id"] == "room_double_booked"]
     assert not any(set(ids) & set(shut["event_id"]) for ids in doubles["event_ids"])
     [turn] = v[v["rule_id"] == "lodge_turnover"].to_dict("records")

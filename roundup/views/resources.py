@@ -15,16 +15,24 @@ from .. import rules, theme, ui
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
 CLASH = "⚠︎ Double-booked"
+# A closure ("CLOSED - MPR2: floor refinishing") is never one side of a double-booking: its bar says the room is
+# closed, and a booking in the room then says so (rule room_closed).
+CLOSED = "Closed"
+IN_CLOSED = "⚠︎ In a closed room"
 PAGE = "resources"
-# A vehicle, room or horse with two bookings at once. Other resource hits (bike sharing, the equipment pools,
-# the arena's horse limit, lodge turnovers) are things to check, never called double-bookings.
+# A vehicle, room or horse with two bookings at once. Other resource hits (a booking in a closed room, bike sharing,
+# the equipment pools, the arena's horse limit, lodge turnovers) are things to check, never called double-bookings.
 DOUBLE_BOOKED = ("vehicle_double_booked", "room_double_booked", "horse_double_booked")
-# The kind of thing (a Show choice) each resource rule is about. A double-booking is about the vehicle, room
-# or horse it names (a room may be a lodge room); the others name a place or a pool that isn't one ("Lodge",
-# the Indoor Arena, "Fat tire bikes"), so the rule says. Every rules.RESOURCE_RULES id is here (tests).
+# Hits about the one vehicle, room or horse they name, so Show finds them by that thing's own kind.
+NAMES_ITS_PLACE = (*DOUBLE_BOOKED, "room_closed")
+# The kind of thing (a Show choice) each resource rule is about. A double-booking (or a booking in a closed room) is
+# about the vehicle, room or horse it names (a room may be a lodge room or a shared area); the others name a place or
+# a pool that isn't one ("Lodge", the Indoor Arena, "Fat tire bikes"), so the rule says. Every rules.RESOURCE_RULES
+# id is here (tests).
 RULE_TYPES = {"vehicle_double_booked": "vehicle", "room_double_booked": "room", "horse_double_booked": "horse",
-              "lodge_turnover": "lodge room", "arena_horse_limit": "horse", "horse_unavailable": "horse",
-              "horse_work_limit": "horse", "bike_sharing": "bike fleet", "equipment_pool": "bike fleet"}
+              "room_closed": "room", "lodge_turnover": "lodge room", "arena_horse_limit": "horse",
+              "horse_unavailable": "horse", "horse_work_limit": "horse", "bike_sharing": "bike fleet",
+              "equipment_pool": "bike fleet"}
 
 
 def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> pd.DataFrame:
@@ -38,7 +46,7 @@ def _bookings(events: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -
             rows.append({"resource_id": rid, "Resource": names[rid], "Type": _TYPE_LABELS.get(kinds[rid], kinds[rid]),
                          "start": ev["start"], "end": ev["end"], "Event": ev["title"], "event_id": ev["event_id"],
                          "Status": ui.status_text(ev["status"]), "Department": ev["department"],
-                         "When": ui.when_text(pd.Series(ev))})
+                         "When": ui.when_text(pd.Series(ev)), "closure": ev["event_type"] == rules.CLOSURE})
     return pd.DataFrame(rows)
 
 
@@ -61,7 +69,8 @@ def _look_further(first, hi) -> None:
 
 def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(double-bookings, other things to check) among the resource hits, for what Show picks. A double-booking
-    is about the vehicle, room or horse it names; any other hit about what its rule concerns (RULE_TYPES: a
+    (and a booking in a closed room) is about the vehicle, room or horse it names; any other hit about what its
+    rule concerns (RULE_TYPES: a
     lodge turnover is about lodge rooms, the arena's limit and a horse's days about horses, bike sharing and
     the equipment pools about bike fleets). A hit about a kind of thing Show leaves out is left out too."""
     if hits.empty:
@@ -69,8 +78,8 @@ def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) ->
     named = {**dict(zip(resources["resource_id"], resources["resource_type"])),
              **dict(zip(resources["name"], resources["resource_type"]))}
     double = hits["rule_id"].isin(DOUBLE_BOOKED)
-    about = [(named.get(subject) if is_double else None) or RULE_TYPES.get(rule)
-             for rule, subject, is_double in zip(hits["rule_id"], hits["subject"], double)]
+    about = [(named.get(subject) if rule in NAMES_ITS_PLACE else None) or RULE_TYPES.get(rule)
+             for rule, subject in zip(hits["rule_id"], hits["subject"])]
     # A rule Roundup doesn't know the kind of yet is never hidden.
     shown = pd.Series([kind is None or kind in types for kind in about], index=hits.index, dtype=bool)
     return hits[shown & double], hits[shown & ~double]
@@ -133,6 +142,9 @@ def render(ctx: ui.Context) -> None:
     double, others = split_hits(res_v, ctx.snap.resources, types)
     clash_pairs = {(s, e) for s, ids in zip(double["subject"], double["event_ids"]) for e in ids} \
         if not double.empty else set()
+    shut = others[others["rule_id"] == "room_closed"] if not others.empty else others
+    closed_pairs = {(s, e) for s, ids in zip(shut["subject"], shut["event_ids"]) for e in ids} \
+        if not shut.empty else set()
 
     n_total = int(ctx.snap.resources["resource_type"].isin(types).sum())
     n_used = book["resource_id"].nunique() if not book.empty else 0
@@ -144,7 +156,7 @@ def render(ctx: ui.Context) -> None:
                             lists=ui.use_lists()), unsafe_allow_html=True)
     m = st.columns(3)
     m[0].metric("Vehicles & rooms in use", n_used)
-    m[1].metric("Bookings", len(book))
+    m[1].metric("Bookings", int((~book["closure"]).sum()) if not book.empty else 0)  # a closure is no booking
     m[2].metric("Double-booked", len(double), help="Times a vehicle or room has two bookings at once")
     if book.empty:
         shown = ", ".join(_TYPE_LABELS.get(t, t).lower() for t in types)
@@ -155,8 +167,14 @@ def render(ctx: ui.Context) -> None:
             st.button("Look 4 weeks ahead", key="res_further", on_click=_look_further, args=(first, hi),
                       icon=":material/date_range:")
         return
-    book["Booking"] = book.apply(lambda r: CLASH if (r["Resource"], r["event_id"]) in clash_pairs
-                                 or (r["resource_id"], r["event_id"]) in clash_pairs else "OK", axis=1)
+
+    def booking_word(r) -> str:
+        pair = {(r["Resource"], r["event_id"]), (r["resource_id"], r["event_id"])}
+        if r["closure"]:
+            return CLOSED  # the closure itself, never one side of a double-booking
+        return CLASH if pair & clash_pairs else IN_CLOSED if pair & closed_pairs else "OK"
+
+    book["Booking"] = book.apply(booking_word, axis=1)
     lo, hi = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
     book["s"] = book["start"].clip(lower=lo)
     book["e"] = book["end"].clip(upper=hi)
@@ -228,26 +246,37 @@ def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int
     """Bookings as bars on a row per vehicle or room."""
     import altair as alt  # loaded when a chart is drawn, not with the app (it takes about a second)
     k = ui.text_scale()
+    conflict = theme.conflict_colors(ui.is_dark(), ui.settings().contrast)["border"]
+    # OK and double-booked always (the key reads the same every time); a closure and a booking in a closed room only
+    # when the range has one. A conflict is dashed; a closure is a quiet grey bar.
+    colors = {"OK": ui.pal()["heading"], CLASH: conflict, CLOSED: ui.pal()["muted"], IN_CLOSED: conflict}
+    shown = set(book["Booking"])
+    domain = [w for w in colors if w in ("OK", CLASH) or w in shown]
+    calm = f"datum.Booking == 'OK' || datum.Booking == '{CLOSED}'"  # no conflict's outline
     chart = alt.Chart(book).mark_bar(cornerRadius=3, height=alt.RelativeBandSize(0.7)).encode(
         x=alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),
                 axis=alt.Axis(format="%a %b %d", labelAngle=0, tickCount="day")),
         x2="e:T",
         y=alt.Y("Resource:N", title=None, sort=alt.SortField("Type"),
                 axis=alt.Axis(labelLimit=round(240 * k), labelOverlap=False)),
-        color=alt.Color("Booking:N", scale=alt.Scale(domain=["OK", CLASH], range=[ui.pal()["heading"],
-                                   theme.conflict_colors(ui.is_dark(), ui.settings().contrast)["border"]]),
+        color=alt.Color("Booking:N", scale=alt.Scale(domain=domain, range=[colors[w] for w in domain]),
                         legend=alt.Legend(title=None, orient="top")),
-        strokeDash=alt.condition(alt.datum.Booking == "OK", alt.value([1, 0]), alt.value([4, 2])),
+        strokeDash=alt.condition(calm, alt.value([1, 0]), alt.value([4, 2])),
         # Page-colored edges keep back-to-back bookings in one row visibly separate.
-        stroke=alt.condition(alt.datum.Booking == "OK", alt.value(ui.pal()["card"]), alt.value(ui.pal()["ink"])),
-        strokeWidth=alt.condition(alt.datum.Booking == "OK", alt.value(1), alt.value(2)),
+        stroke=alt.condition(calm, alt.value(ui.pal()["card"]), alt.value(ui.pal()["ink"])),
+        strokeWidth=alt.condition(calm, alt.value(1), alt.value(2)),
         tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Booking:N"],
     ).properties(height=alt.Step(round(28 * k)),
                  title=alt.TitleParams("Bookings by vehicle and room",
-                                       subtitle="Dashed outline = double-booked", anchor="start"))
+                                       subtitle="Dashed outline = double-booked"
+                                                + (" or in a closed room" if IN_CLOSED in shown else ""),
+                                       anchor="start"))
     n_res = book["Resource"].nunique()
+    n_book = int((~book["closure"]).sum())  # a closure is no booking: its bar is counted apart
+    n_shut = len(book) - n_book
+    shut = f" and {n_shut} closure{'s' if n_shut != 1 else ''}" if n_shut else ""
     st.altair_chart(ui.style_chart(chart), width="stretch",
-                    alt=f"Timeline: {len(book)} booking{'s' if len(book) != 1 else ''} on {n_res} vehicle"
+                    alt=f"Timeline: {n_book} booking{'s' if n_book != 1 else ''}{shut} on {n_res} vehicle"
                         f"{'s' if n_res != 1 else ''} and rooms, {n_double} double-booked. The table under the "
                         "chart lists every booking.")
 

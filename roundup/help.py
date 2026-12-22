@@ -118,12 +118,13 @@ HELP: dict[str, Help] = {
          "answers."),
         "Roundup's own plans. A file is refused while a source is out of date or a row has a conflict."),
     "availability": Help(
-        "When a new group or lesson could go without breaking a rule.",
-        ("Pick the program, the group size and the dates.",
-         "Look for open time blocks.",
+        "When a new group or lesson could go without breaking a rule, and which days are closed.",
+        ("Pick a program, all of a department's or any program, the group size and the dates.",
+         "Look for open time blocks; a closed day or room says why.",
          "Read why a block is closed before asking for an exception."),
-        "The schedule with what is published in Roundup (drafts too, for a role that publishes them), and the "
-        "scheduling rules. Booking only suggests times; nothing is booked."),
+        "The schedule with what is published in Roundup (drafts too, for a role that publishes them), the "
+        "scheduling rules and the days the center is closed (holidays such as Christmas Day, and closures on the "
+        "calendars). Booking only suggests times; nothing is booked."),
     "sales": Help(
         "Where there is room to sell, what to push and which groups to call.",
         ("Push the classes with open spots, last-minute ones first.",
