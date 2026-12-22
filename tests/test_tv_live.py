@@ -167,6 +167,58 @@ def test_an_offered_shift_says_so_on_the_wall_and_leaves_the_band_once_taken(clo
     assert name not in _words(_band(shown))
 
 
+def test_a_published_move_marks_the_lesson_at_its_new_time(clock, monkeypatch):
+    """A program manager moves a lesson the wall shows an hour later (an assignment of kind "move", replacing its
+    old time). Saved as a draft it never reaches the wall; published, the wall shows the lesson at its new time at
+    the next refresh, marked "Just updated" (the wall compares each lesson's time too), never who moved it."""
+    from dataclasses import replace
+
+    import pandas as pd
+
+    from roundup import planning, twins
+    at = _wall(monkeypatch)
+    db = at.session_state["_rb_store_sample"]
+    snap, _, _, _ = ui.load_planned("sample", C.DISPLAY_ROLE, db)
+    shown = _board(at)
+    hour = pd.Timedelta(hours=1)
+    paired = {i for kept, hidden in twins.pairs(snap.events).items() for i in (kept, *hidden)}
+    board = tv.board_for(snap.events, snap.staff, clock[0], horses=tv.horse_names(snap.resources))
+    found = [r for r in board.rows if r.state == "later" and r.event_id not in paired
+             and (r.end + hour).date() == r.start.date() and len(_row(shown, r)) == 1
+             and not _row(shown, replace(r, start=r.start + hour))]
+    assert found, "no lesson on the wall to move"
+    target = found[0]
+    ev = snap.events.loc[snap.events["event_id"] == target.event_id].iloc[0]
+    move = db.add("assignments", PM, f"Move {target.lesson}", event_id=target.event_id, kind=planning.MOVE,
+                  value=planning.span_text(ev["start"] + hour, ev["end"] + hour),
+                  replaces=planning.span_text(ev["start"], ev["end"]), status="draft", created_by_role=PM)
+    shown = _refresh(at, clock)
+    [row] = _row(shown, target)
+    assert "Just updated" not in row  # a draft never reaches the wall
+    db.publish(PM, "assignments", [move], "Published")
+    shown = _refresh(at, clock)
+    assert not _row(shown, target)
+    [row] = _row(shown, replace(target, start=target.start + hour))
+    assert "Just updated" in row
+    assert not [role for role in C.VIEW_ROLES if role in row]  # never who moved it
+
+
+def test_a_tv_whose_address_names_no_program_roundup_knows_says_it_shows_every_program(clock, monkeypatch):
+    """?board=tv&programs= with no program Roundup knows shows every program, and says so in small type under the
+    title, so nobody takes the board for the programs they asked for."""
+    shown = html.unescape(_board(_wall_at(monkeypatch, {"board": "tv", "programs": "nonsense"})))
+    assert tv_view.SCOPE_NOTE in shown and "Every program" in shown
+    shown = html.unescape(_board(_wall_at(monkeypatch, {"board": "tv", "programs": "equestrian,nonsense"})))
+    assert tv_view.SCOPE_NOTE not in shown and "Every program" not in shown
+    assert tv_view.SCOPE_NOTE not in html.unescape(_board(_wall(monkeypatch)))
+
+
+def _wall_at(monkeypatch, query: dict):
+    at = run_page(monkeypatch, "home", query=query)
+    assert errors(at) == []
+    return at
+
+
 def test_a_refresh_that_fails_keeps_the_last_board_and_logs_only_the_kind_of_error(clock, monkeypatch, caplog):
     """The wall stays up: a refresh that fails draws the last board again (its clock's script then says "Not
     refreshed since …" once three are missed), with no error on the wall, and the log says only what kind of
