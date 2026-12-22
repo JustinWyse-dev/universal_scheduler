@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Callable
+from typing import Callable, Iterable
 
 import pandas as pd
 
@@ -41,13 +41,33 @@ class Need:
     part: str = "any"
 
 
-def group_days(first: date, last: date, weekdays_only: bool) -> list[date]:
+def group_days(first: date, last: date, weekdays_only: bool,
+               closed: dict[date, tuple[str, str]] | None = None) -> list[date]:
+    """The days a group could come from `first` to `last`: weekdays only when asked, and never a closed day
+    (`closed`, as rules.closed_days gives it; None means the red days alone). closed_line says why."""
+    shut = rules.closed_days(first, last) if closed is None else closed
     days, d = [], first
     while d <= last:
-        if not weekdays_only or d.weekday() in C.WEEKDAYS:
+        if (not weekdays_only or d.weekday() in C.WEEKDAYS) and d not in shut:
             days.append(d)
         d += timedelta(days=1)
     return days
+
+
+def closed_line(closed: dict[date, tuple[str, str]], days: Iterable[date] | None = None) -> str:
+    """The closed days in one sentence a kind, the days `days` holds only when given: "Closed: Fri Dec 25 (Christmas
+    Day) and Fri Jan 1 (New Year's Day)." and "Lodge full: Sat Feb 13 (a retreat).", or "" when none."""
+    keep = None if days is None else set(days)
+    by_kind: dict[str, list[str]] = {}
+    for d in sorted(closed):
+        if keep is None or d in keep:
+            kind, name = closed[d]
+            by_kind.setdefault(kind, []).append(f"{d:%a %b} {d.day}" + (f" ({name})" if name else ""))
+    out = []
+    for kind, said in by_kind.items():
+        listed = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
+        out.append(f"{kind}: {listed}.")
+    return " ".join(out)
 
 
 def preset_dates(preset: dict, start: date, lo: date, hi: date) -> tuple[date, date]:

@@ -338,6 +338,19 @@ class Generator:
         self._volunteer_and_coach()
         self._equestrian_calendar()
         self._ski_team_elsewhere()
+        self._closures()
+
+    def _closures(self):
+        """Planted for closed-is-closed: MPR2 closed all day on the first Thursday (floor refinishing), so the
+        Archery lesson there that day is a room_closed hit, never one side of a double-booking; and the whole center
+        closed on the second Sunday (it names no place), which Booking skips and says why. Added last (`late`), so
+        no other row moves; draws no random numbers."""
+        thu, sun = self._weekday(0, 3), self._weekday(7, 6)
+        self.add("adventureschedule", "CLOSED - MPR2: floor refinishing", datetime.combine(thu, time()),
+                 datetime.combine(thu + timedelta(days=1), time()), all_day=True, rooms=["MPR2"])
+        self.add("adventureschedule", "CLOSED - Building maintenance", datetime.combine(sun, time()),
+                 datetime.combine(sun + timedelta(days=1), time()), all_day=True)
+        self.late += 2
 
     def _ski_team_elsewhere(self):
         """Planted for Who could cover a ski lesson: Wednesday's ski supervisor (on the ski sheet's grid that day)
@@ -686,6 +699,10 @@ class Generator:
             # Planted: two more rooms for the first overnight group, so five rooms turn the day it leaves.
             ("Room 203 - Queen", 2, 5, "Confirmed", "Program", 2),
             ("Room 204 - 2 Twin", 2, 5, "Confirmed", "Program", 2),
+            # Planted: a full house the night before it leaves (Non-Program, so the Big Picture's plan still matches
+            # GoMeddo), so 26 rooms turn that day: more than housekeeping's 25 before check-in (lodge_turnover).
+            *[(f"Room {n} - Queen", 4, 5, "Confirmed", "Non-Program", 2)
+              for n in (*range(106, 111), *range(205, 211), *range(301, 311))],
         ]):
             rows.append({
                 "name": f"R-S{i + 1:05d}", "b_25_start_date_c": f"{self.anchor + timedelta(days=s)}T00:00:00Z",

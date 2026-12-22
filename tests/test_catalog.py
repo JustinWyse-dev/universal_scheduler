@@ -54,6 +54,49 @@ def test_every_exception_approver_is_a_real_role():
         assert a.approver in C.VIEW_ROLES and a.rule in rules.RULE_NAMES
 
 
+def test_a_booking_in_a_closed_room_has_its_catalog_entry():
+    """Closed is closed: room_closed is a conflict Lodge & operations decides, still to be confirmed, on the Rules
+    tab with the other rooms; a room double-booking says a closure is never one of the two."""
+    r = catalog.rule("room_closed")
+    assert r is not None and r.name == rules.RULE_NAMES["room_closed"] == "Booked in a closed room"
+    assert (r.severity, r.exception_approver, r.status, r.programs) == ("conflict", "Lodge & operations",
+                                                                          "TO CONFIRM", ("*",))
+    assert r.source and "closure" in r.description and "closure" in catalog.rule("room_double_booked").description
+    assert "room_closed" in rulesettings.GROUPS["Rooms, vehicles, horses, equipment"]
+    assert any(c.name == "check_room_closed" and c.split == "resource" for c in rules.CHECKS)
+
+
+def test_the_lodge_turnover_limit_is_rooms_in_a_window_before_check_in():
+    """25 rooms in the 6 hours before the 4 PM check-in (TO CONFIRM), each a number on the Rules tab."""
+    r = catalog.rule("lodge_turnover")
+    assert r.status == "TO CONFIRM" and r.settings == {"rooms": 25, "window_hours": 6, "check_in": "16:00"}
+    rooms, hours = rulesettings.field("lodge_turnover", "rooms"), rulesettings.field("lodge_turnover", "window_hours")
+    assert (rooms.kind, rooms.unit, rooms.lo <= 25 <= rooms.hi) == ("int", "rooms", True)
+    assert (hours.kind, hours.unit, hours.lo <= 6 <= hours.hi) == ("int", "hours", True)
+    assert ("lodge_turnover", "rooms_per_day") not in rulesettings.FIELDS
+
+
+def test_red_days_and_full_lodge_days_come_from_the_catalog():
+    """Generic holidays, to be confirmed (never a closure only NAC knows); config reads them from the catalog."""
+    assert C.RED_DAYS == catalog.red_days() == {"12-25": "Christmas Day", "01-01": "New Year's Day"}
+    assert C.FULL_LODGE_DAYS == catalog.full_lodge_days() == {}
+    assert all(t["status"] == "TO CONFIRM" for t in catalog.raw().get("red_day", []))
+    assert catalog.day_key_ok("12-25") and catalog.day_key_ok("02-29") and catalog.day_key_ok("2027-02-13")
+    assert not any(catalog.day_key_ok(k) for k in ("12-5", "2027-2-13", "13-01", "Dec 25", "", "2027-02-30"))
+
+
+def test_problems_names_what_is_wrong_with_closed_days(tmp_path):
+    bad = tmp_path / "bad.toml"
+    bad.write_text('[[red_day]]\ndate = "12/25"\nname = "Christmas Day"\n\n[[red_day]]\ndate = "01-01"\n'
+                   'name = ""\nstatus = "maybe"\n\n[[full_lodge_day]]\ndate = "2027-02-13"\nname = "Retreat"\n\n'
+                   '[[full_lodge_day]]\ndate = "2027-02-13"\nname = "Retreat"\n', encoding="utf-8")
+    found = catalog.problems(bad)
+    assert "red_day 12/25: date must be MM-DD or YYYY-MM-DD" in found
+    assert "red_day 01-01: no name (say what the day is)" in found
+    assert any(p.startswith("red_day 01-01: status 'maybe'") for p in found)
+    assert "full_lodge_day 2027-02-13: listed twice" in found
+
+
 def test_pools_and_pilots():
     pools = {p.name: p for p in catalog.pools()}
     assert pools and all(p.count > 0 and p.programs for p in pools.values())

@@ -173,6 +173,46 @@ def test_rooms_and_shared_mailboxes():
     assert [p[0] for p in people] == ["Sam Aspen"] and vehicles == []
 
 
+def test_closure_subjects_are_closures_with_the_places_they_name():
+    """'CLOSED -', 'Closure:', 'Room closed' and a place 'closed': its own kind of entry (never a room booking), with
+    the rooms it names (one name each, as a booking's), nobody's work and no program."""
+    cases = {
+        "CLOSED - MPR2: floor refinishing": ["MPR2"],
+        "Closure: Board Room": ["Board Room"],
+        "MPR2 closed": ["MPR2"],
+        "Board Room is closed": ["Board Room"],
+        "Room closed - MPR3": ["MPR3"],
+        "Multi-Purpose Room 2 closed for cleaning": ["MPR2"],
+        "Lodge Room 104 closed": ["Lodge Room 104"],
+        "The Hub Conference Room closed": ["Hub Conference Room"],
+        "CLOSED - Building maintenance": [],  # names no place: the whole center
+        "CLOSED": [],
+    }
+    for subject, rooms in cases.items():
+        ev = outlook.parse_row(row(subject, start="2026-12-10T00:00:00", end="2026-12-11T00:00:00", all_day="True",
+                                   attendees=[["Sam Aspen", "sam" + DOMAIN]]))
+        assert (ev["event_type"], ev["rooms"]) == ("closure", rooms), subject
+        assert ev["title"] == subject and ev["staff"] == [] and ev["program_code"] == ""
+
+
+def test_a_closure_keeps_its_room_mailbox_and_its_hold_or_cancellation():
+    ev = outlook.parse_row(row("HOLD - CLOSED - MPR3: painting", attendees=[["MPR2", "mpr2@discovernac.org"]],
+                               location="MPR2"))
+    assert (ev["event_type"], ev["rooms"], ev["status"]) == ("closure", ["MPR2", "MPR3"], "hold")
+    off = outlook.parse_row(row("CANCELLED - CLOSED - MPR2: floor refinishing"))
+    assert (off["event_type"], off["status"]) == ("closure", "cancelled")
+
+
+def test_words_that_only_look_like_a_closure_are_not_one():
+    for subject in ("Closed captioning training", "Classroom closed", "Reservations closed for the season",
+                    "AR - Sample Club", "Weekly Scheduling Meeting"):
+        assert outlook.parse_row(row(subject))["event_type"] != "closure", subject
+    # A day off stays time off, a room booking a room booking.
+    assert outlook.parse_row(row("Sam OFF"))["event_type"] == "time off"
+    booked = outlook.parse_row(row("Floor plan walkthrough", attendees=[["Board Room", "nacboardroom" + DOMAIN]]))
+    assert booked["event_type"] == "room booking"
+
+
 def test_partner_and_guest_attendees_are_not_staff():
     people, _, _ = outlook.classify_attendees([
         ["Sam Aspen", "sam" + DOMAIN], ["Pat Teacher", "pat@school.example.edu"],

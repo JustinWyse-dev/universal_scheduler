@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
-from roundup import booking
+from roundup import booking, data, rules
 from roundup import config as C
 from roundup.views import availability
 from tests.test_pages import RUNNER, errors, run_page
+
+GROUP_TAB = "Build a group schedule"
 
 MON, TUE = date(2026, 12, 14), date(2026, 12, 15)
 
@@ -71,17 +73,19 @@ def test_the_draft_board_writes_a_day_as_every_page_does():
 
 
 def test_bookings_default_preset_works_in_winter(monkeypatch, tmp_path):
-    """The sample's dates are winter: Booking opens on Day camp week, which leaves out Challenge Course and Paddle
-    Sports in plain words instead of failing them."""
+    """The sample's dates are winter: the group schedule opens on Day camp week, which leaves out Challenge Course
+    and Paddle Sports in plain words instead of failing them."""
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
     at = run_page(monkeypatch, "availability", role="Program manager")
+    at.session_state["booking_tab"] = GROUP_TAB  # Booking opens on Find a time
+    at.run()
     assert errors(at) == []
     assert at.selectbox(key="gb_preset").value == "day-camp-week"
     assert not [w.value for w in at.warning if "Challenge Course" in w.value or "Paddle Sports" in w.value]
-    assert "Left out: Challenge Course runs in Spring, Summer and Fall only. Paddle Sports runs in Summer only." in \
-        [c.value for c in at.caption]
+    left = "Left out: Challenge Course runs in Spring, Summer and Fall only. Paddle Sports runs in Summer only."
+    assert [c.value for c in at.caption if left in c.value]  # after the days it's closed, if any
     assert not [m.value for m in [*at.markdown, *at.caption, *at.warning] if "(config)" in m.value]
 
 
@@ -92,6 +96,7 @@ def test_a_group_schedule_with_nothing_in_season_says_so(monkeypatch, tmp_path):
     monkeypatch.setenv("ROUNDUP_TEST_PAGE", "availability")
     at = AppTest.from_file(RUNNER, default_timeout=120)
     at.session_state["view_role"] = "Program manager"
+    at.session_state["booking_tab"] = GROUP_TAB
     at.session_state["gb_preset"] = "day-camp-week"  # picked already, so the table below stays as it is
     at.session_state["gb_needs"] = pd.DataFrame([{"Program": "Paddle Sports (PS)", "How many": 1, "When": "Any time"}])
     at.run()
@@ -125,3 +130,119 @@ def test_presets_use_known_programs_and_dates_start_on_a_weekday():
     first, last = booking.preset_dates(C.BOOKING_PRESETS["day-camp-week"], date(2026, 12, 10),
                                        date(2026, 11, 30), date(2027, 1, 4))
     assert (first, last) == (MON, date(2026, 12, 18))
+
+
+# ---------------------------------------------------------------------------
+# Closed is closed: red days, center closures and full-lodge days are never offered, and say why
+# ---------------------------------------------------------------------------
+XMAS = date(2026, 12, 25)
+
+
+def test_a_red_day_is_skipped_with_its_reason(monkeypatch):
+    monkeypatch.setattr(C, "RED_DAYS", {"12-25": "Christmas Day", "01-01": "New Year's Day"})
+    first, last = date(2026, 12, 21), date(2027, 1, 3)
+    days = booking.group_days(first, last, False)
+    assert XMAS not in days and date(2027, 1, 1) not in days and len(days) == 12
+    assert booking.group_days(first, last, True) == [d for d in days if d.weekday() < 5]
+    assert XMAS in booking.group_days(first, last, False, closed={})  # told there are none
+    closed = rules.closed_days(first, last)
+    assert booking.closed_line(closed) == "Closed: Fri Dec 25 (Christmas Day) and Fri Jan 1 (New Year's Day)."
+    assert booking.closed_line(closed, [XMAS]) == "Closed: Fri Dec 25 (Christmas Day)."
+    assert booking.closed_line(closed, [first]) == "" and booking.closed_line({}) == ""
+
+
+def test_a_full_lodge_day_closes_the_lodge_to_overnight_groups_only(monkeypatch):
+    monkeypatch.setattr(C, "RED_DAYS", {})
+    monkeypatch.setattr(C, "FULL_LODGE_DAYS", {"2027-02-13": "Retreat"})
+    sat = date(2027, 2, 13)
+    lodge = rules.closed_days(sat, sat, booking_type="overnight group")
+    assert lodge == {sat: ("Lodge full", "Retreat")} and rules.closed_days(sat, sat, booking_type="day group") == {}
+    assert booking.closed_line(lodge) == "Lodge full: Sat Feb 13 (Retreat)."
+    assert booking.closed_line({**lodge, XMAS: ("Closed", "")}) == "Closed: Fri Dec 25. Lodge full: Sat Feb 13 (Retreat)."
+
+
+def test_find_a_time_never_offers_a_holiday_on_the_sample(sample_snapshot):
+    s = sample_snapshot
+    found = rules.find_availability(s.events, s.staff, s.resources, date(2026, 12, 21), date(2027, 1, 3), "IC", 8,
+                                    "I")
+    shut = found[found["date"].isin([XMAS, date(2027, 1, 1)])]
+    assert len(shut) and set(shut["status"]) == {"Blocked"}
+    assert set(shut["reasons"]) == {"Closed: Christmas Day.", "Closed: New Year's Day."}
+    assert (found.loc[~found["date"].isin([XMAS, date(2027, 1, 1)]), "status"] == "Open").any()
+
+
+def _page(monkeypatch, tmp_path, role: str = "Program manager", **state) -> AppTest:
+    """Booking on the sample at 7:00 AM on Mon Dec 21 (the sample's own dates)."""
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")  # never real data
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 21, 7, 0))
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "availability")
+    at = AppTest.from_file(RUNNER, default_timeout=180)
+    at.session_state["view_role"] = role
+    for k, v in state.items():
+        at.session_state[k] = v
+    return at.run()
+
+
+def _plain(text) -> str:
+    return str(text).replace("\u00a0", " ").replace("\u2060", "")
+
+
+def _shown(at: AppTest) -> pd.DataFrame:
+    return next(d.value for d in at.dataframe if "Qualified staff free" in d.value.columns)
+
+
+def test_booking_opens_on_find_a_time_and_names_the_closed_days(monkeypatch, tmp_path):
+    at = _page(monkeypatch, tmp_path, avail_show=["Open", "Request only", "Blocked"])
+    assert errors(at) == []
+    assert [t.label for t in at.tabs][:2] == ["Find a time", GROUP_TAB]
+    assert at.selectbox(key="avail_prog").value == "IC"  # no programs picked: Indoor Climbing, as before
+    said = [_plain(c.value) for c in at.caption]
+    assert "Closed: Fri Dec 25 (Christmas Day) and Fri Jan 1 (New Year's Day)." in said
+    shown = _shown(at)
+    xmas = shown[shown["Date"] == "Fri Dec 25"]
+    assert len(xmas) and set(xmas["Why"]) == {"Closed: Christmas Day."}
+    # The table's own columns are the words on screen (tests/test_words.py reads them), never a field's name.
+    assert list(shown.columns) == ["Status", "Date", "Block", "Qualified staff free", "Staff needed",
+                                   "Salesforce spots left", "Why"]
+
+
+def test_find_a_time_starts_on_my_programs(monkeypatch, tmp_path):
+    at = _page(monkeypatch, tmp_path, view_depts=["Adventure"])
+    assert errors(at) == []
+    prog = at.selectbox(key="avail_prog")
+    assert prog.value == "MTB"  # Adventure's first program: Indoor Climbing isn't one of them
+    assert prog.options[:3] == ["Any program", "All Adventure programs", "Mountain Biking (MTB)"]
+    at = _page(monkeypatch, tmp_path, view_depts=["Recreation"])
+    assert at.selectbox(key="avail_prog").value == "IC"
+
+
+def test_find_a_time_searches_any_program(monkeypatch, tmp_path):
+    at = _page(monkeypatch, tmp_path, role="Group reservations", avail_prog="Any program",
+               avail_dates=(date(2026, 12, 22), date(2026, 12, 25)))
+    assert errors(at) == []
+    shown = _shown(at)
+    assert "Program" in shown.columns and len(set(shown["Program"])) > 3
+    out = [C.PROGRAMS[c]["name"] for c in C.PROGRAMS if rules.out_of_season(c, date(2026, 12, 22))]
+    words = ", ".join(out[:-1]) + " and " + out[-1]
+    said = " ".join(_plain(c.value) for c in at.caption)
+    assert f"Left out: {words} run in another season." in said
+    assert "Closed: Fri Dec 25 (Christmas Day)." in said
+    assert not set(shown["Program"]) & set(out)
+
+
+def test_the_group_builder_skips_a_closed_day_and_says_why(monkeypatch, tmp_path):
+    needs = pd.DataFrame([{"Program": "Indoor Climbing (IC)", "How many": 1, "When": "Any time"}])
+    at = _page(monkeypatch, tmp_path, booking_tab=GROUP_TAB, gb_preset="day-camp-week", gb_needs=needs,
+               gb_dates=(date(2026, 12, 22), XMAS), gb_weekdays=True)
+    assert errors(at) == []
+    assert "Closed: Fri Dec 25 (Christmas Day)." in [_plain(c.value) for c in at.caption]
+    heads = [_plain(re.sub(r"<[^>]+>", "", m.value)).replace("&nbsp;", " ") for m in at.markdown
+             if "rb-dayhead" in m.value]
+    assert heads and "Fri Dec 25" not in heads
+    at = _page(monkeypatch, tmp_path, booking_tab=GROUP_TAB, gb_preset="day-camp-week", gb_needs=needs,
+               gb_dates=(XMAS, XMAS))
+    assert errors(at) == []
+    assert [_plain(i.value) for i in at.info] == ["Closed: Fri Dec 25 (Christmas Day). Pick other dates."]
+
