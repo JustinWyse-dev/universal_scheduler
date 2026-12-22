@@ -1,10 +1,10 @@
-# Demo script: four everyday tasks in 10 minutes
+# Demo script: four everyday tasks and a live TV board in 13 minutes
 
 A route through Roundup for showing it to program managers, built on four tasks from
 [UX_TASKS.md](UX_TASKS.md): the morning check (task 1), a call-out (task 2), tomorrow's ski grid (task 6)
-and the big picture (task 8). It uses the **sample data only** (invented names and groups), so it is safe on
-a projector and on the public copy at https://nac-roundup-demo.streamlit.app. Everything below is planted
-in the sample, so it is there every time.
+and the big picture (task 8), then a shift offered, picked up and shown on the TV boards. It uses the
+**sample data only** (invented names and groups), so it is safe on a projector and on the public copy at
+https://nac-roundup-demo.streamlit.app. Everything below is planted in the sample, so it is there every time.
 
 **One shared copy.** As the sidebar's **Sample data** box says, everyone using this sample data sees the
 same changes: it's one invented schedule, so what someone sends (availability, an assignment, an approval)
@@ -15,7 +15,7 @@ the public copy goes to sleep, and the first visitor wakes it, so open the link 
 present.
 
 **Each scene starts from a link and a day.** `as=` picks the role under **View as**, and `programs=` a
-program manager's programs (`rec`, `ski`). The invented schedule follows today: its two weeks take turns,
+program manager's programs (`rec`, `ski`, `equestrian`). The invented schedule follows today: its two weeks take turns,
 week after week, so each scene names its day by the weekday: **this week** is the current week, Monday to
 Sunday, and **next week** is the one after. Go to the day with the arrows beside **Today** at the top of
 Home, or pick it from the calendar that opens under the date box beside them (a date typed into the box takes
@@ -23,7 +23,10 @@ effect once you click away from it), or with the row of days on a program's page
 week to three weeks after this one, and the line under the header says where a sheet stops first ("the ski
 sheet ends Fri Jan 15"). The days and numbers below hold in the week of Mon Dec 21, 2026 and every other week
 after it (Jan 4, Jan 18, …); in the weeks between, the two weeks swap, so the scenes' days and numbers differ.
-A link without `as=` opens as this browser last left **View as** and My programs.
+On that line, Leadership, a staff member and a volunteer see "the session sheet ends Sat Jan 16", and a
+Recreation program manager sees no sheet named. **To do** counts from today, not from the day on screen: its
+numbers below are Tuesday Dec 22's. A link without `as=` opens as this browser last left **View as** and My
+programs.
 
 | Step | Task | Role | Time |
 |---|---|---|---|
@@ -32,6 +35,7 @@ A link without `as=` opens as this browser last left **View as** and My programs
 | 2 | Someone calls out | Program manager, Recreation | 2.5 minutes |
 | 3 | Tomorrow's ski grid | Program manager, Ski & Snowboard | 2 minutes |
 | 4 | The big picture | Leadership | 2 minutes |
+| 5 | Live on the TV boards | Program manager, Equestrian; a volunteer; Leadership | 3 minutes |
 | Close | What it takes to go live | | 30 seconds |
 
 ---
@@ -49,6 +53,8 @@ https://nac-roundup-demo.streamlit.app
 - This clears everyone's changes, not just yours. If a colleague is in the middle of a test on the public
   copy, tell them first. Without the code, skip this step: the sample data started over last night, so
   only today's testing can change what you see.
+- Step 5 offers a shift and assigns a lesson: run it last, or start the sample over again before you show
+  steps 1 to 4 a second time.
 
 Say: Everything here is invented. Roundup reads NAC's systems and never changes them.
 
@@ -64,7 +70,7 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   manager · Recreation**.
 - **To do** comes first: what's waiting for you, most urgent first, such as a lesson whose instructor
   can't make it, availability answers to approve, and this week's conflicts that are yours to decide
-  (**Decide … conflicts this week**: a double-booked room waits on Lodge & operations, so it isn't
+  (**Decide 12 conflicts this week**: a double-booked room waits on Lodge & operations, so it isn't
   counted here). It counts from today, not from the day on screen, so its list changes from one day to
   the next: point it out and move on. The number beside **Conflicts** in the menu counts only what is
   yours to decide, too.
@@ -86,8 +92,8 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
   and Roundup never says why. Its **Details** offers the best fit with **Assign and publish**; the lesson is
   then ✓ Ready, and the time-off conflict stays until someone checks the time off.
 - Open the **Next day** tab under the schedule (on today it reads **Tomorrow**): Thursday counted as the
-  numbers count (1 no instructor, 0 need people, 0 conflicts), then Recreation: 5 lessons · ✕ 1 needs an
-  instructor · ✓ 4 ready. Click **Open Thursday**: ✕ 1 lesson has no instructor. It's the 2:15 PM cycling
+  numbers count (1 no instructor, 0 need people, 0 conflicts, 0 staffing unknown), then Recreation: 5
+  lessons · ✕ 1 needs an instructor · ✓ 4 ready. Click **Open Thursday**: ✕ 1 lesson has no instructor. It's the 2:15 PM cycling
   club, whose instructor said they can't make it. The other four say ✓ Ready.
 - Click the cycling club. **Details** opens on **How to fix**: the best fit, why, and that adding them
   breaks no rule. Click **Assign and publish**: they're on the lesson at once and it says ✓ Ready, with
@@ -153,6 +159,14 @@ says what's short before the morning starts.
 
 https://nac-roundup-demo.streamlit.app/?as=leadership
 
+- **To do** comes first. On a computer it shows its first two rows, so the day comes up sooner: "You have 7
+  things to do. First: find an instructor for 3 lessons, first one today, 9:00 AM." Then **Find an
+  instructor for 3 lessons** and **Decide 18 conflicts this week** (Recreation 7 · Adventure 5 · Ski &
+  Snowboard 3 · Groups & Military 2 · 1 more program). **Show all 7** opens the other five, among them
+  **Decide on 5 exceptions only Leadership can approve** and two bookings whose instructor can't make it
+  (next Wednesday's 9:00 AM Snowboard lesson · A.R. and next Thursday's CY - Sample Community Club), each
+  with **Find someone**. The line under the header says "the session sheet ends Sat Jan 16 · Viewing as
+  Leadership".
 - Go to next Wednesday (the arrow beside **Today**, or the date box's calendar). Under To do, a line per
   program: Recreation (8 lessons · ✕ 1 needs an instructor · ✓ 6 ready · ? 1 staffing unknown · 1 instructor
   on time off · ⚠︎ 8 conflicts), Ski & Snowboard (all 6 lessons ready), Equestrian (6 lessons · ! 3 need
@@ -163,7 +177,9 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   conflicts**: all nine open in a pop-up, each with a suggested fix and **Details**. One of them is van V12,
   from a program manager's draft: Leadership sees drafts, because it can publish them.
 - Home shows **Time blocks** across the page's width: a row per calendar (Rec, Ski & Snowboard, Equestrian,
-  Camps, SLC School District) and a column per time block. Each cell says what's wrong in words, with its
+  Camps, SLC School District) and a column per time block. On a 1920x1080 screen the grid starts near the
+  foot of the screen: scroll down a little for every row. Ski & Snowboard's afternoon lessons start at 12:30 PM,
+  over lunch, so they sit in the 12:45–2:00 PM block ("6 lessons"). Each cell says what's wrong in words, with its
   mark: "⚠︎ Conflict" and a dashed outline on Recreation's snowshoeing and pickleball bookings and on the Camps
   Winter Club; the 2:15 PM pickleball lesson is filled red, "✕ PB · Q.G.", and says "needs an instructor";
   three Equestrian lessons have "!" and an orange fill and say "needs 1 volunteer" or "needs 2 volunteers". At
@@ -178,6 +194,50 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
 
 Say: Leadership sees the whole center and its problems in one place, and can fix any of them as a program
 manager would: what Leadership assigns or approves takes effect at once, with nothing left to approve.
+
+## 5. Live on the TV boards (3 minutes)
+
+"Someone offers a shift, a volunteer picks it up, and the board in the lobby says so." Run it on a Tuesday
+(the shift is this Wednesday's, so it is "Tomorrow" on the board) and keep two tabs or windows side by side:
+the TV board and the person using Roundup.
+
+**The lobby board.** Open https://nac-roundup-demo.streamlit.app/?board=tv and leave it open: it refreshes
+itself every 15 seconds and compares each refresh with the last, as a TV on the wall does. Today it shows
+every program's lessons (26, on 5 pages that turn by themselves), a red band "✕ 3 lessons have no instructor"
+naming them, and **Shifts to pick up**: "20 shifts in the next 7 days · 4 soonest shown", "Can you help? Ask
+the volunteer team or a program manager." The band starts tomorrow; a booking on today's board that someone
+fills says "↻ Just updated" on its own row instead.
+
+1. **Offer a spot.** As an Equestrian program manager:
+   https://nac-roundup-demo.streamlit.app/needs?as=manager&programs=equestrian. Open the **Volunteers** tab
+   (39 spots to fill, 28 bookings need volunteers, 21 spots within 3 days). Under the table, in **Offer a
+   spot to volunteers**, pick "Private lesson · J.J. · Wed Dec 23, 3:00 PM–3:50 PM" and click **Offer this
+   shift**. In the pop-up, click **Offer it to 6 volunteers**: "Offered Private lesson · J.J., Wed Dec 23,
+   3:00 PM–3:50 PM to 6 people. It's at the top of their Home now; the first to confirm gets it." Close it.
+2. **The board.** Within 15 seconds the lesson in **Shifts to pick up** carries "! 1 volunteer spot",
+   "Offered on Home" and "↻ Just updated", then "Tomorrow 3:00 PM Private lesson", on three lines, whole. It
+   never says to whom.
+3. **Pick it up.** As the volunteer Lark S.: https://nac-roundup-demo.streamlit.app/?as=volunteer (it opens on
+   Lark S.; otherwise pick Lark S. under **View as**). To do: "You have 3 things to do. First: pick up Private
+   lesson · J.J., tomorrow." Click **Pick it up**, then **Confirm** in **Take this shift?**: "It's yours:
+   Private lesson · J.J., Wed Dec 23, 3:00 PM–3:50 PM. It's on your schedule, confirmed." Lark's other two
+   things to do are shifts to confirm: two this weekend (**Confirm both**) and four next week.
+4. **The board again.** Within 15 seconds: "✓ Just filled: Private lesson, Tomorrow 3:00 PM", never by whom,
+   and the band says 19 shifts.
+5. **The ski board.** Open https://nac-roundup-demo.streamlit.app/?board=ski-tv in the TV tab: Ski &
+   Snowboard's 12 lessons on 2 pages, "9 shifts in the next 7 days", "Can you help? Ask a program manager."
+   As Leadership, open **Assignments** (https://nac-roundup-demo.streamlit.app/assign?as=leadership), on
+   **Needs someone** ("28 bookings still need someone"). Under **Friday, December 25**, click **Assign** beside
+   "Ski lesson · B.H.", pick **Person** "Isle Sitzmark · At work and free · Usually works then" and click
+   **Assign and publish**: "Assigned: Isle Sitzmark on Ski lesson · B.H. It's on Home and the Calendar now, and
+   on the TV board within 15 seconds." Leadership's yes is final: nothing waits for approval. The ski board
+   says "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM" and 8 shifts.
+6. If there's time, a staff member's Home: https://nac-roundup-demo.streamlit.app/?as=staff opens on Alpine
+   Powder: "You have 5 things to do. First: confirm Ski & Snowboard shift · supervisor AM/PM, tomorrow.", each
+   with **Confirm**, and their availability for Jan 18 – Feb 14 to send.
+
+Say: Everyone signs in and sees their own To do. A shift offered in Roundup reaches the right people, the
+first to confirm gets it, and the board on the wall says so without naming anyone.
 
 ## Close: what it takes to go live (30 seconds)
 

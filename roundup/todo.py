@@ -767,7 +767,8 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
         depts = dict(zip(ctx.snap.events["event_id"], ctx.snap.events["department"]))
         by_dept = rest["event_ids"].map(lambda e: depts.get(e[0], "") if len(e) else "").replace("", "Other")
         counts = by_dept.value_counts()
-        detail = " · ".join(f"{d} {n}" for d, n in counts.head(4).items()) + (
+        # Each program kept with its count by a no-break space: "Ski & Snowboard 3" never leaves its 3 alone.
+        detail = " · ".join(d + "\u00a0" + str(n) for d, n in counts.head(4).items()) + (
             f" · {plural(len(counts) - 4, 'more program')}" if len(counts) > 4 else "")
         found = _conflicts(rest, today, "conflicts", f"Decide {plural(len(rest), 'conflict')} this week", detail)
         out += [found] if found else []

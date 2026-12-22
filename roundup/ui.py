@@ -2032,9 +2032,12 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
 /* Each source's "as of" */
 .rb-sources {{ list-style:none; margin:.2rem 0; padding:0; }}
-.rb-sources li {{ display:flex; gap:.6rem; justify-content:space-between; padding:.3rem 0;
+/* The name and its time side by side; where both can't fit (a phone with extra-large text), the time goes on a
+   line of its own under the name, at the right, instead of past the row's edge. */
+.rb-sources li {{ display:flex; flex-wrap:wrap; gap:.15rem .6rem; justify-content:space-between; padding:.3rem 0;
   border-bottom:1px solid var(--rb-border); font-size:.88rem; }}
-.rb-sources li span:last-child {{ text-align:right; color:var(--rb-muted); }}
+.rb-sources li span:first-child {{ flex:1 1 8rem; }}
+.rb-sources li span:last-child {{ margin-left:auto; text-align:right; color:var(--rb-muted); }}
 .rb-sources li.rb-stale span:last-child {{ color:var(--rb-ink); font-weight:700; }}
 /* The time-block overlay on Home: every block of the day across, every calendar down. The calendars' column
    keeps 9.5rem (a fixed table takes its widths from the first row, the header) and each block keeps room for
@@ -2528,7 +2531,8 @@ def header(ctx: Context) -> None:
         early = stops_early(snap, times, ctx.view.programs)
         if early:
             bits.append(html.escape(keep_together(early)))
-    bits.append(html.escape(ctx.view.viewing_as))
+    # "Staff member · Alpine Powder": a narrow header never starts a line with its "·".
+    bits.append(html.escape(keep_together(ctx.view.viewing_as)))
     st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
                 + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
                 unsafe_allow_html=True)
@@ -2840,6 +2844,7 @@ def source_label(ev) -> str:
             "equestrian_schedule": "Equestrian session sheet (imported file)"
                                    + (" and Outlook · NAC Equestrian" if " + " in str(ev["calendar"]) else ""),
             "school_district": f"{C.SCHOOL_DISTRICT_LABEL} schedule (manual import)",
+            "ski_coverage": "Ski lesson coverage sheet (imported file)",
             "roundup": "Planned in Roundup (a duty)"}.get(ev["source"], ev["source"])
 
 
@@ -2848,7 +2853,7 @@ def source_name(source: str) -> str:
     return {"outlook": "Outlook", "portal": "Salesforce", "group_estimates": "Salesforce", "lodge": "Booker25",
             "manual": "the manual drop", "ski_schedule": "the ski sheet",
             "equestrian_schedule": "the Equestrian session sheet", "school_district": "the school schedule",
-            "roundup": "Roundup"}.get(str(source), "its source")
+            "ski_coverage": "the lesson coverage sheet", "roundup": "Roundup"}.get(str(source), "its source")
 
 
 # A suggested next step for each kind of "needs attention" item.
