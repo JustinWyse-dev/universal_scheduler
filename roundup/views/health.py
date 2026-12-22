@@ -1,6 +1,7 @@
 """About the data: what was loaded, what couldn't be read, and what still needs a decision."""
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 from pathlib import Path
@@ -231,6 +232,27 @@ def _for_admin(ctx: ui.Context) -> None:
         # Side by side, with nothing after a long one that could be left on a line of its own once it wraps.
         return " ".join(c(n) for n in each)
 
+    def on_off(flag) -> str:
+        return "on" if flag else "off"
+
+    def is_set(value) -> str:
+        return "set" if str(value or "").strip() else "not set"
+
+    # The ski switches: what each does and whether it is on, then its setting's name (words first, so a phone's
+    # bullet sits beside them, not beside a long name broken over lines). ROUNDUP_MATCH_KEY is a secret kept where
+    # Roundup runs: only whether it is set, never its value.
+    switches = "".join(f"\n  - {words}: {state}{ui.NBSP}· {c(name)}" for words, state, name in (
+        ("Matching each lesson to its booking", on_off(C.SKI_AUDIT_PARTICIPANTS), "ROUNDUP_SKI_AUDIT_PARTICIPANTS"),
+        ("Each lesson's discipline, on the Audit only", on_off(C.SKI_AUDIT_DISCIPLINE),
+         "ROUNDUP_SKI_AUDIT_DISCIPLINE"),
+        ("The instructors' page with real data", on_off(C.SKI_INSTRUCTOR_VIEW_REAL), "ROUNDUP_SKI_INSTRUCTOR_VIEW"),
+        ("The key that matches a lesson to its booking", is_set(os.environ.get("ROUNDUP_MATCH_KEY")),
+         "ROUNDUP_MATCH_KEY"),
+        ("The lesson coverage sheet's link", is_set(C.SHEET_LINKS.get("ski_coverage")), "ROUNDUP_SKI_COVERAGE_URL"),
+        ("A link to one tab of the ski sheet", is_set(C.SKI_SHEET_TAB_URL), "ROUNDUP_SKI_SHEET_TAB_URL")))
+    sample = (" (the sample data matches each lesson to its booking and shows disciplines either way)"
+              if ctx.snap.mode == "sample" else "")
+
     lines = [
         f"**How Salesforce is read:** {c('docs/ARCHITECTURE.md')}",
         f"**Subject patterns** (unparsed events): {c('roundup/sources/outlook.py')}",
@@ -240,6 +262,15 @@ def _for_admin(ctx: ui.Context) -> None:
         f"**Rooms and places**, in {config}: {names('LOCATIONS', 'ROOM_MAILBOXES')}",
         f"**Staff roles and departments** set by hand, in the data folder: {c('staff_overrides.csv')}",
         "**The ski sheet:** the README has the command that imports it.",
+        "**Ski check-offs, lesson coverage and Salesforce's ski bookings**, files in the data folder: "
+        + names(C.SKI_CHECKOFFS_FILE, C.SKI_COVERAGE_FILE, C.SKI_BOOKINGS_FILE) + ", each imported with "
+        + c("python -m roundup.import_schedule") + " and its kind: "
+        + names("ski-checkoffs", "ski-coverage", "ski-bookings"),
+        f"**Copies of the ski sheet and the ski bookings** that show what changed: {c('snapshots/')} in the data "
+        f"folder, each kept {ui.plural(C.SNAPSHOT_KEEP_DAYS, 'day')}",
+        f"**The check-offs each kind of ski lesson needs:** the {c('[[ski_checkoff]]')} tables in "
+        f"{c('roundup/rules_catalog.toml')}",
+        f"**Ski switches**, set where Roundup runs{sample}:{switches}",
         f"**Rules and their numbers:** {c('roundup/rules_catalog.toml')}",
         f"**Season boundaries, ski lesson times and support ratios** (marked TO CONFIRM), in {config}: "
         + names("SEASONS", "SKI_HALF_DAYS", "SUPPORT_RATIO"),
@@ -269,7 +300,9 @@ def _rules_catalog() -> None:
                "“TO CONFIRM” means NAC hasn't signed off on the numbers yet.")
     sev = {"conflict": "⚠︎ Conflict", "check": "ⓘ To check"}
     table = pd.DataFrame([{
-        "Rule": r.name, "What it checks": r.description, "Kind": sev.get(r.severity, r.severity),
+        # A ski rule's label first ("AUD-01 · Booked in Salesforce, not on the ski sheet"), as the Audit names it.
+        "Rule": f"{r.label} · {r.name}" if r.label else r.name, "What it checks": r.description,
+        "Kind": sev.get(r.severity, r.severity),
         "Programs": ", ".join(r.programs) or "All",
         "Numbers": ", ".join(f"{k.replace('_', ' ')} {_fmt(v)}" for k, v in r.settings.items()),
         "Source": r.source, "Exception approved by": r.exception_approver or "—",

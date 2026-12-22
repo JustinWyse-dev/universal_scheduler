@@ -304,6 +304,235 @@ status = "confirmed"
 max_age_hours = 24
 
 # ---------------------------------------------------------------------------
+# Ski & Snowboard (the ski scheduler, call on Dec 18, 2026). The Audit's checks (label AUD-01 to AUD-12), the
+# must-rules they enforce, and the preferences (SKI-PREF-01 to 03). None of them is in rules.CHECKS: the Audit,
+# Who could cover and the ski screens run them (roundup/skiaudit.py, skicover.py, skidays.py), each reading its
+# on/off, severity and numbers here at call time, so a change on Conflicts > Rules applies at once.
+# ---------------------------------------------------------------------------
+[[rule]]
+id = "ski_aud_01"
+label = "AUD-01"
+name = "Booked in Salesforce, not on the ski sheet"
+description = "A ski lesson booked in Salesforce that belongs on the schedule has no row on that day's grid of the ski sheet."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_02"
+label = "AUD-02"
+name = "On the ski sheet, not booked in Salesforce"
+description = "A lesson on the ski sheet's grid has no booking in Salesforce that belongs there: it was cancelled, never booked or can't be found."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_03"
+label = "AUD-03"
+name = "Still marked offered on the ski sheet"
+description = "A lesson on the grid still has the offered color while its booking in Salesforce is already registered."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "ski_aud_04"
+label = "AUD-04"
+name = "Cancelled request still on the ski sheet"
+description = "A waitlist place or request cancelled in Salesforce is still on the ski sheet's grid."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_05"
+label = "AUD-05"
+name = "Different time from Salesforce"
+description = "A lesson starts at another time, or in another half-day, on the ski sheet than in Salesforce."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_06"
+label = "AUD-06"
+name = "Different resort from Salesforce"
+description = "A lesson is at another resort on the ski sheet than in Salesforce."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "ski_aud_07"
+label = "AUD-07"
+name = "Different kind of lesson from Salesforce"
+description = "A lesson is another kind on the ski sheet than in Salesforce: an equipment lesson against one that isn't, or another discipline when both say which."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "ski_aud_08"
+label = "AUD-08"
+name = "Instructor not checked off for the lesson"
+description = "A lesson's instructor isn't checked off for that kind of lesson on the check-off sheet."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "ski_aud_09"
+label = "AUD-09"
+name = "Instructor can't teach the lesson then"
+description = "A lesson's instructor isn't on that day's grid, is on approved time off, has two lessons in one half-day, or was approved for a sub the sheet doesn't show yet."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_10"
+label = "AUD-10"
+name = "Ski lesson needs an instructor"
+description = "A lesson on the grid has no instructor, or only one from a draft that isn't published yet."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_11"
+label = "AUD-11"
+name = "Group booked with no participants listed"
+description = "A group booking in Salesforce lists no participants yet. A reminder only."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_aud_12"
+label = "AUD-12"
+name = "Deer Valley instructor changed late"
+description = "A Deer Valley lesson's instructor changed between two copies of the ski sheet, close to the lesson's start. How close uses the hours set in “Deer Valley instructor change needs a call”."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "ski_available"
+name = "Ski instructor on the grid and free"
+description = "An instructor teaches only on a day they're on the ski sheet's grid, and never on approved time off. The Audit's AUD-09 check finds a lesson that breaks it."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_checked_off"
+name = "Ski instructor checked off"
+description = "An instructor teaches only the kinds of lesson they're checked off for. The Audit's AUD-08 check finds a lesson that breaks it."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_one_lesson_per_half"
+name = "One ski lesson per half-day"
+description = "An instructor teaches at most one lesson in each half-day. The Audit's AUD-09 check finds a lesson that breaks it."
+programs = ["SKI"]
+severity = "conflict"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "confirmed"
+
+[[rule]]
+id = "ski_dv_change"
+name = "Deer Valley instructor change needs a call"
+description = "Changing a Deer Valley lesson's instructor this close to its start means a call to Deer Valley. The Audit's AUD-12 check finds a change made that late, and Who could cover says so before one is made."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+hours = 48
+
+[[rule]]
+id = "ski_request_notice"
+name = "Lesson coverage asked for in good time"
+description = "An instructor asks for a lesson to be covered at least this many days ahead."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+days = 14
+
+[[rule]]
+id = "ski_pref_01"
+label = "SKI-PREF-01"
+name = "Few instructors for each participant"
+description = "A participant has no more than this many different instructors in the next two weeks. Counted only while Roundup matches each lesson to its booking."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+max_instructors = 3
+
+[[rule]]
+id = "ski_pref_02"
+label = "SKI-PREF-02"
+name = "One resort a day for each instructor"
+description = "An instructor teaches at one resort a day where possible. The home mountain counts as a resort."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+
+[[rule]]
+id = "ski_pref_03"
+label = "SKI-PREF-03"
+name = "Equipment lessons shared out over the week"
+description = "No instructor teaches more than this many equipment lessons in a week. While the number is 0, nothing is flagged."
+programs = ["SKI"]
+severity = "check"
+source = "Ski & Snowboard scheduler, call on Dec 18, 2026"
+exception_approver = "Program manager"
+status = "TO CONFIRM"
+[rule.settings]
+weekly_equipment_max = 0
+
+# ---------------------------------------------------------------------------
 # Allowed double-bookings: still shown (as "Approved"), never counted as a conflict.
 # A program manager can also approve a single double-booking on the Conflicts page.
 # ---------------------------------------------------------------------------
@@ -357,4 +586,40 @@ status = "TO CONFIRM"
 department = "Ski & Snowboard"
 goal = "Run the TV board upstairs for two weeks alongside the sheet."
 checks_off = []
+status = "TO CONFIRM"
+
+# ---------------------------------------------------------------------------
+# Ski check-offs: a lesson's discipline (a generic term, never a person's) -> the check-off sheet's columns that
+# let an instructor teach it (any one of them). Read by catalog.ski_checkoffs(); compared without case, hyphens
+# or extra spaces. A discipline with no table here has no mapping: Who could cover and the Audit say "Can't
+# check: no mapping." and never count it as checked off. "slider" is left out on purpose until NAC confirms it.
+# ---------------------------------------------------------------------------
+[[ski_checkoff]]
+discipline = "bi-ski"
+checkoffs = ["Bi-ski"]
+status = "TO CONFIRM"
+
+[[ski_checkoff]]
+discipline = "mono-ski"
+checkoffs = ["Mono-ski"]
+status = "TO CONFIRM"
+
+[[ski_checkoff]]
+discipline = "two-track"
+checkoffs = ["Two-track"]
+status = "TO CONFIRM"
+
+[[ski_checkoff]]
+discipline = "snowboard"
+checkoffs = ["Snowboard"]
+status = "TO CONFIRM"
+
+[[ski_checkoff]]
+discipline = "ski bike"
+checkoffs = ["Ski bike"]
+status = "TO CONFIRM"
+
+[[ski_checkoff]]
+discipline = "VI"
+checkoffs = ["VI"]
 status = "TO CONFIRM"
