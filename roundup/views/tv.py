@@ -1,6 +1,7 @@
-"""The TV boards. `?board=ski-tv`: Ski & Snowboard, on the screen upstairs. `?board=tv`: every program
-(or `&programs=equestrian,rec`), for the lobby. "View as: Display (TV board)": every program, or the
-ones picked under My programs.
+"""The TV boards. `?board=ski-tv`: Ski & Snowboard, on the screen upstairs: the ski sheet's lessons only, under a
+red band of the days that need an instructor and a quieter line of the days with lessons requested (roundup/tv.py
+ski_board). `?board=tv`: every program (or `&programs=equestrian,rec`), for the lobby. "View as: Display (TV
+board)": every program, or the ones picked under My programs.
 
 Built for a 1920x1080 screen read from 4-5 m: body text at least 32px, no menus, nothing to click. It
 pages through the day on a timer (C.TV_PAGE_SECONDS), each page holding as many lessons as fit: a lesson with
@@ -12,7 +13,8 @@ scrolling. It is live and always shows now: today in Utah, on the server's Utah 
 "Tomorrow" or "Next". The schedule (with Roundup's published plans) reloads every C.TV_REFRESH_SECONDS
 without reloading the page, so a change made in Roundup reaches the wall within seconds; "Live · refreshed
 4:25:30 PM" under the clock changes at every reload. A banner says when the data behind it is older than
-C.TV_STALE_MINUTES (real data only). Along the bottom, "Shifts to pick up": what still needs an instructor,
+C.TV_STALE_MINUTES (real data only). Along the bottom of the every-program board (never the ski board, which
+has no volunteer content), "Shifts to pick up": what still needs an instructor,
 staff or volunteers in the coming days (roundup/tv.open_shifts, the bookings Open needs lists), and whom to
 ask (`how_to_help`): the volunteer team for volunteer spots, a program manager for an instructor or staff.
 One a program manager offered in Roundup says "Offered on Home" and leaves the band once someone takes it;
@@ -34,7 +36,7 @@ import html
 import ipaddress
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import streamlit as st
@@ -158,6 +160,31 @@ def _needs_band(needs: list[tv.Row]) -> str:
     n = len(needs)
     return (f"<section class='tv-needs' aria-label='No instructor'><h2><span aria-hidden='true'>✕ </span>"
             f"{n} {'lesson has' if n == 1 else 'lessons have'} no instructor</h2><ul>{items}{more}</ul></section>")
+
+
+DAYS_HEAD = "Days that need an instructor"
+
+
+def _days_band(days: list, shown: int) -> str:
+    """The ski board's red band, on top: "✕ Days that need an instructor" beside one line a day (skidays.line_words),
+    the soonest `shown`, then "+ N more days" (tv.day_parts). Nothing without a day."""
+    if not days:
+        return ""
+    more = " class='tv-more'"
+    items = "".join(f"<li{more if p.startswith('+ ') else ''}>{_e(ui.keep_counts(p))}</li>"
+                    for p in tv.day_parts(days, shown))
+    return (f"<section class='tv-days' aria-label='{DAYS_HEAD}'><h2><span aria-hidden='true'>✕ </span>"
+            f"{DAYS_HEAD}</h2><ul>{items}</ul></section>")
+
+
+def _wait_band(waitlist: list) -> str:
+    """The ski board's quieter line under the red band: the days with lessons requested in Salesforce ("Sat Dec 19 ·
+    6 lessons requested"), the soonest C.SKI_TV_WAITLIST_SHOWN, then "+ N more days" (tv.waitlist_parts). Each day
+    stays whole on a line, and no line starts with "·". Nothing without a day."""
+    if not waitlist:
+        return ""
+    parts = "&nbsp;· ".join(f"<span>{_e(p)}</span>" for p in tv.waitlist_parts(waitlist))
+    return f"<section class='tv-wait' aria-label='Days with lessons requested'>{parts}</section>"
 
 
 def _when(start, now: datetime | None) -> str:
@@ -291,7 +318,12 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
 
     `per_page`: how much a page holds (tv.pages). By default C.TV_ROWS_PER_PAGE, less one for each band above or
     below the lessons (out of date, no instructor, shifts to pick up) and for the note under the clock: each takes
-    about a row's height or more, and without it a plain row's two lines had no air above or below them."""
+    about a row's height or more, and without it a plain row's two lines had no air above or below them.
+
+    The ski board (`board.ski`, tv.ski_board) has two bands of its own in place of the "no instructor" one: the days
+    that need an instructor (red, on top) and the days with lessons requested (a quieter line under it). Each takes
+    rows by its lines (tv.band_rows), and a page keeps C.SKI_TV_MIN_ROWS rows for lessons (tv.ski_bands: the waitlist
+    line goes first, then the red band shortens a day at a time)."""
     now = now or data.mountain_now()
     stale = ""
     if stale_minutes:
@@ -300,10 +332,18 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
                else f"{hours / 24:.0f} days")
         stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠︎ </span>This board may be out of date: "
                  f"the {source.lower()} behind it is {age} old. Changes since then aren't shown.</div>")
-    needs = _needs_band(board.needs)
     band = _shifts_band(shifts or [], now, changes=changes, home=home)
-    bands = sum(1 for x in (stale, needs, band, note) if x)
-    cap = max(1, per_page or (C.TV_ROWS_PER_PAGE - bands))
+    fixed = sum(1 for x in (stale, band, note) if x)
+    if board.ski:
+        shown, wait_on = tv.ski_bands(board.days, board.waitlist, fixed)
+        needs = _days_band(board.days, shown)
+        wait = _wait_band(board.waitlist) if wait_on else ""
+        taken = (fixed + tv.band_rows(tv.red_lines(board.days, shown))
+                 + (tv.band_rows(tv.wait_lines(board.waitlist)) if wait else 0))
+    else:
+        needs, wait = _needs_band(board.needs), ""
+        taken = fixed + (1 if needs else 0)
+    cap = max(1, per_page or (C.TV_ROWS_PER_PAGE - taken))
     screens = tv.pages(board.rows, cap)
     n = len(screens)
     # A page is a grid of half-rows: a plain row takes two, a row with more lines more (span), and a page's rows
@@ -357,7 +397,7 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
       {live}
       {changed}{asof}{aside}</div>
   </header>
-  {stale}{needs}
+  {stale}{needs}{wait}
   {table}
   {band}
   <footer class="tv-foot"><div>{left}</div><div class="tv-crew">{crew}</div>{pager}</footer>
@@ -476,6 +516,19 @@ def page_css(kiosk: bool) -> str:
 .tv-needs h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap; }}
 .tv-needs ul {{ display: flex; flex-wrap: wrap; gap: .25em 1.2em; margin: 0; padding: 0; list-style: none; font-size: .85em; }}
 .tv-needs li b {{ font-variant-numeric: tabular-nums; }}
+/* The ski board's days that need an instructor: the same red, its heading beside one line a day, then "+ N more
+   days" (tv.red_lines counts them, tv.DAY_CHARS to a line). Its lines are the board's body size, at least 32 px on
+   the TV: what they say is the band. */
+.tv-days {{ background: var(--red); color: #FFFFFF; padding: .35em 1em .4em; border-left: .45em solid #FFFFFF;
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .1em 1.2em; align-items: baseline; }}
+.tv-days h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap;
+  line-height: 1.15; }}
+.tv-days ul {{ margin: 0; padding: 0; list-style: none; font-size: 1em; font-weight: 600; line-height: 1.2; }}
+.tv-days .tv-more {{ font-weight: 400; }}
+/* Under it, quieter: the days with lessons requested, a day never split across two lines. */
+.tv-wait {{ background: var(--navy); color: #FFFFFF; padding: .3em 1em; border-left: .45em solid var(--muted);
+  font-size: .8em; line-height: 1.2; }}
+.tv-wait span {{ white-space: nowrap; }}
 /* Shifts to pick up, along the bottom: white so it reads as an ask, a green edge (an offer to help, not an
    alarm); each need says itself in words, red with "✕" for nobody to teach or run it, orange with "!" for
    volunteer spots. */
@@ -607,7 +660,8 @@ def page_css(kiosk: bool) -> str:
   .tv-who {{ grid-area: who; }} .tv-where {{ grid-area: where; }}
   .tv-who, .tv-where {{ font-size: 1em; }}
   .tv-pager {{ display: none; }}
-  .tv-shifts, .tv-shifts ul {{ grid-template-columns: minmax(0, 1fr); }}
+  .tv-shifts, .tv-shifts ul, .tv-days {{ grid-template-columns: minmax(0, 1fr); }}
+  .tv-days h2 {{ white-space: normal; }}
   .tv-shifts li, .tv-name {{ display: block; overflow: visible; }}
   .tv-shifts-head p {{ white-space: normal; }}
 }}
@@ -632,12 +686,15 @@ def board_title(departments: list[str] | None) -> str:
 @dataclass
 class Wall:
     """One refresh of a board (`wall`): what it shows, the picture tv.track keeps for the next refresh, and the
-    HTML that goes on the wall."""
+    HTML that goes on the wall. `unmatched`: on the ski board, {day: {campaign title: (offerings, booked)}} for
+    today and the day it shows: Salesforce's ski lesson offerings with bookings and no lesson on the sheet
+    (tv.unmatched_offerings), never on the wall, only in the log (`note_unmatched`)."""
     board: tv.Board
     shifts: list[tv.Shift]
     changes: tv.Changes
     picture: dict
     html: str
+    unmatched: dict = field(default_factory=dict)
 
 
 def wall(snap, plans, now: datetime, *, ski: bool = False, departments: list[str] | None = None,
@@ -645,36 +702,57 @@ def wall(snap, plans, now: datetime, *, ski: bool = False, departments: list[str
          note: str = "") -> Wall:
     """The board at `now` (Utah's wall time) from `snap`, the schedule with Roundup's published plans in it
     (ui.load_planned), and `plans`, for the shifts a program manager offered in Roundup. `ski`: the Ski &
-    Snowboard board from the ski sheet; otherwise every program, or `departments`. `seen`: the picture the last
-    refresh kept (tv.track), None the first time; `last_change`, `home` and `note` as board_html has them.
+    Snowboard board, the ski sheet's lessons only (tv.ski_board): never the department's other bookings, and no
+    "Shifts to pick up" band; otherwise every program, or `departments`. `seen`: the picture the last refresh kept
+    (tv.track), None the first time; `last_change`, `home` and `note` as board_html has them.
 
     Pure: it reads `snap` and changes nothing in it (it is the snapshot every page shares, and every frame in it
     comes through as it was), so a test can build exactly what goes on the wall."""
-    # Only names on the horse roster are shown, as horses (with Roundup's own roster additions in it).
-    horses = tv.horse_names(snap.resources)
+    unmatched: dict = {}
     if ski:
-        board = tv.build(snap.events, snap.staff, now.date(), now)
-        if not board.rows:
-            board = tv.board_for(snap.events, snap.staff, now, [TITLE], horses=horses)
+        board = tv.ski_board(snap.events, snap.staff, now, getattr(snap, "ski_rows", None))
         stamp, source, stale_from = snap.ski_imported_at or snap.refreshed_at, "Ski sheet", snap.ski_imported_at
-        programs = [TITLE]
+        shifts: list[tv.Shift] = []
+        # Salesforce's lessons the board doesn't show, today and on the day it shows (today's are the ones a missing
+        # sheet day leaves out when the board has moved on to the next day with lessons): for the log only.
+        for day in dict.fromkeys((now.date(), board.day)):
+            found = tv.unmatched_offerings(snap.events, day)
+            if found:
+                unmatched[day] = found
     else:
-        board = tv.board_for(snap.events, snap.staff, now, list(departments or []) or None, horses=horses)
+        # Only names on the horse roster are shown, as horses (with Roundup's own roster additions in it).
+        board = tv.board_for(snap.events, snap.staff, now, list(departments or []) or None,
+                             horses=tv.horse_names(snap.resources))
         stamp, source, stale_from = snap.refreshed_at, "Schedule", snap.refreshed_at
-        programs = list(departments or []) or None
-    # The board's own rows already say what each still needs ("! Needs 1 more staff", "No instructor"), so the
-    # band lists the rest: duties planned in Roundup and the coming days. Shifts a program manager offered in
-    # Roundup say so (read from the store, nothing written; never who was asked or who took one). One taken
-    # is filled in the plans, so it leaves the band at the next reload.
-    vols = set(snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"]) if not snap.staff.empty else set()
-    shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows},
-                            offered=offers.open_event_ids(plans), volunteer_ids=vols)
+        # The board's own rows already say what each still needs ("! Needs 1 more staff", "No instructor"), so the
+        # band lists the rest: duties planned in Roundup and the coming days. Shifts a program manager offered in
+        # Roundup say so (read from the store, nothing written; never who was asked or who took one). One taken
+        # is filled in the plans, so it leaves the band at the next reload.
+        vols = set(snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"]) if not snap.staff.empty else set()
+        shifts = tv.open_shifts(snap.events, now, departments=list(departments or []) or None,
+                                skip={r.event_id for r in board.rows}, offered=offers.open_event_ids(plans),
+                                volunteer_ids=vols)
     picture, changes = tv.track(seen, board, shifts, snap.events, now)
     page = board_html(board, as_of=ui.fmt_stamp(stamp), reduce=reduce, sample=snap.mode == "sample",
                       stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
                       title=TITLE if ski else board_title(list(departments or [])), source=source,
                       shifts=shifts, changes=changes, last_change=last_change, home=home, note=note)
-    return Wall(board, shifts, changes, picture, page)
+    return Wall(board, shifts, changes, picture, page, unmatched)
+
+
+def note_unmatched(unmatched: dict, last=None):
+    """Log the ski board's Salesforce lesson offerings with bookings and no lesson on the sheet (Wall.unmatched), one
+    line a day: counts by campaign title, never a name, and only when they differ from `last` (what this wall logged
+    before), so a wall refreshing every few seconds says it once. A warning, so the server's log keeps it with no
+    logging set up (the sheet may be missing that day). Returns what to keep as `last`."""
+    mark = tuple((str(day), tuple(sorted(found.items()))) for day, found in sorted(unmatched.items())) or None
+    if mark is not None and mark != last:
+        for day, found in sorted(unmatched.items()):
+            said = "; ".join(f"{title}: {n} {'offering' if n == 1 else 'offerings'}, {booked} booked"
+                             for title, (n, booked) in sorted(found.items()))
+            _LOG.warning("Ski TV board, %s: Salesforce has ski lessons booked with no lesson on the ski sheet, not "
+                         "shown (%s).", day, said)
+    return mark
 
 
 def _follow_new_code() -> None:
@@ -719,6 +797,9 @@ def _refresh(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: 
                  home=home_address(_host() if shows_own_address(snap.mode) else "",
                                    st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS))
     st.session_state[key] = shown.picture
+    if ski:
+        logged = f"_tv_unmatched:{snap.mode}"
+        st.session_state[logged] = note_unmatched(shown.unmatched, st.session_state.get(logged))
     return shown.html
 
 

@@ -1,38 +1,46 @@
 """The TV boards: today's lessons for a screen people read from across the room.
 
-Two boards, one look. `build()` is the Ski & Snowboard board from the ski sheet (the TV upstairs,
-`?board=ski-tv`). `board_for()` is every program on Roundup's schedule, or the ones asked for (the lobby,
-`?board=tv`, and "View as: Display"): the same merged schedule every page reads, published Roundup plans
-included, so an instructor assigned in Roundup is on the wall at the next refresh. Once the day's last
-lesson is over it shows the next day with lessons within C.TV_LOOK_AHEAD_DAYS, labelled "Tomorrow" or
-"Next", so the wall says what comes next.
+Two boards, one look. `ski_board()` is the Ski & Snowboard board (the TV upstairs, `?board=ski-tv`): the ski
+sheet's lessons only (skidays.lessons on the merged schedule, so a published Roundup assignment is on it), never
+another program, a team, a Salesforce offering or the department's other bookings; the days that need an
+instructor in the posted window pinned on top (skidays.day_lines), the days with lessons requested in Salesforce
+under them (`waitlist_days`), and today's lessons below, the ones with no instructor first. `board_for()` is every
+program on Roundup's schedule, or the ones asked for (the lobby, `?board=tv`, and "View as: Display"): the same
+merged schedule every page reads, published Roundup plans included, so an instructor assigned in Roundup is on the
+wall at the next refresh. Once the day's last lesson is over either shows the next day with lessons within
+C.TV_LOOK_AHEAD_DAYS, labelled "Tomorrow" or "Next", so the wall says what comes next (the ski board from
+C.SKI_TV_ROLLOVER_AT too, with C.SKI_TV_ROLLOVER on).
 
 The wall agrees with the rest of Roundup. Each booking shows once (`one_each`, which is twins.fold: a
 Salesforce offering and its Outlook or sheet twin are one row, the one that says who teaches). Each lesson
 says what it still needs in readiness's words, worked out from the events as loaded: a row that took in a
 Salesforce twin shows the more cautious status of the two (twins.cautious), and the band carries the twin's
 needs (twins.needs_of), so a staff gap only Salesforce knows about still reaches the wall. The "Shifts to
-pick up" band (`open_shifts`) lists the bookings Open needs lists, less the ones on the board above it.
+pick up" band (`open_shifts`) lists the bookings Open needs lists, less the ones on the board above it (the
+every-program board only).
 
 Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens by
 weight (`weight()`: a row with more lines takes more of a screen, so rows never run onto each other). The page
-that draws it is `views/tv.py`; tests are in `tests/test_tv.py`.
+that draws it is `views/tv.py`; tests are in `tests/test_tv.py`, the ski board's in `tests/test_ski_tv.py`.
 
 Privacy (the board hangs where anyone can read it): instructor names, rider initials, head counts and horse
 names only (a horse is a name on the horse roster, `horse_names`: never other equipment). Never notes,
 support needs, contact details or a participant's or organization's name. Volunteers are counted, not
-named. A lesson title whose rider part doesn't look like initials is cut down to initials here as well, so a
-slip in the sheet can't put a name on the wall.
+named; the ski board doesn't count them either. A lesson title whose rider part doesn't look like initials is
+cut down to initials here as well, so a slip in the sheet can't put a name on the wall. The ski board says no
+more about a lesson than its section-level type ("Equipment lesson"): never a discipline, a support need or an
+appointment or HandsOn Connect number.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import away, calendars, planning, readiness, twins
+from . import away, calendars, planning, readiness, skidays, skisync, twins
 from . import config as C
 from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
@@ -60,6 +68,8 @@ class Row:
     family: str = ""       # its color family (config.CALENDAR_FAMILIES), for the dot beside the word
     short: str = ""        # what it is still short, in readiness's words: "Needs 1 more staff", "Needs 1 horse"
     horses: list[str] = field(default_factory=list)  # the horses on it: names on the horse roster, nothing else
+    section: str = ""      # the ski board: the sheet's section-level type, "Ski", "Snowboard", "Equipment" or "Session"
+    resort: str = ""       # the ski board: its resort's code (C.SKI_RESORTS, "DV"); "" is the home mountain
 
 
 @dataclass
@@ -76,6 +86,10 @@ class Board:
     ahead: bool = False                  # today is over: these rows are `day`, the next day with lessons
     today_done: int = 0                  # with `ahead`: how many lessons today had
     next_first: pd.Timestamp | None = None  # with `next_day`: when its first lesson starts
+    # The ski board (`ski_board`): its bands in place of the "no instructor" one, and no shifts band.
+    ski: bool = False
+    days: list = field(default_factory=list)       # skidays.DayLine: the posted window's days that need an instructor
+    waitlist: list = field(default_factory=list)   # (day, lessons requested) in the posted window, soonest first
 
 
 def initials(text: str) -> str:
@@ -137,9 +151,15 @@ def _volunteers(ev, vols) -> int:
     return len({s for s in ev["staff"] if s in vols} | set(planning.volunteers_added(ev)))
 
 
-def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -> Board:
+def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime, *,
+          ski_rows: pd.DataFrame | None = None) -> Board:
     """Everything the board shows for `day`, with each lesson's state at `now`; once none are left, the next
-    day with lessons on the sheet within C.TV_LOOK_AHEAD_DAYS."""
+    day with lessons on the sheet within C.TV_LOOK_AHEAD_DAYS.
+
+    `ski_rows` (the snapshot's ski_rows): the ski sheet's lessons only, as the ski board shows them (`ski_day`).
+    Without them, the sheet's lessons, sessions and trainings from its events alone."""
+    if ski_rows is not None:
+        return ski_day(events, staff, day, now, skidays.lessons(events, ski_rows, staff=staff))
     names = dict(zip(staff["staff_id"], staff["name"])) if not staff.empty else {}
     vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"]) if not staff.empty else set()
     evs = _day_events(events, day)
@@ -170,6 +190,216 @@ def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime) -
             board.next_day = board.next_first.date()
             board.next_count = int((later["start"].dt.date == board.next_day).sum())
     return board
+
+
+# ---------------------------------------------------------------------------
+# The ski board (?board=ski-tv): the ski sheet's lessons only, under its two bands
+# ---------------------------------------------------------------------------
+def ski_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime, lessons: pd.DataFrame) -> Board:
+    """The ski board's `day` from `lessons` (skidays.lessons on the merged schedule: the sheet's lessons on the grid,
+    each once), with each lesson's state at `now`. Never a program, a team, a training, a Salesforce offering or
+    another of the department's bookings (Nordic, sled hockey, competition coaching).
+
+    A lesson needs an instructor as skidays.needs_instructor has it (W3's time off included; the wall loads
+    published plans only, so a draft never covers one), and those lead, in time order, then the rest in time order.
+    Each says its section-level type ("Equipment lesson"), the rider's initials, who teaches it (nobody on time off
+    then, never a volunteer, and no volunteer count) and where (a resort is offsite). Flex and on-call instructors
+    as the sheet has them that day. With nothing left, the next day with lessons within C.TV_LOOK_AHEAD_DAYS."""
+    names = dict(zip(staff["staff_id"].astype(str), staff["name"].astype(str))) if not staff.empty else {}
+    mine = lessons[lessons["day"] == day] if not lessons.empty else lessons
+    by_id: dict[str, dict] = {}
+    if not mine.empty and not events.empty:
+        wanted = set(mine["event_id"].astype(str))
+        by_id = {str(e["event_id"]): e for e in events[events["event_id"].astype(str).isin(wanted)].to_dict("records")}
+    rows: list[Row] = []
+    for les in mine.to_dict("records"):
+        ev = by_id.get(str(les["event_id"]), {})
+        needs = str(les.get(skidays.NEED) or "") in (skidays.NONE, skidays.DRAFT)
+        off = set(away.who(ev)) | skidays.drafted(ev)  # nobody on time off, and never a draft's person
+        section, code = str(les.get("lesson_type") or ""), str(les.get("resort") or "")
+        if code:
+            where, offsite = C.SKI_RESORTS.get(code, code), True
+        else:
+            where, offsite = _where(ev) if ev else (C.SKI_DEFAULT_LOCATION, False)
+        lesson = f"{section} lesson" if section else (_split(ev)[0] if ev else "Lesson")
+        start, end = pd.Timestamp(les["start"]), pd.Timestamp(les["end"])
+        ids = [str(s) for s in les["staff"]] if isinstance(les["staff"], (list, tuple)) else []
+        # Each instructor's name as skidays.lessons has it ("instructor", in the order of `staff`): the staff list's,
+        # or the sheet's own for an instructor not on it yet, as every other ski screen names them.
+        said = str(les.get("instructor") or "").split(", ")
+        called = dict(zip(ids, said)) if len(said) == len(ids) else {}
+        rows.append(Row(str(les["event_id"]), start, end, lesson, initials(les.get("initials")),
+                        [names.get(s) or called.get(s) or "Someone" for s in ids if s not in off], 0, where, offsite,
+                        needs, state_of(start, end, now), section=section, resort=code))
+    rows.sort(key=lambda r: (not r.needs, r.start, r.lesson, r.who, r.event_id))
+    evs = _day_events(events, day)
+    on_call = {s for ids in evs.loc[evs["event_type"] == "on call", "staff"] for s in ids} if not evs.empty else set()
+    flex = ({s for ids in evs.loc[evs["event_type"] == "flex", "staff"] for s in ids} - on_call
+            if not evs.empty else set())
+    left = [r for r in rows if r.state != "done"]
+    board = Board(day, left, [r for r in left if r.needs],
+                  sorted(names.get(s, s) for s in flex), sorted(names.get(s, s) for s in on_call),
+                  done=len(rows) - len(left), total=len(rows))
+    if not left and not lessons.empty:
+        later = lessons[(lessons["day"] > day) & (lessons["day"] <= day + timedelta(days=C.TV_LOOK_AHEAD_DAYS))]
+        if not later.empty:
+            board.next_first = pd.Timestamp(later["start"].min())
+            board.next_day = board.next_first.date()
+            board.next_count = int((later["day"] == board.next_day).sum())
+    return board
+
+
+def rolled_over(now: datetime) -> bool:
+    """With C.SKI_TV_ROLLOVER on, Utah's clock is at or past C.SKI_TV_ROLLOVER_AT: the ski board shows the next day
+    with lessons, even while today's last lessons are still under way. Off (the default), never."""
+    return bool(C.SKI_TV_ROLLOVER) and now.time() >= C.SKI_TV_ROLLOVER_AT
+
+
+def ski_board(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, ski_rows: pd.DataFrame | None,
+              look_ahead: int | None = None) -> Board:
+    """The Ski & Snowboard board at `now` (Utah's wall time) from the ski sheet's rows (the snapshot's ski_rows) and
+    the merged schedule (published Roundup plans in it): today's lessons (`ski_day`); once today's last lesson is
+    over, or from C.SKI_TV_ROLLOVER_AT with C.SKI_TV_ROLLOVER on (`rolled_over`), the next day with lessons within
+    `look_ahead` days (C.TV_LOOK_AHEAD_DAYS), labelled; with none, today as it is (the board's empty words). Never
+    the department's other bookings in their place.
+
+    Its bands, whatever day it shows: `days`, one skidays.DayLine per day of the posted window from today
+    (skidays.posted_window: never a day past it, whatever the address says) with a lesson still to come or under
+    way that needs an instructor; and, with C.SKI_TV_WAITLIST_DAYS on, `waitlist` (`waitlist_days`: its offerings
+    not over yet, as for the lessons)."""
+    lessons = skidays.lessons(events, ski_rows, staff=staff)
+    today = ski_day(events, staff, now.date(), now, lessons)
+    board = today
+    if not today.rows or rolled_over(now):
+        for i in range(1, (C.TV_LOOK_AHEAD_DAYS if look_ahead is None else look_ahead) + 1):
+            day = now.date() + timedelta(days=i)
+            ahead = ski_day(events, staff, day, datetime.combine(day, time(0, 0)), lessons)
+            if ahead.rows:
+                # "Today's 9 lessons are over" only when they are: rolled over with some under way, it says nothing.
+                ahead.ahead, ahead.today_done = True, (0 if today.rows else today.total)
+                board = ahead
+                break
+    first, last = skidays.posted_window(now.date())
+    coming = lessons[lessons["end"] > pd.Timestamp(now)] if not lessons.empty else lessons
+    board.ski = True
+    board.days = skidays.day_lines(coming, first, last)
+    board.waitlist = waitlist_days(events, first, last, now) if C.SKI_TV_WAITLIST_DAYS else []
+    return board
+
+
+def _lesson_offerings(events: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
+    """Salesforce's ski and snowboard lesson offerings (skisync.is_lesson_offering: never a club or a team) from
+    `first` to `last`, not cancelled."""
+    if events.empty:
+        return events
+    offs = events[(events["source"] == "portal") & (events["department"] == skisync.SKI_DEPARTMENT)
+                  & (events["status"] != "cancelled")]
+    days = offs["start"].dt.date
+    offs = offs[(days >= first) & (days <= last)]
+    return offs[[skisync.is_lesson_offering(e) for e in offs.to_dict("records")]] if not offs.empty else offs
+
+
+def waitlist_days(events: pd.DataFrame, first: date, last: date, now: datetime | None = None
+                  ) -> list[tuple[date, int]]:
+    """(day, lessons requested) for each day from `first` to `last` with any, soonest first: the waitlisted counts on
+    Salesforce's ski lesson offerings. An offering counts lessons, not people, so the wall says "lessons requested",
+    never how many people wait. With `now`, only the offerings not over by then, as the red band counts lessons."""
+    offs = _lesson_offerings(events, first, last)
+    if now is not None and not offs.empty:
+        offs = offs[offs["end"] > pd.Timestamp(now)]
+    if offs.empty or "waitlisted" not in offs.columns:
+        return []
+    asked = pd.to_numeric(offs["waitlisted"], errors="coerce").fillna(0)
+    by_day = asked.groupby(offs["start"].dt.date).sum()
+    return [(d, int(n)) for d, n in by_day.items() if n > 0]
+
+
+def unmatched_offerings(events: pd.DataFrame, day: date) -> dict[str, tuple[int, int]]:
+    """Salesforce's ski lesson offerings on `day` with bookings and no lesson on the ski sheet (the sheet doesn't
+    cover the day, so none is skisync.duplicate_ids' twin of a sheet lesson): {campaign title: (offerings, booked)}.
+    Counts only: the ski board never shows them (it never guesses who teaches them); views/tv.py logs them."""
+    offs = _lesson_offerings(events, day, day)
+    if offs.empty:
+        return {}
+    twinned = skisync.duplicate_ids(events)
+    booked = pd.to_numeric(offs["booked"], errors="coerce").fillna(0)
+    offs = offs.assign(_booked=booked)[(booked > 0) & ~offs["event_id"].isin(twinned)]
+    out: dict[str, tuple[int, int]] = {}
+    for title, n in zip(offs["title"].astype(str), offs["_booked"]):
+        count, total = out.get(title, (0, 0))
+        out[title] = (count + 1, total + int(n))
+    return dict(sorted(out.items()))
+
+
+# The ski board's bands, and how much of a page each takes. A band line weighs C.SKI_TV_BAND_LINE_ROWS of a lesson
+# row; a band takes max(1, ceil(lines x that)) rows of a page, and the page keeps C.SKI_TV_MIN_ROWS rows for lessons
+# where it can (`ski_bands`). Characters to a band's line, rounded down from views/tv.py's widths and type sizes, so a
+# long line counts as two: the red band's lines (the board's body size, beside its heading) hold 86 on a 16:9 screen
+# and 70 on the narrowest board that pages (just over 800 px wide, its type at the 16 px floor); the waitlist line,
+# across the board in smaller type, holds over 130, broken only between days.
+DAY_CHARS, WAIT_CHARS = 68, 110
+
+
+def more_days(n: int) -> str:
+    """'+ 1 more day', '+ 6 more days'."""
+    return f"+ {n} more {'day' if n == 1 else 'days'}"
+
+
+def waitlist_words(item: tuple[date, int]) -> str:
+    """'Sat Dec 19 · 6 lessons requested'."""
+    day, n = item
+    return f"{day:%a %b} {day.day} · {n} {'lesson' if n == 1 else 'lessons'} requested"
+
+
+def waitlist_parts(waitlist: list[tuple[date, int]]) -> list[str]:
+    """The waitlist line's parts: the soonest C.SKI_TV_WAITLIST_SHOWN days, then '+ N more days'."""
+    shown = waitlist[:max(1, C.SKI_TV_WAITLIST_SHOWN)]
+    rest = len(waitlist) - len(shown)
+    return [waitlist_words(w) for w in shown] + ([more_days(rest)] if rest > 0 else [])
+
+
+def day_parts(days: list, shown: int) -> list[str]:
+    """The red band's lines listing the soonest `shown` of `days` (skidays.line_words), then '+ N more days'."""
+    shown = max(1, min(shown, len(days))) if days else 0
+    rest = len(days) - shown
+    return [skidays.line_words(d) for d in days[:shown]] + ([more_days(rest)] if rest > 0 else [])
+
+
+def band_rows(lines: int) -> int:
+    """How much of a page a band of `lines` lines takes, in lesson rows: max(1, ceil(lines x
+    C.SKI_TV_BAND_LINE_ROWS)); none without a line."""
+    return max(1, math.ceil(lines * C.SKI_TV_BAND_LINE_ROWS)) if lines > 0 else 0
+
+
+def red_lines(days: list, shown: int) -> int:
+    """The lines of the red band listing `shown` of `days`: one a day (one too long for a line counts two), and
+    '+ N more days' on one of its own."""
+    return sum(max(1, _lines(text, DAY_CHARS)) for text in day_parts(days, shown))
+
+
+def wait_lines(waitlist: list[tuple[date, int]]) -> int:
+    """The waitlist line's lines: one, or two if it's long."""
+    return _lines(" · ".join(waitlist_parts(waitlist)), WAIT_CHARS) if waitlist else 0
+
+
+def ski_bands(days: list, waitlist: list, fixed: int = 0, per_page: int | None = None) -> tuple[int, bool]:
+    """(how many of `days` the red band lists, whether the waitlist line shows) on a page of `per_page` rows
+    (C.TV_ROWS_PER_PAGE), `fixed` of which already go to the stale banner and the note under the clock: at most
+    C.SKI_TV_RED_LINES days, and at least C.SKI_TV_MIN_ROWS rows left for lessons where that can be. The waitlist
+    line goes first, then the red band shortens a day at a time, never below one day and its '+ N more days'."""
+    total = C.TV_ROWS_PER_PAGE if per_page is None else per_page
+    shown = min(len(days), max(1, C.SKI_TV_RED_LINES))
+    wait = bool(waitlist)
+
+    def left() -> int:
+        return (total - fixed - band_rows(red_lines(days, shown))
+                - (band_rows(wait_lines(waitlist)) if wait else 0))
+
+    if wait and left() < C.SKI_TV_MIN_ROWS:
+        wait = False
+    while shown > 1 and left() < C.SKI_TV_MIN_ROWS:
+        shown -= 1
+    return shown, wait
 
 
 # ---------------------------------------------------------------------------
@@ -437,7 +667,12 @@ class Changes:
 
 
 def _row_key(r: Row) -> tuple:
-    return (tuple(r.instructors), r.volunteers, r.short, r.needs, tuple(r.horses))
+    return (tuple(r.instructors), r.volunteers, r.short, r.needs, tuple(r.horses), r.section, r.resort)
+
+
+# What a picture `track` keeps is made of. A picture of another kind (kept by a wall left up while Roundup's code was
+# updated) is no picture: the reload after the update marks nothing, rather than every row "Just updated".
+PICTURE = 2
 
 
 def _shift_key(s: Shift) -> tuple:
@@ -451,7 +686,7 @@ def track(seen: dict | None, board: Board, shifts: list[Shift], events: pd.DataF
     counts as a change; a shift that left the band counts as filled only if its booking is still on the
     schedule, not cancelled and still ahead (one that started or moved onto the board's rows doesn't). Pure."""
     keep = timedelta(minutes=minutes or C.TV_UPDATED_MINUTES)
-    seen = seen or {}
+    seen = seen if seen and seen.get("picture") == PICTURE else {}
     rows = {r.event_id: _row_key(r) for r in board.rows}
     found = {s.event_id: _shift_key(s) for s in shifts}
     about = {**seen.get("about", {}), **{s.event_id: (s.what, s.start) for s in shifts}}
@@ -477,7 +712,7 @@ def track(seen: dict | None, board: Board, shifts: list[Shift], events: pd.DataF
                 if what and start is not None:
                     filled.append((what, start, now))
     filled = filled[-3:]
-    picture = {"day": board.day, "rows": rows, "shifts": found,
+    picture = {"picture": PICTURE, "day": board.day, "rows": rows, "shifts": found,
                "about": {k: v for k, v in about.items() if k in found},
                "changed_rows": changed_rows, "changed_shifts": changed_shifts, "filled": filled}
     return picture, Changes(dict(changed_rows), dict(changed_shifts), list(filled))
