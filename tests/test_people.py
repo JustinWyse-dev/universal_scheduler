@@ -75,6 +75,54 @@ def test_glance_is_short_and_never_names_again_whoever_the_title_names():
     assert people.glance({"teach": ["A", "B"], "vol": ["C"], "part": ["D"]}, kinds=("teach",)) == "A, B"
 
 
+def test_a_person_the_title_names_is_never_named_again_after_it():
+    """Time off and on call name their person in the title, and the people after it named them a second time:
+    "Glen Glissade OFF · Glen G." on Home's My day, the Calendar's boxes and hover text, Conflicts' lines and the
+    program week cards (the review, Dec 21: 168 time-off and 28 on-call entries in the sample). A short name is
+    named by its whole first name followed by a word starting with its initial, in any case. A first name alone
+    may be someone else's ("Sam's birthday"), so it names nobody."""
+    assert people.glance({"teach": ["Glen G."]}, "Glen Glissade OFF") == ""
+    assert people.glance({"teach": ["Glen G."]}, "glen glissade · on call (flex)") == ""
+    for style in ("md", "html"):
+        assert people.glance({"teach": ["Glen G."]}, "Glen Glissade OFF", style=style) == "", style
+    # Every kind of person on it: a volunteer, and an intern (who() marks them).
+    assert people.glance({"vol": ["Glen G."]}, "Glen Glissade OFF") == ""
+    assert people.glance({"teach": ["Blake M. (intern)"]}, "Blake Mesa OFF") == ""
+    # Only whom the title names: anyone else on it still shows, and so does someone a title doesn't name.
+    assert people.glance({"teach": ["Glen G.", "Sawyer T."]}, "Glen Glissade OFF") == "Sawyer T."
+    assert people.glance({"teach": ["Glen G."]}, "Ski lesson") == "Glen G."
+    assert people.glance({"teach": ["Sam R."]}, "Sam's birthday") == "Sam R."
+    assert people.glance({"teach": ["Glen P."]}, "Glen Glissade OFF") == "Glen P."  # another initial
+    assert people.glance({"teach": ["Sawyer T."]}, "Sawyerville Tour") == "Sawyer T."  # not the whole first name
+
+    from roundup import readiness
+
+    from .conftest import ev, events
+
+    def booking(title, **kw):
+        return events(ev(title, "2026-12-09 00:00", "2026-12-10 00:00", location="The Ranch", **kw)).iloc[0].to_dict()
+
+    # Home's My day and the Calendar's boxes (readiness.card_bits): the entry and its place, the name once.
+    for title, kind in (("Sawyer Tamarack OFF", "time off"), ("Sawyer Tamarack · on call (flex)", "on call")):
+        entry = booking(title, event_type=kind, all_day=True, staff=["sawyer-tamarack"])
+        assert readiness.card_bits(entry, people.who(entry, ROSTER), readiness.status_of(entry)) == [title, "The Ranch"]
+    # A volunteer the title names is still counted, never named again.
+    off = booking("Remy Aspen OFF", event_type="time off", all_day=True, staff=["remy-aspen"])
+    bits = readiness.card_bits(off, people.who(off, ROSTER), readiness.status_of(off), vol_names=True)
+    assert bits == ["Remy Aspen OFF", "1 volunteer", "The Ranch"]
+    # Someone the title names still teaches it: their name isn't said again, and the card says "No instructor" only
+    # as its status does (here they're on time off), never the empty slot's loud NO INSTRUCTOR.
+    lesson = booking("Private lesson · Sawyer Tamarack", event_type="individual lesson", staff=["sawyer-tamarack"],
+                     staff_roles=["instructor"])
+    st = readiness.status_of(lesson, away=lambda sid, day: True)
+    assert st.key == readiness.NO_INSTRUCTOR
+    bits = readiness.card_bits(lesson, people.who(lesson, ROSTER), st)
+    assert "✕ No instructor" in bits and "✕ NO INSTRUCTOR" not in bits and "Sawyer T." not in bits
+    # Nobody on it at all: the loud empty slot, as before.
+    nobody = booking("Private lesson", event_type="individual lesson", notes="NOT STAFFED")
+    assert "✕ NO INSTRUCTOR" in readiness.card_bits(nobody, people.who(nobody, ROSTER), readiness.status_of(nobody))
+
+
 def test_glance_draws_icons_never_emoji():
     w = {"teach": ["Sawyer T."], "vol": ["2 needed"], "part": ["Q.M."]}
     md = people.glance(w, style="md")

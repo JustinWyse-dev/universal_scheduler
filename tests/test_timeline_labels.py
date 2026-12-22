@@ -298,6 +298,26 @@ def test_a_bar_too_short_for_any_label_names_itself_just_after_it(monkeypatch):
     _check(list(bars.values()))
 
 
+def test_a_bar_with_no_program_code_is_called_by_a_whole_word_never_one_cut_short(monkeypatch):
+    """A bar without a program code is called by its title's first word that names something, whole. It was cut to
+    ten letters, so a short "Orientation for new staff" read "Orientatio 9:00": a word broken mid-word. Where the
+    whole word doesn't fit, the bar shows a shorter label or none; its hover text and Details say it all."""
+    assert ui._code({"title": "Orientation for new staff"}) == "Orientation"
+    assert ui._code({"title": "Administrivia"}) == "Administrivia"
+    ctx = _ctx(_lesson("09:00", "09:30", event_id="ori", title="Orientation for new staff", code="",
+                       event_type="meeting", staff=["indy-talus"]))
+    spec = _draw(monkeypatch, ctx)
+    words = {*"Orientation for new staff · Indy T. 9:00".split()}
+    seen = set()
+    for width in range(160, 3000, 10):
+        bars = _placed(spec, width)
+        _check(bars)
+        for lab in (lab for b in bars for lab in b["labels"]):
+            assert set(lab["text"].split()) <= words, (width, lab["text"])  # whole words only
+            seen.add(lab["text"])
+    assert {"Orientation 9:00", "Orientation"} <= seen
+
+
 def test_the_now_line_runs_under_the_words(monkeypatch):
     """The "Now" line crosses the bars under their labels: a word is drawn over it, never under it."""
     spec = _draw(monkeypatch, _ctx(_lesson("09:00", "11:45", event_id="les-1")), now="2026-12-09 10:30")

@@ -391,8 +391,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   inside it, `ui.LABEL_IN` px from its start and `LABEL_END` from its end at any chart width (`ui.label_steps`,
   `fit_expr`): everyone on it, fewer, who teaches, the title, the code and start; picked, never cut with "…".
   A bar too short for any names itself just after its end when the gap holds it. Nobody the title names is
-  named again (`people.named_in`; the Calendar's boxes too, `readiness.program_and_people`). Tests:
-  `tests/test_timeline_labels.py`. The day's view is drawn in one box
+  named again (`people.named_in`: initials, a group, a count, or a person, "Glen G." after "Glen Glissade OFF";
+  the Calendar's boxes and My day's rows too, `readiness.program_and_people`, `card_bits`). Tests:
+  `tests/test_timeline_labels.py`, `tests/test_people.py`. The day's view is drawn in one box
   (`home.DAY_BOX`, an `rb_hold_` box: `ui._theme_marker` keeps its height until the new view is drawn), so a
   view switch moves nothing under it twice. A staff member or volunteer gets "My day": their
   To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make

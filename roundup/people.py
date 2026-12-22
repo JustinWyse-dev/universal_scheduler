@@ -31,6 +31,8 @@ _COUNT_NEEDED_RE = re.compile(r"\d+ needed")  # what who() makes of a note line 
 _COUNTED_RE = re.compile(r"\d+ volunteers?\b")  # counted(): says what it counts, so no "Vol: " before it
 _HELPERS_HEAD_RE = re.compile(r"^(?:interns?\s*/\s*volunteers?|volunteers?|interns?)$", re.I)
 _SPLIT_RE = re.compile(r"\s*(?:,|&|\band\b|;)\s*")
+# A person as short_name writes them ("Glen G."), with the " (intern)" who() may put after it.
+_SHORT_NAME_RE = re.compile(r"(?P<first>[^\W\d_][\w'’.-]*)\s+(?P<initial>[^\W\d_])\.(?:\s+\(intern\))?")
 
 
 @dataclass
@@ -220,10 +222,18 @@ KINDS = ("teach", "vol", "part")
 
 def named_in(who: str, title: str) -> bool:
     """Does the title already name them? A lesson's initials ("W.D." in "Ski lesson · W.D."), a group ("Sample
-    Charter Academy" in "AR - Sample Charter Academy") or a head count ("2" in "Group lesson · 2 riders"), whole and
-    in any case: "2" isn't named by "12 riders", nor "12 of 15" by a title that doesn't say it."""
-    who = str(who or "").strip()
-    return bool(who) and re.search(rf"(?<!\w){re.escape(who)}(?!\w)", str(title or ""), re.I) is not None
+    Charter Academy" in "AR - Sample Charter Academy"), a head count ("2" in "Group lesson · 2 riders") or a person
+    ("Glen G." in "Glen Glissade OFF": the whole first name, then a word starting with the initial), whole and in
+    any case: "2" isn't named by "12 riders", "12 of 15" by a title that doesn't say it, nor "Sam R." by "Sam's
+    birthday", whose first name alone may be someone else's."""
+    who, title = str(who or "").strip(), str(title or "")
+    if not who:
+        return False
+    if re.search(rf"(?<!\w){re.escape(who)}(?!\w)", title, re.I):
+        return True
+    short = _SHORT_NAME_RE.fullmatch(who)
+    return short is not None and re.search(
+        rf"(?<!\w){re.escape(short['first'])}\s+{re.escape(short['initial'])}", title, re.I) is not None
 
 
 def _glance_bits(w: dict[str, list[str]], title: str, limit: int, vol_names: bool = True,
@@ -233,9 +243,10 @@ def _glance_bits(w: dict[str, list[str]], title: str, limit: int, vol_names: boo
         items = list(w.get(kind) or [])
         if kind == "vol" and not vol_names:
             items = counted(items)
-        if kind == "part" and title:
-            # Whoever the title already names isn't named again after it ("Ski lesson · W.D. · Sawyer T.", never
-            # "… · W.D." a second time); what the title doesn't say (a count, "1 participant") still shows.
+        if title:
+            # Whoever the title already names isn't named again after it: a lesson's initials ("Ski lesson · W.D. ·
+            # Sawyer T.", never "… · W.D." a second time), a group, a person ("Glen Glissade OFF", never "… · Glen
+            # G."). What the title doesn't say (a count, "1 participant") still shows.
             items = [x for x in items if not named_in(x, title)]
         if not items:
             continue
@@ -251,8 +262,8 @@ def _words(event_type: str | None) -> dict[str, str]:
 
 def glance(w: dict[str, list[str]], title: str = "", limit: int = 2, style: str = "text",
            event_type: str | None = None, vol_names: bool = True, kinds: tuple[str, ...] = KINDS) -> str:
-    """Who, short enough for a calendar box. Nobody the title already names (a lesson's initials, a group) is
-    named again (named_in). Volunteers are named (first name and initial) only with `vol_names`
+    """Who, short enough for a calendar box. Nobody the title already names (a lesson's initials, a group, a
+    person) is named again (named_in). Volunteers are named (first name and initial) only with `vol_names`
     (ui.Context.volunteer_names_ok); otherwise counted: "Sawyer T. · 2 volunteers". `kinds` keeps only some
     of them (("teach",): who teaches, for a label with room for little).
 

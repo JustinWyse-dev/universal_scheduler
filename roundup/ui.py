@@ -3982,13 +3982,14 @@ _FILLER = {"sample", "the", "a", "an"}  # words that name nothing on their own (
 
 def _code(ev: dict) -> str:
     """What a short bar is called: its program code, or its title's first word that names something ("IC",
-    "Private", "Climbing" for "Sample Climbing Night", never "Sample")."""
+    "Private", "Climbing" for "Sample Climbing Night", never "Sample"), whole: "Orientation", never cut to
+    "Orientatio". label_steps draws it only where it fits."""
     code = str(ev.get("program_code") or "").split("/")[0].strip()
     if not code:
         words = str(ev.get("title") or "").replace("-", " ").split()
         while len(words) > 1 and words[0].lower() in _FILLER:
             words = words[1:]
-        code = words[0][:10] if words else ""
+        code = words[0] if words else ""
     return code
 
 
