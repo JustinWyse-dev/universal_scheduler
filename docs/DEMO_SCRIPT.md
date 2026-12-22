@@ -189,8 +189,8 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   staff or a horse), a conflict has its own dashed outline, and today and what's due are navy.
 - If there's time, open the lobby board, https://nac-roundup-demo.streamlit.app/?board=tv, in another tab.
   Its **Shifts to pick up** band counts what still needs someone, the ski team's front- and back-of-house
-  volunteer shifts included ("Needs 2 volunteers · Today morning · Ski front of house: …"), never naming
-  anyone. Change something in Roundup and, within 15 seconds, the board marks it for a few minutes: "Just
+  volunteer shifts included (**Needs 1 volunteer**, Today morning, Ski front of house: Check-in desk), never
+  naming anyone. Change something in Roundup and, within 15 seconds, the board marks it for a few minutes: "Just
   updated" on a lesson or shift, "Just filled" on a shift someone picked up, or a line under the header for a
   lesson that was cancelled or moved ("Moved: …, now Tomorrow 10:00 AM"), never who changed it.
 
