@@ -50,6 +50,7 @@ SKI_SHEETS_LINK = ("Ski & Snowboard on Program schedules (Volunteer shifts tab):
                    "which Roundup only reads")
 FREE_ME = "You're free then. Tell your program manager if you can take it."  # Who's free, to a staff member on it
 RESORT_CHANGE = f"resort{ui.NBSP}change"  # on a ski lesson's Who could cover row, never split across two lines
+BEST_FIT = f"Best{ui.NBSP}fit"  # the first row of every list of who could do a booking (fixes.rank_people)
 
 
 def _cover(need: dict) -> None:
@@ -89,11 +90,24 @@ def _open_form_on(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> N
     """Open an Assign form (assign.assign_form, keys starting with `form`) on one person. Someone free for the
     time asked about but not for the whole booking is still in it: the form then lists everyone, and its
     check says what the choice would break."""
+    from . import assign
     ev = ctx.event(event_id)
-    free = (needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
-                                  ev.get("program_code") or "", ctx.plans) if ev is not None else pd.DataFrame())
-    st.session_state[f"{form}-all"] = free.empty or staff_id not in set(free["staff_id"])
+    listed = assign._staff_options(ctx, ev, False)[0] if ev is not None else []  # the picker's own list
+    st.session_state[f"{form}-all"] = staff_id not in set(listed)
     st.session_state[f"{form}-who"] = staff_id
+
+
+RANKED = [*needs_mod.FREE_COLUMNS, "why", "rank", "best"]  # fixes.rank_people's people, as a table
+
+
+def ranked_free(ctx: ui.Context, ev, need: str = "staff") -> pd.DataFrame:
+    """Who could cover one booking, in the one order every list of them uses (fixes.rank_people: qualified, free
+    for the whole booking, at work then, usual hours, fewest hours, My programs), the first marked as the best fit.
+    Never who said they can't make it, nor anyone on time off, nor a volunteer."""
+    from .. import fixes
+    found = fixes.rank_people(dict(ev), ctx.snap.events, ctx.snap.staff, ctx.plans, need=need,
+                              mine=ctx.view.programs)
+    return pd.DataFrame(found, columns=RANKED) if found else pd.DataFrame(columns=RANKED)
 
 
 @st.dialog("Who could cover", width="large", on_dismiss=_close_cover)
@@ -108,17 +122,16 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     if ski_cover.is_sheet_lesson(ctx, ev):
         _ski_cover(ctx, need, ev)
         return
-    code = need.get("program_code") or ""
-    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
-    no = offers.decliners(ev, ctx.plans) if ev is not None else set()
-    free = free[~free["staff_id"].isin(no)] if not free.empty and no else free  # never who said they can't
+    code = str(need.get("program_code") or "").split("/")[0]  # whose team it draws on (needs.who_words)
+    free = ranked_free(ctx, ev, need.get("kind") or "staff") if ev is not None else \
+        needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
     can = ctx.can("assignments")
     form = f"cover-asg-{need['event_id']}"
-    if can and not free.empty:  # who said "I can take this" first, marked so (callout.hand_up)
+    if can and not free.empty:  # who said "I can take this", marked so (callout.hand_up), never moved up the list
         from . import callout
         up = callout.hands(ctx.store, need["event_id"])
         up = set(up.loc[up["kind"].isin(STAFFING), "staff_id"]) if not up.empty else set()
-        free = free.assign(hand=free["staff_id"].isin(up)).sort_values("hand", ascending=False, kind="stable")
+        free = free.assign(hand=free["staff_id"].isin(up))
     # Assign beside a name opens the Assign form under the list on that person.
     _free_table(free, f"cover-{need['event_id']}", code, can, ctx.levels, target=need["title"],
                 on_assign=(lambda sid: _open_form_on(ctx, form, need["event_id"], sid)) if can else None,
@@ -259,28 +272,88 @@ def _preset(ctx: ui.Context, event_id: str, staff_id: str) -> None:
     _open_form_on(ctx, ASG, event_id, staff_id)
 
 
+NOTHING_THEN = "Nothing then needs anyone"  # Who's free > Assign, when what's booked then has everyone it needs
+
+
+def _in_choice(found: pd.DataFrame, choice: str) -> pd.DataFrame:
+    """Open needs in the program or department picked on Who's free (any program: all of them)."""
+    if found.empty or not choice:
+        return found
+    if choice in C.PROGRAMS:
+        return found[found["program_code"].fillna("").astype(str).str.split("/").apply(lambda codes: choice in codes)]
+    return found[found["department"] == choice] if choice in C.DEPARTMENTS else found
+
+
+def next_need(ctx: ui.Context, start, choice: str, skip=()) -> dict | None:
+    """The next booking that day, from `start` on, in the program picked, that still needs an instructor or staff
+    and can be offered (Who could cover opens on it from Open needs' ?offer=), or None."""
+    start = pd.Timestamp(start)
+    day = start.date()
+    found = needs_mod.open_needs(ctx.fold_ski(ui.in_range(ctx.snap.events, day, day)), day, day,
+                                 needs_for=ctx.needs_of)
+    found = _in_choice(found[found["kind"].isin(STAFFING) & (found["start"] >= start)
+                             & ~found["event_id"].isin(list(skip))], choice)
+    for need in found.to_dict("records"):
+        ev = ctx.by_id.get(need["event_id"])
+        if ev is not None and any(k in STAFFING and rstore.can_offer(ctx.view.role, k) for k, _ in offers.offerable(ev)):
+            return need
+    return None
+
+
+def _nothing_then(ctx: ui.Context, start, choice: str, skip) -> None:
+    """Who's free > Assign when nothing booked then needs anyone: say so, and open the next need that day in the
+    program (its Who could cover, through Open needs' ?offer=), so the click isn't a dead end."""
+    st.markdown(f"<div class='rb-ok'>{OK} {html.escape(NOTHING_THEN)}: what's booked then has everyone it needs."
+                "</div>", unsafe_allow_html=True)
+    need = next_need(ctx, start, choice, skip)
+    where = "" if choice in ("", needs_mod.ANY_PROGRAM) else f" in {needs_mod.program_label(choice)}"
+    if need is None or ui.PAGES.get(PAGE) is None:
+        st.caption(f"Nothing later that day{where} needs anyone either.")
+        return
+    at = pd.Timestamp(need["start"])
+    st.page_link(ui.PAGES[PAGE], icon=":material/person_search:",
+                 label=ui.keep_together(f"Next that day{where}: {need['title']} at {rules.fmt_time(at)}, "
+                                        f"{needs_mod.KINDS[need['kind']]['one']}. Who could cover it"),
+                 query_params={"offer": str(need["event_id"]), "day": at.date().isoformat()})
+
+
 @st.dialog("Assign", width="large", on_dismiss=_close_assign)
 def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
+    """Who's free > Assign: the Assign form on the person picked, for a booking then that still needs an instructor
+    or staff (what's booked then with everyone it needs isn't offered); with none, NOTHING_THEN and the next need."""
     from . import assign
     ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
     sid = asked["staff_id"]
     name = ctx.staff_name(sid)
     start, end = pd.Timestamp(asked["start"]), pd.Timestamp(asked["end"])
     when = f"{start:%a %b} {start.day}, {rules.fmt_range(start, end)}"
-    targets = needs_mod.bookings_at(ctx.fold_ski(ctx.snap.events), start, end, asked.get("choice") or "")
+    choice = asked.get("choice") or ""
+    booked = needs_mod.bookings_at(ctx.fold_ski(ctx.snap.events), start, end, choice, needs_for=ctx.needs_of)
     # Never a booking they said they can't make: put back on it, they'd come straight off again.
-    said_no = [e for e in targets["event_id"] if sid in offers.decliners(ctx.by_id.get(e, {"event_id": e}), ctx.plans)]
-    targets = targets[~targets["event_id"].isin(said_no)]
+    said_no = [e for e in booked["event_id"] if sid in offers.decliners(ctx.by_id.get(e, {"event_id": e}), ctx.plans)]
+    needing = booked[booked["need"] != ""]
+    targets = needing[~needing["event_id"].isin(said_no)]
+    # The booking the form is on stays while the pop-up is open: just filled here, it needs no one now, and its
+    # form says what the click did where the buttons were.
+    preset = st.session_state.get(PRESET)
+    kept = str(preset[0]) if preset and preset[1] == sid else ""
+    if kept and kept not in set(targets["event_id"]) and kept in set(booked["event_id"]) and kept not in said_no:
+        targets = pd.concat([booked[booked["event_id"] == kept], targets], ignore_index=True)
     if targets.empty:
-        st.info(f"{name} said they can't make what's booked {when}, so there's nothing to assign them to then."
-                if said_no else f"Nothing is booked {when} any more, so there's nothing to assign {name} to.")
+        if booked.empty:
+            st.info(f"Nothing is booked {when} any more, so there's nothing to assign {name} to.")
+        elif not needing.empty:
+            st.info(f"{name} said they can't make what still needs someone {when}, so there's nothing to assign "
+                    "them to then.")
+        else:
+            _nothing_then(ctx, start, choice, set(booked["event_id"]))
         return
     labels = {r["event_id"]: " · ".join(x for x in (r["title"], rules.fmt_range(r["start"], r["end"]), r["need"]) if x)
               for r in targets.to_dict("records")}
     ids = list(labels)
     eid = ids[0] if len(ids) == 1 else st.selectbox(
         f"Assign {name} to", ids, format_func=labels.get, key=f"{ASG}-to",
-        help=f"Everything booked {when} in the program picked; what still needs someone comes first.")
+        help=f"What's booked {when} in the program picked that still needs someone.")
     _preset(ctx, eid, sid)
     assign.assign_form(ctx, eid, "staff", key=ASG)
 
@@ -300,16 +373,19 @@ def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str
     level = (levels or {}).get(p["staff_id"], "")
     head = " · ".join(x for x in (p["name"], level) if x)
     who = ", ".join(x for x in (str(p["role"] or "").capitalize(), str(p["department"] or "")) if x)
-    facts = " · ".join(x for x in (who, f"{p['hours_this_week']:g} h this week", p["usual"]) if x)
-    around = " · ".join(x for x in (f"Before: {p['before']}" if p["before"] else "",
-                                    f"After: {p['after']}" if p["after"] else "") if x)
-    hand = ("<div class='rb-todo-meta'><span class='rb-todo-when'>Said they can take it</span></div>"
-            if p.get("hand") in (True,) else "")
-    ski = (" · ".join(x for x in (str(p.get("words") or ""), RESORT_CHANGE if p["list"] == "resort_change" else "")
+    dot = f"{ui.NBSP}· "  # each "·" stays with the words before it: no line of a row starts with one
+    facts = dot.join(x for x in (who, f"{p['hours_this_week']:g} h this week", p["usual"]) if x)
+    around = dot.join(x for x in (f"Before: {p['before']}" if p["before"] else "",
+                                  f"After: {p['after']}" if p["after"] else "") if x)
+    marks = [w for w, on in ((BEST_FIT, p.get("best") in (True,)), ("Said they can take it", p.get("hand") in (True,)))
+             if on]  # the first of fixes.rank_people's one order; a hand up (callout.hand_up)
+    hand = ("<div class='rb-todo-meta'>" + dot.join(f"<span class='rb-todo-when'>{w}</span>" for w in marks)
+            + "</div>" if marks else "")
+    ski = (dot.join(x for x in (str(p.get("words") or ""), RESORT_CHANGE if p["list"] == "resort_change" else "")
                       if x) if p.get("list") in ski_cover.LIST_WORDS else "")
     return (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
             f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(head))}</div>{hand}"
-            f"<div class='rb-todo-meta'><span class='rb-todo-when'>{html.escape(p['status'])}</span> · "
+            f"<div class='rb-todo-meta'><span class='rb-todo-when'>{html.escape(p['status'])}</span>{dot}"
             f"{ui.soft_breaks(html.escape(facts))}</div>"
             + (f"<div class='rb-todo-meta'>{html.escape(ui.keep_counts(ski))}</div>" if ski else "")
             + (f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(around))}</div>" if around else "")

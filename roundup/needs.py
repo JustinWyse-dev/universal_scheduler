@@ -344,11 +344,27 @@ def pool_code(choice: str) -> str:
     return next((c for c in _codes_by_department().get(choice, []) if c in C.STAFF_POOLS), "")
 
 
+def _team_words(departments) -> str:
+    """'the Recreation team', 'the Recreation and Adventure teams'."""
+    names = [d for d in dict.fromkeys(departments) if d]
+    if not names:
+        return ""
+    joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"the {joined} team{'s' if len(names) > 1 else ''}"
+
+
 def who_words(choice: str) -> str:
-    """'who can teach Archery', 'who can teach Equestrian programs', 'on staff'."""
+    """Whom Who's free and Who could cover list, in words: the staff pool a program or department draws on
+    (config.STAFF_POOLS: one pool serves every Recreation and Adventure program), so 'on the Recreation and
+    Adventure teams', 'on the Equestrian team'; 'in <department>' for a department with no pool of its own; 'on
+    staff' for any program."""
+    code = choice if choice in C.PROGRAMS else pool_code(choice)
+    if code in C.STAFF_POOLS:
+        return f"on {_team_words(C.STAFF_POOLS[code][1])}"
     if choice in C.PROGRAMS:
-        return f"who can teach {C.PROGRAMS[choice]['name']}"
-    return f"who can teach {choice} programs" if choice in C.DEPARTMENTS else "on staff"
+        dept = C.PROGRAM_DEPARTMENTS.get(choice, "")
+        return f"in {dept}" if dept and dept != C.UNASSIGNED else "on staff"
+    return f"in {choice}" if choice in C.DEPARTMENTS and choice != C.UNASSIGNED else "on staff"
 
 
 def time_blocks(choice: str) -> list[dict]:
@@ -365,10 +381,12 @@ def time_blocks(choice: str) -> list[dict]:
 BOOKING_COLUMNS = ["event_id", "title", "start", "end", "department", "need"]
 
 
-def bookings_at(events: pd.DataFrame, start, end, choice: str = "") -> pd.DataFrame:
+def bookings_at(events: pd.DataFrame, start, end, choice: str = "", needs_for=None) -> pd.DataFrame:
     """What someone free from start to end could be assigned to: lessons, programs and Roundup duties that
     overlap that time, in the program or department picked. The ones that still need an instructor or staff
-    come first ("need" says so in words), then by start time."""
+    come first ("need" says so in words), then by start time. `needs_for(ev)`: what one booking still needs
+    (needs_of when None; pages pass ui.Context.needs_of, as open_needs takes it)."""
+    needs_for = needs_for or needs_of
     if events is None or events.empty:
         return pd.DataFrame(columns=BOOKING_COLUMNS)
     start, end = pd.Timestamp(start), pd.Timestamp(end)
@@ -381,7 +399,7 @@ def bookings_at(events: pd.DataFrame, start, end, choice: str = "") -> pd.DataFr
         act = act[act["department"] == choice]
     rows = []
     for ev in act.to_dict("records"):
-        need = next((KINDS[k]["head"] for k, _, _ in needs_of(ev) if k in ("instructor", "staff")), "")
+        need = next((KINDS[k]["head"] for k, _, _ in needs_for(ev) if k in ("instructor", "staff")), "")
         rows.append({"event_id": ev["event_id"], "title": ev["title"], "start": ev["start"], "end": ev["end"],
                      "department": ev["department"], "need": need})
     out = pd.DataFrame(rows, columns=BOOKING_COLUMNS)
@@ -398,8 +416,19 @@ def _pool(staff: pd.DataFrame, code: str = "") -> pd.DataFrame:
     return pool[pool["role"] != "volunteer"]
 
 
+def rank_key(p: dict, mine=(), home: str = "") -> tuple:
+    """The one order of people who could do something (fixes.rank_people, the ski lists inside each group,
+    Who's free): already at work then (it adds no hours), within their usual hours, the fewest hours this week,
+    My programs (`mine`), the booking's own department (`home`: of a pool two departments share), then name.
+    A person is one of who_is_free's rows (FREE_COLUMNS)."""
+    dept = p.get("department")
+    return (STATUS_ORDER.get(p.get("status"), len(STATUS_ORDER)), USUAL_ORDER.get(p.get("usual") or "", 1),
+            float(p.get("hours_this_week") or 0.0), bool(mine) and dept not in set(mine),
+            bool(home) and dept != home, str(p.get("name") or ""))
+
+
 def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp,
-                code: str = "", plans=None) -> pd.DataFrame:
+                code: str = "", plans=None, *, buffers: tuple[int, int] = (0, 0)) -> pd.DataFrame:
     """Qualified people who could take start–end without breaking a staff rule.
 
     People already at work (on a shift that covers the time) come first: asking them costs no extra
@@ -409,6 +438,10 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
     With Roundup's `plans` (planning.Plans), people on approved time off then are left out (time off for
     part of the day only when it overlaps start to end), and the weekly hours on file say who usually works
     then (they come first within each group).
+
+    `buffers`: the booking's own setup and takedown minutes (buffer_before_min, buffer_after_min), so someone
+    whose other booking runs into its setup is not free for it, as the staff double-booking rule sees it
+    (fixes.rank_people asks for a booking; a time block has none).
     """
     if staff is None or staff.empty:
         return pd.DataFrame(columns=FREE_COLUMNS)
@@ -428,8 +461,8 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
         for r in wk.to_dict("records"):
             days[r["staff_id"]].add(r["date"])
     cand = {"event_id": rules.CANDIDATE_ID, "source": "candidate", "start": start, "end": end,
-            "buffer_before_min": 0, "buffer_after_min": 0, "event_type": "day group", "all_day": False,
-            "title": "", "staff": [], "group_name": ""}
+            "buffer_before_min": int(buffers[0] or 0), "buffer_after_min": int(buffers[1] or 0),
+            "event_type": "day group", "all_day": False, "title": "", "staff": [], "group_name": ""}
     pool = _pool(staff, code)
     free = set(rules.free_staff(cand, by_person, pool, hours, days))
     rows = []
@@ -454,5 +487,5 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
     out = pd.DataFrame(rows, columns=FREE_COLUMNS)
     if out.empty:
         return out
-    return (out.assign(_s=out["status"].map(STATUS_ORDER), _u=out["usual"].map(USUAL_ORDER))
-            .sort_values(["_s", "_u", "hours_this_week", "name"]).drop(columns=["_s", "_u"]).reset_index(drop=True))
+    order = sorted(range(len(rows)), key=lambda i: rank_key(rows[i]))  # the one order (rank_key)
+    return out.iloc[order].reset_index(drop=True)

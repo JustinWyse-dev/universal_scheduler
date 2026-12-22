@@ -14,8 +14,9 @@ and the lesson coverage sheet's requests. The facts every ski screen shares, so 
   approved coverage request that day and half, anyone with another department's booking that day and anyone
   with a lesson already that half. Same resort: on that day's grid, at that resort that day or nowhere else;
   Resort change: on the grid, at another resort that day; Call list: not on that day's grid, nothing else that
-  day. Each list goes by fewest equipment lessons this week, then fewest lessons this week, then name: never
-  seniority or the number of check-offs. Availability patterns play no part (usual stays a column, not a test).
+  day. Each list goes in the one order (`rank_key`, on needs.rank_key): already at work then, within their usual
+  hours, then fewest equipment lessons this week, then fewest lessons this week, then hours and name: never
+  seniority or the number of check-offs. Usual hours only order the lists: nobody is left out for them.
 - `same_half`, `dv_line`: the other lessons that half-day (facts only) and the Deer Valley call line.
 - `must_problems(row, events, staff, ski)`: AUD-08 (not checked off) and AUD-09 (off that day's grid, on time
   off, two lessons in one half-day, approved for a sub), never naming the discipline or a reason for time off.
@@ -503,8 +504,17 @@ def cover_lists(spec: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, sk
         lists[which].append({**{k: p[k] for k in needs.FREE_COLUMNS}, "equipment_lessons": eq, "lessons": n,
                              "words": week_words(eq, n), "list": which})
     for name in LISTS:
-        lists[name].sort(key=lambda p: (p["equipment_lessons"], p["lessons"], str(p["name"])))
+        lists[name].sort(key=rank_key)
     return Cover(lists["same_resort"], lists["resort_change"], lists["call_list"], "")
+
+
+def rank_key(p: dict) -> tuple:
+    """The order inside each Who could cover list: the one order every list of who could do a booking uses
+    (needs.rank_key: already at work then, within their usual hours), with the week's ski lessons as the load (the
+    fewest equipment lessons, then lessons) before hours this week and name. So someone at work then comes before
+    someone not working that day, whatever their lessons."""
+    status, usual, *rest = needs.rank_key(p)
+    return (status, usual, int(p.get("equipment_lessons") or 0), int(p.get("lessons") or 0), *rest)
 
 
 def people(cover: Cover) -> list[dict]:

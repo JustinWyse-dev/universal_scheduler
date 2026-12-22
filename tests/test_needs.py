@@ -376,7 +376,11 @@ def test_whos_free_offers_my_programs_first_each_with_its_own_time_blocks():
     assert labels("CC") == block_set("cc") and labels("Adventure") == labels("AR") == block_set("rec")
     assert labels(needs.ANY_PROGRAM) == block_set("rec")
     assert [needs.pool_code(c) for c in ("Equestrian", "AR", needs.ANY_PROGRAM)] == ["EAL", "AR", ""]
-    assert needs.who_words("Equestrian") == "who can teach Equestrian programs" and needs.who_words("") == "on staff"
+    # Whom the list draws on, as the staff pools say it: one pool serves every Recreation and Adventure program,
+    # so never "who can teach Pickleball" over a list of the whole team.
+    assert needs.who_words("Equestrian") == "on the Equestrian team" and needs.who_words("") == "on staff"
+    assert needs.who_words("PB") == needs.who_words("Recreation") == "on the Recreation and Adventure teams"
+    assert needs.who_words(needs.ANY_PROGRAM) == "on staff"
 
 
 def test_bookings_then_put_what_still_needs_someone_first():
@@ -491,20 +495,36 @@ def test_whos_free_opens_on_the_first_of_my_programs_with_its_time_blocks(needs_
     assert "Next week: Mon Dec 21 to Sun Dec 27." in [c.value for c in at.main.caption]
 
 
+def _block(choice: str, starts: str) -> str:
+    """The label of `choice`'s time block that starts at `starts` ("14:15")."""
+    return next(b["label"] for b in needs.time_blocks(choice) if f"{b['start']:%H:%M}" == starts)
+
+
+def _pb_qg() -> str:
+    """The sample's Pickleball group with no instructor on Wednesday afternoon, 2:15 PM (its event id)."""
+    evs = data.load_snapshot("sample").events
+    [eid] = evs.loc[(evs["title"] == "PB - Q.G.") & (evs["start"].dt.date == TODAY), "event_id"]
+    return str(eid)
+
+
 def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     at = needs_page(PM)
-    at.selectbox(key="free_code").set_value(needs.ANY_PROGRAM).run()  # 9:00 AM: lessons on, people free
+    assert at.selectbox(key="free_code").value == "Recreation"  # My programs
+    # 2:15 PM: the Pickleball group nobody teaches is the one booking then that still needs someone.
+    at.selectbox(key="free_block").set_value(_block("Recreation", "14:15")).run()
     assert errors(at) == []
     _buttons(at, "Assign")[0].click().run()
     assert errors(at) == []
     sid = at.session_state["needs_free_asg"]["staff_id"]
     assert at.selectbox(key="free-asg-who").value == sid  # the form opens on the person picked
+    assert not [s for s in at.selectbox if s.key == "free-asg-to"]  # on the one booking that needs someone
     db = _store(at)
     before = len(db.rows("assignments"))
     at.button(key="free-asg-add").click().run()
     assert errors(at) == []
     new = db.rows("assignments").iloc[before:]
     assert len(new) == 1 and (new.iloc[0]["value"], new.iloc[0]["status"]) == (sid, "draft")
+    assert new.iloc[0]["event_id"] == _pb_qg()
     # One run: the pop-up stays open on the person and says what it did where the buttons were (closing it
     # redraws the page behind), with nothing said anywhere else and no toast.
     assert at.session_state["needs_free_asg"]["staff_id"] == sid
@@ -512,6 +532,58 @@ def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     said = [m.value for m in box.markdown if "rb-done" in m.value]
     assert len(said) == 1 and "Draft added" in said[0] and not at.toast
     assert sum("rb-done" in m.value for m in at.markdown) == 1
+
+
+def test_whos_free_assign_offers_only_what_still_needs_someone(needs_page):
+    """Who's free > Assign (views/needs._assign_dialog) offers only bookings then that still need an instructor or
+    staff: one that has everyone it needs never opens its form. With none, it says so and links the next need that
+    day in the program, with its Who could cover (Open needs' ?offer=)."""
+    from urllib.parse import parse_qs
+
+    from roundup.views import needs as page
+    at = needs_page(PM)  # 9:00 AM in Recreation: what's booked then has everyone it needs
+    assert at.selectbox(key="free_block").value == _block("Recreation", "09:00")
+    _buttons(at, "Assign")[0].click().run()
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    assert any(page.NOTHING_THEN in m.value for m in box.markdown)
+    assert not [s for s in at.selectbox if s.key in ("free-asg-who", "free-asg-to")]  # no form on a full booking
+    [link] = box.get("page_link")
+    assert "PB - Q.G." in link.proto.label and "2:15" in link.proto.label
+    assert parse_qs(link.proto.query_string) == {"offer": [_pb_qg()], "day": [TODAY.isoformat()]}
+
+
+def test_the_strip_opens_open_needs_on_its_day_with_the_same_counts(needs_page):
+    """The "Needs attention" strip's "See open needs and who's free" opens Open needs on the strip's day, and with one
+    booking short, its Who could cover; Open needs then counts what the strip counted, kind by kind."""
+    from urllib.parse import parse_qs
+
+    for role in (PM, "Leadership"):
+        at = needs_page(role, page="assign")
+        assert errors(at) == []
+        [link] = [p for p in at.get("page_link") if p.proto.label == "See open needs and who's free"]
+        query = {k: v[0] for k, v in parse_qs(link.proto.query_string).items()}
+        assert query["day"] == TODAY.isoformat()
+        strip = {}
+        for b in at.button:
+            if str(b.key or "").startswith("rb_strip_") and b.key != "rb_strip_conflict":
+                n, words = re.match(r"\S+ (\d+) (.+)", b.label).groups()  # "✕ 1 needs an instructor"
+                strip[words] = int(n)
+        assert strip
+        opened = needs_page(role, query)
+        assert errors(opened) == []
+        opened.segmented_control(key="needs_span").set_value("The day").run()
+        assert errors(opened) == []
+        pills = {}
+        for m in opened.main.markdown:
+            for n, words in re.findall(r'<span class="rb-stat[^"]*">.*?<b>(\d+)</b> ([^<]+)</span>', m.value):
+                if int(n):  # the pills say "0 need a horse" too
+                    pills[html.unescape(words)] = int(n)
+        assert pills == strip, role
+        if role == PM:  # one booking short in Recreation that day: its Who could cover opens with it
+            assert query.get("offer") == _pb_qg()
+            [box] = opened.get("dialog")
+            assert any("PB - Q.G." in m.value for m in box.markdown)
 
 
 def _free_rows(node) -> set[str]:
@@ -740,11 +812,11 @@ def test_whos_free_never_says_ask_the_none_at_work_first():
     """The answer above Who's free: "1 already at work. Ask them first", never "0 already at work. Ask them
     first" (Open needs, the call-out scene)."""
     from roundup.views import needs as page
-    who = "who can teach Indoor Climbing"
-    assert page.free_words(9, who, 1) == ("9 people who can teach Indoor Climbing are free then; 1 already at work. "
-                                          "Ask them first: it adds no hours.")
+    who = needs.who_words("IC")
+    assert page.free_words(9, who, 1) == ("9 people on the Recreation and Adventure teams are free then; 1 already "
+                                          "at work. Ask them first: it adds no hours.")
     none = page.free_words(11, who, 0)
-    assert none == ("11 people who can teach Indoor Climbing are free then; none of them is at work already, so "
-                    "any of them would add hours.")
+    assert none == ("11 people on the Recreation and Adventure teams are free then; none of them is at work already, "
+                    "so any of them would add hours.")
     assert "0 already" not in none and "Ask them first" not in none
-    assert page.free_words(1, who, 0).startswith("1 person who can teach Indoor Climbing is free then; they aren't")
+    assert page.free_words(1, who, 0).startswith("1 person on the Recreation and Adventure teams is free then; they")

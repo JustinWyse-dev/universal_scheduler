@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import catalog, data, fixes, needs, offers, planning, skiaudit, skicover, store, ui
+from roundup import catalog, data, fixes, needs, offers, people, planning, skiaudit, skicover, store, ui
 from roundup import config as C
 from roundup.sample_data import SKI_SEED, SKI_UNMAPPED
 from roundup.views import assign, callout
@@ -251,7 +251,10 @@ def test_left_out_says_who_isnt_checked_off_and_keeps_the_exact_staff_reasons(w)
     assert "volunteer" not in {roles[s] for s in why}
 
 
-def test_cover_still_puts_your_own_programs_first_for_a_ski_lesson(w, monkeypatch):
+def test_cover_keeps_the_ski_lists_order_whatever_my_programs(w, monkeypatch):
+    """Someone called out lists a ski lesson's people in its lists' own order (Same resort, Resort change, Call
+    list, each in the one order), as Details' best fit and Who could cover do: My programs move nobody up, so all
+    three name the same person first (fixes.rank_people)."""
     ev = _callout(w)
     found = skicover.people(skicover.cover_lists(ski_cover.spec_of(w.ctx, ev), w.events, w.staff, w.ctx.plans,
                                                  w.ski))
@@ -259,10 +262,30 @@ def test_cover_still_puts_your_own_programs_first_for_a_ski_lesson(w, monkeypatc
     real = skicover.people
     monkeypatch.setattr(skicover, "people", lambda cover: [
         {**p, "department": "Recreation"} if p["staff_id"] == elsewhere else p for p in real(cover)])
-    free, _ = fixes.cover(ev, w.events, w.staff, w.ctx.plans, mine=["Recreation"], ski=w.ski)
-    assert [p["staff_id"] for p in free] == [elsewhere, *[p["staff_id"] for p in found[:-1]]]
-    free, _ = fixes.cover(ev, w.events, w.staff, w.ctx.plans, mine=["Ski & Snowboard"], ski=w.ski)
-    assert [p["staff_id"] for p in free] == [*[p["staff_id"] for p in found[:-1]], elsewhere]
+    for mine in (["Recreation"], ["Ski & Snowboard"], []):
+        free, _ = fixes.cover(ev, w.events, w.staff, w.ctx.plans, mine=mine, ski=w.ski)
+        assert [p["staff_id"] for p in free] == [p["staff_id"] for p in found], mine
+        assert [p["best"] for p in free] == [True] + [False] * (len(free) - 1)
+
+
+def test_inside_each_list_at_work_comes_first_then_the_fewest_lessons(w):
+    """The order inside Same resort, Resort change and Call list (skicover.rank_key) is the one order every list of
+    who could do a booking uses: someone at work then (it adds no hours) before someone not working that day,
+    whatever their lessons; then the fewest equipment lessons, then lessons; never seniority or check-offs."""
+    off = {"status": needs.OFF_SHIFT, "usual": "", "equipment_lessons": 0, "lessons": 0, "hours_this_week": 0.0,
+           "name": "Ash Example", "department": "Ski & Snowboard"}
+    at_work = {**off, "status": needs.AT_WORK, "equipment_lessons": 2, "lessons": 6, "hours_this_week": 30.0,
+               "name": "Zed Example"}
+    assert sorted([off, at_work], key=skicover.rank_key) == [at_work, off]
+    one_eq = {**off, "equipment_lessons": 1, "lessons": 1, "name": "Ash Example"}
+    five = {**off, "lessons": 5, "name": "Bay Example"}
+    assert sorted([one_eq, five], key=skicover.rank_key) == [five, one_eq]
+    assert sorted([{**five, "lessons": 1}, one_eq], key=skicover.rank_key)[0] is not one_eq
+    # The sample's call-out: each list in that order.
+    found = skicover.cover_lists(ski_cover.spec_of(w.ctx, _callout(w)), w.events, w.staff, w.ctx.plans, w.ski)
+    for name in skicover.LISTS:
+        listed = getattr(found, name)
+        assert listed == sorted(listed, key=skicover.rank_key), name
 
 
 def test_conflicts_ways_to_fix_put_on_a_ski_lesson_only_people_checked_off(w):
@@ -518,8 +541,8 @@ def test_details_assign_beside_a_name_opens_the_form_and_publishing_says_so(w, s
     at = ski_app("details", ev["event_id"])
     db = _db(at)
     version = db.version()
-    last = [b for b in at.button if b.label == "Assign"][-1]
-    last.click().run()
+    first = [b for b in at.button if b.label == "Assign"][0]  # the best fit: on that day's grid, at its resort
+    first.click().run()
     assert errors(at) == [] and db.version() == version  # the form opened, nothing saved
     form = ski_cover.form_key("runner", ev)
     person = at.selectbox(key=f"{form}-who").value
@@ -530,6 +553,29 @@ def test_details_assign_beside_a_name_opens_the_form_and_publishing_says_so(w, s
     rows = db.rows("assignments")
     assert rows.iloc[-1]["value"] == person and rows.iloc[-1]["status"] == store.PUBLISHED
     assert "Assigned:" in _texts(at, main=True)
+
+
+def test_a_call_list_pick_says_they_arent_on_the_grid_and_saves_as_a_draft(w, ski_app):
+    """Someone on the Call list isn't on that day's grid: the Assign form's check says so as the must-rule it breaks
+    (AUD-09, which planning.preview doesn't run), with what to do, and a broken must-rule is a conflict like any
+    other, so the pick saves as a draft only until the ski sheet puts them on the grid."""
+    ev = _callout(w)
+    found = skicover.cover_lists(ski_cover.spec_of(w.ctx, ev), w.events, w.staff, w.ctx.plans, w.ski)
+    assert found.call_list
+    at = ski_app("details", ev["event_id"])
+    db = _db(at)
+    version = db.version()
+    [b for b in at.button if b.label == "Assign"][-1].click().run()  # the last of the Call list
+    assert errors(at) == [] and db.version() == version
+    form = ski_cover.form_key("runner", ev)
+    person = at.selectbox(key=f"{form}-who").value
+    assert person == found.call_list[-1]["staff_id"]
+    text = _plain(_texts(at, main=True))
+    name = w.ctx.staff_name(person)
+    assert f"{people.short_name(name)} isn't on that day's grid." in text
+    assert ski_cover.PICK_FIX["ski_aud_09"] in text
+    assert not [b for b in at.button if b.key == f"{form}-publish"]
+    assert [b for b in at.button if b.key == f"{form}-add"]  # Save as a draft
 
 
 def test_details_opened_on_a_ski_lesson_shows_its_problems_and_who_could_cover(w, ski_app):

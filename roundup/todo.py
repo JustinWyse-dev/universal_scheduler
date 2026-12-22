@@ -258,9 +258,13 @@ def _this_week(v: pd.DataFrame, today: date) -> pd.DataFrame:
 
 
 def _open_conflicts(v: pd.DataFrame, dismissed) -> pd.DataFrame:
+    """Conflicts still to decide, as Conflicts' "To review" has them (and ui.decisions_due counts them): not one
+    someone said they're on (in hand), nor one a published move settles once another system catches up."""
     if v is None or v.empty:
         return pd.DataFrame(columns=rules.VIOLATION_COLUMNS)
-    return v[(v["severity"] == "conflict") & ~v["key"].isin(set(dismissed))]
+    from .fixes import WAITING
+    state = v["review_state"].fillna("") if "review_state" in v.columns else pd.Series("", index=v.index)
+    return v[(v["severity"] == "conflict") & ~state.isin(["in_hand", WAITING]) & ~v["key"].isin(set(dismissed))]
 
 
 def _rule_counts(v: pd.DataFrame, limit: int = 3) -> str:
@@ -640,8 +644,9 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
         if manager and len(group) == 1:
             item.action, item.page, item.params, item.label = ("assign", "assign",
                                                                {"event": group[0]["event_id"]}, "Find someone")
-        elif manager:
+        elif manager:  # Assignments' Needs someone opens on these very bookings (?ids=, assign.from_todo)
             item.page, item.label = "assign", "Find someone"
+            item.params = {"ids": ",".join(str(e["event_id"]) for e in group)}
         else:
             item.page, item.label = "needs", "Open needs"
         out.append(item)
@@ -713,12 +718,15 @@ def _follow_up(ctx, audience: str, team: set[str] | None, today: date) -> list[T
 
 
 def _conflicts(v: pd.DataFrame, today: date, key: str, title: str, detail: str = "") -> Todo | None:
+    """This week's conflicts in one row. Review opens Conflicts on the same week, to review, every rule
+    (?mine=1&from=&to=, conflicts._from_address), where its bottom line counts the ones yours to decide."""
     if v.empty:
         return None
     first = _first_due(v, today)
     return Todo(key=key, title=title, detail=detail or _rule_counts(v), due=first,
                 when=f"first one {day_words(first, today)}" if len(v) > 1 else day_words(first, today),
                 urgency=urgency(first, today), count=len(v), icon="warning", page="conflicts", label="Review",
+                params={"mine": "1", "from": today.isoformat(), "to": (today + timedelta(days=6)).isoformat()},
                 event_ids=tuple(dict.fromkeys(i for ids in v["event_ids"] for i in ids)))
 
 

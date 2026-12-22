@@ -559,3 +559,62 @@ def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_w
     assert codes == []
     assert settings == []
     assert (NOT_YET | FOR_PLANNERS) - used == set(), "fixed: take these off NOT_YET"
+
+
+# ---------------------------------------------------------------------------
+# Who could do it, and what a pick would break: the Assign form's words
+# ---------------------------------------------------------------------------
+def test_a_possible_twin_asks_the_roundup_administrator_never_names_a_file():
+    """rules.check_two_departments: "ask the Roundup administrator to link them", never a file's name."""
+    from roundup import rules
+
+    from .conftest import ev, events, person, staff_df
+    staff = staff_df(person("robin", name="Robin", department="Equestrian"),
+                     person("robin-example", name="Robin Example", department="Recreation"))
+    [hit] = rules.check_two_departments(events(ev("HR - Sample Ride", staff=["robin"], department="Equestrian")),
+                                        staff)
+    assert "ask the Roundup administrator to link them" in hit.recommendation
+    assert settings_in(hit.recommendation) == [] and settings_in(hit.message) == []
+
+
+def test_the_assign_form_s_people_and_its_check_say_no_code_or_setting(monkeypatch, data_words):
+    """The Assign form on Who could cover, as Leadership: its Person picker (who could do it, in Who could cover's
+    row words; "Show everyone" with why each of the rest isn't listed) and its check of a pick (planning.preview's
+    hits, and on a ski sheet lesson the must-rules the pick breaks, views/ski_cover.pick_problems), for a
+    Pickleball group and a ski lesson that need an instructor: plain words, no code on its own, no setting's
+    name, never "demo"."""
+    from datetime import date, datetime
+
+    from roundup import skicover, store
+    from roundup.views import assign
+    day = date(2026, 12, 16)
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 7, 0))
+    monkeypatch.setattr(data, "mountain_today", lambda: day)
+    db = store.Store.open("sample")
+    snap, violations, attention, plans = ui.load_planned("sample", "Leadership", db)
+    ctx = ui.Context(snap, violations, attention, ui.View(role="Leadership"), day, db, plans, db.version())
+    ski = skicover.inputs(snap)
+    group = next(e for e in ctx.by_id.values() if e["title"] == "PB - Q.G." and e["start"].date() == day)
+    lesson = next(e for e in sorted(ctx.by_id.values(), key=lambda e: e["start"])
+                  if skicover.is_sheet_lesson(e, ski) and e["start"].date() == day
+                  and ctx.status(e).rule_id == "need_instructor")
+    # Someone not on the group's staff pool, and someone not checked off for the lesson (a must-rule it breaks).
+    checks = ("Conflict:", "To check:", "No conflicts with the rules Roundup checks.")
+    for e, unlisted, said in ((group, "not on this program's team", checks), (lesson, skicover.NOT_CHECKED_OFF,
+                                                                             ("Conflict:",))):
+        listed, _ = assign._staff_options(ctx, ctx.event(e["event_id"]), False)
+        every, labels = assign._staff_options(ctx, ctx.event(e["event_id"]), True)
+        pick = next(s for s in every if s not in listed and unlisted in labels[s])
+        at = run_page(monkeypatch, "needs", "Leadership", {"offer": e["event_id"]})
+        [box] = at.get("dialog")  # Who could cover: Assign beside the first name opens the form under the list
+        [b for b in box.button if b.label == "Assign"][0].click().run()
+        [toggle] = [t for t in at.toggle if str(t.key or "").endswith("-all")]
+        toggle.set_value(True).run()
+        [who] = [s for s in at.selectbox if str(s.key or "").endswith("-who")]
+        who.set_value(pick).run()
+        assert errors(at) == [], e["title"]
+        shown = list(dict.fromkeys(page_words(at)))
+        assert any(x in w for w in shown for x in said), e["title"]  # the check of the pick is drawn
+        assert [w for w in shown if codes_in(w, data_words)] == [], e["title"]
+        assert [w for w in shown if settings_in(w)] == [], e["title"]
+        assert [w for w in shown if DEMO.search(w)] == [], e["title"]

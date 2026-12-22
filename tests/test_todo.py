@@ -4,7 +4,7 @@ pointed at an empty folder."""
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html import unescape
 from types import SimpleNamespace
 
@@ -403,6 +403,90 @@ def test_leadership_decides_the_exceptions_only_leadership_can_approve():
                              dismissed={hits.iloc[1]["key"]})) == ["Decide on 1 exception only Leadership can approve"]
     ops = todo.items(context(db, "Lodge & operations", violations=hits, evs=evs), now=NOW)
     assert titles(ops) == ["Fix 1 double-booked room this week"] and ops[0].detail == "MPR1"
+
+
+def test_find_an_instructor_for_several_carries_their_ids_to_assignments():
+    """Keep the path: "Find an instructor for 3 programs" opens Assignments' Needs someone on those 3 (?ids=,
+    assign.from_todo), never on the whole list."""
+    db = fresh()
+    evs = events(*[ev(f"AR - Open {n}", start=start, end=end, notes="NOT STAFFED", event_id=f"open-{n}")
+                   for n, start, end in (("A", "2026-12-16 09:00", "2026-12-16 10:00"),
+                                         ("B", "2026-12-16 12:45", "2026-12-16 14:00"),
+                                         ("C", "2026-12-17 09:00", "2026-12-17 10:00"))])
+    for role, programs in ((LEAD, ()), (PM, ("Recreation",))):
+        found = todo.items(context(db, role, programs=programs, evs=evs), now=NOW)
+        [item] = [t for t in found if t.title == "Find an instructor for 3 programs"]
+        assert (item.page, item.label, item.count) == ("assign", "Find someone", 3)
+        assert item.params == {"ids": "open-A,open-B,open-C"}
+
+
+def test_a_conflict_someone_is_on_isnt_one_to_decide_and_review_opens_on_this_week():
+    """"Decide 2 conflicts this week" counts what Conflicts' "To review" counts (not one someone said they're on), and
+    Review opens Conflicts on the same days (?mine=1&from=&to=, conflicts._from_address)."""
+    db = fresh()
+    evs = events(ev("AR - Sky Group", start="2026-12-17 09:00", end="2026-12-17 11:00", staff=["sky-larch"],
+                    event_id="sky"),
+                 ev("AR - Afternoon Group", start="2026-12-17 10:00", end="2026-12-17 12:00", staff=["sky-larch"],
+                    event_id="tomorrow"),
+                 ev("AR - Friday Group", start="2026-12-18 09:00", end="2026-12-18 11:00", staff=["pat-ember"],
+                    event_id="fri"),
+                 ev("AR - Friday Too", start="2026-12-18 10:00", end="2026-12-18 12:00", staff=["pat-ember"],
+                    event_id="fri2"))
+    hits = pd.DataFrame([_hit("staff_double_booked", date(2026, 12, 17), ["sky", "tomorrow"], "Sky Larch"),
+                         _hit("staff_double_booked", date(2026, 12, 18), ["fri", "fri2"], "Pat Ember")],
+                        columns=rules.VIOLATION_COLUMNS)
+
+    def decide(v):
+        found = todo.items(context(db, PM, programs=["Recreation"], violations=v, evs=evs), now=NOW)
+        return [t for t in found if t.page == "conflicts"]
+
+    [item] = decide(hits)
+    assert (item.title, item.count) == ("Decide 2 conflicts this week", 2)
+    assert item.params == {"mine": "1", "from": "2026-12-16", "to": "2026-12-22"}
+    on_it = hits.copy()
+    on_it["review_state"] = ["in_hand", ""]  # someone said "I'm on it" about the first: not one to decide now
+    [item] = decide(on_it)
+    assert (item.title, item.count) == ("Decide 1 conflict this week", 1)
+
+
+def _plain_text(at) -> str:
+    return unescape(re.sub(r"<[^>]+>", " ", " ".join(m.value for m in at.markdown))).replace(ui.NBSP, " ")
+
+
+def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeypatch):
+    """Home's To do and the page each row opens agree: Leadership's "Find an instructor for N lessons" opens
+    Assignments on those N ("The N from To do", then "Show all"), and a program manager's "Decide N conflicts this
+    week" opens Conflicts on this week, its bottom line counting the same N."""
+    from urllib.parse import parse_qs
+
+    home = run_page(monkeypatch, "home", LEAD)
+    assert errors(home) == []
+    [link] = [p for p in home.get("page_link") if "ids=" in p.proto.query_string]
+    ids = parse_qs(link.proto.query_string)["ids"][0].split(",")
+    said = re.search(r"Find an instructor for (\d+) (?:lessons|programs)", _plain_text(home))
+    assert said and int(said.group(1)) == len(ids) > 1
+    page = run_page(monkeypatch, "assign", LEAD, {"ids": ",".join(ids)})
+    assert errors(page) == []
+    assert f"The {len(ids)} from To do" in _plain_text(page)
+    [show] = [b for b in page.button if b.key == "asg_show_all"]
+    assert re.fullmatch(r"Show all \d+", show.label) and int(show.label.split()[-1]) >= len(ids)
+    show.click().run()
+    assert errors(page) == [] and "from To do" not in _plain_text(page)
+
+    home = run_page(monkeypatch, "home", PM)
+    assert errors(home) == []
+    [link] = [p for p in home.get("page_link") if "mine=1" in p.proto.query_string]
+    query = {k: v[0] for k, v in parse_qs(link.proto.query_string).items()}
+    assert (query["from"], query["to"]) == (TODAY.isoformat(), (TODAY + timedelta(days=6)).isoformat())
+    said = re.search(r"Decide (\d+) conflicts? this week", _plain_text(home))
+    assert said
+    page = run_page(monkeypatch, "conflicts", PM, query)
+    assert errors(page) == []
+    first, last = page.session_state["conf_dates"]
+    assert first == TODAY and last <= TODAY + timedelta(days=6)
+    bluf = re.search(r"(\d+) conflicts? (?:is|are) yours to decide", _plain_text(page))
+    assert bluf and int(bluf.group(1)) == int(said.group(1))
+    assert "mine" not in page.query_params  # said once: a later change of dates stays
 
 
 def test_lodge_and_operations_moves_a_booking_out_of_a_closed_room():
