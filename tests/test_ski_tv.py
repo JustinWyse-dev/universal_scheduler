@@ -298,6 +298,19 @@ def test_the_waitlist_line_counts_lessons_requested_soonest_first_up_to_its_cap(
     assert off.waitlist == [] and "tv-wait" not in page and "requested" not in words(page)
 
 
+def test_lessons_requested_for_a_lesson_that_is_over_leave_the_line():
+    """As a lesson that is over leaves the red band, so do the lessons requested for one: at 1 PM the morning's are
+    gone and the afternoon's (under way) stay; once both are over, today leaves the line."""
+    df = waitlisted()
+    morning = tv.ski_board(df, crew(), NOW, sheet())
+    assert morning.waitlist[0] == (DAY0, 3)
+    midday = tv.ski_board(df, crew(), datetime(2026, 12, 7, 13, 0), sheet())
+    assert midday.waitlist == [(DAY0, 1), *morning.waitlist[1:]]
+    evening = tv.ski_board(df, crew(), datetime(2026, 12, 7, 16, 0), sheet())
+    assert evening.waitlist == morning.waitlist[1:]
+    assert wait_line(tv_view.board_html(evening, as_of="", now=datetime(2026, 12, 7, 16, 0))).startswith("Wed Dec 9")
+
+
 # ---------------------------------------------------------------------------
 # Rollover
 # ---------------------------------------------------------------------------
@@ -357,6 +370,16 @@ def _crowded(**kw) -> tuple[list, str]:
     return days, tv_view.board_html(board, as_of="", now=NOW, stale_minutes=200, **kw)
 
 
+def test_a_day_at_two_resorts_is_one_line_of_the_red_band():
+    """A red band line holds 86 characters on a 16:9 TV and 70 on the narrowest board that pages, so a day with
+    lessons at two resorts is one line and weighs one; a longer one counts as two, never less than it takes."""
+    two = skidays.DayLine(after(3), 3, {"AM": 1, "PM": 2}, {"DV": 1, "CY": 1}, ("a", "b", "c"), 0)
+    assert 64 < len(skidays.line_words(two)) <= tv.DAY_CHARS and tv.red_lines([two], 1) == 1
+    many = skidays.DayLine(after(3), 12, {"AM": 6, "PM": 6}, {"DV": 2, "CY": 1, "PCM": 1}, tuple("abcdefghijkl"), 0)
+    assert len(skidays.line_words(many)) > tv.DAY_CHARS and tv.red_lines([many], 1) == 2
+    assert tv.red_lines([two, many, two], 3) == 4 and tv.red_lines([two] * 6, 4) == 5  # and "+ 2 more days"
+
+
 def test_a_page_holds_its_bands_and_at_least_four_lessons():
     days, page = _crowded()
     counts, taken = page_rows(page), _band_rows(page)
@@ -387,6 +410,20 @@ def test_the_waitlist_line_goes_first_then_the_red_band_shortens(monkeypatch, pe
     assert bool(wait_line(page)) is wait
     if wait:
         assert wait_line(page).endswith("+ 11 more days")
+
+
+def test_the_red_bands_lines_are_the_boards_body_size():
+    """Read from across the room, what the red band says is its lines: they are the board's body size (at least
+    32 px on a 1920x1080 TV), as its heading is; the waitlist line under it is quieter, and smaller."""
+    css = tv_view.page_css(kiosk=True)
+
+    def size(selector: str) -> float:
+        found = re.search(r"(?m)^" + re.escape(selector) + r" \{(.*?)\}", css, flags=re.S)
+        assert found, selector
+        return float(re.search(r"font-size: ([\d.]+)em", found.group(1)).group(1))
+
+    assert size(".tv-days h2") == size(".tv-days ul") == 1
+    assert size(".tv-wait") < 1
 
 
 # ---------------------------------------------------------------------------

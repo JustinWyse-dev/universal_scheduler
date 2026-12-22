@@ -265,7 +265,8 @@ def ski_board(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, ski_rows
 
     Its bands, whatever day it shows: `days`, one skidays.DayLine per day of the posted window from today
     (skidays.posted_window: never a day past it, whatever the address says) with a lesson still to come or under
-    way that needs an instructor; and, with C.SKI_TV_WAITLIST_DAYS on, `waitlist` (`waitlist_days`)."""
+    way that needs an instructor; and, with C.SKI_TV_WAITLIST_DAYS on, `waitlist` (`waitlist_days`: its offerings
+    not over yet, as for the lessons)."""
     lessons = skidays.lessons(events, ski_rows, staff=staff)
     today = ski_day(events, staff, now.date(), now, lessons)
     board = today
@@ -282,7 +283,7 @@ def ski_board(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, ski_rows
     coming = lessons[lessons["end"] > pd.Timestamp(now)] if not lessons.empty else lessons
     board.ski = True
     board.days = skidays.day_lines(coming, first, last)
-    board.waitlist = waitlist_days(events, first, last) if C.SKI_TV_WAITLIST_DAYS else []
+    board.waitlist = waitlist_days(events, first, last, now) if C.SKI_TV_WAITLIST_DAYS else []
     return board
 
 
@@ -298,11 +299,14 @@ def _lesson_offerings(events: pd.DataFrame, first: date, last: date) -> pd.DataF
     return offs[[skisync.is_lesson_offering(e) for e in offs.to_dict("records")]] if not offs.empty else offs
 
 
-def waitlist_days(events: pd.DataFrame, first: date, last: date) -> list[tuple[date, int]]:
+def waitlist_days(events: pd.DataFrame, first: date, last: date, now: datetime | None = None
+                  ) -> list[tuple[date, int]]:
     """(day, lessons requested) for each day from `first` to `last` with any, soonest first: the waitlisted counts on
     Salesforce's ski lesson offerings. An offering counts lessons, not people, so the wall says "lessons requested",
-    never how many people wait."""
+    never how many people wait. With `now`, only the offerings not over by then, as the red band counts lessons."""
     offs = _lesson_offerings(events, first, last)
+    if now is not None and not offs.empty:
+        offs = offs[offs["end"] > pd.Timestamp(now)]
     if offs.empty or "waitlisted" not in offs.columns:
         return []
     asked = pd.to_numeric(offs["waitlisted"], errors="coerce").fillna(0)
@@ -329,9 +333,11 @@ def unmatched_offerings(events: pd.DataFrame, day: date) -> dict[str, tuple[int,
 
 # The ski board's bands, and how much of a page each takes. A band line weighs C.SKI_TV_BAND_LINE_ROWS of a lesson
 # row; a band takes max(1, ceil(lines x that)) rows of a page, and the page keeps C.SKI_TV_MIN_ROWS rows for lessons
-# where it can (`ski_bands`). Characters to a band's line, rounded down from views/tv.py's widths and type sizes (the
-# red band's lines beside its heading; the waitlist line across the board), so a long line counts as two.
-DAY_CHARS, WAIT_CHARS = 64, 110
+# where it can (`ski_bands`). Characters to a band's line, rounded down from views/tv.py's widths and type sizes, so a
+# long line counts as two: the red band's lines (the board's body size, beside its heading) hold 86 on a 16:9 screen
+# and 70 on the narrowest board that pages (just over 800 px wide, its type at the 16 px floor); the waitlist line,
+# across the board in smaller type, holds over 130, broken only between days.
+DAY_CHARS, WAIT_CHARS = 68, 110
 
 
 def more_days(n: int) -> str:

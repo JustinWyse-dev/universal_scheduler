@@ -517,12 +517,13 @@ def page_css(kiosk: bool) -> str:
 .tv-needs ul {{ display: flex; flex-wrap: wrap; gap: .25em 1.2em; margin: 0; padding: 0; list-style: none; font-size: .85em; }}
 .tv-needs li b {{ font-variant-numeric: tabular-nums; }}
 /* The ski board's days that need an instructor: the same red, its heading beside one line a day, then "+ N more
-   days" (tv.red_lines counts them, tv.DAY_CHARS to a line). */
+   days" (tv.red_lines counts them, tv.DAY_CHARS to a line). Its lines are the board's body size, at least 32 px on
+   the TV: what they say is the band. */
 .tv-days {{ background: var(--red); color: #FFFFFF; padding: .35em 1em .4em; border-left: .45em solid #FFFFFF;
   display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .1em 1.2em; align-items: baseline; }}
 .tv-days h2 {{ font-size: 1em; margin: 0; padding: 0; color: #FFFFFF; font-weight: 800; white-space: nowrap;
   line-height: 1.15; }}
-.tv-days ul {{ margin: 0; padding: 0; list-style: none; font-size: .9em; font-weight: 600; line-height: 1.2; }}
+.tv-days ul {{ margin: 0; padding: 0; list-style: none; font-size: 1em; font-weight: 600; line-height: 1.2; }}
 .tv-days .tv-more {{ font-weight: 400; }}
 /* Under it, quieter: the days with lessons requested, a day never split across two lines. */
 .tv-wait {{ background: var(--navy); color: #FFFFFF; padding: .3em 1em; border-left: .45em solid var(--muted);
