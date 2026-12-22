@@ -1,10 +1,11 @@
 """Program schedules: each calendar in the shape its team works in.
 
 Every calendar in config.CALENDARS names a "view". Tailored views:
-  ski         one section for the whole team: Day (instructors x AM/PM, with what Salesforce has
-              booked beside it), the week at a glance, the season by week, volunteer shifts (front and
-              back of house, counts only), CE trainings, the team's Outlook calendar and the Salesforce
-              match. Links to the TV board (?board=ski-tv).
+  ski         one section for the whole team: the managers' Audit (does Salesforce agree with the ski sheet?
+              views/ski_audit.py), Day (instructors x AM/PM, with what Salesforce has booked beside it), the
+              week at a glance, the season by week, volunteer shifts (front or back of house, counts only), CE
+              trainings, the team's Outlook calendar and the managers' Lesson coverage. Links to the TV board
+              (?board=ski-tv).
   equestrian  the session sheet: each day as the sheet lays it out (with GoMeddo's readiness), the week,
               horses x days, volunteer spots, the sheet's groups against the NAC Equestrian Outlook
               calendar, and the sheet's lessons against GoMeddo
@@ -15,9 +16,10 @@ Every calendar in config.CALENDARS names a "view". Tailored views:
   interns     interns x days (shifts and duties, hours against each intern's limit), and the week
   vehicles    vehicles x days
   volunteers  bookings with volunteers x days, in counts (a week's board names nobody)
-A staff member or volunteer opens on their own program and doesn't get the planners' tabs (the ski Calendar and
-Salesforce match, Equestrian's Sheet and Outlook and Sheet and GoMeddo). "week" (below) puts 7, 4, 2 or 1 days to
-a row by the room it has (WEEK_CSS), so a phone or larger text gets fewer days to a row.
+A staff member or volunteer opens on their own program and doesn't get the planners' tabs (the ski Calendar,
+Equestrian's Sheet and Outlook and Sheet and GoMeddo); only a program manager or Leadership gets the ski Audit and
+Lesson coverage. "week" (below) puts 7, 4, 2 or 1 days to a row by the room it has (WEEK_CSS), so a phone or larger
+text gets fewer days to a row.
 Everything else uses "week": seven day columns of colored cards, one per
 event; click a card for its details. To tailor a new program: write a function here, add it to VIEWS and set the calendar's "view" in
 config.CALENDARS. The week follows the day shared with Home and Calendar. The open tab is kept in the
@@ -36,7 +38,8 @@ import streamlit as st
 from .. import calendars
 from .. import config as C
 from .. import help as page_help
-from .. import catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skiseason, skisync, twins, ui
+from .. import (catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skicover, skidays,
+                skiseason, skisync, twins, ui)
 from ..sources import equestrian, ski
 from .prepare import reader as sf_reader
 
@@ -67,17 +70,27 @@ def _picked_cal() -> None:
 _ROLE_CALENDARS = {"Lodge & operations": "lodge", "Group reservations": "groups"}
 # Roles that look at their own schedule. Every other role plans or oversees, and gets the planners' tabs.
 PERSONAL = ("Staff member", "Volunteer")
-# Tabs only planning roles get: how Salesforce and the program sheets line up, and the ski team's Outlook calendar.
-_PLANNER_TABS = ("Calendar", "Salesforce match", "Sheet and Outlook", "Sheet and GoMeddo")
+# Tabs only planning roles get: how the Equestrian sheet lines up with Outlook and GoMeddo, and the ski team's Outlook
+# calendar.
+_PLANNER_TABS = ("Calendar", "Sheet and Outlook", "Sheet and GoMeddo")
+# The roles that run programs (an admin viewing as one too), and the tabs only they get: the ski Audit (does
+# Salesforce agree with the ski sheet?) and the lesson coverage requests.
+MANAGERS = ("Program manager", "Leadership")
+_MANAGER_TABS = ("Audit", "Lesson coverage")
 
 
 def _plans(ctx: ui.Context) -> bool:
     return ctx.view.role not in PERSONAL
 
 
+def _manages(ctx: ui.Context) -> bool:
+    return ctx.view.role in MANAGERS
+
+
 def _role_tabs(ctx: ui.Context, labels: list[str]) -> list[str]:
-    """A view's tabs for this role: a staff member or volunteer doesn't get the planners' own."""
-    return labels if _plans(ctx) else [t for t in labels if t not in _PLANNER_TABS]
+    """A view's tabs for this role: a staff member or volunteer doesn't get the planners' own, and only a program
+    manager or Leadership gets the managers' own. An address naming a tab the role lacks opens its first (_tabs)."""
+    return [t for t in labels if (t not in _PLANNER_TABS or _plans(ctx)) and (t not in _MANAGER_TABS or _manages(ctx))]
 
 
 def _role_cal(ctx: ui.Context) -> str | None:
@@ -215,7 +228,7 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None)
 # Shared bits
 # ---------------------------------------------------------------------------
 def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "", ids=(),
-          heading: str = "", *, ctx: ui.Context | None = None, counts: bool = True) -> str:
+          heading: str = "", *, ctx: ui.Context | None = None, counts: bool = True, marks_only: bool = False) -> str:
     """One booking in a board. The hover tip is also written out for screen readers (hover alone
     can't be reached by keyboard or touch). With event ids it is a button that opens them in the
     Details pop-up (several ids open as a list under `heading`). Given this session's `ctx`, it is
@@ -223,21 +236,36 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
     never color alone. Without a ctx it shows no status at all, never another session's. A time, a date or a name
     in it is never split across two lines in a narrow column ("9:00 AM", ui.keep_together), nor a count from its
     noun ("2 riders", ui.keep_counts; `counts=False` for a week of narrow day columns whose text is all counts,
-    which would then need more width than the screen has)."""
+    which would then need more width than the screen has). `marks_only`: a board of codes in seven narrow day
+    columns (Ski's Week) shows the status's mark and color, and its words go to the hover tip and screen readers
+    (the board's key says what each mark means), so no column needs the width of "instructor"."""
+    words: list[str] = []
     if ids and ctx is not None:
         worst, conflict = ctx.worst(list(ids))
+        marks = []
         if worst is not None:
             cls += f" rb-st-{worst.key}"
             if worst.problem:
-                text = f"{worst.icon}\u00a0{text}"  # the mark never on a line of its own
                 label = worst.label if len(ids) == 1 else f"{worst.label} (and more)"
-                small = " · ".join(x for x in (label, small) if x)
+                marks.append(worst.icon)
+                if marks_only:
+                    words.append(label)
+                else:
+                    small = " · ".join(x for x in (label, small) if x)
         if conflict:
             cls += " rb-conflict"
-            small = " · ".join(x for x in ("\u26a0\ufe0e Conflict", small) if x)
+            if marks_only:
+                marks.append("\u26a0\ufe0e")
+                words.append("Conflict")
+            else:
+                small = " · ".join(x for x in ("\u26a0\ufe0e Conflict", small) if x)
+        if marks:  # the status's mark (and with marks_only the conflict's), never on a line of its own
+            text = "\u00a0".join([*marks, text])
     sub = f"<small>{html.escape(ui.keep_counts(small))}</small>" if small else ""
-    title = f' title="{html.escape(tip)}"' if tip else ""
+    hover = " · ".join(x for x in (tip, *words) if x)
+    title = f' title="{html.escape(hover)}"' if hover else ""
     extra = tip[len(text):].lstrip(" ·") if tip.startswith(text) else tip
+    extra = " · ".join(x for x in (extra, *words) if x)
     said = f"<span class='rb-sr'> · {html.escape(extra)}</span>" if extra else ""
     inner = f"{html.escape(ui.keep_counts(text) if counts else ui.keep_together(text))}{sub}{said}"
     if ids:
@@ -254,9 +282,10 @@ def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "
            cls: str = "") -> None:
     """A schedule grid with real row and column headers.
 
-    Rows are (name, cells) or (name, cells, css class); cells None = a section heading. `totals` names a
-    last column that sums the days (it isn't a day, so the board's spoken name leaves it out). `name`: what a
-    screen reader calls the board, when its columns aren't days or half days; `cls`, a class for its frame.
+    Rows are (name, cells), (name, cells, css class) or (name, cells, css class, a flag): HTML under the name, such
+    as Ski's "ⓘ Two resorts today"; cells None = a section heading. `totals` names a last column that sums the days
+    (it isn't a day, so the board's spoken name leaves it out). `name`: what a screen reader calls the board, when
+    its columns aren't days or half days; `cls`, a class for its frame.
     """
     th = "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in [first_col, *header, *([totals] if totals else [])])
     # "Instructor schedule, Mon 12/7 to Sun 12/13" or "Instructor schedule: AM and PM"
@@ -273,12 +302,13 @@ def _board(first_col: str, header: list[str], rows: list[tuple], totals: str = "
     for row in rows:
         label, cells = row[0], row[1]
         row_cls = row[2] if len(row) > 2 else ""
+        flag = row[3] if len(row) > 3 else ""
         if cells and all(_BLANK.match(str(c or "")) for c in cells):
             row_cls = f"{row_cls} rb-blank".strip()  # as cards (a phone), it says "None", not an empty card
         if cells is None:
             body.append(f"<tr class='rb-section'><td colspan='{len(header) + 1 + bool(totals)}'>{html.escape(label)}</td></tr>")
         else:
-            body.append(f"<tr class='{row_cls}'><th scope='row' class='rb-name'>{html.escape(label)}</th>"
+            body.append(f"<tr class='{row_cls}'><th scope='row' class='rb-name'>{html.escape(label)}{flag}</th>"
                         + "".join(f"<td data-label=\"{labels[i] if i < len(labels) else ''}\">{c}</td>"
                                   for i, c in enumerate(cells)) + "</tr>")
     # A wide board scrolls sideways on a phone: the region can take keyboard focus so it can be scrolled
@@ -304,8 +334,12 @@ def _tab_slug(label: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
 
 
-# A tab that was renamed: a link or a bookmark made with its old name still opens it.
-_OLD_TABS = {"week-at-a-glance": "week"}
+# A tab that was renamed: a link or a bookmark made with its old name still opens it. Ski's Front of house and Back
+# of house are one Volunteer shifts tab now (view_ski opens it on that sheet), and its Salesforce match is in the
+# Audit's Half-day totals (a role without the Audit gets its first tab).
+_OLD_TABS = {"week-at-a-glance": "week", "front-of-house": "volunteer-shifts", "back-of-house": "volunteer-shifts",
+             "salesforce-match": "audit"}
+_OLD_SKI_AREAS = {"front-of-house": "front of house", "back-of-house": "back of house"}
 
 
 def _tabs(view: str, labels: list[str]):
@@ -387,6 +421,56 @@ def _ski_offers(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
 def _volunteer_ids(ctx: ui.Context) -> set[str]:
     staff = ctx.snap.staff
     return set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+
+
+def ski_lessons(ctx: ui.Context) -> pd.DataFrame:
+    """The ski sheet's lessons joined to this session's merged events (skidays.lessons, with Roundup's approved time
+    off), one row each: what the Day tab's Short strip, its Who could cover and Two resorts today, the Audit's
+    AUD-10 and the managers' checks count, so they count the lessons the TV board and the Ski lessons page count.
+    Worked out once a run."""
+    found = ctx.__dict__.get("_rb_ski_lessons")
+    if found is None:
+        plans = ctx.plans
+        found = skidays.lessons(ctx.snap.events, ctx.snap.ski_rows, staff=ctx.snap.staff,
+                                off=lambda sid, start, end: planning.off_during(plans, sid, start, end))
+        ctx.__dict__["_rb_ski_lessons"] = found
+    return found
+
+
+def ski_needs(ctx: ui.Context) -> dict[str, str]:
+    """A sheet lesson's event id -> what it needs (skidays: "none", nobody teaches it; "draft", only a draft does)."""
+    found = ski_lessons(ctx)
+    if found.empty:
+        return {}
+    return dict(zip(found["event_id"].astype(str), found[skidays.NEED].fillna("").astype(str)))
+
+
+def _two_resorts(ctx: ui.Context, day: date) -> set[str]:
+    """The instructors teaching at two resorts or more on `day` (SKI-PREF-02, skicover.two_resorts): staff ids."""
+    found = skicover.two_resorts(ski_lessons(ctx), day, day)
+    return set(found["staff_id"].astype(str)) if not found.empty else set()
+
+
+# Ski's own marks on its boards: Who could cover on a lesson that needs an instructor (opens it in Details, where
+# the people free then are listed), and a check beside an instructor's name. Each wraps between words, never inside one.
+SKI_CSS = """<style>
+.rb-board .rb-cover { display:inline-flex; align-items:center; gap:.2rem; margin:.15rem 0 .25rem 0;
+  padding:.1rem .45rem; border:1px solid var(--rb-border); border-radius:6px; background:var(--rb-card);
+  color:var(--rb-link); font:inherit; font-size:.8rem; font-weight:600; line-height:1.3; cursor:pointer;
+  text-align:left; white-space:normal; max-width:100%; }
+.rb-board .rb-cover:hover { background:var(--rb-surface); }
+.rb-board .rb-name .rb-flag { display:block; white-space:normal; font-weight:600; font-size:.78rem;
+  color:var(--rb-ink); margin-top:.1rem; }
+.rb-skiweek .rb-board .rb-name { white-space:normal; min-width:6.5rem; }
+</style>"""
+
+
+def _cover_button(event_id: str, heading: str) -> str:
+    """Who could cover, beside a lesson that needs an instructor: it opens the lesson in Details (board_clicks). A
+    screen reader hears which lesson it is for."""
+    spoken = html.escape(f"Who could cover: {heading}", quote=True)
+    return (f"<button type='button' class='rb-cover' aria-label=\"{spoken}\"{ui.open_attr([event_id], heading)}>"
+            f"{icons.icon('needs')}<span>Who could cover</span></button>")
 
 
 _SYNC_ICON = {"ok": "✔︎", "note": "ⓘ", "alert": "⚠︎"}
@@ -496,9 +580,18 @@ def _with_volunteers(ids: list[str], ctx: ui.Context) -> str:
     return f"with {ui.plural(len(ids), 'volunteer')}"
 
 
-def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
+def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "", cover: bool = False) -> str:
     """One booking on the ski Day board. A lesson's volunteers are named (first name and initial) only where
-    volunteer names may show (ctx.volunteer_names_ok); otherwise counted: "with 1 volunteer" (_with_volunteers)."""
+    volunteer names may show (ctx.volunteer_names_ok); otherwise counted: "with 1 volunteer" (_with_volunteers).
+    `cover`: Who could cover under it (a lesson that needs an instructor, for a role that plans)."""
+    cell = _ski_cell_only(ev, ctx, vols, cls)
+    if not cover:
+        return cell
+    day = pd.Timestamp(ev["start"])
+    return cell + _cover_button(str(ev["event_id"]), f"{ev['title']} · {day:%a %b} {day.day}")
+
+
+def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
     helpers = [s for s in ev["staff"] if s in vols]
     bits = []
     if ev["event_type"] == "individual lesson":
@@ -540,17 +633,23 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
     on_shift = {s for ids in shifts["staff"] for s in ids}
     supervisors = {s for t, ids in zip(shifts["title"], shifts["staff"]) if "supervisor" in t.lower() for s in ids}
     unstaffed: dict[str, list[str]] = {"AM": [], "PM": []}
+    # A lesson that needs an instructor (skidays: nobody teaches it, the one on it is on time off, or only a draft
+    # covers it) gets Who could cover, and an instructor at two resorts a check beside their name: for a role that
+    # plans.
+    plans = ui.plans_here(ctx)
+    needs = ski_needs(ctx) if plans else {}
     for ev in work.sort_values("start").to_dict("records"):
         halves = _halves(ev)
         crew = [s for s in ev["staff"] if s not in vols]
+        cover = needs.get(str(ev["event_id"])) in (skidays.NONE, skidays.DRAFT)
         if not crew and ev["event_type"] == "individual lesson":
             if ev["status"] == "cancelled":
                 continue  # nobody needs to staff it
-            cell = _ski_cell(ev, ctx, vols, "rb-unstaffed")
+            cell = _ski_cell(ev, ctx, vols, "rb-unstaffed", cover=cover)
             for h in halves:
                 unstaffed[h].append(cell)
             continue
-        cell = _ski_cell(ev, ctx, vols)
+        cell = _ski_cell(ev, ctx, vols, cover=cover)
         for sid in crew:
             for h in halves:
                 cells.setdefault(sid, {"AM": [], "PM": []})[h].append(cell)
@@ -585,20 +684,29 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
         cells = {s: v for s, v in cells.items() if ctx.staff_name(s) == who}
         flex = {s for s in flex if s in cells}
         on_call = {s for s in on_call if s in cells}
+    # SKI-PREF-02, a check: an instructor teaching at two resorts this day says so beside their name.
+    two = _two_resorts(ctx, day) if plans else set()
+    flag = ("<span class='rb-flag'>ⓘ\u00a0Two resorts "
+            f"{'today' if day == ui.today(ctx) else 'that day'}</span>")
     team = sorted((s for s in cells if s not in flex), key=lambda s: (s not in supervisors, ctx.staff_name(s)))
     for sid in team:
         name = ctx.staff_name(sid) + (" · supervisor" if sid in supervisors else "")
-        rows.append((name, ["".join(cells[sid]["AM"]), "".join(cells[sid]["PM"])]))
+        rows.append((name, ["".join(cells[sid]["AM"]), "".join(cells[sid]["PM"])], "", flag if sid in two else ""))
     if flex:
         rows.append((f"Flex instructors ({len(flex)})" + (f" · {len(on_call)} on call" if on_call else ""), None))
         for sid in sorted(flex, key=lambda s: (s not in on_call, ctx.staff_name(s))):
             name = ctx.staff_name(sid) + (" · on call" if sid in on_call else "")
-            rows.append((name, ["".join(cells[sid]["AM"]), "".join(cells[sid]["PM"])]))
+            rows.append((name, ["".join(cells[sid]["AM"]), "".join(cells[sid]["PM"])], "",
+                         flag if sid in two else ""))
     am, pm = C.SKI_HALF_DAYS["AM"], C.SKI_HALF_DAYS["PM"]
     lessons = work[work["event_type"] == "individual lesson"]
     blocks = work[work["event_type"] != "individual lesson"]
     vol_today = {s for ids in work["staff"] for s in ids if s in vols}
     lessons = lessons[lessons["status"] != "cancelled"]
+    # How many need an instructor is skidays' count, as the Short strip above says it (nobody on it, the one on it is
+    # on time off, or only a draft covers it): each is in the ✕ No instructor row or carries its own mark.
+    line = next(iter(skidays.day_lines(ski_lessons(ctx), day, day)), None) if day in ctx.ski_sheet_days else None
+    n_need = line.count if line else (0 if day in ctx.ski_sheet_days else len(unstaffed["AM"]) + len(unstaffed["PM"]))
     pills = [_pill(len(lessons), "lessons", one="lesson"),
              _pill(len(blocks), "team & training blocks", one="team or training block"),
              _pill(len(on_shift), "instructors on shift", one="instructor on shift"),
@@ -606,25 +714,29 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
              _pill(len(on_call), "on call") if on_call else "",
              _pill(len(vol_today), "volunteers", one="volunteer"),
              _pill(len({x for ids in off["staff"] for x in ids}), "off"),
-             _pill(len(unstaffed["AM"]) + len(unstaffed["PM"]), "need an instructor", alert=True,
-                   one="needs an instructor"),
+             _pill(n_need, "need an instructor", alert=True, one="needs an instructor"),
              _pill(missing, "booked, not on the sheet", alert=True) if missing else ""]
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
+    st.html(SKI_CSS)
     _board("Instructor", [f"AM · {rules.fmt_range(*_t(day, am))}", f"PM · {rules.fmt_range(*_t(day, pm))}"], rows,
            cls="rb-halves")
     with st.expander("How to read this board", icon=":material/help:"):
         st.markdown(
             "- **Lessons** show the participant's initials only. Click a lesson (or a Salesforce count) for its "
             "details: when and where, instructors and volunteers, notes, and any problems.\n"
-            "- **★ requested**: the participant asked for this instructor. **◆ preference on file**: check the ski "
+            + ("- **Who could cover**, under a lesson that needs an instructor, opens it with who is free then.\n"
+               if needs else "")
+            + "- **★ requested**: the participant asked for this instructor. **◆ preference on file**: check the ski "
             "sheet before reassigning.\n"
             "- **Open**: on shift with nothing assigned. **Flex** instructors work only what they're given; "
             "**On call** means flex with nothing assigned, free to cover.\n"
-            "- **Booked in Salesforce**: people signed up for that half day, next to the lessons on this sheet. "
+            + ("- **ⓘ Two resorts**: that instructor teaches at two resorts that day (a check: one resort a day is "
+               "preferred).\n" if plans else "")
+            + "- **Booked in Salesforce**: people signed up for that half day, next to the lessons on this sheet. "
             "Salesforce doesn't list instructors, so they come from the sheet. ✔︎ the totals match · ⓘ the sheet "
             "has more (make-ups and late bookings do this) · ⚠︎ Salesforce has bookings the sheet doesn't show.\n"
             "- **Spots** are per lesson type, so one type can be over its limit while another still has room."
-            + (" The Salesforce match tab lists each type." if _plans(ctx) else ""))
+            + (" The Audit tab's Half-day totals list each type." if _manages(ctx) else ""))
     if booked_row:
         st.caption(_ski_stamp(ctx))
 
@@ -642,7 +754,8 @@ _CODES = {"individual lesson": "L", "training": "T", "session": "S"}
 
 
 def _pair(am, pm) -> str:
-    return f"{am} | {pm}"
+    # "4 | 6": in a narrow day column it wraps after its bar, never before it (no line starts with the bar).
+    return f"{am}\u00a0| {pm}"
 
 
 def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -688,21 +801,31 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
             cells.append(_cell(_pair(am["booked"] if am else 0, pm["booked"] if pm else 0), "",
                                "rb-sync rb-sync-alert" if gap else "rb-sync", small,
                                ids=[i for r in (am, pm) if r for i in r["offering_ids"]],
-                               heading=f"Booked in Salesforce · {d:%a %b} {d.day}", ctx=ctx))
+                               heading=f"Booked in Salesforce · {d:%a %b} {d.day}", ctx=ctx, marks_only=True))
         rows.append(("Booked in Salesforce", cells, "rb-summary"))
     if covered & set(days):
-        cells = []
+        # Each day's lessons that need an instructor are skidays' (as the Day tab's Short strip, the Audit's AUD-10
+        # and the TV board count them), on a row of their own whose name says it, so a day's cell is a mark and a
+        # number: seven columns of "need an instructor" were wider than the frame beside the menu at 1366 px.
+        lines = {x.day: x for x in skidays.day_lines(ski_lessons(ctx), days[0], days[-1])}
+        cells, need = [], []
         for d in days:
             if d not in covered:
                 cells.append("<span class='rb-muted'>—</span>")
+                need.append("<span class='rb-muted'>—</span>")
                 continue
             am, pm = sync[(d, "AM")], sync[(d, "PM")]
-            open_ = sum(r["open"] for r in (am, pm) if r)
             cells.append(_cell(_pair(am["people"] if am else 0, pm["people"] if pm else 0), "", "rb-sync",
-                               f"⚠︎ {open_} need{'s' if open_ == 1 else ''} an instructor" if open_ else "",
                                ids=[i for r in (am, pm) if r for i in r["lesson_ids"]],
-                               heading=f"Lessons on the ski sheet · {d:%a %b} {d.day}", ctx=ctx))
+                               heading=f"Lessons on the ski sheet · {d:%a %b} {d.day}", ctx=ctx, marks_only=True))
+            line = lines.get(d)
+            # Its mark is skidays' own answer (a lesson only a draft covers counts too), never the lessons' status.
+            need.append(_cell(f"✕\u00a0{line.count}", "", "rb-st-no_instructor",
+                              f"{line.drafts} with a draft" if line.drafts else "", ids=list(line.event_ids),
+                              heading=f"Need an instructor · {d:%a %b} {d.day}", ctx=None) if line else
+                        "<span class='rb-muted'>0</span>")
         rows.append(("People in lessons (sheet)", cells, "rb-summary"))
+        rows.append(("✕ Need an instructor", need, "rb-summary"))
     for sid in sorted(grid, key=ctx.staff_name):
         cells = []
         for d in days:
@@ -713,12 +836,39 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
             am, pm = slot.get("AM", "–"), slot.get("PM", "–")
             cls = "rb-off" if am == "Off" and pm == "Off" else ""
             cells.append(_cell(_pair(am, pm), "ski", cls, ids=grid_ids[sid].get(d, []),
-                               heading=f"{ctx.staff_name(sid)} · {d:%a %b} {d.day}", ctx=ctx))
+                               heading=f"{ctx.staff_name(sid)} · {d:%a %b} {d.day}", ctx=ctx, marks_only=True))
         rows.append((ctx.staff_name(sid), cells))
-    _board("Instructor", [_day_head(d, today) for d in days], rows)
+    st.html(SKI_CSS)
+    _board("Instructor", [_day_head(d, today) for d in days], rows, cls="rb-skiweek")
     st.caption("Each cell reads AM | PM. L = lesson, T = training, S = team or session, + = more than one, "
-               "· = on shift with nothing assigned, F = flex (on call), Off = off, — = not scheduled. The top rows "
-               "count people: booked in Salesforce, and in lessons on the sheet.")
+               "· = on shift with nothing assigned, F = flex (on call), Off = off, — = not scheduled. A mark says "
+               "what one of that day's bookings still needs: ✕ an instructor, ! people, ? staffing unknown, "
+               "⚠︎ a conflict (open the cell to see which). The top rows count people, booked in Salesforce and in "
+               "lessons on the sheet, then the lessons that need an instructor.")
+
+
+def _ski_workload(ctx: ui.Context, days: list[date]) -> None:
+    """Managers only: each instructor's lessons and equipment lessons this week (skicover.week_counts, staff only),
+    flagged ⓘ only once the Rules tab's most equipment lessons a week is above 0 (SKI-PREF-03, a check)."""
+    ui.subsection("Lessons per instructor this week")
+    counts = skicover.week_counts(ski_lessons(ctx), days[0])
+    if counts.empty:
+        st.caption("No lessons on the ski sheet this week.")
+        return
+    flagged = skicover.workload(counts)
+    words = dict(zip(flagged["staff_id"], flagged["words"])) if not flagged.empty else {}
+    table = pd.DataFrame({"Instructor": counts["instructor"], "Lessons": counts["lessons"].astype(int),
+                          "Equipment lessons": counts["equipment_lessons"].astype(int)})
+    if words:
+        table["Check"] = [f"ⓘ Check: {words[s]}" if s in words else "" for s in counts["staff_id"]]
+    st.markdown(ui.table_html(table, "Lessons per instructor this week"), unsafe_allow_html=True)
+    most = skicover.workload_threshold()
+    rule = catalog.rule("ski_pref_03")
+    name = rule.name if rule is not None else "Equipment lessons shared out over the week"
+    st.caption("From the ski sheet: staff only, never a volunteer. "
+               + (f"Flagged: more than {ui.plural(most, 'equipment lesson')} in the week ({name}, a check)."
+                  if most else f"Nobody is flagged: the most equipment lessons a week isn't set yet (Conflicts > "
+                               f"Rules, {name})."))
 
 
 def _ski_bookings_week(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -732,7 +882,7 @@ def _ski_bookings_week(ctx: ui.Context, days: list[date], today: date) -> None:
     st.caption("People booked in Salesforce each half day, against the lessons on the ski sheet. ✔︎ the totals "
                "match · ⓘ the sheet has more · ⚠︎ Salesforce has bookings the sheet doesn't show. "
                f"{_sheet_span(ctx)} {_ski_stamp(ctx)}")
-    ui.section("Lesson types this week")
+    ui.subsection("Lesson types this week")
     table = pd.DataFrame({
         "Day": offers["start"].dt.date, "Half": offers["start"].apply(skisync.half_of), "Lesson type": offers["title"],
         "Booked": offers["booked"], "Spots": offers["capacity"], "Left": offers["spots_remaining"],
@@ -811,7 +961,7 @@ def _ski_volunteers(ctx: ui.Context, days: list[date], today: date, area: str = 
     (the season)."""
     vols = ctx.snap.ski_volunteers
     if vols is None:
-        _needs_export(f"{area} volunteer export", f"ski-{area.split()[0]}",
+        _needs_export("volunteer shift export", "ski-volunteers",
                       f"Ask the Ski & Snowboard team for the {area} sheet, downloaded as Excel. Until then this "
                       "tab has nothing to show; sample mode has invented shifts.")
         return
@@ -934,6 +1084,72 @@ def _ski_season(ctx: ui.Context, days: list[date], today: date) -> None:
                f"{_sheet_span(ctx)} Weeks it doesn't reach show Salesforce bookings only. {_ski_stamp(ctx)}")
 
 
+def _ski_consistency(ctx: ui.Context, today: date) -> None:
+    """Managers only: SKI-PREF-01, a check. Participants with more different instructors in the next two weeks than
+    the most preferred (skicover.consistency), as initials and counts, each opening its lessons; one line instead
+    while lesson-by-lesson matching is off (no participant keys) or the check is turned off."""
+    ui.subsection("Participants with many instructors")
+    if not catalog.state("ski_pref_01")["enabled"]:
+        st.caption("This check is turned off on Conflicts > Rules.")
+        return
+    lessons = ski_lessons(ctx)
+    keyed = not lessons.empty and lessons["pkey"].fillna("").astype(str).str.strip().ne("").any()
+    if not keyed:
+        st.caption("This needs lesson-by-lesson matching, which isn't turned on here: the ski sheet's lessons can't "
+                   "be told apart by participant yet.")
+        return
+    first, last = skidays.posted_window(today)
+    most = int(catalog.setting("ski_pref_01", "max_instructors", C.SKI_MAX_INSTRUCTORS_PER_VISITOR))
+    found = skicover.consistency(lessons, first, last)
+    if found.empty:
+        st.markdown(f"<span class='rb-st rb-st-ready'>✓ No participant has more than "
+                    f"{html.escape(ui.plural(most, 'instructor'))} in the next two weeks.</span>",
+                    unsafe_allow_html=True)
+        return
+    days = lessons.set_index(lessons["event_id"].astype(str))["day"]
+    for r in found.to_dict("records"):
+        ids = [i for i in r["event_ids"] if i in days.index]
+        span = sorted(pd.Timestamp(d).date() for d in days.loc[ids]) if ids else []
+        when = (f"{span[0]:%b} {span[0].day}" + (f" – {span[-1]:%b} {span[-1].day}" if span[-1] != span[0] else "")
+                if span else "")
+        who = f"{r['initials'] or 'A participant'}" + (f" ({when})" if when else "")
+        st.markdown(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>ⓘ Check:</span> "
+                    f"{html.escape(ui.keep_together(who))}: {ui.plural(int(r['instructors']), 'instructor')} in "
+                    f"{ui.plural(int(r['lessons']), 'lesson')} in the next two weeks (at most {most} preferred).</div>",
+                    unsafe_allow_html=True)
+        key = ui.wkey("ski-pref-01", r["pkey"])
+        st.button(f"Open the {ui.plural(len(r['event_ids']), 'lesson')}", key=key, type="tertiary",
+                  icon=":material/event:", on_click=ui.open_details,
+                  args=(list(r["event_ids"]), PAGE, f"{who} · {ui.plural(len(r['event_ids']), 'lesson')}"))
+        ui.name_button(key, f"Open the lessons for {who}")
+    st.caption(f"Initials and counts only. One participant with few instructors is preferred (at most {most} in two "
+               "weeks); this is a check, never a conflict.")
+
+
+# The two volunteer sheets, as the Volunteer shifts tab's choice names them. On a phone with large text a choice
+# wraps before its "(", never inside it, and is never cut with "…" (SKI_AREA_CSS).
+_SKI_AREAS = {"front of house": "Front of house (two\u00a0weeks\u00a0out)", "back of house": "Back of house (season)"}
+SKI_AREA_CSS = """<style>
+.st-key-ski_vol_area button { max-width:100%; height:auto !important; }
+.st-key-ski_vol_area button div, .st-key-ski_vol_area button p { min-width:0; white-space:normal !important;
+  overflow:visible !important; text-overflow:clip !important; overflow-wrap:normal !important;
+  word-break:normal !important; }
+</style>"""
+
+
+def _ski_area() -> str:
+    """Volunteer shifts: which sheet (front of house first; an old Front of house or Back of house link picks its
+    own, view_ski)."""
+    if st.session_state.get("ski_vol_area") not in _SKI_AREAS:
+        st.session_state["ski_vol_area"] = "front of house"
+    st.html(SKI_AREA_CSS)
+    st.segmented_control("Volunteer sheet", list(_SKI_AREAS), key="ski_vol_area", required=True,
+                         format_func=lambda a: _SKI_AREAS.get(a, a), label_visibility="collapsed")
+    st.caption("Front of house comes from the team's sign-up sheet for the next two weeks; back of house from its "
+               "sheet for the whole season.")
+    return st.session_state.get("ski_vol_area") or "front of house"
+
+
 def _ski_calendar(ctx: ui.Context, days: list[date], today: date) -> None:
     if not C.SKI_CALENDAR_SHARED:
         admin = " The Roundup administrator can connect it." if _plans(ctx) else ""
@@ -953,11 +1169,22 @@ def _tv_link() -> None:
 
 
 def ski_shortfalls(ctx: ui.Context, day: date) -> dict:
-    """What a day is short of, from the sheets Roundup reads (read-only): lessons with no instructor,
-    half days where Salesforce has more people booked than the sheet shows, and volunteer spots."""
-    evs = ui.on_day(_ski_events(ctx, day, day), day)
-    no_inst = [e["event_id"] for e in evs.to_dict("records")
-               if e["status"] != "cancelled" and ctx.status(e).applies and ctx.status(e).key == readiness.NO_INSTRUCTOR]
+    """What a day is short of, from the sheets Roundup reads (read-only): lessons that need an instructor, half days
+    where Salesforce has more people booked than the sheet shows, and volunteer spots.
+
+    On a day the ski sheet covers, the lessons that need an instructor are skidays' (day_lines: nobody teaches it, the
+    one on it is on time off, or only a draft covers it; `drafts` counts the last), so the strip counts the lessons
+    the Audit's AUD-10, the TV board and the Ski lessons page count. A day the sheet doesn't cover goes by each
+    booking's status, as before."""
+    drafts = 0
+    if day in ctx.ski_sheet_days:
+        line = next(iter(skidays.day_lines(ski_lessons(ctx), day, day)), None)
+        no_inst = list(line.event_ids) if line else []
+        drafts = line.drafts if line else 0
+    else:
+        evs = ui.on_day(_ski_events(ctx, day, day), day)
+        no_inst = [e["event_id"] for e in evs.to_dict("records") if e["status"] != "cancelled"
+                   and ctx.status(e).applies and ctx.status(e).key == readiness.NO_INSTRUCTOR]
     gaps = []
     for h in skisync.HALVES:
         r = ctx.ski_sync.get((day, h))
@@ -965,7 +1192,7 @@ def ski_shortfalls(ctx: ui.Context, day: date) -> dict:
             gaps.append((h, int(r["gap"]), list(r.get("offering_ids") or [])))
     vols = ctx.snap.ski_volunteers
     short = skiseason.short(vols, day, day) if vols is not None else pd.DataFrame()
-    return {"no_instructor": no_inst, "gaps": gaps, "vol_short": short}
+    return {"no_instructor": no_inst, "drafts": drafts, "gaps": gaps, "vol_short": short}
 
 
 def _offsite_at(ev: dict) -> str:
@@ -1063,7 +1290,8 @@ def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
             return
         if s["no_instructor"]:
             n = len(s["no_instructor"])
-            st.button(f"✕ {n} {'lesson has' if n == 1 else 'lessons have'} no instructor",
+            drafts = f" ({s['drafts']} with a draft)" if s.get("drafts") else ""
+            st.button(f"✕ {n} {'lesson has' if n == 1 else 'lessons have'} no instructor{drafts}",
                       key=f"rb_strip_r_ski_{day}", on_click=ui.open_details,
                       args=(s["no_instructor"], PAGE, f"No instructor · {head}"))
         for h, gap, ids in s["gaps"]:
@@ -1076,8 +1304,9 @@ def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
                     st.markdown(f"- {r['area'].capitalize()}: {r['role']} ({r['shift']}), {int(r['short'])} short")
 
 
-def _ski_mismatches(ctx: ui.Context, today: date, days: int = 14) -> None:
-    """Half days in the next two weeks where Salesforce and the sheet disagree (totals, never booking by booking)."""
+def _ski_mismatches(ctx: ui.Context, today: date, days: int = 14, when: str = "next two weeks") -> None:
+    """Half days from `today` for `days` days (`when` in words) where Salesforce and the sheet disagree (totals, never
+    booking by booking). The Audit's Half-day totals show it for the Audit's days."""
     rows = []
     for i in range(days):
         d = today + timedelta(days=i)
@@ -1089,20 +1318,23 @@ def _ski_mismatches(ctx: ui.Context, today: date, days: int = 14) -> None:
             if gap:
                 rows.append({"day": d, "half": h, "booked": int(r["booked"]), "people": int(r["people"]), "gap": gap,
                              "ids": list(r.get("offering_ids") or []) + list(r.get("lesson_ids") or [])})
-    ui.subsection("Salesforce and the sheet disagree, next two weeks")
+    ui.subsection(f"Salesforce and the sheet disagree, {when}")
     if not rows:
         st.markdown("<span class='rb-st rb-st-ready'>✓ The sheet and Salesforce agree on every half day it "
                     "covers.</span>", unsafe_allow_html=True)
         return
+    # What to check comes before the numbers, in a few words, so it shows whole beside the menu at 1366 px and on a
+    # phone (a canvas table cuts what doesn't fit, or hides it past the screen's edge).
     table = pd.DataFrame({
         "Day": [r["day"] for r in rows], "Half": [r["half"] for r in rows],
-        "Booked in Salesforce": [r["booked"] for r in rows], "People on the sheet": [r["people"] for r in rows],
-        "What to check": [f"! {r['gap']} booked, not on the sheet" if r["gap"] > 0 else
-                          f"ⓘ the sheet has {-r['gap']} more (make-ups or late bookings?)" for r in rows]})
+        "What to check": [f"! {r['gap']} not on the sheet" if r["gap"] > 0 else f"ⓘ sheet has {-r['gap']} more"
+                          for r in rows],
+        "Booked in Salesforce": [r["booked"] for r in rows], "People on the sheet": [r["people"] for r in rows]})
     ui.event_table(table, [r["ids"] for r in rows], "ski-mismatch", PAGE,
                    headings=[f"{r['half']} · {r['day']:%a %b} {r['day'].day}" for r in rows],
-                   hint="Tick a row to open that half day's bookings and lessons.", width="stretch",
-                   column_config={"Day": st.column_config.DateColumn(format="ddd MMM D")})
+                   hint="Tick a row to open that half day's bookings and lessons. Not on the sheet: booked in "
+                        "Salesforce, missing from the sheet. A sheet with more is usually make-ups or late bookings.",
+                   width="stretch", column_config={"Day": st.column_config.DateColumn(format="ddd MMM D")})
 
 
 def _sheet_link() -> None:
@@ -1119,10 +1351,19 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     if st.session_state.get("ski_day") != day:
         st.session_state["ski_day"] = day
     # Short names, so the eight fit one row beside the program list at 1366 px (and with larger text). A staff
-    # member or volunteer doesn't get the planners' tabs (_role_tabs).
-    labels = _role_tabs(ctx, ["Day", "Week", "Season", "Front of house", "Back of house", "CE trainings", "Calendar",
-                              "Salesforce match"])
+    # member or volunteer doesn't get the planners' tabs, and only a program manager or Leadership gets Audit and
+    # Lesson coverage (_role_tabs).
+    labels = _role_tabs(ctx, ["Audit", "Day", "Week", "Season", "Volunteer shifts", "CE trainings", "Calendar",
+                              "Lesson coverage"])
+    asked = str(st.query_params.get("tab") or "").lower()
+    if asked in _OLD_SKI_AREAS and asked != st.session_state.get("_prog_tab_qp"):
+        st.session_state["ski_vol_area"] = _OLD_SKI_AREAS[asked]  # an old Front of house or Back of house link
     tabs = dict(zip(labels, _tabs("ski", labels)))
+    if "Audit" in tabs:
+        with tabs["Audit"]:
+            if tabs["Audit"].open:  # worked out only while it is open (picking another tab runs the page again)
+                from . import ski_audit  # it imports this module
+                ski_audit.render_audit(ctx, days)
     with tabs["Day"]:
         tomorrow = today + timedelta(days=1)
         with st.container(horizontal=True, vertical_alignment="center", gap="small", key="ski_daybar"):
@@ -1139,21 +1380,24 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
         _ski_day(ctx, picked)
     with tabs["Week"]:
         _ski_week(ctx, days, today)
+        if _manages(ctx):
+            _ski_workload(ctx, days)
     with tabs["Season"]:
         _ski_season(ctx, days, today)
-    with tabs["Front of house"]:
-        _ski_volunteers(ctx, days, today, "front of house")
-    with tabs["Back of house"]:
-        _ski_volunteers(ctx, days, today, "back of house")
+        if _manages(ctx):
+            _ski_consistency(ctx, today)
+    with tabs["Volunteer shifts"]:
+        _ski_volunteers(ctx, days, today, _ski_area())
     with tabs["CE trainings"]:
         _ski_ce(ctx, today)
     if "Calendar" in tabs:
         with tabs["Calendar"]:
             _ski_calendar(ctx, days, today)
-    if "Salesforce match" in tabs:
-        with tabs["Salesforce match"]:
-            _ski_mismatches(ctx, today)
-            _ski_bookings_week(ctx, days, today)
+    if "Lesson coverage" in tabs:
+        with tabs["Lesson coverage"]:
+            if tabs["Lesson coverage"].open:
+                from . import ski_audit
+                ski_audit.render_coverage(ctx)
 
 
 # ---------------------------------------------------------------------------

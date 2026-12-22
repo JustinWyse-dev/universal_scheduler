@@ -265,7 +265,7 @@ def test_switching_to_an_equestrian_instructor_opens_equestrian(monkeypatch, sam
 # ---------------------------------------------------------------------------
 # 3. Planners' tabs: only for the roles that plan
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("cal,hidden", [("ski", {"Calendar", "Salesforce match"}),
+@pytest.mark.parametrize("cal,hidden", [("ski", {"Calendar", "Audit", "Lesson coverage"}),
                                         ("equestrian", {"Sheet and Outlook", "Sheet and GoMeddo"})])
 def test_staff_and_volunteers_get_no_planners_tabs(monkeypatch, cal, hidden):
     for role in ("Staff member", "Volunteer"):
@@ -282,11 +282,12 @@ def test_an_address_naming_a_hidden_tab_opens_the_first(monkeypatch):
     assert errors(at) == []
     assert at.session_state["prog_tab_ski"] == "Day" and _qp(at, "tab") is None
     assert "Salesforce and the sheet disagree" not in _texts(at)
-    assert "The Salesforce match tab" not in _texts(at)  # the Day board's key doesn't point to a hidden tab
-    # A planner's link opens it, under the same name as before.
+    assert "The Audit tab" not in _texts(at)  # the Day board's key doesn't point to a hidden tab
+    # A manager's old link opens the Audit, which took the Salesforce match tab's place (its half-day totals in it):
+    # the first tab, so the address loses its tab.
     at = _open(monkeypatch, "Program manager", query={"cal": "ski", "tab": "salesforce-match", "day": "2026-12-15"})
     assert errors(at) == []
-    assert at.session_state["prog_tab_ski"] == "Salesforce match" and _qp(at, "tab") == "salesforce-match"
+    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") is None
 
 
 # ---------------------------------------------------------------------------

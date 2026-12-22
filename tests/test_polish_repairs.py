@@ -489,7 +489,7 @@ def test_the_ski_tabs_have_short_names_and_old_links_still_open_them(monkeypatch
     """At 1366 the Ski tabs wrapped, leaving "Salesforce match" alone on a second row."""
     from roundup.views import programs
     source = (C.ROOT / "roundup" / "views" / "programs.py").read_text(encoding="utf-8")
-    assert '"Week at a glance"' not in source and '_role_tabs(ctx, ["Day", "Week", "Season"' in source
+    assert '"Week at a glance"' not in source and '_role_tabs(ctx, ["Audit", "Day", "Week", "Season"' in source
     at = run_page(monkeypatch, "programs", PM, {"cal": "ski", "tab": "week-at-a-glance", "day": "2026-12-15"})
     assert errors(at) == []
     assert at.session_state["prog_tab_ski"] == "Week" and programs._OLD_TABS["week-at-a-glance"] == "week"
