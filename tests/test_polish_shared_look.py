@@ -303,6 +303,25 @@ def test_the_barn_cat_is_a_small_crisp_pixel_drawing():
     assert re.fullmatch(r"data:image/svg\+xml,[\w%./:=,~-]+", brand.barn_cat_uri())
 
 
+def test_a_greyed_out_control_never_shows_the_not_allowed_cursor(monkeypatch):
+    """The owner's ask (Dec 22): hovering never shows the red "not allowed" cursor. Streamlit's rule for a greyed-out
+    button beat Roundup's on hover (Home's tiles that read 0, Publish on a draft with a conflict, Prepare files'
+    button, a number box's step at its limit); a widget whose own input is greyed out is greyed out as a whole.
+    It comes with the frame, sent first, so it holds in every setting, and Roundup never asks for that cursor."""
+    frame = _calls(monkeypatch)[0][1]
+    for css in (frame, _sent(monkeypatch), _sent(monkeypatch, contrast=True, text="xlarge")):
+        found = [(s, b) for s, b, _ in _rules(css) if "button:disabled:hover" in s]
+        assert found and all("cursor:default !important" in b for _, b in found)
+        sel = found[0][0]
+        assert sel.startswith("button:disabled, button:disabled:hover, [data-disabled]:not([data-disabled=\"false\"]),")
+        assert ':has(input:disabled, textarea:disabled, [role="slider"][aria-disabled="true"]) *' in sel
+        for testid in ui.GREYED_WIDGETS:
+            assert f'[data-testid="{testid}"]' in sel
+        assert "not-allowed" not in css
+    # The widgets Roundup greys out are all among them: a rule's settings (number boxes, lists, times, toggles).
+    assert {"stNumberInput", "stSelectbox", "stMultiSelect", "stTimeInput", "stCheckbox"} <= set(ui.GREYED_WIDGETS)
+
+
 def test_the_menu_glides_only_once_the_page_is_drawn(monkeypatch):
     css = _sent(monkeypatch)
     for s, b, at in _rules(css):

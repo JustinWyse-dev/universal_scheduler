@@ -1295,6 +1295,12 @@ CAT_LAP_S = 2.2
 CAT_STRIDE_S = .32
 CALM = "rb-calm"
 
+# A greyed-out control shows the plain arrow, never the red "not allowed" cursor (owner, Dec 22: "Hovering over items
+# should never produce a red cross through"); its words already say why it's grey. These widgets are greyed out as a
+# whole when their own input is (_frame_css).
+GREYED_WIDGETS = ("stNumberInput", "stTextInput", "stTextArea", "stSelectbox", "stMultiSelect", "stDateInput",
+                  "stTimeInput", "stCheckbox", "stRadio", "stSlider")
+
 
 def _frame_css() -> str:
     """The page's frame: the top bar, the sidebar and the page's margins. Sent first, in a plain text block, and
@@ -1327,6 +1333,11 @@ def _frame_css() -> str:
     setting and the TV board, whose styles carry the class CALM), and on paper, there is no cat: one thin, still
     line under the bar instead.
 
+    Nothing greyed out shows the red "not allowed" cursor, only the plain arrow: a greyed-out button (Streamlit's
+    own rule, a class and two pseudo-classes, beat Roundup's on hover: Home's tiles that read 0, Publish on a draft
+    with a conflict, a number box's step at its limit), anything Streamlit marks data-disabled, and every part of a
+    widget whose own input is greyed out (GREYED_WIDGETS: a rule's settings Roundup won't let this role change).
+
     A week board's two switches, while they load, each hold a switch's size (not a button's 2.5rem), so
     the row doesn't shrink under the board when they draw; with bigger targets they are 44px (access.TARGETS_CSS).
     The page keeps its scroll bar's room from the start: when a page grew taller than the window while it was
@@ -1342,6 +1353,8 @@ def _frame_css() -> str:
     w, h = brand.BARN_CAT_SIZE
     px, frames = brand.BARN_CAT_PX, len(brand.BARN_CAT_FRAMES)
     cat_w, cat_h = w * px, h * px
+    greyed = ", ".join(f'[data-testid="{t}"]' for t in GREYED_WIDGETS)
+    grey_input = 'input:disabled, textarea:disabled, [role="slider"][aria-disabled="true"]'
     return f"""
 :root {{ --rb-bar: 68px; --rb-logo: 48px; --rb-side: 300px; }}
 .block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; padding-left: clamp(16px, 4vw, 80px) !important;
@@ -1390,6 +1403,8 @@ header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; 
   background:var(--rb-link, {C.NAVY}); opacity:0; pointer-events:none; }}
 html:has({run}) header[data-testid="stHeader"]::after {{ opacity:.85; transition:opacity 200ms ease; }}
 [data-testid="stStatusWidget"]:has({run}) {{ visibility:hidden; }}
+button:disabled, button:disabled:hover, [data-disabled]:not([data-disabled="false"]),
+:is({greyed}):has({grey_input}) * {{ cursor:default !important; }}
 @media screen and (prefers-reduced-motion: no-preference) {{
   {cat} {{ border-bottom-color:{C.NAVY}; }}
   {cat}::before {{ content:""; position:absolute; right:calc(100% - {brand.BARN_CAT_PAWS * px}px); bottom:-3px;

@@ -831,7 +831,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
 - **Polish (owner, Dec 18, 2026)**: no text spills past, overlaps or is cut off by its card, tile, chip,
   cell or button, at any width or setting; no word breaks mid-word; no label sits on content; cards grow
-  to fit their text and tiles in a row line up. A line of names or times wraps after a slash between
+  to fit their text and tiles in a row line up. Hovering never shows the red "not allowed" cursor (owner, Dec 22):
+  a greyed-out button, anything marked data-disabled and a widget whose input is greyed out (`ui.GREYED_WIDGETS`)
+  show the plain arrow (`ui._frame_css`). A line of names or times wraps after a slash between
   names and never inside "8:30 AM": `ui.soft_breaks` (`<wbr>`, or `ui.ZWSP` in a plain label). A click is
   one run: its work is done in a callback (`on_click`, `on_select`; `ui.event_table`), not before an
   `st.rerun` (only a pop-up that closes on Save needs one), and what it did is one quiet line where it was
