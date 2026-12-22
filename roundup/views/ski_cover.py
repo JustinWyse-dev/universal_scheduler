@@ -1,0 +1,443 @@
+"""Who could cover a ski lesson, wherever Roundup suggests people for one: Details (ui.status_panel's ski hook
+calls `details`), Open needs' Who could cover pop-up (`panel`), and its ?cover=<booking key> address, the
+Audit's link for a Salesforce ski booking that isn't on the ski sheet (AUD-01).
+
+What it shows comes from roundup/skicover.py (pure): the three lists (Same resort, Resort change, Call list:
+checked off for the lesson, free for all of it within the staff rules, never a volunteer), the must-rule
+problems on a lesson (AUD-08, AUD-09) and its preference checks (SKI-PREF-01, 02) in words, the Deer Valley line
+and the other lessons that half-day, as facts. Drawing it writes nothing: a person goes on a lesson only when
+someone who may assign presses one of the Assign form's own buttons (assign.save_buttons), Leadership's
+published at once as everywhere else. Roundup only reads the ski sheet: a booking that isn't on it is added to
+the day's grid there.
+
+Marks as everywhere in Details: a conflict "⚠︎ Conflict:" (rb-attn), a check "ⓘ Check:" (rb-attn-check), and what
+Roundup can't check the neutral Unknown chip ("?"). Never a discipline, never a reason for time off.
+"""
+from __future__ import annotations
+
+import html
+from datetime import date, datetime, time
+
+import pandas as pd
+import streamlit as st
+
+from .. import config as C
+from .. import catalog, fixes, icons, skicover, skidays, ui
+from ..sources.ski import resort_code
+from . import assign
+
+HEAD = "Who could cover"
+LIST_WORDS = {"same_resort": "Same resort", "resort_change": "Resort change", "call_list": "Call list"}
+LIST_HELP = {
+    "same_resort": "On that day's grid, with no lesson at another resort that day.",
+    "resort_change": "On that day's grid, with a lesson at another resort that day.",
+    "call_list": "Not on that day's grid, with nothing else that day: call to ask.",
+}
+NOT_ON_SHEET = "Add it to the day's grid on the ski sheet with a checked-off instructor."
+SAME_HALF = "Other lessons this half-day"
+NOBODY = "No one checked off for this lesson is free for all of it without breaking a ski or staff rule."
+CANT_TAIL = " Roundup lists people only when it can check their check-offs."
+INTRO = "Checked off for this lesson and free for all of it, within the staff rules. Volunteers aren't listed."
+ASSIGN_WORDS = " Assign beside a name opens the Assign form on them; nothing changes until you press its button."
+OFFER_WORDS = "Roundup offers a ski lesson only to people checked off for it."
+# Details' "How to fix:" when no best fit is shown (how_to_fix): what Who could cover under it leaves to do.
+FIX_PEOPLE = "put one of the people under Who could cover on it, or move the lesson."
+FIX_NOBODY = "ask a flex or on-call instructor, or move the lesson."
+FIX_CANT = "find an instructor checked off for it on the check-off sheet, or move the lesson."
+STAFFING = ("need_instructor", "need_staff")
+KIND_WORDS = {"conflict": "Conflict", "check": "Check"}
+MARKS = {"conflict": "⚠︎", "check": "ⓘ"}
+UNKNOWN_CHIP = ("<span class='rb-st rb-st-unknown'><span aria-hidden='true'>?</span>Unknown</span>")
+
+
+# ---------------------------------------------------------------------------
+# What a lesson is, worked out once per run
+# ---------------------------------------------------------------------------
+def _memo(ctx: ui.Context, name: str, keys: tuple, make):
+    """A value worked out once for this run's context (a pop-up's ui.fresh gives a new one after a save)."""
+    kept = ctx.__dict__.setdefault("_rb_ski_cover", {})
+    k = (name, *keys)
+    if k not in kept:
+        kept[k] = make()
+    return kept[k]
+
+
+def _inputs(ctx: ui.Context):
+    """The snapshot's ski sheets (skicover.Inputs), or None without a ski sheet."""
+    return _memo(ctx, "inputs", (), lambda: skicover.inputs(ctx.snap))
+
+
+def _lessons(ctx: ui.Context) -> pd.DataFrame:
+    ski = _inputs(ctx)
+    return _memo(ctx, "lessons", (), lambda: skidays.lessons(ctx.snap.events, ski.ski_rows, staff=ctx.snap.staff)
+                 if ski is not None else pd.DataFrame(columns=skidays.COLUMNS))
+
+
+def _eid(ev) -> str:
+    return str(ev["event_id"]) if ev is not None else ""
+
+
+def is_sheet_lesson(ctx: ui.Context, ev) -> bool:
+    """One of the ski sheet's lessons on its grid (skicover.is_sheet_lesson): Who could cover, the must-rules and
+    the preference checks are worked out for it."""
+    ski = _inputs(ctx)
+    return ev is not None and ski is not None and skicover.is_sheet_lesson(ev, ski)
+
+
+def problems(ctx: ui.Context, ev) -> list:
+    """The must-rule problems on one sheet lesson (skicover.must_problems: AUD-08 and AUD-09), as skicover.Problem."""
+    if not is_sheet_lesson(ctx, ev):
+        return []
+    eid = _eid(ev)
+    return _memo(ctx, "must", (eid,), lambda: skicover.must_problems(
+        {"event_id": eid}, ctx.snap.events, ctx.snap.staff, _inputs(ctx)))
+
+
+def checks(ctx: ui.Context, ev) -> list:
+    """The preference checks on one sheet lesson (skicover.preference_checks: SKI-PREF-01 and 02), over the days the
+    sheet is posted for from today."""
+    if not is_sheet_lesson(ctx, ev):
+        return []
+    eid = _eid(ev)
+    first, last = skidays.posted_window(ui.today(ctx))
+    return _memo(ctx, "checks", (eid,), lambda: skicover.preference_checks(eid, _lessons(ctx), first, last))
+
+
+def spec_of(ctx: ui.Context, ev) -> dict | None:
+    """The lesson a cover is for (skicover.spec_of), or None for anything that isn't a sheet lesson."""
+    if not is_sheet_lesson(ctx, ev):
+        return None
+    eid = _eid(ev)
+    return _memo(ctx, "spec", (eid,), lambda: skicover.spec_of(ev, _inputs(ctx)))
+
+
+def _booking(ctx: ui.Context, booking_key: str) -> dict | None:
+    rows = getattr(ctx.snap, "ski_bookings", None)
+    if not isinstance(rows, pd.DataFrame) or rows.empty or "booking_key" not in rows.columns or not booking_key:
+        return None
+    hit = rows[rows["booking_key"].astype(str) == str(booking_key)]
+    return None if hit.empty else hit.iloc[0].to_dict()
+
+
+def _text(value) -> str:
+    return "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value).strip()
+
+
+def _clock(value) -> time | None:
+    """'13:00' -> 1:00 PM; None when there is no time."""
+    text = _text(value)
+    parts = text.split(":")
+    if len(parts) < 2 or not parts[0].isdigit() or not parts[1][:2].isdigit():
+        return None
+    hour, minute = int(parts[0]), int(parts[1][:2])
+    return time(hour, minute) if hour < 24 and minute < 60 else None
+
+
+def spec_of_booking(ctx: ui.Context, booking_key: str) -> dict | None:
+    """The lesson a Salesforce ski booking that isn't on the ski sheet asks for (snapshot.ski_bookings), as
+    skicover.spec_of has a sheet lesson: its day and half-day, its start (the booking's, else the half-day's) to the
+    end of the half-day, its resort, section, discipline (only where Salesforce gives it) and whether it is an
+    equipment lesson; event_id "" and its booking_key. None when there's no such booking or it has no day."""
+    r = _booking(ctx, booking_key)
+    if r is None:
+        return None
+    try:
+        day = pd.Timestamp(_text(r.get("date"))).date()
+    except (TypeError, ValueError):
+        return None
+    fields = getattr(ctx.snap, "ski_bookings_fields", frozenset()) or frozenset()
+    at = _clock(r.get("start")) if "start" in fields or not fields else None
+    half = _text(r.get("half")).upper()
+    if half not in C.SKI_HALF_DAYS:
+        half = ("AM" if at < time(12, 0) else "PM") if at is not None else ""
+    if half not in C.SKI_HALF_DAYS:
+        return None
+    first, last = C.SKI_HALF_DAYS[half]
+    start = pd.Timestamp(datetime.combine(day, at or first))
+    end = max(pd.Timestamp(datetime.combine(day, last)), start + pd.Timedelta(minutes=30))
+    resort = resort_code(r.get("resort")) if "resort" in fields or not fields else ""
+    discipline = _text(r.get("discipline")) if "discipline" in fields or not fields else ""
+    return {"day": day, "half": half, "start": start, "end": end, "resort": resort,
+            "section": _text(r.get("section")), "discipline": discipline,
+            "equipment": _text(r.get("equipment")).casefold() in ("1", "1.0", "true", "yes"),
+            "event_id": "", "booking_key": str(booking_key)}
+
+
+def booking_title(ctx: ui.Context, booking_key: str) -> str:
+    """'Ski lesson · B.G.': a booking named as the ski sheet names its lessons (initials only)."""
+    r = _booking(ctx, booking_key) or {}
+    section, discipline = _text(r.get("section")).casefold(), _text(r.get("discipline")).casefold()
+    kind = ("Session lesson" if section == "session" else "Snowboard lesson" if "snowboard" in discipline
+            else "Ski lesson")
+    initials = _text(r.get("initials"))
+    return f"{kind} · {initials}" if initials else kind
+
+
+def booking_need(ctx: ui.Context, booking_key: str) -> dict | None:
+    """What Open needs' Who could cover pop-up opens for a booking that isn't on the ski sheet (its ?cover=)."""
+    spec = spec_of_booking(ctx, booking_key)
+    if spec is None:
+        return None
+    return {"event_id": "", "booking_key": str(booking_key), "title": booking_title(ctx, booking_key),
+            "start": spec["start"], "end": spec["end"], "program_code": "SKI", "kind": "instructor", "count": 1}
+
+
+def _now(ctx: ui.Context) -> datetime:
+    from ..todo import now_for
+    return now_for(ctx.snap.mode, ui.today(ctx))
+
+
+def dv_words(ctx: ui.Context, spec: dict | None) -> str:
+    """'Changing this instructor means a call to Deer Valley.' for a lesson at Deer Valley starting soon
+    (skicover.dv_line, on Utah's clock), else ""."""
+    return skicover.dv_line(spec, _now(ctx)) if spec else ""
+
+
+def _cover(ctx: ui.Context, spec: dict):
+    key = (spec.get("event_id") or "", spec.get("booking_key") or "")
+    return _memo(ctx, "cover", key, lambda: skicover.cover_lists(spec, ctx.snap.events, ctx.snap.staff, ctx.plans,
+                                                                 _inputs(ctx)))
+
+
+def cant_words(ctx: ui.Context, ev) -> str:
+    """Why Roundup can't list anyone for a sheet lesson ("Can't check: no mapping.", "Can't check yet: needs
+    check-offs."), or "" when it can (or it isn't a sheet lesson)."""
+    spec = spec_of(ctx, ev)
+    if spec is None or skicover.checked_off("", spec.get("discipline", ""), _inputs(ctx)) is not None:
+        return ""
+    return _cover(ctx, spec).cant_check
+
+
+# ---------------------------------------------------------------------------
+# Lines
+# ---------------------------------------------------------------------------
+def _line(p) -> str:
+    """One problem or check in words, as Details writes a rule's hit: its mark and kind, the rule, then what."""
+    rule = getattr(catalog.rule(p.rule), "name", "") or ""
+    head = f"{rule}. " if rule else ""
+    if p.cant_check or p.severity == skicover.UNKNOWN:
+        return (f"<div class='rb-note'>{UNKNOWN_CHIP}<span>{html.escape(head)}"
+                f"{html.escape(ui.keep_together(p.words))}</span></div>")
+    kind = "conflict" if p.severity == "conflict" else "check"
+    cls = "rb-attn" if kind == "conflict" else "rb-attn rb-attn-check"
+    return (f"<div class='{cls}'><span class='rb-kind'>{MARKS[kind]} {KIND_WORDS[kind]}:</span> {html.escape(head)}"
+            f"{html.escape(ui.keep_together(p.words))}</div>")
+
+
+def problem_lines(ctx: ui.Context, ev) -> str:
+    """The must-rule problems, then the preference checks, of one sheet lesson. HTML ("" with none)."""
+    found = problems(ctx, ev)
+    order = {"conflict": 0, skicover.UNKNOWN: 1, "check": 2}
+    found = sorted(found, key=lambda p: order.get(p.severity, 3))
+    return "".join(_line(p) for p in [*found, *checks(ctx, ev)])
+
+
+def _check_line(words: str) -> str:
+    return (f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>{MARKS['check']} {KIND_WORDS['check']}:"
+            f"</span> {html.escape(ui.keep_together(words))}</div>")
+
+
+def _note(words: str, icon: str = "info") -> str:
+    return f"<div class='rb-note'>{icons.icon(icon)}<span>{html.escape(ui.keep_together(words))}</span></div>"
+
+
+def _head(words: str, n: int, unit: tuple[str, str] = ("person", "people")) -> str:
+    """'Same resort · 2 people': the "·" stays with the word before it and the count with its noun, so a narrow
+    pop-up or extra-large text wraps after the "·" ("Same resort ·" over "2 people"), never leaving a line that
+    starts with "·" or a count without its noun."""
+    return (f"<div class='rb-agenda-day'>{html.escape(words)}{ui.NBSP}<span class='rb-muted'>· "
+            f"{html.escape(ui.keep_counts(ui.plural(n, *unit)))}</span></div>")
+
+
+def _same_half(ctx: ui.Context, spec: dict) -> None:
+    """The other lessons that day, half-day, resort and section, as facts: time, section, initials, instructor."""
+    found = skicover.same_half(spec, _lessons(ctx))
+    if found.empty:
+        return
+    st.markdown(_head(SAME_HALF, len(found), ("lesson", "lessons"))
+                + "".join(f"<div>{html.escape(ui.keep_together(w))}</div>" for w in found["words"]),
+                unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# The panel
+# ---------------------------------------------------------------------------
+def _hands(ctx: ui.Context, event_id: str) -> set[str]:
+    """Who said "I can take this" on the lesson (callout.hand_up): marked so, never moved up the lists."""
+    if not event_id or ctx.store is None:
+        return set()
+    from . import callout
+    up = callout.hands(ctx.store, event_id)
+    return set(up.loc[up["kind"].isin(("instructor", "staff")), "staff_id"]) if not up.empty else set()
+
+
+def _open_form(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> None:
+    """Assign beside a name in Details: the Assign form opens under the lists on that person."""
+    from . import needs as needs_view
+    st.session_state[f"{form}-open"] = True
+    needs_view._open_form_on(ctx, form, event_id, staff_id)
+
+
+def _to_come(ctx: ui.Context, ev) -> bool:
+    return ev is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(ui.today(ctx))
+
+
+def panel(ctx: ui.Context, spec: dict | None, ev=None, *, key: str = "cover", heading: bool = True,
+          on_assign=None, form: str = "", replaces: str = "", me: str = "", me_then=None) -> None:
+    """Who could cover one lesson: a sheet lesson (`ev`, its event) or a Salesforce booking that isn't on the ski
+    sheet (`ev` None: no buttons, only how to put it on the sheet). Under "Who could cover" (ui.subsection, unless
+    `heading` is False: a pop-up named so): the Deer Valley line when it applies; "Can't check: …" in place of the
+    lists when a check-off can't be checked; else the three lists, each with its count, each person with their
+    week's lessons. `on_assign(staff_id)`: what Assign beside a name does (only for a sheet lesson still to come,
+    for someone who may assign); `form`: the Assign form opened under the lists (Details), with "Instead of" on
+    `replaces`. A role that doesn't assign sees names only, and `me`, the person viewing, is told first when they're
+    on the lists, with `me_then` under it. Then the other lessons that half-day, as facts."""
+    from . import needs as needs_view
+    if heading:
+        ui.subsection(HEAD)
+    if spec is None:
+        st.markdown(_note("This lesson isn't in the ski sheet or Salesforce's ski bookings any more."),
+                    unsafe_allow_html=True)
+        return
+    line = dv_words(ctx, spec)
+    if line:
+        st.markdown(_check_line(line), unsafe_allow_html=True)
+    sheet = ev is not None
+    if not sheet:
+        st.markdown(_note(NOT_ON_SHEET), unsafe_allow_html=True)
+    cover = _cover(ctx, spec)
+    everyone = skicover.people(cover)
+    can = ctx.can("assignments")
+    if cover.cant_check:
+        st.markdown(f"<div class='rb-note'>{UNKNOWN_CHIP}<span>{html.escape(cover.cant_check + CANT_TAIL)}</span>"
+                    "</div>", unsafe_allow_html=True)
+    elif not everyone:
+        st.markdown(f"<div class='rb-attn'>{html.escape(NOBODY)}</div>", unsafe_allow_html=True)
+    else:
+        if not can and me and me in {p["staff_id"] for p in everyone}:
+            st.markdown(_note(needs_view.FREE_ME), unsafe_allow_html=True)
+            if me_then is not None:
+                me_then()
+        assign_here = on_assign if (sheet and can and _to_come(ctx, ev)) else None
+        st.caption(INTRO + (ASSIGN_WORDS if assign_here is not None else ""))
+        up = _hands(ctx, _eid(ev)) if sheet and can else set()
+        title = str(ev["title"]) if sheet else ""
+        for name in skicover.LISTS:
+            found = getattr(cover, name)
+            st.markdown(_head(LIST_WORDS[name], len(found))
+                        + f"<div class='rb-fix'>{html.escape(LIST_HELP[name])}</div>", unsafe_allow_html=True)
+            if not found:
+                st.markdown("<div class='rb-muted'>No one.</div>", unsafe_allow_html=True)
+            for p in found:
+                needs_view._person_row({**p, "hand": p["staff_id"] in up}, key, ctx.levels, assign_here, title,
+                                       brief=not can)
+    if sheet and form and can and st.session_state.get(f"{form}-open"):
+        assign.assign_form(ctx, _eid(ev), "staff", key=form, replaces=replaces, heading=False)
+    _same_half(ctx, spec)
+
+
+# ---------------------------------------------------------------------------
+# Details
+# ---------------------------------------------------------------------------
+def form_key(key: str, ev) -> str:
+    """The keys of the Assign form Details opens under the lists start with this."""
+    return ui.wkey("ski-asg", key, _eid(ev))
+
+
+def _wants_cover(ctx: ui.Context, ev) -> bool:
+    """Does Details show Who could cover for this lesson: it needs an instructor, or a must-rule is broken."""
+    return ctx.status(ev).rule_id in STAFFING or any(not p.cant_check for p in problems(ctx, ev))
+
+
+def _may_assign(ctx: ui.Context, ev, fit: bool) -> bool:
+    """Assign beside each name, and the best fit: a lesson shown on its own, still to come, to someone who assigns."""
+    return fit and ctx.can("assignments") and ctx.store is not None and _to_come(ctx, ev)
+
+
+def said(ctx: ui.Context, ev, key: str = "", fit: bool = True) -> None:
+    """What the Assign form under Details' lists just did (assign.save_assignment), with Undo beside it, even once
+    the lesson needs no one (ui.status_panel's hook may call this beside its best fit's). While that form is still
+    drawn, the form says it itself, in its place."""
+    if ev is None or not is_sheet_lesson(ctx, ev):
+        return
+    form = form_key(key, ev)
+    if st.session_state.get(f"{form}-open") and _wants_cover(ctx, ev) and _may_assign(ctx, ev, fit):
+        return  # the form is drawn this run: assign.assign_form says it at its top
+    assign.show_said(ctx, form)
+
+
+def _swap_out(ctx: ui.Context, ev, spec: dict) -> str:
+    """The instructor on a lesson the ski rules say can't teach it (not checked off, on time off, booked elsewhere),
+    who the Assign form's "Instead of" starts on; "" when there is none."""
+    ski = _inputs(ctx)
+    vols = set(ctx.volunteer_ids)
+    for sid in ev.get("staff") or []:
+        if sid not in vols and skicover.left_out_reason(sid, spec, ctx.snap.events, ski):
+            return str(sid)
+    return ""
+
+
+def _best_fit(ctx: ui.Context, ev, key: str) -> bool:
+    """How to fix, first, as Details has it for every booking (ui._best_fit), from the ski lists: the first of
+    them whose adding breaks nothing (else the fewest rules), why, what adding them breaks, and the Assign form's
+    own buttons. False when nobody is on the lists."""
+    evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+    found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, ski=_inputs(ctx))
+    if found is None:
+        return False
+    f, new, person = found
+    name = ctx.staff_name(person["staff_id"])
+    st.markdown(f"<strong>How to fix:</strong> {html.escape(ui.keep_together(name))} is the best fit: checked off "
+                f"for this lesson and free for all of it. {html.escape(ui.keep_counts(fixes.about(person)))}.",
+                unsafe_allow_html=True)  # "has 1 equipment lesson · 7 lessons": each count with its noun
+    first = fixes.first_name(name)
+    st.markdown(assign.problems_html(new, f"Adding {first} breaks no rule Roundup checks."), unsafe_allow_html=True)
+    asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": ""}
+    summary = f"{name} on {ev['title']} ({assign.when(ev)})"
+    assign.save_buttons(ctx, asg, summary, name, str(ev["title"]), ui._fit_key(key, ev), int(f.breaks_conflict))
+    return True
+
+
+def how_to_fix(ctx: ui.Context, spec: dict | None) -> str:
+    """Details' "How to fix:" for a sheet lesson that needs an instructor and has no best fit shown (one in the
+    past, one in a list of bookings, or nobody free): what the lists under it leave to do."""
+    if spec is None:
+        return "move the lesson, or put it back on the ski sheet's grid."
+    cover = _cover(ctx, spec)
+    if cover.cant_check:
+        return FIX_CANT
+    return FIX_PEOPLE if skicover.people(cover) else FIX_NOBODY
+
+
+def details(ctx: ui.Context, ev, key: str = "", fit: bool = False, *, link: bool | None = None) -> None:
+    """A ski sheet lesson in Details, for a role that plans (ui.status_panel's ski hook): its must-rule problems
+    and preference checks in words, then, when it needs an instructor or a must-rule is broken, Who could cover
+    (with the best fit first for a lesson still to come, and Assign beside each name, when it is shown on its own,
+    `fit`, to someone who may assign; a lesson that needs an instructor and has no best fit shown gets a "How to
+    fix:" line instead, how_to_fix), then the ski sheet link. `link`: draw the sheet link; by default only when
+    ui.status_panel won't (it draws its own after its fix box)."""
+    if not is_sheet_lesson(ctx, ev):
+        return
+    if fit:
+        assign.show_said(ctx, ui._fit_key(key, ev))  # the best fit's (shown already when status_panel called it)
+        said(ctx, ev, key, fit)
+    lines = problem_lines(ctx, ev)
+    if lines:
+        st.markdown(lines, unsafe_allow_html=True)
+    status = ctx.status(ev)
+    need = status.rule_id in STAFFING
+    if _wants_cover(ctx, ev):
+        spec = spec_of(ctx, ev)
+        can = _may_assign(ctx, ev, fit)
+        best = need and can and _best_fit(ctx, ev, key)  # How to fix: the best fit, with its buttons
+        if need and not best:
+            st.markdown(f"<strong>How to fix:</strong> {html.escape(how_to_fix(ctx, spec))}", unsafe_allow_html=True)
+        form = form_key(key, ev)
+        panel(ctx, spec, ev, key=ui.wkey("ski-cover", key, _eid(ev)), form=form,
+              replaces="" if need else _swap_out(ctx, ev, spec),
+              on_assign=(lambda sid: _open_form(ctx, form, _eid(ev), sid)) if can else None)
+    if link is None:
+        link = not (status.applies or _eid(ev) in ctx.conflict_ids)
+    label, url = ui.sheet_link(ev)
+    if link and url:
+        st.link_button(label, url, icon=":material/open_in_new:", key=ui.wkey("ski-sheet", key, _eid(ev)))

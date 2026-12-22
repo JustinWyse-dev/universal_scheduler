@@ -7,7 +7,9 @@ cancelled bookings, time off and day banners left out). "Mark them out" says "ca
 once, as a manager's is). Each shift they're off then shows who could cover it (fixes.cover: the same people as
 Details' best fit and Open needs' Who could cover, the viewer's own programs first) and why everyone else who
 could do it can't (fixes.left_out, from the checks rules.free_staff runs). Assign beside a name opens the Assign
-form on them (assign.assign_form, a key per shift): Assign and publish puts them on it everywhere at once.
+form on them (assign.assign_form, a key per shift): Assign and publish puts them on it everywhere at once. A lesson
+on the ski sheet lists only people checked off for it, in the ski lists' order (fixes' ski=, skicover.cover_lists),
+and when Roundup can't check its check-offs it says so ("Can't check: no mapping.").
 
 Reached from Open needs (Who's free, and a need someone left) by the roles that assign; app.py keeps it closed to
 the rest. Volunteers are never listed: the volunteer team covers their spots.
@@ -25,7 +27,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import fixes, icons, planning, rules, ui
+from .. import fixes, icons, planning, rules, skicover, ui
 from .. import help as page_help
 from .. import needs as needs_mod
 from .. import store as rstore
@@ -37,6 +39,7 @@ WHO, FROM, TO, OFF = "callout_who", "callout_from", "callout_to", "callout_off"
 SAID = "callout-said"   # where "Mark them out" says what it did (assign.note)
 STAFFING = ("instructor", "staff")
 FREE_SHOWN = 4          # people free for a shift listed before "N more people free"
+CHECKED_OFF = "checked off for it"  # who a ski sheet lesson's list holds ("2 people checked off for it are free then")
 
 
 # ---------------------------------------------------------------------------
@@ -225,12 +228,14 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
                     f"{html.escape(needs_mod.KINDS[kind]['head'])}:</span> "
                     f"{html.escape(who[:1].upper() + who[1:])} can't make it</div>", unsafe_allow_html=True)
         free, left = fixes.cover(ev, ctx.snap.events, ctx.snap.staff, ctx.plans, mine=ctx.view.programs,
-                                 instead_of=staff_id)
+                                 instead_of=staff_id, ski=skicover.inputs(ctx.snap))
         from . import needs as needs_view
+        from . import ski_cover
         on_assign = (lambda sid: _open_form(ctx, form, eid, sid))
         if free:
             mine = " Your programs first." if ctx.view.programs else ""
-            st.caption(f"{ui.plural(len(free), 'person', 'people')} who could do it "
+            who_can = CHECKED_OFF if ski_cover.is_sheet_lesson(ctx, ev) else "who could do it"
+            st.caption(f"{ui.plural(len(free), 'person', 'people')} {who_can} "
                        f"{'is' if len(free) == 1 else 'are'} free then, with no other booking and within their hours "
                        f"and days off.{mine} Assign beside a name opens the Assign form on them.")
             for p in free[:FREE_SHOWN]:
@@ -240,7 +245,10 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
                     for p in free[FREE_SHOWN:]:
                         needs_view._person_row(p, form, ctx.levels, on_assign, str(ev["title"]))
         else:
-            st.markdown("<div class='rb-attn rb-attn-check'>No one who could do it is free then without breaking a "
+            cant = ski_cover.cant_words(ctx, ev)  # a ski lesson whose check-offs Roundup can't check: not "no one"
+            st.markdown(f"<div class='rb-note'>{ski_cover.UNKNOWN_CHIP}<span>{html.escape(cant + ski_cover.CANT_TAIL)}"
+                        "</span></div>" if cant else
+                        "<div class='rb-attn rb-attn-check'>No one who could do it is free then without breaking a "
                         "staff rule. Pick from everyone in the Assign form, or move the booking.</div>",
                         unsafe_allow_html=True)
         if left:

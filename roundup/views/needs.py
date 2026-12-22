@@ -7,6 +7,9 @@ have just before and after. A program manager assigns someone from there with th
 their name: it goes into Roundup's own plans (Assignments page), never into the calendar or system that owns
 the booking. Or offers it: it goes to the top of each person's Home with one button to pick it up, and
 the first to confirm gets it (views/offer.py). Volunteer spots can be offered to the volunteers free then.
+A lesson on the ski sheet lists its own Who could cover (views/ski_cover.py: Same resort, Resort change and
+Call list, only people checked off for it), and ?cover=<booking key> (the ski Audit's link for a Salesforce ski
+booking that isn't on the ski sheet) opens the same lists for that booking, with how to put it on the sheet.
 
 The ranges are the day, this week (to Sunday), next week (Monday to Sunday) and the next 14 days, and one
 plain line says where a source's data stops inside them. Who's free opens on the first of My programs, with
@@ -14,8 +17,8 @@ that program's own time blocks; a program manager's Assign button beside a name 
 person for what's booked then. Behind any pop-up opened for one booking, the page names that booking.
 
 The Volunteers tab is the volunteer team's view (it opens first for them): every volunteer spot still to
-fill, once (bookings that ask for volunteers, and the ski team's front- and back-of-house shifts), how short
-each is and how soon, counted and never named.
+fill, once (bookings that ask for volunteers, and the ski team's volunteer shifts), how short each is and how
+soon, counted and never named.
 """
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ from .. import help as page_help
 from .. import needs as needs_mod
 from .. import rules, ui
 from .. import store as rstore
-from . import offer
+from . import offer, ski_cover
 
 PAGE = "needs"
 RANGE_HELP = "From the day picked at the top. This week runs to Sunday; Next week is the Monday to Sunday after it."
@@ -42,8 +45,11 @@ FREE_SHOWN = 8              # people listed before "N more people"
 ASK = "needs_free_asg"      # Who's free: whose Assign button was pressed, for what time
 ASG = "free-asg"            # the keys of the Assign pop-up's form (assign.assign_form) start with this
 PRESET = "_rb_free_asg_preset"
-SKI_SHEETS_LINK = "Ski & Snowboard on Program schedules (Front of house and Back of house tabs)"
+# Where the ski team's volunteer shifts are; a shift is changed on the ski sheet itself, which Roundup only reads.
+SKI_SHEETS_LINK = ("Ski & Snowboard on Program schedules (Volunteer shifts tab): change a shift on the ski sheet, "
+                   "which Roundup only reads")
 FREE_ME = "You're free then. Tell your program manager if you can take it."  # Who's free, to a staff member on it
+RESORT_CHANGE = f"resort{ui.NBSP}change"  # on a ski lesson's Who could cover row, never split across two lines
 
 
 def _cover(need: dict) -> None:
@@ -95,9 +101,15 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     ctx = ui.fresh(ctx)  # after an assignment or an offer saved here, the pop-up shows it
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     ui.subsection(ui.keep_together(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}"))
+    if need.get("booking_key"):  # a Salesforce ski booking that isn't on the ski sheet (?cover=): no buttons
+        ski_cover.panel(ctx, ski_cover.spec_of_booking(ctx, need["booking_key"]), None, heading=False)
+        return
+    ev = ctx.by_id.get(need["event_id"])
+    if ski_cover.is_sheet_lesson(ctx, ev):
+        _ski_cover(ctx, need, ev)
+        return
     code = need.get("program_code") or ""
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
-    ev = ctx.by_id.get(need["event_id"])
     no = offers.decliners(ev, ctx.plans) if ev is not None else set()
     free = free[~free["staff_id"].isin(no)] if not free.empty and no else free  # never who said they can't
     can = ctx.can("assignments")
@@ -115,6 +127,22 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
         from . import assign
         ui.section("Assign someone")
         assign.assign_form(ctx, need["event_id"], "staff", key=form)
+    _offer_section(ctx, need)
+
+
+def _ski_cover(ctx: ui.Context, need: dict, ev: dict) -> None:
+    """Who could cover a lesson on the ski sheet: its three lists (views/ski_cover.panel), Assign beside each name
+    opening the Assign form under them on that person, then the offer, to the same people."""
+    eid = str(need["event_id"])
+    can = ctx.can("assignments")
+    form = f"cover-asg-{eid}"
+    ski_cover.panel(ctx, ski_cover.spec_of(ctx, ev), ev, key=f"cover-{eid}", heading=False,
+                    on_assign=(lambda sid: _open_form_on(ctx, form, eid, sid)) if can else None,
+                    me=ctx.view.staff_id, me_then=lambda: _hand(ctx, ev, need.get("kind") or "staff", "cover"))
+    if can:
+        from . import assign
+        ui.section("Assign someone")
+        assign.assign_form(ctx, eid, "staff", key=form)
     _offer_section(ctx, need)
 
 
@@ -193,6 +221,18 @@ def _offer_from_address(ctx: ui.Context) -> None:
                 "program_code": offers.code_of(ev), "kind": kinds[0][0], "count": kinds[0][1]})
 
 
+def _cover_from_address(ctx: ui.Context) -> None:
+    """?cover=<booking key> (the ski Audit's link for a Salesforce ski booking that isn't on the ski sheet) opens
+    Who could cover for that booking once, as ?offer= opens its pop-up: Details, if open, closes first."""
+    want = st.query_params.get("cover")
+    if not want:
+        return
+    del st.query_params["cover"]
+    need = ski_cover.booking_need(ctx, want)
+    if need is not None:
+        _cover(need)
+
+
 # ---------------------------------------------------------------------------
 # Who's free: assign from the list
 # ---------------------------------------------------------------------------
@@ -249,7 +289,9 @@ def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str
     """One person's words: name and level, where they are (in words), role, hours this week, what's just before
     and after. HTML. Lines wrap where they read well (ui.soft_breaks: after a slash between names, never inside
     a time), so nothing runs off a phone's screen or splits a word. `brief` (a role that doesn't plan): the name
-    and "Already at work" or "Free then" only, never a colleague's hours, level or other bookings."""
+    and "Already at work" or "Free then" only, never a colleague's hours, level or other bookings. Someone on a
+    ski lesson's Who could cover (views/ski_cover) also has their week's lessons ("1 equipment lesson · 4 lessons
+    this week"), and "resort change" when taking it means one."""
     if brief:
         return (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
                 f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(p['name']))}</div>"
@@ -263,10 +305,13 @@ def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str
                                     f"After: {p['after']}" if p["after"] else "") if x)
     hand = ("<div class='rb-todo-meta'><span class='rb-todo-when'>Said they can take it</span></div>"
             if p.get("hand") in (True,) else "")
+    ski = (" · ".join(x for x in (str(p.get("words") or ""), RESORT_CHANGE if p["list"] == "resort_change" else "")
+                      if x) if p.get("list") in ski_cover.LIST_WORDS else "")
     return (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
             f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(head))}</div>{hand}"
             f"<div class='rb-todo-meta'><span class='rb-todo-when'>{html.escape(p['status'])}</span> · "
             f"{ui.soft_breaks(html.escape(facts))}</div>"
+            + (f"<div class='rb-todo-meta'>{html.escape(ui.keep_counts(ski))}</div>" if ski else "")
             + (f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(around))}</div>" if around else "")
             + "</div></div>")
 
@@ -587,10 +632,10 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
                       on_click=_cover, args=(need,) if need else ())
         ui.name_button("needs_vol_go", "Offer the spot picked to volunteers")
     if n_ski and ui.PAGES.get("programs") is not None:
-        # Named as where it lands: Ski & Snowboard, whose Front of house and Back of house tabs are the sheets
-        # (?tab= opens the first of them where Program schedules keeps its tab in the address).
+        # Named as where it lands: Ski & Snowboard's Volunteer shifts tab (Program schedules keeps its tab in the
+        # address; the old front-of-house address still opens it).
         st.page_link(ui.PAGES["programs"], label=SKI_SHEETS_LINK, icon=":material/view_timeline:",
-                     query_params={"cal": "ski", "tab": "front-of-house"})
+                     query_params={"cal": "ski", "tab": "volunteer-shifts"})
     if (ui.PAGES.get("prepare") is not None and "prepare" not in ui.MENU_HIDE.get(ctx.view.role, set())
             and (shown is None or C.PROGRAM_DEPARTMENTS["EAL"] in shown)):
         st.page_link(ui.PAGES["prepare"], label="Make the HandsOn Connect file for the Equestrian session sheet "
@@ -625,6 +670,7 @@ def render(ctx: ui.Context) -> None:
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
     # Before anything is drawn, so the page behind a pop-up opened from an event's details names its booking.
     _offer_from_address(ctx)
+    _cover_from_address(ctx)
     focus = st.session_state.get("needs_cover")
     if focus:
         st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>{html.escape(needs_mod.focus_line(focus))}"

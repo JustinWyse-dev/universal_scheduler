@@ -22,7 +22,7 @@ import pandas as pd
 
 from . import config as C
 from . import needs as needs_mod
-from . import planning, rules
+from . import planning, rules, skicover
 from .store import (OFFER_FILLED, OFFER_GONE, OFFER_KINDS, OFFER_OPEN, OFFER_PASSED, OFFER_TAKEN,
                     OFFER_WITHDRAWN)
 
@@ -91,16 +91,23 @@ def free_volunteers(events: pd.DataFrame, staff: pd.DataFrame, start, end, plans
 
 
 def who_could_take(events: pd.DataFrame, staff: pd.DataFrame, ev, kind: str,
-                   plans: planning.Plans | None = None) -> pd.DataFrame:
+                   plans: planning.Plans | None = None, ski=None) -> pd.DataFrame:
     """The people this shift can be offered to: the "Who could cover" list for staffing (qualified, free,
     within the staff rules), or the volunteers free then. Never someone who said they can't make it.
-    Columns staff_id and name, best first."""
+    Columns staff_id and name, best first. A lesson on the ski sheet, given `ski` (skicover.Inputs): its Who
+    could cover lists in their order (skicover.cover_lists: checked off for it, never a volunteer)."""
     start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
     no = decliners(ev, plans)
     if kind == "volunteers":
         ids = free_volunteers(events, staff, start, end, plans, skip=no)
         names = dict(zip(staff["staff_id"], staff["name"]))
         return pd.DataFrame({"staff_id": ids, "name": [names.get(i, i) for i in ids]}, columns=["staff_id", "name"])
+    if ski is not None and skicover.is_sheet_lesson(ev, ski):
+        on = set(ev.get("staff") or []) | no
+        found = [p for p in skicover.people(skicover.cover_lists(skicover.spec_of(ev, ski), events, staff, plans, ski))
+                 if p["staff_id"] not in on]
+        return pd.DataFrame({"staff_id": [p["staff_id"] for p in found], "name": [p["name"] for p in found]},
+                            columns=["staff_id", "name"])
     free = needs_mod.who_is_free(events, staff, start, end, code_of(ev), plans)
     free = free[~free["staff_id"].isin(no)] if not free.empty else free
     return free[["staff_id", "name"]].reset_index(drop=True) if not free.empty else pd.DataFrame(

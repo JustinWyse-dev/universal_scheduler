@@ -28,7 +28,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, todo, ui
+from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, skicover, todo, ui
 from .. import config as C
 from ..store import NOTE_MAX, NotAllowed, publishes_at_once
 from . import assign
@@ -506,8 +506,10 @@ def _ways_to_fix(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
     with box:
         if not box.open:
             return  # worked out only when someone opens it
+        # A ski sheet lesson's swaps and adds come from its Who could cover lists (skicover: checked off for it).
         found, words = _cached(ctx, ("hit", v["key"]), lambda: fixes.options(
-            v, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx)))
+            v, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx),
+            ski=skicover.inputs(ctx.snap)))
         _ways(found, words, ctx, h, v["rule"], hit=v, pos=pos)
 
 
@@ -1166,7 +1168,8 @@ def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
             elif _needs_person(ev, ctx):
                 ui.subsection("Ways to fix it")
                 found = _cached(ctx, ("add", a["event_id"]), lambda ev=ev: fixes.judge_adds(
-                    ev, fixes.add_options(ev, ctx.snap.events, ctx.snap.staff, ctx.plans), ctx.snap.events,
+                    ev, fixes.add_options(ev, ctx.snap.events, ctx.snap.staff, ctx.plans,
+                                          ski=skicover.inputs(ctx.snap)), ctx.snap.events,
                     ctx.snap.staff, ctx.snap.resources, ctx.plans))
                 _ways(found, fixes.NONE_WORDS["person"], ctx, key, a["title"], where="attn")
             ui.event_detail(ctx.event(a["event_id"]), ctx, key=f"attn{i}")
