@@ -2,8 +2,12 @@
 
 The object is a proposal: the Salesforce admin would own it. A manager asks for a change in Roundup (a
 same-day capacity drop that closes a slot, a staff swap, a horse swap, or an attendance count); the file
-carries the asks to Salesforce, where a person applies them. Roundup never applies a change, and a
-request waiting there shows as "Requested" in an event's details.
+carries the asks to Salesforce, where a person applies them. Roundup never applies a change.
+
+A request is "Proposed" (waiting to go) until a file carries it. Making the file moves it to "Requested"
+(sent, waiting on Salesforce's admin), so the next file never carries it twice; the manager then marks it
+"Done" or "Rejected" as the admin says, or sends it again ("Proposed"). These statuses are Roundup's own
+record: nothing here reads back from Salesforce. A request still open shows in an event's details.
 
 The reason is picked from a short list (weather, staffing...). There is no free text, so nothing
 personal or medical can end up in it.
@@ -30,7 +34,9 @@ KINDS = {
 }
 REASONS = ("Weather", "Staffing", "Horse availability", "Facility", "Low sign-ups", "Schedule change",
            "Other operational")
-OPEN = ("Proposed", "Requested")
+OPEN = ("Proposed", "Requested")  # still open: shown in a booking's details
+TO_SEND = ("Proposed",)  # what the next file carries: asked for, in no file yet
+SENT = "Requested"  # in a file made, waiting on Salesforce's admin
 # Field -> the word on screen (the file keeps the field name).
 FIELD_WORDS = {field: word for field, word in [("Capacity__c", "capacity"), ("Instructor__c", "instructor"),
                                                 ("Horse__c", "horse"), ("Attended_Count__c", "how many came")]}
@@ -55,11 +61,12 @@ def build(requests: pd.DataFrame, sources: dict[str, str]) -> Built:
         built.rows = pd.DataFrame(columns=COLUMNS)
         built.problems.append(Problem(STOP, "No change requests waiting to go."))
         return built
-    reqs = requests[requests["status"].isin(OPEN)].copy()
+    reqs = requests[requests["status"].isin(TO_SEND)].copy()
     out = pd.DataFrame({col: reqs[fld].fillna("").astype(str) if fld in reqs else ""
                         for col, fld in zip(COLUMNS, STORE_FIELDS)}, columns=COLUMNS).reset_index(drop=True)
     out["Status__c"] = "Proposed"
     built.rows = out
+    built.record_ids = [int(i) for i in reqs["id"]] if "id" in reqs else []
     built.event_ids = [[] for _ in range(len(out))]
     built.problems += template_problems(out, COLUMNS, ["Type__c", "Target_Object__c", "Target_Record_Id__c",
                                                        "Proposed_Value__c", "Requested_By_Role__c"])
