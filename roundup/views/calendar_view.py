@@ -38,9 +38,11 @@ is a drop-down so Today, the arrows and it fit on one line, and the calendar
 opens as Agenda, a list, as it does whenever lists are chosen in
 Accessibility & display (ui.use_lists).
 
-Ski lessons show once, from the ski sheet with the instructor on them; the
+Each booking shows once (ui.Context.fold_ski): a Salesforce offering sits on
+the Outlook or sheet row that says who teaches it, with its sign-ups. Ski
+lessons show once, from the ski sheet with the instructor on them; the
 Salesforce offerings for the same half days stay off unless "Salesforce ski
-sign-ups" is switched on (ui.Context.fold_ski).
+sign-ups" is switched on, and the other twins stay folded either way.
 
 Several events on one calendar with the same start and end (a morning of ski
 lessons) show as one counted block; click it to list them (GROUP_AT).
@@ -1342,6 +1344,8 @@ def render(ctx: ui.Context) -> None:
         events = events[events["status"] != "cancelled"]
     if not st.session_state.get("cal_ski_signups", False):
         events = ctx.fold_ski(events)
+    else:  # the ski sheet's Salesforce copies too, but every other booking still once (its twin's sign-ups on it)
+        events = ctx.with_sign_ups(events[~events["event_id"].isin(set(ctx.twin_of))])
     events = _search(events, query)
 
     st.html(HOLD_CSS)

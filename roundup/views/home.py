@@ -33,7 +33,7 @@ import streamlit as st
 from .. import calendars
 from .. import config as C
 from .. import help as page_help
-from .. import avail, icons, offers, overlay, people, planning, readiness, rules, todo, ui
+from .. import avail, away, icons, offers, overlay, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from .. import store as rstore
 from . import answer, offer
@@ -531,9 +531,8 @@ def _overlay(ctx: ui.Context, events: pd.DataFrame, day: date) -> None:
     """Every program in each time block of the day, one row per calendar. When the blocks don't all fit, the
     grid scrolls sideways with the calendars kept in view; on a phone each calendar becomes a card, and each
     block in it names its time (the cell's data-label), so nothing is placed by column alone."""
-    conflicts = ui.active_violations(ctx)
-    ids = {i for v in conflicts["event_ids"] for i in v} if not conflicts.empty else set()
-    o = overlay.build(events, day, ids)
+    # A conflict on a hidden Salesforce twin marks the row that shows it (the events here are folded).
+    o = overlay.build(events, day, ctx.conflict_ids)
     if o["empty"]:
         st.markdown("<div class='rb-ok'>No programs on the calendars shown for this day.</div>", unsafe_allow_html=True)
         return
@@ -827,7 +826,8 @@ def day_tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, 
 
     # The same statuses as every card: red = a lesson or program nobody is teaching; orange = short of
     # volunteers, staff or a horse, or a duty or shift with nobody on it (it needs someone, but it isn't a lesson).
-    sts = readiness.statuses(day_live, ctx.volunteer_ids)
+    # ctx.status: a row that folds a Salesforce twin in counts the more cautious status of the two, as its card.
+    sts = {r["event_id"]: ctx.status(r) for r in day_live.to_dict("records")}
     types = dict(zip(day_live["event_id"], day_live["event_type"])) if not day_live.empty else {}
     no_one = [i for i, s in sts.items() if s.applies and s.key == readiness.NO_INSTRUCTOR]
     no_inst = [i for i in no_one if types.get(i) in todo.TEACH_TYPES]
@@ -907,6 +907,20 @@ def _tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, fou
 # ---------------------------------------------------------------------------
 # The rail beside the schedule
 # ---------------------------------------------------------------------------
+def _people_looked_at(ctx: ui.Context) -> set[str] | None:
+    """Whose time off the rail counts, as the calendars' time-off entries reach this role (ui.View.scope): My
+    programs' staff, the volunteers for the volunteer team, nobody for the lodge and group reservations (their
+    pages are rooms, vehicles and groups), everyone (None) otherwise."""
+    staff = ctx.snap.staff
+    if ctx.view.programs:
+        return set(staff.loc[staff["department"].isin(ctx.view.programs), "staff_id"])
+    if ctx.view.role == "Volunteer team":
+        return set(ctx.volunteer_ids)
+    if ctx.view.role in ("Lodge & operations", "Group reservations"):
+        return set()
+    return None
+
+
 def _rail_duty(ctx: ui.Context, day: date, events: pd.DataFrame | None = None) -> None:
     """The manager on duty (for the whole center), who is off, and who is on call, in the programs on screen
     (`events`: My programs, or the whole center): a Recreation manager isn't told about ski flex instructors."""
@@ -915,8 +929,14 @@ def _rail_duty(ctx: ui.Context, day: date, events: pd.DataFrame | None = None) -
     managers = "; ".join(t.replace("MOD:", "").strip() for t in mod["title"]) if not mod.empty else ""
     off = rules.explode_staff(rules.active(ui.on_day(ctx.events, day)))
     off = off[off["event_type"] == "time off"] if not off.empty else off
-    n_off = off["staff_id"].nunique() if not off.empty else 0
     shown = ui.on_day(ctx.events if events is None else events, day)
+    off_ids = set(off["staff_id"]) if not off.empty else set()
+    # Time off approved in Roundup isn't on the calendars: count it for the people this role looks at, and anyone
+    # a booking shown counts as away (away.py), so the rail agrees with "1 instructor on time off" on a card.
+    pool = _people_looked_at(ctx)
+    off_ids |= {s for s in planning.off_on(ctx.plans, day) if pool is None or s in pool}
+    off_ids |= {s for ev in shown.to_dict("records") for s in away.who(ev)}
+    n_off = len(off_ids)
     oncall = shown[shown["event_type"] == "on call"]
     n_call = len({s for ids in oncall["staff"] for s in ids})
     st.markdown(f"<div class='rb-rail-head'>{icons.icon('staff')}On duty</div>", unsafe_allow_html=True)
@@ -1153,15 +1173,17 @@ def render(ctx: ui.Context) -> None:
     # From here on each ski lesson counts once (the sheet's row, not its Salesforce copy).
     shown = ctx.fold_ski(day_events)
     day_live = rules.active(shown)
-    found = needs_mod.open_needs(day_live, day, day)
+    found = needs_mod.open_needs(day_live, day, day, needs_for=ctx.needs_of)  # with a hidden twin's needs
     _tiles(ctx, day_live, conflicts, found, day, events)
     on, view, focus = _filters(ctx, day_live)
     if focus:
         ids = set(found["event_id"]) | {i for v in conflicts["event_ids"] for i in v} | set(attention["event_id"])
         shown = shown[shown["event_id"].isin(ids)]
     items = _items(ctx, conflicts, attention)
+    # Only where a ski lesson's Salesforce copy was folded: a Recreation session folding its twin says nothing.
     ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
-                "the same lessons are on the Ski & Snowboard schedule." if len(shown) < len(day_events) else "")
+                "the same lessons are on the Ski & Snowboard schedule."
+                if day_events["event_id"].isin(ctx.ski_duplicates).any() else "")
 
     phone = ui.is_phone()
     if phone:

@@ -25,9 +25,9 @@ sample_data saves the sample copy, and data.load_snapshot reads them back, so th
 only reads them. Real results stay in data/raw/ with the rest of the real data.
 
 - The file carries a digest of its own entries. A copy whose text was changed after it was written is never
-  used: moved like the rest of the sample's files, each hit's day would move but not its key (a hex digest),
-  so a hit could be listed a week off. So roundup/sampleshift.py never copies it: the moved copy gets its own,
-  worked out from its moved files when its store seed is built.
+  used: tiled like the rest of the sample's files, each hit's day would move but not its key (a hex digest),
+  so a hit could be listed a week off. So roundup/sampleshift.py never copies it: each sample world gets its
+  own, worked out from its own files when its store seed is built.
 - /refresh-data writes the CSVs first and this file last, so a page can read the new snapshot before the file
   lands: a file that changed since it was looked at is read again the next time a part isn't kept.
 """

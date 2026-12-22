@@ -46,7 +46,7 @@ def _ski_sync(ctx: ui.Context) -> None:
 
 def _folder(folder) -> tuple[str, str]:
     """The data folder as the page shows it, and where that is in words: from the repo when it is inside it,
-    from the temp folder when it is there (the sample moved to this week), so the page never shows this
+    from the temp folder when it is there (the sample's world around this week), so the page never shows this
     computer's user folder; otherwise in full (on Azure, a mounted share elsewhere)."""
     folder = Path(folder)
     if folder.is_relative_to(C.ROOT):
@@ -65,10 +65,10 @@ def path_html(path: str) -> str:
 
 
 def folder_html(snap) -> str:
-    """The data folder as the page shows it (HTML): the sample moved forward to follow today (sampleshift) reads
-    "data/sample, moved forward to follow today", never the moved copy's temp folder."""
+    """The data folder as the page shows it (HTML): the sample's world, its two weeks repeated around today
+    (sampleshift), reads "data/sample, its two weeks repeated to follow today", never the world's temp folder."""
     if snap.mode == "sample" and Path(snap.folder).parent.name == sampleshift.COPIES:
-        return f"{path_html(_folder(C.SAMPLE_DIR)[0])}, moved forward to follow today"
+        return f"{path_html(_folder(C.SAMPLE_DIR)[0])}, its two weeks repeated to follow today"
     folder, where = _folder(snap.folder)
     return f"{path_html(folder)}{where}"
 

@@ -102,8 +102,12 @@ def _source_needs(ev) -> list[tuple[str, int, str]]:
     return out
 
 
-def open_needs(events: pd.DataFrame, first: date | None = None, last: date | None = None) -> pd.DataFrame:
-    """Every open need in the range (both ends included), soonest first."""
+def open_needs(events: pd.DataFrame, first: date | None = None, last: date | None = None,
+               needs_for=None) -> pd.DataFrame:
+    """Every open need in the range (both ends included), soonest first. `needs_for(ev)`: what one booking still
+    needs (needs_of when None); pages pass ui.Context.needs_of, which also carries what a hidden Salesforce twin
+    still needs onto the row that shows it (twins.needs_of, as the TV board's band does)."""
+    needs_for = needs_for or needs_of
     act = rules.active(events)
     if first is not None:
         act = act[act["start"].dt.date >= first]
@@ -111,7 +115,7 @@ def open_needs(events: pd.DataFrame, first: date | None = None, last: date | Non
         act = act[act["start"].dt.date <= last]
     rows = []
     for ev in act.to_dict("records"):
-        for kind, n, detail in needs_of(ev):
+        for kind, n, detail in needs_for(ev):
             rows.append({"event_id": ev["event_id"], "date": ev["start"].date(), "start": ev["start"],
                          "end": ev["end"], "kind": kind, "count": n, "title": ev["title"],
                          "department": ev["department"], "calendar": ev.get("calendar", ""), "detail": detail,

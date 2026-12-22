@@ -303,7 +303,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         st.info("This event isn't in the current snapshot any more.")
         return
     if heading:
-        ui.subsection(f"{ev['title']} · {when(ev)}")
+        ui.subsection(ui.keep_together(f"{ev['title']} · {when(ev)}"))  # never "3:00 / PM" on a phone
     show_said(ctx, key)
     st.caption(" · ".join(on_it_now(ctx, ev)))
     if not ctx.can("assignments"):

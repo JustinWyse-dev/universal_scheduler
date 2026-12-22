@@ -18,8 +18,8 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, auth, brand, calendars, catalog, data, fixes, icons, people, planning, prefs, readiness, \
-    rules, rulesettings, skisync, theme, twins
+from . import access, auth, away, brand, calendars, catalog, data, fixes, icons, people, planning, prefs, \
+    readiness, rules, rulesettings, skisync, theme, twins
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -322,6 +322,17 @@ class Context:
     def with_sign_ups(self, events: pd.DataFrame) -> pd.DataFrame:
         """The events as they are, each row that folded a Salesforce twin in with the twin's sign-ups."""
         return twins.fold_onto(events, (), _twins_of(self.snap)[2])
+
+    def needs_of(self, ev) -> list[tuple[str, int, str]]:
+        """What a booking still needs (needs.needs_of), with what its hidden Salesforce twins still need carried
+        onto the row that shows it (twins.needs_of, as the TV board's band does): a staff gap only Salesforce
+        knows about stays listed, counting the people teaching on the row. Open needs and Home pass it to
+        needs.open_needs."""
+        from . import needs as needs_mod
+        hidden = self.twin_pairs.get(ev["event_id"])
+        if not hidden:
+            return needs_mod.needs_of(ev)
+        return twins.needs_of(ev, [self.by_id[h] for h in hidden if h in self.by_id], self.volunteer_ids)
 
     @property
     def first_day(self) -> date:
@@ -2212,7 +2223,7 @@ def _admin_session_check() -> str:
 # sets it for every page, then reloads so the new theme applies everywhere.
 PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/my-availability", "/team", "/assign", "/prepare",
               "/availability", "/sales",
-              "/conflicts", "/staff", "/resources", "/health", "/find"]
+              "/conflicts", "/staff", "/resources", "/health", "/find", "/callout"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -2413,11 +2424,11 @@ MENU_GROUPS = ("Today", "Fix", "Plan", "People")
 MENUS: dict[str, list[tuple[str, list[str]]]] = {
     # Leadership assigns and fixes as a program manager does, in every program (store.RIGHTS, Dec 21, 2026).
     "Leadership": [("Today", ["home", "find", "calendar", "programs"]),
-                   ("Fix", ["conflicts", "needs"]),
+                   ("Fix", ["conflicts", "needs", "callout"]),
                    ("Plan", ["assign", "sales"]),
                    ("People", ["team", "staff"])],
     "Program manager": [("Today", ["home", "find", "programs", "calendar"]),
-                        ("Fix", ["conflicts", "needs"]),
+                        ("Fix", ["conflicts", "needs", "callout"]),
                         ("Plan", ["assign", "availability"]),
                         ("People", ["team", "staff"])],
     "Staff member": [("Today", ["home", "find", "my", "calendar", "programs"]),
@@ -2918,13 +2929,32 @@ def _half_total(half: dict) -> tuple[str, str]:
     return label, text + (f" {verdict}." if level in ("note", "alert") else " They match.")
 
 
+def _not_away(ev, ctx: Context, crew: list[str]) -> tuple[list[str], int]:
+    """Details' names of who is teaching, less the ones on time off (away.py's mark, in people.who's full
+    spelling), and how many are away: Details counts them as a card does ("1 instructor on time off",
+    readiness.card_bits), never naming them or giving a reason."""
+    gone = away.who(ev)
+    if not gone or not ctx.status(ev).applies:
+        return crew, 0
+    left = list(crew)
+    for sid in gone:
+        name = ctx.roster.names.get(sid, sid) + (" (intern)" if ctx.roster.roles.get(sid) == "intern" else "")
+        if name in left:
+            left.remove(name)
+    return left, len(gone)
+
+
 def _staff_rows(ev, ctx: Context, crew: list[str]) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """(who is on it, the half day's totals). Salesforce never lists staff on an offering, so a ski
-    lesson offering shows who the ski sheet has teaching that half day."""
+    lesson offering shows who the ski sheet has teaching that half day. Instructors on time off are counted,
+    not named (_not_away)."""
     key = skisync.key_for(ev)
     half = ctx.ski_sync.get(key) if key else None
     total = [_half_total(half)] if half is not None and half["offerings"] else []
     doing = people.teach_word(ev["event_type"])  # "Teaching" a lesson, "Attending" a meeting, "On it" for a shift
+    crew, n_away = _not_away(ev, ctx, crew)
+    if n_away:  # "Nobody · 1 instructor on time off", "Darby Lupine · 1 instructor on time off"
+        return [(doing, keep_together(f"{', '.join(crew) or 'Nobody'} · {away.short_words(n_away)}"))], total
     if ev["source"] != "portal":
         return [(doing, ", ".join(crew) if crew else ("Nobody assigned yet" if ev["event_type"] in
                                                       C.PROGRAM_EVENT_TYPES else ""))], total
@@ -3024,6 +3054,29 @@ def _best_fit(ctx: Context, ev, key: str) -> bool:
     return True
 
 
+def _volunteer_hand(ctx: Context, ev, key: str) -> None:
+    """A volunteer's "I can help" in Details (views/callout.hand_up), on a booking with a volunteer spot still
+    open that hasn't started, when they are free then, not on it, haven't said they can't make it and haven't
+    been asked to pick it up already (that is on their Home). The volunteer team sees the hand, counted, never
+    named (todo._hands, Open needs' "Offer it to the volunteers who said they can help")."""
+    from . import offers
+    from .todo import now_for
+    from .views import callout as callout_view
+    sid = str(ctx.view.staff_id or "")
+    if not sid or not any(k == "volunteers" for k, _, _ in ctx.needs_of(ev)):
+        return
+    if planning.on_it(ev, sid) or sid in planning.declined_by(ev):
+        return
+    if pd.Timestamp(ev["start"]) <= pd.Timestamp(now_for(ctx.snap.mode, today(ctx))):
+        return  # under way or over: too late to say
+    if sid in set(offers.asked(ctx.plans, str(ev["event_id"]), "volunteers")):
+        return
+    free = offers.free_volunteers(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"], ctx.plans,
+                                  skip=offers.decliners(ev, ctx.plans))
+    if sid in set(free):
+        callout_view.hand_up(ctx, ev, "volunteers", f"det-{key}")
+
+
 def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     """What's wrong with an event and how to fix it: the status, the rule behind it in plain words, who and
     what is involved, who could fill a missing instructor (the same checks as Find a time), how many
@@ -3047,6 +3100,8 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
                      f"{html.escape(source_as_of(ctx, ev))}</div>")
     st.markdown(f"<div class='rb-fixbox rb-fixbox-{st_.key}' role='group' aria-label='What needs fixing'>"
                 + "".join(lines) + "</div>", unsafe_allow_html=True)
+    if st_.problem and ctx.view.role == "Volunteer":
+        _volunteer_hand(ctx, ev, key)
     if planner and st_.rule_id in ("need_instructor", "need_staff"):
         from . import needs as needs_mod
         free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],

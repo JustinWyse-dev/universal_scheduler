@@ -207,6 +207,9 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
         clash = week_ev[(week_ev["start"] < v["end"]) & (week_ev["end"] > v["start"])
                         & (week_ev["vehicles"].apply(len) == 0) & (week_ev["source"] == "outlook")
                         & week_ev["event_type"].isin([*C.GROUP_EVENT_TYPES, "day group", "session"])]
+        # Never the van's own trip: the rules don't count a vehicle and the group it carries as double-booked
+        # (rules.same_trip; every invented organization is "Sample ...", so two of them can share a word).
+        clash = clash[[not rules.same_trip(v, r) for r in clash.to_dict("records")]] if not clash.empty else clash
         if not clash.empty:
             target = clash.sort_values("start").iloc[0]
             seed["assignments"].append({"event_id": target["event_id"], "kind": "vehicle", "value": v["vehicles"][0],

@@ -454,6 +454,10 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     assert h1s(at) == ["Someone called out"]
     db = _store(at)
     before, off_before = len(db.rows("confirmations")), len(db.rows("availability_exceptions"))
+    # A day they already have time off on is skipped (the sample seed plants one on the Wednesday).
+    plans = planning.Plans.from_store(db)
+    want = [d.isoformat() for d in days if not planning.time_off(plans, sid, d)]
+    assert want
     [mark] = [b for b in at.button if b.key == "callout_mark"]
     assert re.match(r"Mark .+ out of \d+ shifts", mark.label) and mark.proto.type == "primary"
     at.checkbox(key=callout.OFF).check().run()  # Also add time off for these days
@@ -465,10 +469,10 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     assert len(new) >= 3 and set(new["staff_id"]) == {sid} and set(new["state"]) == {store.DECLINED}
     assert new["note"].isna().all()
     off = db.rows("availability_exceptions").iloc[off_before:]
-    assert set(off["staff_id"]) == {sid} and sorted(off["day"]) == [d.isoformat() for d in days]
+    assert set(off["staff_id"]) == {sid} and sorted(off["day"]) == want
     said = _texts(at)
-    assert re.search(r"Marked .+ out of \d+ shifts\. Each now needs someone: find cover below\. Time off added for "
-                     r"2 days\.", said)
+    assert re.search(r"Marked .+ out of \d+ shifts\. Each now needs someone: find cover below\. "
+                     + re.escape(assign.time_off_done(True, len(want))), said)
     # Out of every shift then: nothing left to mark them out of.
     assert not [b for b in at.button if b.key == "callout_mark"] and not at.checkbox
     assert "Find cover" in said and "Not free then:" in " ".join(e.label for e in at.expander)
@@ -527,3 +531,41 @@ def test_open_needs_leads_to_the_page_and_a_staff_member_can_say_i_can_take_this
     [box] = at.get("dialog")
     said = " ".join(m.value for m in box.markdown)
     assert "You said you can take it." in said and [b for b in box.button if b.label == "Withdraw"]
+
+
+def test_a_volunteer_says_i_can_help_in_details_and_a_planner_never_sees_it(monkeypatch, sample_snapshot):
+    # A sample booking still short of volunteers that hasn't started, and a volunteer free then who isn't on it
+    # and hasn't been asked (the schedule as a volunteer's Details has it: published plans only).
+    from roundup import offers
+    snap = sample_snapshot
+    plans = planning.Plans.from_store(store.Store.open("sample")).published_only()
+    merged = rules.active(planning.merge(snap.events, plans, snap.staff))
+    pick = None
+    for evx in merged[merged["start"] > pd.Timestamp(NOW)].sort_values(["start", "title"]).to_dict("records"):
+        if not any(k == "volunteers" for k, _, _ in needs.needs_of(evx)):
+            continue
+        free = [v for v in offers.free_volunteers(merged, snap.staff, evx["start"], evx["end"], plans,
+                                                  skip=offers.decliners(evx, plans))
+                if not planning.on_it(evx, v) and v not in offers.asked(plans, evx["event_id"], "volunteers")]
+        if free:
+            pick = evx, free[0]
+            break
+    if pick is None:
+        pytest.skip("No booking short of volunteers with a volunteer free then in the sample")
+    evx, me = pick
+    opened = {"_rb_dialog": {"ids": [evx["event_id"]], "page": "home", "heading": ""}}
+    at = visit(monkeypatch, VOL, page="home", view_volunteer=me, **opened)
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    hand = [b for b in box.button if b.label == "I can help"]
+    assert hand, [b.label for b in box.button]
+    hand[0].click().run()
+    assert errors(at) == []
+    rows = _store(at).rows("help_offers")
+    assert list(rows["staff_id"]) == [me] and list(rows["event_id"]) == [evx["event_id"]]
+    assert list(rows["kind"]) == ["volunteers"] and list(rows["volunteer"].astype(int)) == [1]
+    # A program manager's Details on the same booking has no hand to put up: they assign or offer instead.
+    at = visit(monkeypatch, PM, page="home", **opened)
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    assert not [b for b in box.button if b.label == "I can help"]

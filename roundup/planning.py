@@ -608,6 +608,13 @@ def time_off(plans: Plans, staff_id: str, day: date, start=None, end=None) -> bo
     return False
 
 
+def off_on(plans: Plans, day: date) -> set[str]:
+    """Who has time off approved in Roundup on `day`, for the whole day or part of it (staff ids)."""
+    iso = day.isoformat()
+    return {sid for (sid, d), spans in _index(plans).exceptions.items()
+            if d == iso and any(kind == "off" for kind, _, _ in spans)}
+
+
 def off_during(plans: Plans, staff_id: str, start, end) -> bool:
     """Is the person on approved time off at any moment from `start` to `end` (a booking, over one day or
     several)? A whole day off counts on its day; a part day only where it overlaps (away.mark asks this)."""

@@ -408,7 +408,7 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     events = ctx.fold_ski(ui.in_range(ctx.snap.events, first, last))
     if shown is not None:
         events = events[events["department"].isin(shown)]
-    found = needs_mod.open_needs(events, first, last)
+    found = needs_mod.open_needs(events, first, last, needs_for=ctx.needs_of)  # with a hidden twin's needs
     want = {k for k, v in needs_mod.KINDS.items() if v["head"] in (kinds or [])}
     found = found[found["kind"].isin(want)] if not found.empty else found
     counts = needs_mod.counts(found)

@@ -27,7 +27,10 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    `aa.month_totals` or `aa.month_totals_v2`.
 6. **Roles.** Locally and on the public demo there is no login: the sidebar "View as" selector simulates
    roles (`?as=manager` in the address picks one; its person picker opens on someone with a booking in the next
-   `ui.SOON_DAYS` days, `ui.on_soon`). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
+   `ui.SOON_DAYS` days, `ui.on_soon`). The browser remembers "View as" and My programs for the next visit
+   (`roundup/prefs.py`, cookie `rb_view`: role and program keys only, never a name or a staff id); the address
+   wins, the TV board's display role is never remembered, and with sign-in on only My programs is (tests:
+   `tests/test_my_programs.py`). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
    the role comes from the person's Microsoft Entra app role and "View as" is locked, except for an admin
    (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or person (starting as
    Leadership): the header says "Admin viewing as …", and what they change is saved as that role and
@@ -111,8 +114,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `rulecache.PLAN_FUNCTIONS`; a test fails otherwise, so make it whole instead. Each run looks a check up
   by name, so a test's stand-in is what runs, and its hits are never kept. Saved beside the snapshot as
   `rule_results.json` (data/raw/ by refresh.py, data/sample/ by sample_data, made from data/sample/
-  itself) and read by `data.load_snapshot`. A copy whose text changed is never used, so the moving sample
-  never copies it: its moved copy works out its own when its store seed is built (`sampleshift.seed_file`,
+  itself) and read by `data.load_snapshot`. A copy whose text changed is never used, so the sample world
+  never copies it: each world works out its own when its store seed is built (`sampleshift.seed_file`,
   best effort). A file that lands after its snapshot was read is read at the next miss.
   `Store.fingerprint()` is worked out again only after a write.
 - **Rules catalog**: `roundup/rules_catalog.toml`, read by `roundup/catalog.py`. Every rule id in
@@ -176,14 +179,25 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Loading**: `roundup/data.py` is the only module pages call for data. Where each source's copy stops
   is `SourceTime.covers_to`; `data.where_data_stops(snap, keys, last)` gives the one plain line a page
   shows when its dates run past it.
-- **Sample follows today**: the sample is made for the week of `config.SAMPLE_ANCHOR_DATE` (Mon Dec 7,
-  2026). Sample mode reads a copy of `data/sample/` moved forward by whole weeks, so today always falls
-  in that week (`roundup/sampleshift.py`), built once per week in `<temp>/roundup-sample/` with its own
-  store seed and rule results worked out from the moved snapshot. Turn it off with
-  `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"` (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it
-  off, so tests see the committed dates. Every organization the sample invents is "Sample ..." (a school
-  "... (sample)"), and nothing in data/sample says "demo"; the planted availability requests are named from
-  their first day.
+- **Sample follows today**: the sample is made around `config.SAMPLE_ANCHOR_DATE` (Mon Dec 7, 2026), and its
+  two weeks are templates, A (Dec 7-13) and B (Dec 14-20). Sample mode reads a world built from them
+  (`roundup/sampleshift.py`): real week k (counted from the anchor's week) is template k % 2 moved by whole
+  weeks, from `config.SAMPLE_WEEKS_BACK` weeks before today's to `SAMPLE_WEEKS_AHEAD` after it, so every week
+  is full and the two take turns (the week of Mon Dec 21, 2026 is an A week). A date keeps its bookings and ids
+  when the window moves (each tiled id carries its real week's number, `sampleshift.tile_id`; a Salesforce Id
+  stays 18 characters), and school and ski lesson ids no longer count the rows before them. Rows outside the
+  template weeks are left out, with three that run into week A (the session banner, a resident's lodge stay
+  and a Sunday-to-Tuesday ski training), so the world has no Lodge Rooms 104, 105 or 201 (the owner accepted,
+  Dec 21, 2026). Every file in data/sample is in exactly one of `sampleshift.TILED`, `REKEYED`,
+  `FOLLOW_TODAY`, `COPIED`, `WRITTEN` or `DERIVED`; a new sample file fails a test until it is placed. The
+  world is built once a week in `<temp>/roundup-sample/<world id>-<tiling code>-<first Monday>-<last Monday>`,
+  with its own store seed (`store_seed-<code digest>.json`, planted the week after today's) and rule results
+  worked out from it. The seed's van draft never goes on what the rules take for the van's own trip
+  (`rules.same_trip`), so a seed planted on an A week has none. Seasons (`config.SKI_SEASON`, `SEASONS`) still
+  go by the real date. Turn it off with `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`
+  (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it off, so tests see the committed dates. Every
+  organization the sample invents is "Sample ..." (a school "... (sample)"), and nothing in data/sample says
+  "demo"; the planted availability requests are named from their first day.
   Tests: `tests/test_sampleshift.py`, `tests/test_sample_names.py`.
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
@@ -207,6 +221,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header (planning roles,
   on `ui.STRIP_PAGES`) is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests:
   `tests/test_needs.py`.
+- **Time off on every page**: `roundup/away.py` (pure) marks each lesson, session, group, camp, offering and
+  training with who on it is on time off as it loads (`data.load_snapshot`: Outlook and ski-sheet time off;
+  `planning.merge`: time off approved in Roundup too): columns `away`, `away_left`, `away_need`. A part day
+  counts only where it overlaps (`planning.time_off(plans, id, day, start, end)`); never volunteers, never a
+  cancelled booking. `readiness.status_of` and `needs.needs_of` read the mark, so a lesson whose instructors
+  are all away reads "No instructor" ("The instructor on it is on time off.") on Home, the Calendar, Open
+  needs, the TV board, To do and Details. Cards and Details count them ("1 instructor on time off"), never
+  naming them or giving a reason, and the TV board leaves them off its instructors. The person stays on it, so
+  the time-off conflict still shows, and someone added to cover makes it whole. Home's rail counts time off
+  approved in Roundup too (`planning.off_on`). The seed plants one such lesson on its Wednesday.
+  Tests: `tests/test_away.py`.
 - **One booking, one row; the program overview**: `roundup/twins.py` (pure). `pairs` finds a Salesforce
   offering's Outlook or sheet twin (`rules.same_booking`; in Ski & Snowboard and Equestrian (one program
   code for the whole department) the titles must name the same program too, `rules.same_activity`); two
@@ -215,8 +240,16 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `hidden` also leaves out the Salesforce ski lesson offerings on sheet days (`skisync.duplicate_ids`),
   which are no one lesson's twin. `roundup/overview.py` (pure): one line per program for a day
   (`program_lines`, `words`, `parts`: lessons, no instructor, need people, ready, staffing unknown, on
-  time off, conflicts), each count with the ids it opens. Tests: `tests/test_twins.py`,
-  `tests/test_overview.py`.
+  time off, conflicts), each count with the ids it opens, matching hits to programs as Conflicts does
+  (`rulesettings.hit_departments`, `staff=`). `ui.Context` folds once per snapshot (`ui._twins_of`):
+  `fold_ski` (name kept) leaves out every hidden twin and the ski sheet's Salesforce copies, the row that stays
+  carries the sign-ups (`twins.carried`, `fold_onto`), `statuses` are `twins.cautious`, `kept_ids` /
+  `twin_of` / `twin_pairs` send a click, a conflict or Details on a hidden twin to its row, and `needs_of`
+  carries a twin's needs onto it (`twins.needs_of`, as the TV board does; Open needs and Home pass it to
+  `needs.open_needs`). So Home (tiles, Time blocks), the Calendar (its "Salesforce ski sign-ups" toggle adds
+  the ski copies only), Open needs, Conflicts, Program schedules, Find, To do and the Assign form list each
+  booking once, and the rules still see every row. Time blocks pair with `twins.pairs` and `fold`. Tests:
+  `tests/test_twins.py`, `tests/test_overview.py`, `tests/test_overlay.py`.
 - **Instructors short ahead**: `roundup/forecast.py` (pure): for each program and half day of the next 14
   days, the instructors needed at the busiest moment (Salesforce offerings and the ski and Equestrian
   sheets, each lesson once, plus bookings Salesforce has beyond the sheet, for Equestrian at the times
@@ -370,7 +403,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   then "More pages" (`ui.MENU_HIDE` leaves out what a role never needs). Such a page also stays closed to
   that role when opened by its address: app.py's `page_closed` shows its name, who it is for (the roles
   whose own menu has it) and Go to Home, after the header, and draws nothing of the page. It is a
-  deny-list, so a new page is open to every role until `ui.MENU_HIDE` lists it (`tests/test_page_gate.py`).
+  deny-list, so a new page is open to every role until `ui.MENU_HIDE` lists it or `app.NEEDS_RIGHT` names a
+  right it needs (`tests/test_page_gate.py`).
   Details fits the role (`ui.plans_here`): ways to fix a booking and who needs to know only for a role that
   plans; a staff member or volunteer gets what it still needs in plain lines (`ui.need_lines`) and only the
   hits they would see on Conflicts. Lodge & operations' attention strip counts only vehicles, rooms, shared
@@ -381,10 +415,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `ui.decision_row`, so their buttons line up from list to list (`tests/test_actions.py`). On a
   phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
-  badge, Data as of, Viewing as); the attention strip shows only for planning roles on
+  badge, Data as of, the dates covered and, when a source of the programs shown stops first, where ("the ski
+  sheet ends Fri Jan 1", `ui.stops_early`), Viewing as); the attention strip shows only for planning roles on
   `ui.STRIP_PAGES`. Speed: Booking works out only its open tab (`st.tabs(key=, on_change="rerun")` and
   `tab.open`; Streamlit 1.59 or later), Altair is imported inside chart code (views/staff.py,
-  views/resources.py), and `tests/time_pages.py` times Home in sample mode (the moved sample unless
+  views/resources.py), and `tests/time_pages.py` times Home in sample mode (the sample world unless
   `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`).
 - **Help on every page**: `roundup/help.py`. `HELP` holds each page's help (what it answers, two or three
   things to do, where the data comes from; a new page needs an entry, `tests/test_help.py` checks) and the
@@ -479,6 +514,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   can't be offered (publish it first). The TV board's "Shifts to pick up" band tags an offered shift
   "Offered on Home", never to whom, and drops it once it's taken. Tests: `tests/test_offers.py`,
   `tests/test_tv.py`.
+- **Someone called out** (`views/callout.py`, `/callout`, in the Fix menu of program managers and
+  Leadership; `app.NEEDS_RIGHT` keeps it closed to roles without the `assignments` right): pick a staff member
+  (never a volunteer; My programs first) and the days. "Mark them out" is one "can't make it" per shift, in one
+  transaction (`Store.decline_shifts`, as `confirm_shift`: no note, no reason), with "Also add time off for
+  these days" (all day, approved at once, a day already off skipped). Each shift then lists who could cover
+  (`fixes.cover`: `free_people`, My programs first) with Assign (the Assign form) and everyone left out with a
+  plain reason (`fixes.left_out` on `rules.why_not`, the checks `rules.free_staff` runs, `_left_out`). Open
+  needs links to it from Who's free and from a need someone can't make. Hands up, store table `help_offers`
+  (`Store.offer_help` / `withdraw_help`: your own only, no note and no reason), drawn by `callout.hand_up`: a staff
+  member free for an open need says "I can take this" in Open needs, a volunteer "I can help" in Details
+  (`ui._volunteer_hand`). A program manager's and Leadership's To do gets "Assign Sky L. to …" (`todo._hands`,
+  one row with a shift someone can't make) and Who could cover lists them first; the volunteer team's To do and
+  the spot's pop-up offer it to the volunteers who said they can help, counted, never named. Tests:
+  `tests/test_callout.py`.
 - **Open needs page**: `views/needs.py` draws what `roundup/needs.py` works out. Ranges are
   `needs.RANGES` (The day, This week to Sunday, Next week Monday to Sunday, Next 14 days; `range_days`);
   What needs people and Volunteers open on Next 14 days. The Volunteers tab lists every short volunteer

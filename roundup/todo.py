@@ -230,7 +230,11 @@ def _on_days(events: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
 
 
 def _fold_ski(ctx, events: pd.DataFrame) -> pd.DataFrame:
-    """Each ski lesson once (the sheet's row, not its Salesforce copy)."""
+    """Each booking once, as every page shows it (ui.Context.fold_ski: a hidden Salesforce twin isn't a lesson of
+    its own to find an instructor for); each ski lesson once (the sheet's row, not its Salesforce copy) for a
+    context without it."""
+    if hasattr(ctx, "fold_ski"):
+        return ctx.fold_ski(events)
     dup = getattr(ctx, "ski_duplicates", None)
     if dup is None:
         dup = skisync.duplicate_ids(ctx.snap.events)
@@ -601,7 +605,11 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
     win = _fold_ski(ctx, _not_over(events, now, days))
     if win.empty:
         return []
-    sts = readiness.statuses(win, _volunteers(ctx))
+    # The status each card shows (ui.Context.status: a row that folds a Salesforce twin in has the more cautious
+    # of the two), so this agrees with Home's red tile.
+    status = getattr(ctx, "status", None)
+    sts = ({e["event_id"]: status(e) for e in win.to_dict("records")} if callable(status)
+           else readiness.statuses(win, _volunteers(ctx)))
     hits = [e for e in win.sort_values("start").to_dict("records")
             if sts[e["event_id"]].key == readiness.NO_INSTRUCTOR and e["event_id"] not in skip]
     lessons = [e for e in hits if e["event_type"] in TEACH_TYPES]

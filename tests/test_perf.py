@@ -282,9 +282,9 @@ def _sample_copy(dest: Path, days: int = 0) -> Path:
 
 
 def test_the_sample_rule_results_are_made_from_data_sample_itself(monkeypatch):
-    """Named outright, never left to defaults: on main, sample mode's default folder and store seed are a copy
-    of data/sample/ moved forward to follow today (roundup/sampleshift.py). Results made from that copy would
-    never match the sample the tests use, and every later move would list their hits on the wrong days."""
+    """Named outright, never left to defaults: on main, sample mode's default folder and store seed are a world
+    tiled from data/sample/'s two weeks around today (roundup/sampleshift.py). Results made from that world would
+    never match the sample the tests use, and every later week would list their hits on the wrong days."""
     from roundup import sample_data
     asked: dict = {}
     load, opened = data.load_snapshot, rstore.Store.open

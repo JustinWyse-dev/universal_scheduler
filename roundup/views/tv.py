@@ -584,7 +584,7 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
     snap, _, _, plans = ui.load_planned(mode, C.DISPLAY_ROLE)
     real_now = now = data.mountain_now()
     if snap.mode == "sample":
-        # The sample follows today (roundup/sampleshift.py), so this changes nothing unless its moved copy
+        # The sample follows today (roundup/sampleshift.py), so this changes nothing unless its world
         # couldn't be written or ROUNDUP_SAMPLE_FOLLOWS_TODAY is off: then the wall shows the day Home shows,
         # at Utah's time of day.
         day = data.app_today(snap.events, snap.mode, snap.window)

@@ -204,7 +204,7 @@ def test_an_admin_viewing_as_a_staff_member_gets_the_administrators_box():
 def test_the_sample_moved_to_follow_today_reads_as_data_sample_never_a_temp_folder(tmp_path):
     moved = tmp_path / sampleshift.COPIES / "a1b2c3-w2"
     out = health.folder_html(SimpleNamespace(mode="sample", folder=moved))
-    assert _plain(out) == "data/sample, moved forward to follow today"
+    assert _plain(out) == "data/sample, its two weeks repeated to follow today"
     assert "roundup-sample" not in out and "a1b2c3" not in out and "temp" not in out
     # The sample on its own dates, and real data in the repository's folder, read as those folders.
     assert _plain(health.folder_html(SimpleNamespace(mode="sample", folder=C.SAMPLE_DIR))) == "data/sample"

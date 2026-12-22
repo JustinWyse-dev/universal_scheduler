@@ -120,9 +120,12 @@ published), weekly hours and time off (never a reason), horses and their time ou
 approved exceptions, instructor levels, the import files made, and a change log. Who may change what
 follows the table in "Who it's for" (`store.RIGHTS`, narrowed rule by rule in `roundup/rulesettings.py`).
 In real mode it's one SQLite file, `data/raw/roundup.db` (back it up). In sample mode everyone using the
-demo shares one in-memory copy of `data/sample/store_seed.json`, so what one tester sends reaches the
-next. It starts over each night, whenever the app restarts or loads new code, and when someone starts it
-over from **Sample data** in the sidebar (on the public demo, with the owner's reset code). With
+demo shares one in-memory copy of the sample's store seed, so what one tester sends reaches the next. The
+sample's calendar follows today (`roundup/sampleshift.py`): its two template weeks take turns from the week
+before today's to three weeks after it, and the seed is built from that calendar, its planted examples in the
+week after today's (`data/sample/store_seed.json` when the sample is shown on its own dates). The store
+starts over each night, whenever the app restarts or loads new code, and when someone starts it over from
+**Sample data** in the sidebar (on the public demo, with the owner's reset code). With
 `ROUNDUP_DEMO_STORE=private`, each browser tab gets a copy of its own instead (decision 3 in
 [DECISIONS.md](DECISIONS.md)).
 

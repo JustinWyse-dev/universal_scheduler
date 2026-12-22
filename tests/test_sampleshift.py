@@ -413,7 +413,10 @@ def test_the_worlds_seed_fits_its_snapshot(seeded):
 
 
 def test_a_seed_planted_on_an_a_week_fits_its_world_too(worlds, monkeypatch):
-    """Mar 10, 2027 is in a B week, so its seed is planted on the A week after it."""
+    """Mar 10, 2027 is in a B week, so its seed is planted on the A week after it. The van draft is never put on
+    what the rules take for the van's own trip (rules.same_trip: every invented organization is "Sample ...", so
+    two share a word), where it would be a double-booking nothing flags; an A week has no other group out with
+    the van, so its seed plants no van draft, and its planted conflicts are the other two."""
     w = worlds(MAR10)
     monkeypatch.setattr(sampleshift, "_save_rule_results", lambda *a: None)  # only the seed, here
     seed = _seed(MAR10, w.root, monkeypatch)
@@ -421,8 +424,18 @@ def test_a_seed_planted_on_an_a_week_fits_its_world_too(worlds, monkeypatch):
     assert sampleshift.week_index(week) % 2 == 0
     ids = _seed_ids(seed)
     assert ids and ids <= set(w.snap.events["event_id"])
-    duties = json.loads(seed.read_text(encoding="utf-8"))["duties"]
+    planted = json.loads(seed.read_text(encoding="utf-8"))
+    duties = planted["duties"]
     assert duties and {r["day"] for r in duties} <= {str(week + timedelta(days=i)) for i in range(5)}
+    assert not [a for a in planted["assignments"] if a["kind"] == "vehicle"]
+    s = w.snap
+    plans = planning.Plans.from_store(Store.open("sample", seed=seed))
+    merged = planning.merge(s.events, plans, s.staff)
+    found = rules.run_all_checks(merged, s.staff, planning.resources_with(s.resources, merged, plans), s.window,
+                                 plans=plans)
+    base = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
+    new = found[~found["key"].isin(set(base["key"])) & (found["severity"] == "conflict")]
+    assert sorted(new["rule_id"]) == ["horse_unavailable", "on_time_off"]
 
 
 def test_the_world_has_its_own_rule_results_and_they_give_a_full_runs_answer(seeded, monkeypatch):

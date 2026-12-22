@@ -32,7 +32,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import calendars, planning, readiness, twins
+from . import away, calendars, planning, readiness, twins
 from . import config as C
 from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
@@ -297,9 +297,10 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
             offsite = where.startswith("Offsite")
             where = where.removeprefix("Offsite · ") if offsite else where
         cal = calendars.home_calendar(ev)
+        gone = set(away.who(ev))  # an instructor on time off isn't teaching it (the row says what it needs)
         rows.append(Row(
             ev["event_id"], ev["start"], ev["end"], what, who,
-            [names.get(s, s) for s in ev["staff"] if s not in vols], _volunteers(ev, vols),
+            [names.get(s, s) for s in ev["staff"] if s not in vols and s not in gone], _volunteers(ev, vols),
             where, offsite, status.key == NO_INSTRUCTOR, state_of(ev["start"], ev["end"], now),
             program=calendars.tag(cal), family=C.CALENDARS.get(cal, C.CALENDARS["other"])["family"],
             short=status.label if status.key == NEEDS else "",

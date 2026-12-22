@@ -179,7 +179,7 @@ def build_resources(events: pd.DataFrame) -> pd.DataFrame:
 
 
 def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapshot:
-    from . import sampleshift  # sample mode: `folder`, or data/sample/ moved forward to follow today
+    from . import sampleshift  # sample mode: `folder`, or the sample's world around today
     mode = resolve_mode(mode)
     folder = C.RAW_DIR if mode == "real" else Path(folder or sampleshift.folder())
     refreshed, window = _read_refresh_info(folder)
