@@ -134,9 +134,9 @@ SAMPLE_SEED = 2026
 # The sample follows today: sample mode reads the sample's two weeks from the anchor (Dec 7-13 and Dec 14-20,
 # 2026) taking turns, week after week, around today (roundup/sampleshift.py), so every date keeps its bookings
 # and ids as the weeks go by. Rows outside those two weeks are left out (sampleshift.py lists them).
-# ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 shows the sample on its own dates. Weekdays stay as they were; seasonal settings
-# (SKI_SEASON, SEASONS) judge the real date, so from late March 2027 the sample shows more conflicts than the
-# committed sample has.
+# ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 shows the sample on its own dates. Weekdays stay as they were. While it follows
+# today, seasonal settings (SKI_SEASON, SEASONS) judge each day on its template day (sampleshift.seasons), so the
+# sample is the same winter all year.
 SAMPLE_FOLLOWS_TODAY = os.environ.get("ROUNDUP_SAMPLE_FOLLOWS_TODAY", "").strip().lower() not in (
     "0", "false", "no", "off")
 # The weeks sample mode shows around today's: this many before it and after it (close to /refresh-data's
