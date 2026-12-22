@@ -167,6 +167,31 @@ def test_instructors_on_time_off_are_people_counted_once():
     assert "2 instructors on time off" in overview.words(rec)
 
 
+def test_a_lessons_away_mark_counts_as_time_off():
+    """Time off reaches every page through each lesson's away mark (away.py: the sources' time off and Roundup's
+    approved time off). The line counted only "time off" entries in the frame and `away`, so a lesson the cards
+    show as "No instructor, on time off" (time off approved in Roundup, no entry on the calendars) wasn't counted."""
+    from roundup import away
+    evs = events(ev("AR - Winter Session 1", *AT, event_type="session", staff=["pat"], event_id="ar"),
+                 ev("IC - Winter Session 1", f"{WED} 09:00", f"{WED} 10:15", event_type="session", staff=["kai"],
+                    event_id="ic"))
+    marked = away.mark(evs, off=lambda sid, start, end: sid == "pat")  # Roundup's approved time off, no entry
+    assert away.who(marked.set_index("event_id").loc["ar"]) == ["pat"]
+    statuses = readiness.statuses(marked)
+    [rec] = overview.program_lines(marked, statuses, None, DAY, ["Recreation"])
+    assert (rec["on_time_off"], rec["off"], rec["ids"]["on_time_off"]) == (1, ["pat"], ["ar"])
+    assert (rec["no_instructor"], rec["ids"]["no_instructor"]) == (1, ["ar"])  # as its card says
+    assert "1 instructor on time off" in overview.words(rec)
+    # Unmarked, nobody is away.
+    [rec] = overview.program_lines(evs, readiness.statuses(evs), None, DAY, ["Recreation"])
+    assert rec["on_time_off"] == 0
+
+
+def test_is_lesson_is_the_test_home_counts_by():
+    rows = {r["event_id"]: r for r in events(*rec_rows()).to_dict("records")}
+    assert {i for i, r in rows.items() if overview.is_lesson(r)} == {"ar", "ar-sf", "ic", "pb", "ss", "eq"}
+
+
 def test_away_may_be_a_test_of_a_person_and_a_day():
     evs = events(ev("AR - Winter Session 1", *AT, event_type="session", staff=["pat"], event_id="ar"),
                  ev("IC - Winter Session 1", f"{WED} 09:00", f"{WED} 10:15", event_type="session", staff=["kai"],

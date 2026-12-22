@@ -6,6 +6,8 @@ the clock is pinned, so nothing depends on the real time of day. Sample groups a
 (their invented names may change): the sample is searched for what a test needs."""
 from __future__ import annotations
 
+import html
+import json
 import re
 from dataclasses import replace
 from datetime import date, timedelta
@@ -19,9 +21,9 @@ from roundup.store import Store
 from roundup.views import home
 from roundup.views.my_schedule import given_up
 
-from .conftest import ev, events
+from .conftest import ev, events, person, staff_df
 from .test_pages import errors, open_as
-from .test_todo import NOW, PM, STAFF, TODAY, VOL, _store, ask_for_january, context, fresh
+from .test_todo import LEAD, NOW, PM, STAFF, TODAY, VOL, _store, ask_for_january, context, fresh
 
 VT, LODGE, GROUPS = "Volunteer team", "Lodge & operations", "Group reservations"
 
@@ -108,13 +110,13 @@ def _operations_day() -> pd.DataFrame:
 def test_lodge_and_group_tiles_say_one_in_the_singular_and_count_what_to_do_counts():
     db = fresh()
     lodge = tiles(context(db, LODGE, evs=_operations_day()), TODAY)
-    assert [(t["n"], t["label"]) for t in lodge[:3]] == [(1, "lodge room"), (1, "vehicle in use"),
+    assert [(t["n"], t["label"]) for t in lodge[:3]] == [(1, "lodge stay"), (1, "vehicle trip"),
                                                          (1, "room booking")]
     groups_ctx = context(db, GROUPS, evs=_operations_day())
     groups = tiles(groups_ctx, TODAY)
-    # Groups, then what's on hold or requested over the two weeks To do follows up on, then lodge rooms (not the
+    # Groups, then what's on hold or requested over the two weeks To do follows up on, then lodge stays (not the
     # same groups counted again as "programs, groups & lessons").
-    assert [(t["n"], t["label"]) for t in groups[:3]] == [(1, "group"), (1, "to follow up"), (1, "lodge room")]
+    assert [(t["n"], t["label"]) for t in groups[:3]] == [(1, "group"), (1, "to follow up"), (1, "lodge stay")]
     assert groups[1]["ids"] == ["held"] and f"on hold or requested from this day through the next {todo.HOLD_DAYS}" \
         in groups[1]["help"]
     [hold] = [t for t in todo.items(groups_ctx, now=NOW) if t.key == "holds"]
@@ -122,6 +124,297 @@ def test_lodge_and_group_tiles_say_one_in_the_singular_and_count_what_to_do_coun
     # One booking: its day once (in when), its title as the detail.
     assert (hold.title, hold.when, hold.detail) == ("Follow up on 1 booking on hold or requested", "Tue, Dec 22",
                                                     "FTB - Sample Club")
+
+
+# ---------------------------------------------------------------------------
+# Every count on Home opens as many as it counts (invented day)
+# ---------------------------------------------------------------------------
+def _crew() -> pd.DataFrame:
+    """Two Recreation instructors, an Equestrian one and two volunteers (invented)."""
+    return staff_df(person("pat-ember", name="Pat Ember"), person("sky-larch", name="Sky Larch"),
+                    person("ivy-reed", name="Ivy Reed", department="Equestrian"),
+                    person("wren-vale", role="volunteer", name="Wren Vale", hourly=False),
+                    person("fern-dale", role="volunteer", name="Fern Dale", hourly=False))
+
+
+def _busy_day() -> pd.DataFrame:
+    """One of everything Home counts, today."""
+    d = TODAY.isoformat()
+    return events(
+        ev("AR - Pat Group", start=f"{d} 08:00", end=f"{d} 09:00", staff=["pat-ember"], event_id="ready"),
+        ev("AR - Open Group", start=f"{d} 12:00", end=f"{d} 13:00", notes="NOT STAFFED", event_id="open"),
+        # Sky's group, on a day Sky is off: no instructor, because of time off.
+        ev("AR - Sky Group", start=f"{d} 13:00", end=f"{d} 14:00", staff=["sky-larch"], event_id="away"),
+        ev("Time off", start=f"{d} 12:30", end=f"{d} 15:00", event_type="time off", staff=["sky-larch"],
+           event_id="off"),
+        # Two volunteers on one group: one booking with volunteers on it.
+        ev("AR - Helper Group", start=f"{d} 10:00", end=f"{d} 11:30", staff=["pat-ember", "wren-vale", "fern-dale"],
+           event_id="helped"),
+        ev("AR - Short Group", start=f"{d} 14:00", end=f"{d} 15:00", staff=["pat-ember"],
+           notes="Interns/Volunteer: 2 needed", event_id="short"),
+        # A volunteer on a group that asks for one more: still a spot to fill.
+        ev("AR - Half Group", start=f"{d} 15:15", end=f"{d} 16:00", staff=["pat-ember", "wren-vale"],
+           notes="Interns/Volunteer: 1 needed", event_id="half"),
+        # Staffing unknown: a class nobody is listed on. Not a lesson: an all-day container, a group estimate and a
+        # Salesforce class nobody has booked.
+        ev("Sample Walk-in Class", start=f"{d} 16:00", end=f"{d} 17:00", event_id="unknown"),
+        ev("AR - Sample Week", start=f"{d} 00:00", end="2026-12-17 00:00", all_day=True, event_id="container"),
+        ev("FTB - Sample Estimate", start=f"{d} 10:00", end=f"{d} 12:00", status="estimate", source="metabase",
+           department="Groups & Military", event_id="estimate"),
+        ev("Sample Unsold Class", start=f"{d} 18:00", end=f"{d} 19:00", source="portal", event_type="offering",
+           booked=0, capacity=8, event_id="unsold"),
+        # A stay in two lodge rooms, a trip in two vans and a meeting in two rooms: one booking each.
+        ev("Lodge Room 101 - Sample Stay", start=f"{d} 15:00", end="2026-12-17 11:00", event_type="lodge stay",
+           source="lodge", department="Lodge", rooms=["Lodge Room 101", "Lodge Room 102"], event_id="stay"),
+        ev("V1 - Sample Trip", start=f"{d} 09:00", end=f"{d} 12:00", event_type="vehicle", vehicles=["V1", "V2"],
+           event_id="vans"),
+        ev("MPR1 - Sample Meeting", start=f"{d} 13:00", end=f"{d} 14:00", event_type="room booking",
+           rooms=["MPR1", "MPR2"], event_id="rooms"),
+        ev("FTB - Sample Troop", start=f"{d} 10:00", end=f"{d} 14:00", department="Groups & Military",
+           event_id="group"),
+        ev("FTB - Sample Club", start="2026-12-22 10:00", end="2026-12-22 14:00", department="Groups & Military",
+           status="hold", event_id="held"),
+    )
+
+
+def _one_conflict(day: date = TODAY) -> pd.DataFrame:
+    """One conflict between two bookings (two event ids, one conflict)."""
+    return rules.violations_frame([rules.Violation("room_double_booked", "Room double-booked", day, ("open", "away"),
+                                                   "MPR2", "Two bookings at once.")])
+
+
+def _ctx(role: str, db: Store | None = None) -> ui.Context:
+    programs = ["Recreation"] if role == PM else []
+    return context(fresh() if db is None else db, role, programs=programs, evs=_busy_day(), staff=_crew(),
+                   violations=_one_conflict())
+
+
+def _day_tiles(ctx: ui.Context, day: date = TODAY) -> list[dict]:
+    """The day's tiles as Home works them out (render): the role's bookings, each once, its open conflicts."""
+    day_live = rules.active(ctx.fold_ski(ui.on_day(ctx.events, day)))
+    conf = home.home_conflicts(ctx, False)
+    conf = conf[conf["date"] == day] if not conf.empty else conf
+    found = needs.open_needs(day_live, day, day, needs_for=ctx.needs_of)
+    return home.day_tiles(ctx, day_live, conf, found, day, ctx.events)
+
+
+def _opened(ctx: ui.Context, t: dict) -> int:
+    """How many a tile opens: Team availability's approvals, its conflicts' pop-up, or its bookings in Details."""
+    if t["icon"] == "approve":
+        return avail.to_approve(avail.waiting_for(ctx))
+    if t.get("keys") is not None:
+        assert len(set(t["keys"])) == len(t["keys"])
+        return len(home.conflicts_opened(ctx, home.home_conflicts(ctx, False), t["keys"]))
+    assert len(set(t["ids"])) == len(t["ids"])
+    return len(t["ids"])
+
+
+@pytest.mark.parametrize("role", [PM, LEAD, VT, LODGE, GROUPS])
+def test_every_tile_opens_as_many_as_it_counts(role):
+    """Lodge counted rooms and vehicles and opened bookings; the volunteer team counted people and opened bookings;
+    the conflicts tile counted conflicts and opened every booking in them. Each number is now what it opens."""
+    ctx = _ctx(role)
+    found = _day_tiles(ctx)
+    assert found and all(t["n"] == _opened(ctx, t) for t in found), [(t["label"], t["n"], _opened(ctx, t))
+                                                                       for t in found]
+    said = [(t["n"], t["label"]) for t in found]
+    if role in (PM, LEAD):
+        # Leadership's staffing unknown has the Groups & Military troop too (nobody listed on it).
+        assert said == [(2, "no instructor"), (2, "need people"), (1, "conflict"),
+                        (1 if role == PM else 2, "staff unknown"), (0, "to approve")]
+    elif role == VT:
+        # Filled and to fill: one with its volunteers, one still short of one (a volunteer on it already).
+        assert said == [(1, "filled"), (1, "to fill"), (2, "bookings"), (0, "conflicts")]
+        assert (tile(found, "people")["ids"], tile(found, "volunteer")["ids"]) == (["helped"], ["half"])
+    elif role == LODGE:
+        assert said == [(1, "lodge stay"), (1, "vehicle trip"), (1, "room booking"), (0, "conflicts")]  # not theirs
+    else:
+        assert said[2] == (1, "lodge stay")
+
+
+def test_staffing_unknown_is_a_lesson_nobody_is_listed_on():
+    """Its own tile (a "?" as on its card), counting lessons as the program lines do: never an all-day container, a
+    group estimate or a Salesforce class nobody has booked. Its words fit the narrowest tile."""
+    unknown = tile(_day_tiles(_ctx(LEAD)), "help")
+    assert (unknown["n"], unknown["label"], set(unknown["ids"])) == (2, "staff unknown", {"unknown", "group"})
+    assert len(unknown["label"]) <= home.TILE_WORDS_MAX and unknown["help"].startswith("Staffing unknown: ")
+    assert tile(_day_tiles(_ctx(PM)), "help")["ids"] == ["unknown"]  # My programs: Recreation's
+
+
+def test_on_time_off_is_a_line_under_the_red_tile_never_a_tile():
+    found = _day_tiles(_ctx(PM))
+    red = tile(found, "needs")
+    assert (red["n"], red["ids"], red["away"]) == (2, ["open", "away"], 1)
+    assert red["help"].endswith(" 1 of them has its instructor on time off.")
+    assert not [t for t in found if "time off" in t["label"]]
+    # The line under it: a rule for the red tile's place in the row (its words stay a number and two words).
+    at = found.index(red)
+    assert home._away_css(found) == (f'.st-key-rb_kpis .st-key-rb_kpi_{at} button p::after {{ content:"1 on time off"; '
+                                     "display:block; margin-top:.15rem; font-weight:600; }")
+    assert home._away_css([{**red, "away": 0}]) == ""
+
+
+def _buttons(markup: str) -> list[dict]:
+    """Each count's button in Home's HTML: what it opens (data-rb-open) and its words."""
+    found = re.findall(r'<button[^>]*?data-rb-open="([^"]*)"[^>]*>(.*?)</button>', markup)
+    return [{**json.loads(html.unescape(attr)), "text": re.sub(r"<[^>]+>", "", html.unescape(inner)).replace(ui.NBSP, " ")}
+            for attr, inner in found]
+
+
+def _number(text: str) -> int:
+    return int(re.search(r"\d+", text).group())
+
+
+def test_each_count_in_a_program_line_opens_as_many_as_it_says():
+    ctx = _ctx(LEAD)
+    open_conf = home.home_conflicts(ctx, False)
+    sets: dict = {}
+    markup = home.lines_html(todo.program_lines(ctx, TODAY, open_conf), TODAY, "today", sets)
+    [rec] = [li for li in re.findall(r"<li>(.*?)</li>", markup) if "Recreation today:" in li]
+    assert [b["text"] for b in _buttons(rec)] == ["7 lessons", "✕ 2 need an instructor", "! 2 need people",
+                                                  "✓ 2 ready", "? 1 staffing unknown", "⚠︎ 1 conflict"]
+    found = _buttons(markup)
+    assert len(found) == 8  # and Groups & Military's "1 lesson · ? 1 staffing unknown"
+    for b in found:
+        if b["ids"][0].startswith(home.CONF_MARK):  # a conflicts count: its conflicts, by a token
+            keys = sets[b["ids"][0].removeprefix(home.CONF_MARK)]["keys"]
+            assert len(home.conflicts_opened(ctx, open_conf, keys)) == _number(b["text"])
+        else:
+            assert len(set(b["ids"])) == len(b["ids"]) == _number(b["text"]), b
+    # Who is on time off is counted in people: words, under the counts that open their lessons.
+    assert "1 instructor on time off" in re.sub(r"<[^>]+>", "", markup).replace(ui.NBSP, " ")
+    # No rule's key (it names bookings and people) is ever written into the page.
+    assert not any(k in markup for k in open_conf["key"])
+
+
+def test_the_next_day_counts_by_todays_definitions_and_opens_the_same():
+    """The Tomorrow tab said "N bookings · N with no instructor" by its own definitions. It now counts what today's
+    tiles count (the approvals tile counts what waits now, not a day's), each opening what its tile opens."""
+    ctx = _ctx(PM)
+    open_conf = home.home_conflicts(ctx, False)
+    nxt = home.next_day_tiles(ctx, ctx.events, TODAY, open_conf)  # the busy day, as some day's next day
+    assert nxt == [t for t in _day_tiles(ctx) if t["icon"] != "approve"]
+    sets: dict = {}
+    markup = home.counts_html(nxt, TODAY, sets)
+    opened = _buttons(markup)
+    assert len(opened) == len(nxt)
+    for t, b in zip(nxt, opened):
+        if t.get("keys"):
+            assert sets[b["ids"][0].removeprefix(home.CONF_MARK)]["keys"] == t["keys"]
+        else:
+            assert b["ids"] == t["ids"]
+        assert _number(b["text"]) == t["n"]
+    assert "2 no instructor, 1 on time off" in re.sub(r"<[^>]+>", "", markup).replace(ui.NBSP, " ")
+
+
+def test_the_time_blocks_grid_takes_each_cells_status_from_the_session():
+    """Each cell is colored and marked by its booking's status as every card shows it (ctx.status), says what it
+    needs in words with the thick edge, and a conflict says so with a dashed outline."""
+    from roundup import overlay
+    ctx = _ctx(LEAD)
+    day_live = ctx.fold_ski(ui.on_day(ctx.events, TODAY))
+    o = overlay.build(day_live, TODAY, ctx.conflict_ids)
+    cells = {it.ids[0]: home.overlay_cell(ctx, it, cal, "Morning") for cal, row in o["rows"]
+             for items in row.values() for it in items}
+    words = {i: re.sub(r"<[^>]+>", " ", c).replace(ui.NBSP, " ") for i, c in cells.items()}
+    assert "rb-st-no_instructor" in cells["away"] and "rb-needs" in cells["away"] and "rb-conflict" in cells["away"]
+    assert "✕ AR · Sky Group" in words["away"] and "⚠︎ Conflict · 1 staff · needs an instructor" in words["away"]
+    assert "rb-st-needs" in cells["short"] and "! AR · Short Group" in words["short"]
+    assert "1 staff · needs 2 volunteers" in words["short"]
+    assert "rb-st-ready" in cells["ready"] and "rb-needs" not in cells["ready"] and "needs" not in words["ready"]
+    assert not any("Conflict: " in c for c in cells.values())
+
+
+def test_the_whole_center_counts_everyones_time_off_on_duty():
+    """On duty counted My programs' people even with "Whole center" on."""
+    db = fresh()
+    db.add("availability_exceptions", PM, "Time off", check=False, staff_id="ivy-reed", day=TODAY, kind="off",
+           status="approved")
+    ctx = _ctx(PM, db)
+    assert home.duty_off(ctx, TODAY) == {"sky-larch"}  # Recreation's: the time-off entry on its calendar
+    assert home.duty_off(ctx, TODAY, ctx.snap.events, whole=True) == {"sky-larch", "ivy-reed"}
+
+
+# ---------------------------------------------------------------------------
+# The counts on the page (the sample)
+# ---------------------------------------------------------------------------
+def test_a_count_of_conflicts_opens_them_in_a_pop_up(monkeypatch):
+    """The conflicts tile, and a program line's "N conflicts", open their conflicts (a Details for each), never
+    every booking in them in one Details list; no rule's key is ever written into the page."""
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    conf = at.button(key="rb_kpi_2")
+    n = int(re.match(r"\*\*(\d+)\*\*", conf.label).group(1))
+    if not n:
+        pytest.skip("No conflict in the sample on this day")
+    rail = {b.key for b in at.button if b.label == "Details"}
+    conf.click().run()
+    assert errors(at) == []
+    opened = at.session_state[home.CONFLICTS]
+    assert opened["day"] == TODAY.isoformat() and len(opened["keys"]) == n
+    inside = [b for b in at.button if b.label == "Details" and b.key not in rail]
+    assert len(inside) == n
+    inside[0].click().run()  # Details takes the pop-up's place
+    assert errors(at) == [] and home.CONFLICTS not in at.session_state and at.session_state["_rb_dialog"]["ids"]
+    at.session_state["_rb_dialog"] = None
+    at.run()
+    # A program line's count comes back through the board's click (ui.board_clicks) with its token.
+    lines = next(str(m.value) for m in at.markdown if "rb-plines" in str(m.value))  # today's (then the next day's)
+    found = [b for b in _buttons(lines) if b["ids"][0].startswith(home.CONF_MARK)]
+    if not found:
+        pytest.skip("No Recreation conflict in the sample on this day")
+    at.session_state["_rb_dialog"] = {"ids": found[0]["ids"], "page": home.PAGE, "heading": found[0]["heading"]}
+    at.run()
+    assert errors(at) == []
+    opened = at.session_state[home.CONFLICTS]
+    assert (len(opened["keys"]), opened["program"]) == (_number(found[0]["text"]), "Recreation")
+    assert "_rb_dialog" not in at.session_state  # never Details with a token for an id
+    shown = " ".join(str(m.value) for m in at.markdown)
+    assert not any(k in shown for k in opened["keys"])
+
+
+@pytest.mark.parametrize("role", [PM, LEAD, LODGE])
+def test_on_duty_leads_to_whos_free_and_someone_called_out(monkeypatch, role):
+    """For the roles that assign, the two ways to cover a gap, on the day on screen."""
+    at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    links = {str(p.proto.label): str(p.proto.query_string) for p in at.main.get("page_link")}
+    if role == LODGE:
+        assert "Who's free" not in links and "Someone called out" not in links
+    else:
+        assert links["Who's free"] == f"tab=free&day={TODAY.isoformat()}"
+        assert links["Someone called out"] == f"day={TODAY.isoformat()}"
+
+
+def _rail_columns(at) -> list:
+    return [c for c in at.columns if any("rb-rail-head" in str(m.value) for m in c.markdown)]
+
+
+def test_leaderships_day_takes_the_pages_width_with_the_rail_under_it(monkeypatch):
+    """Leadership reads every program's day on one screen: the schedule takes the page's width (no narrow column
+    beside it), and Needs attention, On duty and availability sit side by side under it."""
+    def heads(col) -> str:
+        return " ".join(str(m.value) for m in col.markdown if "rb-rail-head" in str(m.value))
+
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    cols = _rail_columns(at)
+    assert len(cols) == 3 and len({round(c.weight, 3) for c in cols}) == 1
+    assert "Needs attention" in heads(cols[0]) and "On duty" in heads(cols[1])
+    assert not any(home.DAY_BOX in str(getattr(b, "key", "")) for c in at.columns for b in _all_blocks(c))
+    # A program manager keeps the rail beside the schedule.
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()})
+    [rail] = _rail_columns(at)
+    assert "Needs attention" in heads(rail) and "On duty" in heads(rail) and rail.weight < 0.5
+
+
+def _all_blocks(node) -> list:
+    out = []
+    for i in sorted(getattr(node, "children", {}) or {}):
+        child = node.children[i]
+        if hasattr(child, "children"):
+            out += [child, *_all_blocks(child)]
+    return out
 
 
 # ---------------------------------------------------------------------------

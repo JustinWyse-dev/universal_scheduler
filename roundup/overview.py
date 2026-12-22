@@ -4,7 +4,8 @@
 
 A program manager reads their programs at a glance, without opening a calendar; Leadership reads every
 program. The counts are the readiness statuses every page shows (roundup/readiness.py), each booking
-once (roundup/twins.py), and the conflicts still open that day.
+once (roundup/twins.py), and the conflicts still open that day. Home shows them under To do
+(todo.program_lines picks the programs for the role).
 
 Pure (no Streamlit). Tests: tests/test_overview.py.
 """
@@ -14,6 +15,7 @@ from datetime import date
 
 import pandas as pd
 
+from . import away as away_mod
 from . import config as C
 from . import readiness, rulesettings, twins
 from .theme import NEEDS, NO_INSTRUCTOR, READY, UNKNOWN
@@ -37,10 +39,10 @@ def _on_day(events: pd.DataFrame, day: date) -> pd.DataFrame:
     return events[(events["start"] < start + pd.Timedelta(days=1)) & (events["end"] > start)]
 
 
-def _is_lesson(ev) -> bool:
+def is_lesson(ev) -> bool:
     """A booking that needs staffing and is happening: an offering nobody has booked isn't, and nor is an
     all-day entry (a session's weeks, a ski sheet banner, a multi-day group's container), as on the TV board
-    and in the rules (rules.timed)."""
+    and in the rules (rules.timed). Home's Staffing unknown tile counts by the same test."""
     if ev["event_type"] not in C.PROGRAM_EVENT_TYPES or ev["status"] in SKIPPED_STATUSES:
         return False
     all_day = ev.get("all_day")
@@ -82,8 +84,9 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
       readiness status: `statuses` maps event_id to readiness.Status (as ui.Context.statuses); a lesson it
       doesn't hold is worked out here.
     - on_time_off: instructors on those lessons who are off then (people, not lessons; ids lists their
-      lessons). Off means a "time off" entry in `events` at the same time, or `away`: a test of
-      (staff_id, day), like planning.time_off with the plans filled in, or the staff ids off all day.
+      lessons). Off means the lesson's away mark (away.py: time off from every source, Roundup's approved
+      time off too, as every card reads it), a "time off" entry in `events` at the same time, or `away`: a
+      test of (staff_id, day), like planning.time_off with the plans filled in, or the staff ids off all day.
       Volunteers (`volunteer_ids`) aren't instructors.
     - conflicts: conflicts dated `day` about the program, matched as Conflicts matches them
       (rulesettings.hit_departments: its bookings' programs, and for a rule about people the person's own
@@ -105,7 +108,7 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
         return statuses.get(eid) or readiness.status_of(raw[eid], volunteer_ids)
 
     found = twins.pairs(day_events)
-    lessons = [ev for ev in twins.fold(day_events).to_dict("records") if _is_lesson(ev)]
+    lessons = [ev for ev in twins.fold(day_events).to_dict("records") if is_lesson(ev)]
     names = list(programs) if programs else _order(list(dict.fromkeys(ev["department"] for ev in lessons
                                                                        if ev["department"])))
     off, is_away = _time_off(day_events), _away_test(away, day)
@@ -129,8 +132,10 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
             row["ids"]["lessons"].append(eid)
             row[STATUS_KEYS[st.key]] += 1
             row["ids"][STATUS_KEYS[st.key]].append(eid)
+            marked = set(away_mod.who(ev))
             gone = {sid for sid in twins.teachers(ev, volunteer_ids)
-                    if is_away(sid) or any(a < ev["end"] and ev["start"] < b for a, b in off.get(sid, ()))}
+                    if sid in marked or is_away(sid)
+                    or any(a < ev["end"] and ev["start"] < b for a, b in off.get(sid, ()))}
             if gone:
                 people_off |= gone
                 row["ids"]["on_time_off"].append(eid)
