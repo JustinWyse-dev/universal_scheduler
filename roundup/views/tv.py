@@ -241,9 +241,14 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None,
     def marks(s: tv.Shift) -> str:
         return " ".join(x for x in [*(want(s, k, w) for k, w in s.needs), offered(s), updated(s)] if x)
 
-    fresh = " class='is-fresh'"
-    items = "".join(f"<li{fresh if _fresh(moved.get(s.event_id), now) else ''}>{marks(s)} "
-                    f"<b>{_e(_when(s.start, now))}</b> {_e(s.what)}</li>" for s in shown)
+    def cls(s: tv.Shift) -> str:
+        # "Offered on Home" and "Just updated" take room of their own: such a shift may take a third line
+        # (tv-tagged), so its time and what it is are never cut off after them.
+        names = [n for n, on in (("is-fresh", _fresh(moved.get(s.event_id), now)),
+                                 ("tv-tagged", bool(offered(s) or updated(s)))) if on]
+        return f" class='{' '.join(names)}'" if names else ""
+
+    items = "".join(f"<li{cls(s)}>{marks(s)} <b>{_e(_when(s.start, now))}</b> {_e(s.what)}</li>" for s in shown)
     days, n = C.TV_SHIFT_DAYS, len(shifts)
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
              + (f" · {len(shown)} soonest shown" if n > len(shown) else "")) if n else "Every shift is filled"
@@ -545,6 +550,7 @@ def page_css(kiosk: bool) -> str:
   padding: 0; list-style: none; font-size: .74em; }}
 .tv-shifts li {{ display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   padding-bottom: .15em; margin-bottom: -.15em; }}
+.tv-shifts li.tv-tagged {{ -webkit-line-clamp: 3; }}
 .tv-shifts li b {{ font-variant-numeric: tabular-nums; white-space: nowrap; }}
 .tv-want {{ display: inline-block; padding: 0 .4em; border-radius: .25em; font-weight: 700; white-space: nowrap;
   font-size: .86em; background: {NEEDS_FILL}; color: {NEEDS_INK}; border: 2px solid {NEEDS_LINE}; }}

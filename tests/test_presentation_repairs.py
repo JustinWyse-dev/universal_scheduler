@@ -78,7 +78,8 @@ def test_whos_working_says_every_booking_in_full_with_its_time_and_each_name_ope
     words = _text(out)
     for when, title in rows[0]["on"]:  # every title whole, each on a line with its start time
         assert f"{when} {title}" in words
-    assert "10:30 AM–6:30 PM" in words and "5.25 hours" in words and "1 hour" in words
+    assert "10:30 AM– 6:30 PM" in words and "5.25 hours" in words and "1 hour" in words
+    assert f"10:30{ui.NBSP}AM–<wbr>6:30{ui.NBSP}PM" in out  # the hours may wrap after their dash, never in a time
     # One department for everyone: nothing says it, since it would say the same thing on every row.
     assert "Department" not in out and "department" not in _text(out).lower()
     # Several: each under its person's role, never a fifth column (extra-large text cut it at the box's edge).

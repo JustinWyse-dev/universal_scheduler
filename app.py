@@ -181,6 +181,9 @@ if _board in ("ski-tv", "tv"):
     _user = auth.current_user()
     _refusal = auth.board_refusal(_user, C.ADMIN_VIEW_AS)
     if _refusal:
+        # In Roundup's own frame (the navy bar with NAC's logo, Roundup's fonts and colors), as on every page.
+        ui.inject_css()
+        ui.brand_bar()
         st.title(C.APP_NAME, anchor=False)
         st.error(_refusal, icon=":material/lock:")
     else:

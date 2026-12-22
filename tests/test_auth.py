@@ -519,8 +519,9 @@ def _html(at) -> str:
 
 
 def _shown(at) -> str:
-    """The words on the page and in the sidebar: text, headings, captions, notes, buttons and picker choices."""
-    parts = [m.value for m in at.markdown] + [c.value for c in at.caption]
+    """The words on the page and in the sidebar: text, headings, captions, notes, buttons and picker choices.
+    Styles are no words (ui.inject_css draws the page's frame first, in a text block of its own)."""
+    parts = [m.value for m in at.markdown if not str(m.value).startswith("<style")] + [c.value for c in at.caption]
     for kind in ("title", "header", "subheader", "info", "warning", "success", "error"):
         parts += [str(e.value) for e in at.get(kind)]
     parts += [b.label for b in at.button] + [o for s in at.selectbox for o in s.options]
@@ -549,7 +550,8 @@ def test_an_admin_views_as_anyone_starting_as_leadership(azure):
     at.selectbox(key="view_role").set_value("Staff member").run()
     assert errors(at) == []
     name = _sample_name(at.session_state["view_person"])
-    assert html.escape(f"Admin viewing as Staff member · {name}") in _text(at)
+    # A no-break space before the "·": a narrow header never starts a line with it.
+    assert html.escape(f"Admin viewing as Staff member\u00a0· {name}") in _text(at)
 
 
 @pytest.mark.parametrize("role,shown", [("Roundup.Staff", "Staff member"), ("Roundup.Leadership", "Leadership")])
@@ -617,7 +619,8 @@ def test_an_admin_sees_no_volunteers_name_where_names_are_off(azure, monkeypatch
     vols = dict(zip(vols["staff_id"], vols["name"]))
     me = vols[at.session_state["view_volunteer"]]
     page = _shown(at)
-    assert "Admin viewing as Volunteer" in page and "Admin viewing as Volunteer ·" not in page
+    assert "Admin viewing as Volunteer" in page and "Admin viewing as Volunteer\u00a0·" not in page
+    assert "Admin viewing as Volunteer ·" not in page
     assert "Today" in page and f"Today, {me.split()[0]}" not in page
     assert [n for n in vols.values() if n in page or people.short_name(n) in page] == []
 

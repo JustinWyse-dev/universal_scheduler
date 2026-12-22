@@ -2547,7 +2547,8 @@ def header(ctx: Context) -> None:
         early = stops_early(snap, times, ctx.view.programs)
         if early:
             bits.append(html.escape(keep_together(early)))
-    bits.append(html.escape(ctx.view.viewing_as))
+    # "Staff member · Alpine Powder": a narrow header never starts a line with its "·".
+    bits.append(html.escape(keep_together(ctx.view.viewing_as)))
     st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
                 + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
                 unsafe_allow_html=True)

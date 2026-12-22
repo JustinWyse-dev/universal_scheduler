@@ -397,7 +397,7 @@ def test_leadership_decides_the_exceptions_only_leadership_can_approve():
     # A program manager's rule is Leadership's to decide too; a double-booked room waits on Lodge & operations.
     assert titles(found) == ["Decide on 1 exception only Leadership can approve", "Decide 1 conflict this week"]
     assert found[0].page == "conflicts" and found[0].when == "today"  # a weekly rule counts from its Monday
-    assert found[1].detail == "Recreation 1" and found[1].when == "tomorrow"
+    assert found[1].detail == f"Recreation{ui.NBSP}1" and found[1].when == "tomorrow"  # never split from its count
     # Dismissed in this browser session: gone.
     assert titles(todo.items(context(db, LEAD, violations=hits, evs=evs), now=NOW,
                              dismissed={hits.iloc[1]["key"]})) == ["Decide on 1 exception only Leadership can approve"]

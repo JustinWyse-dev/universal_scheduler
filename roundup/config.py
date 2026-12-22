@@ -351,9 +351,11 @@ SKI_CALENDAR_SHARED = False
 # Deer Valley's code: changing the instructor on a lesson there means a call to the resort (SKI_DV_CHANGE_HOURS).
 SKI_DV_CODE = "DV"
 # Resort names as Salesforce and the team's other sheets write them -> SKI_RESORTS' codes ("" is the home mountain,
-# SKI_DEFAULT_LOCATION). TO CONFIRM against the real exports.
+# SKI_DEFAULT_LOCATION). TO CONFIRM against the real exports. Park City Mountain Village is the home mountain, as in
+# LOCATION_MAP (McGrath Mountain Center is there); "Park City Mountain" alone still reads as PCM, another resort,
+# while LOCATION_MAP puts it at McGrath: TO CONFIRM (About the data lists it).
 SKI_RESORT_ALIASES = {"Deer Valley": "DV", "Canyons": "CY", "Canyons Village": "CY", "Park City Mountain": "PCM",
-                      "Park City Mountain Village": "PCM", "National Ability Center": ""}
+                      "Park City Mountain Village": "", "National Ability Center": ""}
 # The ski sheet's section headings: a row whose first filled cell is one of them starts that section. TO CONFIRM.
 SKI_SECTIONS = ("Equipment", "Priority Booking", "Single", "Session")
 # A sheet lesson's type, the most the TV board and the Ski lessons page say about it (every equipment lesson is

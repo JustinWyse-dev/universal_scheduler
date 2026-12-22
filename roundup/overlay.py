@@ -56,13 +56,14 @@ def _lesson_start(ev) -> datetime:
 
 
 def block_of(ev, all_blocks: list[Block]) -> str:
+    """The block a booking starts in (its set-up time left out). One that starts between two blocks, over lunch or
+    in a gap, goes under the next: a 12:30 PM ski lesson is in 12:45–2:00 PM, never in 10:30–11:45 AM."""
     t = _lesson_start(ev).time()
     timed = [b for b in all_blocks if b.start and b.end]
     if t < timed[0].start:
         return "early"
-    for i, b in enumerate(timed):
-        nxt = timed[i + 1].start if i + 1 < len(timed) else None
-        if b.start <= t < (nxt or b.end):
+    for b in timed:
+        if t < b.end:
             return b.key
     return "evening"
 

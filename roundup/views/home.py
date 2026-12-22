@@ -54,6 +54,9 @@ PAGE = "home"
 # To do: the first thing on Home for every role (roundup/todo.py says what's on it)
 # ---------------------------------------------------------------------------
 TODO_ALL = "home_todo_all"
+# Leadership's To do on a computer: its first two rows, then "Show all", so the program lines, the day's numbers
+# and the start of the grid fit a 1920x1080 screen (and the lines and numbers a 1366x768 projector).
+LEAD_TODO_ROWS = 2
 _PAGE_ICONS = {"my-availability": ":material/event_available:", "team": ":material/groups:",
                "assign": ":material/assignment_ind:", "needs": ":material/person_search:",
                "conflicts": ":material/warning:", "prepare": ":material/upload_file:", "my": ":material/person:",
@@ -266,8 +269,9 @@ def _done_details(t: todo.Todo, ids: list[str], k: str) -> None:
 
 
 def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: bool = True,
-                empty_day: date | None = None) -> None:
-    """What this person has to do, most urgent first: the bottom line, then up to five rows ("Show all").
+                empty_day: date | None = None, rows: int = todo.SHOWN) -> None:
+    """What this person has to do, most urgent first: the bottom line, then up to `rows` rows ("Show all"):
+    five, or LEAD_TODO_ROWS for Leadership on a computer.
     An answer just given (Confirm, Can't make it, Pick it up, No thanks) says what it did in its row's place,
     one after another, until the next other click. One block of its own whose rows keep their places
     (placed()), so an answer redraws only its own row and nothing under it moves into another's place.
@@ -294,10 +298,10 @@ def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: 
             st.markdown(answer.done_html(done.ok, done.words), unsafe_allow_html=True)
         else:
             st.empty()
-        show_all = bool(st.session_state.get(TODO_ALL)) or len(found) <= todo.SHOWN + 1
+        show_all = bool(st.session_state.get(TODO_ALL)) or len(found) <= rows + 1
         keyed: dict[str, todo.Todo] = {}
         seen: dict[str, int] = {}
-        for t in found if show_all else found[:todo.SHOWN]:
+        for t in found if show_all else found[:rows]:
             seen[t.key] = seen.get(t.key, -1) + 1  # a second row with the same to-do gets keys of its own
             keyed[ui.wkey("todo", t.key, seen[t.key])] = t
         for p in _places("todo", list(keyed), kept):
@@ -308,7 +312,7 @@ def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: 
                 _todo_done(ctx, kept[p.removeprefix(DONE_AT)], p.removeprefix(DONE_AT))
             else:
                 st.empty()
-        if len(found) > todo.SHOWN + 1:
+        if len(found) > rows + 1:
             st.button("Show fewer" if st.session_state.get(TODO_ALL) else f"Show all {len(found)}",
                       key="home_todo_more", on_click=_toggle_all, type="tertiary",
                       icon=":material/expand_less:" if st.session_state.get(TODO_ALL) else ":material/expand_more:")
@@ -882,7 +886,9 @@ def working_html(rows: list[dict], day: date) -> str:
         attr = ui.open_attr(r["ids"], f"{r['name']} · {day:%a %b} {day.day}")
         on = "".join(f"<div class='rb-line'><span class='rb-muted'>{html.escape(ui.keep_together(t))}</span>"
                      f"{ui.NBSP}{html.escape(title)}</div>" for t, title in r["on"])
-        span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"])))
+        # The hours may wrap after their dash ("12:00 PM–" / "12:30 PM"), never inside a time, so the four columns
+        # fit a tablet with extra-large text.
+        span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"]))).replace("–" + ui.WJ, "–<wbr>")
         role = html.escape(r["role"])
         if not one_dept:
             # "Camps/Community/Education" may wrap after a slash: whole, it alone widened the table past its box.
@@ -931,7 +937,8 @@ def counts_html(tiles: list[dict], day: date, sets: dict) -> str:
     its tile does: "Tuesday, December 22: ✕ 1 no instructor, 1 on time off · 2 need people · …". HTML."""
     parts = []
     for t in tiles:
-        text, label = f"{t['n']} {t['label']}", f"{t['label'][:1].upper()}{t['label'][1:]}"
+        words = t.get("words") or t["label"]  # a line has room for the long words a tile leaves out
+        text, label = f"{t['n']} {words}", f"{words[:1].upper()}{words[1:]}"
         if t.get("keys"):
             keys = list(dict.fromkeys(t["keys"]))
             token = conflict_token(day, "", keys)
@@ -1092,8 +1099,10 @@ def day_tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, 
     red = {"n": len(no_inst), "label": "no instructor", "icon": "needs", "ids": no_inst, "away": n_away,
            "tone": "r" if no_inst else "g", "help": "Lessons, programs and trainings on this day with nobody to teach "
                                                     "them yet." + _them(n_away)}
-    staff_unknown = {"n": len(unknown), "label": "staff unknown", "icon": "unknown", "ids": unknown,
-                     "tone": "n" if unknown else "g",
+    # The tile is short ("staff unknown"); the next day's line, under the program lines' "staffing unknown", says
+    # it in the same words ("words").
+    staff_unknown = {"n": len(unknown), "label": "staff unknown", "words": "staffing unknown", "icon": "unknown",
+                     "ids": unknown, "tone": "n" if unknown else "g",
                      "help": "Staffing unknown: lessons on this day with nobody listed on them, whose source doesn't "
                              "say whether they need someone (Salesforce never lists ski instructors)."}
     if role == "Volunteer team":
@@ -1471,7 +1480,7 @@ def render(ctx: ui.Context) -> None:
     tiles = day_tiles(ctx, day_live, conflicts, found, day, events)
     sets: dict = {}  # the conflicts each count of conflicts on the page opens (_conflicts_clicked)
     _styles(tiles)
-    _todo_panel(ctx)
+    _todo_panel(ctx, rows=LEAD_TODO_ROWS if ctx.view.role == "Leadership" and not ui.is_phone() else todo.SHOWN)
     _offered(ctx)  # in the place right under To do, offers or none (nothing under it moves)
     _program_lines(ctx, todo.program_lines(ctx, day, open_conf, whole=whole), day, sets)
     _tiles(tiles, day)
