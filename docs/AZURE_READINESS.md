@@ -19,6 +19,7 @@ to review first.
 | Data location | Yes, for the pilot | An Azure Files share mounted at `ROUNDUP_DATA_DIR` (refreshed from the refresh PC). App Service mounts it with the storage account's shared key, so shared-key access has to stay on for that account. Roundup's planning store, one SQLite file, is on the same share. Microsoft advises against databases on a storage mount, so the guide runs one instance and backs the share up daily (AZURE_DEPLOY.md) |
 | Deploy without stored passwords | Documented | GitHub Actions with OIDC (AZURE_DEPLOY.md A5) |
 | Live Salesforce reading | Off | Optional, separate checklist: SALESFORCE_CONNECT.md |
+| Automatic feeds and nightly backups | To build in the Azure wave (decided Dec 22, 2026) | Below: "Before real data", items 9 and 10 |
 
 ## Before real data
 
@@ -49,6 +50,15 @@ Still to be built in Roundup before the Azure copy shows real data:
 8. **A TV board that reloads itself.** The board updates over its open connection and never reloads the
    page. If that connection drops after its sign-in has lapsed, the board stops updating; it then says "Not
    refreshed since <time>" under its clock, so someone has to sign the screen back in.
+9. **Automatic read-only feeds** (decided Dec 22, 2026).
+   - Today every schedule reaches Roundup only when someone runs the refresh by hand and uploads it.
+   - Roundup will read Outlook's shared calendars through Microsoft Graph, and Salesforce through its
+     read-only live reader, on a timer on NAC's host. When a read fails, it keeps that source's last good copy.
+   - IT grants the Graph permission, limited to the shared calendars' mailboxes.
+10. **Nightly backups of Roundup's own store** (decided Dec 22, 2026).
+    - Today the only backups are the file share's daily backup, set in the portal, and copies made by hand.
+    - Roundup will copy its store every night, check each copy, keep them a set number of days, and check a
+      copy again before restoring it.
 
 ## Settings (App Service → Configuration)
 

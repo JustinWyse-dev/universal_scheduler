@@ -220,3 +220,22 @@ keeps working as it does today.
 - **Still needed:** guest sign-in for volunteers from NAC IT (ask 3 in [ASKS.md](ASKS.md), after the staff
   pilot), and HandsOn Connect's shifts by volunteer ID (ask 6), so each guest is matched by that ID and
   Roundup never reads contact details. This replaces the earlier ask to keep volunteers out of sign-in.
+
+### Automatic read-only feeds and nightly backups
+
+- **Decided:** Dec 22, 2026, by the owner, for the Azure wave (the last wave), so both are in place before
+  real data goes on Azure.
+- **What Roundup will do:**
+  - **Read schedules on a timer, on NAC's host, read-only.** Outlook's shared calendars come through
+    Microsoft Graph, with an application permission limited to those calendars' mailboxes, never every
+    mailbox. Salesforce comes through its live reader (`roundup/salesforce/`, rule 9).
+  - **Import by hand what has no read-only path.** For now that's the ski and Equestrian sheets and HandsOn
+    Connect. `/refresh-data` stays as the fallback.
+  - **Keep the last good copy** of a source it can't read, and say so.
+  - **Back up its own store every night.** Each copy is checked and kept a set number of days, and a copy is
+    checked again before it's restored. The file share's own daily backup stays as a second copy.
+- **Ground rule 3 holds:** Roundup writes nothing to any other system. Only its words about what reads a
+  live system change, and no AI tool runs a live reader or sees a secret.
+- **Later:** a database server (Azure SQL) in place of the one store file, for when more people or a second
+  copy of the app use it. The Azure wave's plan says what that takes.
+- **Where:** [AZURE_READINESS.md](AZURE_READINESS.md), "Before real data", items 9 and 10.
