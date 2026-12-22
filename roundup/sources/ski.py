@@ -454,14 +454,18 @@ def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
                     title=title, event_type="training" if training else "session", start=start, end=end,
                     staff=[staff_id_for(n) for n in people], staff_names=people, staff_roles=roles,
                     group_name=title if not training else "", booked=_booked(parts)))
-        # Lessons.
-        for i, r in enumerate(x for x in recs if x["kind"] == "lesson"):
+        # Lessons. An id counts only the same lessons above it that day (same half, instructor and title), never
+        # the others: a lesson added to the sheet never moves a plan to a different lesson.
+        seen: dict[tuple, int] = {}
+        for r in (x for x in recs if x["kind"] == "lesson"):
             start, end = _window(day, r["half"])
             people = ([r["instructor"]] if r["instructor"] else []) + \
                 [v for v in str(r["volunteers"]).split("; ") if v]
             roles = (["instructor"] if r["instructor"] else []) + ["volunteer"] * (len(people) - bool(r["instructor"]))
+            same = (r["half"], r["instructor"], r["title"])
+            seen[same] = seen.get(same, -1) + 1
             events.append(_base(
-                event_id=_eid(day, "lesson", r["half"], r["instructor"], r["title"], i),
+                event_id=_eid(day, "lesson", *same, seen[same]),
                 source_id=f"{day_text} · {r['half']} · {r['instructor'] or 'unassigned'}",
                 title=r["title"], event_type="individual lesson", start=start, end=end,
                 staff=[staff_id_for(n) for n in people], staff_names=people, staff_roles=roles,

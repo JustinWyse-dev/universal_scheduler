@@ -132,6 +132,48 @@ def test_school_district_rows():
     assert rules.check_time_blocks(ev) == []  # visits set their own times
 
 
+def _visit(day: str, school_name: str, programs: str = "IC/TB", start: str = "10:30am") -> dict:
+    return {"date": day, "start": start, "end": "11:45am", "school": school_name, "level": "Elementary",
+            "programs": programs, "status": "", "rooms": "", "note": ""}
+
+
+def test_school_ids_do_not_depend_on_other_rows():
+    """A visit's id comes from what it is, never from where its row sits: a row added above it, as the sample
+    world's file gets when its weeks move on, never moves a plan to a different visit."""
+    rows = [_visit("2027-01-05", "Maple Elementary (sample)"), _visit("2027-01-06", "Ridge Middle (sample)", "TB"),
+            _visit("2027-01-07", "Valley High (sample)")]
+
+    def ids(given: list[dict]) -> pd.DataFrame:
+        return school.events_from_rows(pd.DataFrame(given))[["event_id", "source_id"]]
+
+    before = ids(rows)
+    after = ids([_visit("2027-01-04", "Juniper Elementary (sample)", "SSH")] + rows)
+    assert list(after["event_id"].iloc[1:]) == list(before["event_id"])
+    assert list(after["source_id"]) == [f"{C.SCHOOL_DISTRICT_FILE} row {n}" for n in (2, 3, 4, 5)]  # a person's row
+    # Two rows just alike are two visits, the first keeping the id it had alone.
+    twice = ids([rows[0], rows[0]])["event_id"]
+    assert twice.is_unique and twice.iloc[0] == before["event_id"].iloc[0]
+
+
+def test_ski_lesson_ids_do_not_depend_on_other_lessons(ski_rows):
+    """A lesson added to the day's sheet never gives another lesson's plans to it: an id counts only the same
+    lessons above it that day (same half, instructor and title)."""
+    def lesson_ids(rows: pd.DataFrame) -> dict:
+        ev = ski.events_from_rows(rows)
+        ev = ev[ev["event_type"] == "individual lesson"]
+        return dict(zip(ev["title"], ev["event_id"]))
+
+    before = lesson_ids(ski_rows)
+    first = ski_rows.index[ski_rows["kind"] == "lesson"][0]
+    added = ski_rows.loc[[first]].assign(title="Ski lesson · Z.Z.", instructor="Kim Demo", half="AM")
+    after = lesson_ids(pd.concat([added, ski_rows], ignore_index=True))
+    assert len(after) == len(before) + 1 and {t: after[t] for t in before} == before
+    again = pd.concat([ski_rows, ski_rows.loc[[first]]], ignore_index=True)
+    ev = ski.events_from_rows(again)
+    twins = ev.loc[ev["title"] == ski_rows.loc[first, "title"], "event_id"]
+    assert len(twins) == 2 and twins.is_unique and twins.iloc[0] == before[ski_rows.loc[first, "title"]]
+
+
 def _one(**kw) -> dict:
     row = {"source": "outlook", "event_type": "day group", "department": "Recreation", "title": "AR - Group",
            "group_name": "", "calendar": "", "vehicles": [], "rooms": [], "staff": []}

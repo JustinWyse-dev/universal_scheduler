@@ -131,12 +131,18 @@ GOMEDDO_EQ_RESOURCE_TYPES = ("Arena", "Track")
 # loaded data, pages open on this date instead.
 SAMPLE_ANCHOR_DATE = date(2026, 12, 7)
 SAMPLE_SEED = 2026
-# The demo's sample follows today: sample mode reads a copy of data/sample/ moved forward by whole weeks,
-# so today falls in the anchor's week (roundup/sampleshift.py). ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 turns it off.
-# Weekdays stay as they were; seasonal settings (SKI_SEASON, SEASONS) don't move, so from late March 2027 a
-# moved copy shows more conflicts than the committed sample (sampleshift.py says more).
+# The sample follows today: sample mode reads the sample's two weeks from the anchor (Dec 7-13 and Dec 14-20,
+# 2026) taking turns, week after week, around today (roundup/sampleshift.py), so every date keeps its bookings
+# and ids as the weeks go by. Rows outside those two weeks are left out (sampleshift.py lists them).
+# ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 shows the sample on its own dates. Weekdays stay as they were; seasonal settings
+# (SKI_SEASON, SEASONS) judge the real date, so from late March 2027 the sample shows more conflicts than the
+# committed sample has.
 SAMPLE_FOLLOWS_TODAY = os.environ.get("ROUNDUP_SAMPLE_FOLLOWS_TODAY", "").strip().lower() not in (
     "0", "false", "no", "off")
+# The weeks sample mode shows around today's: this many before it and after it (close to /refresh-data's
+# REFRESH_DAYS_BACK and REFRESH_DAYS_AHEAD).
+SAMPLE_WEEKS_BACK = 1
+SAMPLE_WEEKS_AHEAD = 3
 
 # ---------------------------------------------------------------------------
 # Brand (NAC Brand Style Guide)

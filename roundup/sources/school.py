@@ -39,7 +39,11 @@ def _eid(*parts) -> str:
 
 
 def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """One event per row. A visit's id comes from what it is (date, start, school, programs), counting only the
+    same rows above it, never from where the row sits in the file: adding or removing another row never moves a
+    plan to a different visit. Its source_id still names the row, for a person to find it."""
     events = []
+    seen: dict[tuple, int] = {}
     for i, r in enumerate(df.fillna("").astype(str).to_dict("records")):
         day = pd.to_datetime(r.get("date"), errors="coerce")
         if pd.isna(day):
@@ -61,8 +65,10 @@ def events_from_rows(df: pd.DataFrame) -> pd.DataFrame:
             title = f"{programs} - {school}" if programs else school
             event_type = "day group"
         status = (r.get("status") or "confirmed").strip().lower()
+        same = (r.get("date"), r.get("start"), school, programs)
+        seen[same] = seen.get(same, -1) + 1  # how many rows just like this one came before it
         events.append({
-            "event_id": _eid(r.get("date"), r.get("start"), school, programs, i),
+            "event_id": _eid(*same, seen[same]),
             "source": "school_district", "source_id": f"{C.SCHOOL_DISTRICT_FILE} row {i + 2}", "web_link": "",
             "title": title, "department": "Camps/Community/Education", "event_type": event_type,
             "program": ", ".join(C.PROGRAMS[c]["name"] for c in codes), "program_code": "/".join(codes),
