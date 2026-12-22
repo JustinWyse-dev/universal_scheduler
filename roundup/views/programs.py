@@ -515,7 +515,7 @@ def _offer_cell(ctx: ui.Context, ev: dict) -> str:
                     ("full" if left == 0 else f"{int(left)} spot{'s' if left != 1 else ''} left"))
     if pd.notna(ev.get("waitlisted")) and ev["waitlisted"]:
         bits.append(f"{int(ev['waitlisted'])} waitlisted")
-    return _cell(text, "ski", "rb-unstaffed" if pd.notna(left) and left < 0 else "", " · ".join(bits), ev["title"],
+    return _cell(text, "ski", "rb-clash" if pd.notna(left) and left < 0 else "", " · ".join(bits), ev["title"],
                  ids=[ev["event_id"]], ctx=ctx)
 
 
@@ -745,8 +745,9 @@ def _t(day: date, pair) -> tuple[pd.Timestamp, pd.Timestamp]:
     return pd.Timestamp.combine(day, pair[0]), pd.Timestamp.combine(day, pair[1])
 
 
-def _pill(n, text: str, alert: bool = False, one: str = "") -> str:
-    cls = "rb-stat rb-stat-alert" if alert and n else "rb-stat"
+def _pill(n, text: str, alert: bool = False, one: str = "", check: bool = False) -> str:
+    """A count. `alert`: people short (orange); `check`: something to check that isn't people short (dashed)."""
+    cls = "rb-stat rb-stat-alert" if alert and n else "rb-stat rb-stat-check" if check and n else "rb-stat"
     return f"<span class='{cls}'><b>{int(n)}</b> {html.escape(one if int(n) == 1 and one else text)}</span>"
 
 
@@ -1623,7 +1624,7 @@ def _eq_volunteers(ctx: ui.Context, days: list[date], today: date) -> None:
     no_rider = rows[(rows["kind"].isin(["private", "group lesson"])) & (rows["riders"].isin(["0", ""]))]
     st.markdown("<div class='rb-stats'>" + _pill(spots, "volunteer spots", one="volunteer spot")
                 + _pill(filled, "filled") + _pill(spots - filled, "still open", alert=True)
-                + _pill(len(no_rider), "lessons ask for volunteers but have no rider yet", alert=True,
+                + _pill(len(no_rider), "lessons ask for volunteers but have no rider yet", check=True,
                         one="lesson asks for volunteers but has no rider yet") + "</div>", unsafe_allow_html=True)
     ui.subsection("By day")
     order = list(dict.fromkeys(_ROLE_SHORT.values()))
@@ -1701,8 +1702,8 @@ def _eq_outlook(ctx: ui.Context) -> None:
         st.caption("Nothing to compare on the days both cover.")
         return
     counts = sync["status"].value_counts().to_dict()
-    st.markdown("<div class='rb-stats'>" + _pill(counts.get("times differ", 0), "with different times", alert=True)
-                + _pill(counts.get("only in Outlook", 0), "only in Outlook", alert=True)
+    st.markdown("<div class='rb-stats'>" + _pill(counts.get("times differ", 0), "with different times", check=True)
+                + _pill(counts.get("only in Outlook", 0), "only in Outlook", check=True)
                 + _pill(counts.get("only on the sheet", 0), "groups only on the sheet")
                 + _pill(counts.get("same", 0), "the same") + "</div>", unsafe_allow_html=True)
     table = pd.DataFrame({
@@ -1753,11 +1754,11 @@ def _eq_gomeddo_tab(ctx: ui.Context) -> None:
     counts = gm["status"].value_counts().to_dict()
     ready = gm["readiness"].value_counts().to_dict()
     st.markdown("<div class='rb-stats'>"
-                + _pill(counts.get("only on the sheet", 0), "only on the sheet", alert=True)
-                + _pill(counts.get("times differ", 0), "with different times", alert=True)
+                + _pill(counts.get("only on the sheet", 0), "only on the sheet", check=True)
+                + _pill(counts.get("times differ", 0), "with different times", check=True)
                 + _pill(counts.get("only in GoMeddo", 0), "only in GoMeddo")
                 + _pill(counts.get("same", 0), "the same")
-                + _pill(ready.get("Needs work", 0), "need work in GoMeddo", alert=True, one="needs work in GoMeddo")
+                + _pill(ready.get("Needs work", 0), "need work in GoMeddo", check=True, one="needs work in GoMeddo")
                 + "</div>", unsafe_allow_html=True)
     _readiness_key()
     table = pd.DataFrame({
@@ -1861,7 +1862,7 @@ def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
                 note = (f"⚠︎ double-booked ({len(hits)} stays)" if twice
                         else "" if first["status"] == "confirmed" else ui.status_text(first["status"]))
                 cells.append(_cell(("⚠︎ " if twice else "") + who, first["cal"],
-                                   "rb-unstaffed" if twice else "" if first["status"] == "confirmed" else "rb-open",
+                                   "rb-clash" if twice else "" if first["status"] == "confirmed" else "rb-open",
                                    note, ids=[e["event_id"] for e in hits],
                                    heading=f"{room} · {d:%a %b} {d.day} night", ctx=ctx))
             else:
@@ -1915,8 +1916,8 @@ def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
     whole = sum(r["whole"] for r in ahead)
     st.markdown("<div class='rb-stats'>"
                 + _pill(sum(r["out"] for r in ahead), "rooms checking out", one="room checking out")
-                + _pill(whole, "days the whole lodge turns over", alert=True, one="day the whole lodge turns over")
-                + _pill(sum(bool(r["over"]) for r in ahead), "days over what housekeeping can turn", alert=True,
+                + _pill(whole, "days the whole lodge turns over", check=True, one="day the whole lodge turns over")
+                + _pill(sum(bool(r["over"]) for r in ahead), "days over what housekeeping can turn", check=True,
                         one="day over what housekeeping can turn") + "</div>", unsafe_allow_html=True)
     table = pd.DataFrame({
         "Day": [f"{r['day']:%a %b} {r['day'].day}" + (" · today" if r["day"] == today else "") for r in ahead],
@@ -1942,7 +1943,7 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
     st.markdown("<div class='rb-stats'>"
                 + _pill(int(turns["out"].sum()), "rooms checking out", one="room checking out")
                 + _pill(int(turns["same_day"].sum()), "same-day turns", one="same-day turn")
-                + _pill(len(over), "days over what housekeeping can turn", alert=True,
+                + _pill(len(over), "days over what housekeeping can turn", check=True,
                         one="day over what housekeeping can turn") + "</div>", unsafe_allow_html=True)
     stays = groupsplan.lodge_stays(ctx.snap.events, program_only=False)
 
@@ -1963,7 +1964,7 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
                     + (f"; housekeeping can turn {cap}" if r["over"] else ""))
             small = " · ".join(x for x in ("whole lodge" if r["whole"] else "",
                                            f"{r['out'] - cap} over" if r["over"] else "") if x)
-            rows_out.append(_cell(text, "lodge", "rb-unstaffed" if r["over"] else "", small, said,
+            rows_out.append(_cell(text, "lodge", "rb-clash" if r["over"] else "", small, said,
                                   ids=ids_for(d, "end"), heading=f"Checking out · {label}", ctx=ctx))
         else:
             rows_out.append("<span class='rb-muted'>—</span>")
@@ -2009,7 +2010,7 @@ def _plan_by_night(ctx: ui.Context, days: list[date], today: date) -> None:
         return
     counts = nights["status"].value_counts().to_dict()
     st.markdown("<div class='rb-stats'>"
-                + _pill(counts.get(groupsplan.MORE_PLANNED, 0), "nights the plan needs more rooms", alert=True,
+                + _pill(counts.get(groupsplan.MORE_PLANNED, 0), "nights the plan needs more rooms", check=True,
                         one="night the plan needs more rooms")
                 + _pill(counts.get(groupsplan.MORE_RESERVED, 0), "nights with more reserved than planned",
                         one="night with more reserved than planned")
@@ -2062,7 +2063,7 @@ def _plan_by_group(ctx: ui.Context, today: date) -> None:
         return
     counts = groups["status"].value_counts().to_dict()
     st.markdown("<div class='rb-stats'>"
-                + _pill(counts.get(groupsplan.NOT_YET, 0), "groups not booked yet", alert=True, one="group not booked yet")
+                + _pill(counts.get(groupsplan.NOT_YET, 0), "groups not booked yet", check=True, one="group not booked yet")
                 + _pill(counts.get(groupsplan.ESTIMATE, 0), "only a Salesforce estimate",
                         one="only a Salesforce estimate")
                 + _pill(counts.get(groupsplan.BOOKED, 0), "booked") + "</div>", unsafe_allow_html=True)

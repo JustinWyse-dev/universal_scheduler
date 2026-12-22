@@ -527,7 +527,7 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
         for i, need in enumerate(rows.to_dict("records")):
             k = needs_mod.KINDS[need["kind"]]
             c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
-            c1.markdown(f"<div class='rb-attn'><span class='rb-kind'>{icons.icon(k['icon'])} "
+            c1.markdown(f"<div class='rb-attn rb-attn-needs'><span class='rb-kind'>{icons.icon(k['icon'])} "
                         f"{html.escape(k['head'])}:</span> {html.escape(need['title'])} · "
                         f"{html.escape(rules.fmt_range(need['start'], need['end']))}"
                         f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)

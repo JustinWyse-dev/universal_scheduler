@@ -301,8 +301,10 @@ def test_open_the_ski_sheet_goes_to_the_issues_tab_and_the_record_only_in_real_m
 # ---------------------------------------------------------------------------
 # What changed
 # ---------------------------------------------------------------------------
-def test_what_changed_lists_each_change_since_the_choice(monkeypatch, sample_snapshot):
-    found, last, now = ski_audit.all_changes(sample_snapshot)
+def test_what_changed_lists_each_change_since_the_choice(monkeypatch):
+    # The sample read in place is as of midnight today (sampleshift.as_of_today), so the Audit's clock is the day's:
+    # load it on this module's pinned day, as the page does (the session's sample_snapshot is the real date's).
+    found, last, now = ski_audit.all_changes(data.load_snapshot("sample"))
     assert len(found) > 1
     at = _ski(monkeypatch)
     for choice in skiaudit.SINCE[:3]:

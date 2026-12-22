@@ -1276,8 +1276,8 @@ def since(changes: pd.DataFrame, choice, now, last_refresh, custom=None) -> pd.D
 # Clocks, the summary and the command
 # ---------------------------------------------------------------------------
 def clock(snap) -> datetime:
-    """The audit's "now": Utah's clock in real mode; in sample mode the data's own as-of (its newest source's, as
-    data.source_times' sample clock), so the sample's changes show on any weekday."""
+    """The audit's "now": Utah's clock in real mode; in sample mode the data's own as-of (its newest source's:
+    midnight today, sampleshift.as_of_today), so the sample's changes show on any weekday."""
     from . import data
     if getattr(snap, "mode", "sample") == "real":
         return data.mountain_now()

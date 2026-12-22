@@ -60,8 +60,8 @@ Say: Everything here is invented. Roundup reads NAC's systems and never changes 
 https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 
 - Home opens on today. Go to next Wednesday with the arrow beside **Today** (or the date box's calendar).
-- The line under the header says **Data as of** (how fresh the picture is) and **Viewing as Program
-  manager · Recreation**.
+- The line under the header says **Data as of** (how fresh the picture is: the sample is as of 12:00 AM
+  today, as a copy refreshed overnight would be) and **Viewing as Program manager · Recreation**.
 - **To do** comes first: what's waiting for you, most urgent first, such as a lesson whose instructor
   can't make it, availability answers to approve, and this week's conflicts that are yours to decide
   (**Decide … conflicts this week**: a double-booked room waits on Lodge & operations, so it isn't
@@ -119,7 +119,9 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
    Cirque and this Saturday, and click **Mark Harper C. out of 3 shifts** (nobody is asked why). The two
    groups are covered by their second instructor; the 5:15 PM Indoor Climbing lesson lists the 11 people free
    then, your programs first, and why the others can't. **Assign** beside a name, then **Assign and publish**.
-   This changes the shared sample until it starts over (step 0).
+   This changes the shared sample until it starts over (step 0). The same page opens from any of their bookings
+   still to come: its **Details** has **Mark Harper C. out**, which opens Someone called out on Harper and that
+   day.
 
 Say: Roundup leaves out anyone it would put over their hours, short of their days off, in two places at
 once, or on approved time off. It changes nothing in Outlook or Salesforce.
@@ -183,6 +185,14 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   across the day on one screen.
 - The **Next day** tab counts Thursday as the numbers count (4 no instructor, 1 of them on time off,
   4 need people, 2 conflicts, 3 staff unknown), then each program's line.
+- Colors say one thing each: red is a lesson with no instructor, orange only what needs people (volunteers,
+  staff or a horse), a conflict has its own dashed outline, and today and what's due are navy.
+- If there's time, open the lobby board, https://nac-roundup-demo.streamlit.app/?board=tv, in another tab.
+  Its **Shifts to pick up** band counts what still needs someone, the ski team's front- and back-of-house
+  volunteer shifts included ("Needs 2 volunteers · Today morning · Ski front of house: …"), never naming
+  anyone. Change something in Roundup and, within 15 seconds, the board marks it for a few minutes: "Just
+  updated" on a lesson or shift, "Just filled" on a shift someone picked up, or a line under the header for a
+  lesson that was cancelled or moved ("Moved: …, now Tomorrow 10:00 AM"), never who changed it.
 
 Say: Leadership sees the whole center and its problems in one place, and can fix any of them as a program
 manager would: what Leadership assigns or approves takes effect at once, with nothing left to approve.

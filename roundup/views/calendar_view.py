@@ -212,7 +212,7 @@ def _css(p: dict[str, str]) -> str:
     return f"""
 .fc {{ font-family: {C.BODY_FONT_STACK}; color: {p['ink']}; background: {p['card']};
   --fc-border-color: {p['grid']}; --fc-page-bg-color: {p['card']}; --fc-neutral-bg-color: {p['surface']};
-  --fc-today-bg-color: {p['today']}; --fc-now-indicator-color: {C.ORANGE}; --fc-non-business-color: {p['surface']}88;
+  --fc-today-bg-color: {p['today']}; --fc-now-indicator-color: {p['heading']}; --fc-non-business-color: {p['surface']}88;
   --fc-list-event-hover-bg-color: {p['surface']}; --fc-highlight-color: {p['today']}; }}
 .fc .rb-sr {{ {access.SR_ONLY} }}
 .fc .fc-timegrid-now-indicator-arrow .rb-sr {{ display: none !important; }}
@@ -224,10 +224,10 @@ def _css(p: dict[str, str]) -> str:
 .fc .fc-col-header-cell.fc-day-today {{ box-shadow: inset 0 3px 0 {p['heading']}; }}
 .fc .fc-col-header-cell.fc-day-today .fc-col-header-cell-cushion {{ color: {p['heading']}; font-weight: 800; }}
 /* The now line runs under the cards (FullCalendar's own is over them, through their words), over the grid. */
-.fc .fc-timegrid-now-indicator-line {{ border-color: {C.ORANGE}; border-width: 2px 0 0; border-style: dashed;
+.fc .fc-timegrid-now-indicator-line {{ border-color: {p['heading']}; border-width: 2px 0 0; border-style: dashed;
   z-index: 2; }}
 .fc .fc-timegrid-now-indicator-arrow {{ border: none !important; width: 10px; height: 10px; border-radius: 50%;
-  background: {C.ORANGE}; margin-top: -5px !important; right: -5px; left: auto; }}
+  background: {p['heading']}; margin-top: -5px !important; right: -5px; left: auto; }}
 .fc .fc-timegrid-axis-cushion {{ font-size: .72rem; }}
 .fc .fc-timegrid-all-day .fc-daygrid-day-frame, .fc .fc-daygrid-body .fc-timegrid-axis {{ min-height: 0; }}
 .fc .fc-timegrid .fc-daygrid-body .fc-daygrid-event {{ margin-top: 1px; margin-bottom: 1px; font-size: .74rem; }}
@@ -307,7 +307,7 @@ def _mini_css(p: dict[str, str]) -> str:
 .fc .fc-daygrid-day {{ cursor: pointer; }}
 .fc .fc-bg-event {{ background: {p['today']}; opacity: 1; border-radius: 6px;
   box-shadow: inset 0 0 0 1.5px {p['heading']}; }}
-.fc .fc-bg-event.rb-problem {{ background: transparent !important; box-shadow: inset 0 -3px 0 {C.ORANGE}; }}
+.fc .fc-bg-event.rb-problem {{ background: transparent !important; box-shadow: inset 0 -3px 0 {p['ink']}; }}
 """
 
 

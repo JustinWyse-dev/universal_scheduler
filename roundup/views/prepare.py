@@ -77,15 +77,9 @@ def as_of(ctx: ui.Context, key: str) -> str:
 
 
 def check_clock(ctx: ui.Context, sources: dict[str, str]) -> datetime:
-    """Now, for the age check only. Sample data has an invented clock: it's as fresh as its newest
-    source, unless "pretend a day has passed" is on (to show what a refusal looks like). The file
-    itself is always stamped with the real time."""
-    if ctx.snap.mode == "real":
-        return data.mountain_now()
-    times = [pd.Timestamp(t) for t in sources.values() if t]
-    times = [t.tz_convert(C.TIMEZONE).tz_localize(None) if t.tzinfo else t for t in times]
-    base = max(times).to_pydatetime() if times else data.mountain_now()
-    return base + timedelta(hours=C.EXPORT_MAX_AGE_HOURS + 2 if st.session_state.get("prep_pretend") else 0.5)
+    """Now, for the age check: Utah's clock in both modes (the sample is as of midnight today, so it goes out of
+    date by the same rule as real data). The file itself is stamped with the same time."""
+    return data.mountain_now()
 
 
 def _steps(n: int) -> None:
@@ -100,7 +94,7 @@ def _sources_html(sources: dict[str, str], now: datetime) -> str:
     for label, when in sources.items():
         age = common.age_hours(when, now)
         old = age is None or age > C.EXPORT_MAX_AGE_HOURS
-        stamp = ui.fmt_stamp(when) if when else "never"
+        stamp = ui.keep_together(ui.fmt_stamp(when)) if when else "never"  # never "Tue / Dec 22, 12:00 AM"
         items.append(f"<li>{'⚠︎ ' if old else '✔︎ '}{html.escape(label)}: as of {html.escape(stamp)}</li>")
     return f"<ul class='rb-srcs'>{''.join(items)}</ul>"
 

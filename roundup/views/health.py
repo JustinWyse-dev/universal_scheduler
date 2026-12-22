@@ -304,8 +304,9 @@ def _rules_catalog() -> None:
         # A ski rule's label first ("AUD-01 · Booked in Salesforce, not on the ski sheet"), as the Audit names it.
         "Rule": f"{r.label} · {r.name}" if r.label else r.name, "What it checks": r.description,
         "Kind": sev.get(r.severity, r.severity),
-        "Programs": ", ".join(r.programs) or "All",
-        "Numbers": ", ".join(f"{k.replace('_', ' ')} {_fmt(v)}" for k, v in r.settings.items()),
+        "Programs": ui.program_words(r.programs) or "All",
+        "Numbers": ", ".join(f"{k.replace('_', ' ')} {ui.program_words(v) if k == 'codes' else _fmt(v)}"
+                             for k, v in r.settings.items()),
         "Source": r.source, "Exception approved by": r.exception_approver or "—",
         "Status": ("✔︎ " if r.status == "confirmed" else "⚠︎ ") + r.status} for r in rules_.values()])
     st.dataframe(table, hide_index=True, width="stretch", key="health_rules",
@@ -320,7 +321,7 @@ def _rules_catalog() -> None:
                                f"(approved by {a.approver}; {a.status})." for a in allowed))
     if pools:
         ui.subsection("Shared equipment")
-        st.markdown("\n".join(f"- **{ui._md(p.name)}**: {p.count}, shared by {', '.join(p.programs)} ({p.status})."
+        st.markdown("\n".join(f"- **{ui._md(p.name)}**: {p.count}, shared by {ui.program_words(p.programs)} ({p.status})."
                                for p in pools))
     if pilots:
         ui.subsection("Pilot programs")
@@ -330,6 +331,8 @@ def _rules_catalog() -> None:
 
 
 def _fmt(v) -> str:
+    if isinstance(v, dict):  # "Summer 6, Winter 4", never a Python dict
+        return ", ".join(f"{k} {_fmt(x)}" for k, x in v.items())
     if isinstance(v, (list, tuple)):
         return "–".join(str(x) for x in v) if len(v) == 2 and all(isinstance(x, (int, float)) for x in v) \
             else ", ".join(str(x) for x in v)

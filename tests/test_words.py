@@ -348,11 +348,9 @@ SETTING = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b[a-z][a-z0-9]*(?:_[a-
 NAMED = [form.format(code=code, name=p["name"]) for code, p in C.PROGRAMS.items()
          for form in ("{name} ({code})", "{code} · {name}")]
 EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
-# Codes Roundup still writes on pages this package doesn't change, each fixed by a line in its notes for the lead
-# (ui.program_words): (page, words beside the code). The scan fails on an entry no page needs any more, so each
-# comes off this list with its fix.
-NOT_YET = {("health", "shared by "), ("health", "Programs: "), ("health", "Numbers: codes "),
-           ("resources", "Adaptive bikes: ")}
+# Codes Roundup still writes on a page, each to be fixed with ui.program_words: (page, words beside the code). The
+# scan fails on an entry no page needs any more, so each comes off this list with its fix. None are left.
+NOT_YET: set[tuple[str, str]] = set()
 # The roles that plan read where the data's folder is, beside its mode on About the data (health._admin_words); a
 # staff member or volunteer never does, so for them the scan finds it.
 FOR_PLANNERS = {("health", "Folder: ")}

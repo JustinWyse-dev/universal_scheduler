@@ -157,8 +157,8 @@ def test_display_role_sees_only_the_board(monkeypatch, page):
     at = run_page(monkeypatch, page, C.DISPLAY_ROLE)
     assert errors(at) == []
     page_html = _html(at)
-    # The whole schedule, live: when Roundup last changed (the invented schedule's own date isn't shown).
-    assert "in Roundup" in page_html and "Every program" in page_html and "Schedule as of" not in page_html
+    # The whole schedule, live (the sample's own "as of" isn't shown).
+    assert "Live · refreshed" in page_html and "Every program" in page_html and "Schedule as of" not in page_html
     assert h1s(at) == []  # no page of the app, only the board
 
 

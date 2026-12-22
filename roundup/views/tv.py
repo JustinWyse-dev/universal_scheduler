@@ -618,7 +618,7 @@ def page_css(kiosk: bool) -> str:
 /* A note under the clock (a copy where each visitor has their own sample) wraps in a column of its own. */
 .tv-clockbox .tv-note {{ max-width: 24em; margin: .25em 0 0 auto; white-space: normal; }}
 .tv-stale {{ background: #FFFFFF; color: #00213A; font-weight: 700; padding: .3em 1em; font-size: .8em;
-  border-left: .45em solid var(--accent); }}
+  border-left: .45em solid var(--muted); }}  /* old data isn't people short: never the orange */
 /* The address named no program Roundup knows: a small line under the day says the board shows every program. */
 .tv-top .tv-scope {{ display: block; margin: .15em 0 0; font-size: .6em; color: var(--muted); }}
 /* What just left the board ("↻ Cancelled: 2:00 PM Ski lesson · A.B."): one quiet line under the header, white on
