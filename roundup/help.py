@@ -112,7 +112,8 @@ HELP: dict[str, Help] = {
         ("Pick the program, the group size and the dates.",
          "Look for open time blocks.",
          "Read why a block is closed before asking for an exception."),
-        "The schedule and the scheduling rules. Booking only suggests times; nothing is booked."),
+        "The schedule with what is published in Roundup (drafts too, for a role that publishes them), and the "
+        "scheduling rules. Booking only suggests times; nothing is booked."),
     "sales": Help(
         "Where there is room to sell, what to push and which groups to call.",
         ("Push the classes with open spots, last-minute ones first.",

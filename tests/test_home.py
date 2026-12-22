@@ -235,10 +235,10 @@ def test_every_tile_opens_as_many_as_it_counts(role):
 def test_staffing_unknown_is_a_lesson_nobody_is_listed_on():
     """Its own tile (a "?" as on its card), counting lessons as the program lines do: never an all-day container, a
     group estimate or a Salesforce class nobody has booked. Its words fit the narrowest tile."""
-    unknown = tile(_day_tiles(_ctx(LEAD)), "help")
+    unknown = tile(_day_tiles(_ctx(LEAD)), "unknown")
     assert (unknown["n"], unknown["label"], set(unknown["ids"])) == (2, "staff unknown", {"unknown", "group"})
     assert len(unknown["label"]) <= home.TILE_WORDS_MAX and unknown["help"].startswith("Staffing unknown: ")
-    assert tile(_day_tiles(_ctx(PM)), "help")["ids"] == ["unknown"]  # My programs: Recreation's
+    assert tile(_day_tiles(_ctx(PM)), "unknown")["ids"] == ["unknown"]  # My programs: Recreation's
 
 
 def test_on_time_off_is_a_line_under_the_red_tile_never_a_tile():

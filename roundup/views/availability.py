@@ -30,12 +30,15 @@ def _rules_in(rules_key: str):
 def _schedule(ctx: ui.Context) -> tuple[str, data.Snapshot | None, planning.Plans | None]:
     """(plans_key, _snap, _plans) for _find and _plan: the page's own schedule, ctx.snap (the snapshot with
     Roundup's plans in it as this role sees them: published ones, and drafts too for a role that publishes,
-    ui.load_planned) and ctx.plans. The cache hashes neither, so plans_key stands for them, as load_planned keys
-    the snapshot itself: the store's fingerprint (it changes with every write the schedule reads) and whether
-    drafts are in. Without a store, the snapshot as the sources have it."""
+    ui.load_planned) and ctx.plans. The cache hashes neither, so plans_key stands for them, the key load_planned
+    keeps the snapshot under (ui.plans_key: the store's fingerprint, which changes with every write the schedule
+    reads, and whether drafts are in). It is the key ui.context read just before the plans (ctx.plans_key), not
+    the store's fingerprint now: a write landing since would otherwise keep this answer, worked out on the
+    schedule from before it, under the new key. Without a store, the snapshot as the sources have it."""
     if ctx.store is None:
         return "", None, None
-    return f"{ctx.store.fingerprint()}-{'all' if ctx.can('publish') else 'pub'}", ctx.snap, ctx.plans
+    key = ctx.plans_key or ui.plans_key(ctx.store.fingerprint(), ctx.can("publish"))
+    return key, ctx.snap, ctx.plans
 
 
 def _now(ctx: ui.Context) -> pd.Timestamp:

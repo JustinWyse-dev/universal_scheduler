@@ -408,10 +408,15 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
       [ASKS.md](ASKS.md) is on) signs in and sees the right view (the role comes from Entra; "View as" is
       locked, and `?as=` in the address is ignored). Someone with no role is refused at
       Microsoft's sign-in (Assignment required); if that setting is ever off, Roundup shows only "doesn't
-      have a Roundup role yet", except on the TV board's address, which doesn't check the Roundup role
-      yet (see "Not covered yet"). A staff member sees their own schedule when their sign-in address is
+      have a Roundup role yet", on the TV board's address (`?board=tv`, `?board=ski-tv`) too. A staff
+      member sees their own schedule when their sign-in address is
       one of the addresses on the shared calendars; a program manager opens on the program their address
       belongs to.
+- [ ] The TV screens' browser signs in with the display account (`Roundup.Display`, ask 2 in
+      [ASKS.md](ASKS.md)) and shows the board at `?board=ski-tv` (or `?board=tv`). A private window at that
+      address goes to the NAC sign-in. If Assignment required is ever off, someone without a Roundup role
+      sees only "doesn't have a Roundup role yet" there. A board that can't reload says "Not refreshed
+      since <time>" under its clock; name who signs the screens back in when their sign-in runs out.
 - [ ] Admins: `Roundup.Admin` is assigned only to named people, never a group. An admin can switch
       "View as" and the header says "Admin viewing as …"; with names off, volunteers are "Volunteer 1",
       "Volunteer 2" and so on; a change they save shows "(admin)" in Assignments > Change log. With
@@ -455,10 +460,11 @@ Roundup keeps its own plans (assignments, duties, time off, the horse roster, th
 - Files kept in `data_private/` on the refresh PC (NAC's own volunteer import template and opportunity
   names for Prepare files, the Salesforce mapping) aren't on Azure; Prepare files' volunteer file needs
   them in real mode.
-- Running more than one instance (needs the planning store off SQLite, and sticky sessions tested).
+- Running more than one instance (needs the planning store off SQLite, and sticky sessions tested). Even
+  several workers on one SQLite file would need picking up a shift (`Store.take_offer`) to start with
+  `BEGIN IMMEDIATE`: today its re-checks and its write are one transaction within one process only.
 - Roundup code still to be built before real data (see "Before real data" in
   [AZURE_READINESS.md](AZURE_READINESS.md)):
-  - the TV board's sign-in check
   - a way to sign out
   - a People list that links each sign-in to a schedule
   - store rights by program (the owner's open decision 4 in [DECISIONS.md](DECISIONS.md))

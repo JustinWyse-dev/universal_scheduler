@@ -112,8 +112,15 @@ def load_planned(mode: str, role: str, db: rstore.Store | None = None):
         plans = plans.published_only()
     if plans.empty:
         return (*_load(mode, stamp, _today_key()), plans)
-    key = f"{fingerprint}-{'all' if rstore.can(role, 'publish') else 'pub'}"
-    return (*_with_plans(mode, stamp, key, plans, _today_key()), plans)
+    return (*_with_plans(mode, stamp, plans_key(fingerprint, rstore.can(role, "publish")), plans, _today_key()),
+            plans)
+
+
+def plans_key(fingerprint: str, drafts: bool) -> str:
+    """What a schedule with Roundup's plans in it is kept under: the store's fingerprint when its plans were read,
+    and whether drafts are in (a role that publishes sees them). load_planned keeps the merged snapshot under it,
+    and Booking and Sales keep what they work out on that snapshot under the same (Context.plans_key)."""
+    return f"{fingerprint}-{'all' if drafts else 'pub'}"
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +255,9 @@ class Context:
     plans: planning.Plans = field(default_factory=planning.Plans)
     # The store's version these plans were read at (context(), fresh); -1: not read from a store this way.
     version: int = -1
+    # The key `snap` is kept under (plans_key), read before its plans as `version` is, so it is never newer than
+    # them: Booking and Sales key what they work out on `snap` by it (views/availability._schedule). "": not read.
+    plans_key: str = ""
 
     def can(self, right: str) -> bool:
         """May the current "View as" role make this kind of change? (store.RIGHTS)"""
@@ -721,9 +731,7 @@ def _signed_in_view(staff: pd.DataFrame, user: auth.User) -> View:
     changed here; a staff member or volunteer sees their own schedule. No role: no access."""
     role = auth.roundup_role(user)
     if role is None:
-        raise NoAccess(f"You're signed in as {user.name or user.email}, but your account doesn't have a Roundup "
-                       "role yet. Ask the Roundup administrator to add you to one of the Roundup roles in "
-                       "Microsoft Entra.")
+        raise NoAccess(auth.no_role_words(user))
     view = View(role=role)
     me = staff_for_email(staff, user.email)
     _signed_in_card(user, role)
@@ -797,7 +805,7 @@ def _sidebar_view(staff: pd.DataFrame, mode: str, soon=frozenset()) -> View:
         user = auth.current_user()
         if user is None:
             # Sign-in is on but App Service sent no signed-in person: never fall back to "View as".
-            raise NoAccess("Please sign in with your NAC account to use Roundup.")
+            raise NoAccess(auth.SIGN_IN_FIRST)
         if not auth.may_view_as_anyone(user, C.ADMIN_VIEW_AS):
             return _signed_in_view(staff, user)
         # An admin (app role Roundup.Admin, read from the signed principal on every run) picks anyone below, as
@@ -888,6 +896,7 @@ def context() -> Context:
     if view.admin:
         db = admin_store(db)  # saved as the role viewed as, marked "(admin)" in the audit log
     version = db.version()  # before the plans are read: a write in between only means reading them again (fresh)
+    key = plans_key(db.fingerprint(), rstore.can(view.role, "publish"))  # likewise never newer than the plans
     snap, violations, attention, plans = load_planned(mode, view.role, db)
     # Rules as changed on Conflicts > Rules, for everything this run works out (hour limits on Staff,
     # who's free, Find availability). A context variable: this session's script thread only.
@@ -895,7 +904,7 @@ def context() -> Context:
     if st.session_state.get("_rb_access_open"):
         _access_dialog()
     return Context(snap, violations, attention, view, data.app_today(base.events, base.mode, base.window), db, plans,
-                   version)
+                   version, key)
 
 
 def fresh(ctx: Context) -> Context:
@@ -910,9 +919,11 @@ def fresh(ctx: Context) -> Context:
     now = db.version()
     if now == ctx.version:
         return ctx
+    key = plans_key(db.fingerprint(), ctx.can("publish"))  # before the plans, as in context()
     snap, violations, attention, plans = load_planned(ctx.snap.mode, ctx.view.role, db)
     catalog.activate(rulesettings.overrides(plans))
-    return replace(ctx, snap=snap, violations=violations, attention=attention, plans=plans, version=now)
+    return replace(ctx, snap=snap, violations=violations, attention=attention, plans=plans, version=now,
+                   plans_key=key)
 
 
 # ---------------------------------------------------------------------------

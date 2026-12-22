@@ -259,6 +259,9 @@ Starts: when wave 4 has landed. All new work.
 - Files: `roundup/away.py` (new), `roundup/data.py`, `roundup/planning.py`, `roundup/readiness.py`, `roundup/needs.py`, `roundup/sample_store.py`, `data/sample/store_seed.json`, `tests/test_away.py` (new), `tests/test_readiness.py`, `tests/test_needs.py`, `tests/test_store.py`, `tests/test_sampleshift.py`.
 
 **W2-H. Speed, part 2: Booking, heavy libraries, picking up a shift**
+- Status: landed Dec 21, 2026. Booking and Sales work on the page's own schedule, with Roundup's plans in it,
+  and picking up a shift loads the schedule before it takes the store's lock (wave 5). The chart library and
+  the open tab landed with W2-C.
 - Items: `speed`, `booking`.
 - What:
   - Booking shares the main cache instead of loading everything a second time (about 3 seconds), and builds only the tab that is open.
@@ -298,6 +301,8 @@ Starts: when wave 4 has landed. All new work.
 Starts: when wave 5 has landed.
 
 **W2-A. Home tells the truth**
+- Status: landed Dec 21, 2026 (wave 5), except the fit: at 1920x1080 Leadership's grid still needs about
+  290 px of scroll, and fitting it means folding To do (the owner decides).
 - Items: `home-morning-check`, `per-program-line`, `one-approvals-count`, `programs-session-bug`, `where-data-stops`, `open-needs-volunteers`, `callout-flow`, `one-row-per-booking`.
 - What:
   - Tiles: Staffing unknown, and "N on time off" under No instructor (never a separate tile: it would count the same lessons twice).

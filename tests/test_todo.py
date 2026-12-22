@@ -695,8 +695,9 @@ def _opens_on(at) -> list[str]:
 
 
 def test_to_do_links_open_the_right_tab(monkeypatch):
-    for page, tab in (("team", "To approve"), ("assign", "Drafts"), ("needs", "Volunteers")):
-        word = {"team": "approve", "assign": "drafts", "needs": "volunteers"}[page]
+    # ... and Home's On duty link to Who's free (home.duty_links, ?tab=free).
+    for page, tab, word in (("team", "To approve", "approve"), ("assign", "Drafts", "drafts"),
+                            ("needs", "Volunteers", "volunteers"), ("needs", "Who's free", "free")):
         at = run_page(monkeypatch, page, PM, {"tab": word})
         assert errors(at) == []
         assert tab in _opens_on(at)

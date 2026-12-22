@@ -303,8 +303,8 @@ def current_user(headers: Mapping[str, str] | None = None, env: Mapping[str, str
     return signed_in_user(request_headers() if headers is None else headers)
 
 
-# What a page says to someone Roundup shows nothing. ui.context says the same (ui._sidebar_view, ui._signed_in_view);
-# tests/test_auth.py keeps the two copies alike until one place holds them.
+# What a page says to someone Roundup shows nothing: every page (ui._sidebar_view, ui._signed_in_view) and the TV
+# board's own address (board_refusal) say it in these words.
 SIGN_IN_FIRST = "Please sign in with your NAC account to use Roundup."
 
 

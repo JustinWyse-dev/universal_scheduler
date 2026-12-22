@@ -19,8 +19,9 @@ CHECKED = {"co_present", "volunteer_activism", "groups", "badge", "pets", "warni
            "trending_up", "hourglass_top", "event_available", "event_busy", "person", "person_search",
            "schedule_send", "task_alt", "diversity_3",
            # Already on screen through Streamlit's own icons: the Calendar page's menu icon (calendar_month),
-           # Conflicts' "Fix it" button (build) and the Calendar page's search box (search).
-           "build", "calendar_month", "search",
+           # Conflicts' "Fix it" button (build), the Calendar page's search box (search) and every page's Help
+           # button (help, Home's staffing unknown tile too: checked Dec 21, 2026).
+           "build", "calendar_month", "search", "help",
            # The top bar's weather (checked Dec 21, 2026: each draws one square glyph, as a real name does).
            "sunny", "clear_night", "partly_cloudy_day", "partly_cloudy_night", "cloud", "rainy", "weather_snowy",
            "thunderstorm", "foggy", "air", "thermostat"}

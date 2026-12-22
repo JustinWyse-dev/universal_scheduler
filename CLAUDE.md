@@ -39,7 +39,10 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    Azure, for admins too. An admin's tab reloads once its sign-in ends or someone else opens Roundup in
    that browser (`auth.session_check_script`; every signed-in page sends a one-way tag, `auth.signin_key`,
    never a name or address). With sign-in on and no signed-in person or no Roundup role, nothing is
-   shown. A staff member or volunteer Roundup can't match to a schedule (signed in, address not on the
+   shown, in the same words everywhere (`auth.SIGN_IN_FIRST`, `auth.no_role_words`): the TV board's own
+   address (`?board=`) comes before ui.context, so app.py asks `auth.board_refusal` first; any Roundup role,
+   or an admin while admin viewing is on, sees the board, and a signed-in board page sends the same one-way
+   tag. A staff member or volunteer Roundup can't match to a schedule (signed in, address not on the
    shared calendars) sees `my_schedule.UNMATCHED` ("We couldn't match you to a schedule yet; the Roundup
    administrator can link you.") on Home, My schedule and My availability: never a picker of other
    people's schedules or a calendar file, and Conflicts shows them no colleague's hours, days off or time
@@ -172,7 +175,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`Store.last_change`). It always shows now: today on Utah's clock (`data.mountain_now`), in both modes;
   `?day=` never moves it, and after the day's last lesson it shows the next day with lessons within
   `TV_LOOK_AHEAD_DAYS`, labelled "Tomorrow" or "Next". Sample mode hides the invented schedule's "as of"
-  date. `/home` opens Home (Home is the first page, at `/`; `app.page_home_address`).
+  date. `/home` opens Home (Home is the first page, at `/`; `app.page_home_address`). A write in Roundup
+  reaches the wall at its next refresh (`ui.load_planned` reads the plans and their fingerprint as one picture,
+  `Store.reading`); each refresh opens the store once and draws `views/tv.wall` (pure: it never changes the
+  cached snapshot). It stays up: after a code pull it reruns the whole app once, when the new code is the same
+  at two refreshes in a row (`_follow_new_code`, `code_reload.stale`); a refresh that fails keeps the last board
+  and logs only the error's type; a board that has missed three refreshes says "Not refreshed since 4:25 PM" in
+  place of "Live · refreshed …". On a TV, Streamlit's own boxes (`stDialog`, its "Connection error") are hidden
+  (`page_css(kiosk=True)`; a pop-up on the kiosk would have to undo that). With `ROUNDUP_DEMO_STORE=private`
+  in sample mode the TV says changes made elsewhere don't reach it (`PRIVATE_NOTE`). Tests: `tests/test_tv_live.py`.
 - **Parsing**: `roundup/sources/outlook.py` (subject conventions such as `HOLD -`, `GF -`, `B05 -`,
   program codes), `metabase.py`, `manual.py`; shared cleaning in `common.py`. Tests:
   `tests/test_parsers.py`.
@@ -241,7 +252,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   which are no one lesson's twin. `roundup/overview.py` (pure): one line per program for a day
   (`program_lines`, `words`, `parts`: lessons, no instructor, need people, ready, staffing unknown, on
   time off, conflicts), each count with the ids it opens, matching hits to programs as Conflicts does
-  (`rulesettings.hit_departments`, `staff=`). `ui.Context` folds once per snapshot (`ui._twins_of`):
+  (`rulesettings.hit_departments`, `staff=`); a lesson's away mark counts as time off. Home shows the lines
+  under To do (`todo.program_lines`). `ui.Context` folds once per snapshot (`ui._twins_of`):
   `fold_ski` (name kept) leaves out every hidden twin and the ski sheet's Salesforce copies, the row that stays
   carries the sign-ups (`twins.carried`, `fold_onto`), `statuses` are `twins.cautious`, `kept_ids` /
   `twin_of` / `twin_pairs` send a click, a conflict or Details on a hidden twin to its row, and `needs_of`
@@ -326,7 +338,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (what they show) and `views/tv.py` (drawing, clock, paging, refresh). On a TV use `?board=ski-tv`
   (Ski & Snowboard), `?board=tv` (every program) or `?board=tv&programs=equestrian,rec` (only some
   programs); "View as: Display (TV board)" shows every program. `app.py` sends them all there before the
-  page menu. Each booking shows once
+  page menu (with sign-in on, only after `auth.board_refusal`, rule 6). Each booking shows once
   (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
   still needs. Only horses on the roster are named as horses (`tv.horse_names`). The band says whom to
   ask (`views/tv.how_to_help`: the volunteer team for volunteer spots, a program manager for an instructor
@@ -344,7 +356,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Roundup is updated. The sidebar's "Sample data" box says so; its "Start the sample data over" clears
   everyone's changes and asks for the code in the Streamlit secret `ROUNDUP_DEMO_RESET_CODE` (or the
   environment variable of that name; `ui.demo_reset_code`). With no code set it isn't shown; a wrong code
-  changes nothing. The owner sets the secret on Streamlit Community Cloud next to `DATA_MODE`. Pages that
+  changes nothing. The owner sets the secret on Streamlit Community Cloud next to `DATA_MODE`.
+  `Store.reading()` reads several things as one picture (the store's lock and one SQLite read transaction, so
+  it holds across workers too): keep the block to reads of the store, since every writer waits for it. The
+  merged schedule is kept under `ui.plans_key` (the fingerprint, drafts in or not); a page's own key
+  (`Context.plans_key`) is read before its plans, never after. Pages that
   save a decision there say everyone sees it and how long it lasts (`assign.mode_note`,
   `conflicts._shared`), never with the word "demo". `roundup/planning.py` lays assignments and
   duties over the events (drafts tagged `draft`, seen only by roles that can publish: program managers and,
@@ -443,11 +459,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   a broken page shows no details, so `test_pages.errors` counts that message as an error too. Import it as
   `help as page_help`: a bare `help` hides Python's own.
 - **Home**: `views/home.py`. Every role starts with "To do" (below). Planning roles then get "Shifts you
-  offered", tiles for the day (per role), filters (calendars in a
+  offered"; a program manager (My programs; every program with "Whole center" on or none picked) and
+  Leadership (every program) then one line per program for the day (`todo.program_lines` over
+  `overview.program_lines`, drawn by `home.lines_html`: "Recreation today: 8 lessons · ✕ 1 needs an instructor
+  · ✓ 6 ready · ? 1 staffing unknown · 1 instructor on time off · ⚠︎ 2 conflicts"), each count a button that
+  opens as many as it says (its lessons in Details, its conflicts in Home's Conflicts pop-up, `home.CONFLICTS`,
+  through a token that rides `ui.board_clicks`, never a rule key; a conflict between two programs counts in
+  both lines, once in the tile). Then tiles for the day (per role), filters (calendars in a
   pop-over, Timeline / Time blocks / List, "Only what needs attention", and "Whole center" for a program
   manager), the schedule with a rail (top three things needing attention, the rest in a pop-up, "N more on
-  this day", whose Details takes its place; on duty; availability), and
-  Tomorrow / Who's working / Vehicles & rooms in tabs (Who's working is an HTML list that wraps,
+  this day", whose Details takes its place; on duty, with Who's free (Open needs `?tab=free`) and Someone
+  called out for the roles that assign, `home.duty_links`; availability; Leadership's schedule takes the page's
+  width on a computer, with these three side by side under it), and Tomorrow ("Next day" when the day shown
+  isn't today: its counts by the tiles' own definitions, `home.next_day_tiles`, then each program's line) /
+  Who's working / Vehicles & rooms in tabs (Who's working is an HTML list that wraps,
   `home.working_html`, each name opening that person's day; staff only: volunteers are one counted line
   under it, `home.volunteers_line`, as on Staff & hours). A Timeline bar's label is the longest that fits
   inside it, `ui.LABEL_IN` px from its start and `LABEL_END` from its end at any chart width (`ui.label_steps`,
@@ -461,10 +486,16 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
   stays listed, muted, with "I can make it after all", and nothing to do with nothing booked is one empty
   state with "Tell us when you're free". The tiles (`home.day_tiles`, worked out without drawing them) are
-  a number and a few words, with help for the rest, and each count matches the list it opens: the red tile
-  counts only what an instructor teaches (`todo.TEACH_TYPES`), and a duty or shift with nobody on it counts
-  with what needs people. Group reservations' tiles are groups, bookings on hold or requested over the next
-  `todo.HOLD_DAYS` days (`todo.on_hold`, what To do follows up on), lodge rooms booked and conflicts.
+  a number and a few words, with help for the rest, and each opens as many as it counts: the red tile counts
+  only what an instructor teaches (`todo.TEACH_TYPES`), with "N on time off" under its words (away.py's marks;
+  never a tile of its own, `home._away_css`), and a duty or shift with nobody on it counts with what needs
+  people. A program manager's and Leadership's tiles: no instructor, need people, conflicts (in the Conflicts
+  pop-up), staff unknown (`overview.is_lesson` lessons whose status is Staffing unknown) and to approve; the
+  volunteer team's: filled, to fill, bookings, conflicts; Lodge & operations': lodge stays, vehicle trips, room
+  bookings (bookings, each once), conflicts; Group reservations': groups, bookings on hold or requested over
+  the next `todo.HOLD_DAYS` days (`todo.on_hold`, what To do follows up on), lodge stays, conflicts. The Time
+  blocks grid takes each cell's status from the session (`home.overlay_cell`, `ctx.worst`): its mark and fill,
+  what it still needs in words, and "⚠︎ Conflict" with a dashed outline for a conflict.
 - **To do and shift answers**: `roundup/todo.py` (pure: each role's items, most urgent first) drawn by
   Home's To do panel. "Confirm" / "Can't make it" buttons are `views/answer.py` (Home and My schedule);
   answers live in store table `confirmations` (`store.confirm_shift`; right `confirm` answers for
@@ -497,11 +528,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   details); each person asked gets "Pick it up" near the top of Home's To do, then "Take this shift?" with Confirm and
   "Decide later" (which closes the question and keeps the offer); "No thanks" on the row passes
   (`pass_offer`). The first to confirm is put on it, after a re-check that they're still free (one
-  transaction; `take_offer` says why it refused); the others see "Taken: …". A need filled another way
-  closes its open offers ("Filled another way", `store.OFFER_FILLED`), and the people asked see "Filled:
-  …" (both stay in To do, for information, until the shift starts): `views/offer.close_filled` runs when an
-  offer is taken, when someone says they can make it after all, and after every Publish on Assignments
-  (`assign.publish_drafts`), and `take_offer` refuses an offer whose need was filled since and closes it.
+  transaction; `take_offer` says why it refused); the others see "Taken: …". The loading is done before
+  `take_offer`'s lock (`views/offer.schedule_now`); inside it `still_free` and `still_needed_now` re-check only
+  the person's rows and the shift, reading the plans again only when something was written since. A need
+  filled another way closes its open offers ("Filled another way", `store.OFFER_FILLED`), and the people
+  asked see "Filled: …" (both stay in To do, for information, until the shift starts):
+  `views/offer.close_filled` runs when an offer is taken, when someone says they can make it after all, and
+  after every Publish on Assignments (`assign.publish_drafts`), and `take_offer` refuses an offer whose need
+  was filled since and closes it.
   Filled means with published plans only (`offer._fresh`): a draft fills nothing and closes nothing, and
   the manager keeps Withdraw. On Home, "Find someone" for a shift someone can't make opens Open needs' Who
   could cover (`?offer=`) only when the shift is published and still needs an instructor or someone on it
@@ -547,7 +581,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (or Leadership's) Assign beside a name opens `assign.assign_form` on that person for what's booked then
   (`bookings_at`). To a role that doesn't plan it names people only (`needs.person_html(brief=True)`:
   "Already at work" or "Free then", never a colleague's hours, level or other bookings) and tells a staff
-  member who is on it `needs.FREE_ME`.
+  member who is on it `needs.FREE_ME`. `?tab=volunteers` (To do) opens on Volunteers, `?tab=free` (Home's
+  On duty) on Who's free.
   Behind a pop-up opened for one booking, Open needs and Assignments name it (`needs.focus_line`,
   `booking_focus`; Open needs' tabs are keyed, `needs_tabs`, so the tab that was open stays open behind it)
   and never say nothing needs anyone; an all-clear says only what was checked
@@ -612,11 +647,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `config.py` (TO CONFIRM). Open spots and classes to push come from Salesforce offerings; follow-ups
   from group booking stages. "Invite back" reads `group_history.csv` (past `aa.group_exp` rows:
   organization, date, program, group size; never revenue, contacts or participants); sample mode has
-  invented history. Tests: `tests/test_sales.py`.
+  invented history. Open spots, follow-ups and Open times for groups count from now (`availability._now`), so
+  what has started isn't for sale. Tests: `tests/test_sales.py`.
 - **Booking** (`views/availability.py`): a group schedule leaves out an activity that runs on none of its days
   and says when it runs ("Left out: Challenge Course runs in Spring, Summer and Fall only."), so one preset
-  works all year; Find a time gives the same reason (`rules.out_of_season`, outside the rule digest).
-  Tests: `tests/test_booking.py`.
+  works all year; Find a time gives the same reason (`rules.out_of_season`, outside the rule digest), as one
+  line when the program runs on none of the days picked (`_out_of_season`), as Sales' Open times for groups
+  does. Find a time, a group schedule and Sales' Open times for groups work on the page's own schedule
+  (`ctx.snap`: published plans, drafts too for a role that publishes) through `availability._schedule(ctx)`,
+  whose key (`ctx.plans_key`) stands for the unhashed `_snap` and `_plans`; without a store they read
+  `ui._load` with today's key, never a copy of their own. Time off approved in Roundup counts as a whole day
+  off (`_with_time_off`). They count from `availability._now` (`todo.now_for`: Utah's clock, in sample mode too
+  while the sample shows today), so a block that has started is never offered (a group schedule's cutoff is
+  rounded up to the quarter hour), and dates gone by say so. Tests: `tests/test_booking.py`,
+  `tests/test_booking_plans.py`.
 - **Accessibility and phones**: `roundup/access.py` (settings, the `rb_access` cookie, phone guess,
   CSS per setting and `RESPONSIVE_CSS` for screens under 640px); the panel is `ui.access_panel`, behind
   the sidebar button. Pages ask `ui.use_lists()` (show a list or table instead of a

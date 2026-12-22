@@ -90,9 +90,10 @@ def test_a_change_in_the_store_is_a_new_answer_never_the_kept_one(tmp_path):
     db = rstore.Store.open("sample", seed=tmp_path / "no-seed.json")  # an empty store: no plans yet
 
     def ctx(role: str) -> SimpleNamespace:
+        key = ui.plans_key(db.fingerprint(), rstore.can(role, "publish"))  # before the plans, as ui.context reads it
         plans = planning.Plans.from_store(db)
         plans = plans if rstore.can(role, "publish") else plans.published_only()
-        return SimpleNamespace(store=db, plans=plans, can=lambda right: rstore.can(role, right),
+        return SimpleNamespace(store=db, plans=plans, plans_key=key, can=lambda right: rstore.can(role, right),
                                snap=_snap(planning.merge(_raw(), plans, _staff())))
 
     before = availability._schedule(ctx("Group reservations"))
@@ -111,6 +112,37 @@ def test_a_change_in_the_store_is_a_new_answer_never_the_kept_one(tmp_path):
     assert _block(_find(*after))["staff_free"] == 0
     # The same key would have handed back the answer kept from before, whatever schedule came with it.
     assert _block(_find(before[0], after[1], after[2]))["staff_free"] == 1
+
+
+def test_the_key_is_the_one_read_before_the_schedule_never_the_fingerprint_now(monkeypatch):
+    """Keyed by the store's fingerprint now, a write landing after the page's schedule was loaded would keep the
+    answer worked out on the schedule from before it under the new key, for every page after it until the next
+    write. So the key is the one ui.context (and ui.fresh) read just before the plans, Context.plans_key: never
+    newer than the schedule it stands for. Invented duties on the sample's store."""
+    role = "Group reservations"
+    db = rstore.Store.open("sample")
+    key = ui.plans_key(db.fingerprint(), False)
+    snap, violations, attention, plans = ui.load_planned("sample", role, db)
+    ctx = ui.Context(snap, violations, attention, ui.View(role=role), WED, db, plans, db.version(), key)
+    duty = _duty().drop(columns="id").iloc[0].to_dict()
+
+    db.add("duties", "Program manager", "Invented: open the building", created_by_role="Program manager", **duty)
+    assert ui.plans_key(db.fingerprint(), False) != key
+    assert availability._schedule(ctx)[0] == key  # the schedule's own key, not the store's fingerprint now
+
+    real = ui.load_planned
+
+    def load(*args, **kwargs):  # another write lands after fresh read the key, before it reads the plans
+        db.add("duties", "Program manager", "Invented: close the building", created_by_role="Program manager",
+               **{**duty, "title": "Close the building", "start_time": "16:00", "end_time": "17:00"})
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ui, "load_planned", load)
+    read = ui.plans_key(db.fingerprint(), False)
+    now = ui.fresh(ctx)
+    assert now.plans_key == read != ui.plans_key(db.fingerprint(), False)  # older than the plans, never newer
+    assert availability._schedule(now)[0] == read
+    assert "Close the building" in set(now.snap.events["title"])  # the schedule has the write the key came before
 
 
 def test_without_the_pages_schedule_it_reads_the_one_cached_for_every_page(monkeypatch):

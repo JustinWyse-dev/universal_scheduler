@@ -1091,7 +1091,7 @@ def day_tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, 
     red = {"n": len(no_inst), "label": "no instructor", "icon": "needs", "ids": no_inst, "away": n_away,
            "tone": "r" if no_inst else "g", "help": "Lessons, programs and trainings on this day with nobody to teach "
                                                     "them yet." + _them(n_away)}
-    staff_unknown = {"n": len(unknown), "label": "staff unknown", "icon": "help", "ids": unknown,
+    staff_unknown = {"n": len(unknown), "label": "staff unknown", "icon": "unknown", "ids": unknown,
                      "tone": "n" if unknown else "g",
                      "help": "Staffing unknown: lessons on this day with nobody listed on them, whose source doesn't "
                              "say whether they need someone (Salesforce never lists ski instructors)."}

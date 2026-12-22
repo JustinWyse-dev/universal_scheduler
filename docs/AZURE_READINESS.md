@@ -24,33 +24,30 @@ to review first.
 
 Still to be built in Roundup before the Azure copy shows real data:
 
-1. **The TV board's sign-in check.** With sign-in on, the board's address (`?board=tv`, `?board=ski-tv`)
-   opens before Roundup checks who is signed in or their role, so anyone App Service lets in sees the
-   board, with or without a Roundup role.
-2. **Sign out.** There's no Sign out on screen, and only an admin's tab notices when its sign-in has
+1. **Sign out.** There's no Sign out on screen, and only an admin's tab notices when its sign-in has
    ended. On a shared computer, the next person keeps the last person's role and rights.
-3. **A People list.** Roundup links a sign-in to a schedule only through an address it has seen on the
+2. **A People list.** Roundup links a sign-in to a schedule only through an address it has seen on the
    shared Outlook calendars. A staff member or volunteer it can't match (instructors only on the ski or
    Equestrian sheets, anyone who signs in with another address, and every volunteer) sees "We couldn't
    match you to a schedule yet", and the administrator has no way to link them yet.
-4. **Store rights by program** (the owner's open decision 4 in [DECISIONS.md](DECISIONS.md)). Roundup's
+3. **Store rights by program** (the owner's open decision 4 in [DECISIONS.md](DECISIONS.md)). Roundup's
    store checks a person's role, not their programs. A program manager picks their own programs under My
    programs (left empty, it means every program), so they can approve and change items in any program.
-5. **A check that App Service sign-in is on.** With `ROUNDUP_AUTH=azure`, Roundup trusts the sign-in
+4. **A check that App Service sign-in is on.** With `ROUNDUP_AUTH=azure`, Roundup trusts the sign-in
    headers without checking that Authentication is on. Until it does, stop the app before turning
    Authentication off.
-6. **Import times kept with the sheets.** Roundup dates the ski and Equestrian sheets, and the other
+5. **Import times kept with the sheets.** Roundup dates the ski and Equestrian sheets, and the other
    imported files, by the file's own time, which every upload resets. On Azure an old sheet then looks
    fresh, and Prepare files' age check on the volunteer file passes.
-7. **Real mode that never falls back to the sample.** With `DATA_MODE=real` and no snapshot in the data
+6. **Real mode that never falls back to the sample.** With `DATA_MODE=real` and no snapshot in the data
    folder (the share not mounted, say), Roundup shows the invented sample data and keeps what people save
    in memory only, so it's lost at the next restart.
-8. **Import files kept off the share.** Prepare files saves each file it makes, with its manifest, in an
+7. **Import files kept off the share.** Prepare files saves each file it makes, with its manifest, in an
    `exports` folder in the data folder, which on Azure is the share. Roundup never deletes them, and the
    page says they're saved "on this computer".
-9. **A TV board that reloads itself.** The board updates over its open connection and never reloads the
-   page. If that connection drops after its sign-in has lapsed, the board stops updating, and its clock
-   keeps running.
+8. **A TV board that reloads itself.** The board updates over its open connection and never reloads the
+   page. If that connection drops after its sign-in has lapsed, the board stops updating; it then says "Not
+   refreshed since <time>" under its clock, so someone has to sign the screen back in.
 
 ## Settings (App Service → Configuration)
 
@@ -72,7 +69,7 @@ Still to be built in Roundup before the Azure copy shows real data:
    must not be reachable any other way (no public access to the container port; access restrictions
    if a front door is added).
 2. **Least privilege:** each person gets one app role; a person with none sees nothing beyond the
-   sign-in notice, except the TV board until its sign-in check is built (see "Before real data").
+   sign-in notice, on the TV board's address too.
 3. **Data:** real schedule files live only on the file share. The repository is public and holds
    sample data only; a pre-commit name scan checks every change for real names.
 4. **No secrets** are needed for the default setup. The optional live Salesforce reader needs its own

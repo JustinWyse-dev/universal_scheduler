@@ -631,9 +631,11 @@ def render(ctx: ui.Context) -> None:
                     "</span></div>", unsafe_allow_html=True)
     tabs = ["What needs people", "Who's free", "Volunteers"]
     # The volunteer team's own view opens first for them (and for anyone coming from Home's To do with
-    # ?tab=volunteers); the labels never change, so a tab is always found where it was.
-    first = ("Volunteers" if ctx.view.role == "Volunteer team" or st.query_params.get("tab") == "volunteers"
-             else tabs[0])
+    # ?tab=volunteers), Who's free for anyone coming from Home's On duty with ?tab=free; the labels never change,
+    # so a tab is always found where it was.
+    wanted = st.query_params.get("tab")
+    first = ("Volunteers" if ctx.view.role == "Volunteer team" or wanted == "volunteers"
+             else "Who's free" if wanted == "free" else tabs[0])
     # Keyed: the line naming a booking (above) comes and goes as a pop-up opens and closes, and an unkeyed tab
     # bar would then start over on its first tab behind the pop-up.
     need_tab, free_tab, vol_tab = st.tabs(tabs, default=first, key="needs_tabs")

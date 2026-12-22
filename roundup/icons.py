@@ -36,6 +36,7 @@ ICONS = {
     "unavailable": "event_busy",
     "person": "person",
     "needs": "person_search",
+    "unknown": "help",              # staffing unknown (readiness's ?)
     "requests": "schedule_send",
     "approve": "task_alt",
     "people": "diversity_3",
