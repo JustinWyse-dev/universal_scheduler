@@ -8,6 +8,7 @@ Wednesday morning, so nothing depends on the real time of day."""
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, timedelta
 
 import pandas as pd
@@ -326,3 +327,82 @@ def test_the_side_column_lists_wrap_never_a_table_that_cuts_them(monkeypatch):
     assert len(lists) == 2
     assert all(f"<dt>{wd}</dt>" in lists[0] for wd in ("Monday", "Sunday"))
     assert "Waiting for approval in Roundup" in lists[1]
+
+
+# ---------------------------------------------------------------------------
+# Someone's schedule by address: /my?person=<staff id>&day=<date>&span=day|week (the day panel's "Their day" and
+# "Their week"), for a role that plans
+# ---------------------------------------------------------------------------
+def names() -> dict[str, str]:
+    staff = data.load_snapshot("sample").staff
+    return dict(zip(staff["staff_id"], staff["name"]))
+
+
+def dates_shown(at) -> list[str]:
+    """The toolbar's dates, as read ("Thu Dec 17", "Mon Dec 14 – Sun Dec 20")."""
+    day = r"[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}"
+    return [m.group(1) for m in (re.fullmatch(rf"\*\*({day}(?: – {day})?)\*\*", plain(m.value)) for m in at.markdown)
+            if m]
+
+
+def address(at) -> tuple:
+    return tuple(at.query_params.get(k) for k in ("person", "day", "span"))
+
+
+def test_a_link_opens_someones_day_or_week_for_a_role_that_plans(monkeypatch):
+    sid = staff_ids()[0]
+    for role in (PM, LEAD):
+        at = open_as(monkeypatch, "my", role, query={"person": sid, "day": "2026-12-17", "span": "day"})
+        assert errors(at) == []
+        assert at.selectbox(key="my_person").value == sid and not at.info
+        assert plain(h1s(at)[0]).endswith(f"{names()[sid]}'s schedule")
+        assert at.button_group(key=my.SPAN_KEY).value == my.DAY
+        assert dates_shown(at) == ["Thu Dec 17"]
+        assert hours_metric(at)[0] == "Hours, week of Dec 14"
+        assert address(at) == (sid, "2026-12-17", "day")  # kept, so the link reloads: a staff id, never a name
+        at = open_as(monkeypatch, "my", role, query={"person": sid, "day": "2026-12-17", "span": "week"})
+        assert errors(at) == []
+        assert at.button_group(key=my.SPAN_KEY).value == my.WEEK
+        assert dates_shown(at) == ["Mon Dec 14 – Sun Dec 20"]
+        assert address(at) == (sid, "2026-12-17", "week")
+
+
+def test_the_address_follows_the_page_and_never_undoes_a_choice_made_on_it(monkeypatch):
+    first, second = staff_ids()[:2]
+    at = open_as(monkeypatch, "my", PM, query={"person": first, "day": "2026-12-17", "span": "day"})
+    at.button(key="my_next").click().run()  # one day on: the arrows step by what "Show" shows
+    assert errors(at) == [] and dates_shown(at) == ["Fri Dec 18"]
+    assert address(at) == (first, "2026-12-18", "day")
+    at.selectbox(key="my_person").set_value(second).run()
+    assert errors(at) == [] and address(at) == (second, "2026-12-18", "day")
+    at.run()  # the address it left behind opens them again, never the first person
+    assert at.selectbox(key="my_person").value == second and dates_shown(at) == ["Fri Dec 18"]
+    at.button_group(key=my.SPAN_KEY).set_value(my.WEEK).run()
+    assert errors(at) == [] and dates_shown(at) == ["Mon Dec 14 – Sun Dec 20"]
+    assert address(at) == (second, "2026-12-18", "week")
+    at.button_group(key=my.SPAN_KEY).set_value(my.TWO_WEEKS).run()
+    assert errors(at) == [] and dates_shown(at) == ["Fri Dec 18 – Thu Dec 31"]
+    assert address(at) == (second, "2026-12-18", None)  # two weeks is the page's own way: no span
+    # Find picks someone before the page opens (views/search.py): the address follows that too.
+    at = open_as(monkeypatch, "my", PM, my_person=second)
+    assert errors(at) == [] and address(at)[0] == second and at.button_group(key=my.SPAN_KEY).value == my.TWO_WEEKS
+
+
+def test_a_link_to_someone_the_picker_doesnt_list_opens_nobody(monkeypatch):
+    vol = staff_ids(volunteers=True)[0]
+    for person in ("not-on-the-staff-list", vol):
+        at = open_as(monkeypatch, "my", PM, query={"person": person, "day": "2026-12-17", "span": "day"})
+        assert errors(at) == []
+        assert at.selectbox(key="my_person").value is None and [i.value for i in at.info] == [my.PICK]
+
+
+def test_a_staff_member_or_volunteer_is_shown_their_own_whatever_the_address_says(monkeypatch):
+    own, other = staff_ids()[:2]
+    vol = staff_ids(volunteers=True)[0]
+    for role, state in ((STAFF, {"view_person": own}), (VOL, {"view_volunteer": vol})):
+        at = open_as(monkeypatch, "my", role, query={"person": other, "day": "2026-12-17", "span": "day"}, **state)
+        assert errors(at) == []
+        assert not [s for s in at.selectbox if s.key == "my_person"]
+        assert not any(names()[other] in plain(h) for h in h1s(at))
+        assert at.button_group(key=my.SPAN_KEY).value == my.TWO_WEEKS  # the address picked nothing for them
+        assert at.query_params.get("person") == other  # left as it was: never rewritten to their own id

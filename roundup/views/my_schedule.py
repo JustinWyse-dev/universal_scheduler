@@ -13,6 +13,11 @@ Team availability. Neither time off nor Can't make it asks why.
 Other roles pick a person (a manager checking someone's week): the picker starts empty ("Pick a person"),
 a program manager's own programs first. A staff member or volunteer Roundup can't match to anyone sees
 nothing personal and never a list of staff: only UNMATCHED. Drafts show only to people who plan.
+
+A link opens someone's schedule for a role that plans: /my?person=<staff id>&day=<date>&span=day|week (the day
+panel's "Their day" and "Their week", views/day_panel.py). The address carries a staff id, never a name, and stays
+in the address while that person is shown, so the link reloads. A staff member or volunteer is always shown their
+own schedule, whatever the address says. "Show" picks one day, its week (Monday to Sunday) or two weeks.
 """
 from __future__ import annotations
 
@@ -22,6 +27,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 import streamlit as st
 
+from .. import assistant
 from .. import config as C
 from .. import help as page_help
 from .. import icons, planning, rules, ui
@@ -33,6 +39,14 @@ PERSONAL = ("Staff member", "Volunteer")
 UNMATCHED = "We couldn't match you to a schedule yet; the Roundup administrator can link you."
 NOBODY = ("", "")  # _person: a planner hasn't picked anyone yet
 PICK = "Pick a person to see their schedule."
+# How much the page shows ("Show"), in days; ?span=day|week in the address picks the first two.
+DAY, WEEK = "Day", "Week"
+TWO_WEEKS = "Two weeks" if C.MY_SCHEDULE_DAYS == 14 else f"{C.MY_SCHEDULE_DAYS} days"
+SPANS = {DAY: 1, WEEK: 7, TWO_WEEKS: C.MY_SCHEDULE_DAYS}
+SPAN_SLUGS = {"day": DAY, "week": WEEK}
+SPAN_KEY = "my_span"
+ADDRESS_QP = "_rb_my_qp"  # the last ?person=&day=&span= read: only a new address counts (ui.current_day's way)
+STEP_NAMES = {DAY: ("Previous day", "Next day"), WEEK: ("Previous week", "Next week")}  # ui.BUTTON_NAMES: two weeks
 
 
 def pool(ctx: ui.Context) -> pd.DataFrame:
@@ -58,14 +72,85 @@ def _person(ctx: ui.Context) -> tuple[str, str] | None:
     if staff.empty:
         return None
     names = dict(zip(staff["staff_id"], staff["name"] + " · " + staff["role"]))
+    if ui.role_plans(ctx.view.role):
+        from_address(names)
     # Starts empty: a planner opens it to look someone up, so it asks whom rather than showing whoever comes
-    # first by name. Find fills it in (views/search.py sets "my_person").
+    # first by name. Find fills it in (views/search.py sets "my_person"), and so does a link (from_address).
     sid = st.selectbox("Whose schedule", list(names), format_func=names.get, key="my_person", index=None,
                        placeholder="Pick a person", width=round(360 * ui.text_scale()),
                        help="Viewing as a staff member shows your own schedule here without asking.")
     if sid is None or sid not in names:
         return NOBODY
     return sid, ctx.staff_name(sid)
+
+
+# ---------------------------------------------------------------------------
+# Someone's schedule by address: ?person=<staff id>&day=<date>&span=day|week (a role that plans only)
+# ---------------------------------------------------------------------------
+def _address() -> tuple[str, str, str]:
+    q = st.query_params
+    return str(q.get("person") or ""), str(q.get("day") or ""), str(q.get("span") or "")
+
+
+def from_address(names: dict) -> None:
+    """Open the person, day and span a link names (the picker, the shared day, "Show"), before the picker is drawn.
+    Only a new address counts, so a choice made on the page since isn't undone by the address it left behind; a
+    link back to the same person counts again once the picker has been cleared (leaving the page clears it). A
+    staff id that isn't on the picker's list (a volunteer, someone gone from the calendars) opens nobody."""
+    person, day, span = _address()
+    if not person:
+        return
+    seen = "|".join((person, day, span))
+    if seen == st.session_state.get(ADDRESS_QP) and st.session_state.get("my_person"):
+        return
+    st.session_state[ADDRESS_QP] = seen
+    if person not in names:
+        return
+    st.session_state["my_person"] = person
+    try:
+        ui.set_day(date.fromisoformat(day))
+        st.session_state["_rb_day_qp"] = day  # read here: ui.current_day needn't read it again
+    except ValueError:
+        pass
+    st.session_state[SPAN_KEY] = SPAN_SLUGS.get(span.lower(), TWO_WEEKS)
+
+
+def keep_address(staff_id: str, day: date, span: str) -> None:
+    """Keep whom, which day and how much the page shows in the address while it's shown, so the link reloads (a
+    staff id, never a name)."""
+    slug = next((k for k, v in SPAN_SLUGS.items() if v == span), "")
+    want = {"person": str(staff_id), "day": day.isoformat()}
+    for k, v in want.items():
+        if st.query_params.get(k) != v:
+            st.query_params[k] = v
+    if slug and st.query_params.get("span") != slug:
+        st.query_params["span"] = slug
+    elif not slug and "span" in st.query_params:
+        del st.query_params["span"]
+    st.session_state[ADDRESS_QP] = "|".join((want["person"], want["day"], slug))
+    st.session_state["_rb_day_qp"] = want["day"]
+
+
+def shown_range(day: date, span: str) -> tuple[date, date]:
+    """(first, last) day shown: the day itself, its week Monday to Sunday, or two weeks from it."""
+    if span == DAY:
+        return day, day
+    if span == WEEK:
+        first = rules.week_start(day)
+        return first, first + timedelta(days=6)
+    return day, day + timedelta(days=SPANS[TWO_WEEKS] - 1)
+
+
+def span_words(span: str) -> str:
+    """'this day', 'this week', 'these two weeks': what the page shows, in a sentence."""
+    return {DAY: "this day", WEEK: "this week"}.get(span, "these two weeks" if SPANS[TWO_WEEKS] == 14 else
+                                                      f"these {SPANS[TWO_WEEKS]} days")
+
+
+def range_words(first: date, last: date) -> str:
+    """'Wed Dec 16' for one day, 'Mon Dec 14 – Sun Dec 20' for more."""
+    one = f"{first:%a %b} {first.day}"
+    return one if first == last else f"{one} – {last:%a %b} {last.day}"
 
 
 def mine(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd.DataFrame:
@@ -221,7 +306,7 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
     both = pd.concat([events, gone]) if not gone.empty else events
     days = sorted({d for d in both["start"].dt.date} | set(off)) if not both.empty else sorted(off)
     if not days:
-        st.info(f"Nothing on the shared calendars for {first:%b} {first.day} – {last:%b} {last.day}.")
+        st.info(f"Nothing on the shared calendars for {range_words(first, last)}.")
         return
     now = answer.now(ctx)
     gone_ids = set(gone["event_id"])
@@ -268,22 +353,13 @@ def usually(ctx: ui.Context, staff_id: str, d: date) -> str:
 def week_hours(ctx: ui.Context, staff_id: str, first: date) -> tuple[date, float, int]:
     """(Monday, hours, days working) for the week `first` falls in, Monday to Sunday whatever day the page opens
     on: every booking the person is on that week (rules.staff_daily_hours: merged, setup and takedown time
-    included), a spot they picked up in Roundup too (planning.on_it: it never lists them in `staff`)."""
-    week = rules.week_start(first)
-    wk = mine(ctx, staff_id, week, week + timedelta(days=6))
-    if not wk.empty:
-        wk = wk[wk["start"].dt.date >= week]  # one that began the Sunday before (overnight) is that week's
-    if wk.empty:
-        return week, 0.0, 0
-    wk = wk.assign(staff=[list(s) if staff_id in s else [*s, staff_id] for s in wk["staff"]])
-    daily = rules.staff_daily_hours(wk)
-    daily = daily[daily["staff_id"] == staff_id] if not daily.empty else daily
-    if daily.empty:
-        return week, 0.0, 0
-    return week, float(daily["hours"].sum()), int(daily["date"].nunique())
+    included), a spot they picked up in Roundup too (planning.on_it: it never lists them in `staff`). The day
+    panel's week line counts the same way (assistant.week_hours, which this is)."""
+    return assistant.week_hours(ctx.snap.events, staff_id, first)
 
 
-def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date) -> None:
+def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date,
+             words: str = "these two weeks") -> None:
     week, hours, days = week_hours(ctx, staff_id, first)
     v = ctx.violations
     v = v[~v["severity"].isin(rules.QUIET)] if not v.empty else v  # allowed or "not a problem": nothing to do
@@ -296,7 +372,7 @@ def _summary(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date) 
               help="Monday to Sunday: everything this person is on that week, setup and takedown time included.")
     c2.metric("Days working that week", days)
     c3.metric("Conflicts and checks", len(probs),
-              help="On anything this person is booked on in these two weeks. See them on the Conflicts page.")
+              help=f"On anything this person is booked on {words}. See them on the Conflicts page.")
 
 
 def _weekly_hours(ctx: ui.Context, staff_id: str, on: date) -> None:
@@ -336,17 +412,25 @@ def render(ctx: ui.Context) -> None:
             page_help.title(PAGE, "My schedule", shown="Someone's schedule")
         st.info(PICK, icon=":material/person_search:")
         return
-    first = ui.current_day(ctx)
-    last = first + timedelta(days=C.MY_SCHEDULE_DAYS - 1)
+    day = ui.current_day(ctx)
+    span = st.session_state.setdefault(SPAN_KEY, TWO_WEEKS)  # "Show", below: read first, it sets the dates
+    span = span if span in SPANS else TWO_WEEKS
+    first, last = shown_range(day, span)
+    if ui.role_plans(ctx.view.role):
+        keep_address(staff_id, day, span)
     with head:
         page_help.title(PAGE, "My schedule", shown=f"{name}'s schedule" if ctx.view.role not in PERSONAL else "")
+    step = SPANS[span]
+    for key, words in zip(("my_prev", "my_next"), STEP_NAMES.get(span, ())):
+        ui.name_button(key, words)  # the arrows' spoken names follow "Show" (ui.BUTTON_NAMES has two weeks)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="my_toolbar"):
         st.button("Today", key="my_today", on_click=ui.set_day, args=(ui.today(ctx),))
-        st.button("", key="my_prev", on_click=ui.shift_day, args=(-C.MY_SCHEDULE_DAYS,), icon=":material/chevron_left:")
-        st.button("", key="my_next", on_click=ui.shift_day, args=(C.MY_SCHEDULE_DAYS,), icon=":material/chevron_right:")
-        st.markdown(f"**{first:%a %b} {first.day} – {last:%a %b} {last.day}**")
+        st.button("", key="my_prev", on_click=ui.shift_day, args=(-step,), icon=":material/chevron_left:")
+        st.button("", key="my_next", on_click=ui.shift_day, args=(step,), icon=":material/chevron_right:")
+        st.markdown(f"**{ui.keep_together(range_words(first, last))}**")
+        st.segmented_control("Show", list(SPANS), key=SPAN_KEY, required=True, label_visibility="collapsed")
     events = mine(ctx, staff_id, first, last)
-    _summary(ctx, events, staff_id, first)
+    _summary(ctx, events, staff_id, first, span_words(span))
     # On a phone, or with extra-large text, the side column goes under the days: beside them it's too narrow
     # for its words and the time-off form's dates.
     stacked = ui.is_phone() or ui.text_scale() >= 1.5
@@ -366,7 +450,7 @@ def render(ctx: ui.Context) -> None:
                 file_name=f"roundup-my-schedule-{first:%Y%m%d}.ics", mime="text/calendar", key="my_ics",
                 on_click="ignore", icon=":material/download:",
                 help="Opens in Outlook, Google Calendar or a phone. It's a copy: download it again after changes.")
-            st.caption("A copy of these two weeks, not a live feed: download it again when the schedule changes.")
+            st.caption(f"A copy of {span_words(span)}, not a live feed: download it again when the schedule changes.")
     with side:
         ui.section("Weekly hours")
         _weekly_hours(ctx, staff_id, first)
