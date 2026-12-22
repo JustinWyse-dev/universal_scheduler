@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import needs, planning, rules, sample_store, store
+from roundup import needs, planning, readiness, rules, sample_store, store
 from roundup.store import NotAllowed, Store
 
 from .conftest import WED, ev, events, person, resources_df, staff_df
@@ -302,6 +302,25 @@ def test_the_sample_seed_plants_exactly_three_conflicts(sample_snapshot):
     assert (answers["status"] == "proposed").sum() == 1
     duties = db.rows("duties")
     assert ((duties["status"] == "draft") & (duties["staff_id"].fillna("") == "")).any()
+
+
+def test_the_seeds_time_off_leaves_a_lesson_with_no_instructor(sample_snapshot):
+    """The planted time off is for an instructor who teaches one lesson alone that Wednesday and nothing else:
+    it reads "No instructor", on time off (roundup/away.py), and they stay on it (the planted conflict)."""
+    s = sample_snapshot
+    db = Store.open("sample")
+    merged = planning.merge(s.events, planning.Plans.from_store(db), s.staff)
+    off = db.rows("availability_exceptions")
+    [(sid, day)] = off.loc[off["status"] == "approved", ["staff_id", "day"]].values.tolist()
+    day = date.fromisoformat(str(day)[:10])
+    theirs = merged[merged["staff"].apply(lambda people: sid in people) & (merged["start"].dt.date == day)
+                    & ~merged["all_day"].astype(bool)]
+    [row] = theirs.to_dict("records")
+    vols = set(s.staff.loc[s.staff["role"] == "volunteer", "staff_id"])
+    st = readiness.status_of(row, vols)
+    assert (row["away"], [p for p in row["staff"] if p not in vols]) == ([sid], [sid])
+    assert (st.key, st.detail) == (readiness.NO_INSTRUCTOR, "The instructor on it is on time off.")
+    assert day.weekday() == 2 and row["department"] == "Recreation"
 
 
 def test_the_seed_file_is_what_build_seed_makes(sample_snapshot, tmp_path):

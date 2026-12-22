@@ -275,6 +275,31 @@ def test_short_of_staff_and_someone_away_adds_up():
     assert gone.key == NO_INSTRUCTOR and gone.count == 3 and gone.detail.endswith("on time off.")
 
 
+def test_the_mark_made_as_the_schedule_loads_says_who_is_away():
+    """Pages pass no away test: each lesson carries its own mark (roundup/away.py), and every status reads it."""
+    st = readiness.status_of(timed(away=["s-sawyer"], away_left=0, away_need=1))
+    assert (st.key, st.label, st.detail) == (NO_INSTRUCTOR, "No instructor", "The instructor on it is on time off.")
+    frame = pd.DataFrame([timed(event_id="a", away=["s-sawyer"], away_left=0, away_need=1),
+                          timed(event_id="b", away=[], away_left=1, away_need=1)])
+    assert {k: s.key for k, s in readiness.statuses(frame).items()} == {"a": NO_INSTRUCTOR, "b": READY}
+
+
+def test_someone_added_to_cover_is_enough():
+    """Booked with one instructor (away_need, what its source put on it); a second added in Roundup covers for
+    the one away. Without the mark, everyone put on it is needed, as before."""
+    two = dict(staff=["s-a", "s-b"], staff_roles=["instructor", "instructor"])
+    assert readiness.status_of(timed(**two, away_need=1), away=off("s-a")).key == READY
+    assert readiness.status_of(timed(**two), away=off("s-a")).label == "Needs 1 more staff"
+
+
+def test_only_staffed_programs_count_anyone_away():
+    """A meeting or a vehicle with someone on time off gets no staffing chip, never a red "No instructor"."""
+    meeting = readiness.status_of(timed(event_type="meeting"), away=off("s-sawyer"))
+    assert not meeting.applies and meeting.key != NO_INSTRUCTOR
+    marked = readiness.status_of(timed(event_type="vehicle", away=["s-sawyer"], away_left=0, away_need=1))
+    assert not marked.applies and marked.key != NO_INSTRUCTOR
+
+
 def test_no_away_test_changes_nothing():
     rows = [timed(event_id="a"), timed(event_id="b", staff=[], staff_roles=[], notes="NOT STAFFED"),
             timed(event_id="c", notes="Volunteers: 2 needed"), timed(event_id="d", status="cancelled"),

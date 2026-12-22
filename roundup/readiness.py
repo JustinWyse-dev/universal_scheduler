@@ -16,9 +16,11 @@ The highest status wins:
 Events that aren't staffed programs (shifts, time off, vehicles, rooms, lodge stays, meetings) get
 `applies=False`: no staffing chip at all.
 
-Who is away: `status_of` and `statuses` take an optional `away(staff_id, day) -> bool` test
-(`planning.time_off` has that shape). Without one, nobody is away. The reason is never shown: only
-"on time off".
+Who is away: each lesson is marked with who on it is on time off as it loads (roundup/away.py: time off in
+Outlook, on the ski sheet and approved in Roundup; a part day only where it overlaps), and `status_of` reads
+that mark, so every page shows the same status. `status_of` and `statuses` also take an optional
+`away(staff_id, day) -> bool` test (`planning.time_off` has that shape), counted as well. Only staffed
+programs count anyone away. The reason is never shown, nor who: only "on time off".
 
 Conflicts (rules.py) are separate: a badge on a card of any status.
 """
@@ -31,6 +33,7 @@ from typing import Callable
 
 import pandas as pd
 
+from . import away as away_mod
 from . import config as C
 from . import needs as needs_mod
 from . import people
@@ -103,28 +106,13 @@ def _days(ev) -> list[date]:
 
 
 def _on_time_off(ev, people_on_it: list[str], away: Away | None) -> list[str]:
-    """Who on the list is away on any day of the event. Nobody, without an away test."""
-    if away is None or not people_on_it:
+    """Who on the list is away: marked so as it loaded (away.py), or by the `away` test on any day of the event.
+    Nobody, for anything but a staffed program."""
+    if not people_on_it or not applies(ev):
         return []
-    days = _days(ev)
-    return [sid for sid in people_on_it if any(away(sid, d) for d in days)]
-
-
-def _away_words(n_away: int, n_all: int) -> str:
-    """Plain words, never the reason: 'The instructor on it is on time off.'"""
-    if n_away == n_all:
-        if n_all == 1:
-            return "The instructor on it is on time off."
-        return ("Both instructors" if n_all == 2 else f"All {n_all} instructors") + " on it are on time off."
-    return f"{n_away} of the {n_all} instructors on it {'is' if n_away == 1 else 'are'} on time off."
-
-
-def _staff_needed(ev, n_on_it: int) -> int:
-    """How many staff it needs: what Salesforce expects, or else everyone who was put on it."""
-    expected = ev.get("staff_expected")
-    if ev.get("source") == "portal" and expected is not None and pd.notna(expected):
-        return int(expected)
-    return n_on_it
+    marked = set(away_mod.who(ev))
+    days = _days(ev) if away is not None else []
+    return [sid for sid in people_on_it if sid in marked or any(away(sid, d) for d in days)]
 
 
 def applies(ev) -> bool:
@@ -136,31 +124,25 @@ def applies(ev) -> bool:
 def status_of(ev, volunteer_ids=frozenset(), away: Away | None = None) -> Status:
     """The one status for an event (a dict or a row). See the module docstring for the order.
 
-    With an `away` test, an event whose instructors are all on time off has no instructor, and one left
-    short of the staff it needs needs more staff; both say "on time off". away=None changes nothing."""
+    An event whose instructors are all on time off (its mark, away.py, or the `away` test) has no instructor,
+    and one left short of the staff it needs needs more staff; both say "on time off". Unmarked and with
+    away=None, nobody is away."""
     if ev.get("status") == "cancelled":
         return Status(CANCELLED, WORDS[CANCELLED], "Cancelled: it needs nothing.", applies=applies(ev))
-    found = {kind: (n, detail) for kind, n, detail in needs_mod.needs_of(ev)}
     on_it = instructors(ev, volunteer_ids)
     gone = _on_time_off(ev, on_it, away)
     here = len(on_it) - len(gone)
-    off = _away_words(len(gone), len(on_it)) if gone else ""
+    # What it needs as its source has it, with the ones on time off missing too (away.fold, as needs.needs_of).
+    found = {kind: (n, detail) for kind, n, detail in
+             away_mod.fold(needs_mod.needs_of(ev, time_off=False), len(gone), len(on_it),
+                           away_mod.need_of(ev, len(on_it)))}
     for kind in ("instructor", "staff"):
         if kind in found:
             n, detail = found[kind]
-            detail = f"{detail}. {off}" if off else detail
-            if kind == "staff":
-                n += len(gone)  # the ones on time off are missing too
-                if here:
-                    # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
-                    return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
+            if kind == "staff" and here:
+                # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
+                return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
             return Status(NO_INSTRUCTOR, "No instructor", detail, f"need_{kind}", n)
-    if gone:
-        need = _staff_needed(ev, len(on_it))
-        if not here:  # everyone put on it is away: nobody is left to teach it
-            return Status(NO_INSTRUCTOR, "No instructor", off, "need_instructor", max(need, 1))
-        if need > here:
-            return Status(NEEDS, f"Needs {need - here} more staff", off, "need_staff", need - here)
     if "volunteers" in found:
         n, detail = found["volunteers"]
         return Status(NEEDS, f"Needs {n} volunteer{'s' if n != 1 else ''}", detail, "need_volunteers", n)
@@ -271,12 +253,30 @@ def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool, ev=None,
     return text
 
 
+def _not_away(teach: list[str], ev, roster: people.Roster | None) -> list[str]:
+    """The names a card lists as teaching, less the ones on time off (away.py's mark; people.who's spelling).
+    Without the roster their names can't be told, so all stay."""
+    if roster is None:
+        return teach
+    left = list(teach)
+    for sid in away_mod.who(ev):
+        name = people.short_name(roster.names.get(sid, sid))
+        name += " (intern)" if roster.roles.get(sid) == "intern" else ""
+        if name in left:
+            left.remove(name)
+    return left
+
+
 def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = False, when: str = "",
               teach_limit: int = 2, roster: people.Roster | None = None) -> list[str]:
     """The pieces of a card, in order. `when` is the time text ('' when the calendar shows its own).
-    `roster`: so the volunteers named (`vol_names`) include anyone who picked up a spot in Roundup."""
+    `roster`: so the volunteers named (`vol_names`) include anyone who picked up a spot in Roundup, and an
+    instructor on time off isn't listed as teaching: the card counts them instead ("1 instructor on time
+    off"), never naming them or giving a reason."""
     title, part = program_and_people(ev, w)
+    gone = len(away_mod.who(ev)) if st.applies else 0
     teach = [t for t in (w.get("teach") or []) if t]
+    teach = _not_away(teach, ev, roster) if gone else teach
     bits = [when] if when else []
     bits.append(title)
     if st.applies:
@@ -284,6 +284,8 @@ def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = Fals
         bits.append(f"{st.icon} NO INSTRUCTOR" if st.key == NO_INSTRUCTOR and not teach else st.chip)
     if teach:
         bits.append(", ".join(teach[:teach_limit]) + (f" +{len(teach) - teach_limit}" if len(teach) > teach_limit else ""))
+    if gone:
+        bits.append(away_mod.short_words(gone))
     if part:
         bits.append(", ".join(part[:3]))
     vols = volunteer_bits(w, st, vol_names, ev, roster)
