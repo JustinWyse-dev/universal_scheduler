@@ -501,6 +501,7 @@ def _pin_to_the_sample_week(monkeypatch) -> None:
 
 @pytest.mark.parametrize("role", [LEAD, PM])
 def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
+    _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", role)
     assert errors(at) == []
     md = [m.value for m in at.markdown]

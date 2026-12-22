@@ -326,7 +326,18 @@ def test_only_the_right_roles_can_make_files(monkeypatch):
     assert "hoc-make" in keys and "cr-make" not in keys
 
 
+def _pin_sample_week(monkeypatch) -> None:
+    """Conflicts starts at today: pin today (8:00 AM) to the sample's own first week, so the hits these tests
+    approve are still ahead whatever the real date is."""
+    from datetime import datetime, time
+
+    from roundup import data
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8)))
+    monkeypatch.setattr(data, "mountain_today", lambda: C.SAMPLE_ANCHOR_DATE)
+
+
 def test_a_program_manager_approves_and_withdraws_an_exception(monkeypatch):
+    _pin_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", "Program manager")
     assert errors(at) == []
     approve = [b for b in at.button if b.label == "Approve as an exception"]
@@ -355,6 +366,7 @@ def test_only_the_named_approver_sees_the_approve_button(monkeypatch):
     from roundup import catalog, rules
     approver = {r.name: r.exception_approver for r in catalog.rules().values()}
     approver.update({rules.rule_name(rid): catalog.rule(rid).exception_approver for rid in rules.WEEKLY_RULES})
+    _pin_sample_week(monkeypatch)
     for role in ("Leadership", "Program manager", "Staff member", C.DISPLAY_ROLE):
         at = run_page(monkeypatch, "conflicts", role)
         assert errors(at) == []
