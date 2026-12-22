@@ -19,7 +19,7 @@ PAGES = {"home": "Home", "calendar": "Calendar", "programs": "Program schedules"
          "my": "My schedule", "my-availability": "My availability", "team": "Team availability",
          "assign": "Assignments", "prepare": "Prepare files", "availability": "Booking",
          "sales": "Sales", "conflicts": "Conflicts", "staff": "Staff & hours", "resources": "Vehicles & rooms",
-         "health": "About the data"}
+         "health": "About the data", "ski-instructor": "Ski lessons"}
 
 
 @pytest.fixture(autouse=True)
