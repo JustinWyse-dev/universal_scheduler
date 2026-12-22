@@ -10,10 +10,11 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import booking, catalog
+from .. import booking, catalog, planning, todo
 from .. import config as C
 from .. import help as page_help
 from .. import data, rules, ui
+from ..schema import normalize_events
 
 PAGE = "availability"
 
@@ -26,13 +27,58 @@ def _rules_in(rules_key: str):
     return catalog.using(json.loads(rules_key) if rules_key else {})
 
 
+def _schedule(ctx: ui.Context) -> tuple[str, data.Snapshot | None, planning.Plans | None]:
+    """(plans_key, _snap, _plans) for _find and _plan: the page's own schedule, ctx.snap (the snapshot with
+    Roundup's plans in it as this role sees them: published ones, and drafts too for a role that publishes,
+    ui.load_planned) and ctx.plans. The cache hashes neither, so plans_key stands for them, as load_planned keys
+    the snapshot itself: the store's fingerprint (it changes with every write the schedule reads) and whether
+    drafts are in. Without a store, the snapshot as the sources have it."""
+    if ctx.store is None:
+        return "", None, None
+    return f"{ctx.store.fingerprint()}-{'all' if ctx.can('publish') else 'pub'}", ctx.snap, ctx.plans
+
+
+def _now(ctx: ui.Context) -> pd.Timestamp:
+    """The time Booking and Sales count from: Utah's clock, in sample mode too while the sample shows today
+    (todo.now_for), so a time block that has already started is never offered."""
+    return pd.Timestamp(todo.now_for(ctx.snap.mode, ui.today(ctx)))
+
+
+def _with_time_off(events: pd.DataFrame, plans: planning.Plans | None, first, last) -> pd.DataFrame:
+    """`events` and, from `first` to `last`, the time off approved in Roundup: one time-off entry for each person
+    and day (planning.off_on), so Find a time leaves them out as it leaves out time off on the calendars
+    (rules.free_staff: anyone with time off that day). planning.merge marks the lessons they're on but adds no
+    entry of its own."""
+    if plans is None:
+        return events
+    rows, d = [], first
+    while d <= last:
+        rows += [{"event_id": f"roundup-off:{sid}:{d:%Y%m%d}", "source": planning.SOURCE, "title": "Time off",
+                  "event_type": "time off", "start": pd.Timestamp(d), "end": pd.Timestamp(d) + pd.Timedelta(days=1),
+                  "all_day": True, "staff": [sid]} for sid in sorted(planning.off_on(plans, d))]
+        d += timedelta(days=1)
+    return pd.concat([events, normalize_events(pd.DataFrame(rows))], ignore_index=True) if rows else events
+
+
 @st.cache_data(show_spinner="Checking every time block…", max_entries=32)
-def _find(mode: str, stamp: float, first, last, code: str, size: int, support: str, btype: str,
-          rules_key: str = "") -> pd.DataFrame:
-    snap, _, _ = ui._load(mode, stamp)
+def _find(mode: str, stamp: float, plans_key: str, first, last, code: str, size: int, support: str, btype: str,
+          rules_key: str = "", _snap=None, _plans=None) -> pd.DataFrame:
+    """rules.find_availability on `_snap`, the page's own schedule with Roundup's plans in it, and the time off
+    approved in `_plans` (_schedule gives all three). The leading underscore keeps both out of the cache's hash;
+    `plans_key` keeps the cache honest. Without `_snap`, the snapshot as the sources have it, from the main
+    cache (one copy of the schedule, its rules worked out once)."""
+    snap = _snap if _snap is not None else ui._load(mode, stamp, ui._today_key())[0]
+    events = _with_time_off(snap.events, _plans, first, last)
     with _rules_in(rules_key):
-        return rules.find_availability(snap.events, snap.staff, snap.resources, first, last, code, size, support,
+        return rules.find_availability(events, snap.staff, snap.resources, first, last, code, size, support,
                                        btype)
+
+
+def _out_of_season(code: str, days) -> str:
+    """Why the program runs on none of `days`, in plain words ("Challenge Course runs in Spring, Summer and Fall
+    only.", rules.out_of_season), or "" when it runs on at least one of them."""
+    reasons = [rules.out_of_season(code, d) for d in dict.fromkeys(days)]
+    return " ".join(dict.fromkeys(reasons)) if reasons and all(reasons) else ""
 
 
 _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
@@ -81,19 +127,23 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
         st.warning("Showing the first 63 days of that range.")
         last = first + timedelta(days=62)
 
-    result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, code, int(size), support, btype,
-                   catalog.overrides_key())
-    if ctx.snap.mode == "real" and not result.empty:
+    key, snap, plans = _schedule(ctx)
+    result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code, int(size), support,
+                   btype, catalog.overrides_key(), _snap=snap, _plans=plans)
+    if not result.empty:
         # Blocks that have already started today can't be booked.
-        now = pd.Timestamp(data.mountain_now())
-        started = result["start"] < now
+        started = result["start"] < _now(ctx)
+        result = result[~started].reset_index(drop=True)
+        if result.empty:
+            st.info("Those dates have already passed. Pick dates from today on.")
+            return
+        if season := _out_of_season(code, result["date"]):
+            # The one line that answers, with no count of blocks that started: it doesn't run then either.
+            st.info(ui.keep_together(f"{season} Pick dates in its season, or another program."))
+            return
         if started.any():
             n = int(started.sum())
             st.caption(f"{n} time block{' is' if n == 1 else 's are'} left out: already started.")
-        result = result[~started].reset_index(drop=True)
-        if result.empty and started.any():
-            st.info("Those dates have already passed. Pick dates from today on.")
-            return
     if result.empty:
         st.info("No time blocks to check for that program and booking type.")
         return
@@ -134,8 +184,8 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
             "reasons": st.column_config.TextColumn("Why", width="large"),
         })
     st.caption("“Qualified staff” are people whose role and department fit the program and who aren't already "
-               "booked, on time off, over their weekly hours or out of working days that week. About the data "
-               "explains where roles come from.")
+               "booked or on time off (on the calendars or in Roundup), over their weekly hours or out of working "
+               "days that week. About the data explains where roles come from.")
     st.download_button("Download CSV", result.to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-availability-{code}-{first:%Y%m%d}.csv", mime="text/csv",
                        key="avail_csv", on_click="ignore")
@@ -198,12 +248,15 @@ def _preset_changed() -> None:
 
 
 @st.cache_data(show_spinner="Placing every activity…", max_entries=16)
-def _plan(mode: str, stamp: float, first, last, days: tuple, btype: str, size: int, support: str,
-          needs: tuple, per_day: int, group: str, cutoff: str, rules_key: str = ""):
-    snap, _, _ = ui._load(mode, stamp)
+def _plan(mode: str, stamp: float, plans_key: str, first, last, days: tuple, btype: str, size: int, support: str,
+          needs: tuple, per_day: int, group: str, cutoff: str, rules_key: str = "", _snap=None, _plans=None):
+    """The group's draft on the page's own schedule (`plans_key`, `_snap` and `_plans` as for _find), checked
+    against every rule next to it."""
+    snap = _snap if _snap is not None else ui._load(mode, stamp, ui._today_key())[0]
 
     def availability(code: str) -> pd.DataFrame:
-        a = _find(mode, stamp, first, last, code, size, support, btype, rules_key)
+        a = _find(mode, stamp, plans_key, first, last, code, size, support, btype, rules_key, _snap=_snap,
+                  _plans=_plans)
         return a[a["start"] >= pd.Timestamp(cutoff)] if cutoff and not a.empty else a
 
     with _rules_in(rules_key):
@@ -294,19 +347,24 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
         st.info("Pick a first and a last day.")
         return
     days = booking.group_days(first, last, bool(weekdays))
+    now = _now(ctx)
+    if days and max(days) < now.date():
+        st.info("Those dates have already passed. Pick dates from today on.")
+        return
     needs, left_out = _in_season(_needs_from(table), days)
     if not days or not needs:
         st.info(ui.keep_together(f"{left_out} Add a program that runs on these dates, or pick other dates.")
                 if days and left_out else
                 "Add at least one program and pick dates that include a day the group can come.")
         return
-    cutoff = ""
-    if ctx.snap.mode == "real":
-        cutoff = str(pd.Timestamp(data.mountain_now()).floor("15min"))
+    # Blocks that have already started can't be booked. Each block starts on a quarter hour, so counting from now
+    # rounded up to one leaves out exactly those, and the draft (cached by its cutoff) holds for 15 minutes.
+    cutoff = str(now.ceil("15min"))
     name = group.strip() or "New group"
+    key, snap, plans = _schedule(ctx)
     placed, unplaced, drafts, problems = _plan(
-        ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, tuple(days), btype, int(size), support,
-        needs, int(per_day), name, cutoff, catalog.overrides_key())
+        ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, tuple(days), btype, int(size), support,
+        needs, int(per_day), name, cutoff, catalog.overrides_key(), _snap=snap, _plans=plans)
 
     wanted = sum(n[1] for n in needs)
     conflicts = problems[problems["severity"] == "conflict"] if not problems.empty else problems

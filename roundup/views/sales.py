@@ -45,7 +45,7 @@ def render(ctx: ui.Context) -> None:
     st.caption("Where there's room to sell, what to push and which groups to call. From the Salesforce offerings "
                "and group bookings in the snapshot; nothing here changes Salesforce.")
     today = ui.today(ctx)
-    start = pd.Timestamp(data.mountain_now()) if ctx.snap.mode == "real" else pd.Timestamp(today)
+    start = availability._now(ctx)  # what has already started can't be sold
     top = st.columns([3, 2], vertical_alignment="bottom")
     days = top[0].segmented_control("Look ahead", C.SALES_LOOK_AHEAD_DAYS, default=14, key="sales_days",
                                     format_func=lambda d: f"Next {d} days", required=True) or 14
@@ -83,7 +83,7 @@ def render(ctx: ui.Context) -> None:
         _where(offerings)
     _followups(follow)
     _leads(history, leads, events, today)
-    _group_times(ctx, today, days)
+    _group_times(ctx, today, days, start)
     ui.show_details(ctx, PAGE)
 
 
@@ -212,7 +212,7 @@ def _leads(history: pd.DataFrame, leads: pd.DataFrame, events: pd.DataFrame, tod
                        mime="text/csv", key="sales_leads_csv", on_click="ignore")
 
 
-def _group_times(ctx: ui.Context, today, days: int) -> None:
+def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
     ui.section("Open times for groups")
     st.caption("Time blocks where a new group could go: staff, rooms and equipment checked the same way as on "
                "Booking. It only suggests times; nothing is booked.")
@@ -228,12 +228,16 @@ def _group_times(ctx: ui.Context, today, days: int) -> None:
     if first > last:
         st.info("The snapshot doesn't cover these days.")
         return
-    found = availability._find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), first, last, code, int(size),
-                               support, "day group", catalog.overrides_key())
-    if ctx.snap.mode == "real" and not found.empty:
-        found = found[found["start"] >= pd.Timestamp(data.mountain_now())]
+    key, snap, plans = availability._schedule(ctx)  # Roundup's plans in, as on Booking
+    found = availability._find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code, int(size),
+                               support, "day group", catalog.overrides_key(), _snap=snap, _plans=plans)
+    if not found.empty:
+        found = found[found["start"] >= now]  # a block that has already started can't be offered
     if found.empty:
         st.info(f"{C.PROGRAMS[code]['name']} has no time blocks to offer in these days (season or weekdays).")
+        return
+    if season := availability._out_of_season(code, found["date"]):
+        st.info(ui.keep_together(f"{season} Pick another program."))
         return
     n_open = int((found["status"] == "Open").sum())
     grid = found.assign(Day=found["date"].apply(_day), cell=found["status"].map(_STATUS))

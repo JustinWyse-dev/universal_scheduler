@@ -3,13 +3,15 @@ Invented classes and groups only."""
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
+from streamlit.testing.v1 import AppTest
 
 from roundup import config as C
-from roundup import refresh, sales
+from roundup import data, refresh, sales
 from roundup.sources import metabase
+from tests.test_pages import RUNNER, errors
 
 TODAY = date(2026, 12, 7)
 _n = 0
@@ -164,3 +166,22 @@ def test_refresh_keeps_the_last_past_bookings_when_they_were_not_pulled(tmp_path
     refresh.write_metabase(staging, raw)
     assert (raw / metabase.GROUP_HISTORY_FILE).read_text(encoding="utf-8") == kept
     assert (raw / metabase.GROUP_FILE).exists()  # the other files are written as usual (empty here)
+
+
+def test_open_spots_count_from_now_so_a_session_that_has_started_is_not_for_sale(monkeypatch, tmp_path):
+    """The Sales page counts from Utah's clock, in sample mode too (it counted from midnight): at 11:00 AM on the
+    sample's Wednesday the morning's ski lessons and the 10:30 pickleball class have started, so their spots are no
+    longer for sale; the afternoon's still are."""
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")  # never real data
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 9, 11, 0))
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "sales")
+    at = AppTest.from_file(RUNNER, default_timeout=180)
+    at.session_state["view_role"] = "Group reservations"
+    at.run()
+    assert errors(at) == []
+    spots = next(d.value for d in at.dataframe if {"When", "Spots left"} <= set(d.value.columns))
+    today = [w for w in spots["When"] if w.startswith("Wed Dec 9 ·")]
+    assert "Wed Dec 9 · 12:30 PM" in today
+    assert not [w for w in today if w.endswith((" 9:00 AM", " 10:30 AM"))]
