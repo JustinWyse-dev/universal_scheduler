@@ -559,7 +559,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   hits they would see on Conflicts. For a role that plans, Details on a ski sheet lesson (`ui.status_panel`'s
   ski hook, `ski_cover.details`) states its must-rule problems ("⚠︎ Conflict:") and checks ("ⓘ Check:"), then,
   when it needs an instructor or a must-rule is broken, the best fit or a "How to fix:" line and Who could
-  cover in place of the Free then table. Lodge & operations' attention strip counts only vehicles, rooms, shared
+  cover in place of the Free then table. A broken must-rule also puts Conflict in its status line (Conflicts
+  doesn't count the ski must-rules yet: none runs in `rules.run_all_checks`), and with a conflict Ready says
+  only "An instructor is on it." Lodge & operations' attention strip counts only vehicles, rooms, shared
   equipment and lodge turnovers (`ui.LODGE_RULES`, `ui._lodge_strip`). Every decision button (Approve,
   Decline, Publish, Discard, Confirm, Pick it up, No thanks, Withdraw, Reopen, Decide later) is
   `ui.action_button`: one kind and icon per verb (`ui.ACTIONS`, `ui.ACTION_WORDS`; yes is primary, no is

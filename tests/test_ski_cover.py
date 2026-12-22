@@ -545,6 +545,20 @@ def test_details_opened_on_a_ski_lesson_shows_its_problems_and_who_could_cover(w
         assert not any(f"<div class='rb-todo-title'>{html.escape(names[s])}" in raw for s in _not_checked_off(w, ev))
 
 
+def test_details_says_conflict_in_the_status_of_a_ready_lesson_a_must_rule_holds_against(w, ski_app):
+    """A Ready lesson whose instructor isn't checked off (AUD-08) says "⚠︎ Conflict" beside "✓ Ready", as the line
+    under it does, and never "nothing is missing" (Conflicts doesn't count the ski must-rules yet)."""
+    ev = _with_problem(w, "ski_aud_08", ready=True)
+    assert w.ctx.status(ev).key == "ready" and ev["event_id"] not in w.ctx.conflict_ids
+    at = ski_app("open_details", ev["event_id"])
+    assert errors(at) == []
+    raw = _texts(at)
+    head = re.search(r"<div class='rb-fixbox-head'>(.*?)</div>", raw)
+    assert head and "rb-st-ready" in head.group(1) and "rb-st-conflict" in head.group(1)
+    assert "An instructor is on it." in head.group(1) and "nothing is missing" not in raw
+    assert all(ski_cover._line(p) in raw for p in ski_cover.problems(w.ctx, ev))
+
+
 def test_details_best_fit_on_a_ski_lesson_is_checked_off(w, ski_app):
     ev = _callout(w)
     at = ski_app("open_details", ev["event_id"])

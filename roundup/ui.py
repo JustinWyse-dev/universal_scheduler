@@ -3186,13 +3186,18 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
                         or bool(ski_cover.problems(ctx, ev)) or bool(ski_cover.checks(ctx, ev)))
     if ski and fit and not ski_more:
         ski_cover.said(ctx, ev, key, fit)  # what the Assign form under its lists did, now it needs no one
+    # A broken ski must-rule (AUD-08, AUD-09), said as "⚠︎ Conflict:" under this box (ski_cover.details), is a
+    # conflict in the box's status too. Conflicts doesn't count it yet: no ski check runs in rules.run_all_checks.
+    conflict = conflict or (ski and any(p.severity == "conflict" for p in ski_cover.problems(ctx, ev)))
     if not st_.applies and not conflict:
         if ski_more:
             ski_cover.details(ctx, ev, key, fit)  # a Ready lesson the ski rules still hold something against
         return
     planner = plans_here(ctx)
+    # Ready's "and nothing is missing" would contradict a conflict said beside it.
+    detail = "An instructor is on it." if conflict and st_.key == readiness.READY else st_.detail
     lines = [f"<div class='rb-fixbox-head'>{status_chip(st_, conflict)}"
-             f"<span class='rb-muted'> {html.escape(st_.detail)}</span></div>"]
+             f"<span class='rb-muted'> {html.escape(detail)}</span></div>"]
     if st_.problem:
         said = [readiness.NEED_RULES.get(st_.rule_id, "")] if planner else need_lines(ev, st_)
         lines += [f"<div>{html.escape(t)}</div>" for t in said if t]

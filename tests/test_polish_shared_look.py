@@ -511,6 +511,21 @@ def test_what_needs_fixing_is_a_box_and_a_suggested_fix_line_stays_plain(monkeyp
     assert "border-left:6px solid" in _one(css, ".rb-fixbox", exact=True)
 
 
+def test_a_ready_booking_with_a_conflict_never_says_nothing_is_missing(monkeypatch):
+    """Beside "⚠︎ Conflict", Ready says only that an instructor is on it; without one, its own words stay."""
+    from types import SimpleNamespace
+
+    from roundup import readiness
+    sent: list[str] = []
+    monkeypatch.setattr(ui.st, "markdown", lambda body, **kw: sent.append(body))
+    ready = readiness.Status(key=readiness.READY, label="Ready", detail="An instructor is on it and nothing is missing.")
+    for conflicts, words in (({"e1"}, "An instructor is on it.</span>"), (set(), "nothing is missing.</span>")):
+        sent.clear()
+        ctx = SimpleNamespace(status=lambda ev: ready, conflict_ids=conflicts, view=SimpleNamespace(role="Leadership"))
+        ui.status_panel({"event_id": "e1", "source": "outlook"}, ctx, "k")
+        assert words in sent[0] and ("rb-st-conflict" in sent[0]) == bool(conflicts)
+
+
 # ---------------------------------------------------------------------------
 # One run per click: a bar on the Timeline opens Details from a callback
 # ---------------------------------------------------------------------------
