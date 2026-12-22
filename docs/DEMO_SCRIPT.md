@@ -185,8 +185,8 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
   across the day on one screen.
 - The **Next day** tab counts Thursday as the numbers count (4 no instructor, 1 of them on time off,
   4 need people, 2 conflicts, 3 staff unknown), then each program's line.
-- Colors say one thing each: red is a lesson with no instructor, orange only what needs people (volunteers,
-  staff or a horse), a conflict has its own dashed outline, and today and what's due are navy.
+- Colors say one thing each: red is a lesson with no instructor, orange only ever means something needs
+  people, a conflict has its own dashed outline, and today and what's due are navy.
 - If there's time, open the lobby board, https://nac-roundup-demo.streamlit.app/?board=tv, in another tab.
   Its **Shifts to pick up** band counts what still needs someone, the ski team's front- and back-of-house
   volunteer shifts included (**Needs 1 volunteer**, Today morning, Ski front of house: Check-in desk), never
