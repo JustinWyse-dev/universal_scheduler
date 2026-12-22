@@ -1,27 +1,57 @@
-"""The public demo's sample follows today.
+"""The sample follows today: its two template weeks take turns, week after week.
 
-The invented sample (`python -m roundup.sample_data`) is made for one fixed week, config.SAMPLE_ANCHOR_DATE
-(Mon Dec 7, 2026), with a window of Nov 30, 2026 to Jan 4, 2027. Once real time passes that week the planted
-conflicts fall behind today, and after Jan 4 the demo would be empty. So sample mode reads a copy of
-data/sample/ moved forward by whole weeks, far enough that today falls in the anchor's week. Whole weeks
-keep every weekday as it was.
+The invented sample (`python -m roundup.sample_data`) is made around config.SAMPLE_ANCHOR_DATE (Mon Dec 7, 2026).
+Its first two weeks are the templates: A, Dec 7-13, 2026, and B, Dec 14-20. Sample mode reads a "world" built
+from them: real week k (counted from the anchor's week, negative before it) is template k % 2 moved by
+7 x (k - k % 2) days. Whole weeks keep every weekday as it was, and every week is a full week of bookings with
+the template week's planted conflicts. Each date keeps its bookings and ids when the window moves on (a plan made
+for next week is still on the same booking after Monday): every id in a tiled row carries its real week's number
+(tile_id), so no id appears twice and a date always gets the same ids. The world covers C.SAMPLE_WEEKS_BACK weeks
+before today's week to C.SAMPLE_WEEKS_AHEAD weeks after it.
 
-Not yet every rule, though: some settings are tied to the time of year, not to the sample (config.SKI_SEASON,
-Nov 25, 2026 to Apr 15, 2027; config.SEASONS and the arena's horse limits). From late March 2027 a moved copy
-falls outside the ski season and into other seasons' limits, so it shows more conflicts than the committed
-sample has (time-block limits above all). Left for later: in sample mode those rules would judge each date as
-it was before the move (the date less 7 x weeks_ahead).
+What happens to each sample file (every file in data/sample/ is in exactly one list; tests/test_sampleshift.py
+checks it). Tiled (TILED): the field giving a row's home day, then the fields each copy gets its own value of:
+- outlook_events.csv: start; event_id.
+- portal_offerings.csv: start_date_c; id, name.
+- lodge.csv: b_25_start_date_c; name (a stay's event id is lodge:<name>:<room>).
+- group_estimates.csv: service_date; id.
+- big_picture.csv: first_day.
+- equestrian_schedule.csv: date (its ids hash date, sheet and row; the sheet's tab, "Week of Dec 07", moves too).
+- school_district.csv, ski_schedule.csv, ski_volunteers.csv, ski_ce_trainings.csv: date (their ids hash it).
+- salesforce/offerings.json: Start_Date__c; Id, Name.
+- salesforce/gomeddo_reservations.json: B25__Start_Date__c; Id, Name (the same Names as lodge.csv's).
+- salesforce/group_estimates.json: _roundup_extra.service_date; Id.
+- salesforce/volunteer_occurrences.json: Start_Date_Time__c, an instant (its Utah date); Id. The opportunity,
+  location and coordinator it points at stay the same records.
+Re-keyed (REKEYED): salesforce/volunteer_signup_counts.json, one row per tiled occurrence. Following today
+(FOLLOW_TODAY): group_history.csv, past group bookings, moved by 7 x weeks_ahead(today) days (the Sales page looks
+a year back). Copied as they are (COPIED): staff_overrides.csv, hoc_import_template.csv and
+salesforce/gomeddo_resources.json. Written fresh (WRITTEN): refreshed_at.txt. Never copied (DERIVED):
+store_seed.json and rule_results.json; each world gets its own (seed_file). Every Salesforce fixture's "as of"
+moves with the world, and each tiled record's attributes.url names its own Id.
 
-- `weeks_ahead(today)`: how many weeks to move.
+Left out: every row whose home day is outside the two template weeks (the committed window's other weeks, Nov 30
+to Dec 6 and Dec 21 to Jan 3, and a few bookings in 2027), and any row longer than 14 days, which would run into
+its own next copy (none today). With them go three rows that start before template A and run into it: the
+six-week session banner (Nov 30 to Jan 4), a lodge resident's stay (Dec 2 to Jan 16) and a Sunday-to-Tuesday ski
+training. Lodge rooms are listed from stays, so the world has no Lodge Rooms 104, 105 or 201. A row with no home
+day is kept once, as it is.
+
+Not yet every rule follows, though: some settings are tied to the time of year, not to the sample
+(config.SKI_SEASON, Nov 25, 2026 to Apr 15, 2027; config.SEASONS and the arena's horse limits). From late March 2027
+the world falls outside the ski season and into other seasons' limits, so it shows more conflicts than the
+committed sample has (time-block limits above all).
+
+- `weeks_ahead(today)`: whole weeks from the anchor's week to today's, never back.
 - `shift_text(text, days)`: every date in a file's text, moved by `days`.
-- `folder(today)`: the folder sample mode reads: data/sample/ itself, or the moved copy (built once, in the
-  temp folder, and reused).
-- `seed_file(today)`: the store seed for that folder. A moved copy gets its own, built from the moved
-  snapshot: ski, Equestrian and school event ids hash their dates, so a moved copy of the committed seed
-  would point at events that no longer exist. Its rule results (rule_results.json, roundup/rulecache.py) are
-  worked out then too, from the moved files and that seed, so a restart that week only reads them. The
-  committed results are never copied: moved, their hits would sit on days their keys weren't made for (they
-  would be refused). A failure there never stops the seed; the rules are then simply worked out.
+- `window(today)`: the real weeks the world covers; `home_day`, `tile_id`, `week_index`, `week_no`: the parts.
+- `world_id()`: what the world is made from (the sample's files and TILING_VERSION).
+- `folder(today)`: the folder sample mode reads: the world (built once a week, in the temp folder, and reused),
+  or data/sample/ itself with the setting off or where no world can be written.
+- `seed_file(today)`: the store seed for that folder. A world gets its own, built from its snapshot (its ids are
+  not the committed sample's), and its rule results (rule_results.json, roundup/rulecache.py) are worked out then
+  too, so a restart that week only reads them. A failure there never stops the seed; the rules are then simply
+  worked out.
 
 On by default; ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 shows the sample on its own dates (config.SAMPLE_FOLLOWS_TODAY).
 The tests run with it off. Only config and the standard library are imported here (the rest inside
@@ -29,7 +59,9 @@ functions), so data.py and store.py can use this module without an import cycle.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -37,16 +69,59 @@ import shutil
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import config as C
 
-COPIES = "roundup-sample"  # <temp folder>/roundup-sample/<signature>-w<weeks>
+COPIES = "roundup-sample"  # <temp folder>/roundup-sample/<signature>-<the world's first Monday>-<its last Monday>
 KEEP_DAYS = 8              # older copies are removed (best effort) when a new one is built
 _LOCK = threading.RLock()  # one build at a time in this process
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+# Bump by hand whenever a change here would give any date different bookings or ids: world_id() changes with it.
+TILING_VERSION = 1
+TEMPLATES = 2                            # template weeks: A (the anchor's week), then B
+LONGEST = timedelta(days=7 * TEMPLATES)  # a row longer than this would run into its own next copy
+EPOCH = date(2000, 1, 3)                 # a Monday: tiled ids carry the real week's number counted from it
+_SF_ID = re.compile(r"^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$")  # a Salesforce record Id, as exports/common.SF_ID
+
+
+@dataclass(frozen=True)
+class Tiled:
+    """How a tiled file's rows are read: `home`, the field giving a row's home day (a dotted path in a JSON
+    record); `ids`, the fields each copy gets its own value of; `end`, the field giving where the row ends ("":
+    on its home day), which is the last day itself when `last_day`."""
+    home: str
+    ids: tuple[str, ...] = ()
+    end: str = ""
+    last_day: bool = False
+
+
+TILED = {
+    "outlook_events.csv": Tiled("start", ("event_id",), end="end"),
+    "portal_offerings.csv": Tiled("start_date_c", ("id", "name")),
+    "lodge.csv": Tiled("b_25_start_date_c", ("name",), end="b_25_end_date_c"),
+    "group_estimates.csv": Tiled("service_date", ("id",)),
+    "big_picture.csv": Tiled("first_day", end="last_day", last_day=True),
+    "equestrian_schedule.csv": Tiled("date"),
+    "school_district.csv": Tiled("date"),
+    "ski_schedule.csv": Tiled("date"),
+    "ski_volunteers.csv": Tiled("date"),
+    "ski_ce_trainings.csv": Tiled("date"),
+    "salesforce/offerings.json": Tiled("Start_Date__c", ("Id", "Name")),
+    "salesforce/gomeddo_reservations.json": Tiled("B25__Start_Date__c", ("Id", "Name"), end="B25__End_Date__c"),
+    "salesforce/group_estimates.json": Tiled("_roundup_extra.service_date", ("Id",)),
+    "salesforce/volunteer_occurrences.json": Tiled("Start_Date_Time__c", ("Id",), end="End_Date_Time__c"),
+}
+# A file of rows keyed by another file's ids: (the key field, the tiled file it points into).
+REKEYED = {"salesforce/volunteer_signup_counts.json": ("Occurrence__c", "salesforce/volunteer_occurrences.json")}
+FOLLOW_TODAY = ("group_history.csv",)
+COPIED = ("staff_overrides.csv", "hoc_import_template.csv", "salesforce/gomeddo_resources.json")
+WRITTEN = ("refreshed_at.txt",)
+DERIVED = ("store_seed.json", "rule_results.json")  # store.SEED_FILE and rulecache.RESULTS_FILE
 
 # A date, alone or starting a date-time: 2026-12-08, 2026-12-08T15:00:00, 2026-12-08 15:00,
 # 2026-11-30T00:00:00Z, 2026-12-08T21:45:00.000+0000, 2026-12-07T07:00-07:00.
@@ -59,8 +134,9 @@ _TAB = re.compile(r"\b(Week of )(" + "|".join(_MONTHS) + r") (\d{1,2})\b")
 
 
 def weeks_ahead(today: date, anchor: date | None = None) -> int:
-    """Whole weeks to move the sample so today falls on its own weekday in the anchor's week. Never back:
-    the ski sheet, the Equestrian sheet and the volunteer shifts only cover the anchor's first two weeks."""
+    """Whole weeks from the anchor's week to today's, never back: how far the past group bookings
+    (group_history.csv) move to follow today, and what data.snapshot_stamp adds so a page cached by the stamp
+    alone sees each Monday's world."""
     anchor = anchor or C.SAMPLE_ANCHOR_DATE
     if isinstance(today, datetime):
         today = today.date()
@@ -154,52 +230,273 @@ def shift_text(text: str, days: int, anchor: date | None = None) -> str:
 
 
 # ---------------------------------------------------------------------------
-# The moved copy and its store seed
+# The weeks: which template each real week is, and the ids its copies get
+# ---------------------------------------------------------------------------
+def monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def week_index(d: date) -> int:
+    """Real weeks from the anchor's week to d's: 0 is template A's own week, 1 template B's, -1 the week before."""
+    if isinstance(d, datetime):
+        d = d.date()
+    return (monday(d) - monday(C.SAMPLE_ANCHOR_DATE)).days // 7
+
+
+def week_no(k: int) -> int:
+    """Real week k's number, counted in weeks from Mon Jan 3, 2000: what its copies' ids carry."""
+    return (monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=k) - EPOCH).days // 7
+
+
+def tile_id(value, week: int):
+    """A row's id in the copy for real week number `week` (week_no). A Salesforce record Id stays one, 18
+    characters with its own prefix: its first 4 characters, the week in 5 digits, then its last 9. Any other id
+    gets "-W<week>"."""
+    if not isinstance(value, str) or not value:
+        return value
+    if _SF_ID.match(value):
+        return f"{value[:4]}{week:05d}{value[-9:]}"
+    return f"{value}-W{week}"
+
+
+def window(today: date) -> range:
+    """The real weeks the world covers: C.SAMPLE_WEEKS_BACK before today's week to C.SAMPLE_WEEKS_AHEAD after it."""
+    k0 = week_index(today)
+    return range(k0 - C.SAMPLE_WEEKS_BACK, k0 + C.SAMPLE_WEEKS_AHEAD + 1)
+
+
+def _wall(text) -> datetime | None:
+    """A date or date-time in a sample file as a Utah wall time, read as shift_text reads it: a date, a naive
+    date-time and exactly T00:00:00Z (a Salesforce date field) as written; any other instant in Utah's time."""
+    m = _DATE_TIME.match(str(text or "").strip())
+    if not m:
+        return None
+    try:
+        day = date(int(m["y"]), int(m["mo"]), int(m["d"]))
+        if m["sep"] is None or m.group(0)[10:] == "T00:00:00Z":
+            return datetime(day.year, day.month, day.day)
+        clock = datetime(day.year, day.month, day.day, int(m["h"]), int(m["mi"]), int(m["s"] or 0))
+        if m["tz"] is None:
+            return clock
+        instant = clock.replace(tzinfo=timezone(_offset(m["tz"])))
+        return instant.astimezone(ZoneInfo(C.TIMEZONE)).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        return None
+
+
+def home_day(text) -> date | None:
+    """The day a row belongs to, from its home field (None: it has none)."""
+    wall = _wall(text)
+    return wall.date() if wall else None
+
+
+def _get(rec: dict, path: str):
+    for part in path.split("."):
+        rec = rec.get(part) if isinstance(rec, dict) else None
+    return rec
+
+
+def _too_long(rec: dict, spec: Tiled) -> bool:
+    if not spec.end:
+        return False
+    start, end = _wall(_get(rec, spec.home)), _wall(_get(rec, spec.end))
+    if start is None or end is None:
+        return False
+    if spec.last_day:
+        end = datetime.combine(end.date() + timedelta(days=1), datetime.min.time())
+    return end - start > LONGEST
+
+
+def _split(rows: list[dict], spec: Tiled) -> tuple[list[list[dict]], list[dict]]:
+    """(each template week's rows, the rows kept once); every other row is left out."""
+    weeks: list[list[dict]] = [[] for _ in range(TEMPLATES)]
+    once = []
+    for rec in rows:
+        day = home_day(_get(rec, spec.home))
+        if day is None:
+            once.append(rec)
+            continue
+        k = week_index(day)
+        if 0 <= k < TEMPLATES and not _too_long(rec, spec):
+            weeks[k].append(rec)
+    return weeks, once
+
+
+# ---------------------------------------------------------------------------
+# What the world is made from
+# ---------------------------------------------------------------------------
+_WORLD_IDS: dict[tuple, str] = {}
+_CODE_ID: list[str] = []
+
+
+def _sample_files(where: Path | None = None) -> list[Path]:
+    where = Path(where or C.SAMPLE_DIR)
+    return [p for p in sorted(where.rglob("*")) if p.is_file() and p.relative_to(where).as_posix() not in DERIVED]
+
+
+def world_id() -> str:
+    """What the world is made from: TILING_VERSION and every data/sample file but the derived ones (each one's
+    path and text, read with LF line endings, so a Windows checkout and Linux agree). Worked out again only when
+    a file's size or change time changes."""
+    files = _sample_files()
+    stats = [p.stat() for p in files]
+    key = (TILING_VERSION, str(C.SAMPLE_DIR),
+           tuple((p.as_posix(), s.st_size, s.st_mtime_ns) for p, s in zip(files, stats)))
+    found = _WORLD_IDS.get(key)
+    if found is None:
+        digest = hashlib.sha256(f"tiling {TILING_VERSION}\n".encode("utf-8"))
+        for path in files:
+            digest.update(path.relative_to(C.SAMPLE_DIR).as_posix().encode("utf-8") + b"\0")
+            digest.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        found = _WORLD_IDS[key] = digest.hexdigest()
+        if len(_WORLD_IDS) > 8:
+            _WORLD_IDS.pop(next(iter(_WORLD_IDS)))
+    return found
+
+
+def _code_id() -> str:
+    """This module's own source: new tiling code builds new worlds."""
+    if not _CODE_ID:
+        _CODE_ID.append(hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest())
+    return _CODE_ID[0]
+
+
+def signature() -> str:
+    """The name the world's folders start with: what the world is made from (world_id) and the code that tiles
+    it. A new sample or new tiling code makes a new world."""
+    return f"{world_id()[:12]}-{_code_id()[:6]}"
+
+
+# ---------------------------------------------------------------------------
+# Building the world
 # ---------------------------------------------------------------------------
 def _today() -> date:
     from .data import mountain_today
     return mountain_today()
 
 
-def signature() -> str:
-    """Names, sizes and change times of the sample files and of Roundup's code: a new sample or new code
-    makes a new copy."""
-    from .code_reload import code_stamp
-    files = []
-    for path in sorted(C.SAMPLE_DIR.rglob("*")):
-        if path.is_file():
-            info = path.stat()
-            files.append((path.relative_to(C.SAMPLE_DIR).as_posix(), info.st_size, info.st_mtime_ns))
-    return hashlib.sha256(repr((files, code_stamp(extra=()))).encode("utf-8")).hexdigest()[:16]
+def _read(path: Path) -> str:
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
-def _build(dest: Path, days: int) -> None:
-    """Every sample file but the store seed and the rule results (seed_file makes the copy's own), its dates
-    moved, written into a temporary sibling folder that is renamed into place once it is whole (so a copy that
-    exists is always complete)."""
-    from .rulecache import RESULTS_FILE
-    from .store import SEED_FILE
+def _tile_csv(text: str, spec: Tiled, weeks: range) -> str:
+    reader = csv.DictReader(io.StringIO(text))
+    fields = list(reader.fieldnames or [])
+    by_template, once = _split(list(reader), spec)
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    for k in weeks:
+        t = k % TEMPLATES
+        days, week = 7 * (k - t), week_no(k)
+        for row in by_template[t]:
+            new = {f: shift_text(v, days) if isinstance(v, str) else v for f, v in row.items()}
+            new.update({f: tile_id(row.get(f), week) for f in spec.ids})
+            writer.writerow(new)
+    writer.writerows(once)
+    return out.getvalue()
+
+
+def _tile_records(records: list[dict], spec: Tiled, weeks: range) -> tuple[list[dict], dict[str, list[str]]]:
+    """The tiled records, and each template record's Id -> its copies' Ids."""
+    by_template, once = _split(records, spec)
+    out, copies = [], {}
+    for k in weeks:
+        t = k % TEMPLATES
+        days, week = 7 * (k - t), week_no(k)
+        for rec in by_template[t]:
+            new = json.loads(shift_text(json.dumps(rec), days))
+            new.update({f: tile_id(rec.get(f), week) for f in spec.ids if f in rec})
+            old_id, new_id = rec.get("Id"), new.get("Id")
+            attrs = new.get("attributes")
+            if old_id and isinstance(attrs, dict) and str(attrs.get("url", "")).endswith(f"/{old_id}"):
+                attrs["url"] = f"{attrs['url'][: -len(old_id)]}{new_id}"
+            if old_id:
+                copies.setdefault(old_id, []).append(new_id)
+            out.append(new)
+    for rec in once:
+        if rec.get("Id"):
+            copies.setdefault(rec["Id"], []).append(rec["Id"])
+        out.append(rec)
+    return out, copies
+
+
+def _fixture(body: dict, records: list[dict], as_of_days: int) -> str:
+    body = {**body, "records": records, "totalSize": len(records)}
+    if isinstance(body.get("as_of"), str):
+        body["as_of"] = shift_text(body["as_of"], as_of_days)
+    return json.dumps(body, indent=1) + "\n"
+
+
+def _write_world(out: Path, today: date) -> None:
+    """Every sample file as the world for `today` has it (the lists in the module docstring), into `out`."""
+    weeks, k0 = window(today), week_index(today)
+    as_of_days = 7 * k0  # the world's "as of" is Monday of today's week, as the sample's is the anchor's Monday
+    src = C.SAMPLE_DIR
+    copies: dict[str, dict[str, list[str]]] = {}
+
+    def write(name: str, text: str) -> None:
+        path = out / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+    for name, spec in TILED.items():
+        if not (src / name).exists():
+            continue
+        text = _read(src / name)
+        if name.endswith(".csv"):
+            write(name, _tile_csv(text, spec, weeks))
+            continue
+        body = json.loads(text)
+        records, copies[name] = _tile_records(body.get("records", []), spec, weeks)
+        write(name, _fixture(body, records, as_of_days))
+    for name, (key, into) in REKEYED.items():
+        if not (src / name).exists():
+            continue
+        body = json.loads(_read(src / name))
+        ids = copies.get(into, {})
+        records = [{**r, key: new} for r in body.get("records", []) for new in ids.get(r.get(key), [])]
+        write(name, _fixture(body, records, as_of_days))
+    for name in FOLLOW_TODAY:
+        if (src / name).exists():
+            write(name, shift_text(_read(src / name), 7 * weeks_ahead(today)))
+    for name in COPIED:
+        if not (src / name).exists():
+            continue
+        if name.endswith(".json"):  # a fixture: its "as of" moves with the world
+            body = json.loads(_read(src / name))
+            write(name, _fixture(body, body.get("records", []), as_of_days))
+        else:
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / name, out / name)
+    committed = {}
+    if (src / "refreshed_at.txt").exists():
+        committed = dict(line.split("=", 1) for line in _read(src / "refreshed_at.txt").splitlines() if "=" in line)
+    refreshed = shift_text(committed.get("refreshed_at") or f"{monday(C.SAMPLE_ANCHOR_DATE)}T07:00", as_of_days)
+    first = monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=weeks[0])
+    end = monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=weeks[-1] + 1)
+    write("refreshed_at.txt", f"refreshed_at={refreshed}\nwindow_start={first}\nwindow_end={end}\n")
+
+
+def _build(dest: Path, today: date) -> None:
+    """The world for `today`, written into a temporary sibling folder that is renamed into place once it is whole
+    (so a world that exists is always complete)."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f"{dest.name}.tmp-{os.getpid()}-{threading.get_ident()}")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
-    for src in sorted(C.SAMPLE_DIR.rglob("*")):
-        if not src.is_file() or src in (C.SAMPLE_DIR / SEED_FILE, C.SAMPLE_DIR / RESULTS_FILE):
-            continue
-        out = tmp / src.relative_to(C.SAMPLE_DIR)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        raw = src.read_bytes()
-        try:
-            out.write_bytes(shift_text(raw.decode("utf-8"), days).encode("utf-8"))
-        except UnicodeDecodeError:  # not text: copied as it is
-            out.write_bytes(raw)
+    try:
+        _write_world(tmp, today)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     try:
         os.replace(tmp, dest)
     except OSError:
         shutil.rmtree(tmp, ignore_errors=True)
         if not dest.is_dir():
             raise
-        # another process put the same copy in place first: use theirs
+        # another process put the same world in place first: use theirs
 
 
 def _tidy(base: Path, keep: Path, now: float | None = None) -> None:
@@ -214,47 +511,60 @@ def _tidy(base: Path, keep: Path, now: float | None = None) -> None:
 
 
 def folder(today: date | None = None, root: Path | None = None) -> Path:
-    """The folder sample mode reads: data/sample/ when the setting is off or today is in the anchor's week,
-    otherwise a copy of it moved forward by whole weeks, kept in <root or the temp folder>/roundup-sample/.
-    Where no copy can be written, the sample is shown on its own dates."""
+    """The folder sample mode reads: the world for today's week, built once in <root or the temp
+    folder>/roundup-sample/ and reused; data/sample/ itself when the setting is off, or where no world can be
+    written (the sample is then shown on its own dates)."""
     if not C.SAMPLE_FOLLOWS_TODAY:
         return C.SAMPLE_DIR
-    weeks = weeks_ahead(today or _today())
-    if weeks <= 0:
-        return C.SAMPLE_DIR
+    today = today or _today()
+    if isinstance(today, datetime):
+        today = today.date()
     base = Path(root or tempfile.gettempdir()) / COPIES
-    dest = base / f"{signature()}-w{weeks}"
-    if dest.is_dir():
-        return dest
-    with _LOCK:
-        if not dest.is_dir():
-            try:
-                _build(dest, 7 * weeks)
-            except OSError:
-                return C.SAMPLE_DIR
-            _tidy(base, keep=dest)
+    weeks = window(today)
+    # Its first and last Monday: a change to C.SAMPLE_WEEKS_BACK or SAMPLE_WEEKS_AHEAD builds a new world.
+    first, last = (monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=k) for k in (weeks[0], weeks[-1]))
+    try:
+        dest = base / f"{signature()}-{first:%Y%m%d}-{last:%Y%m%d}"
+        if dest.is_dir():
+            return dest
+        with _LOCK:
+            if not dest.is_dir():
+                _build(dest, today)
+                _tidy(base, keep=dest)
+    except (OSError, ValueError, csv.Error):  # can't read the sample or write here: the sample on its own dates
+        return C.SAMPLE_DIR
     return dest
 
 
+def _seed_name() -> str:
+    """The world's seed is named after Roundup's code (the sample store, the rules and the needs it is built
+    with), so new code builds a new one in the same world."""
+    from .code_reload import code_stamp
+    digest = hashlib.sha256(repr(code_stamp(extra=())).encode("utf-8")).hexdigest()
+    return f"store_seed-{digest[:8]}.json"
+
+
 def seed_file(today: date | None = None, root: Path | None = None) -> Path:
-    """The store seed for folder(today): the committed one for data/sample/; for a moved copy, one built
-    once from the moved snapshot (sample_store.build_seed for the moved week) and kept in the copy, with the
-    copy's own rule results beside it (best effort)."""
+    """The store seed for folder(today): the committed one for data/sample/; for a world, one built once from
+    its snapshot (sample_store.build_seed, planted in the week after today's) and kept in the world, with the
+    world's own rule results beside it (best effort)."""
     from .store import SEED_FILE
     today = today or _today()
+    if isinstance(today, datetime):
+        today = today.date()
     where = folder(today, root)
     if where == C.SAMPLE_DIR:
         return C.SAMPLE_DIR / SEED_FILE
-    path = where / SEED_FILE
+    path = where / _seed_name()
     if path.exists():
         return path
     with _LOCK:
         if not path.exists():
             from . import data, sample_store
             snap = data.load_snapshot("sample", folder=where)
-            week = C.SAMPLE_ANCHOR_DATE + timedelta(days=7 * (weeks_ahead(today) + 1))
-            seed = sample_store.build_seed(snap.events, snap.staff, snap.window, week=week)
-            tmp = where / f".{SEED_FILE}.{os.getpid()}-{threading.get_ident()}.tmp"
+            seed = sample_store.build_seed(snap.events, snap.staff, snap.window,
+                                           week=monday(today) + timedelta(days=7))
+            tmp = where / f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp"
             tmp.write_text(json.dumps(seed, indent=1, default=str) + "\n", encoding="utf-8")
             os.replace(tmp, path)
             _save_rule_results(snap, path, where)
@@ -262,10 +572,9 @@ def seed_file(today: date | None = None, root: Path | None = None) -> Path:
 
 
 def _save_rule_results(snap, seed: Path, where: Path) -> None:
-    """The moved copy's rule results, as sample_data makes the committed ones (rulecache.save: the snapshot,
-    then the seed store's plans as a planner and as everyone else sees them), so the first page after a
-    restart that week reads them instead of working them out. Best effort: any failure leaves the rules to be
-    worked out as usual."""
+    """The world's rule results, as sample_data makes the committed ones (rulecache.save: the snapshot, then the
+    seed store's plans as a planner and as everyone else sees them), so the first page after a restart that week
+    reads them instead of working them out. Best effort: any failure leaves the rules to be worked out as usual."""
     try:
         from . import rulecache
         from .store import Store

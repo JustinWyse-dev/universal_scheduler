@@ -1,10 +1,13 @@
-"""The demo's sample follows today (roundup/sampleshift.py): sample mode reads a copy of data/sample/ moved
-forward by whole weeks, so today falls in the anchor's week. Every test pins today and builds its copies
-under a temporary folder; the committed sample is never changed. Invented data only."""
+"""The sample follows today (roundup/sampleshift.py): sample mode reads a world built from the sample's two
+template weeks, A (Dec 7-13, 2026) and B (Dec 14-20), taking turns week after week around today. Every test pins
+today and builds its worlds under a temporary folder; the committed sample is never changed. Invented data
+only."""
 from __future__ import annotations
 
 import json
 import os
+import shutil
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from types import SimpleNamespace
 
@@ -12,33 +15,60 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, planning, rules, sample_store, sampleshift, store
+from roundup import data, planning, rulecache, rules, sample_store, sampleshift, store
+from roundup.exports.common import SF_ID
 from roundup.salesforce import settings as sf_settings
 from roundup.sources import metabase
 from roundup.store import Store
 
-# A Wednesday 13 weeks after the anchor (Mon Dec 7, 2026). The moved copy runs Mar 1 to Apr 5, 2027, across
-# the change to daylight saving time on Sun Mar 14, 2027.
-FAR = date(2027, 3, 10)
-SHIFT = 91
-
-
-@pytest.fixture(scope="module")
-def moved(tmp_path_factory):
-    """The sample moved to follow a pinned today far ahead, built once for this file."""
-    root = tmp_path_factory.mktemp("copies")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
-        mp.setattr(data, "mountain_now", lambda: datetime.combine(FAR, time(9)))
-        mp.setattr(data, "mountain_today", lambda: FAR)
-        where = sampleshift.folder(FAR, root=root)
-        seed = sampleshift.seed_file(FAR, root=root)
-        yield SimpleNamespace(root=root, folder=where, seed=seed,
-                              snap=data.load_snapshot("sample", folder=where))
+ANCHOR_WEEK = date(2026, 12, 9)               # a Wednesday in template A's own week: the committed window
+DEC18, DEC25 = date(2026, 12, 18), date(2026, 12, 25)   # Fridays: in template B's own week, then an A week
+MAR10, MAR17 = date(2027, 3, 10), date(2027, 3, 17)     # Wednesdays across daylight saving time (Sun Mar 14)
+FAR = MAR17  # its seed is planted the week after (Mon Mar 22, 2027, a B week, as the committed seed's)
+SHIFT = 91   # days from template A to the A week of Mar 8, 2027
 
 
 def _day(value) -> date:
     return pd.Timestamp(value).date()
+
+
+def _monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+@pytest.fixture(scope="module")
+def worlds(tmp_path_factory):
+    """world(today): the world for a pinned today, built once for this file under a temporary folder."""
+    root = tmp_path_factory.mktemp("worlds")
+    built: dict[date, SimpleNamespace] = {}
+
+    def world(today: date) -> SimpleNamespace:
+        if today not in built:
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+                where = sampleshift.folder(today, root=root)
+            assert where != C.SAMPLE_DIR
+            built[today] = SimpleNamespace(today=today, root=root, folder=where,
+                                           snap=data.load_snapshot("sample", folder=where))
+        return built[today]
+
+    return world
+
+
+def _seed(today: date, root, monkeypatch) -> object:
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(today, time(9)))
+    monkeypatch.setattr(data, "mountain_today", lambda: today)
+    return sampleshift.seed_file(today, root=root)
+
+
+@pytest.fixture(scope="module")
+def seeded(worlds):
+    """FAR's world with its own seed and rule results, made as the first page that week makes them."""
+    w = worlds(FAR)
+    with pytest.MonkeyPatch.context() as mp:
+        seed = _seed(FAR, w.root, mp)
+    return SimpleNamespace(**vars(w), seed=seed)
 
 
 # ---------------------------------------------------------------------------
@@ -49,9 +79,9 @@ def test_weeks_ahead_puts_today_on_its_own_weekday_in_the_anchors_week():
     assert sampleshift.weeks_ahead(anchor) == 0
     assert sampleshift.weeks_ahead(anchor + timedelta(days=6)) == 0
     assert sampleshift.weeks_ahead(anchor + timedelta(days=7)) == 1
-    assert sampleshift.weeks_ahead(FAR) == SHIFT // 7
+    assert sampleshift.weeks_ahead(MAR10) == SHIFT // 7
     assert sampleshift.weeks_ahead(anchor - timedelta(days=30)) == 0  # never back before the anchor
-    for today in (date(2027, 1, 5), FAR, date(2027, 7, 4), date(2028, 2, 29)):
+    for today in (date(2027, 1, 5), MAR10, date(2027, 7, 4), date(2028, 2, 29)):
         start = anchor + timedelta(weeks=sampleshift.weeks_ahead(today))
         assert start.weekday() == 0 and start <= today < start + timedelta(days=7)
 
@@ -72,6 +102,7 @@ def test_weeks_ahead_puts_today_on_its_own_weekday_in_the_anchors_week():
     ("Week of Dec 28", 7, "Week of Jan 04"),
     ("Week of Jan 04", 7, "Week of Jan 11"),
     ("Week of Dec 7", SHIFT, "Week of Mar 8"),
+    ("Week of Dec 14", -14, "Week of Nov 30"),                            # a template B week moved back
     ("x,SAMPLE00001,Winter Session 1 (6 Weeks),2026-11-30T00:00:00,2027-01-04T00:00:00,True", 7,
      "x,SAMPLE00001,Winter Session 1 (6 Weeks),2026-12-07T00:00:00,2027-01-11T00:00:00,True"),
 ])
@@ -87,44 +118,291 @@ def test_shift_text_leaves_everything_else_alone():
 
 
 # ---------------------------------------------------------------------------
-# The moved copy
+# The weeks: which template each real week is, and the ids its copies get
 # ---------------------------------------------------------------------------
-def test_the_moved_window_covers_today_and_keeps_every_event(moved, sample_snapshot):
-    assert moved.folder.parent == moved.root / sampleshift.COPIES and moved.folder.name.endswith("-w13")
-    first, last = (date.fromisoformat(d) for d in moved.snap.window)
-    assert first <= FAR <= last
-    assert (first, last) == tuple(date.fromisoformat(d) + timedelta(days=SHIFT) for d in sample_snapshot.window)
-    assert len(moved.snap.events) == len(sample_snapshot.events)
-    # Every event at the same wall time, whole weeks later (instants included, across daylight saving time).
-    shifted = (sample_snapshot.events["start"] + pd.Timedelta(days=SHIFT)).sort_values().tolist()
-    assert moved.snap.events["start"].sort_values().tolist() == shifted
-    assert data.app_today(moved.snap.events, "sample", moved.snap.window) == FAR
+def test_each_real_week_takes_its_template_and_ids_of_its_own():
+    assert [sampleshift.week_index(d) for d in (date(2026, 11, 29), date(2026, 11, 30), C.SAMPLE_ANCHOR_DATE,
+                                                date(2026, 12, 13), date(2026, 12, 14), DEC25, MAR17)] == \
+        [-2, -1, 0, 0, 1, 2, 14]
+    assert [k % sampleshift.TEMPLATES for k in (-1, 0, 1, 2, 13, 14)] == [1, 0, 1, 0, 1, 0]
+    assert sampleshift.week_no(1) == sampleshift.week_no(0) + 1
+    assert sampleshift.EPOCH + timedelta(weeks=sampleshift.week_no(0)) == C.SAMPLE_ANCHOR_DATE
+    # A Salesforce record Id stays one: 18 characters, its own prefix, the week in the middle.
+    week = sampleshift.week_no(14)
+    tiled = sampleshift.tile_id("a1WS00000000000017", week)
+    assert tiled == f"a1WS{week:05d}000000017" and SF_ID.match(tiled) and len(tiled) == 18
+    assert SF_ID.match(sampleshift.tile_id("a1WS00000000017", week))  # a 15-character Id too
+    assert sampleshift.tile_id("SAMPLE00001", week) == f"SAMPLE00001-W{week}"
+    assert sampleshift.tile_id("R-S00006", week) != sampleshift.tile_id("R-S00006", week + 1)
+    assert sampleshift.tile_id("", week) == "" and sampleshift.tile_id(None, week) is None
+    # A row's home day, read as shift_text reads dates: an instant is its Utah date (6 PM is 1 AM UTC).
+    assert sampleshift.home_day("2026-12-09T01:00:00.000+0000") == date(2026, 12, 8)
+    assert sampleshift.home_day("2026-12-08T00:00:00Z") == date(2026, 12, 8)  # a Salesforce date field
+    assert sampleshift.home_day("2026-12-08T23:30:00") == date(2026, 12, 8)  # Utah wall time
+    assert sampleshift.home_day("2026-12-08") == date(2026, 12, 8)
+    assert sampleshift.home_day("") is None and sampleshift.home_day("TBD") is None
+
+
+def test_every_sample_file_is_tiled_copied_or_generated():
+    """Each file in data/sample is in exactly one list, so a new sample file fails here until it is placed."""
+    lists = (sampleshift.TILED, sampleshift.REKEYED, sampleshift.FOLLOW_TODAY, sampleshift.COPIED,
+             sampleshift.WRITTEN, sampleshift.DERIVED)
+    named = [name for names in lists for name in names]
+    assert len(named) == len(set(named)), "a file is in two lists"
+    files = sorted(p.relative_to(C.SAMPLE_DIR).as_posix() for p in C.SAMPLE_DIR.rglob("*") if p.is_file())
+    assert files == sorted(named)
+    assert sampleshift.DERIVED == (store.SEED_FILE, rulecache.RESULTS_FILE)
+    assert set(sampleshift.REKEYED["salesforce/volunteer_signup_counts.json"][1:]) <= set(sampleshift.TILED)
+
+
+# ---------------------------------------------------------------------------
+# The world
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("today", [ANCHOR_WEEK, DEC18, MAR10])
+def test_the_world_covers_the_weeks_around_today(worlds, today, monkeypatch):
+    w = worlds(today)
+    first = _monday(today) - timedelta(weeks=C.SAMPLE_WEEKS_BACK)
+    end = _monday(today) + timedelta(weeks=C.SAMPLE_WEEKS_AHEAD + 1)
+    assert w.snap.window == (first.isoformat(), end.isoformat())
+    assert w.folder.parent == w.root / sampleshift.COPIES
+    last = end - timedelta(weeks=1)
+    assert w.folder.name == f"{sampleshift.signature()}-{first:%Y%m%d}-{last:%Y%m%d}"
+    days = w.snap.events["start"].dt.date
+    assert days.min() == first and days.max() < end
+    monkeypatch.setattr(data, "mountain_today", lambda: today)
+    assert data.app_today(w.snap.events, "sample", w.snap.window) == today
+    # "As of" Monday of today's week at 7:00 in Utah, as the sample is the anchor's Monday: every source alike.
+    refreshed = sampleshift.shift_text("2026-12-07T07:00-07:00", 7 * sampleshift.week_index(today))
+    assert w.snap.refreshed_at == refreshed and refreshed.startswith(_monday(today).isoformat())
+    assert {s.as_of for s in w.snap.salesforce.values()} == {refreshed}
+    for name in [n for n in (*sampleshift.TILED, *sampleshift.REKEYED, *sampleshift.COPIED) if n.endswith(".json")]:
+        assert json.loads((w.folder / name).read_text(encoding="utf-8"))["as_of"] == refreshed, name
     # The committed sample is untouched.
     committed = (C.SAMPLE_DIR / "refreshed_at.txt").read_text(encoding="utf-8")
-    assert f"window_start={sample_snapshot.window[0]}" in committed
+    assert "window_start=2026-11-30" in committed and "refreshed_at=2026-12-07T07:00-07:00" in committed
 
 
-def test_every_planted_rule_hit_moves_by_the_same_whole_weeks(moved, sample_snapshot):
-    def hits(s, shift=0):
-        found = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
-        return sorted((r, sev, _day(d) + timedelta(days=shift))
-                      for r, sev, d in zip(found["rule_id"], found["severity"], found["date"]))
+def test_a_window_of_another_length_is_a_world_of_its_own(worlds, monkeypatch):
+    """More weeks ahead (or back) builds a new world that same week, never the shorter one already built."""
+    w = worlds(DEC18)
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    monkeypatch.setattr(C, "SAMPLE_WEEKS_AHEAD", C.SAMPLE_WEEKS_AHEAD + 1)
+    longer = sampleshift.folder(DEC18, root=w.root)
+    assert longer != w.folder and longer.parent == w.folder.parent
+    snap = data.load_snapshot("sample", folder=longer)
+    assert snap.window == (w.snap.window[0], (date.fromisoformat(w.snap.window[1]) + timedelta(weeks=1)).isoformat())
+    assert snap.events["start"].max() > w.snap.events["start"].max()
 
-    before = hits(sample_snapshot, SHIFT)
-    assert before and hits(moved.snap) == before
+
+def test_the_anchors_own_week_holds_the_committed_bookings(worlds, sample_snapshot):
+    """Template A's and B's own weeks hold the sample's rows as committed, every column but the ids."""
+    w = worlds(ANCHOR_WEEK)
+
+    def rows(snap) -> Counter:
+        e = snap.events
+        e = e[(e["start"] >= pd.Timestamp("2026-12-07")) & (e["start"] < pd.Timestamp("2026-12-21"))]
+        e = e.drop(columns=["event_id", "source_id", "web_link"])
+        return Counter(e.astype(str).apply("|".join, axis=1))
+
+    committed = rows(sample_snapshot)
+    assert sum(committed.values()) > 400 and rows(w.snap) == committed
 
 
-def test_the_moved_seed_fits_the_moved_snapshot(moved):
-    seed = json.loads(moved.seed.read_text(encoding="utf-8"))
-    ids = {r["event_id"] for rows in seed.values() for r in rows if isinstance(r, dict) and r.get("event_id")}
-    assert ids and ids <= set(moved.snap.events["event_id"])
-    week = C.SAMPLE_ANCHOR_DATE + timedelta(days=SHIFT + 7)  # the planted week, moved
+@pytest.mark.parametrize("first, second", [(DEC18, DEC25), (MAR10, MAR17)])
+def test_a_date_keeps_its_bookings_and_ids_when_the_window_moves(worlds, first, second):
+    """On every date both windows cover, the same bookings with the same ids: a plan made for next week is still
+    on its booking after Monday."""
+    a, b = worlds(first), worlds(second)
+    lo = pd.Timestamp(max(a.snap.window[0], b.snap.window[0]))
+    hi = pd.Timestamp(min(a.snap.window[1], b.snap.window[1]))
+    assert (hi - lo).days == 7 * (C.SAMPLE_WEEKS_BACK + C.SAMPLE_WEEKS_AHEAD)
+
+    def bookings(w) -> set:
+        e = w.snap.events
+        e = e[(e["start"] >= lo) & (e["start"] < hi)]
+        # A school visit's source_id names its row in the file, and here that is the world's own file, which
+        # starts on another week once the window moves. What plans hold is its event_id.
+        source = e["source_id"].str.replace(r"^(school_district\.csv) row \d+$", r"\1", regex=True)
+        return set(zip(e["event_id"], source, e["title"], e["start"], e["end"], e["staff"].map(tuple)))
+
+    one, two = bookings(a), bookings(b)
+    assert len(one) > 900 and one == two
+
+
+def test_ids_are_unique_and_salesforce_ids_stay_valid(worlds):
+    w = worlds(DEC18)
+    assert not w.snap.events["event_id"].duplicated().any()
+    for name, spec in sampleshift.TILED.items():
+        if not name.endswith(".csv"):
+            continue
+        rows = pd.read_csv(w.folder / name, dtype=str, keep_default_na=False)
+        for column in spec.ids:
+            assert rows[column].is_unique, (name, column)
+    tiled = {}
+    for name, spec in sampleshift.TILED.items():
+        if not name.endswith(".json"):
+            continue
+        template = json.loads((C.SAMPLE_DIR / name).read_text(encoding="utf-8"))["records"]
+        records = tiled[name] = json.loads((w.folder / name).read_text(encoding="utf-8"))["records"]
+        ids = [r["Id"] for r in records]
+        assert ids and len(ids) == len(set(ids)), name
+        # A Salesforce record Id stays one, 18 characters with its object's prefix; any other id gets the week.
+        prefixes = {r["Id"][:3] for r in template if SF_ID.match(r["Id"])}
+        others = {r["Id"] for r in template if not SF_ID.match(r["Id"])}
+        for i in ids:
+            assert (SF_ID.match(i) and len(i) == 18 and i[:3] in prefixes) or i.rsplit("-W", 1)[0] in others, i
+        assert all(r["attributes"]["url"].endswith(f"/{r['Id']}") for r in records), name
+        if "Name" in spec.ids:
+            assert len({r["Name"] for r in records}) == len(records), name
+    # Every sign-up count is a tiled shift's, one each; the shifts still point at the same opportunities.
+    shifts = tiled["salesforce/volunteer_occurrences.json"]
+    counts = json.loads((w.folder / "salesforce/volunteer_signup_counts.json").read_text(encoding="utf-8"))
+    assert sorted(r["Occurrence__c"] for r in counts["records"]) == sorted(r["Id"] for r in shifts)
+    assert counts["totalSize"] == len(shifts)
+    template = json.loads((C.SAMPLE_DIR / "salesforce/volunteer_occurrences.json").read_text(encoding="utf-8"))
+    for field in ("Volunteer_Opportunity__c", "Location__c", "Volunteer_Coordinator__c"):
+        assert {r[field] for r in shifts} == {r[field] for r in template["records"]}
+    # A lodge stay is the same reservation in the Metabase copy and in GoMeddo's.
+    lodge = pd.read_csv(w.folder / "lodge.csv", dtype=str, keep_default_na=False)["name"]
+    rooms = {r["Name"] for r in tiled["salesforce/gomeddo_reservations.json"]
+             if r["B25__Resource__r"]["B25__Resource_Type__r"]["Name"] in C.GOMEDDO_LODGE_RESOURCE_TYPES}
+    assert set(lodge) == rooms and lodge.is_unique
+
+
+def test_each_week_is_its_template_week_moved(worlds, sample_snapshot):
+    """A full A week and a full B week have exactly the rule hits of the committed Dec 7 and Dec 14 weeks (25 and 12
+    when this was written), so every week shows its conflicts."""
+    w = worlds(DEC25)  # Dec 14 to Jan 17: Dec 21 is an A week inside it, Dec 28 a B week
+
+    def by_week(snap) -> dict[date, Counter]:
+        found = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window)
+        out: dict[date, Counter] = {}
+        for rule, severity, day in zip(found["rule_id"], found["severity"], found["date"]):
+            out.setdefault(_monday(_day(day)), Counter())[(rule, severity)] += 1
+        return out
+
+    committed, tiled = by_week(sample_snapshot), by_week(w.snap)
+    a, b = committed[date(2026, 12, 7)], committed[date(2026, 12, 14)]
+    assert sum(a.values()) and sum(b.values()) and a != b
+    assert tiled[date(2026, 12, 21)] == a and tiled[date(2026, 12, 28)] == b
+
+
+def test_staff_and_resources_do_not_change_with_the_window(worlds):
+    a, b = worlds(DEC18), worlds(DEC25)
+    assert [sampleshift.week_index(date.fromisoformat(w.snap.window[0])) % 2 for w in (a, b)] == [0, 1]
+    columns = ["staff_id", "name", "department", "role", "hourly"]
+
+    def staff(w):
+        return w.snap.staff[columns].sort_values("staff_id").reset_index(drop=True)
+
+    def resources(w):
+        return w.snap.resources.sort_values("resource_id").reset_index(drop=True)
+
+    assert len(staff(a)) > 30
+    pd.testing.assert_frame_equal(staff(a), staff(b))
+    pd.testing.assert_frame_equal(resources(a), resources(b))
+
+
+def test_rows_outside_the_template_weeks_are_left_out_by_name(worlds, sample_snapshot):
+    """Of the bookings on the template weeks' days, the world leaves out exactly the three that start before
+    template A: the six-week session banner, a lodge resident's stay and a Sunday-to-Tuesday ski training."""
+    w = worlds(ANCHOR_WEEK)  # Nov 30 to Jan 3: the committed sample's window
+    lo, hi = pd.Timestamp("2026-12-07"), pd.Timestamp("2026-12-21")
+
+    def on_the_template_days(snap) -> Counter:
+        e = snap.events[(snap.events["start"] < hi) & (snap.events["end"] > lo)]
+        return Counter(zip(e["source"], e["title"], e["start"], e["end"]))
+
+    committed, world = on_the_template_days(sample_snapshot), on_the_template_days(w.snap)
+    gone = sorted((source, title) for source, title, _, _ in (committed - world).elements())
+    assert gone == [("lodge", "Lodge Room 201 – Resident"), ("outlook", "New Hire Ski Training"),
+                    ("outlook", "Winter Session 1 (6 Weeks)")]
+    assert not world - committed
+    # Lodge rooms are listed from stays: the rooms only the left-out stays used aren't in the world.
+    left_out = set(sample_snapshot.resources["resource_id"]) - set(w.snap.resources["resource_id"])
+    assert left_out == {"Lodge Room 104", "Lodge Room 105", "Lodge Room 201"}
+    assert not set(w.snap.resources["resource_id"]) - set(sample_snapshot.resources["resource_id"])
+    # A Sunday-to-Wednesday stay comes once each A week, and never runs into its next copy.
+    ev = w.snap.events
+    stays = ev[(ev["source"] == "lodge") & (ev["start"].dt.weekday == 6) & (ev["end"].dt.weekday == 2)]
+    stays = stays.sort_values("start")
+    a_weeks = [k for k in sampleshift.window(ANCHOR_WEEK) if k % 2 == 0]
+    assert [sampleshift.week_index(d) for d in stays["start"].dt.date] == a_weeks
+    assert stays["event_id"].is_unique and (stays["start"].iloc[1:].values >= stays["end"].iloc[:-1].values).all()
+
+
+def test_the_world_reads_only_data_sample(tmp_path, monkeypatch):
+    """Built from data/sample only: with every file name the sample has also in the real data folder, marked,
+    nothing of the real folder gets into the world, and nothing there changes."""
+    raw = tmp_path / "raw"
+    mark = "INVENTED-MARK-not-from-data-sample"
+    for path in C.SAMPLE_DIR.rglob("*"):
+        if path.is_file():
+            copy = raw / path.relative_to(C.SAMPLE_DIR)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix == ".json":
+                copy.write_text(json.dumps({"as_of": mark, "records": [{"Id": mark, "Name": mark}]}), encoding="utf-8")
+            else:
+                copy.write_text(path.read_text(encoding="utf-8").replace("Sample", mark) + f"\n{mark}\n",
+                                encoding="utf-8")
+    (raw / "manual").mkdir()
+    (raw / "manual" / "handson.csv").write_text(f"date,shift\n2026-12-08,{mark}\n", encoding="utf-8")
+    before = {p: p.read_bytes() for p in raw.rglob("*") if p.is_file()}
+    monkeypatch.setattr(C, "RAW_DIR", raw)
+    monkeypatch.setattr(C, "MANUAL_DIR", raw / "manual")
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    where = sampleshift.folder(DEC18, root=tmp_path / "worlds")
+    built = [p for p in where.rglob("*") if p.is_file()]
+    assert where.parent.parent == tmp_path / "worlds" and len(built) > 15
+    assert not [p.name for p in built if mark in p.read_text(encoding="utf-8")]
+    assert {p: p.read_bytes() for p in raw.rglob("*") if p.is_file()} == before
+
+
+def test_world_id_ignores_line_endings_and_derived_files(tmp_path, monkeypatch):
+    copy = tmp_path / "sample"
+    shutil.copytree(C.SAMPLE_DIR, copy)
+    monkeypatch.setattr(C, "SAMPLE_DIR", copy)
+    first = sampleshift.world_id()
+    texts = [p for p in copy.rglob("*") if p.is_file() and p.suffix in (".csv", ".json", ".txt")]
+    for path in texts:  # a Linux checkout
+        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+    assert sampleshift.world_id() == first
+    for path in texts:  # a Windows checkout
+        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert sampleshift.world_id() == first
+    # The store seed and the rule results are made from the rest: a new one never makes a new world.
+    (copy / store.SEED_FILE).write_text("{}", encoding="utf-8")
+    (copy / rulecache.RESULTS_FILE).unlink()
+    assert sampleshift.world_id() == first
+    # A changed booking does, and so does a new way of tiling.
+    lodge = copy / "lodge.csv"
+    lodge.write_bytes(lodge.read_bytes().replace(b"R-S00006", b"R-S000016"))
+    changed = sampleshift.world_id()
+    assert changed != first
+    monkeypatch.setattr(sampleshift, "TILING_VERSION", sampleshift.TILING_VERSION + 1)
+    assert sampleshift.world_id() not in (first, changed)
+
+
+# ---------------------------------------------------------------------------
+# The world's store seed and rule results
+# ---------------------------------------------------------------------------
+def _seed_ids(seed_path) -> set[str]:
+    seed = json.loads(seed_path.read_text(encoding="utf-8"))
+    return {r["event_id"] for rows in seed.values() for r in rows if isinstance(r, dict) and r.get("event_id")}
+
+
+def test_the_worlds_seed_fits_its_snapshot(seeded):
+    assert seeded.seed.parent == seeded.folder and seeded.seed.name.startswith("store_seed-")
+    ids = _seed_ids(seeded.seed)
+    assert ids and ids <= set(seeded.snap.events["event_id"])
+    seed = json.loads(seeded.seed.read_text(encoding="utf-8"))
+    week = _monday(FAR) + timedelta(days=7)  # planted in the week after today's
     assert {r["day"] for r in seed["duties"]} <= {str(week + timedelta(days=i)) for i in range(5)}
     assert {r["source_as_of"] for r in seed["change_requests"]} == {f"{week - timedelta(days=7)}T07:00"}
-    db, committed = Store.open("sample", seed=moved.seed), Store.open("sample", seed=C.SAMPLE_DIR / store.SEED_FILE)
-    assert {t: len(db.rows(t)) for t in store.TABLES} == {t: len(committed.rows(t)) for t in store.TABLES}
-    # The same three planted conflicts as the committed demo (tests/test_store.py).
-    s = moved.snap
+    db, committed = Store.open("sample", seed=seeded.seed), Store.open("sample", seed=C.SAMPLE_DIR / store.SEED_FILE)
+    assert {t for t in store.TABLES if len(db.rows(t))} == {t for t in store.TABLES if len(committed.rows(t))}
+    # The same three planted conflicts as the committed sample (tests/test_store.py).
+    s = seeded.snap
     plans = planning.Plans.from_store(db)
     merged = planning.merge(s.events, plans, s.staff)
     found = rules.run_all_checks(merged, s.staff, planning.resources_with(s.resources, merged, plans), s.window,
@@ -134,16 +412,28 @@ def test_the_moved_seed_fits_the_moved_snapshot(moved):
     assert sorted(new["rule_id"]) == ["horse_unavailable", "on_time_off", "vehicle_double_booked"]
 
 
-def test_the_moved_copy_has_its_own_rule_results_and_they_give_a_full_runs_answer(moved, monkeypatch):
-    """Built with the seed, from the moved files (the committed rule_results.json is never copied: moved, its
-    hits would sit on days their keys weren't made for). Read back in a fresh process, they answer as every
-    check over the whole schedule does, with nothing worked out again."""
-    from roundup import catalog, rulecache
-    assert (moved.folder / rulecache.RESULTS_FILE).exists()
+def test_a_seed_planted_on_an_a_week_fits_its_world_too(worlds, monkeypatch):
+    """Mar 10, 2027 is in a B week, so its seed is planted on the A week after it."""
+    w = worlds(MAR10)
+    monkeypatch.setattr(sampleshift, "_save_rule_results", lambda *a: None)  # only the seed, here
+    seed = _seed(MAR10, w.root, monkeypatch)
+    week = _monday(MAR10) + timedelta(days=7)
+    assert sampleshift.week_index(week) % 2 == 0
+    ids = _seed_ids(seed)
+    assert ids and ids <= set(w.snap.events["event_id"])
+    duties = json.loads(seed.read_text(encoding="utf-8"))["duties"]
+    assert duties and {r["day"] for r in duties} <= {str(week + timedelta(days=i)) for i in range(5)}
+
+
+def test_the_world_has_its_own_rule_results_and_they_give_a_full_runs_answer(seeded, monkeypatch):
+    """Made with the seed, from the world's files (the committed rule_results.json is never copied). Read back
+    in a fresh process, they answer as every check over the whole schedule does, with nothing worked out again."""
+    from roundup import catalog
+    assert (seeded.folder / rulecache.RESULTS_FILE).exists()
     rulecache.clear()  # as in a process that just started: only the file
-    assert rulecache.load(moved.folder) > 0  # a moved copy of the committed file would be refused (0)
-    s = moved.snap
-    plans = planning.Plans.from_store(Store.open("sample", seed=moved.seed))
+    assert rulecache.load(seeded.folder) > 0
+    s = seeded.snap
+    plans = planning.Plans.from_store(Store.open("sample", seed=seeded.seed))
 
     def full_run(*args, plans=None):
         with monkeypatch.context() as mp:
@@ -164,14 +454,12 @@ def test_the_moved_copy_has_its_own_rule_results_and_they_give_a_full_runs_answe
     assert rulecache.STATS["fallbacks"] == 0 and rulecache.STATS["reused"] > 0
 
 
-def test_a_failure_saving_the_moved_rule_results_never_stops_the_seed(moved, monkeypatch, tmp_path):
-    from roundup import rulecache
+def test_a_failure_saving_the_worlds_rule_results_never_stops_the_seed(seeded, monkeypatch, tmp_path):
     copy = tmp_path / "copy"
-    copy.mkdir()
-    for src in moved.folder.rglob("*"):
-        if src.is_file() and src.name not in (store.SEED_FILE, rulecache.RESULTS_FILE):
-            (copy / src.relative_to(moved.folder)).parent.mkdir(parents=True, exist_ok=True)
-            (copy / src.relative_to(moved.folder)).write_bytes(src.read_bytes())
+    for src in seeded.folder.rglob("*"):
+        if src.is_file() and not src.name.startswith("store_seed") and src.name != rulecache.RESULTS_FILE:
+            (copy / src.relative_to(seeded.folder)).parent.mkdir(parents=True, exist_ok=True)
+            (copy / src.relative_to(seeded.folder)).write_bytes(src.read_bytes())
     monkeypatch.setattr(sampleshift, "folder", lambda today=None, root=None: copy)
 
     def broken(*a, **k):
@@ -179,59 +467,83 @@ def test_a_failure_saving_the_moved_rule_results_never_stops_the_seed(moved, mon
 
     monkeypatch.setattr(rulecache, "save", broken)
     seed = sampleshift.seed_file(FAR)
-    assert seed == copy / store.SEED_FILE and seed.read_bytes() == moved.seed.read_bytes()
+    assert seed == copy / seeded.seed.name and seed.read_bytes() == seeded.seed.read_bytes()
     assert not (copy / rulecache.RESULTS_FILE).exists()  # the rules are then simply worked out
 
 
-def test_the_copy_is_built_once_and_reused(moved, monkeypatch):
-    monkeypatch.setattr(sampleshift, "_build", lambda *a: pytest.fail("built the copy again"))
-    assert sampleshift.folder(FAR, root=moved.root) == moved.folder
-    assert sampleshift.folder(FAR + timedelta(days=4), root=moved.root) == moved.folder  # same week, Sunday
-    assert sampleshift.seed_file(FAR, root=moved.root) == moved.seed
-    assert not [p for p in moved.folder.parent.iterdir() if ".tmp" in p.name]
+def test_a_world_is_built_once_and_reused(seeded, monkeypatch):
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    monkeypatch.setattr(sampleshift, "_build", lambda *a: pytest.fail("built the world again"))
+    assert sampleshift.folder(FAR, root=seeded.root) == seeded.folder
+    assert sampleshift.folder(FAR + timedelta(days=4), root=seeded.root) == seeded.folder  # same week, Sunday
+    assert sampleshift.seed_file(FAR, root=seeded.root) == seeded.seed
+    assert not [p for p in seeded.folder.parent.iterdir() if ".tmp" in p.name]
+    assert not [p for p in seeded.folder.iterdir() if p.name.endswith(".tmp")]
+    # New code makes a new seed (and rule results) in the same world: its dates and ids don't change.
+    monkeypatch.setattr(sampleshift, "_seed_name", lambda: "store_seed-newcode0.json")
+    monkeypatch.setattr(sampleshift, "_save_rule_results", lambda *a: None)
+    newer = sampleshift.seed_file(FAR, root=seeded.root)
+    try:
+        assert newer == seeded.folder / "store_seed-newcode0.json" and newer.read_bytes() == seeded.seed.read_bytes()
+    finally:
+        newer.unlink()
 
 
 def test_copies_older_than_eight_days_are_tidied_away(tmp_path):
-    now = datetime.combine(FAR, time(9)).timestamp()
+    now = datetime.combine(MAR10, time(9)).timestamp()
     base = tmp_path / sampleshift.COPIES
-    ages = {"old-w12": 9, "half-built-w12.tmp-1-2": 20, "recent-w12": 1, "new-w13": 30}
+    ages = {"old-20270222": 9, "half-built-20270222.tmp-1-2": 20, "recent-20270301": 1, "new-20270308": 30}
     for name, days in ages.items():
         (base / name).mkdir(parents=True)
         os.utime(base / name, (now - days * 86400, now - days * 86400))
-    sampleshift._tidy(base, keep=base / "new-w13", now=now)
-    assert sorted(p.name for p in base.iterdir()) == ["new-w13", "recent-w12"]
+    sampleshift._tidy(base, keep=base / "new-20270308", now=now)
+    assert sorted(p.name for p in base.iterdir()) == ["new-20270308", "recent-20270301"]
 
 
-def test_sample_mode_reads_the_moved_copy_everywhere(moved, monkeypatch):
-    monkeypatch.setattr(sampleshift, "folder", lambda today=None, root=None: moved.folder)
+def test_sample_mode_reads_the_world_everywhere(seeded, monkeypatch):
+    monkeypatch.setattr(sampleshift, "folder", lambda today=None, root=None: seeded.folder)
     monkeypatch.setattr(C, "SF_MODE", "")
-    assert data.load_snapshot("sample").folder == moved.folder
-    reader, _ = sf_settings.get_reader("sample", moved.folder)
-    assert reader.folder == moved.folder / "salesforce"
+    monkeypatch.setattr(data, "mountain_today", lambda: FAR)
+    assert data.load_snapshot("sample").folder == seeded.folder
+    reader, _ = sf_settings.get_reader("sample", seeded.folder)
+    assert reader.folder == seeded.folder / "salesforce"
     days = {_day(r["Start_Date__c"]) for r in reader.offerings()}
-    assert min(days) == date.fromisoformat(moved.snap.window[0])
+    assert min(days) == date.fromisoformat(seeded.snap.window[0])
+    # Past group bookings follow today by whole weeks.
     history, committed = data.load_group_history("sample"), metabase.load_group_history(C.SAMPLE_DIR)
     assert len(history) == len(committed) > 0
-    assert [_day(d) for d in history["date"]] == [_day(d) + timedelta(days=SHIFT) for d in committed["date"]]
-    assert sampleshift.seed_file(FAR) == moved.seed  # Store.open("sample")'s default seed
+    moved = 7 * sampleshift.weeks_ahead(FAR)
+    assert [_day(d) for d in history["date"]] == [_day(d) + timedelta(days=moved) for d in committed["date"]]
+    assert sampleshift.seed_file(FAR) == seeded.seed  # Store.open("sample")'s default seed
     # Salesforce sample records asked for in real mode stay the committed ones.
     monkeypatch.setattr(C, "SF_MODE", "sample")
     assert sf_settings.get_reader("real", C.RAW_DIR)[0].folder == C.SF_SAMPLE_DIR
 
 
-def test_without_the_setting_or_in_the_anchors_week_it_is_the_committed_sample(monkeypatch, tmp_path):
+def test_without_the_setting_it_is_the_committed_sample(worlds, monkeypatch, tmp_path):
     monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", False)
     assert sampleshift.folder(FAR, root=tmp_path) == C.SAMPLE_DIR
     assert sampleshift.seed_file(FAR, root=tmp_path) == C.SAMPLE_DIR / store.SEED_FILE
-    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
-    in_week = C.SAMPLE_ANCHOR_DATE + timedelta(days=5)
-    assert sampleshift.folder(in_week, root=tmp_path) == C.SAMPLE_DIR
-    assert sampleshift.seed_file(in_week, root=tmp_path) == C.SAMPLE_DIR / store.SEED_FILE
     assert not (tmp_path / sampleshift.COPIES).exists()
+    # With it on, the anchor's own week is a world too: the same ids every week.
+    assert worlds(ANCHOR_WEEK).folder.parent.name == sampleshift.COPIES
+
+
+def test_where_no_world_can_be_written_it_is_the_committed_sample(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+
+    def full(out, today):
+        (out / "half.csv").write_text("date\n", encoding="utf-8")
+        raise OSError("invented failure: the disk is full")
+
+    monkeypatch.setattr(sampleshift, "_write_world", full)
+    assert sampleshift.folder(FAR, root=tmp_path) == C.SAMPLE_DIR
+    assert sampleshift.seed_file(FAR, root=tmp_path) == C.SAMPLE_DIR / store.SEED_FILE
+    assert list((tmp_path / sampleshift.COPIES).iterdir()) == []  # nothing half-built is left
 
 
 def test_the_snapshot_stamp_changes_the_monday_the_sample_moves(monkeypatch):
-    # Pages that cache by the stamp alone must not keep last week's copy on a server that runs across a Monday.
+    # Pages that cache by the stamp alone must not keep last week's world on a server that runs across a Monday.
     monkeypatch.setattr(C, "SF_MODE", "")
 
     def stamps(follows: bool) -> list[float]:
@@ -252,3 +564,13 @@ def test_the_default_week_builds_exactly_the_committed_seed(sample_snapshot):
     built = sample_store.build_seed(s.events, s.staff, s.window)
     committed = json.loads((C.SAMPLE_DIR / store.SEED_FILE).read_text(encoding="utf-8"))
     assert json.loads(json.dumps(built, default=str)) == committed
+
+
+def test_school_and_ski_rows_keep_their_ids_in_every_world(worlds):
+    """Their ids hash their own dates and what they are, never where a row sits in the file."""
+    a, b = worlds(DEC18), worlds(DEC25)
+    lo, hi = pd.Timestamp(b.snap.window[0]), pd.Timestamp(a.snap.window[1])
+    for source in ("school_district", "ski_schedule", "equestrian_schedule"):
+        ids = [set(w.snap.events.loc[(w.snap.events["source"] == source) & (w.snap.events["start"] >= lo)
+                                     & (w.snap.events["start"] < hi), "event_id"]) for w in (a, b)]
+        assert ids[0] and ids[0] == ids[1], source
