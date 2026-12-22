@@ -98,15 +98,21 @@ def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plan
 
 def load_planned(mode: str, role: str, db: rstore.Store | None = None):
     """The snapshot with Roundup's plans in it, as `role` sees them: drafts only for a role that can
-    publish them (as in shift-scheduling tools, everyone else sees a plan once it's published)."""
+    publish them (as in shift-scheduling tools, everyone else sees a plan once it's published).
+
+    The plans and their fingerprint are read as one picture (Store.reading): a write landing between the two
+    would otherwise keep the schedule from before it under the new fingerprint, and every page and the TV board
+    would show it until the next write."""
     stamp = data.snapshot_stamp(mode)
     db = db or open_store(mode)
-    plans = planning.Plans.from_store(db)
+    with db.reading():
+        fingerprint = db.fingerprint()
+        plans = planning.Plans.from_store(db)
     if not rstore.can(role, "publish"):
         plans = plans.published_only()
     if plans.empty:
         return (*_load(mode, stamp, _today_key()), plans)
-    key = f"{db.fingerprint()}-{'all' if rstore.can(role, 'publish') else 'pub'}"
+    key = f"{fingerprint}-{'all' if rstore.can(role, 'publish') else 'pub'}"
     return (*_with_plans(mode, stamp, key, plans, _today_key()), plans)
 
 

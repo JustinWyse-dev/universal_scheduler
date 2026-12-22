@@ -2,6 +2,7 @@
 Invented data only; the real-mode store is opened in a temporary folder, never data/raw/."""
 from __future__ import annotations
 
+import threading
 from datetime import date
 
 import pandas as pd
@@ -383,3 +384,81 @@ def test_the_fingerprint_covers_every_table_the_schedule_reads(tmp_path):
         row.update({k: 1 for k in ("weekday", "daily_limit", "weekly_limit") if k in cols})
         db.add(table, PM, f"a {table} row", check=False, **row)
         assert db.fingerprint() != before, table
+
+
+def test_reading_holds_writes_off():
+    """Store.reading: several reads as one picture (ui.load_planned's plans and their fingerprint). A write
+    waits until the block ends, then lands."""
+    db = fresh()
+    wrote = []
+    writer = threading.Thread(target=lambda: wrote.append(db.add(
+        "assignments", PM, "Draft: Pat on a lesson", event_id="e1", kind="staff", value="pat", status="draft",
+        created_by_role=PM)))
+    with db.reading():
+        before = db.fingerprint()
+        writer.start()
+        writer.join(0.2)
+        assert writer.is_alive() and not wrote and db.fingerprint() == before  # held off
+    writer.join(5)
+    assert not writer.is_alive() and len(wrote) == 1 and db.fingerprint() != before
+
+
+def test_reading_holds_another_workers_writes_off_too(tmp_path):
+    """A second worker on the same file (another process, as a host may run several) has a connection and a lock of
+    its own, so this store's lock doesn't stop it. The block is one read transaction: its write waits for the
+    block's end too, and what the block reads stays one picture."""
+    here, there = Store.open("real", tmp_path), Store.open("real", tmp_path)
+    wrote = []
+    writer = threading.Thread(target=lambda: wrote.append(there.add(
+        "assignments", PM, "Put on a lesson", event_id="e1", kind="staff", value="pat", status="published",
+        created_by_role=PM)))
+    with here.reading():
+        before = here.fingerprint()
+        writer.start()
+        writer.join(0.3)
+        assert writer.is_alive() and not wrote and here.fingerprint() == before  # held off
+        assert len(here.rows("assignments")) == 0
+    writer.join(10)
+    assert not writer.is_alive() and len(wrote) == 1
+    assert here.fingerprint() != before and len(here.rows("assignments")) == 1
+    # Inside a write's own transaction (this thread's), the block reads in it and leaves it open.
+    here.conn.execute("UPDATE meta SET value = value WHERE key = 'version'")
+    assert here.conn.in_transaction
+    with here.reading():
+        here.fingerprint()
+    assert here.conn.in_transaction
+    here.conn.commit()
+
+
+def test_a_write_during_a_load_is_never_pinned(monkeypatch):
+    """ui.load_planned read the plans before their fingerprint: a write landing between the two kept the schedule
+    from before it under the new fingerprint, so every page and the TV board showed it until the next write. Here
+    someone publishes just as the plans are read; the next load shows it."""
+    from roundup import ui
+    ui._with_plans.clear()
+    db = Store.open("sample")  # the invented seed: it has plans, so the load goes through the cache
+    snap = ui.load("sample")[0]
+    lesson = snap.events[(snap.events["status"] != "cancelled")
+                         & snap.events["event_type"].isin(C.PROGRAM_EVENT_TYPES)].iloc[0]
+    staff = snap.staff[snap.staff["role"] != "volunteer"]
+    who = next(s for s in staff["staff_id"] if s not in list(lesson["staff"]))
+    read = planning.Plans.from_store
+    writer: list[threading.Thread] = []
+
+    def from_store(cls, db_):
+        plans = read(db_)
+        if not writer:  # the first read: a manager publishes while the load is under way
+            writer.append(threading.Thread(target=lambda: db.add(
+                "assignments", PM, "Put on a lesson", event_id=lesson["event_id"], kind="staff", value=who,
+                status="published", created_by_role=PM)))
+            writer[0].start()
+            writer[0].join(0.3)
+        return plans
+
+    monkeypatch.setattr(planning.Plans, "from_store", classmethod(from_store))
+    ui.load_planned("sample", C.DISPLAY_ROLE, db)
+    writer[0].join(5)
+    assert not writer[0].is_alive()
+    events = ui.load_planned("sample", C.DISPLAY_ROLE, db)[0].events
+    assert who in list(events.loc[events["event_id"] == lesson["event_id"], "staff"].iloc[0])
+    ui._with_plans.clear()

@@ -25,6 +25,7 @@ Who may change what is `RIGHTS` below ("View as" roles; there is no login in thi
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import sqlite3
@@ -461,6 +462,23 @@ class Store:
             h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
             self._fingerprint = (version, h.hexdigest()[:16])
             return self._fingerprint[1]
+
+    @contextlib.contextmanager
+    def reading(self):
+        """Several reads as one picture: the lock every write takes is held for the whole block, so no write
+        lands between them (ui.load_planned reads the plans and their fingerprint in one). The reads are also one
+        SQLite read transaction, so a write from another process on the same file (a second worker) waits for the
+        block too. Keep the block to reads of this store: every writer waits for it, and loading the schedule
+        inside it would hold them all."""
+        with self._lock:
+            own = not self.conn.in_transaction  # inside a write of this thread's, its transaction is the picture
+            if own:
+                self.conn.execute("BEGIN")
+            try:
+                yield self
+            finally:
+                if own and self.conn.in_transaction:
+                    self.conn.commit()  # reads only: this ends the read transaction
 
     # -- writing (every write checks the role and lands in the audit log) -------
     def _bump(self) -> None:

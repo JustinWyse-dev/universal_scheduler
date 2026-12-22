@@ -10,6 +10,10 @@ a local server started from a hidden folder such as `.claude/worktrees/...`.
 not the one that was loaded, it forgets every `roundup` module, so this run imports them all fresh and
 never mixes old and new code, and it clears Streamlit's caches, whose results may hold objects that the
 old code built. The check costs about a millisecond: one look at each file's size and change time.
+
+A fragment reruns on its own, without app.py, so it would keep the old code (and the old shared sample store)
+for as long as its page stays open. The TV board's fragment asks `stale()` at every refresh and, when the code
+on disk is newer, reruns the whole app once, so app.py loads the new code for it too.
 """
 from __future__ import annotations
 
@@ -44,6 +48,13 @@ def code_stamp(root: Path = ROOT, extra: tuple[Path, ...] = (MAIN_SCRIPT,)) -> t
             continue
         stamp.append((os.path.relpath(path, root), info.st_size, info.st_mtime_ns))
     return tuple(sorted(stamp))
+
+
+def stale(loaded) -> bool:
+    """Is the code stamped `loaded` (a LOADED_STAMP) no longer what's on disk? For a fragment, which reruns
+    without app.py, so drop_stale_modules never runs for it: the TV board's (views/tv.py) asks this at every
+    refresh and reruns the whole app once when it is. A stamp that was never taken counts as old."""
+    return loaded is None or loaded != code_stamp()
 
 
 NOTHING, MODULES, SCRIPT = "", "modules", "script"

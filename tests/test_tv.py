@@ -921,3 +921,72 @@ def test_a_change_made_today_is_the_last_change_whatever_the_seed_plants_later(m
     db.add("assignments", "Program manager", "Ana on the morning lesson", check=False, event_id="e1",
            kind="staff", value="ana")
     assert tv_view.change_words(db.last_change(), now) == "Last change in Roundup 10:42 AM"
+
+
+def test_a_wall_that_stops_refreshing_says_so_and_never_live():
+    """The board carries when it was built (data-refreshed-ms, on the server's clock like data-now-ms) and how
+    often it refreshes (data-refresh-seconds). Once three refreshes are missed, the clock's script marks it
+    tv-offline and puts "Not refreshed since 4:25 PM" in place of "Live · refreshed …", and the pulse goes."""
+    from zoneinfo import ZoneInfo
+    now = datetime(2026, 12, 12, 16, 25, 30)
+    page = tv_view.board_html(tv.build(_day(), _crew(), DAY, now), as_of="", now=now)
+    ms = int(now.replace(tzinfo=ZoneInfo("America/Denver")).timestamp() * 1000)
+    every = int(C.TV_REFRESH_SECONDS)
+    assert f'data-now-ms="{ms}" data-refreshed-ms="{ms}" data-refresh-seconds="{every}"' in page
+    assert "<span class='tv-live-words'>Live · refreshed 4:25:30 PM</span>" in page
+    script = tv_view._SCRIPT
+    assert "root.dataset.refreshedMs" in script and "root.dataset.refreshSeconds" in script
+    assert "t - built > 3 * every" in script and "classList.add('tv-offline')" in script
+    assert "words.textContent = 'Not refreshed since ' + fmt.format(new Date(built))" in script
+    # The same board drawn again (a refresh that failed keeps the last one up) keeps counting from its own time.
+    assert "W.__rbTvAt !== at" in script
+    assert ".tv-offline .tv-live i { display: none; }" in tv_view.page_css(True)
+
+
+def test_on_a_wall_the_board_says_it_stopped_and_streamlits_box_never_covers_it():
+    """With the server out of reach, Streamlit puts a "Connection error" box over the middle of the board, and on a
+    wall nobody can close it. The TV (kiosk) hides it, as it hides Streamlit's status corner: the board says "Not
+    refreshed since …" itself, and the box would go again once the board is back. In the Display role a person
+    is at the computer, so Streamlit's box stays."""
+    def hidden(css: str) -> str:
+        return css.split("{ display: none !important; }", 1)[0]
+
+    assert "[data-testid='stDialog']" in hidden(tv_view.page_css(True))
+    assert "[data-testid='stStatusWidget']" in hidden(tv_view.page_css(True))
+    assert "stDialog" not in tv_view.page_css(False)
+
+
+def test_the_private_sample_note_sits_under_the_clock_and_takes_a_rows_room():
+    """Where each visitor has their own sample (C.DEMO_STORE "private"), the TV says changes made elsewhere don't
+    reach it: a small line in the clock's box, which takes a lesson off each page as a band does."""
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    board = tv.Board(DAY, [_plain(event_id=f"r{i}") for i in range(20)], [])
+    page = tv_view.board_html(board, as_of="", now=now, note=tv_view.PRIVATE_NOTE)
+    assert (f"<small class='tv-note'>This copy gives each visitor their own sample, so changes made elsewhere don't "
+            f"reach this board.</small></div>") in page
+    first = page.split("<section class='tv-page'")[1]
+    assert len(re.findall(r"role='row' style=", first)) == C.TV_ROWS_PER_PAGE - 1
+    assert "tv-note" not in tv_view.board_html(board, as_of="", now=now)
+    assert "demo" not in tv_view.PRIVATE_NOTE.lower()
+
+
+def test_the_wall_leaves_the_snapshot_every_page_shares_as_it_was(sample_snapshot):
+    """views/tv.wall builds one refresh of the board from the snapshot with Roundup's plans in it (ui.load_planned
+    caches it for every page) and changes nothing in it: every frame in it comes through as it was."""
+    from dataclasses import fields
+
+    from roundup import planning, store
+    plans = planning.Plans.from_store(store.Store.open("sample")).published_only()
+    snap = replace(sample_snapshot, events=planning.merge(sample_snapshot.events, plans, sample_snapshot.staff))
+    frames = {f.name: getattr(snap, f.name).astype(str) for f in fields(snap)
+              if isinstance(getattr(snap, f.name), pd.DataFrame)}
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    first = tv_view.wall(snap, plans, now)
+    ski = tv_view.wall(snap, plans, now, ski=True, last_change="Last change in Roundup 7:58 AM")
+    for name, frame in frames.items():
+        pd.testing.assert_frame_equal(getattr(snap, name).astype(str), frame, obj=name)
+    assert first.board.rows and 'id="rb-tv"' in first.html and "Every program" in first.html
+    assert "Ski &amp; Snowboard" in ski.html and "Last change in Roundup 7:58 AM" in ski.html
+    # What it keeps for the next refresh (tv.track): the same schedule again changes nothing.
+    again = tv_view.wall(snap, plans, now + timedelta(seconds=15), seen=first.picture)
+    assert not again.changes.rows and not again.changes.shifts and not again.changes.filled
