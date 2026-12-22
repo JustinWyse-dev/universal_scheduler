@@ -720,8 +720,8 @@ def test_a_review_stops_applying_once_its_hit_changes():
     hit = _hit(found, "weekly_hours")
     db = fresh()
     rulesettings.review(db, LEAD, hit, "not_a_problem", "Fine as booked")
-    kept = db.rows("reviews").iloc[-1]["violation_key"]
-    assert rulesettings.split_key(kept) == (hit["key"], rulesettings.fingerprint(hit))
+    kept = db.rows("reviews").iloc[-1]  # the hit's key, and what the reviewer saw in a column of its own
+    assert (kept["violation_key"], kept["fingerprint"]) == (hit["key"], rulesettings.fingerprint(hit))
     reviews = planning.Plans.from_store(db).reviews
     same = rulesettings.apply_reviews(found, reviews).set_index("key").loc[hit["key"]]
     assert same["severity"] == "cleared" and same["review_state"] == "not_a_problem"
@@ -731,7 +731,7 @@ def test_a_review_stops_applying_once_its_hit_changes():
     changed = rulesettings.apply_reviews(later, reviews).set_index("key").loc[hit["key"]]
     assert changed["severity"] == "conflict" and changed["review_state"] == rulesettings.CHANGED
     assert changed["reviewed_by"] == LEAD and changed["review_note"] == "Not a problem"
-    # Reopen still finds the review, whose key carries the fingerprint until the store has a column for it.
+    # Reopen still finds the review by its key.
     assert rulesettings.reopen(db, LEAD, hit, "conflict") == 1
 
 

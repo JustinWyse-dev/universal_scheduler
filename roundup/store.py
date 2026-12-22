@@ -21,13 +21,18 @@ are in the comments, so moving storage later is a swap, not a redesign.
 Roundup never writes to any other system. "Publish" only marks a row as published here; getting a change
 into Salesforce, GoMeddo or HandsOn Connect is an export a person reviews and uploads (Phase 5).
 
-Who may change what is `RIGHTS` below ("View as" roles; there is no login in this draft).
+Who may change what is `RIGHTS` below (the "View as" role, or with sign-in on the person's Roundup role). A program
+manager's yes or no on someone's availability, hours or time off is narrower: only for the people in their programs
+(`decides_for`), so the store refuses one the page would never offer. The audit log says in a column of its own when
+an admin made a change (`Store.BY_ADMIN`), and a review keeps what its reviewer saw in its own column. A store file
+made by an older Roundup gets the new columns when it opens, and its reviews are moved into them.
 """
 from __future__ import annotations
 
 import contextlib
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -167,13 +172,16 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("set_by_role", "TEXT", "Set_By_Role__c"),
     ]),
     "reviews": ("Roundup_Conflict_Review__c", [                # someone looked at a rule hit on Conflicts
-        ("violation_key", "TEXT NOT NULL", "Violation_Key__c"),
+        ("violation_key", "TEXT NOT NULL", "Violation_Key__c"),  # the hit's key (rules); never with more after it
         ("rule_id", "TEXT NOT NULL", "Rule__c"),
         ("state", "TEXT NOT NULL", "State__c"),                # REVIEW_STATES: in_hand | not_a_problem
         ("reason", "TEXT", "Reason__c"),                       # not_a_problem: one of REVIEW_REASONS
         ("note", "TEXT", "Note__c"),                           # up to 200 characters; everyone sees it
         ("reviewed_by_role", "TEXT NOT NULL", "Reviewed_By_Role__c"),
         ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | reopened
+        ("fingerprint", "TEXT", "Fingerprint__c"),             # what the reviewer saw (rulesettings.fingerprint,
+                                                               # 12 hex): once the hit differs, the review no longer
+                                                               # applies. Blank: saved before fingerprints
     ]),
     "rule_settings": ("Roundup_Rule_Setting__c", [            # a rule changed from the catalog on Conflicts
         ("rule_id", "TEXT NOT NULL", "Rule__c"),
@@ -186,11 +194,15 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
     ]),
     "audit_log": ("Roundup_Audit__c", [
         ("at", "TEXT NOT NULL", "CreatedDate"),
-        ("role", "TEXT NOT NULL", "Role__c"),                  # the "View as" role (no login in this draft)
+        ("role", "TEXT NOT NULL", "Role__c"),                  # the role it was made as ("View as", or the sign-in's;
+                                                               # an admin's: the role they viewed as)
         ("action", "TEXT NOT NULL", "Action__c"),              # added | changed | removed | published | approved ...
         ("table_name", "TEXT NOT NULL", "Object__c"),
         ("record_id", "INTEGER", "Record__c"),
         ("summary", "TEXT", "Summary__c"),                     # plain words; never a reason for time off
+        ("by_admin", "INTEGER", "By_Admin__c"),                # 1: an admin made it, viewing as `role`
+                                                               # (Store.BY_ADMIN); 0: not. Blank: written before
+                                                               # this column
     ]),
     "confirmations": ("Roundup_Shift_Confirmation__c", [       # "I'll be there" or "I can't make it"
         ("event_id", "TEXT NOT NULL", "Event_Key__c"),
@@ -296,10 +308,50 @@ SELF_APPROVED = {"Volunteer"}
 # program manager's stays a draft until they publish it on Assignments. Either way a fix that would break a
 # conflict itself waits as a draft, as the Assign form keeps one.
 AT_ONCE = {"Leadership"}
+# Roles whose yes or no on someone's availability, hours or time off stops at their own programs: a program manager
+# decides for the people in My programs (anyone when none are picked), whom the page works out (avail.team) and
+# passes as `team`. The store refuses a decision for anyone else (decides_for), so a button somewhere else can't
+# skip the page's rule. Leadership decides for anyone (Dec 21, 2026).
+BY_PROGRAM = {"Program manager"}
+NOT_IN_PROGRAMS = "Not in My programs: their own program manager approves or declines this."
+# Before reviews had a column for what the reviewer saw, it rode after the hit's key in violation_key
+# ("<key>|fp=<12 hex>", as rulesettings.split_key reads it). A review in that form, in an older store file or
+# written by code from before the column, is split into the two columns as it comes in (_plain_review).
+_FP_MARK = "|fp="
+_FP_HEX = re.compile(r"[0-9a-f]{12}")
 
 
 def can(role: str, right: str) -> bool:
     return right in RIGHTS.get(role, set())
+
+
+def decides_for(role: str, staff_id: str, team=None) -> bool:
+    """May this role approve or decline this person's availability, hours or time off? A role with the right to
+    approve; a program manager (BY_PROGRAM) only for `team`, the people in My programs (avail.team; None: none
+    picked, so anyone)."""
+    if not can(role, "approve"):
+        return False
+    return role not in BY_PROGRAM or team is None or str(staff_id) in {str(s) for s in team}
+
+
+def _split_old_key(stored) -> tuple[str, str]:
+    """(the hit's key, the fingerprint after it) from a review's violation_key in the old form, else (it, "")."""
+    text = "" if stored is None or (isinstance(stored, float) and pd.isna(stored)) else str(stored)
+    head, mark, tail = text.rpartition(_FP_MARK)
+    return (head, tail) if mark and _FP_HEX.fullmatch(tail) else (text, "")
+
+
+def _plain_review(values: dict) -> dict:
+    """A review's values with the hit's key and what the reviewer saw each in its own column: a fingerprint riding
+    after the key (_FP_MARK) goes to the fingerprint column, unless that is given already."""
+    if "violation_key" not in values:
+        return values
+    key, fp = _split_old_key(values["violation_key"])
+    if not fp:
+        return values
+    given = values.get("fingerprint")
+    blank = given is None or (isinstance(given, float) and pd.isna(given)) or not str(given).strip()
+    return {**values, "violation_key": key, "fingerprint": fp if blank else given}
 
 
 def publishes_at_once(role: str) -> bool:
@@ -353,6 +405,10 @@ class Store:
     conn: sqlite3.Connection
     mode: str
     path: Path | None = None
+    # The store as an admin writes to it (ui.AdminStore sets this True): each audit line it writes says so in the
+    # log's own column, by_admin. Read from the class, never an instance: an admin's store shares the store's own
+    # attributes (ui.admin_store), so one set on an instance would mark everyone's changes.
+    BY_ADMIN = False
 
     def __post_init__(self) -> None:
         self._lock = threading.RLock()
@@ -384,17 +440,40 @@ class Store:
             self.conn.executescript(schema_sql())
             self._add_new_columns()
             self.conn.execute("INSERT OR IGNORE INTO meta VALUES ('version', '0')")
+            if self._move_fingerprints():
+                self._bump()
             self.conn.commit()
 
     def _add_new_columns(self) -> None:
-        """A store made by an older Roundup gets the columns added since (never removes or renames one)."""
+        """A store made by an older Roundup gets the columns added since (never removes or renames one). Another
+        worker opening the same file may add one between the look and the change: it is there, so that's no error."""
         for table, (_, cols) in TABLES.items():
             have = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             for name, kind, _ in cols:
                 if name not in have:
                     # SQLite can't add a NOT NULL column without a default; the app always fills it.
                     kind = kind.replace(" NOT NULL", "") if "DEFAULT" not in kind else kind
-                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    try:
+                        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    except sqlite3.OperationalError as e:
+                        if "duplicate column" not in str(e).lower():
+                            raise
+
+    def _move_fingerprints(self) -> int:
+        """Reviews saved before the column for what the reviewer saw (it rode after the key, _FP_MARK) are put in
+        today's form, so an older store file reads as a new one does. Returns how many moved. The caller holds the
+        lock and commits; it runs inside the opening's write (after the meta row), so a second worker opening the
+        file at the same time waits its turn and finds nothing left to move."""
+        moved = 0
+        for row_id, stored, given in self.conn.execute(
+                "SELECT id, violation_key, fingerprint FROM reviews WHERE violation_key LIKE ?",
+                (f"%{_FP_MARK}%",)).fetchall():
+            new = _plain_review({"violation_key": stored, "fingerprint": given})
+            if new["violation_key"] != stored:
+                self.conn.execute("UPDATE reviews SET violation_key = ?, fingerprint = ? WHERE id = ?",
+                                  (new["violation_key"], new["fingerprint"], row_id))
+                moved += 1
+        return moved
 
     def load_seed(self, seed: dict) -> None:
         """Rows straight in (no audit, no rights check): the sample's starting point."""
@@ -404,6 +483,7 @@ class Store:
                     continue
                 for row in rows:
                     row = {k: v for k, v in row.items() if k in columns(table) and k != "id"}
+                    row = _plain_review(row) if table == "reviews" else row
                     row.setdefault("created_at", _now()) if table != "audit_log" else None
                     keys = ", ".join(row)
                     self.conn.execute(f"INSERT INTO {table} ({keys}) VALUES ({', '.join('?' * len(row))})",
@@ -485,8 +565,9 @@ class Store:
         self.conn.execute("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'")
 
     def _audit(self, role: str, action: str, table: str, record_id: int | None, summary: str) -> None:
-        self.conn.execute("INSERT INTO audit_log (at, role, action, table_name, record_id, summary) "
-                          "VALUES (?, ?, ?, ?, ?, ?)", (_now(), role, action, table, record_id, summary))
+        self.conn.execute("INSERT INTO audit_log (at, role, action, table_name, record_id, summary, by_admin) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (_now(), role, action, table, record_id, summary, int(bool(type(self).BY_ADMIN))))
 
     def _check(self, role: str, table: str) -> None:
         right = TABLE_RIGHT.get(table)
@@ -496,6 +577,8 @@ class Store:
     def add(self, table: str, role: str, summary: str, check: bool = True, **values) -> int:
         if check:
             self._check(role, table)
+        if table == "reviews":
+            values = _plain_review(values)
         values = {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in values.items()}
         values["created_at"] = _now()
         keys = ", ".join(values)
@@ -512,6 +595,8 @@ class Store:
                check: bool = True, **values) -> None:
         if check:
             self._check(role, table)
+        if table == "reviews":
+            values = _plain_review(values)
         values = {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in values.items()}
         with self._lock:
             self.conn.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?",
@@ -546,15 +631,21 @@ class Store:
             return row_id
         raise NotAllowed(f"{role} can only propose their own availability")
 
-    def decide(self, table: str, row_id: int, role: str, approve: bool, summary: str, check: bool = True) -> None:
+    def decide(self, table: str, row_id: int, role: str, approve: bool, summary: str, check: bool = True,
+               team=None) -> None:
         """Approve or decline a proposal. An approved weekly pattern takes over the person's hours for
         that weekday from its start date: an earlier pattern ends the day before; one starting the
-        same day or later is replaced. check=False: a volunteer's own, which needs nobody's yes."""
+        same day or later is replaced. check=False: a volunteer's own, which needs nobody's yes.
+
+        `team`: the people in a program manager's programs (avail.team, as To approve lists them; None: none
+        picked, so anyone). One outside them is refused (decides_for) and nothing is written."""
         if check and not can(role, "approve"):
             raise NotAllowed(f"{role} can't approve availability")
         row = self.get(table, row_id)
         if row is None:
             return
+        if check and not decides_for(role, row["staff_id"], team):
+            raise NotAllowed(NOT_IN_PROGRAMS)
         if approve and table == "availability_patterns":
             start = date.fromisoformat(str(row["effective_from"])[:10])
             day_before = date.fromordinal(start.toordinal() - 1).isoformat()
@@ -606,15 +697,18 @@ class Store:
         return rid
 
     def decide_submission(self, response_id: int, role: str, approve: bool, summary: str,
-                          check: bool = True) -> None:
+                          check: bool = True, team=None) -> None:
         """Approve or decline a whole submission. Approved, it takes over the person's week from its start
         date: an open-ended week ends their earlier open-ended hours the day before (and replaces any that
-        start later); a week for a set period overrides only those dates (planning.hours_on)."""
+        start later); a week for a set period overrides only those dates (planning.hours_on). `team` as for
+        decide: a program manager decides only for the people in their programs."""
         if check and not can(role, "approve"):
             raise NotAllowed(f"{role} can't approve availability")
         resp = self.get("availability_responses", response_id)
         if resp is None:
             return
+        if check and not decides_for(role, resp["staff_id"], team):
+            raise NotAllowed(NOT_IN_PROGRAMS)
         sub, staff_id = resp["submission_id"], resp["staff_id"]
         status = "approved" if approve else "declined"
         if approve and resp["kind"] == "week":
