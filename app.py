@@ -12,7 +12,7 @@ from roundup import code_reload
 # even when nobody had the app open as it changed (roundup/code_reload.py says why that matters).
 code_reload.drop_stale_modules()
 
-from roundup import avail  # noqa: E402
+from roundup import auth, avail  # noqa: E402
 from roundup import config as C  # noqa: E402
 from roundup import help as page_help  # noqa: E402  (the alias keeps Python's own help() in reach)
 from roundup import ui  # noqa: E402
@@ -169,8 +169,21 @@ def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
 _board = st.query_params.get("board")
 if _board in ("ski-tv", "tv"):
     st.navigation(list(make_pages(0).values()), position="hidden")
-    tv.render(ui.default_mode(), kiosk=True, ski=_board == "ski-tv",
-              departments=ui.programs_from_slugs(st.query_params.get("programs", "")) if _board == "tv" else None)
+    # With sign-in on, the board's address asks what every page asks (ui.context, which the board comes before):
+    # nobody signed in, or no Roundup role, sees no board, no name and no count. Any Roundup role sees it.
+    _user = auth.current_user()
+    _refusal = auth.board_refusal(_user, C.ADMIN_VIEW_AS)
+    if _refusal:
+        st.title(C.APP_NAME, anchor=False)
+        st.error(_refusal, icon=":material/lock:")
+    else:
+        tv.render(ui.default_mode(), kiosk=True, ski=_board == "ski-tv",
+                  departments=ui.programs_from_slugs(st.query_params.get("programs", "")) if _board == "tv" else None)
+    if _user is not None and C.ADMIN_VIEW_AS:
+        # Whom this page was opened for, as every signed-in page says it (a one-way tag, never a name or address):
+        # an admin's tab left open in this browser reloads when someone else opens the board here. Last, so it
+        # moves nothing on the screen.
+        st.html(auth.announce_script(auth.signin_key(_user)), unsafe_allow_javascript=True)
     st.stop()
 
 # The page's frame first, so the top bar and the sidebar arrive already in place (nothing jumps on a reload).
@@ -184,8 +197,8 @@ ctx = ui.context()
 pages = make_pages(ui.decisions_due(ctx), avail.to_approve(avail.waiting_for(ctx)) if ctx.can("approve") else 0)
 ui.PAGES.update(pages)
 if ctx.view.role == C.DISPLAY_ROLE:
-    # The display role sees the TV board and nothing else ("View as" stays in the sidebar, so whoever may
-    # pick a role can pick another): every program, or the ones picked under My programs.
+    # The display role sees the TV board, for every program (My programs is a program manager's), and nothing
+    # else. "View as" stays in the sidebar, so whoever may pick a role can switch back.
     st.navigation(list(pages.values()), position="hidden")
     tv.render(ctx.snap.mode, kiosk=False, departments=ctx.view.departments or None)
     st.stop()

@@ -14,7 +14,8 @@ so they work on a plain dict as well as on ``st.context.headers``, and the tests
 It is OFF unless the host sets ``ROUNDUP_AUTH=azure`` (``auth_mode()``; ``current_user()`` checks it).
 With it on, Roundup trusts these headers, so the app must never be reachable except through App
 Service with Authentication on: anyone who can reach it another way could send made-up headers.
-See docs/AZURE_DEPLOY.md.
+See docs/AZURE_DEPLOY.md. The TV board's own address (``?board=``) is drawn before ui.context, so app.py
+asks ``board_refusal`` first: nobody signed in, or no Roundup role, sees no board there either.
 
 Admins (app role ``Roundup.Admin``, ``is_admin``) may still pick any role or person under "View as", so the
 owner can try Roundup as anyone while testers have real sign-ins. Only the role claims in
@@ -300,3 +301,32 @@ def current_user(headers: Mapping[str, str] | None = None, env: Mapping[str, str
     if auth_mode(env) != AZURE:
         return None
     return signed_in_user(request_headers() if headers is None else headers)
+
+
+# What a page says to someone Roundup shows nothing. ui.context says the same (ui._sidebar_view, ui._signed_in_view);
+# tests/test_auth.py keeps the two copies alike until one place holds them.
+SIGN_IN_FIRST = "Please sign in with your NAC account to use Roundup."
+
+
+def no_role_words(user: User) -> str:
+    """What someone signed in without a Roundup role reads: whom they're signed in as, and whom to ask."""
+    return (f"You're signed in as {user.name or user.email}, but your account doesn't have a Roundup role yet. "
+            "Ask the Roundup administrator to add you to one of the Roundup roles in Microsoft Entra.")
+
+
+def board_refusal(user: User | None, admin_view_as: bool, env: Mapping[str, str] | None = None) -> str:
+    """Why the TV board's own address (``?board=tv``, ``?board=ski-tv``) shows nothing, in the words every page
+    says it; ``""`` when the board may show. app.py draws the board before ui.context, which asks this of every
+    other page, so it asks here first (CLAUDE.md rule 6). ``user``: current_user(); ``admin_view_as``:
+    config.ADMIN_VIEW_AS.
+
+    Sign-in off (this computer, the public sample copy): ``""``, as for every page. On: nobody signed in, or someone
+    with no Roundup role who may not view as anyone, is refused. Any Roundup role may see the board, Display
+    included, and so may an admin while admin viewing is on. The words carry no schedule, count or other name."""
+    if auth_mode(env) != AZURE:
+        return ""
+    if user is None:
+        return SIGN_IN_FIRST
+    if roundup_role(user) is None and not may_view_as_anyone(user, admin_view_as):
+        return no_role_words(user)
+    return ""

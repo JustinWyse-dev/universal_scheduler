@@ -619,3 +619,108 @@ def test_an_admin_sees_no_volunteers_name_where_names_are_off(azure, monkeypatch
     assert "Admin viewing as Volunteer" in page and "Admin viewing as Volunteer ·" not in page
     assert "Today" in page and f"Today, {me.split()[0]}" not in page
     assert [n for n in vols.values() if n in page or people.short_name(n) in page] == []
+
+
+# ---------------------------------------------------------------------------
+# The TV board's own address (?board=tv, ?board=ski-tv) asks what every page asks (CLAUDE.md rule 6). It is drawn
+# before ui.context, so app.py asks auth.board_refusal first.
+# ---------------------------------------------------------------------------
+BOARDS = ["tv", "ski-tv"]
+
+
+def _board_drawn(at) -> bool:
+    """The board itself (the block holding #rb-tv) is on the page."""
+    return 'id=\\"rb-tv\\"' in _html(at)
+
+
+def _last_on_page(at) -> str:
+    """The last element on the page itself (styles alone go to a container of their own, not the page)."""
+    return str(getattr(list(at.main.children.values())[-1], "proto", ""))
+
+
+def test_the_boards_refusal_follows_the_sign_in_and_the_role():
+    """auth.board_refusal, without an app. Sign-in off: nothing to refuse, as on every page. On: nobody signed in,
+    and someone with no Roundup role who may not view as anyone, are refused; any Roundup role (Display included)
+    may see the board, and so may an admin while admin viewing is on."""
+    on, off = {auth.AUTH_ENV: "azure"}, {}
+    no_role, admin = auth.signed_in_user(headers()), auth.signed_in_user(headers(ADMIN))
+    assert auth.board_refusal(None, True, off) == auth.board_refusal(no_role, False, off) == ""
+    assert auth.board_refusal(None, True, on) == auth.SIGN_IN_FIRST
+    assert auth.board_refusal(no_role, True, on) == auth.no_role_words(no_role)
+    assert auth.board_refusal(admin, True, on) == ""
+    assert auth.board_refusal(admin, False, on) == auth.no_role_words(admin)  # admin viewing off: a role is needed
+    for entra in auth.ENTRA_ROLES:
+        user = auth.signed_in_user(headers(entra))
+        assert auth.board_refusal(user, True, on) == auth.board_refusal(user, False, on) == "", entra
+    # Plain words that carry the person's own name and whom to ask, and nothing from the schedule.
+    assert auth.SIGN_IN_FIRST == "Please sign in with your NAC account to use Roundup."
+    assert auth.no_role_words(no_role) == (
+        "You're signed in as Pat Example, but your account doesn't have a Roundup role yet. Ask the Roundup "
+        "administrator to add you to one of the Roundup roles in Microsoft Entra.")
+    unnamed = auth.User(name="", email="lee.sample@example.org", roles=[])
+    assert auth.no_role_words(unnamed).startswith("You're signed in as lee.sample@example.org, but")
+
+
+def test_every_page_refuses_in_the_same_words_as_the_board(azure):
+    """auth's copy of the refusal words says what ui.context says on every other page, word for word, so the
+    board's address and Home refuse alike (until one place holds the words)."""
+    at = azure("home", None)
+    assert [e.value for e in at.error] == [auth.SIGN_IN_FIRST]
+    at = azure("home", [])
+    assert [e.value for e in at.error] == [auth.no_role_words(auth.signed_in_user(headers()))]
+
+
+@pytest.mark.parametrize("board", BOARDS)
+def test_nobody_signed_in_sees_no_board(azure, board):
+    from roundup import config as C
+    at = azure("home", None, query={"board": board})
+    assert not _board_drawn(at)
+    # Roundup's name and the refusal, nothing more: no board, no name, no count, nothing in a sidebar.
+    assert _shown(at) == f"{C.APP_NAME} {auth.SIGN_IN_FIRST}"
+    assert [t.value for t in at.title] == [C.APP_NAME] and not at.sidebar.selectbox
+    assert "__rbSignIn" not in _html(at)  # nobody for the page to say it was opened for
+
+
+@pytest.mark.parametrize("board", BOARDS)
+def test_no_roundup_role_sees_no_board(azure, board):
+    from roundup import config as C
+    at = azure("home", ["SomeOtherApp.Admin"], query={"board": board})
+    words = auth.no_role_words(auth.signed_in_user(headers("SomeOtherApp.Admin")))
+    assert "doesn't have a Roundup role yet" in words
+    assert not _board_drawn(at) and _shown(at) == f"{C.APP_NAME} {words}"
+    # As on every page, a signed-in page says whom it was opened for, by a tag only: an admin's tab here reloads.
+    # Last on the page, under the refusal, so it moves nothing.
+    scripts = _html(at)
+    assert "__rbSignIn" in scripts and "__rbSessionCheck" not in scripts and "pat.example@" not in scripts
+    assert "__rbSignIn" in _last_on_page(at)
+
+
+@pytest.mark.parametrize("board", BOARDS)
+@pytest.mark.parametrize("roles", [["Roundup.Display"], [ADMIN]], ids=["display", "admin"])
+def test_the_display_role_and_an_admin_see_the_board(azure, board, roles):
+    at = azure("home", roles, query={"board": board})
+    assert _board_drawn(at) and not at.error and not at.title
+    assert not at.sidebar.selectbox  # still only the board: no "View as" on the wall, for an admin either
+    # Whom the page was opened for, by a tag (an admin's tab left open in this browser reloads), never the name or
+    # address; and no sign-in check of its own: the board has no "View as" to look after.
+    scripts = _html(at)
+    assert auth.signin_key(auth.signed_in_user(headers(*roles))) in scripts and "__rbSignIn" in scripts
+    assert "__rbSessionCheck" not in scripts and "pat.example@" not in scripts and "Pat Example" not in scripts
+    assert "__rbSignIn" in _last_on_page(at)  # after the board, so the wall doesn't move
+
+
+@pytest.mark.parametrize("role", ["Roundup.Staff", "Roundup.Volunteer", "Roundup.Leadership"])
+def test_any_roundup_role_sees_the_board(azure, role):
+    at = azure("home", [role], query={"board": "tv"})
+    assert _board_drawn(at) and not at.error
+
+
+def test_with_admin_viewing_off_an_admin_needs_a_roundup_role_for_the_board(azure, monkeypatch):
+    from roundup import config as C
+    monkeypatch.setattr(C, "ADMIN_VIEW_AS", False)
+    at = azure("home", [ADMIN], query={"board": "tv"})
+    assert not _board_drawn(at)
+    assert [e.value for e in at.error] == [auth.no_role_words(auth.signed_in_user(headers(ADMIN)))]
+    at = azure("home", [ADMIN, "Roundup.Display"], query={"board": "tv"})
+    assert _board_drawn(at) and not at.error
+    assert "__rbSignIn" not in _html(at)  # admin viewing off: no admin tabs to look after, so no tag (as on every page)
