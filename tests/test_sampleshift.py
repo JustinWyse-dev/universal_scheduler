@@ -167,15 +167,15 @@ def test_the_world_covers_the_weeks_around_today(worlds, today, monkeypatch):
     assert w.snap.window == (first.isoformat(), end.isoformat())
     assert w.folder.parent == w.root / sampleshift.COPIES
     last = end - timedelta(weeks=1)
-    assert w.folder.name == f"{sampleshift.signature()}-{first:%Y%m%d}-{last:%Y%m%d}"
+    assert w.folder.name == f"{sampleshift.signature()}-{first:%Y%m%d}-{last:%Y%m%d}-{today:%Y%m%d}"
     days = w.snap.events["start"].dt.date
     assert days.min() == first and days.max() < end
     monkeypatch.setattr(data, "mountain_today", lambda: today)
     assert data.app_today(w.snap.events, "sample", w.snap.window) == today
-    # "As of" Monday of today's week at 7:00 in Utah, as the sample is the anchor's Monday: every source alike.
-    refreshed = sampleshift.shift_text("2026-12-07T07:00-07:00", 7 * sampleshift.week_index(today))
-    assert w.snap.refreshed_at == refreshed and refreshed.startswith(_monday(today).isoformat())
-    assert {s.as_of for s in w.snap.salesforce.values()} == {refreshed}
+    # "As of" midnight of its day in Utah (sampleshift.as_of_today): every source alike.
+    refreshed = sampleshift.as_of_today(today)
+    assert w.snap.refreshed_at == refreshed and refreshed.startswith(f"{today.isoformat()}T00:00")
+    assert {s.as_of for s in w.snap.salesforce.values()} == {refreshed} == {w.snap.ski_bookings_as_of}
     for name in [n for n in (*sampleshift.TILED, *sampleshift.REKEYED, *sampleshift.COPIED) if n.endswith(".json")]:
         assert json.loads((w.folder / name).read_text(encoding="utf-8"))["as_of"] == refreshed, name
     # The committed sample is untouched.
@@ -416,9 +416,10 @@ def test_every_world_has_the_ski_copies_with_each_change_in_the_week_of_its_as_o
     folder = C.SAMPLE_DIR if today is None else worlds(today).folder
     stamp = _stamp(folder)
     now = pd.Timestamp(stamp["refreshed_at"]).tz_convert(C.TIMEZONE).tz_localize(None)
-    assert now.hour == 7 and now.weekday() == 0  # the world's Monday at 7 AM, Utah's time either side of the change
-    if today is not None:
-        assert sampleshift.week_index(today) == sampleshift.week_index(now.date())
+    if today is None:  # the committed sample: as of its Monday at 7 AM
+        assert now.hour == 7 and now.weekday() == 0
+    else:  # a world: as of midnight its day, Utah's time either side of the change
+        assert stamp["refreshed_at"] == sampleshift.as_of_today(today) and now == pd.Timestamp(today)
     s1, s2, b1, b2 = (_copy(folder, source, n) for source in ("ski", "ski_bookings") for n in (1, 2))
     before, after = (now - sampleshift.SNAPSHOT_GAP).isoformat(), now.isoformat()
     assert [set(f[skischema.TAKEN_AT]) for f in (s1, s2, b1, b2)] == [{before}, {after}, {before}, {after}]
@@ -466,10 +467,12 @@ def test_every_world_has_the_ski_copies_with_each_change_in_the_week_of_its_as_o
     assert 0 < _ahead(lesson(added[0]), now) and pd.Timestamp(added[0][1]) < week_end
 
     # The sheet: three instructors swapped, a lesson moved below the grid as cancelled, a row turned pink (offered).
+    # Inside the rule's hours is 24 hours or more ahead when the sample has a lesson there, else sooner (a Friday's
+    # Deer Valley lesson at 9:30 AM, seen at midnight): the test of each day of a week, below, says which.
     both = l1.index.intersection(l2.index)
     changed = {k: {c for c in l2.columns if l1.at[k, c] != l2.at[k, c]} for k in both}
     changed = {k: cols for k, cols in changed.items() if cols}
-    swaps = sorted((l2.at[k, "resort"], "inside" if 24 <= _ahead(lesson(k), now) <= C.SKI_DV_CHANGE_HOURS else
+    swaps = sorted((l2.at[k, "resort"], "inside" if 0 < _ahead(lesson(k), now) <= C.SKI_DV_CHANGE_HOURS else
                     "past" if _ahead(lesson(k), now) > C.SKI_DV_CHANGE_HOURS + 6 else "?")
                    for k, cols in changed.items() if "instructor" in cols)
     assert swaps == [("CY", "inside"), (C.SKI_DV_CODE, "inside"), (C.SKI_DV_CODE, "past")]
@@ -525,6 +528,76 @@ def test_the_committed_ski_copies_are_made_from_the_committed_files(tmp_path):
     (tmp_path / C.SKI_SCHEDULE_FILE).unlink()
     assert sampleshift.ski_snapshots(tmp_path / "x", _stamp(tmp_path)["refreshed_at"]) == {}
     assert sampleshift.ski_snapshots(tmp_path, _stamp(tmp_path)["refreshed_at"]) == {}
+
+
+def test_the_ski_changes_land_in_the_days_after_each_days_as_of(tmp_path, monkeypatch):
+    """A world a day, as of its midnight: every day of a week its ski copies have one lesson booked since the first
+    copy, a day to a week ahead, and Monday to Friday one Deer Valley instructor swap seen less than
+    SKI_DV_CHANGE_HOURS before its lesson (AUD-12): 24 hours or more ahead where the sample has such a lesson, else
+    the soonest that day (Tuesday at 1:00 PM, Friday at 9:30 AM). The sample's Deer Valley lessons with an
+    instructor are on Tuesday, Thursday and Friday, so on a Saturday or a Sunday there is none to swap."""
+    from roundup import skiaudit, snapshots
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    hits, booked = {}, {}
+    for n in range(7):
+        day = date(2026, 12, 21) + timedelta(days=n)  # an A week, Monday to Sunday
+        where = sampleshift.folder(day, root=tmp_path)
+        now = pd.Timestamp(day)
+        hits[f"{day:%a}"] = [c["hours"] for found in skiaudit._dv_changes(snapshots.load("ski", where),
+                                                                           C.SKI_DV_CHANGE_HOURS).values()
+                             for c in found]
+        key = ["pkey", "date", "half"]
+        s1, s2 = (_copy(where, "ski", i) for i in (1, 2))
+        l1, l2 = (f.loc[f["kind"] == "lesson"].set_index(key) for f in (s1, s2))
+        booked[f"{day:%a}"] = [_ahead(dict(zip(key, k)) | l2.loc[k].to_dict(), now)
+                               for k in l2.index.difference(l1.index)]
+    assert {d: len(h) for d, h in hits.items()} == {"Mon": 1, "Tue": 1, "Wed": 1, "Thu": 1, "Fri": 1, "Sat": 0,
+                                                    "Sun": 0}
+    assert all(0 < h < C.SKI_DV_CHANGE_HOURS for found in hits.values() for h in found)
+    assert hits["Tue"][0] < 24 and hits["Fri"][0] < 24 and hits["Wed"][0] >= 24  # the same day's, when it must
+    assert all(len(b) == 1 and 24 < b[0] <= 24 * 7 for b in booked.values()), booked
+
+
+@pytest.mark.parametrize("today", [DEC25, MAR17])
+def test_nothing_in_a_world_is_booked_or_asked_after_its_as_of(worlds, today):
+    """Tiling moves a ski booking's "created" and a lesson coverage request's "requested_on" with its week, so in
+    the weeks ahead they would fall after the world's "as of": each goes back by whole weeks (its weekday and time
+    kept), and one lesson is booked an hour before it, the one the ski copies find booked since the first copy."""
+    w = worlds(today)
+    now = pd.Timestamp(today)
+    week = pd.Timedelta(days=7)
+
+    def tiled(when: str, day: str) -> pd.Timestamp:
+        """A template time as tiling puts it in the copy for the real week of `day`."""
+        k = sampleshift.week_index(date.fromisoformat(day))
+        return pd.Timestamp(when) + pd.Timedelta(days=7 * (k - k % sampleshift.TEMPLATES))
+
+    body = json.loads((w.folder / "salesforce/ski_bookings.json").read_text(encoding="utf-8"))
+    template = {r["booking_key"]: r for r in json.loads(
+        (C.SAMPLE_DIR / "salesforce/ski_bookings.json").read_text(encoding="utf-8"))["records"]}
+    made = {r["booking_key"]: pd.Timestamp(r["created"]) for r in body["records"] if r["created"]}
+    assert len(made) == len(body["records"]) and max(made.values()) == now - pd.Timedelta(hours=1)
+    new = [k for k, t in made.items() if t > now - sampleshift.SNAPSHOT_GAP]
+    assert len(new) == 1  # booked an hour before the "as of"
+    moved = 0
+    for rec in body["records"]:
+        k = rec["booking_key"]
+        if k in new:
+            continue
+        put = tiled(template[k.rsplit("-W", 1)[0]]["created"], rec["date"])
+        assert made[k] <= put and (put - made[k]) % week == pd.Timedelta(0), k  # back by whole weeks, or as tiled
+        moved += made[k] < put
+    assert moved
+    cover = pd.read_csv(w.folder / C.SKI_COVERAGE_FILE, dtype=str, keep_default_na=False)
+    assert len(cover) and (pd.to_datetime(cover["requested_on"]).dt.date < today).all()
+    committed = pd.read_csv(C.SAMPLE_DIR / C.SKI_COVERAGE_FILE, dtype=str, keep_default_na=False)
+    committed = committed.set_index("request_id")
+    moved = 0
+    for rid, day, on in zip(cover["request_id"], cover["day"], cover["requested_on"]):
+        put = tiled(committed.at[rid.rsplit("-W", 1)[0], "requested_on"], day)
+        assert pd.Timestamp(on) <= put and (put - pd.Timestamp(on)) % week == pd.Timedelta(0), rid
+        moved += pd.Timestamp(on) < put
+    assert moved
 
 
 # ---------------------------------------------------------------------------
@@ -628,14 +701,24 @@ def test_a_failure_saving_the_worlds_rule_results_never_stops_the_seed(seeded, m
     assert not (copy / rulecache.RESULTS_FILE).exists()  # the rules are then simply worked out
 
 
-def test_a_world_is_built_once_and_reused(seeded, monkeypatch):
+def test_a_world_is_built_once_a_day_and_reused(seeded, monkeypatch):
     monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
-    monkeypatch.setattr(sampleshift, "_build", lambda *a: pytest.fail("built the world again"))
-    assert sampleshift.folder(FAR, root=seeded.root) == seeded.folder
-    assert sampleshift.folder(FAR + timedelta(days=4), root=seeded.root) == seeded.folder  # same week, Sunday
-    assert sampleshift.seed_file(FAR, root=seeded.root) == seeded.seed
+    with monkeypatch.context() as mp:
+        mp.setattr(sampleshift, "_build", lambda *a: pytest.fail("built the world again"))
+        assert sampleshift.folder(FAR, root=seeded.root) == seeded.folder
+        assert sampleshift.seed_file(FAR, root=seeded.root) == seeded.seed
     assert not [p for p in seeded.folder.parent.iterdir() if ".tmp" in p.name]
     assert not [p for p in seeded.folder.iterdir() if p.name.endswith(".tmp")]
+    # The next day is a world of its own, as of its own midnight, with the same bookings: the week's.
+    thursday = FAR + timedelta(days=1)
+    nxt = sampleshift.folder(thursday, root=seeded.root)
+    assert nxt != seeded.folder and nxt.name == f"{seeded.folder.name[:-8]}{thursday:%Y%m%d}"
+    assert _stamp(nxt)["refreshed_at"] == sampleshift.as_of_today(thursday) != _stamp(seeded.folder)["refreshed_at"]
+    for name in ("outlook_events.csv", C.SKI_SCHEDULE_FILE, "lodge.csv", C.EQUESTRIAN_SCHEDULE_FILE):
+        assert (nxt / name).read_bytes() == (seeded.folder / name).read_bytes(), name
+    for name in ("salesforce/offerings.json", "salesforce/volunteer_occurrences.json"):
+        records = [json.loads((f / name).read_text(encoding="utf-8"))["records"] for f in (nxt, seeded.folder)]
+        assert records[0] == records[1], name
     # New code makes a new seed (and rule results) in the same world: its dates and ids don't change.
     monkeypatch.setattr(sampleshift, "_seed_name", lambda: "store_seed-newcode0.json")
     monkeypatch.setattr(sampleshift, "_save_rule_results", lambda *a: None)
@@ -699,21 +782,22 @@ def test_where_no_world_can_be_written_it_is_the_committed_sample(monkeypatch, t
     assert list((tmp_path / sampleshift.COPIES).iterdir()) == []  # nothing half-built is left
 
 
-def test_the_snapshot_stamp_changes_the_monday_the_sample_moves(monkeypatch):
-    # Pages that cache by the stamp alone must not keep last week's world on a server that runs across a Monday.
+def test_the_snapshot_stamp_changes_each_day(monkeypatch):
+    # The sample is as of midnight today, following today or not: pages that cache by the stamp alone must not keep
+    # yesterday's copy on a server that runs across midnight. Within a day it stays the same.
     monkeypatch.setattr(C, "SF_MODE", "")
 
-    def stamps(follows: bool) -> list[float]:
+    def stamp(follows: bool, when: datetime) -> float:
         monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", follows)
-        out = []
-        for day in (date(2026, 12, 20), date(2026, 12, 21)):  # a Sunday, then the Monday after it
-            monkeypatch.setattr(data, "mountain_today", lambda day=day: day)
-            out.append(data.snapshot_stamp("sample"))
-        return out
+        monkeypatch.setattr(data, "mountain_now", lambda: when)
+        monkeypatch.setattr(data, "mountain_today", lambda: when.date())
+        return data.snapshot_stamp("sample")
 
-    sunday, monday = stamps(True)
-    assert sunday != monday
-    assert len(set(stamps(False))) == 1  # the sample on its own dates: only new files change it
+    for follows in (True, False):
+        # A Sunday, the Monday after it, then a Tuesday and a Wednesday: four days, four stamps.
+        days = [stamp(follows, datetime(2026, 12, d, 9, 0)) for d in (20, 21, 22, 23)]
+        assert len(set(days)) == 4, follows
+        assert stamp(follows, datetime(2026, 12, 22, 0, 1)) == stamp(follows, datetime(2026, 12, 22, 23, 59))
 
 
 def test_the_default_week_builds_exactly_the_committed_seed(sample_snapshot):

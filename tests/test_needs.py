@@ -260,8 +260,15 @@ def test_source_times_mark_stale_and_failed_sources_in_real_mode(tmp_path):
     assert not times["ski"].stale and times["equestrian"].as_of == ""
 
 
-def test_sample_sources_are_never_stale(sample_snapshot):
-    assert not any(s.stale for s in data.source_times(sample_snapshot, now=datetime(2030, 1, 1)))
+def test_sample_sources_go_by_utahs_clock(sample_snapshot):
+    # The sample is as of midnight the day it is read (sampleshift.as_of_today): fresh all that day, and out of date
+    # by real data's rule once older than STALE_AFTER_HOURS, never "fresh whatever the date".
+    midnight = pd.Timestamp(sample_snapshot.refreshed_at).tz_convert(C.TIMEZONE).tz_localize(None).to_pydatetime()
+    assert (midnight.hour, midnight.minute) == (0, 0)
+    assert not any(s.stale for s in data.source_times(sample_snapshot, now=midnight + timedelta(hours=23, minutes=59)))
+    later = {s.key: s for s in data.source_times(sample_snapshot,
+                                                 now=midnight + timedelta(hours=C.STALE_AFTER_HOURS + 1))}
+    assert later["outlook"].stale and later["sf:offerings"].stale and not later["school"].stale
 
 
 # ---------------------------------------------------------------------------
