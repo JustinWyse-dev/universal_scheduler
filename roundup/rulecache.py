@@ -12,9 +12,9 @@ it on the sample data, before and after many kinds of change). How:
 - Week parts: the weekly hour, day-off and specialist checks per week judged; the horse checks per week.
 - Each part's hits are kept under a digest of everything they came from: the part's rows (every column, in
   schedule order), the code of the checks, the settings in effect (config, the rules catalog, Conflicts >
-  Rules), and what the check reads besides the events (staff, resources, Roundup's availability and horse
-  roster). Change any of it and only that part is checked again: a change in Roundup's store re-checks the
-  days, weeks and resources it touched.
+  Rules, and which days the season rules judge: rules.seasons_key), and what the check reads besides the
+  events (staff, resources, Roundup's availability and horse roster). Change any of it and only that part is
+  checked again: a change in Roundup's store re-checks the days, weeks and resources it touched.
 - Hits with the same date and rule come from one part, in the order the full run lists them, so the results
   frame (sorted by date and rule, first of each key kept) comes out identical.
 - A check is run by name (rules.Check.live): a stand-in put in its place (a test's) runs over everything and
@@ -366,8 +366,10 @@ class _Run:
         self.window, self.plans, self.today = window, plans, today
         self.rows = row_digests(events)
         check_code, _, consts = _code()
-        self.base = _h(check_code, _constants(consts), _catalog(), catalog.overrides_key(), made_with(),
-                       repr([str(c) for c in events.columns]), repr([str(t) for t in events.dtypes]))
+        # rules.seasons_key(): which days the season rules judge (sample mode judges the sample's template days),
+        # so hits worked out one way are never reused for the other.
+        self.base = _h(check_code, _constants(consts), _catalog(), catalog.overrides_key(), rules.seasons_key(),
+                       made_with(), repr([str(c) for c in events.columns]), repr([str(t) for t in events.dtypes]))
         self._reads: dict[str, bytes] = {}
         self._parts: dict[str, list[_Part]] = {}
         self._index: dict[str, dict] = {}

@@ -19,7 +19,7 @@ import streamlit as st
 
 from . import config as C
 from . import access, auth, away, brand, calendars, catalog, data, fixes, icons, people, planning, prefs, \
-    readiness, rules, rulesettings, skisync, theme, twins
+    readiness, rules, rulesettings, sampleshift, skisync, theme, twins
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -37,7 +37,9 @@ def _today_key() -> str:
 @st.cache_resource(show_spinner="Loading the schedule snapshot…", max_entries=4)
 def _load(mode: str, stamp: float, today: str = ""):
     snap = data.load_snapshot(mode)
-    with catalog.using({}):  # shared by every session: NAC's rules as the catalog has them
+    # Shared by every session: NAC's rules as the catalog has them, seasons judged as the mode judges them (the
+    # moving sample on its template days, sampleshift.seasons), whatever the run that fills the cache.
+    with catalog.using({}), rules.judging_seasons_by(sampleshift.seasons(mode)):
         violations = rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window,
                                           today=date.fromisoformat(today) if today else None)
     attention = rules.needs_attention(snap.events, snap.ski_sync)
@@ -85,13 +87,14 @@ def _with_plans(mode: str, stamp: float, fingerprint: str, _plans: planning.Plan
     snap, _, _ = _load(mode, stamp, today)
     merged = planning.merge(snap.events, _plans, snap.staff)
     resources = planning.resources_with(snap.resources, merged, _plans)
-    violations = rules.run_all_checks(merged, snap.staff, resources, snap.window,
-                                      plans=replace(_plans, reviews=pd.DataFrame()),
-                                      today=date.fromisoformat(today) if today else None)
-    # Reviews go on here: one of a hit that has changed since no longer applies; a hit only waiting for a
-    # published move to reach another system (and gone once it has) counts as in hand.
-    violations = fixes.mark_waiting(rulesettings.apply_reviews(violations, _plans.reviews), merged, _plans,
-                                    snap.staff, resources, date.fromisoformat(today) if today else None)
+    with rules.judging_seasons_by(sampleshift.seasons(mode)):  # as _load judges them
+        violations = rules.run_all_checks(merged, snap.staff, resources, snap.window,
+                                          plans=replace(_plans, reviews=pd.DataFrame()),
+                                          today=date.fromisoformat(today) if today else None)
+        # Reviews go on here: one of a hit that has changed since no longer applies; a hit only waiting for a
+        # published move to reach another system (and gone once it has) counts as in hand.
+        violations = fixes.mark_waiting(rulesettings.apply_reviews(violations, _plans.reviews), merged, _plans,
+                                        snap.staff, resources, date.fromisoformat(today) if today else None)
     attention = rules.needs_attention(merged, snap.ski_sync)
     return replace(snap, events=merged, resources=resources), violations, attention
 
@@ -914,6 +917,9 @@ def context() -> Context:
     # Rules as changed on Conflicts > Rules, for everything this run works out (hour limits on Staff,
     # who's free, Find availability). A context variable: this session's script thread only.
     catalog.activate(rulesettings.overrides(plans))
+    # Seasons judged as this mode judges them (the moving sample on its template days) for every rule a page runs
+    # itself: Find a time, a trial week, ways to fix it. Likewise a context variable.
+    rules.judge_seasons_by(sampleshift.seasons(mode))
     if st.session_state.get("_rb_access_open"):
         _access_dialog()
     return Context(snap, violations, attention, view, data.app_today(base.events, base.mode, base.window), db, plans,
@@ -926,6 +932,8 @@ def fresh(ctx: Context) -> Context:
     best fit in Details) it would still show the schedule from before the change. Pop-ups that save call this
     first. Read again only when the store has changed since (cached by the store's fingerprint, as every run is);
     the page behind catches up when the pop-up closes."""
+    # A pop-up's own run (a fragment's) judges seasons as its page did (context()).
+    rules.judge_seasons_by(sampleshift.seasons(getattr(ctx.snap, "mode", "")))
     db = ctx.store
     if db is None or ctx.version < 0:
         return ctx

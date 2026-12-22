@@ -231,8 +231,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   nothing in it is booked or asked after its "as of" (`sampleshift._follow_clock`), with its own store seed
   (`store_seed-<code digest>.json`, planted the week after today's) and rule results
   worked out from it. The seed's van draft never goes on what the rules take for the van's own trip
-  (`rules.same_trip`), so a seed planted on an A week has none. Seasons (`config.SKI_SEASON`, `SEASONS`) still
-  go by the real date. Turn it off with `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`
+  (`rules.same_trip`), so a seed planted on an A week has none. Seasons follow the template: the rules judge each
+  day's time of year (`config.SKI_SEASON`, `SEASONS`, the arena's indoor seasons) on its template day
+  (`sampleshift.template_day`, by `sampleshift.seasons(mode)` through `rules.judging_seasons_by`: `ui._load` and
+  `ui._with_plans` wrap their runs, `ui.context` and `ui.fresh` set it for a page's own, beside `catalog.activate`),
+  so the world keeps the sample's winter all year (no ski lesson "outside ski season" in May, Winter's block limits
+  in July). Real data and the sample with the setting off judge the real date; kept rule results say which
+  (`rules.seasons_key`). The seed's words go by the real date, and the ski Season tab shows the world's own weeks
+  once they leave the real season ("The sample data is a winter that repeats"). Turn it off with
+  `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`
   (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it off, so tests see the committed dates. Every
   organization the sample invents is "Sample ..." (a school "... (sample)"), and nothing in data/sample says
   "demo"; the planted availability requests are named from their first day.

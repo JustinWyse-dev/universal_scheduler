@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, planning, rulecache, rules, sample_store, sampleshift, skischema, store
+from roundup import catalog, data, planning, rulecache, rules, sample_store, sampleshift, skischema, store
 from roundup.exports.common import SF_ID
 from roundup.salesforce import settings as sf_settings
 from roundup.salesforce.sample import SKI_BOOKING_PREFIX
@@ -656,14 +656,16 @@ def test_a_seed_planted_on_an_a_week_fits_its_world_too(worlds, monkeypatch):
 
 
 def test_the_world_has_its_own_rule_results_and_they_give_a_full_runs_answer(seeded, monkeypatch):
-    """Made with the seed, from the world's files (the committed rule_results.json is never copied). Read back
-    in a fresh process, they answer as every check over the whole schedule does, with nothing worked out again."""
+    """Made with the seed, from the world's files (the committed rule_results.json is never copied), with seasons
+    judged on the template days as sample mode judges them. Read back in a fresh process, they answer as every
+    check over the whole schedule does, with nothing worked out again."""
     from roundup import catalog
     assert (seeded.folder / rulecache.RESULTS_FILE).exists()
     rulecache.clear()  # as in a process that just started: only the file
     assert rulecache.load(seeded.folder) > 0
     s = seeded.snap
     plans = planning.Plans.from_store(Store.open("sample", seed=seeded.seed))
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
 
     def full_run(*args, plans=None):
         with monkeypatch.context() as mp:
@@ -671,14 +673,15 @@ def test_the_world_has_its_own_rule_results_and_they_give_a_full_runs_answer(see
             return rules.run_all_checks(*args, plans=plans, today=FAR)
 
     for p in (None, plans, plans.published_only()):
-        if p is None:
-            args = (s.events, s.staff, s.resources, s.window)
-            with catalog.using({}):  # as the first page and rulecache.save run it
-                got, want = rules.run_all_checks(*args, today=FAR), full_run(*args)
-        else:
-            merged = planning.merge(s.events, p, s.staff)
-            args = (merged, s.staff, planning.resources_with(s.resources, merged, p), s.window)
-            got, want = rules.run_all_checks(*args, plans=p, today=FAR), full_run(*args, plans=p)
+        with rules.judging_seasons_by(sampleshift.seasons("sample")):  # as every sample page judges them
+            if p is None:
+                args = (s.events, s.staff, s.resources, s.window)
+                with catalog.using({}):  # as the first page and rulecache.save run it
+                    got, want = rules.run_all_checks(*args, today=FAR), full_run(*args)
+            else:
+                merged = planning.merge(s.events, p, s.staff)
+                args = (merged, s.staff, planning.resources_with(s.resources, merged, p), s.window)
+                got, want = rules.run_all_checks(*args, plans=p, today=FAR), full_run(*args, plans=p)
         pd.testing.assert_frame_equal(got, want, check_exact=True)
     assert rulecache.STATS["worked_out"] == 0 and rulecache.STATS["whole_runs"] == 0, rulecache.STATS
     assert rulecache.STATS["fallbacks"] == 0 and rulecache.STATS["reused"] > 0
@@ -815,3 +818,249 @@ def test_school_and_ski_rows_keep_their_ids_in_every_world(worlds):
         ids = [set(w.snap.events.loc[(w.snap.events["source"] == source) & (w.snap.events["start"] >= lo)
                                      & (w.snap.events["start"] < hi), "event_id"]) for w in (a, b)]
         assert ids[0] and ids[0] == ids[1], source
+
+
+# ---------------------------------------------------------------------------
+# Seasons follow the template: the moving sample is the winter it was made as, whatever the real date
+# ---------------------------------------------------------------------------
+JUL14 = date(2027, 7, 14)  # a summer Wednesday, months past the ski season: its week copies template B (Dec 14-20)
+
+
+def _hits(snap, fn, plans=None) -> pd.DataFrame:
+    with rules.judging_seasons_by(fn):
+        return rules.run_all_checks(snap.events, snap.staff, snap.resources, snap.window, plans=plans)
+
+
+def test_each_real_day_has_a_template_day_on_its_own_weekday():
+    d = date(2025, 11, 3)
+    while d <= date(2028, 3, 5):
+        t = sampleshift.template_day(d)
+        assert date(2026, 12, 7) <= t <= date(2026, 12, 20) and t.weekday() == d.weekday(), d
+        assert sampleshift.week_index(t) == sampleshift.week_index(d) % 2, d  # the template its week copies
+        d += timedelta(days=1)
+    for t in (date(2026, 12, 7) + timedelta(days=i) for i in range(14)):
+        assert sampleshift.template_day(t) == t
+    assert sampleshift.template_day(JUL14) == date(2026, 12, 16)
+    assert sampleshift.template_day(pd.Timestamp("2027-07-14 09:30")) == pd.Timestamp("2026-12-16 09:30")
+
+
+def test_only_the_sample_following_today_is_judged_on_its_template_days(monkeypatch):
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    assert sampleshift.seasons("sample") is sampleshift.template_day
+    assert sampleshift.seasons("real") is None
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", False)
+    assert sampleshift.seasons("sample") is None
+    with rules.judging_seasons_by(sampleshift.template_day):
+        assert rules.season_for(JUL14) == "Winter" and rules.in_ski_season(JUL14)
+        assert rules.max_programs_per_block(JUL14) == C.MAX_PROGRAMS_PER_BLOCK["Winter"]
+        assert rules.seasons_key() == "roundup.sampleshift.template_day"
+        with rules.judging_seasons_by(None):  # nested: the outer one is back on the way out
+            assert rules.season_for(JUL14) == "Summer"
+        assert rules.season_for(JUL14) == "Winter"
+    assert rules.season_for(JUL14) == "Summer" and not rules.in_ski_season(JUL14) and rules.seasons_key() == ""
+    assert rules.max_programs_per_block(JUL14) == C.MAX_PROGRAMS_PER_BLOCK["Summer"]
+
+
+def test_a_world_in_july_is_judged_as_the_winter_it_was_made_as(worlds):
+    """With the window pinned at Jul 14, 2027, no sample ski lesson is "outside ski season" and the time blocks keep
+    Winter's limit: the same hits, rule for rule, as the December world whose weeks take turns the same way (A, B, A,
+    B, A). On the real date, as before, every ski lesson was a conflict and no block was full."""
+    july, december = worlds(JUL14), worlds(DEC18)
+    assert [k % 2 for k in sampleshift.window(JUL14)] == [k % 2 for k in sampleshift.window(DEC18)]
+    lessons = july.snap.events[july.snap.events["program_code"] == "SKI"]
+    assert len(lessons) > 100
+    found = _hits(july.snap, sampleshift.template_day)
+    assert not found["message"].str.contains("outside ski season").any()
+    capped = found[found["rule_id"] == "block_capacity"]
+    assert len(capped) and capped["message"].str.contains(
+        f"the Winter limit is {C.MAX_PROGRAMS_PER_BLOCK['Winter']}.", regex=False).all()
+    assert found["rule_id"].value_counts().to_dict() == _hits(december.snap, None)["rule_id"].value_counts().to_dict()
+    old = _hits(july.snap, None)
+    assert old["message"].str.contains("outside ski season").sum() > 100
+    assert not (old["rule_id"] == "block_capacity").any()
+
+
+def test_real_data_is_still_judged_on_the_real_date(monkeypatch):
+    """An event on Jul 14 is judged as Summer in real mode, whatever the sample does: a ski lesson that day is outside
+    ski season, and three programs in one time block are within Summer's limit. The moving sample's would be a
+    winter's."""
+    from tests.conftest import ev, events, person, resources_df, staff_df
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    day = JUL14.isoformat()
+    rows = events(ev("SKI - Lesson", start=f"{day} 09:00", end=f"{day} 11:30", department="Ski & Snowboard",
+                     location="McGrath Mountain Center"),
+                  *(ev(f"{code} - Sample Group {code}", start=f"{day} 12:45", end=f"{day} 14:00")
+                    for code in ("AR", "CY", "IC")))
+    snap = SimpleNamespace(events=rows, staff=staff_df(person("pat")), resources=resources_df(), window=None)
+    real = _hits(snap, sampleshift.seasons("real"))
+    assert real["message"].str.contains("SKI - Lesson.* is outside ski season").any()
+    assert not (real["rule_id"] == "block_capacity").any()
+    sample = _hits(snap, sampleshift.seasons("sample"))
+    assert not sample["message"].str.contains("outside ski season").any()
+    assert sample.loc[sample["rule_id"] == "block_capacity", "message"].tolist() == [
+        "3 programs in the 12:45–2:00 PM block on Wed Jul 14; the Winter limit is 2."]
+
+
+def test_the_same_rows_give_the_same_hits_whichever_way_the_cache_was_filled_first(worlds, monkeypatch):
+    """Hits worked out on the real date are never reused for the template days, nor the other way round
+    (rules.seasons_key is in every kept part's key)."""
+    s = worlds(JUL14).snap
+
+    def full(fn):
+        with monkeypatch.context() as mp:
+            mp.setattr(rulecache, "ENABLED", False)
+            return _hits(s, fn)
+
+    ways = (None, sampleshift.template_day)
+    want = {fn: full(fn) for fn in ways}
+    assert len(want[None]) != len(want[sampleshift.template_day])  # the two ways differ, so this says something
+    for order in (ways, ways[::-1]):
+        rulecache.clear()
+        for fn in order * 2:  # worked out, then kept
+            pd.testing.assert_frame_equal(_hits(s, fn), want[fn], check_exact=True)
+        assert rulecache.STATS["reused"] > 0
+
+
+def test_the_seeds_words_go_by_the_real_calendar_whatever_judges_the_seasons(worlds, monkeypatch):
+    """The seed's availability requests are named from their first day, a real date, as their months are: Aug 9,
+    2027 is summer, even when the run that builds the seed judges seasons on the template days."""
+    w = worlds(JUL14)
+    monkeypatch.setattr(sampleshift, "_save_rule_results", lambda *a: None)  # only the seed, here
+    monkeypatch.setattr(sampleshift, "_seed_name", lambda: "store_seed-seasons0.json")  # this test's own
+    try:
+        with rules.judging_seasons_by(sampleshift.template_day):
+            seed = _seed(JUL14, w.root, monkeypatch)
+        titles = [r["title"] for r in json.loads(seed.read_text(encoding="utf-8"))["availability_requests"]]
+        assert titles[0] == "Summer session availability" and "August volunteer availability" in titles
+    finally:
+        (w.folder / "store_seed-seasons0.json").unlink(missing_ok=True)
+
+
+def test_the_worlds_rule_results_are_saved_judged_on_the_template_days(seeded, monkeypatch):
+    """So the first page reads them (pages judge the moving sample on its template days): judged on the real date
+    instead, none of them would be used."""
+    s = seeded.snap
+    for fn, used in ((sampleshift.template_day, True), (None, False)):
+        rulecache.clear()
+        rulecache.load(seeded.folder)
+        with catalog.using({}):
+            _hits(s, fn)
+        assert (rulecache.STATS["worked_out"] + rulecache.STATS["whole_runs"] == 0) is used, (fn, rulecache.STATS)
+
+
+@pytest.fixture
+def july(worlds, monkeypatch, tmp_path):
+    """Sample mode on Jul 14, 2027, 7:00 AM, reading that day's world (built under a temporary folder)."""
+    w = worlds(JUL14)
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")  # never real data
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(sampleshift, "folder", lambda today=None, root=None: w.folder)
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(JUL14, time(7)))
+    monkeypatch.setattr(data, "mountain_today", lambda: JUL14)
+    return w
+
+
+def test_the_shared_loads_judge_the_moving_sample_on_its_template_days(july):
+    """ui._load and ui._with_plans are shared by every session: they judge the seasons as the mode does, whatever the
+    run that fills them. Real mode keeps the real date (sampleshift.seasons)."""
+    from roundup import ui
+    plans = planning.Plans.from_store(Store.open("sample", seed=C.SAMPLE_DIR / store.SEED_FILE))
+    ui._load.clear()
+    ui._with_plans.clear()
+    try:
+        with rules.judging_seasons_by(None):
+            snap, found, _ = ui._load("sample", -7.0, JUL14.isoformat())
+            _, planned, _ = ui._with_plans("sample", -7.0, "seasons-test", plans, JUL14.isoformat())
+    finally:
+        ui._load.clear()
+        ui._with_plans.clear()
+    assert snap.folder == july.folder
+    for hits in (found, planned):
+        assert not hits["message"].str.contains("outside ski season").any()
+        assert hits["message"].str.contains("the Winter limit is").any()
+
+
+def test_a_pop_ups_own_run_judges_the_seasons_as_its_page_did(monkeypatch):
+    """ui.fresh, which every pop-up starts with: a fragment's run doesn't go through ui.context."""
+    from roundup import ui
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    for mode, fn in (("sample", sampleshift.template_day), ("real", None)):
+        ctx = SimpleNamespace(snap=SimpleNamespace(mode=mode), store=None, version=-1)
+        with rules.judging_seasons_by(sampleshift.template_day if fn is None else None):
+            assert ui.fresh(ctx) is ctx
+            assert rules.SEASON_DAY.get() is fn
+
+
+def test_a_pages_own_rules_judge_the_moving_sample_on_its_template_days(july, monkeypatch):
+    """Booking's Find a time works out the rules itself (rules.find_availability, cached): in July, the sample's ski
+    lessons can still be booked, as in December; Challenge Course still runs in Spring, Summer and Fall only."""
+    from tests.test_pages import errors, run_page
+    at = run_page(monkeypatch, "availability", "Group reservations")
+    at.session_state["booking_tab"] = "Find a time"
+    at.session_state["avail_prog"] = "SKI"
+    at.run()
+    assert errors(at) == []
+    said = " ".join(str(i.value) for i in at.info)
+    assert "ski season only" not in said and any("staff_free" in d.value.columns for d in at.dataframe)
+    at.session_state["avail_prog"] = "CC"
+    at.run()
+    assert errors(at) == []
+    said = " ".join(str(i.value).replace("\u00a0", " ") for i in at.info)
+    assert "Challenge Course runs in Spring, Summer and Fall only." in said
+
+
+def test_the_ski_season_tab_shows_the_samples_own_weeks_once_they_leave_the_season(july, monkeypatch):
+    """Instead of the real season's empty weeks (Nov 23, 2026 to Apr 12, 2027, every one blank in July), the
+    weeks the world covers, and that the sample is a winter that repeats."""
+    from tests.test_pages import errors, run_page
+    at = run_page(monkeypatch, "programs", "Program manager", {"cal": "ski", "day": JUL14.isoformat(), "tab": "season"})
+    assert errors(at) == []
+    season = next(t for t in at.tabs if t.label == "Season")
+    words = " ".join(c.value for c in season.caption)
+    assert "The sample data is a winter that repeats" in words
+    stats = " ".join(m.value for m in season.markdown if "rb-stats" in m.value)
+    assert "Jul 5, 2027 – Aug 8, 2027" in stats and "week 2 of 5" in stats
+    table = next(d.value for d in season.dataframe if "Week of" in d.value.columns)
+    assert [pd.Timestamp(w).date() for w in table["Week of"]] == [date(2027, 7, 5) + timedelta(weeks=i)
+                                                                   for i in range(5)]
+    assert table["Booked in Salesforce"].sum() > 0 and table["When"].tolist()[:2] == ["Past", "This week"]
+
+
+def test_in_december_the_ski_season_tab_is_the_real_season_as_before(worlds, monkeypatch, tmp_path):
+    """Today (Tue Dec 22, 2026) the world's weeks are all in the real season: the tab is as it was, every week of
+    the season and nothing said about the sample."""
+    from tests.test_pages import errors, run_page
+    today = date(2026, 12, 22)
+    w = worlds(today)
+    monkeypatch.setattr(C, "SAMPLE_FOLLOWS_TODAY", True)
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(sampleshift, "folder", lambda today=None, root=None: w.folder)
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(today, time(7)))
+    monkeypatch.setattr(data, "mountain_today", lambda: today)
+    at = run_page(monkeypatch, "programs", "Program manager", {"cal": "ski", "day": today.isoformat(), "tab": "season"})
+    assert errors(at) == []
+    season = next(t for t in at.tabs if t.label == "Season")
+    assert "winter that repeats" not in " ".join(c.value for c in season.caption)
+    stats = " ".join(m.value for m in season.markdown if "rb-stats" in m.value)
+    assert "Nov 25, 2026 – Apr 15, 2027" in stats and "week 5 of 21" in stats
+    table = next(d.value for d in season.dataframe if "Week of" in d.value.columns)
+    assert pd.Timestamp(table["Week of"].iloc[0]).date() == date(2026, 11, 23) and len(table) == 21
+
+
+def test_the_committed_sample_gets_the_same_hits_judged_either_way(sample_snapshot):
+    """Its template weeks are their own template days and its other weeks are winter too (data/sample is what sample
+    mode reads where no world can be written): nothing changes on its own dates, nor in December's worlds."""
+    s = sample_snapshot
+    plans = planning.Plans.from_store(Store.open("sample", seed=C.SAMPLE_DIR / store.SEED_FILE))
+    merged = planning.merge(s.events, plans, s.staff)
+    for args, p in (((s.events, s.staff, s.resources, s.window), None),
+                    ((merged, s.staff, planning.resources_with(s.resources, merged, plans), s.window), plans)):
+        with rules.judging_seasons_by(None):
+            want = rules.run_all_checks(*args, plans=p)
+        with rules.judging_seasons_by(sampleshift.template_day):
+            got = rules.run_all_checks(*args, plans=p)
+        pd.testing.assert_frame_equal(got, want, check_exact=True)
