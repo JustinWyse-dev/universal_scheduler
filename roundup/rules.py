@@ -9,8 +9,10 @@ numbers each rule checks against come from the rules catalog through
 """
 from __future__ import annotations
 
+import contextvars
 import math
 import re
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Callable, Iterable
@@ -235,7 +237,46 @@ def week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
+# A day -> the day whose time of year judges it (season_for, in_ski_season); None: the day itself. Sample mode sets
+# it while the sample follows today (sampleshift.seasons): every week of the moving sample is one of its December
+# weeks, so it is judged as that December whatever the real date. A context variable, as the catalog's rule changes
+# are: one run's setting never reaches another run going at the same time.
+SEASON_DAY: contextvars.ContextVar[Callable[[date], date] | None] = contextvars.ContextVar("roundup_season_day",
+                                                                                          default=None)
+
+
+@contextmanager
+def judging_seasons_by(fn: Callable[[date], date] | None):
+    """Season rules judge `fn(day)` for the code inside (None: each day itself). Nested blocks restore the outer
+    one on the way out."""
+    token = SEASON_DAY.set(fn)
+    try:
+        yield
+    finally:
+        SEASON_DAY.reset(token)
+
+
+def judge_seasons_by(fn: Callable[[date], date] | None) -> None:
+    """The same for the rest of this run (ui.context() calls it once per Streamlit script run, beside
+    catalog.activate; each script thread has its own context)."""
+    SEASON_DAY.set(fn)
+
+
+def seasons_key() -> str:
+    """Which days the season rules judge, as stable text ("": each day itself): part of every kept rule result's
+    key (roundup/rulecache.py), so hits worked out one way are never reused for the other."""
+    fn = SEASON_DAY.get()
+    return "" if fn is None else f"{fn.__module__}.{fn.__qualname__}"
+
+
+def season_day(d: date) -> date:
+    """The day whose time of year judges `d`: `d` itself, or SEASON_DAY's day for it."""
+    fn = SEASON_DAY.get()
+    return d if fn is None else fn(d)
+
+
 def season_for(d: date) -> str:
+    d = season_day(d)
     md = (d.month, d.day)
     for name, start, end in C.SEASONS:
         if start <= end:
@@ -247,7 +288,7 @@ def season_for(d: date) -> str:
 
 
 def in_ski_season(d: date) -> bool:
-    return C.SKI_SEASON[0] <= d <= C.SKI_SEASON[1]
+    return C.SKI_SEASON[0] <= season_day(d) <= C.SKI_SEASON[1]
 
 
 def max_programs_per_block(d: date) -> int:

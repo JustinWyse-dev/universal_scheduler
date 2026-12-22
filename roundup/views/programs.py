@@ -1044,11 +1044,21 @@ def _go_week(day: date) -> None:
 
 
 def _ski_season(ctx: ui.Context, days: list[date], today: date) -> None:
+    from .. import sampleshift
     first, last = C.SKI_SEASON
-    weeks = skiseason.season_weeks(ctx.snap.ski_sync, ctx.snap.ski_volunteers, ctx.snap.ski_ce)
+    # The moving sample is judged on its December template days (sampleshift.seasons): once its weeks leave the real
+    # season, its season is the weeks it covers, never the real season's empty weeks.
+    own = (ctx.first_day, ctx.last_day - timedelta(days=1)) if sampleshift.seasons(ctx.snap.mode) else None
+    repeats = bool(own) and not (first <= own[0] and own[1] <= last)
+    if repeats:
+        first, last = own
+    weeks = skiseason.season_weeks(ctx.snap.ski_sync, ctx.snap.ski_volunteers, ctx.snap.ski_ce, season=(first, last))
     if weeks.empty:
         st.info("No ski season is set (SKI_SEASON in roundup/config.py).")
         return
+    if repeats:
+        st.caption("The sample data is a winter that repeats: each week is one of two December weeks, so its season "
+                   "is the weeks it covers.")
     this = skiseason.monday(today)
     n = len(weeks)
     at = next((i for i, w in enumerate(weeks["week"]) if w == this), None)

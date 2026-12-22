@@ -44,15 +44,18 @@ six-week session banner (Nov 30 to Jan 4), a lodge resident's stay (Dec 2 to Jan
 training. Lodge rooms are listed from stays, so the world has no Lodge Rooms 104, 105 or 201. A row with no home
 day is kept once, as it is.
 
-Not yet every rule follows, though: some settings are tied to the time of year, not to the sample
-(config.SKI_SEASON, Nov 25, 2026 to Apr 15, 2027; config.SEASONS and the arena's horse limits). From late March 2027
-the world falls outside the ski season and into other seasons' limits, so it shows more conflicts than the
-committed sample has (time-block limits above all).
+The rules tied to the time of year follow the template, not the real date: every week of the world is a December
+week, so sample mode judges each day's season on its template day (`template_day`, through `seasons(mode)` and
+rules.judging_seasons_by; config.SKI_SEASON, config.SEASONS and the arena's horse limits), and the world keeps the
+committed sample's hits all year: no ski lesson is "outside ski season" in May, and Winter's limits hold in July.
+The seed's words keep the real calendar (its availability requests are named from their first day, a real date),
+and the ski Season tab, which reads config.SKI_SEASON, shows the world's own weeks once they leave the real season.
 
 - `weeks_ahead(today)`: whole weeks from the anchor's week to today's, never back.
 - `as_of_today(today)`: the sample's "as of" on `today`, midnight in Utah.
 - `shift_text(text, days)`: every date in a file's text, moved by `days`.
 - `window(today)`: the real weeks the world covers; `home_day`, `tile_id`, `week_index`, `week_no`: the parts.
+- `template_day(d)`: the template day a real day is a copy of; `seasons(mode)`: how the rules judge seasons there.
 - `world_id()`: what the world is made from (the sample's files but REBUILT and DERIVED, and TILING_VERSION).
 - `ski_snapshots(folder, as_of)`: the two copies of the ski sheet and the ski bookings, with what changed between
   them planted relative to `as_of` (sample_data calls it for data/sample, _write_world for each world).
@@ -289,6 +292,23 @@ def window(today: date) -> range:
     """The real weeks the world covers: C.SAMPLE_WEEKS_BACK before today's week to C.SAMPLE_WEEKS_AHEAD after it."""
     k0 = week_index(today)
     return range(k0 - C.SAMPLE_WEEKS_BACK, k0 + C.SAMPLE_WEEKS_AHEAD + 1)
+
+
+def template_day(d: date) -> date:
+    """The template day real day `d` is a copy of: d moved back by the whole weeks its week was moved forward
+    (7 x (k - k % 2), k = week_index(d)), so always the same weekday between Mon Dec 7 and Sun Dec 20, 2026."""
+    k = week_index(d)
+    return d - timedelta(days=7 * (k - k % TEMPLATES))
+
+
+def seasons(mode: str):
+    """How the rules judge a day's time of year in `mode` (rules.judging_seasons_by): while the sample follows today,
+    sample mode judges each day on its template day, so the moving sample, every week of it December's, is the
+    winter it was made as whatever the real date (no ski lesson "outside ski season" in May, Winter's limits all
+    year). None, each day itself, otherwise: real data, and the sample with the setting off. (Where no world can be
+    written, sample mode reads data/sample itself: its template weeks are their own template days, and its other
+    rows get the same hits either way.)"""
+    return template_day if mode == "sample" and C.SAMPLE_FOLLOWS_TODAY else None
 
 
 def _wall(text) -> datetime | None:
@@ -801,10 +821,13 @@ def seed_file(today: date | None = None, root: Path | None = None) -> Path:
         return path
     with _LOCK:
         if not path.exists():
-            from . import data, sample_store
+            from . import data, rules, sample_store
             snap = data.load_snapshot("sample", folder=where)
-            seed = sample_store.build_seed(snap.events, snap.staff, snap.window,
-                                           week=monday(today) + timedelta(days=7))
+            # Its words go by the real calendar, whatever run builds it ("Spring session availability" in May): its
+            # requests are named from their first day, a real date, as their months are.
+            with rules.judging_seasons_by(None):
+                seed = sample_store.build_seed(snap.events, snap.staff, snap.window,
+                                               week=monday(today) + timedelta(days=7))
             tmp = where / f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp"
             tmp.write_text(json.dumps(seed, indent=1, default=str) + "\n", encoding="utf-8")
             os.replace(tmp, path)
@@ -815,10 +838,12 @@ def seed_file(today: date | None = None, root: Path | None = None) -> Path:
 def _save_rule_results(snap, seed: Path, where: Path) -> None:
     """The world's rule results, as sample_data makes the committed ones (rulecache.save: the snapshot, then the
     seed store's plans as a planner and as everyone else sees them), so the first page after a restart that day
-    reads them instead of working them out. Best effort: any failure leaves the rules to be worked out as usual."""
+    reads them instead of working them out. Seasons are judged as sample mode judges them (seasons): on the template
+    days. Best effort: any failure leaves the rules to be worked out as usual."""
     try:
-        from . import rulecache
+        from . import rulecache, rules
         from .store import Store
-        rulecache.save(snap, Store.open("sample", seed=seed), where)
+        with rules.judging_seasons_by(template_day):
+            rulecache.save(snap, Store.open("sample", seed=seed), where)
     except Exception:  # noqa: BLE001 - a speed-up only: never fail the seed for it
         pass
