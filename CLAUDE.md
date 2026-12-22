@@ -531,8 +531,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `tests/test_exports.py` (a file refused for old data too), `tests/test_change_requests_flow.py`.
 - **About the data** (`views/health.py`) speaks plainly to every role: setting names, files, folders and
   commands sit only in its closed "For the Roundup administrator" box (`health._for_admin`), drawn for the
-  roles that plan and an admin, never a staff member or volunteer; the moved sample reads "data/sample, moved
-  forward to follow today" (`health.folder_html`). Its rules table puts a ski rule's label before its name; the
+  roles that plan and an admin, never a staff member or volunteer; the moved sample reads "data/sample, its two
+  weeks repeated to follow today" (`health.folder_html`); the catalog's TO CONFIRM reads "To confirm"
+  (`health._status_words`), as on Conflicts. Its rules table puts a ski rule's label before its name; the
   administrator's box lists the ski files with their import kinds, snapshots/, the `[[ski_checkoff]]` tables and
   the ski switches, each on or off (`ROUNDUP_MATCH_KEY` only as set or not set). Tests: `tests/test_words.py`,
   `tests/test_catalog.py`.

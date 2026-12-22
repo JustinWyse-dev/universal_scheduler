@@ -1977,8 +1977,8 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
     _board("Lodge turnovers", [_day_head(d, today) for d in days],
            [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same)])
     whole = f"the whole lodge checks out (all {ui.plural(rooms, 'room')}) or " if rooms else ""
-    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} a day (rules catalog, TO CONFIRM). A room that "
-               f"checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a room checking out "
+    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} a day (rules catalog, still to be confirmed). A room "
+               f"that checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a room checking out "
                f"and in on one day. ⚠︎ marks a day {whole}more rooms check out than housekeeping can turn. Click a "
                "count to see the stays. Lodge & operations approves an exception on Conflicts.")
 

@@ -553,9 +553,9 @@ The step-by-step guide for the Salesforce admin and IT, with the go / no-go chec
 
 ## Still to confirm with NAC staff
 
-Rules marked **TO CONFIRM** in `roundup/rules_catalog.toml` (listed on About the data): which document
-each HR rule comes from, the arena's horse limit, housekeeping's turns a day, the bike pool sizes, how
-many days out an unfilled volunteer spot is flagged, and the instructor level names. Values marked
+Rules marked **TO CONFIRM** in `roundup/rules_catalog.toml` (listed on About the data as "To confirm"):
+which document each HR rule comes from, the arena's horse limit, housekeeping's turns a day, the bike
+pool sizes, how many days out an unfilled volunteer spot is flagged, and the instructor level names. Values marked
 **TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
 season, support-level staffing ratios, whether individual lessons count toward the per-block program
 limit, whether "Park City Mountain Village" means McGrath Mountain Center, ski lesson and shift times

@@ -304,6 +304,18 @@ def test_an_admin_viewing_as_a_staff_member_gets_the_administrators_box():
                                                       "Lodge & operations", "Group reservations"))
 
 
+def test_about_the_data_says_to_confirm_in_words_never_the_catalogs_marker(monkeypatch):
+    """The catalog marks a rule, an allowed overlap or a shared pool TO CONFIRM until NAC signs off; About the data
+    says "To confirm" (as Conflicts does), and a source not named yet "not confirmed yet"."""
+    at = run_page(monkeypatch, "health", "Program manager")
+    assert errors(at) == []
+    words = page_words(at)  # the administrator's box (setting names, the config's own marker) left out
+    assert not [w for w in words if "TO CONFIRM" in w]
+    assert "Status: ⚠︎ To confirm" in words and "Status: ✔︎ Confirmed" in words
+    assert "Source: NAC staffing rules (which document: not confirmed yet)" in words
+    assert health._status_words("TO CONFIRM") == "To confirm" and health._status_words("confirmed") == "Confirmed"
+
+
 def test_the_sample_moved_to_follow_today_reads_as_data_sample_never_a_temp_folder(tmp_path):
     moved = tmp_path / sampleshift.COPIES / "a1b2c3-w2"
     out = health.folder_html(SimpleNamespace(mode="sample", folder=moved))
