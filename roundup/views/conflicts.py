@@ -390,9 +390,11 @@ def _evidence(v: dict, ctx: ui.Context, h: str) -> None:
 
 
 def _cached(ctx: ui.Context, ident: tuple, work):
-    """Fixes take a second or two to judge: keep them until anything they read changes."""
+    """Fixes take a second or two to judge: keep them until anything they read changes, the clock's quarter hour
+    too (a move offered to a block that has since started is no longer offered)."""
     stamp = (*ident, ctx.store.version() if ctx.store is not None else 0, str(ctx.snap.refreshed_at),
-             ctx.view.role, catalog.overrides_key())
+             ctx.view.role, catalog.overrides_key(),
+             pd.Timestamp(todo.now_for(ctx.snap.mode, ui.today(ctx))).floor("15min"))
     cache = st.session_state.setdefault(FIX_CACHE, {})
     if stamp not in cache:
         with st.spinner("Working out fixes from who and what is free…"):
@@ -509,7 +511,7 @@ def _ways_to_fix(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
         # A ski sheet lesson's swaps and adds come from its Who could cover lists (skicover: checked off for it).
         found, words = _cached(ctx, ("hit", v["key"]), lambda: fixes.options(
             v, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx),
-            ski=skicover.inputs(ctx.snap)))
+            ski=skicover.inputs(ctx.snap), now=todo.now_for(ctx.snap.mode, ui.today(ctx))))
         _ways(found, words, ctx, h, v["rule"], hit=v, pos=pos)
 
 
@@ -768,7 +770,8 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
         if rec and not settled and not waiting and rec.rstrip(".") != v["head"]:
             st.markdown(f"**Suggested fix:** {ui._md(ui.keep_together(rec))}")
         if draft and ui.PAGES.get("assign") is not None:
-            st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:")
+            st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:",
+                         query_params={"tab": "drafts"})  # opens on its Drafts tab
         if v["event_ids"]:
             _evidence(v, ctx, h)
         if sev in ("conflict", "check") and not waiting:

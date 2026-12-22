@@ -21,8 +21,16 @@ the tabs on every other page. In each it looks, in the page and in same-origin f
   midword   a word broken across two lines (not at a hyphen)                                       high
   sideways  the page wider than the screen                                                         high
   torn      a bar of joined options (a segmented control) split over two rows with an open edge   high
+  cursor    the red "not allowed" pointer over something (a greyed-out button, say)                high
   ellipsis  text shortened with an ellipsis, or whole lines hidden in a fixed-height box           medium
+  hover     a highlight that goes nowhere: a background or border that changes under the pointer,
+            or a hand, over something that holds no button, link or booking to open               medium
   uneven    tiles or cards side by side whose heights differ by more than 4 px                     low
+
+The pointer (cursor and hover) is checked by moving the mouse (the DevTools protocol's own mouse) to the middle
+of every kind of button, field, label, element with a role and board row in the page and any open pop-up, and of
+the calendar's events and days: two of each kind (--cursor-per; 0 for every one), at most --cursor-cap in all,
+greyed-out ones first, after the page loads and after each view or tab opens; --no-cursor leaves it out.
 
 Pages, roles, views and calendars come from the app's own code (app.make_pages, ui.ROLE_SLUGS, ui.menu_for,
 config.CALENDARS, home.VIEWS, calendar_view.VIEWS) and tabs from the page itself, so a new page, role or tab
@@ -67,7 +75,8 @@ BROWSERS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
 SIZES = {"375": (375, 812, True, 2), "768": (768, 1024, False, 1), "1280": (1280, 720, False, 1),
          "1366": (1366, 900, False, 1), "1366x768": (1366, 768, False, 1), "1366@125": (1093, 614, False, 1.25),
          "1920": (1920, 1080, False, 1)}
-SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "ellipsis": 2, "uneven": 1}
+SEVERITY = {"overlap": 3, "spill": 3, "cut": 3, "midword": 3, "sideways": 3, "torn": 3, "cursor": 3, "ellipsis": 2,
+            "hover": 2, "uneven": 1}
 LEVELS = {"high": 3, "medium": 2, "low": 1, "never": 99}
 LEVEL_NAMES = {3: "high", 2: "medium", 1: "low"}
 KINDS = tuple(SEVERITY)
@@ -1277,6 +1286,306 @@ SHOT_CLEAN_JS = r"""
 })()
 """
 
+# The pointer, in steps the check drives with the browser's own mouse between them (Page.cursor_check): start (what
+# to point at: a few of each kind of button, field, label, element with a role and board row in the page and any open
+# pop-up, and of the calendar's events and days in its frame, greyed-out ones first), aim (one of them scrolled into
+# view: where its middle is, and how everything around it looks before the pointer comes), read (what the pointer
+# shows there, and what changed under it; every scroller back where it was) and end (the page as it was). A finding
+# keeps a data-lc mark ("c1", ...) for its screenshot.
+CURSOR_JS = r"""
+((cmd) => {
+  const S = window.__lcCur = window.__lcCur || {};
+  // What a click opens: in the page, and in the calendar's frame also an event, "+ N more", a day in Month (its
+  // dateClick) and a day's or a week's name (navLinks). Anything in a BaseWeb widget (a select box) opens too, and
+  // a chart's marks (Home's timeline opens a booking's Details).
+  const CLICK = 'button, a[href], [data-rb-open], input, select, textarea, label, summary, [data-baseweb], .vega-embed, ' +
+    '[role="button"], [role="tab"], [role="link"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], ' +
+    '[role="option"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="combobox"], ' +
+    '[role="spinbutton"], [role="searchbox"], [role="textbox"], [role="treeitem"]';
+  const FC_CLICK = '.fc-event, .fc-more-link, .fc-timegrid-more-link, .fc-dayGridMonth-view .fc-daygrid-day, [data-navlink]';
+  const PICK_PLAIN = 'button, input, label, select, textarea, summary, a[href], [data-rb-open], [aria-disabled="true"], ' +
+    '[data-disabled]:not([data-disabled="false"]), .rb-board tbody tr';
+  const PICK = PICK_PLAIN + ', [role]';
+  const FC_PICK = '.fc-event, .fc-daygrid-day, .fc-more-link, .fc-timegrid-more-link, .fc-list-event, .fc-col-header-cell';
+  // Roles that only hold or describe other things: never pointed at for their role alone.
+  const HOLDERS = new Set(['presentation', 'none', 'region', 'tabpanel', 'dialog', 'alertdialog', 'document', 'main',
+    'navigation', 'group', 'img', 'tooltip', 'status', 'alert', 'log', 'table', 'rowgroup', 'row', 'cell', 'gridcell',
+    'columnheader', 'rowheader', 'grid', 'treegrid', 'list', 'listitem', 'listbox', 'separator', 'progressbar',
+    'radiogroup', 'tablist', 'toolbar', 'menu', 'menubar', 'heading', 'note', 'figure', 'article', 'complementary',
+    'banner', 'contentinfo', 'form', 'search', 'application', 'feed', 'math', 'term', 'definition', 'timer', 'marquee',
+    'directory', 'tree', 'generic', 'paragraph', 'code', 'emphasis', 'strong', 'blockquote', 'caption', 'meter']);
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim();
+  const css = el => el.ownerDocument.defaultView.getComputedStyle(el);
+  const inFrame = el => el.ownerDocument !== document;
+  function off(doc) {  // where a frame's page starts in this one
+    let x = 0, y = 0;
+    for (let w = doc.defaultView; w && w.frameElement; w = w.parent) {
+      const f = w.frameElement, r = f.getBoundingClientRect(), s = w.parent.getComputedStyle(f);
+      x += r.left + f.clientLeft + (parseFloat(s.paddingLeft) || 0);
+      y += r.top + f.clientTop + (parseFloat(s.paddingTop) || 0);
+    }
+    return {x, y};
+  }
+  function deepAt(x, y) {  // what is under the pointer, inside a frame too
+    let doc = document, el = doc.elementFromPoint(x, y), ox = 0, oy = 0;
+    while (el && el.tagName === 'IFRAME') {
+      let d = null;
+      try { d = el.contentDocument; } catch (e) { d = null; }
+      if (!d) break;
+      const r = el.getBoundingClientRect(), s = css(el);
+      ox += r.left + el.clientLeft + (parseFloat(s.paddingLeft) || 0);
+      oy += r.top + el.clientTop + (parseFloat(s.paddingTop) || 0);
+      doc = d;
+      el = d.elementFromPoint(x - ox, y - oy);
+    }
+    return el;
+  }
+  const clickSel = el => inFrame(el) ? CLICK + ', ' + FC_CLICK : CLICK;
+  const isIn = el => !!el.closest(clickSel(el));                       // it is, or is inside, something that opens
+  const holds = el => isIn(el) || !!el.querySelector(clickSel(el));    // ... or holds one (a row with its booking)
+  function greyed(el) {
+    return !!(el.disabled || el.getAttribute('aria-disabled') === 'true'
+              || (el.hasAttribute('data-disabled') && el.getAttribute('data-disabled') !== 'false')
+              || el.querySelector('button:disabled, input:disabled, [aria-disabled="true"]'));
+  }
+  function frameName(doc) {
+    const f = doc.defaultView && doc.defaultView.frameElement;
+    if (!f) return '';
+    const d = describe(f);
+    return (d.frame ? d.frame + ' > ' : '') + (d.key || d.path[0] || 'iframe') + (f.title ? ` [${f.title}]` : '');
+  }
+  function describe(el) {  // as the detector describes a finding's element
+    let key = '';
+    const path = [];
+    for (let a = el; a && a.nodeType === 1; a = a.parentElement) {
+      if (!key) for (const c of a.classList) if (c.startsWith('st-key-')) { key = c; break; }
+      const id = a.getAttribute('data-testid');
+      if (id && path.length < 6 && path[path.length - 1] !== id) path.push(id);
+      if (key && path.length >= 6) break;
+    }
+    const own = Array.from(el.classList).filter(c => /^(rb-|fc-|tv-)/.test(c)).slice(0, 3).join('.');
+    let near = '';
+    if (!own) for (let a = el.parentElement; a && !near; a = a.parentElement) {
+      const c = Array.from(a.classList).filter(c => /^(rb-|fc-|tv-)/.test(c)).slice(0, 2).join('.');
+      if (c) near = c;
+    }
+    return {key, path, cls: own, near, tag: el.tagName.toLowerCase(), frame: frameName(el.ownerDocument)};
+  }
+  function kindOf(el) {  // one kind of thing to point at: a few of each are enough
+    let key = '';
+    for (let a = el; a && !key; a = a.parentElement) for (const c of a.classList) if (c.startsWith('st-key-')) { key = c; break; }
+    const t = el.closest('[data-testid]');
+    return [frameName(el.ownerDocument), el.tagName, el.getAttribute('role') || '', t ? t.getAttribute('data-testid') : '',
+            Array.from(el.classList).filter(c => /^(rb-|fc-|tv-)/.test(c)).sort().join('.'),
+            key.replace(/[0-9a-f]{6,}/g, '#').replace(/\d+/g, '#'), greyed(el) ? 'greyed' : ''].join('|');
+  }
+  // How a thing looks where a highlight shows: background, border (the sides it has), shadow, shade (a filter).
+  function look(el) {
+    const s = css(el);
+    let border = '';
+    for (const side of ['Top', 'Right', 'Bottom', 'Left'])
+      if (parseFloat(s['border' + side + 'Width']) > 0) border += s['border' + side + 'Color'] + ' ';
+    return {background: s.backgroundColor + ' ' + s.backgroundImage, border, shadow: s.boxShadow, shade: s.filter};
+  }
+  const diff = (a, b) => Object.keys(a).filter(k => a[k] !== b[k]);
+  function finding(kind, el, picked, detail) {
+    const r = el.getBoundingClientRect(), o = off(el.ownerDocument);
+    let ref = el.getAttribute('data-lc');
+    if (!ref) { ref = 'c' + (++S.n); el.setAttribute('data-lc', ref); }
+    const text = clean(el.textContent) || clean(el.getAttribute('aria-label')) || clean(picked.textContent);
+    return Object.assign({kind, sev: S.sev[kind], text: text.slice(0, 60)}, describe(el),
+      {box: {x: Math.round(r.left + o.x), y: Math.round(r.top + o.y), w: Math.round(r.width), h: Math.round(r.height)},
+       ref, rel: {dx: 0, dy: 0, w: r.width, h: r.height}, detail});
+  }
+
+  if (cmd.op === 'start') {
+    const SKIP = new Set(cmd.skip || []);
+    Object.assign(S, {items: [], n: 0, sev: cmd.sev, styles: [], cur: null, saved: null, reported: new Set(), docs: [],
+                      tips: new Set()});
+    function shown(el) {
+      try { if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false; } catch (e) {}
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return false;
+      for (let a = el; a; a = a.parentElement)
+        if (SKIP.has(a.getAttribute('data-testid') || '') || a.getAttribute('role') === 'tooltip' || (a.id || '').startsWith('lc-'))
+          return false;
+      return true;
+    }
+    // A highlight shows at once (no fading in): what the pointer changes is read the moment it arrives.
+    const still = doc => {
+      if (!S.docs.includes(doc)) {
+        S.docs.push(doc);
+        const tip = doc.getElementById('vg-tooltip-element');  // a chart's hover box, there before the step
+        if (tip) S.tips.add(tip);
+      }
+      if (doc.getElementById('lc-cursor-style')) return;
+      const st = doc.createElement('style');
+      st.id = 'lc-cursor-style';
+      st.textContent = '*, *::before, *::after { transition: none !important; }';
+      (doc.head || doc.body).appendChild(st);
+      S.styles.push(st);
+    };
+    still(document);
+    const roots = [], groups = new Map();
+    const main = document.querySelector('[data-testid="stMain"]');
+    if (main) roots.push(main);
+    for (const d of document.querySelectorAll('[role="dialog"], [data-baseweb="popover"]'))
+      if (!roots.some(r => r.contains(d))) roots.push(d);
+    const take = el => {
+      const role = el.getAttribute('role');
+      if (role && HOLDERS.has(role) && !el.matches(inFrame(el) ? PICK_PLAIN + ', ' + FC_PICK : PICK_PLAIN)) return;
+      if (!shown(el)) return;
+      const k = kindOf(el);
+      let g = groups.get(k);
+      if (!g) groups.set(k, g = []);
+      g.push(el);
+    };
+    for (const root of roots) {
+      for (const el of root.querySelectorAll(PICK)) take(el);
+      for (const f of root.querySelectorAll('iframe')) {
+        let d = null;
+        try { d = f.contentDocument; } catch (e) { d = null; }
+        if (!d || !d.body || !shown(f)) continue;
+        still(d);
+        for (const el of d.querySelectorAll(PICK + ', ' + FC_PICK)) take(el);
+      }
+    }
+    // A few of each kind, greyed-out kinds first (where the red pointer showed), then in the page's order.
+    const kinds = Array.from(groups.entries()).map(([k, els]) => ({greyed: k.endsWith('|greyed'),
+                                                                els: cmd.per > 0 ? els.slice(0, cmd.per) : els}));
+    kinds.sort((a, b) => b.greyed - a.greyed);
+    for (const g of kinds) for (const el of g.els) if (S.items.length < (cmd.cap || 150)) S.items.push(el);
+    return S.items.length;
+  }
+
+  function back() {  // every scroller the last aim moved, back where it was
+    for (const [e, x, y] of (S.saved || []).slice().reverse()) {
+      try { if (e.scrollTop !== y) e.scrollTop = y; if (e.scrollLeft !== x) e.scrollLeft = x; } catch (err) {}
+    }
+    S.saved = null;
+  }
+  function aim(i) {  // one of them scrolled into view: where its middle is, and how all around it looks before the pointer
+    back();  // aimed again (the pointer rested first): from where every scroller was before the last aim
+    S.cur = null;
+    const el = S.items[i];
+    if (!el || !el.isConnected) return null;
+    const doc = el.ownerDocument;
+    // Every scroller from it out to the page, to put back after the look.
+    const saved = [];
+    for (let e = el; e; ) {
+      saved.push([e, e.scrollLeft, e.scrollTop]);
+      if (e.parentElement) { e = e.parentElement; continue; }
+      const d = e.ownerDocument, se = d && d.scrollingElement;
+      if (se) saved.push([se, se.scrollLeft, se.scrollTop]);
+      e = d && d.defaultView ? d.defaultView.frameElement : null;
+    }
+    S.saved = saved;
+    el.scrollIntoView({block: 'center', inline: 'nearest'});
+    if (doc !== document) {
+      // A frame's page doesn't scroll this one: bring the element to the middle with the scrollers around the frame.
+      const o = off(doc), q = el.getBoundingClientRect();
+      let left = o.y + q.top + q.height / 2 - innerHeight / 2;
+      for (let s = doc.defaultView.frameElement.parentElement; s && Math.abs(left) > 1; s = s.parentElement) {
+        if (s.scrollHeight > s.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(s).overflowY)) {
+          const was = s.scrollTop; s.scrollTop = was + left; left -= s.scrollTop - was; }
+      }
+      if (Math.abs(left) > 1) window.scrollBy(0, left);
+    }
+    const o = off(doc), fr = doc === document ? null : doc.defaultView.frameElement.getBoundingClientRect();
+    let box = null;
+    for (const q of el.getClientRects()) {
+      let l = Math.max(q.left + o.x, 0), t = Math.max(q.top + o.y, 0);
+      let r = Math.min(q.right + o.x, innerWidth), b = Math.min(q.bottom + o.y, innerHeight);
+      if (fr) { l = Math.max(l, fr.left); t = Math.max(t, fr.top); r = Math.min(r, fr.right); b = Math.min(b, fr.bottom); }
+      if (r - l >= 4 && b - t >= 4) { box = {l, t, r, b}; break; }
+    }
+    if (!box) { back(); return null; }
+    const x = Math.round((box.l + box.r) / 2), y = Math.round((box.t + box.b) / 2);
+    const hit = deepAt(x, y);
+    if (!hit || !(hit === el || el.contains(hit))) { back(); return null; }  // something else is on top there
+    // How it and what's around it look before the pointer comes: the element under it and what holds it, out to its
+    // Streamlit element (or the frame's page), and what those hold, nearest first (a row's other cells light up too).
+    const watch = [], have = new Set();
+    const keep = e => { if (!have.has(e) && watch.length < 400) { have.add(e); watch.push({e, s: look(e)}); } };
+    let top = hit;
+    for (let a = hit, n = 0; a && n < 12; a = a.parentElement, n++) {
+      keep(a);
+      top = a;
+      if (a === a.ownerDocument.body || a.matches('[data-testid="stElementContainer"], [role="dialog"]')) break;
+    }
+    for (let a = hit; a && watch.length < 400; a = a.parentElement) {
+      const w = a.ownerDocument.createTreeWalker(a, 1);
+      for (let e = w.nextNode(); e && watch.length < 400; e = w.nextNode()) keep(e);
+      if (a === top) break;
+    }
+    S.cur = {el, x, y, watch};
+    // Where the pointer still is (the last thing pointed at) lights up what it is over: a look taken under it isn't a
+    // look before it, so then the check rests the pointer and aims again.
+    const now = new Set(document.querySelectorAll(':hover'));
+    for (const f of document.querySelectorAll('iframe')) {
+      try { const d = f.contentDocument; if (d) d.querySelectorAll(':hover').forEach(e => now.add(e)); } catch (e) {}
+    }
+    return {x, y, dirty: watch.some(w => now.has(w.e))};
+  }
+
+  function read() {  // what the pointer shows where it is, and what changed under it; every scroller back
+    const c = S.cur, out = [];
+    if (!c) return out;
+    try {
+      const under = deepAt(c.x, c.y);
+      const pointer = under ? css(under).cursor : '';
+      if (pointer === 'not-allowed' && !S.reported.has(under)) {
+        S.reported.add(under);
+        out.push(finding('cursor', under, c.el, 'the pointer turns to the red "not allowed" sign over it'));
+      }
+      const changed = [], what = new Set();
+      for (const w of c.watch) {
+        if (!w.e.isConnected) continue;
+        const d = diff(w.s, look(w.e));
+        if (d.length) { changed.push(w.e); d.forEach(k => what.add(k)); }
+      }
+      if (changed.length) {
+        // What lights up: the smallest thing holding all that changed. Fine when it opens something.
+        let owner = changed[0];
+        for (const e of changed.slice(1)) while (owner && !owner.contains(e)) owner = owner.parentElement;
+        if (owner && !holds(owner) && !S.reported.has(owner)) {
+          S.reported.add(owner);
+          const words = Array.from(what);
+          out.push(finding('hover', owner, c.el, `its ${words.length > 1 ? words.slice(0, -1).join(', ') + ' and ' +
+            words[words.length - 1] : words[0]} change${words.length > 1 ? '' : 's'} under the pointer, but nothing in it opens`));
+        }
+      } else if (pointer === 'pointer' && under && !isIn(under) && !S.reported.has(under)) {
+        S.reported.add(under);
+        out.push(finding('hover', under, c.el, 'the pointer turns to a hand over it, but nothing here opens'));
+      }
+    } finally {
+      back();
+      S.cur = null;
+    }
+    return out;
+  }
+
+  if (cmd.op === 'step') {  // the look where the pointer is (read), then the next thing to point at (aim)
+    const found = cmd.read ? read() : [];
+    return {found, aim: cmd.next === null || cmd.next === undefined ? null : aim(cmd.next)};
+  }
+
+  if (cmd.op === 'end') {
+    back();
+    for (const st of S.styles || []) st.remove();
+    // A chart's hover box (Vega's tooltip, made the first time the pointer is over a mark) stays in the page with its
+    // words once hidden: one the step made goes as it came (the chart makes it again on the next hover).
+    for (const d of S.docs || []) {
+      const tip = d.getElementById('vg-tooltip-element');
+      if (tip && !(S.tips && S.tips.has(tip))) tip.remove();
+    }
+    Object.assign(S, {items: [], styles: [], cur: null, docs: [], tips: new Set()});
+    return true;
+  }
+  return null;
+})
+"""
+
 
 class StateError(RuntimeError):
     pass
@@ -1395,8 +1704,45 @@ class Page:
         for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
             extra = {"button": "left", "clickCount": 1} if kind != "mouseMoved" else {}
             self.cdp.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **extra})
-        # Rest the pointer on the top bar's empty right end, so no hover text or hover color stays open.
+        self.park()
+
+    def park(self) -> None:
+        """Rest the pointer on the top bar's empty right end, so no hover text or hover color stays open."""
         self.cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": self.vw - 4, "y": 4})
+
+    def cursor_check(self, cap: int = 150, per: int = 2) -> dict:
+        """Point at each thing CURSOR_JS picks with the browser's own mouse: the red "not allowed" pointer over any of
+        them is a "cursor" finding; a highlight (or a hand) over something that opens nothing is a "hover" one. Each
+        look is one step in the page (what the pointer shows, then where the next thing is); when the pointer still
+        lights up what the next look watches, it rests first. Returns {"findings": [...], "probes": how many}."""
+        start = {"op": "start", "skip": SKIP_TESTIDS, "sev": SEVERITY, "cap": cap, "per": per}
+        n = int(self.eval(f"(window.__lcCursor = ({CURSOR_JS}))({json.dumps(start)})", timeout=60) or 0)
+        found: list[dict] = []
+
+        def step(read: bool, nxt: int | None) -> dict:
+            return self.eval(f"window.__lcCursor({json.dumps({'op': 'step', 'read': read, 'next': nxt})})",
+                             timeout=20) or {}
+        try:
+            self.park()
+            aim = step(False, 0).get("aim") if n else None
+            for i in range(n):
+                if aim and aim.get("dirty"):
+                    self.park()
+                    aim = step(False, i).get("aim")
+                nxt = i + 1 if i + 1 < n else None
+                if aim:
+                    self.cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": aim["x"], "y": aim["y"]})
+                # Nothing of it on the screen to point at, or something else on top of it: on to the next.
+                got = step(bool(aim), nxt)
+                found += got.get("found") or []
+                aim = got.get("aim")
+        finally:
+            try:
+                self.park()
+                self.eval("window.__lcCursor && window.__lcCursor({op: 'end'})", timeout=20)
+            except (CDPError, TimeoutError):
+                pass
+        return {"findings": found, "probes": n}
 
     def locate(self, what: dict):
         return self.eval(f"({LOCATE_JS})({json.dumps(what)})", timeout=20)
@@ -1619,7 +1965,20 @@ class Run:
             return res
         res.update(scan_ms=found.get("ms"), texts=found.get("texts"), frames=found.get("frames"),
                    toasts=found.get("toasts"), dropped=found.get("dropped"))
-        for n, f in enumerate(found.get("findings", [])):
+        findings = list(found.get("findings", []))
+        if getattr(self.opts, "cursor", True):  # the pointer: the mouse over each kind of thing (CURSOR_JS)
+            t1 = time.monotonic()
+            try:
+                pointed = page.cursor_check(getattr(self.opts, "cursor_cap", 150), getattr(self.opts, "cursor_per", 2))
+                findings += pointed["findings"]
+                res["cursor_probes"] = pointed["probes"]
+                if page.probe().get("state") != "notRunning":  # a hover that started a run: let it finish
+                    page.settle(timeout=self.opts.state_timeout)
+            except (CDPError, TimeoutError) as e:
+                res["cursor_error"] = f"{type(e).__name__}: {e}"
+            res["cursor_ms"] = round((time.monotonic() - t1) * 1000)
+            page.top()
+        for n, f in enumerate(findings):
             f["id"] = f"{res['id']}-{n + 1}"
             f["severity"] = LEVEL_NAMES[f.pop("sev")]
             f["family"] = family(f)
@@ -1733,6 +2092,12 @@ def summary_text(doc: dict) -> str:
         lines.append("Could not check:")
         lines += [f"  {r['role']} {r['page']} {r['program']} {r['state']} {r['width']} {r['settings']}: {r['error'][:160]}"
                   for r in errors[:15]]
+    blind = [r for r in res if r.get("cursor_error")]
+    if blind:
+        lines.append("")
+        lines.append("Pointer not checked:")
+        lines += [f"  {r['role']} {r['page']} {r['program']} {r['state']} {r['width']} {r['settings']}: "
+                  f"{r['cursor_error'][:160]}" for r in blind[:15]]
     broken = [r for r in res if r.get("page_error")]
     if broken:
         lines.append("")
@@ -1791,6 +2156,12 @@ def parse_args(argv=None):
     ap.add_argument("--fail-at", choices=tuple(LEVELS), default="high", help="exit 1 when anything is found at or above "
                     "this severity (default high; never: always 0)")
     ap.add_argument("--cap", type=int, default=80, help="most findings of one kind per page state")
+    ap.add_argument("--no-cursor", dest="cursor", action="store_false", help="leave out the pointer (the cursor and "
+                    "hover findings: the mouse over each kind of button, field and row)")
+    ap.add_argument("--cursor-cap", type=int, default=150, help="most things the mouse points at per page state "
+                    "(default 150, greyed-out ones first)")
+    ap.add_argument("--cursor-per", type=int, default=2, help="things of one kind the mouse points at per page state "
+                    "(default 2; 0: every one, slower)")
     ap.add_argument("--load-timeout", type=float, default=90.0, help="seconds to wait for a page to load")
     ap.add_argument("--state-timeout", type=float, default=40.0, help="seconds to wait after a click")
     ap.add_argument("--motion", action="store_true", help="keep animations (by default the browser asks for "

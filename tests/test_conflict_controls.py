@@ -337,6 +337,27 @@ def test_no_one_free_says_so_in_words():
     assert found == [] and "approve it as an exception" in words
 
 
+def test_a_move_is_never_offered_to_a_block_that_has_started():
+    """Three programs in a block that allows two: the moves go to the nearest free blocks. Given `now` (Conflicts
+    passes Utah's clock), a block that starts at or before it is no place to move a booking: the next ones are
+    offered in its place."""
+    df = events(ev("AR - Sample Club", event_id="p0"), ev("IC - Sample Climbers", event_id="p1"),
+                ev("FTB - Sample Riders", event_id="p2"))
+    staff, res, plans, wed = staff_df(person("sam")), resources_df(), planning.Plans(), date(2026, 12, 9)
+    v = _hit(rules.run_all_checks(df, staff, res, plans=plans), "block_capacity")
+
+    def starts(found) -> list[pd.Timestamp]:
+        return sorted(planning.span_of(r["value"])[0] for f in found for r in f.rows if r["kind"] == planning.MOVE)
+    offered = starts(fixes.options(v, df, staff, res, plans, today=wed)[0])
+    assert offered
+    now = offered[0].to_pydatetime()  # the soonest block offered has just started
+    later = starts(fixes.options(v, df, staff, res, plans, today=wed, now=now)[0])
+    assert later and min(later) > pd.Timestamp(now)
+    # A moment before it, it is still offered.
+    assert offered[0] in starts(fixes.options(v, df, staff, res, plans, today=wed,
+                                              now=now - pd.Timedelta(minutes=1))[0])
+
+
 def test_ways_to_fix_it_never_offers_someone_who_said_they_cant_make_it():
     """Pat said "Can't make it", so the lesson is left with nobody on it. Pat looks free then, but "Add Pat"
     would change nothing: put back on, Pat comes straight off again until they confirm it. Neither an add nor
@@ -700,6 +721,46 @@ def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
     assert h not in [x for x, _ in _cards(at)]
     said = [line for line in _said(at) if "Published: it's on Home and the Calendar now." in line]
     assert said and not any("Saved as a draft" in line for line in _said(at)) and not at.toast
+
+
+@pytest.mark.parametrize("role", [PM, LEAD])
+def test_review_the_draft_opens_assignments_on_its_drafts_tab(monkeypatch, role):
+    # The sample has a conflict a Roundup draft is part of: its card's link opens Assignments on Drafts.
+    _pin_to_the_sample_week(monkeypatch)
+    at = run_page(monkeypatch, "conflicts", role)
+    assert errors(at) == []
+    links = [link.proto for link in at.main.get("page_link")
+             if str(link.proto.label) == "Review the draft on Assignments"]
+    assert links and {(p.page, p.query_string) for p in links} == {("assign", "tab=drafts")}
+
+
+def test_ways_to_fix_it_counts_from_now_and_is_worked_out_again_each_quarter_hour(monkeypatch):
+    """Conflicts passes Utah's clock (todo.now_for) to fixes.options, so a move never goes to a block that has
+    started; the fixes it keeps are worked out again once the clock reaches the next quarter hour."""
+    from datetime import datetime, time
+
+    from roundup import data
+    _pin_to_the_sample_week(monkeypatch)
+    clock = {"now": datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8))}
+    monkeypatch.setattr(data, "mountain_now", lambda: clock["now"])
+    asked, real = [], fixes.options
+
+    def options(*args, **kw):
+        asked.append(kw.get("now"))
+        return real(*args, **kw)
+    monkeypatch.setattr(fixes, "options", options)
+    at = run_page(monkeypatch, "conflicts", PM)
+    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
+    at.session_state[f"ways-{h}"] = True
+    at.run()
+    assert errors(at) == [] and asked == [clock["now"]]
+    first = clock["now"]
+    clock["now"] = datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8, 10))  # the same quarter hour: kept
+    at.run()
+    assert errors(at) == [] and asked == [first]
+    clock["now"] = datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8, 15))  # the next one: worked out again
+    at.run()
+    assert errors(at) == [] and asked == [first, clock["now"]]
 
 
 # ---------------------------------------------------------------------------

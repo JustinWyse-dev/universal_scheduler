@@ -235,7 +235,9 @@ def _css(p: dict[str, str]) -> str:
 .fc .fc-day-today .fc-daygrid-day-number {{ background: {p['heading']}; color: {p['card']}; border-radius: 999px;
   min-width: 1.6em; text-align: center; margin: 2px; padding: 1px 6px; }}
 .fc .fc-day-other .fc-daygrid-day-number {{ color: {p['muted']}; }}
-.fc .fc-daygrid-day {{ cursor: pointer; }}
+/* A day opens on a click only in Month (its dateClick); a week's all-day row and a day's slots open nothing, so
+   they keep the plain arrow. */
+.fc .fc-dayGridMonth-view .fc-daygrid-day {{ cursor: pointer; }}
 .fc .fc-timegrid-slot {{ height: 1.75em; }}
 .fc .fc-timegrid-slot-minor {{ border-top-style: dotted; }}
 .fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion {{ color: {p['muted']}; font-size: .74rem; }}

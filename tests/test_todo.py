@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, needs, overview, people, planning, readiness, rules, store, todo, ui
+from roundup import avail, data, needs, overview, people, planning, readiness, rules, store, todo, ui
 from roundup.store import NotAllowed, Store
 from roundup.views import answer, assign
 
@@ -253,6 +253,45 @@ def test_a_sub_is_asked_to_confirm_covering_for_someone():
                                                                      now=NOW))
     db.confirm_shift(STAFF, "sky-larch", "sky-larch", "tomorrow", store.CONFIRMED)
     assert not any(t.key.startswith("cover-") for t in todo.items(context(db, STAFF, "sky-larch"), now=NOW))
+
+
+def test_a_shift_covered_since_leaves_to_do_whatever_the_clock_said(monkeypatch):
+    """Pat's "can't make it" was stamped a week ahead (a clock that was ahead) and Sky was put on the group today,
+    so the cover's stamp is the older of the two. The group has someone on it, so To do no longer asks anyone to
+    find someone, and nothing waits to be covered: avail.cover reads the booking as the schedule has it."""
+    db = fresh()
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 23, 7, 0))
+    db.confirm_shift(STAFF, "pat-ember", "pat-ember", "tomorrow", store.DECLINED)
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)
+    ask = "declined-tomorrow-pat-ember"
+    assert ask in [t.key for t in todo.items(context(db, PM, programs=["Recreation"]), now=NOW)]
+    db.add("assignments", PM, "Sky on the afternoon group", event_id="tomorrow", kind="staff", value="sky-larch",
+           status="published", created_by_role=PM)
+    plans = planning.Plans.from_store(db)
+    [said] = planning.declines(plans).to_dict("records")
+    assert str(plans.assignments.iloc[0]["created_at"]) < str(said["created_at"])  # the cover's stamp is older
+    for ctx in (context(db, PM, programs=["Recreation"]), context(db, LEAD)):
+        assert ctx.by_id["tomorrow"]["staff"] == ["sky-larch"]
+        assert not any(t.key == ask for t in todo.items(ctx, now=NOW)), ctx.view.role
+        assert avail.waiting_for(ctx, NOW)["cover"] == []
+
+
+def test_a_shift_someone_else_still_teaches_asks_nobody_to_find_someone():
+    """Pat can't make a group Sky teaches too: Sky is still on it, so it needs nobody and To do asks nothing about
+    it. Alone on a group, Pat's "can't make it" still asks the manager to find someone else."""
+    db = fresh()
+    evs = events(ev("AR - Two Instructor Group", start="2026-12-17 09:00", end="2026-12-17 11:00",
+                    staff=["pat-ember", "sky-larch"], event_id="pair"),
+                 ev("AR - Afternoon Group", start="2026-12-17 12:45", end="2026-12-17 14:00", staff=["pat-ember"],
+                    event_id="alone"))
+    for eid in ("pair", "alone"):
+        db.confirm_shift(STAFF, "pat-ember", "pat-ember", eid, store.DECLINED)
+    for ctx in (context(db, PM, programs=["Recreation"], evs=evs), context(db, LEAD, evs=evs)):
+        pair = ctx.by_id["pair"]
+        assert pair["staff"] == ["sky-larch"] and needs.needs_of(pair) == []
+        keys = [t.key for t in todo.items(ctx, now=NOW)]
+        assert "declined-pair-pat-ember" not in keys and "declined-alone-pat-ember" in keys, ctx.view.role
+        assert [r["event_id"] for r, _ in avail.waiting_for(ctx, NOW)["cover"]] == ["alone"]
 
 
 def test_someone_not_on_the_staff_list_is_someone_never_an_id():

@@ -567,7 +567,9 @@ def _time_targets(v, evs) -> list[dict]:
     return evs[:1]
 
 
-def _time_fixes(v, evs, events, staff, resources, today: date | None) -> list[Fix]:
+def _time_fixes(v, evs, events, staff, resources, today: date | None, now=None) -> list[Fix]:
+    """Moves to the nearest free blocks; given `now`, only blocks that start after it (a block that has started
+    is no place to move a booking to)."""
     out = []
     for i, ev in enumerate(_time_targets(v, evs)):
         codes = rules.codes_of(ev)
@@ -585,6 +587,8 @@ def _time_fixes(v, evs, events, staff, resources, today: date | None) -> list[Fi
         if found.empty:
             continue
         found = found[(found["status"] == "Open") & (found["start"] != pd.Timestamp(ev["start"]))]
+        if now is not None:
+            found = found[found["start"] > pd.Timestamp(now)]
         if found.empty:
             continue
         start0 = pd.Timestamp(ev["start"])
@@ -634,8 +638,8 @@ def none_words(rule_id: str, v=None) -> str:
 
 
 def candidates(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
-               today: date | None = None, *, ski=None) -> list[Fix]:
-    """Every fix worth trying for a hit, before the rules judge them (`ski`: as free_people)."""
+               today: date | None = None, *, ski=None, now=None) -> list[Fix]:
+    """Every fix worth trying for a hit, before the rules judge them (`ski`: as free_people; `now`: as options)."""
     rid = v["rule_id"]
     evs = _evs(v, events)
     if rid in PERSON_RULES:
@@ -647,7 +651,7 @@ def candidates(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataF
     if rid in HORSE_RULES:
         return _horse_fixes(v, evs, events, resources, plans)
     if rid in TIME_RULES:
-        return _time_fixes(v, evs, events, staff, resources, today)
+        return _time_fixes(v, evs, events, staff, resources, today, now)
     return []
 
 
@@ -684,13 +688,14 @@ def judge(v, found: list[Fix], events: pd.DataFrame, staff: pd.DataFrame, resour
 
 
 def options(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
-            limit: int = LIMIT, today: date | None = None, *, ski=None) -> tuple[list[Fix], str]:
+            limit: int = LIMIT, today: date | None = None, *, ski=None, now=None) -> tuple[list[Fix], str]:
     """(the best few fixes, best first; the words to show when there are none). A fix that doesn't settle
-    the hit on its own is offered only when none does. `ski`: as free_people, for the lessons on the ski sheet."""
+    the hit on its own is offered only when none does. `ski`: as free_people, for the lessons on the ski sheet.
+    `now` (naive, Utah's clock): a move goes only to a block that starts after it."""
     if v["severity"] not in ("conflict", "check"):
         return [], ""
-    found = judge(v, candidates(v, events, staff, resources, plans, today, ski=ski), events, staff, resources,
-                  plans)
+    found = judge(v, candidates(v, events, staff, resources, plans, today, ski=ski, now=now), events, staff,
+                  resources, plans)
     settles = [f for f in found if f.solves]
     return (settles or found)[:limit], none_words(v["rule_id"], v)
 

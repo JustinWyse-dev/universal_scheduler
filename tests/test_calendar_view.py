@@ -366,6 +366,24 @@ def test_scale_hours_and_a_spoken_now_line():
     assert ".fc .fc-timegrid-now-indicator-arrow .rb-sr { display: none !important; }" in cv._css(ui.LIGHT)
 
 
+def _pointing_days(css: str) -> list[str]:
+    """Each selector of a rule that gives a whole day (.fc-daygrid-day, not its number or frame) the hand."""
+    import re
+    return [sel.strip() for sels, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if "cursor: pointer" in body
+            for sel in sels.split(",") if re.search(r"\.fc-daygrid-day(?![\w-])", sel)]
+
+
+def test_a_day_shows_the_hand_only_where_a_click_on_it_opens_the_day():
+    """A day opens on a click only in Month (dateClick is wired there alone): a week's all-day row and a day's
+    slots open nothing, so they keep the plain arrow; a hand there promised a click that went nowhere. The little
+    month to pick a day from opens one anywhere, and keeps its hand."""
+    days = _pointing_days(cv._css(ui.LIGHT))
+    assert days and all("fc-dayGridMonth-view" in sel for sel in days), days
+    assert _pointing_days(cv._mini_css(ui.LIGHT)) == [".fc .fc-daygrid-day"]
+    source = Path(cv.__file__).read_text(encoding="utf-8")
+    assert 'callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]' in source
+
+
 def test_the_now_line_is_utahs_clock_in_sample_mode_too(monkeypatch):
     """The sample follows today, so its now line is the real time: on Tuesday afternoon it said "Now, 10:00
     AM". A sample showing another day (following it off) starts from the top of its day."""
