@@ -2633,16 +2633,18 @@ def who(ev, ctx: Context, short: bool = True) -> dict[str, list[str]]:
     return people.who(ev, ctx.roster, short=short)
 
 
-def glance(ev, ctx: Context | None, limit: int = 2, style: str = "text") -> str:
+def glance(ev, ctx: Context | None, limit: int = 2, style: str = "text",
+           kinds: tuple[str, ...] = people.KINDS) -> str:
     """Who teaches, volunteers and takes part ("Sawyer T. · Vol: 2 needed · 12 of 15"), or "" when nobody
-    is known. style "md" and "html" put icons in front (roundup/people.py); "html" says what they're doing
+    is known. Shown after the title, so nobody the title names (a lesson's initials, a group) comes again.
+    style "md" and "html" put icons in front (roundup/people.py); "html" says what they're doing
     to a screen reader in the event's own word ("Teaching", "Attending" a meeting: people.teach_word).
     Volunteers are named (first name and initial) only where the rules allow it (ctx.volunteer_names_ok),
     otherwise counted ("2 volunteers"): Home's timeline, Conflicts' lines and the program week cards."""
     if ctx is None:
         return ""
     return people.glance(who(ev, ctx), str(ev["title"]), limit, style, event_type=ev.get("event_type"),
-                         vol_names=ctx.volunteer_names_ok)
+                         vol_names=ctx.volunteer_names_ok, kinds=kinds)
 
 
 def who_legend() -> str:
@@ -3896,13 +3898,36 @@ def _cluster(cal: str, evs: list[dict]) -> dict:
             "tip_when": rules.fmt_range(s, e), "tip_more": "Click to list them"}
 
 
+def glance_steps(ev, ctx: Context | None) -> list[str]:
+    """Who is on it (glance), from the most said to the least, for a label that has to fit: up to three of
+    each ("Sawyer T., Pat E. · Vol: Sam R., Remy A."), two, one ("Sawyer T. +1 · Vol: Sam R. +1"), then who
+    teaches alone ("Sawyer T. +1"). Each once; [] when nobody is known."""
+    if ctx is None:
+        return []
+    w, title = who(ev, ctx), str(ev["title"])
+    kw = {"event_type": ev.get("event_type"), "vol_names": ctx.volunteer_names_ok}
+    steps = [people.glance(w, title, n, **kw) for n in (3, 2, 1)]
+    steps.append(people.glance(w, title, 1, kinds=("teach",), **kw))
+    return [s for s in dict.fromkeys(steps) if s]
+
+
 def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
-    who = glance(ev, ctx, limit=3)
+    steps = glance_steps(ev, ctx)
+    who = steps[0] if steps else ""
     status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
+    title = f"{status}{ev['title']}"
+    short = f"{_code(ev)} {pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')}".strip()
+    # The title without the initials the masking left in it ("Snowboard lesson" for "Snowboard lesson · N.W."), as
+    # the Calendar's boxes call it: still says what it is where the initials don't fit. Only where it says more
+    # than the program code and start ("PB" for "PB - Q.M." doesn't: "PB 9:00" comes next).
+    bare = f"{status}{readiness.program_and_people(ev, {'part': people.participants(ev)})[0]}"
+    names = [title] + ([bare] if bare != title and len(bare) > len(short) else [])
+    # Its labels, longest first: everyone on it, then fewer of them, then the title alone (day_timeline draws
+    # the first that fits inside the bar, else the short forms; the hover text and Details keep the whole).
+    fits = [f"{title} · {w}" for w in steps] + names
     return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]],
-            "label": f"{status}{ev['title']}" + (f" · {who}" if who else ""), "code": _code(ev),
-            "short": f"{_code(ev)} {pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')}".strip(),
-            "status": ev["status"], "tip_title": ev["title"],
+            "label": fits[0], "fits": fits, "after": names, "code": _code(ev), "short": short,
+            "status": ev["status"], "tip_title": ev["title"], "tip_what": title,
             "tip_when": rules.fmt_range(ev["start"], ev["end"]),
             "tip_more": " · ".join(x for x in [ev["location"], who] if x)}
 
@@ -3943,12 +3968,13 @@ _NARROW, _WIDE = set("iljtfrI.,:;'!|()-·/"), set("mwMW@%&")
 
 def text_px(text: str, size: float = 12, readable: bool = False) -> int:
     """About how wide a chart's text is in pixels, on the generous side: Source Sans letter widths at this font
-    size (the Readable font is wider). Used to pick a label that fits without being cut to "…"."""
+    size (the Readable font is wider), a little over at every size. Used to pick a label that fits without being
+    cut to "…"."""
     w = 0.0
     for ch in str(text):
         w += (2.4 if ch == " " else 3.6 if ch in _NARROW else 9.0 if ch in _WIDE else 6.0 if ch.isdigit()
               else 6.9 if ch.isupper() else 5.8 if ch.islower() else 12.0 if ord(ch) > 0x2000 else 6.5)
-    return round(w * size / 12 * (1.35 if readable else 1.08) + 2)
+    return round((w * (1.35 if readable else 1.08) + 2) * size / 12)
 
 
 _FILLER = {"sample", "the", "a", "an"}  # words that name nothing on their own ("Sample Climbing Night" is "Climbing")
@@ -4096,6 +4122,39 @@ def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
                   on_click=open_details, args=(e["ids"], page, heading), width="stretch")
 
 
+# A bar's label on the day timeline, in pixels: it starts LABEL_IN into the bar (past the color tick at its start)
+# and ends at least LABEL_END before the bar's end, so it never touches or crosses the bar's edge. A bar with room
+# for none of its labels names itself just after its end instead, LABEL_GAP clear of it, when the empty time up
+# to the next bar on its row (or the "Now" line) holds the words, again LABEL_END short of that.
+LABEL_IN, LABEL_END, LABEL_GAP = 9, 10, 6
+
+
+def label_steps(it: dict) -> tuple[list[str], list[str]]:
+    """(inside, after): the labels a timeline bar may show, in the order tried. Inside the bar: its labels from
+    the longest (_single's `fits`: everyone on it, fewer, the title alone, the title without a lesson's initials),
+    then the short form (program code and start) and the code alone. Just after the bar (when nothing fits
+    inside): the title alone (`after`), the short form, the code. Each once, none empty."""
+    fits = it.get("fits") or [it["label"]]
+    short = [it.get("short") or "", it.get("code") or ""]
+    inside = [t for t in dict.fromkeys([*fits, *short]) if t]
+    after = [t for t in dict.fromkeys([*(it.get("after") or fits[-1:]), *short]) if t]
+    return inside, after
+
+
+def fit_expr(room: str, n: int, text: str = "t", width: str = "w") -> str:
+    """A Vega expression for the first of a bar's `n` labels (datum.t0, datum.t1, …) whose width (datum.w0, …)
+    fits `room` pixels, else nothing: the label is picked, never cut to "…"."""
+    expr = "''"
+    for i in reversed(range(n)):
+        expr = f"{room} >= datum.{width}{i} ? datum.{text}{i} : {expr}"
+    return expr
+
+
+def _padded(texts: list[str], n: int) -> list[str]:
+    """`texts` made `n` long by repeating the last (the shortest): one more try that never fits where it didn't."""
+    return (texts + [texts[-1]] * n)[:n] if texts else [""] * n
+
+
 def next_start(items: list[dict], it: dict, end, now=None) -> pd.Timestamp:
     """Where the next bar on `it`'s row of the timeline starts (its calendar and lane), or `end` (the day's last
     hour on the chart) when nothing comes after it: the room its label may use. The "Now" line (`now`, when the
@@ -4129,20 +4188,26 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     hi = max(base + pd.Timedelta(hours=18), latest.ceil("h"))
     now = data.mountain_now()
     now_shown = now.date() == day and lo <= pd.Timestamp(now) <= hi
+    font_px = round(12 * k)
+    steps = [label_steps(it) for it in items]
+    n_in = max(len(inside) for inside, _ in steps)
+    n_after = max(len(after) for _, after in steps)
     rows, lookup = [], {}
-    for n, it in enumerate(items):
+    for n, (it, (inside, after)) in enumerate(zip(items, steps)):
         key = f"b{n}"
         lookup[key] = it
         row = f"{order.get(it['cal'], 99):02d}|{calendars.label(it['cal'])}|{it['lane']}"
+        # Every label it may show and how wide each is (text_px, on the generous side), for the chart to pick from.
+        texts = {**{f"t{i}": t for i, t in enumerate(_padded(inside, n_in))},
+                 **{f"a{i}": t for i, t in enumerate(_padded(after, n_after))}}
         rows.append({"key": key, "row": row,
                      "cal": it["cal"], "s": it["s"].isoformat(), "e": it["e"].isoformat(),
                      "n": next_start(items, it, hi, pd.Timestamp(now) if now_shown else None).isoformat(),
-                     "label": it["label"], "short": it.get("short") or "", "code": it.get("code") or "",
-                     **{w: text_px(it.get(f) or "", round(12 * k), readable) for w, f in
-                        (("fw", "label"), ("sw", "short"), ("cw", "code"))},
+                     **texts, **{f"w{f}": text_px(t, font_px, readable) for f, t in texts.items()},
+                     "wmin": min(text_px(t, font_px, readable) for t in inside) if inside else 0,
                      "dash": _DASH.get(it["status"], "solid"),
-                     "What": it["tip_title"], "When": it["tip_when"], "More": it["tip_more"] or " ",
-                     "Calendar": calendars.label(it["cal"])})
+                     "What": it.get("tip_what") or it["tip_title"], "When": it["tip_when"],
+                     "More": it["tip_more"] or " ", "Calendar": calendars.label(it["cal"])})
     df = pd.DataFrame(rows)
     row_order = sorted(df["row"].unique())
     cals = [c for c in C.CALENDARS if c in set(df["cal"])]
@@ -4173,23 +4238,31 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     accent = alt.Chart(df).mark_tick(thickness=4, size=bar_px, xOffset=2, cornerRadius=2).encode(
         x="s:T", y=alt.Y("row:N", sort=row_order), color=alt.Color("cal:N", scale=stroke, legend=None),
         tooltip=tooltip)
-    # A label fits the room it has, measured in pixels on the chart's own time scale ("x", shared by the layers):
-    # from its bar's start to the next bar on its row, the "Now" line or the day's end (next_start), so a short
-    # bar ("Open the building", 15 minutes) names itself in the empty time after it instead of saying nothing.
-    # The whole label where it fits, else a short form (program code and start), else the code alone, else
-    # nothing (the bar still opens on a click and names itself on hover). Widths are generous guesses (text_px),
-    # so a word is never cut to "…"; the limit is only a guard at the next bar.
-    room = "(scale('x', toDate(datum.n)) - scale('x', toDate(datum.s)) - 15)"
+    # A label fits inside its bar, measured in pixels on the chart's own time scale ("x", shared by the layers), at
+    # whatever width the chart is drawn: the longest that fits with room to spare (LABEL_IN after the bar's start,
+    # LABEL_END before its end), so it never touches or crosses the bar's edge: everyone on it, fewer people, the
+    # title alone, without a lesson's initials, the program code and start, the code (label_steps). Widths are
+    # generous guesses (text_px, a few pixels over every label the sample has, in either font), so a word is never
+    # cut to "…"; the limit is only a guard, 2 px short of the bar's end. A bar too short for any of them (a
+    # 15-minute "Open the building") names itself just after its end, in the empty time up to the next bar on its
+    # row or the "Now" line (next_start), or says nothing there; it still opens on a click, and its hover text and
+    # Details say it all.
+    room = f"(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - {LABEL_IN + LABEL_END})"
+    room_after = f"(scale('x', toDate(datum.n)) - scale('x', toDate(datum.e)) - {LABEL_GAP + LABEL_END})"
+    look = {"align": "left", "baseline": "middle", "fontSize": font_px, "color": text_color, "cursor": "pointer"}
     labels = alt.Chart(df).mark_text(
-        align="left", baseline="middle", dx=9, fontSize=round(12 * k), color=text_color, cursor="pointer",
-        text=alt.ExprRef(f"{room} >= datum.fw ? datum.label : {room} >= datum.sw ? datum.short : "
-                         f"{room} >= datum.cw ? datum.code : ''"),
-        limit=alt.ExprRef(f"max(1, {room})"),
+        dx=LABEL_IN, text=alt.ExprRef(fit_expr(room, n_in, "t", "wt")),
+        limit=alt.ExprRef(f"max(1, {room} + {LABEL_END - 2})"), **look,
     ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
-    layers = [bars, accent, labels]
-    if now_shown:
+    after = alt.Chart(df).mark_text(
+        dx=LABEL_GAP, limit=alt.ExprRef(f"max(1, {room_after} + {LABEL_END - 2})"), **look,
+        text=alt.ExprRef(f"{room} >= datum.wmin ? '' : {fit_expr(room_after, n_after, 'a', 'wa')}"),
+    ).encode(x="e:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
+    layers = [bars, accent]
+    if now_shown:  # over the bars, under their words
         now_df = pd.DataFrame({"t": [pd.Timestamp(now).isoformat()], "tag": [f"Now {rules.fmt_time(now)}"]})
         layers.append(alt.Chart(now_df).mark_rule(color=C.ORANGE, strokeWidth=2).encode(x="t:T"))
+    layers += [labels, after]
     chart = style_chart(alt.layer(*layers).properties(height=alt.Step(height_step))).configure_view(stroke=None)
     counts = calendar_counts(pd.DataFrame({"cals": [[it["cal"]] for it in items]}))
     alt_text = (f"Timeline for {day:%A, %B} {day.day}, from {rules.fmt_time(lo)} to {rules.fmt_time(hi)}: "

@@ -207,17 +207,21 @@ def place(ev) -> str:
     return str(ev.get("location") or "")
 
 
+# What joins a lesson's initials to its title or to each other: "Ski lesson · K.M. & T.R.", "PB - Q.M., J.S."
+_JOINED = r"\s*(?:[·\-–—&,/+]|\band\b)\s*"
+
+
 def program_and_people(ev, w: dict[str, list[str]]) -> tuple[str, list[str]]:
-    """The title without the participants it already names, and the participants (initials or a head
-    count) to show after the instructor."""
+    """The title without the lesson's initials it names ("Ski lesson" for "Ski lesson · K.M. & T.R."), and the
+    participants to show after the instructor (initials, a head count): each once, so never one the title still
+    names (people.named_in), such as a group in its title or initials it can't take out."""
     title = str(ev.get("title") or "")
     part = [p for p in (w.get("part") or []) if p]
     shown = []
     for p in part:
-        if p in title and people._INITIALS_RE.fullmatch(p):
-            title = re.sub(r"\s*[·\-–]\s*" + re.escape(p), "", title).strip() or title
-            shown.append(p)
-        elif p not in title:
+        if people._INITIALS_RE.fullmatch(p) and people.named_in(p, title):
+            title = re.sub(_JOINED + re.escape(p) + r"(?![A-Za-z])", "", title, count=1).strip() or title
+        if not people.named_in(p, title):
             shown.append(p)
     return title, shown
 

@@ -215,16 +215,28 @@ def counted(vol: list[str]) -> list[str]:
     return ([f"{n} volunteer" + ("" if n == 1 else "s")] if n else []) + needed
 
 
-def _glance_bits(w: dict[str, list[str]], title: str, limit: int, vol_names: bool = True) -> list[tuple[str, str]]:
+KINDS = ("teach", "vol", "part")
+
+
+def named_in(who: str, title: str) -> bool:
+    """Does the title already name them? A lesson's initials ("W.D." in "Ski lesson · W.D."), a group ("Sample
+    Charter Academy" in "AR - Sample Charter Academy") or a head count ("2" in "Group lesson · 2 riders"), whole and
+    in any case: "2" isn't named by "12 riders", nor "12 of 15" by a title that doesn't say it."""
+    who = str(who or "").strip()
+    return bool(who) and re.search(rf"(?<!\w){re.escape(who)}(?!\w)", str(title or ""), re.I) is not None
+
+
+def _glance_bits(w: dict[str, list[str]], title: str, limit: int, vol_names: bool = True,
+                 kinds: tuple[str, ...] = KINDS) -> list[tuple[str, str]]:
     bits = []
-    for kind in ("teach", "vol", "part"):
+    for kind in kinds:
         items = list(w.get(kind) or [])
         if kind == "vol" and not vol_names:
             items = counted(items)
         if kind == "part" and title:
-            # Initials stay (they say who the lesson is for); a group named in the title becomes "group".
-            kept = [x for x in items if x not in title or _INITIALS_RE.fullmatch(x)]
-            items = kept or (["group"] if items else [])
+            # Whoever the title already names isn't named again after it ("Ski lesson · W.D. · Sawyer T.", never
+            # "… · W.D." a second time); what the title doesn't say (a count, "1 participant") still shows.
+            items = [x for x in items if not named_in(x, title)]
         if not items:
             continue
         more = len(items) - limit
@@ -238,17 +250,18 @@ def _words(event_type: str | None) -> dict[str, str]:
 
 
 def glance(w: dict[str, list[str]], title: str = "", limit: int = 2, style: str = "text",
-           event_type: str | None = None, vol_names: bool = True) -> str:
-    """Who, short enough for a calendar box. A group already named in the title isn't named twice. Volunteers
-    are named (first name and initial) only with `vol_names` (ui.Context.volunteer_names_ok); otherwise
-    counted: "Sawyer T. · 2 volunteers".
+           event_type: str | None = None, vol_names: bool = True, kinds: tuple[str, ...] = KINDS) -> str:
+    """Who, short enough for a calendar box. Nobody the title already names (a lesson's initials, a group) is
+    named again (named_in). Volunteers are named (first name and initial) only with `vol_names`
+    (ui.Context.volunteer_names_ok); otherwise counted: "Sawyer T. · 2 volunteers". `kinds` keeps only some
+    of them (("teach",): who teaches, for a label with room for little).
 
     style "text": "Sawyer T. · Vol: 2 needed · 12 of 15" (calendar boxes, chart tooltips);
     "md": the same with Streamlit's :material/…: icons (button labels, captions);
     "html": icons hidden from screen readers, with the words spoken instead ("Attending: " for people at a
     meeting, when `event_type` says it is one)."""
     from . import icons
-    bits = _glance_bits(w, title, limit, vol_names)
+    bits = _glance_bits(w, title, limit, vol_names, kinds)
     if style == "md":
         return " · ".join(f"{icons.md(MARKS[k])} {v}" for k, v in bits)
     if style == "html":
