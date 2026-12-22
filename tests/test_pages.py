@@ -745,3 +745,52 @@ def test_the_display_role_says_which_address_opens_which_board(monkeypatch, pinn
     # Short pieces of address, each kept on one line: a long one broke inside a word at extra-large text.
     import re
     assert max(len(piece) for piece in re.findall(r"`([^`]+)`", said)) <= 16
+
+
+def test_each_booking_shows_once_on_home_calendar_open_needs_and_program_schedules(monkeypatch):
+    """A Salesforce class and the Adventure Schedule session that staffs it are one booking (roundup/twins.py):
+    on the sample week every page shows the session, with its sign-ups, and never the Salesforce copy beside it
+    (ui.Context.fold_ski)."""
+    from datetime import timedelta
+
+    import pandas as pd
+
+    from roundup import data, twins
+    from roundup.views import calendar_view
+    events = data.load_snapshot("sample").events
+    found = twins.pairs(events)
+    hidden = {h for ids in found.values() for h in ids}
+    starts = dict(zip(events["event_id"], events["start"].dt.date))
+    day = pd.Timestamp("2026-12-09").date()
+    kept_today = {k for k in found if starts[k] == day}
+    hidden_today = {h for k in kept_today for h in found[k]}
+    assert kept_today and hidden_today  # the sample week has Recreation classes sold in Salesforce
+
+    def drawn(at) -> str:
+        return " ".join(str(m.value) for m in [*at.markdown, *at.html])
+
+    at = run_page(monkeypatch, "home", "Leadership", {"day": day.isoformat()})
+    assert errors(at) == []
+    page = drawn(at)
+    assert all(k in page for k in kept_today) and not [h for h in hidden if h in page]
+
+    seen: list[str] = []
+    real = calendar_view.grouped_events
+    monkeypatch.setattr(calendar_view, "grouped_events",
+                        lambda recs, *a, **k: (seen.extend(r["event_id"] for r in recs), real(recs, *a, **k))[1])
+    at = run_page(monkeypatch, "calendar", "Leadership", {"day": day.isoformat()})
+    assert errors(at) == []
+    assert kept_today <= set(seen) and not set(seen) & hidden and len(seen) == len(set(seen))
+
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": "rec", "day": day.isoformat()})
+    assert errors(at) == []
+    week = [day + timedelta(days=i) for i in range(-2, 5)]  # Monday to Sunday
+    keys = {str(b.key) for b in at.button}
+    assert all(any(k.endswith(ui.wkey(day, kept)) for k in keys) for kept in kept_today)
+    assert not [h for h in hidden for d in week if any(k.endswith(ui.wkey(d, h)) for k in keys)]
+
+    at = run_page(monkeypatch, "needs", "Leadership", {"day": day.isoformat()})
+    assert errors(at) == []
+    titles = {str(t) for df in at.dataframe for col in df.value.columns for t in df.value[col]}
+    assert not titles & set(events.loc[events["event_id"].isin(hidden), "title"]) - set(
+        events.loc[~events["event_id"].isin(hidden), "title"])

@@ -208,6 +208,24 @@ def test_conflicts_are_the_open_ones_that_day_touching_the_program():
     assert set(rec["conflict_keys"]) <= set(found["key"]) and eq["conflict_keys"] == [hit(["ic", "eq"]).key]
 
 
+def test_a_hit_about_a_person_counts_for_their_own_program_as_on_conflicts():
+    """The overview and Conflicts match a hit to programs with one helper (rulesettings.hit_departments): a rule
+    about people counts for the person's own program too, whose manager answers for them."""
+    from tests.conftest import person, staff_df
+    evs = events(*rec_rows())
+    staff = staff_df(person("rae", name="Rae Example", department="Equestrian"))
+    hit = rules.Violation("staff_double_booked", "Double-booked", DAY, ("ic", "pb"), "Rae Example",
+                          "Two Recreation bookings at once.")
+    found = rules.violations_frame([hit])
+    rec, eq = overview.program_lines(evs, readiness.statuses(evs), found, DAY, ["Recreation", "Equestrian"],
+                                     staff=staff)
+    assert (rec["conflicts"], eq["conflicts"]) == (1, 1) and eq["conflict_keys"] == [hit.key]
+    assert set(eq["ids"]["conflicts"]) == {"ic", "pb"}  # its bookings, to open them
+    # Without the staff list, the bookings' program only.
+    rec, eq = overview.program_lines(evs, readiness.statuses(evs), found, DAY, ["Recreation", "Equestrian"])
+    assert (rec["conflicts"], eq["conflicts"]) == (1, 0)
+
+
 def test_words_read_plainly():
     assert overview.words(line(lessons=10, ready=7, staffing_unknown=3, on_time_off=1, conflicts=8)) == \
         "Recreation today: 10 lessons · 7 ready · 3 staffing unknown · 1 instructor on time off · 8 conflicts"

@@ -65,8 +65,11 @@ def _when(v: dict) -> str:
 
 
 def _events_of(v: dict, ctx: ui.Context) -> list[dict]:
-    """The hit's bookings, soonest first."""
-    found = [ctx.by_id[i] for i in v["event_ids"] if i in ctx.by_id]
+    """The hit's bookings, soonest first, each once: a Salesforce offering whose Outlook or sheet twin says who
+    teaches it is that row (ui.Context.kept_ids), as on every other page."""
+    kept = getattr(ctx, "kept_ids", None)
+    ids = kept(v["event_ids"]) if kept is not None else v["event_ids"]
+    found = [ctx.by_id[i] for i in ids if i in ctx.by_id]
     return sorted(found, key=lambda e: e["start"])
 
 
@@ -1061,8 +1064,8 @@ def _rules_tab(ctx: ui.Context) -> None:
 # The other tabs
 # ---------------------------------------------------------------------------
 def _pending(ctx: ui.Context, first, last, estimates: bool = False) -> pd.DataFrame:
-    """Holds, requests and drafts (and, if asked, Salesforce group estimates) in the range."""
-    ev = ui.in_range(ctx.events, first, last)
+    """Holds, requests and drafts (and, if asked, Salesforce group estimates) in the range, each booking once."""
+    ev = ctx.fold_ski(ui.in_range(ctx.events, first, last))
     wanted = [s for s in C.PENDING_STATUSES if estimates or s != "estimate"]
     return ev[ev["status"].isin(wanted)].sort_values("start")
 

@@ -167,6 +167,39 @@ def _total(values) -> float:
     return float(sum(known)) if known else float("nan")
 
 
+def carried(found: dict[str, list[str]], rows: dict) -> dict[str, dict]:
+    """kept_id -> its hidden twins' sign-ups added up (SIGN_UPS, as fold() carries them), from `rows`
+    (event_id -> the event as loaded). Worked out once for a whole snapshot (ui.Context), so a page can fold a
+    narrowed list the way the whole day folds (`fold_onto`)."""
+    out = {}
+    for kept, ids in found.items():
+        theirs = [rows[i] for i in dict.fromkeys(ids) if i in rows]  # an id seen twice is one offering
+        if theirs:
+            out[kept] = {c: _total(t.get(c) for t in theirs) for c in SIGN_UPS}
+    return out
+
+
+def fold_onto(events: pd.DataFrame, leave_out, carry: dict[str, dict]) -> pd.DataFrame:
+    """fold() with the pairs worked out once beforehand: `events` without the rows in `leave_out` (hidden()),
+    each row that stays with its twins' sign-ups (`carried`) when it has none of its own. A frame with none of
+    those rows is given back as it is; folding twice changes nothing."""
+    if events is None or events.empty:
+        return events
+    out = events[~events["event_id"].isin(leave_out).to_numpy()] if leave_out else events
+    hit = out["event_id"].isin(carry).to_numpy() if carry else None
+    if hit is None or not hit.any() or not set(SIGN_UPS) <= set(out.columns):
+        return out
+    out = out.copy()
+    # By position: a frame put together from two others may repeat index labels.
+    col = {c: out.columns.get_loc(c) for c in SIGN_UPS}
+    ids = out["event_id"].to_numpy()
+    for i in hit.nonzero()[0]:
+        if pd.isna(out.iat[i, col["booked"]]) and pd.isna(out.iat[i, col["capacity"]]):
+            for c, j in col.items():
+                out.iat[i, j] = carry[ids[i]][c]
+    return out
+
+
 def teachers(ev, volunteer_ids=frozenset()) -> list[str]:
     """The people on an event who aren't volunteers (the same test as readiness.has_instructor)."""
     staff = ev.get("staff") if isinstance(ev.get("staff"), (list, tuple)) else []

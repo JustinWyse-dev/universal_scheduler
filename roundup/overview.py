@@ -15,7 +15,7 @@ from datetime import date
 import pandas as pd
 
 from . import config as C
-from . import readiness, twins
+from . import readiness, rulesettings, twins
 from .theme import NEEDS, NO_INSTRUCTOR, READY, UNKNOWN
 
 # Row keys, in the order a line says them: problems first, then the rest.
@@ -69,7 +69,8 @@ def _away_test(away, day: date):
 
 
 def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame | None, day: date,
-                  programs: list[str] | None = None, away=None, volunteer_ids=frozenset()) -> list[dict]:
+                  programs: list[str] | None = None, away=None, volunteer_ids=frozenset(),
+                  staff: pd.DataFrame | None = None) -> list[dict]:
     """One row (a dict) per program for `day`: program, lessons, no_instructor, need_people, ready,
     staffing_unknown, on_time_off, conflicts; ids (the event ids behind each count, to open them); off (the
     instructors on time off, as staff ids); and conflict_keys (the conflicts counted, by rules key).
@@ -84,10 +85,12 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
       lessons). Off means a "time off" entry in `events` at the same time, or `away`: a test of
       (staff_id, day), like planning.time_off with the plans filled in, or the staff ids off all day.
       Volunteers (`volunteer_ids`) aren't instructors.
-    - conflicts: conflicts dated `day` that touch any of the program's events (`violations` as
-      rules.run_all_checks returns them; pass the open ones). Checks, approved exceptions and hits marked
-      "Not a problem" never count. ids["conflicts"] lists their events as the rules name them, hidden
-      Salesforce twins included: open the conflicts themselves by conflict_keys.
+    - conflicts: conflicts dated `day` about the program, matched as Conflicts matches them
+      (rulesettings.hit_departments: its bookings' programs, and for a rule about people the person's own
+      program, from `staff`, the staff list). `violations` as rules.run_all_checks returns them; pass the
+      open ones. Checks, approved exceptions and hits marked "Not a problem" never count. ids["conflicts"]
+      lists their events as the rules name them, hidden Salesforce twins included: open the conflicts
+      themselves by conflict_keys.
 
     `programs` are department names, shown in that order. Empty: every program with lessons that day.
     """
@@ -107,6 +110,8 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
                                                                        if ev["department"])))
     off, is_away = _time_off(day_events), _away_test(away, day)
     hits = _conflicts(violations, day)
+    named = {i for v in hits for i in v["event_ids"]}
+    by_id = {ev["event_id"]: ev for ev in events[events["event_id"].isin(named)].to_dict("records")} if named else {}
     rows = []
     for name in names:
         row = _row(name)
@@ -130,12 +135,11 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
                 people_off |= gone
                 row["ids"]["on_time_off"].append(eid)
         row["on_time_off"], row["off"] = len(people_off), sorted(people_off)
-        ours = set(day_events.loc[day_events["department"] == name, "event_id"])
-        for key, ids in hits:
-            if ours & set(ids):
+        for v in hits:
+            if name in rulesettings.hit_departments(v, by_id, staff):
                 row["conflicts"] += 1
-                row["conflict_keys"].append(key)
-                row["ids"]["conflicts"] += [i for i in ids if i not in row["ids"]["conflicts"]]
+                row["conflict_keys"].append(v["key"])
+                row["ids"]["conflicts"] += [i for i in v["event_ids"] if i not in row["ids"]["conflicts"]]
         rows.append(row)
     return rows
 
@@ -155,12 +159,13 @@ def _time_off(day_events: pd.DataFrame) -> dict[str, list[tuple]]:
     return out
 
 
-def _conflicts(violations: pd.DataFrame | None, day: date) -> list[tuple[str, tuple]]:
-    """(key, event ids) of each conflict dated `day`."""
+def _conflicts(violations: pd.DataFrame | None, day: date) -> list[dict]:
+    """Each conflict dated `day`: its key, rule_id, subject and event ids (what hit_departments reads)."""
     if violations is None or violations.empty:
         return []
     v = violations[violations["severity"] == "conflict"] if "severity" in violations.columns else violations
-    return [(str(r.get("key", "")), tuple(r["event_ids"])) for r in v.to_dict("records")
+    return [{"key": str(r.get("key", "")), "rule_id": r.get("rule_id"), "subject": r.get("subject"),
+             "event_ids": tuple(r["event_ids"])} for r in v.to_dict("records")
             if pd.Timestamp(r["date"]).date() == day]
 
 

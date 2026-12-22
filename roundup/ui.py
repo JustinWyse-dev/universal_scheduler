@@ -18,8 +18,8 @@ import pandas as pd
 import streamlit as st
 
 from . import config as C
-from . import access, auth, brand, calendars, catalog, data, fixes, icons, people, planning, readiness, rules, \
-    rulesettings, skisync, theme
+from . import access, auth, brand, calendars, catalog, data, fixes, icons, people, planning, prefs, readiness, \
+    rules, rulesettings, skisync, theme, twins
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -213,6 +213,24 @@ def programs_phrase(depts: list[str], limit: int = 2) -> str:
     return depts[0] if len(depts) == 1 else ", ".join(depts[:-1]) + " and " + depts[-1] if depts else ""
 
 
+def _twins_of(snap) -> tuple[dict[str, list[str]], dict[str, str], dict[str, dict]]:
+    """(twins.pairs, hidden id -> kept id, kept id -> its twins' sign-ups) for a snapshot's events, worked out
+    once per snapshot: the cached snapshot is shared by every run, and one with Roundup's plans in it is a new
+    snapshot each time the store changes."""
+    events = snap.events
+    got = getattr(snap, "_rb_twins", None)
+    if got is None or got[0] is not events:
+        found = twins.pairs(events)
+        hidden = {h: kept for kept, ids in found.items() for h in ids}
+        rows = (events[events["event_id"].isin(hidden)].to_dict("records") if hidden else [])
+        got = (events, found, hidden, twins.carried(found, {r["event_id"]: r for r in rows}))
+        try:
+            snap._rb_twins = got
+        except (AttributeError, TypeError):  # a snapshot that takes no new attributes: work it out each time
+            pass
+    return got[1], got[2], got[3]
+
+
 @dataclass
 class Context:
     snap: data.Snapshot
@@ -273,11 +291,37 @@ class Context:
         """Salesforce ski lesson offerings on days the ski sheet covers: the same lessons, seen twice."""
         return skisync.duplicate_ids(self.snap.events)
 
+    @property
+    def twin_pairs(self) -> dict[str, list[str]]:
+        """{kept_id: [hidden ids]}: each Salesforce offering under the Outlook or sheet row for the same booking
+        (twins.pairs over the whole snapshot, worked out once per snapshot)."""
+        return _twins_of(self.snap)[0]
+
+    @property
+    def twin_of(self) -> dict[str, str]:
+        """A hidden Salesforce twin's id -> the id of the row that stays, which a click or a conflict on the
+        twin opens instead."""
+        return _twins_of(self.snap)[1]
+
+    @cached_property
+    def folded_ids(self) -> set[str]:
+        """The rows fold_ski leaves out: hidden Salesforce twins and the Salesforce copies of ski sheet lessons."""
+        return set(self.twin_of) | self.ski_duplicates
+
+    def kept_ids(self, ids) -> list[str]:
+        """Each id as the row that shows it (a hidden Salesforce twin's is its Outlook or sheet row's), each once."""
+        return list(dict.fromkeys(self.twin_of.get(i, i) for i in ids))
+
     def fold_ski(self, events: pd.DataFrame) -> pd.DataFrame:
-        """Each ski lesson once: leave out the Salesforce copy where the ski sheet has the lesson
-        with its instructor. Home and Calendar use this; the ski board and the pop-up show both."""
-        dup = self.ski_duplicates
-        return events[~events["event_id"].isin(dup)] if dup and not events.empty else events
+        """Each booking once (roundup/twins.py): leave out a Salesforce offering whose Outlook session or sheet
+        line says who teaches it, and the Salesforce copy of each lesson on a day the ski sheet covers. The row
+        that stays carries its twins' sign-ups ("6 of 8"). Home, Calendar, Open needs, Conflicts and Program
+        schedules use this; the rules, the ski board and the Salesforce comparisons see both."""
+        return twins.fold_onto(events, self.folded_ids, _twins_of(self.snap)[2])
+
+    def with_sign_ups(self, events: pd.DataFrame) -> pd.DataFrame:
+        """The events as they are, each row that folded a Salesforce twin in with the twin's sign-ups."""
+        return twins.fold_onto(events, (), _twins_of(self.snap)[2])
 
     @property
     def first_day(self) -> date:
@@ -325,7 +369,9 @@ class Context:
         return {e["event_id"]: e for e in self.snap.events.to_dict("records")} if not self.snap.events.empty else {}
 
     def worst(self, ids) -> tuple[readiness.Status | None, bool]:
-        """The loudest status among some events (a counted block) and whether any is in a conflict."""
+        """The loudest status among some events (a counted block) and whether any is in a conflict. A hidden
+        Salesforce twin counts as the row that shows it."""
+        ids = self.kept_ids(ids)
         sts = [self.status(self.by_id[i]) for i in ids if i in self.by_id]
         sts = [x for x in sts if x.applies]
         worst = min(sts, key=lambda x: readiness.RANK[x.key]) if sts else None
@@ -333,8 +379,15 @@ class Context:
 
     @cached_property
     def statuses(self) -> dict[str, readiness.Status]:
-        """event_id -> readiness status (roundup/readiness.py), the same on every page."""
-        return readiness.statuses(self.snap.events, self.volunteer_ids)
+        """event_id -> readiness status (roundup/readiness.py), the same on every page. A row that folds a
+        Salesforce twin in shows the more cautious status of the two (twins.cautious)."""
+        own = readiness.statuses(self.snap.events, self.volunteer_ids)
+        out = dict(own)
+        for kept, hidden in self.twin_pairs.items():
+            if kept in own:
+                out[kept] = twins.cautious(own, kept, hidden, rows=self.by_id,
+                                           volunteer_ids=self.volunteer_ids) or own[kept]
+        return out
 
     def status(self, ev) -> readiness.Status:
         hit = self.statuses.get(ev["event_id"])
@@ -342,9 +395,11 @@ class Context:
 
     @cached_property
     def conflict_ids(self) -> set[str]:
-        """Events in a conflict that is still open (the ⚠ badge on any card)."""
+        """Events in a conflict that is still open (the ⚠ badge on any card); a conflict on a hidden Salesforce
+        twin marks the row that shows it too."""
         v = active_violations(self)
-        return {i for ids in v["event_ids"] for i in ids} if not v.empty else set()
+        ids = {i for ids in v["event_ids"] for i in ids} if not v.empty else set()
+        return ids | {self.twin_of[i] for i in ids if i in self.twin_of}
 
     @property
     def volunteer_names_ok(self) -> bool:
@@ -474,6 +529,55 @@ def _role_to_address() -> None:
         st.query_params["as"] = slug
 
 
+# "View as" and My programs are remembered in this browser between visits (roundup/prefs.py, a cookie like
+# Accessibility & display's): a role's key and programs' keys only, never a name or a staff id.
+PREFS_SAVED = "_rb_prefs_saved"  # what the cookie holds now (the browser's cookies are read once, at the start)
+
+
+def _cookie(name: str) -> str:
+    """A cookie this browser sent when the session started ("" when none, or no browser to ask)."""
+    try:
+        return str(st.context.cookies.get(name, "") or "")
+    except Exception:  # noqa: BLE001 - no browser (some tests)
+        return ""
+
+
+def remembered() -> prefs.Remembered:
+    """What this browser remembers of "View as" and My programs (prefs.py)."""
+    if PREFS_SAVED in st.session_state:
+        return prefs.parse(st.session_state[PREFS_SAVED])
+    return prefs.parse(_cookie(prefs.COOKIE))
+
+
+def _role_remembered() -> None:
+    """A visit with no role in the address opens as the role this browser last viewed as (not the TV board's)."""
+    if "view_role" in st.session_state or st.session_state.get("_rb_prefs_read"):
+        return
+    st.session_state["_rb_prefs_read"] = True
+    role = ROLE_SLUGS.get(remembered().role)
+    if role and role != C.DISPLAY_ROLE:
+        st.session_state["view_role"] = role
+
+
+def view_cookie(view: "View", old: prefs.Remembered, signed_in: bool = False) -> str:
+    """What the browser keeps for this view (prefs.dump): the role's key and, for a program manager, My
+    programs' keys; another role keeps the programs remembered before. Never a name or a staff id. Not the TV
+    board's display role (the role before stays), and with sign-in on, no role at all: the sign-in gives it."""
+    role = "" if signed_in else (old.role if view.role == C.DISPLAY_ROLE else role_slug(view.role))
+    programs = [program_slug(d) for d in view.departments] if view.role == "Program manager" else old.programs
+    return prefs.dump(role, programs)
+
+
+def _remember_view(view: "View", box) -> None:
+    """Save "View as" and My programs in this browser when they change, once (a script at the end of `box`)."""
+    old, signed_in = remembered(), auth.auth_mode() == auth.AZURE
+    value = view_cookie(view, old, signed_in)
+    if value != prefs.dump("" if signed_in else old.role, old.programs):
+        st.session_state[PREFS_SAVED] = value
+        with box:
+            st.html(prefs.cookie_script(value), unsafe_allow_javascript=True)
+
+
 # "My programs" in the address too (?programs=rec,equestrian, the programs' calendar names): a program
 # manager picks them once, every page opens filtered to them, and a bookmark or a shared link opens the
 # same view. No database: the address is the memory.
@@ -559,13 +663,19 @@ def _my_programs_box(default: list[str]) -> list[str]:
     depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
     _programs_from_address()
     if MY_PROGRAMS_KEY not in st.session_state:
-        # Streamlit forgets a widget's value while it isn't drawn (another role), so a copy is kept.
-        st.session_state[MY_PROGRAMS_KEY] = (st.session_state.get("_rb_my_programs")
-                                             or [d for d in default if d in depts] or depts[:1])
+        # Streamlit forgets a widget's value while it isn't drawn (another role), so a copy is kept. A new visit
+        # opens on the programs this browser remembers (prefs.py; none kept: every program).
+        kept = remembered().programs
+        if "_rb_my_programs" not in st.session_state and kept is not None:
+            st.session_state[MY_PROGRAMS_KEY] = programs_from_slugs(",".join(kept))
+        else:
+            st.session_state[MY_PROGRAMS_KEY] = (st.session_state.get("_rb_my_programs")
+                                                 or [d for d in default if d in depts] or depts[:1])
     chosen = st.multiselect("My programs", depts, key=MY_PROGRAMS_KEY, placeholder="Every program",
                             help="Every page opens on these programs: Home, Calendar, Program schedules, what "
                                  "needs people, conflicts, staff. Each page can still show every program. The "
-                                 "choice is kept in the address, so a bookmark or a shared link opens the same view.")
+                                 "choice is kept in the address, so a bookmark or a shared link opens the same view, "
+                                 "and in this browser for your next visit.")
     st.session_state["_rb_my_programs"] = list(chosen)
     return list(chosen)
 
@@ -682,6 +792,7 @@ def _sidebar_view(staff: pd.DataFrame, mode: str, soon=frozenset()) -> View:
         admin = True
     else:
         _role_from_address()
+        _role_remembered()  # no role in the address: the one this browser last viewed as
     role = st.selectbox("View as", C.VIEW_ROLES, key="view_role", on_change=None if admin else _role_to_address,
                         help="Only admins can switch here. Everyone else sees Roundup as the role their sign-in gives "
                              "them." if admin else
@@ -754,6 +865,7 @@ def context() -> Context:
         st.error(str(e), icon=":material/lock:")
         st.stop()
     keep_view_in_address(view)
+    _remember_view(view, settings_box)
     _calendars_follow_programs(view)
     db = open_store(mode)
     if view.admin:
@@ -2379,21 +2491,42 @@ def header(ctx: Context) -> None:
         sample = (f"<span class='rb-badge' title='Invented names and bookings shaped like the real snapshot. Nothing "
                   f"here is a real person or reservation.'>{icons.icon('info')}Sample data</span>"
                   "<span class='rb-sr'>: invented names and bookings, not real people or reservations.</span>")
+    times = data.source_times(snap)
     # Its dates and times never split across lines ("Jan 11," / "2027"): keep_together.
     bits = [f"<strong>Data as of {html.escape(keep_together(fmt_stamp(snap.refreshed_at)))}</strong>"]
     if window:
         bits.append(html.escape(keep_together(window)))
+        early = stops_early(snap, times, ctx.view.programs)
+        if early:
+            bits.append(html.escape(keep_together(early)))
     bits.append(html.escape(ctx.view.viewing_as))
     st.markdown(f"<div class='rb-meta'>{sample}<span class='rb-meta-text'>"
                 + "<span class='rb-meta-dot' aria-hidden='true'>·</span>".join(bits) + "</span></div>",
                 unsafe_allow_html=True)
-    times = data.source_times(snap)
     problems = [s for s in times if s.stale or not s.ok]
     if problems:
         names = ", ".join(s.label for s in problems[:3]) + (" and more" if len(problems) > 3 else "")
         st.markdown(f"<div class='rb-banner rb-banner-warn' role='note'>{icons.icon('warning')}<strong>Some data may "
                     f"be out of date:</strong> {html.escape(names)}. Each source's time is on About the data.</div>",
                     unsafe_allow_html=True)
+
+
+def stops_early(snap, times: list | None = None, programs=None) -> str:
+    """The header's short word on where the data stops: "the ski sheet ends Fri Dec 18", for the source of
+    bookings whose copy stops first before the snapshot's dates end (data.stop_text's words), or "" when none
+    does. `programs`: the departments shown (None: every one); a sheet of one department's bookings counts only
+    when it is shown (needs.sources_for). Each page says more beside its own dates (data.where_data_stops)."""
+    from . import needs as needs_mod
+    if not snap.window[1]:
+        return ""
+    last = pd.Timestamp(snap.window[1]).date()
+    keys = set(needs_mod.sources_for(needs_mod.NEEDS_SOURCES, programs or None))
+    early = [s for s in (data.source_times(snap) if times is None else times)
+             if s.key in keys and s.covers_to and s.covers_to < last]
+    if not early:
+        return ""
+    text = data.stop_text(min(early, key=lambda s: s.covers_to)).split(";")[0]
+    return text[:1].lower() + text[1:]
 
 
 def sources_html(times: list) -> str:
@@ -2702,14 +2835,16 @@ def attention_fix(reason: str) -> str:
 
 
 def problems_for(ctx: Context, event_id: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Rule hits (not dismissed, not marked "Not a problem") and "needs attention" items on one event."""
+    """Rule hits (not dismissed, not marked "Not a problem") and "needs attention" items on one event, and on
+    the Salesforce twins it shows (ui.Context.twin_pairs)."""
+    mine = {event_id, *ctx.twin_pairs.get(event_id, ())}
     v = ctx.violations
     if not v.empty:
-        v = v[v["event_ids"].apply(lambda ids: event_id in ids) & ~v["key"].isin(dismissed())
+        v = v[v["event_ids"].apply(lambda ids: not mine.isdisjoint(ids)) & ~v["key"].isin(dismissed())
               & (v["severity"] != "cleared")]
     a = ctx.attention
     if not a.empty:
-        a = a[a["event_id"] == event_id]
+        a = a[a["event_id"].isin(mine)]
     return v, a
 
 
@@ -3021,11 +3156,14 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
                      else "Offer this shift to people", icon=":material/campaign:",
                      query_params={"offer": str(ev["event_id"])})
+    # The Salesforce offerings this row shows (each booking once: their sign-ups are on this row).
+    sold = [ctx.by_id[h] for h in ctx.twin_pairs.get(ev["event_id"], ()) if h in ctx.by_id]
     if ctx.can("change_requests") and PAGES.get("prepare") is not None:
         from .exports.change_requests import target_of
-        if target_of(ev) is not None:
+        asked = next((e for e in (ev, *sold) if target_of(e) is not None), None)
+        if asked is not None:
             st.page_link(PAGES["prepare"], label="Ask Salesforce for a change to this", icon=":material/edit_note:",
-                         query_params={"cr": str(ev["event_id"])})
+                         query_params={"cr": str(asked["event_id"])})
     if planner:
         teams = rules.who_needs_to_know(ev, ctx.snap.staff)
         st.markdown(f"<span class='rb-muted'><strong>Who needs to know:</strong> {html.escape(' · '.join(teams))}"
@@ -3042,7 +3180,7 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         note = " · sample event, so there's nothing to open in Outlook or Salesforce"
     else:
         note = f" · record {ev['source_id']}" if ev["source_id"] and not ev["web_link"] else ""
-    links[2].caption(f"Source: {source_label(ev)}{note}")
+    links[2].caption(f"Source: {source_label(ev)}{' · sign-ups from Salesforce' if sold else ''}{note}")
 
 
 def volunteering_words(ev, ctx: Context, listed: list[str]) -> str:
@@ -3749,7 +3887,9 @@ def _close_details() -> None:
 @st.dialog("Details", width="large", on_dismiss=_close_details)
 def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
     ctx = fresh(ctx)  # after a best fit saved here, the pop-up shows the schedule with it in
-    evs = ctx.snap.events[ctx.snap.events["event_id"].isin(ids)].sort_values(["start", "title"])
+    # Each booking once: a hidden Salesforce twin opens the row that shows it, with the twin's sign-ups.
+    ids = ctx.kept_ids(ids)
+    evs = ctx.with_sign_ups(ctx.snap.events[ctx.snap.events["event_id"].isin(ids)]).sort_values(["start", "title"])
     if evs.empty:
         st.info("This event isn't in the current snapshot any more.")
         return
