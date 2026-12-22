@@ -1961,6 +1961,9 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .st-key-home_links [data-testid="stPageLink"] p {{ white-space:normal; }}
 /* A pop-up's links ("Assign someone or something to this") wrap on a phone and at large text, never cut off. */
 [data-testid="stDialog"] [data-testid="stPageLink"] p {{ white-space:normal; }}
+/* A pop-up opens below the top bar, never over its logo: Streamlit leaves only 48px above it, and the bar
+   (--rb-bar) is taller. Its backdrop still covers the whole window, the bar too. */
+[data-testid="stDialog"] {{ padding-top:var(--rb-bar, 68px) !important; }}
 .rb-skip {{ position:fixed; left:-9999px; top:.6rem; z-index:1000001; }}
 .rb-skip:focus {{ left:.75rem; background:var(--rb-card); color:var(--rb-link); padding:.6rem 1rem;
   border:3px solid var(--rb-link); border-radius:8px; font-weight:700; text-decoration:underline; }}

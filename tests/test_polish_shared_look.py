@@ -511,6 +511,16 @@ def test_what_needs_fixing_is_a_box_and_a_suggested_fix_line_stays_plain(monkeyp
     assert "border-left:6px solid" in _one(css, ".rb-fixbox", exact=True)
 
 
+def test_a_pop_up_opens_below_the_top_bar(monkeypatch):
+    """Streamlit puts a pop-up 48px from the top of the window; Roundup's bar is taller, so the pop-up's edge cut
+    off the logo. Its frame now starts at the bar's height, in every Accessibility & display setting."""
+    for setting in ({}, {"text": "xlarge"}, {"contrast": True}):
+        css = _sent(monkeypatch, **setting)
+        rule = _one(css, '[data-testid="stDialog"]', exact=True)
+        assert "padding-top:var(--rb-bar, 68px) !important" in rule
+        assert "--rb-bar: 68px" in css
+
+
 def test_a_ready_booking_with_a_conflict_never_says_nothing_is_missing(monkeypatch):
     """Beside "⚠︎ Conflict", Ready says only that an instructor is on it; without one, its own words stay."""
     from types import SimpleNamespace
