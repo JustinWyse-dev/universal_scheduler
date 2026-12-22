@@ -50,6 +50,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
                                            "horse_unavailable", "horse_work_limit", "arena_horse_limit",
                                            "equipment_pool", "lodge_turnover"),
     "Volunteers and files": ("volunteer_unfilled", "export_stale"),
+    # The ski settings: the Audit, Who could cover and the ski screens read them at call time (skicover, skidays).
+    "Ski & Snowboard": ("ski_dv_change", "ski_request_notice", "ski_pref_01", "ski_pref_02", "ski_pref_03"),
 }
 SEVERITY_WORDS = {"conflict": "Conflict", "check": "Check"}
 
@@ -86,6 +88,13 @@ FIELDS: dict[tuple[str, str], Field] = {
     ("volunteer_unfilled", "days_out"): Field("Days ahead to flag a lesson still needing volunteers", "int", "days",
                                               0, 14),
     ("export_stale", "max_age_hours"): Field("Oldest source an import file may use", "fixed", "hours"),
+    ("ski_dv_change", "hours"): Field("Hours before a Deer Valley lesson when changing its instructor means a call",
+                                      "int", "hours", 12, 96),
+    ("ski_request_notice", "days"): Field("Days ahead to ask for a lesson to be covered", "int", "days", 1, 30),
+    ("ski_pref_01", "max_instructors"): Field("Most instructors for one participant in two weeks", "int",
+                                              "instructors", 1, 10),
+    ("ski_pref_03", "weekly_equipment_max"): Field("Most equipment lessons for one instructor in a week", "int",
+                                                   "lessons", 0, 30, help="0 means no flag."),
 }
 
 

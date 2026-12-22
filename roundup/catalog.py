@@ -1,5 +1,6 @@
 """The rules catalog (`roundup/rules_catalog.toml`): every check, its settings, where they come from
-and which role may approve an exception; the allowed double-bookings; equipment pools; mini-pilots.
+and which role may approve an exception; the allowed double-bookings; equipment pools; mini-pilots; and the
+check-offs each kind of ski lesson needs (`ski_checkoffs`).
 
 The catalog holds NAC's defaults. A rule changed on the Conflicts page (store table `rule_settings`,
 turned into a dict by `roundup/rulesettings.py`) is laid over them with `using(...)` for one block of
@@ -41,6 +42,7 @@ class Rule:
     status: str
     settings: dict = field(default_factory=dict)
     settings_in_config: tuple[str, ...] = ()
+    label: str = ""  # the short code shown before the name ("AUD-01", "SKI-PREF-01"); "" for most rules
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ def rules(path: Path | None = None) -> dict[str, Rule]:
         out[r["id"]] = Rule(r["id"], r["name"], r.get("description", ""), tuple(r.get("programs", ["*"])),
                             r.get("severity", "conflict"), r.get("source", ""), r.get("exception_approver", ""),
                             r.get("status", "TO CONFIRM"), dict(r.get("settings", {})),
-                            tuple(r.get("settings_in_config", [])))
+                            tuple(r.get("settings_in_config", [])), str(r.get("label", "")))
     return out
 
 
@@ -173,6 +175,14 @@ def checks_off() -> dict[str, set[str]]:
     return {p.department: set(p.checks_off) for p in pilots() if p.checks_off}
 
 
+def ski_checkoffs(path: Path | None = None) -> dict[str, tuple[str, ...]]:
+    """[[ski_checkoff]]: a ski lesson's discipline (a generic term, never a person's) -> the check-offs that let an
+    instructor teach it, any one of them. A discipline that isn't here has no mapping: Roundup can't check it, and
+    never counts that as a pass (roundup/skicover.py)."""
+    return {str(t.get("discipline", "")): tuple(str(c) for c in t.get("checkoffs", []))
+            for t in raw(path).get("ski_checkoff", [])}
+
+
 def problems(path: Path | None = None, roles: list[str] | None = None, rule_ids: list[str] | None = None) -> list[str]:
     """What's wrong with the catalog, in words ([] when it's sound)."""
     out = []
@@ -186,6 +196,21 @@ def problems(path: Path | None = None, roles: list[str] | None = None, rule_ids:
             out.append(f"{r.id}: no source document")
         if roles is not None and r.exception_approver not in roles:
             out.append(f"{r.id}: the approver must be a role ({r.exception_approver!r} isn't one)")
+    labels = [r.label for r in found.values() if r.label]
+    out += [f"label {x!r} is used by more than one rule" for x in sorted({x for x in labels if labels.count(x) > 1})]
+    seen: set[str] = set()
+    for t in raw(path).get("ski_checkoff", []):
+        term = str(t.get("discipline", "")).strip()
+        if not term:
+            out.append("ski_checkoff: a table with no discipline")
+        elif term.casefold() in seen:
+            out.append(f"ski_checkoff {term}: listed twice")
+        seen.add(term.casefold())
+        checkoffs = t.get("checkoffs")
+        if not isinstance(checkoffs, list) or not checkoffs or not all(str(c).strip() for c in checkoffs):
+            out.append(f"ski_checkoff {term}: checkoffs must be a list of at least one check-off")
+        if t.get("status", "TO CONFIRM") not in STATUSES:
+            out.append(f"ski_checkoff {term}: status {t.get('status')!r} must be one of {', '.join(STATUSES)}")
     for a in allowed(path):
         if a.rule not in found:
             out.append(f"allowed {a.id}: no rule {a.rule!r}")
