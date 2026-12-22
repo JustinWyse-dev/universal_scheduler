@@ -19,6 +19,7 @@ from roundup import ui  # noqa: E402
 from roundup.views import (assign, availability, calendar_view, callout, conflicts, health, home, my_availability,
                           my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
 from roundup.views import search as find  # noqa: E402
+from roundup.views import ski_instructor  # noqa: E402
 
 # The page menu is in the sidebar, tailored to the role (ui.page_menu): open beside the page on a computer,
 # folded away behind the menu button on a phone. Under it: "View as", Accessibility & display, the data source.
@@ -40,6 +41,10 @@ def page_calendar():
 
 def page_programs():
     programs.render(ctx)
+
+
+def page_ski_instructor():
+    ski_instructor.render(ctx)
 
 
 def page_needs():
@@ -139,6 +144,8 @@ def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
         "calendar": st.Page(page_calendar, title="Calendar", icon=":material/calendar_month:", url_path="calendar"),
         "programs": st.Page(page_programs, title="Program schedules", icon=":material/view_timeline:",
                             url_path="programs"),
+        "ski-instructor": st.Page(page_ski_instructor, title="Ski lessons", icon=":material/downhill_skiing:",
+                                  url_path="ski-instructor"),
         "needs": st.Page(page_needs, title="Open needs", icon=":material/person_search:", url_path="needs"),
         "callout": st.Page(page_callout, title="Someone called out", icon=":material/person_off:",
                            url_path="callout"),
@@ -206,6 +213,13 @@ if ctx.view.role == C.DISPLAY_ROLE:
 # its own pages first and the rest under "More pages". A page a role never needs (ui.MENU_HIDE) stays
 # closed to it, whatever the address says.
 nav = st.navigation(list(pages.values()), position="hidden")
+# ?view=ski-instructor (the address the ski instructors are given) opens Ski lessons. Here, after ui.context, so it
+# asks what every page asks (with sign-in on: who is signed in, and their role); never with the TV boards above.
+# &me= (whose My days) goes along in sample mode with sign-in off only.
+if st.query_params.get("view") == "ski-instructor" and nav.url_path != pages["ski-instructor"].url_path:
+    _me_ok = ctx.snap.mode == "sample" and auth.auth_mode() != auth.AZURE
+    st.switch_page(pages["ski-instructor"], query_params={k: v for k, v in st.query_params.items()
+                                                          if k != "view" and (k != "me" or _me_ok)})
 shut = {k for k, right in NEEDS_RIGHT.items() if not ctx.can(right)}
 ui.page_menu(menu_box, ctx, {k: p for k, p in pages.items() if k not in shut}, nav.url_path)
 # Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.

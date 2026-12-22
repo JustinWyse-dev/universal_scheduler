@@ -2241,7 +2241,7 @@ def _admin_session_check() -> str:
 # sets it for every page, then reloads so the new theme applies everywhere.
 PAGE_PATHS = ["/", "/calendar", "/programs", "/needs", "/my", "/my-availability", "/team", "/assign", "/prepare",
               "/availability", "/sales",
-              "/conflicts", "/staff", "/resources", "/health", "/find", "/callout"]
+              "/conflicts", "/staff", "/resources", "/health", "/find", "/callout", "/ski-instructor"]
 
 
 # Page objects by name, filled in by app.py so pages can link to each other.
@@ -2449,7 +2449,7 @@ MENUS: dict[str, list[tuple[str, list[str]]]] = {
                         ("Fix", ["conflicts", "needs", "callout"]),
                         ("Plan", ["assign", "availability"]),
                         ("People", ["team", "staff"])],
-    "Staff member": [("Today", ["home", "find", "my", "calendar", "programs"]),
+    "Staff member": [("Today", ["home", "find", "my", "calendar", "programs", "ski-instructor"]),
                      ("Plan", ["my-availability"])],
     "Volunteer": [("Today", ["home", "find", "my", "programs"]),
                   ("Plan", ["my-availability"])],
@@ -2469,10 +2469,10 @@ MENU_LABELS = {"programs": "Programs"}
 MENU_HIDE = {
     "Staff member": {"assign", "prepare", "sales", "team", "staff", "availability"},
     "Volunteer": {"assign", "prepare", "sales", "team", "staff", "availability", "needs", "conflicts", "resources",
-                  "calendar"},
+                  "calendar", "ski-instructor"},
 }
-MORE_ORDER = ["home", "find", "calendar", "programs", "my", "my-availability", "needs", "callout", "assign", "team",
-              "availability", "sales", "conflicts", "staff", "resources", "prepare", "health"]
+MORE_ORDER = ["home", "find", "calendar", "programs", "ski-instructor", "my", "my-availability", "needs", "callout",
+              "assign", "team", "availability", "sales", "conflicts", "staff", "resources", "prepare", "health"]
 
 
 def menu_for(role: str) -> tuple[list[tuple[str, list[str]]], list[str]]:

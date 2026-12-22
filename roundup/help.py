@@ -64,7 +64,16 @@ HELP: dict[str, Help] = {
         ("Pick a program.",
          "Click a booking for its details.",
          "Use the tabs to compare the program's sheet with Outlook or Salesforce."),
-        "The program sheets (ski, Equestrian), the shared Outlook calendars and Salesforce."),
+        "The program sheets (ski, Equestrian), the shared Outlook calendars and Salesforce. Ski & Snowboard's Audit "
+        "tab lists where Salesforce and the ski sheet disagree, as of each one's last import; the sheet stays the "
+        "source."),
+    "ski-instructor": Help(
+        "Which ski lessons still need an instructor, which shifts are open to pick up, and who teaches each lesson.",
+        ("Check the days that need an instructor at the top.",
+         "To pick up a shift, add your name on the lesson coverage sheet.",
+         "Pick a day to see its lessons, or turn on My days to see only yours."),
+        "The ski sheet and the lesson coverage sheet, as of their last import. Roundup only reads them: changes are "
+        "made on the sheets."),
     "needs": Help(
         "Which lessons still need an instructor, staff, volunteers or a horse.",
         ("Start with No instructor: those lessons can't run.",
