@@ -16,6 +16,11 @@ A fix is one or more draft rows for Roundup's own store, added through the same 
 `options()` runs the rules over the week with each fix in (planning.Trial), keeps the ones that settle the
 hit first, then those that break nothing, and says what each would break. Nothing is written to Outlook
 or Salesforce: a fix is a draft until someone publishes it on Assignments.
+
+A lesson on the ski sheet, given `ski` (skicover.Inputs, from skicover.inputs(snapshot)): the people are the ski
+sheet's Who could cover (skicover.cover_lists, in the order skicover.people gives: Same resort, Resort change,
+Call list), so never anyone not checked off for it and never a volunteer; left_out says why the rest of the ski
+team can't (skicover.left_out_reason, then the staff rules). Every other booking, and ski=None, as before.
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import config as C
-from . import needs, planning, rules, rulesettings
+from . import needs, planning, rules, rulesettings, skicover
 
 LIMIT = 4
 SAVED = "Saved as a draft; publish it from Assignments."
@@ -166,14 +171,34 @@ def pool_words(ev: dict) -> str:
     return f"in {dept}" if dept and dept != C.UNASSIGNED else ""
 
 
+def _ski_spec(ev: dict, ski) -> dict | None:
+    """The lesson a ski cover is for (skicover.spec_of) when `ski` (skicover.Inputs) is given and `ev` is one of
+    the ski sheet's lessons on its grid; None for every other booking, and without `ski`."""
+    if ski is None or ev is None or not skicover.is_sheet_lesson(ev, ski):
+        return None
+    return skicover.spec_of(ev, ski)
+
+
+def _ski_people(ev: dict, spec: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, ski) -> list[dict]:
+    """A ski sheet lesson's Who could cover, in skicover.people's order (needs.FREE_COLUMNS plus
+    skischema.COVER_EXTRA), minus anyone on it or who said they can't make it."""
+    found = skicover.people(skicover.cover_lists(spec, events, staff, plans, ski))
+    out = set(ev.get("staff") or []) | set(planning.declined_by(ev)) | planning.decliners(plans, str(ev["event_id"]))
+    return [p for p in found if p["staff_id"] not in out]
+
+
 def free_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, instead_of: str | None = None,
-                n: int = 4) -> list[dict]:
+                n: int = 4, ski=None) -> list[dict]:
     """People free for the whole booking who can do it, under their hour and days-off limits (rules.free_staff
     through needs.who_is_free): people who usually work then first, then fewest hours this week. Never someone
     already on it, nor someone who said they can't make it: merge takes them straight back off (as
-    offers.decliners, without the store module offers brings in)."""
+    offers.decliners, without the store module offers brings in). A ski sheet lesson, given `ski`: its Who could
+    cover lists in their order (_ski_people)."""
     if staff is None or staff.empty:
         return []
+    spec = _ski_spec(ev, ski)
+    if spec is not None:
+        return _ski_people(ev, spec, events, staff, plans, ski)[:n]
     pool = _qualified(ev, _person(staff, instead_of) if instead_of else None, staff)
     out = set(ev.get("staff") or []) | set(planning.declined_by(ev)) | planning.decliners(plans, str(ev["event_id"]))
     pool = pool[~pool["staff_id"].isin(list(out))]
@@ -201,27 +226,39 @@ ON_TIME_OFF = "on time off"
 
 
 def cover(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, mine=(),
-          instead_of: str | None = None) -> tuple[list[dict], list[tuple[dict, str]]]:
+          instead_of: str | None = None, ski=None) -> tuple[list[dict], list[tuple[dict, str]]]:
     """Who could cover a booking someone left (the Someone called out page): everyone free_people finds, so the
     same people as Details' best fit and Open needs' Who could cover, with the people in `mine` (the viewer's
     own programs) first and free_people's order within; then everyone else who could do it, each with why not
-    (left_out). `instead_of`: who left it, whose program counts when the booking names none."""
+    (left_out). `instead_of`: who left it, whose program counts when the booking names none. `ski`: as
+    free_people."""
     if staff is None or staff.empty:
         return [], []
-    free = free_people(ev, events, staff, plans, instead_of=instead_of, n=len(staff))
+    free = free_people(ev, events, staff, plans, instead_of=instead_of, n=len(staff), ski=ski)
     if mine:
         free = sorted(free, key=lambda p: p["department"] not in set(mine))  # stable: free_people's order within
-    return free, left_out(ev, events, staff, plans, {p["staff_id"] for p in free}, instead_of=instead_of)
+    return free, left_out(ev, events, staff, plans, {p["staff_id"] for p in free}, instead_of=instead_of, ski=ski)
+
+
+def _ski_pool(staff: pd.DataFrame) -> pd.DataFrame:
+    """The people skicover.cover_lists draws a ski lesson's lists from: the ski team's pool, never a volunteer."""
+    pool = rules.staff_pool(staff, "SKI", "day group") if "SKI" in C.STAFF_POOLS else staff
+    return pool[pool["role"] != "volunteer"]
 
 
 def left_out(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, free: set[str],
-             instead_of: str | None = None) -> list[tuple[dict, str]]:
+             instead_of: str | None = None, ski=None) -> list[tuple[dict, str]]:
     """Everyone who could do the booking (its pool, as free_people draws it) but isn't in `free`, by name, each
     with why in plain words: "said they can't make it", "on time off", "already on AR - Sky Group then (9:00
     AM–11:00 AM)", "would go over 41 hours this week", "would have fewer than 2 days off this week". The reasons
     are the checks rules.free_staff runs (rules.why_not), then time off on file as needs.who_is_free reads it, so
-    they never disagree with who is free. People already on it aren't listed, and never a volunteer."""
-    pool = _qualified(ev, _person(staff, instead_of) if instead_of else None, staff)
+    they never disagree with who is free. People already on it aren't listed, and never a volunteer. A ski sheet
+    lesson, given `ski`: everyone else on the ski team, with the ski rules' reason (skicover.left_out_reason):
+    "not checked off for this lesson" and "on time off" first; "booked elsewhere that day" only when the staff
+    rules have nothing more exact to say ("already on Ski lesson · A.G. then …")."""
+    spec = _ski_spec(ev, ski)
+    pool = _ski_pool(staff) if spec is not None else \
+        _qualified(ev, _person(staff, instead_of) if instead_of else None, staff)
     on = set(ev.get("staff") or [])
     rest = [p for p in pool.to_dict("records") if p["staff_id"] not in free and p["staff_id"] not in on]
     if not rest:
@@ -239,11 +276,16 @@ def left_out(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, free: s
         if sid in said_no:
             why = SAID_NO
         else:
-            code, about = rules.why_not(cand, p, by_person.get(sid, []), hours.get(sid, 0.0), days.get(sid, set()))
-            why = _why_words(code, about, ev)
-            if not code and plans is not None and planning.time_off(plans, sid, start.date()) \
-                    and not planning.available(plans, sid, start, end):
-                why = ON_TIME_OFF
+            ski_why = skicover.left_out_reason(sid, spec, events, ski) if spec is not None else ""
+            why = ski_why if ski_why in (skicover.NOT_CHECKED_OFF, skicover.ON_TIME_OFF) else ""
+            if not why:
+                code, about = rules.why_not(cand, p, by_person.get(sid, []), hours.get(sid, 0.0),
+                                            days.get(sid, set()))
+                why = _why_words(code, about, ev)
+                if not code and plans is not None and planning.time_off(plans, sid, start.date()) \
+                        and not planning.available(plans, sid, start, end):
+                    why = ON_TIME_OFF
+                why = why or ski_why
         if why:
             out.append((p, why))
     return out
@@ -264,42 +306,61 @@ def _why_words(code: str, about, ev: dict) -> str:
     return ""
 
 
+# A ski lesson's Who could cover list, after a person's week ("" for Same resort, the first list).
+SKI_LIST_ABOUT = {"same_resort": "", "resort_change": " (resort change)", "call_list": " (call list)"}
+
+
 def _about(p: dict) -> str:
+    if p.get("words") and p.get("list") in SKI_LIST_ABOUT:  # one of a ski lesson's Who could cover (skicover)
+        return f"{_first(p['name'])} has {p['words']}{SKI_LIST_ABOUT[p['list']]}"
     usual = {needs.USUAL_YES: ", usually works then", needs.USUAL_NO: ", outside their usual hours"}.get(p["usual"], "")
     return f"{_first(p['name'])} has {_h(p['hours_this_week'])} this week{usual}"
 
 
-about = _about  # "Sam has 3.5 h this week, usually works then" (Details' best fit says why with it)
+# "Sam has 3.5 h this week, usually works then" (Details' best fit says why with it); for a ski lesson's people,
+# their week's lessons: "Sam has 1 equipment lesson · 4 lessons this week (resort change)".
+about = _about
 first_name = _first
+
+
+def _rank(p: dict) -> float:
+    """A fix's rank from its person (lower first): the fewest hours this week; for a ski lesson's people, their
+    lists' own order (skicover: Same resort, Resort change, Call list; fewest equipment lessons, then lessons)."""
+    if p.get("list") in skicover.LISTS:
+        return float(skicover.LISTS.index(p["list"]) * 10000 + int(p.get("equipment_lessons") or 0) * 100
+                     + int(p.get("lessons") or 0))
+    return float(p["hours_this_week"])
 
 
 def _swap(ev: dict, p: dict, sid: str, who: str, on: bool = False) -> Fix:
     return Fix(f"Swap in {p['name']}" + (f" · {_short(ev)}" if on else ""),
                f"{p['name']} takes {who}'s place on {_title(ev)} ({_when(ev)}). {_about(p)}.",
                ({"event_id": ev["event_id"], "kind": "staff", "value": p["staff_id"], "replaces": sid},),
-               f"Swapped in {p['name']} for {who} on {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
+               f"Swapped in {p['name']} for {who} on {_title(ev)}. {SAVED}", _rank(p))
 
 
 def _add(ev: dict, p: dict) -> Fix:
     return Fix(f"Add {p['name']}", f"{p['name']} goes on {_title(ev)} ({_when(ev)}). {_about(p)}.",
                ({"event_id": ev["event_id"], "kind": "staff", "value": p["staff_id"], "replaces": ""},),
-               f"Added {p['name']} to {_title(ev)}. {SAVED}", float(p["hours_this_week"]))
+               f"Added {p['name']} to {_title(ev)}. {SAVED}", _rank(p))
 
 
-def add_options(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, n: int = LIMIT) -> list[Fix]:
-    """"Add <name>" for a booking that still needs an instructor or more staff."""
-    return [_add(ev, p) for p in free_people(ev, events, staff, plans, n=n)]
+def add_options(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, n: int = LIMIT, *,
+                ski=None) -> list[Fix]:
+    """"Add <name>" for a booking that still needs an instructor or more staff (`ski`: as free_people)."""
+    return [_add(ev, p) for p in free_people(ev, events, staff, plans, n=n, ski=ski)]
 
 
 def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
-             n: int = LIMIT) -> tuple[Fix, pd.DataFrame, dict] | None:
+             n: int = LIMIT, *, ski=None) -> tuple[Fix, pd.DataFrame, dict] | None:
     """The best fit for a booking that still needs an instructor or more staff (Details' How to fix): of the people
     free for the whole booking who can do it, in free_people's order (who usually works then first, then the
     fewest hours this week; never by seniority), the first whose adding breaks nothing, else the one that breaks
     the fewest rules, a conflict last. Returns (the fix, what adding them would break: the new hits
     planning.preview gives, the rules over the booking's week with them in, so it is said before anyone presses
-    the button, and the person as free_people has them). None when nobody qualified is free then."""
-    people = free_people(ev, events, staff, plans, n=n)
+    the button, and the person as free_people has them). None when nobody qualified is free then. A ski sheet
+    lesson, given `ski`: of its Who could cover lists, in their order (never anyone not checked off for it)."""
+    people = free_people(ev, events, staff, plans, n=n, ski=ski)
     if not people:
         return None
     trial = planning.Trial(events, staff, resources, plans, pd.Timestamp(ev["start"]).date())
@@ -318,14 +379,14 @@ def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.
                    breaks_conflict=conflict), new, p
 
 
-def _person_fixes(v, evs, events, staff, plans) -> list[Fix]:
+def _person_fixes(v, evs, events, staff, plans, ski=None) -> list[Fix]:
     work = [e for e in evs if e.get("event_type") != "time off" and not e.get("all_day")]
     out: list[Fix] = []
     for i, ev in enumerate(_move_first(work) if v["rule_id"] == "staff_double_booked" else work):
         sid = person_id(v["subject"], ev, staff)
         if sid is None or sid not in (ev.get("staff") or []):
             continue
-        for p in free_people(ev, events, staff, plans, instead_of=sid, n=3 if i == 0 else 2):
+        for p in free_people(ev, events, staff, plans, instead_of=sid, n=3 if i == 0 else 2, ski=ski):
             out.append(_swap(ev, p, sid, v["subject"], on=len(work) > 1))
     return out
 
@@ -341,9 +402,9 @@ def _person_week(name: str, week: date, events: pd.DataFrame, staff: pd.DataFram
     return sid, mine.to_dict("records")
 
 
-def _hours_fixes(v, events, staff, plans) -> list[Fix]:
+def _hours_fixes(v, events, staff, plans, ski=None) -> list[Fix]:
     """Over the weekly hours (or a specialist over target): give one booking away. Too few days off: give
-    every booking on their lightest day away."""
+    every booking on their lightest day away. (`ski`: as free_people, for the lessons on the ski sheet.)"""
     week = rules.week_start(pd.Timestamp(v["date"]).date())
     sid, mine = _person_week(v["subject"], week, events, staff)
     if sid is None or not mine:
@@ -357,7 +418,7 @@ def _hours_fixes(v, events, staff, plans) -> list[Fix]:
         for d, evs in sorted(by_day.items(), key=lambda kv: (sum(_hours(e) for e in kv[1]), kv[0]))[:3]:
             rows, takers = [], []
             for ev in sorted(evs, key=lambda e: e["start"]):
-                pick = free_people(ev, events, staff, plans, instead_of=sid, n=1)
+                pick = free_people(ev, events, staff, plans, instead_of=sid, n=1, ski=ski)
                 if not pick:
                     break
                 rows.append({"event_id": ev["event_id"], "kind": "staff", "value": pick[0]["staff_id"], "replaces": sid})
@@ -386,7 +447,7 @@ def _hours_fixes(v, events, staff, plans) -> list[Fix]:
                                         gain[e["event_id"]] if gain[e["event_id"]] >= excess else -gain[e["event_id"]]))
     out = []
     for ev in order[:3]:
-        for p in free_people(ev, events, staff, plans, instead_of=sid, n=1):
+        for p in free_people(ev, events, staff, plans, instead_of=sid, n=1, ski=ski):
             f = _swap(ev, p, sid, who)
             out.append(replace(f, label=f"Give {_short(ev)} to {p['name']}",
                                changes=f"{p['name']} takes {_title(ev)} ({_when(ev)}); {_first(who)} drops to "
@@ -564,14 +625,14 @@ def none_words(rule_id: str, v=None) -> str:
 
 
 def candidates(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
-               today: date | None = None) -> list[Fix]:
-    """Every fix worth trying for a hit, before the rules judge them."""
+               today: date | None = None, *, ski=None) -> list[Fix]:
+    """Every fix worth trying for a hit, before the rules judge them (`ski`: as free_people)."""
     rid = v["rule_id"]
     evs = _evs(v, events)
     if rid in PERSON_RULES:
-        return _person_fixes(v, evs, events, staff, plans)
+        return _person_fixes(v, evs, events, staff, plans, ski)
     if rid in HOURS_RULES:
-        return _hours_fixes(v, events, staff, plans)
+        return _hours_fixes(v, events, staff, plans, ski)
     if rid in RESOURCE_RULES:
         return _resource_fixes(v, evs, events, resources)
     if rid in HORSE_RULES:
@@ -614,12 +675,13 @@ def judge(v, found: list[Fix], events: pd.DataFrame, staff: pd.DataFrame, resour
 
 
 def options(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
-            limit: int = LIMIT, today: date | None = None) -> tuple[list[Fix], str]:
+            limit: int = LIMIT, today: date | None = None, *, ski=None) -> tuple[list[Fix], str]:
     """(the best few fixes, best first; the words to show when there are none). A fix that doesn't settle
-    the hit on its own is offered only when none does."""
+    the hit on its own is offered only when none does. `ski`: as free_people, for the lessons on the ski sheet."""
     if v["severity"] not in ("conflict", "check"):
         return [], ""
-    found = judge(v, candidates(v, events, staff, resources, plans, today), events, staff, resources, plans)
+    found = judge(v, candidates(v, events, staff, resources, plans, today, ski=ski), events, staff, resources,
+                  plans)
     settles = [f for f in found if f.solves]
     return (settles or found)[:limit], none_words(v["rule_id"], v)
 

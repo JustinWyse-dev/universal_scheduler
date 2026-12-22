@@ -1,7 +1,8 @@
 """Open shifts offered to people (roundup/offers.py): the pieces three pages share.
 
 - `offer_form`: on Open needs (Who could cover, and Offer to volunteers), a program manager offers the
-  shift to everyone qualified and free, or to people they pick.
+  shift to everyone qualified and free, or to people they pick. A lesson on the ski sheet goes only to the people
+  on its Who could cover lists (checked off for it; offers.who_could_take's ski=).
 - `pick_up`: on Home, the person asked sees "Pick it up" and "No thanks". Pick it up asks "Take this
   shift?" with Confirm and Decide later. Confirm checks it still needs someone (`still_needed_now`) and
   they're still free (`still_free`), then puts them on it (store.Store.take_offer). No thanks takes it off
@@ -22,7 +23,7 @@ import html
 import pandas as pd
 import streamlit as st
 
-from .. import away, icons, offers, planning, rules, ui
+from .. import away, icons, offers, planning, rules, skicover, ui
 from .. import store as rstore
 from . import answer
 
@@ -94,7 +95,7 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     answer.show_done()
     words = f"{ev['title']}, {_when(ev)}"
     volunteers = kind == "volunteers"
-    pool = offers.who_could_take(ctx.snap.events, ctx.snap.staff, ev, kind, ctx.plans)
+    pool = offers.who_could_take(ctx.snap.events, ctx.snap.staff, ev, kind, ctx.plans, ski=skicover.inputs(ctx.snap))
     already = set(offers.asked(ctx.plans, ev["event_id"], kind))
     fresh = [s for s in pool["staff_id"] if s not in already]
     names = dict(zip(pool["staff_id"], pool["name"]))
@@ -108,6 +109,12 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                                  f"Withdraw the offer: {words}", on_click=_withdraw,
                                  args=(ctx.store, ctx.view.role, b["batch"], words))
     who = "volunteers" if volunteers else "people"
+    if not fresh and not volunteers:
+        from . import ski_cover
+        cant = ski_cover.cant_words(ctx, ev)  # a ski lesson whose check-offs Roundup can't check
+        if cant:
+            st.caption(f"{cant} {ski_cover.OFFER_WORDS}")
+            return
     if not fresh:
         st.caption(f"No one else to offer it to: everyone free then has been asked, or no {who} are free "
                    "without breaking a staff rule." if not volunteers else

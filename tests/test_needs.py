@@ -710,8 +710,8 @@ def test_the_ski_sheets_link_says_where_it_lands(needs_page):
     at = needs_page(VT)
     assert errors(at) == []
     (link,) = [p for p in at.get("page_link") if "Ski & Snowboard" in p.value]
-    assert "Front of house and Back of house" in link.value
-    assert "cal=ski" in link.proto.query_string and "tab=front-of-house" in link.proto.query_string
+    assert "Volunteer shifts" in link.value and "ski sheet, which Roundup only reads" in link.value
+    assert "cal=ski" in link.proto.query_string and "tab=volunteer-shifts" in link.proto.query_string
 
 
 def test_the_volunteer_team_sees_every_short_spot_once_and_no_volunteer_names(needs_page, sample_snapshot):
