@@ -9,6 +9,27 @@ workbook is not copied. The app picks the new file up automatically, and the
 import ends with a line on how the sheet lines up with the Salesforce bookings
 already in data/raw/ (roundup/skisync.py). Import again whenever the sheet
 changes: instructors come from it, and it is only as fresh as the last import.
+Each import also keeps a dated copy of the cleaned rows in data/raw/snapshots/ski/
+(roundup/snapshots.py, for what changed between imports; copies older than
+SNAPSHOT_KEEP_DAYS are deleted).
+
+    .\\.venv\\Scripts\\python.exe -m roundup.import_schedule ski-checkoffs "C:\\path\\Check-offs.xlsx"
+    .\\.venv\\Scripts\\python.exe -m roundup.import_schedule ski-coverage "C:\\path\\Lesson coverage.xlsx"
+
+The ski team's check-off sheet and lesson coverage sheet (roundup/sources/ski_checkoffs.py and
+ski_coverage.py): names are matched to the staff list in data/raw/ in memory and only staff ids are
+written, to data/raw/ski_checkoffs.csv and data/raw/ski_coverage.csv. A coverage request's reason and a
+manager's initials are never read. Names that match nobody are counted, never printed.
+
+    .\\.venv\\Scripts\\python.exe -m roundup.import_schedule ski-bookings "C:\\path\\Ski and Snowboard daily log.xlsx"
+
+Salesforce's "Ski and Snowboard daily log" report, exported to Excel, read through the mapping's
+[ski_bookings] columns (roundup/salesforce/ski_bookings.py; --mapping names another mapping file). Only
+those columns are read; a participant's name becomes initials and a key in memory. Written to
+data/raw/ski_bookings.csv, with a dated copy in data/raw/snapshots/ski_bookings/. Nothing is imported
+while lesson-by-lesson matching (ROUNDUP_SKI_AUDIT_PARTICIPANTS, with its key ROUNDUP_MATCH_KEY) is off.
+
+Every import prints counts only: never a name, initials or a number from a cell.
 
     .\\.venv\\Scripts\\python.exe -m roundup.import_schedule equestrian "C:\\path\\Winter 1.xlsx"
 
@@ -44,16 +65,25 @@ from pathlib import Path
 import pandas as pd
 
 from . import config as C
+from . import skischema, snapshots
 from .refresh import ensure_ignored
 from .sources import bigpicture, equestrian, ski, ski_extra
+
+KINDS = ["ski", "equestrian", "ski-volunteers", "ski-ce", "bigpicture", "ski-checkoffs", "ski-coverage",
+         "ski-bookings"]
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=["ski", "equestrian", "ski-volunteers", "ski-ce", "bigpicture"],
-                    help="which program's schedule this is")
+    ap.add_argument("kind", choices=KINDS,
+                    help="which program's schedule this is: ski (the ski sheet), equestrian, ski-volunteers, "
+                         "ski-ce, bigpicture, ski-checkoffs (the ski check-off sheet), ski-coverage (the ski lesson "
+                         "coverage sheet) or ski-bookings (Salesforce's Ski and Snowboard daily log)")
     ap.add_argument("path", help="the schedule file")
     ap.add_argument("--raw-dir", default=str(C.RAW_DIR))
+    ap.add_argument("--mapping", default=None,
+                    help="ski-bookings only: the mapping file with the report's [ski_bookings] columns (default: "
+                         "data_private/salesforce/mapping.toml, else the committed example)")
     args = ap.parse_args(argv)
 
     src = Path(args.path)
@@ -61,6 +91,12 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"No file at {src}")
     raw = Path(args.raw_dir)
     ensure_ignored(raw)
+    if args.kind == "ski-bookings":  # read before anything is written: with matching off, nothing is
+        import_ski_bookings(src, raw, args.mapping)
+        return
+    if args.kind in ("ski-checkoffs", "ski-coverage"):
+        import_ski_document(args.kind, src, raw)
+        return
     raw.mkdir(parents=True, exist_ok=True)
     if args.kind == "equestrian":
         import_equestrian(src, raw)
@@ -79,15 +115,105 @@ def main(argv: list[str] | None = None) -> None:
     rows.to_csv(out, index=False, encoding="utf-8")
     days = rows["date"].nunique()
     counts = rows["kind"].value_counts().to_dict()
-    print(f"Wrote {out} ({len(rows)} rows, {days} days: {rows['date'].min()} to {rows['date'].max()}).")
+    print(f"Wrote {out} ({_plural(len(rows), 'row')}, {_plural(days, 'day')}: {rows['date'].min()} to "
+          f"{rows['date'].max()}).")
     print("  " + ", ".join(f"{k}: {v}" for k, v in sorted(counts.items())))
     unstaffed = int(rows["notes"].str.contains("NOT STAFFED", na=False).sum())
     if unstaffed:
         print(f"  {unstaffed} lesson{' has' if unstaffed == 1 else 's have'} no instructor yet.")
+    below = int((rows["below_grid"] == "1").sum())
+    if below:
+        print(f"  {below} line{'s are' if below != 1 else ' is'} under a day's grid: kept as cancelled, "
+              "never as a lesson that needs an instructor.")
+    keep_copy("ski", rows, raw)
     if raw.resolve() == C.RAW_DIR.resolve():
         check = salesforce_check()
         if check:
             print("  " + check)
+
+
+def keep_copy(source: str, rows: pd.DataFrame, raw: Path) -> None:
+    """A dated copy of what was just imported (roundup/snapshots.py), and old copies pruned."""
+    snapshots.write(source, rows, snapshots.utah_now(), raw)
+    gone = snapshots.prune(raw)
+    kept = len(list(snapshots.folder_of(source, raw).glob("*.csv")))
+    print(f"  Kept a dated copy for what changed ({kept} cop{'ies' if kept != 1 else 'y'} on file"
+          + (f", {gone} older one{'s' if gone != 1 else ''} deleted" if gone else "") + ").")
+
+
+def staff_list(raw: Path) -> pd.DataFrame:
+    """The staff list names on a ski document are matched against: the real snapshot's in data/raw/ (none for
+    another folder, or before the first /refresh-data)."""
+    from . import data  # here, not at the top: a plain import shouldn't need the whole snapshot
+
+    if raw.resolve() != C.RAW_DIR.resolve() or not (C.RAW_DIR / data.SNAPSHOT_FILE).exists():
+        return pd.DataFrame(columns=["staff_id", "name"])
+    return data.load_snapshot("real").staff
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def import_ski_document(kind: str, src: Path, raw: Path) -> None:
+    """The ski team's check-off sheet or lesson coverage sheet: matched to the staff list, written as staff
+    ids (roundup/sources/ski_checkoffs.py, ski_coverage.py). Counts only are printed."""
+    staff = staff_list(raw)
+    if staff is None or staff.empty:
+        sys.exit("No staff list to match names against yet: run /refresh-data first, then import again. "
+                 "Nothing was imported.")
+    if kind == "ski-checkoffs":
+        from .sources import ski_checkoffs as reader  # here: the reader is only needed for this import
+        columns, name = skischema.CHECKOFF_COLUMNS, C.SKI_CHECKOFFS_FILE
+    else:
+        from .sources import ski_coverage as reader
+        columns, name = skischema.COVERAGE_COLUMNS, C.SKI_COVERAGE_FILE
+    frame, unmatched = reader.parse_workbook(src, staff)
+    frame = frame.reindex(columns=list(columns)).fillna("").astype(str)
+    if frame.empty:
+        what = "check-offs" if kind == "ski-checkoffs" else "requests"
+        sys.exit(f"Found no {what}: nothing was written, and the last copy stays. Send a copy of the sheet to "
+                 "adjust the reader.")
+    raw.mkdir(parents=True, exist_ok=True)
+    out = raw / name
+    frame.to_csv(out, index=False, encoding="utf-8")
+    if kind == "ski-checkoffs":
+        people = frame["staff_id"].nunique()
+        new = frame.loc[frame["new_hire"] == "1", "staff_id"].nunique()
+        print(f"Wrote {out} ({_plural(len(frame), 'check-off')} for {_plural(people, 'person', 'people')}; "
+              f"{_plural(new, 'new hire')}).")
+    else:
+        by = frame["state"].value_counts().to_dict()
+        print(f"Wrote {out} ({_plural(len(frame), 'request')}: {by.get('open', 0)} open, {by.get('pending', 0)} "
+              f"pending, {by.get('approved', 0)} approved).")
+    unmatched = int(unmatched or 0)
+    if unmatched:
+        print(f"  {_plural(unmatched, 'name')} matched nobody on the staff list and {'was' if unmatched == 1 else 'were'} "
+              "left out: the Roundup administrator can link them.")
+    print("  Kept: staff ids only. No names, reasons or initials.")
+
+
+def import_ski_bookings(src: Path, raw: Path, mapping: str | None = None) -> None:
+    """Salesforce's "Ski and Snowboard daily log" export, through the mapping's [ski_bookings] columns
+    (roundup/salesforce/ski_bookings.py). Nothing is read or written while lesson-by-lesson matching is off."""
+    from .salesforce import ski_bookings  # rule 9: Salesforce's ski bookings are read there only
+    from .salesforce.mapping import MappingError
+
+    try:
+        rows = ski_bookings.import_xlsx(src, Path(mapping) if mapping else None)
+    except ski_bookings.MatchingOff as exc:
+        sys.exit(str(exc))
+    except MappingError as exc:
+        sys.exit(f"Nothing was imported: {exc}")
+    if rows.empty:
+        sys.exit("Found no bookings: nothing was written, and the last copy stays. Check the mapping's "
+                 "[ski_bookings] columns against the report.")
+    raw.mkdir(parents=True, exist_ok=True)
+    out = raw / C.SKI_BOOKINGS_FILE
+    rows.to_csv(out, index=False, encoding="utf-8")
+    print(f"Wrote {out} ({ski_bookings.counts(rows)}).")
+    keep_copy("ski_bookings", rows, raw)
+    print("  Kept: days, times, sections, statuses, initials and keys. No names.")
 
 
 def import_equestrian(src: Path, raw: Path) -> None:

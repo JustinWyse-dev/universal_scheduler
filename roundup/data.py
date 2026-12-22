@@ -14,11 +14,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import away, calendars, eqsync, skisync
+from . import away, calendars, eqsync, skischema, skisync
 from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
 from .salesforce import adapters as sf_adapters
 from .salesforce import settings as sf_settings
+from .salesforce import ski_bookings as sf_ski_bookings
 from .sources import bigpicture, equestrian, manual, metabase, outlook, school, ski, ski_extra
 from .sources.outlook import SNAPSHOT_FILE
 
@@ -61,6 +62,33 @@ class Snapshot:
     ski_ce: pd.DataFrame | None = None
     # Groups & Military's Big Picture plan: groups, days, people and lodge rooms (empty until imported).
     big_picture: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # Ski & Snowboard, in roundup/skischema.py's columns (empty frames with those columns until there is a copy):
+    # the ski sheet's rows, each with the id of the event it made ("" for none); the check-offs; the lesson
+    # coverage requests; and Salesforce's ski bookings (roundup/salesforce/ski_bookings.py), which optional
+    # columns that copy has and its "as of" ("" with none).
+    ski_rows: pd.DataFrame = field(default_factory=lambda: _frame([*skischema.SHEET_COLUMNS, "event_id"]))
+    ski_checkoffs: pd.DataFrame = field(default_factory=lambda: _frame(skischema.CHECKOFF_COLUMNS))
+    ski_coverage: pd.DataFrame = field(default_factory=lambda: _frame(skischema.COVERAGE_COLUMNS))
+    ski_bookings: pd.DataFrame = field(default_factory=lambda: _frame(skischema.BOOKING_COLUMNS))
+    ski_bookings_fields: frozenset = frozenset()
+    ski_bookings_as_of: str = ""
+
+
+def _frame(columns) -> pd.DataFrame:
+    """An empty frame with these text columns."""
+    return pd.DataFrame({c: pd.Series(dtype=object) for c in columns})
+
+
+def _read_kept(path: Path, columns) -> pd.DataFrame:
+    """A ski document's CSV (check-offs, lesson coverage) in its columns, as text: a column the file lacks reads
+    "", and no file is an empty frame."""
+    if not path.exists():
+        return _frame(columns)
+    try:
+        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    except (OSError, ValueError, pd.errors.ParserError):
+        return _frame(columns)
+    return df.reindex(columns=list(columns), fill_value="").fillna("").astype(str)
 
 
 def resolve_mode(requested: str | None = None) -> str:
@@ -186,8 +214,9 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
     # Salesforce bookings come through roundup/salesforce/ only (sample, snapshot or live backend).
     reader, messages = sf_settings.get_reader(mode, folder, refreshed)
     sf_window = sf_settings.live_window(mountain_today()) if reader.mode == "live" else (None, None)
+    ski_events, ski_rows = ski.load(folder, rows=True)
     frames = [outlook.load(folder, C.MASK_PARTICIPANT_NAMES), sf_adapters.load_events(reader, *sf_window),
-              ski.load(folder), school.load(folder), equestrian.load(folder)]
+              ski_events, school.load(folder), equestrian.load(folder)]
     if mode == "real":
         manual_df, messages = manual.load(C.MANUAL_DIR)
         frames.append(manual_df)
@@ -197,6 +226,12 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
     overrides_path = folder / "staff_overrides.csv"
     overrides = pd.read_csv(overrides_path, dtype=str) if overrides_path.exists() else None
     staff = build_staff(raw, overrides)
+    # The ski team's own documents, written by import_schedule (real) or sample_data (sample), and Salesforce's
+    # ski bookings through roundup/salesforce/ski_bookings.py. An approved coverage request is time off.
+    checkoffs = _read_kept(folder / C.SKI_CHECKOFFS_FILE, skischema.CHECKOFF_COLUMNS)
+    coverage = _read_kept(folder / C.SKI_COVERAGE_FILE, skischema.COVERAGE_COLUMNS)
+    raw = _coverage_time_off(coverage, staff, raw)
+    bookings_reader, _ = sf_ski_bookings.get_reader(mode, folder)
     events = normalize_events(raw) if not raw.empty else empty_events()
     no_time = events["start"].isna() | events["end"].isna()
     missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
@@ -214,7 +249,66 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
                     skisync.build(events, staff), _imported_at(folder / C.SKI_SCHEDULE_FILE) if mode == "real" else "",
                     eq_sync, _imported_at(folder / C.EQUESTRIAN_SCHEDULE_FILE) if mode == "real" else "",
                     equestrian.read_rows(folder), reader.mode, reader.status(),
-                    ski_extra.load_volunteers(folder), ski_extra.load_ce(folder), bigpicture.load(folder))
+                    ski_extra.load_volunteers(folder), ski_extra.load_ce(folder), bigpicture.load(folder),
+                    ski_rows=ski_rows, ski_checkoffs=checkoffs, ski_coverage=coverage,
+                    ski_bookings=bookings_reader.rows() if bookings_reader else _frame(skischema.BOOKING_COLUMNS),
+                    ski_bookings_fields=bookings_reader.fields if bookings_reader else frozenset(),
+                    ski_bookings_as_of=bookings_reader.as_of if bookings_reader else "")
+
+
+# How an approved request on the ski team's lesson coverage sheet shows: time off, as the sheet's own OFF does.
+COVERAGE_SOURCE = "ski_coverage"
+COVERAGE_CALENDAR = "Ski lesson coverage"
+COVERAGE_NOTE = "Approved on the lesson coverage sheet."
+
+
+def _coverage_time_off(coverage: pd.DataFrame, staff: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:
+    """`events` with a "Time off" event for each approved lesson coverage request that has no sub, so W3's away
+    marks (roundup/away.py) see it. Never a reason. A half the ski sheet already has that person OFF adds nothing
+    (a full day is both halves); a request with a sub, or for someone not on the staff list, adds nothing."""
+    if coverage is None or coverage.empty or staff is None or staff.empty:
+        return events
+    names = dict(zip(staff["staff_id"], staff["name"]))
+    sheet_off: list[tuple[str, pd.Timestamp, pd.Timestamp]] = []
+    if not events.empty and {"source", "event_type", "staff", "start", "end"} <= set(events.columns):
+        offs = events[(events["source"] == ski.SOURCE) & (events["event_type"] == "time off")]
+        for ev in offs.to_dict("records"):
+            start, end = pd.to_datetime(ev["start"], errors="coerce"), pd.to_datetime(ev["end"], errors="coerce")
+            if pd.isna(start) or pd.isna(end):
+                continue
+            for sid in ev["staff"] if isinstance(ev["staff"], list) else []:
+                sheet_off.append((sid, start, end))
+    added, done = [], set()
+    for req in coverage.fillna("").astype(str).to_dict("records"):
+        sid = req["staff_id"].strip()
+        if req["state"].strip().lower() != "approved" or req["sub_staff_id"].strip() or sid not in names:
+            continue
+        try:
+            day = date.fromisoformat(req["day"].strip()[:10])
+        except ValueError:
+            continue
+        half = req["half"].strip().upper()
+        halves = [half] if half in ("AM", "PM") else ["AM", "PM"]
+        uncovered = [h for h in halves
+                     if not any(who == sid and start <= ski.shift_window(day, h)[0] and end >= ski.shift_window(day, h)[1]
+                                for who, start, end in sheet_off)]
+        if not uncovered or (sid, day, tuple(uncovered)) in done:
+            continue
+        done.add((sid, day, tuple(uncovered)))
+        request = req["request_id"].strip() or f"{sid}-{day}-{half or 'DAY'}"
+        if len(uncovered) == 2:
+            spans = [("", pd.Timestamp(day), pd.Timestamp(day) + pd.Timedelta(days=1), True)]
+        else:
+            spans = [(f":{h}", *ski.shift_window(day, h), False) for h in uncovered]
+        for suffix, start, end, whole in spans:
+            added.append(ski.base_event(
+                event_id=f"skicov:{request}{suffix}", source=COVERAGE_SOURCE, source_id=f"{day} · lesson coverage",
+                title="Time off", event_type="time off", start=start, end=end, all_day=whole, staff=[sid],
+                staff_names=[names[sid]], staff_roles=["instructor"], program="", program_code="",
+                calendar=COVERAGE_CALENDAR, notes=COVERAGE_NOTE, staff_assigned=1))
+    if not added:
+        return events
+    return pd.concat([events, pd.DataFrame(added)], ignore_index=True) if not events.empty else pd.DataFrame(added)
 
 
 def load_group_history(mode: str | None = None) -> pd.DataFrame:
@@ -311,6 +405,20 @@ def _handson_time(snap: "Snapshot") -> SourceTime:
     return SourceTime("handson", label, _imported_at(newest), True, "Dropped in data/raw/manual/")
 
 
+def _ski_bookings_time(snap: "Snapshot") -> SourceTime:
+    """Salesforce's ski bookings (the daily log): imported as the ski sheet is, and out of date on its rule. Its
+    note is said as the list's other notes are, without a closing period."""
+    key, label = "ski_bookings", sf_ski_bookings.LABEL
+    n = len(snap.ski_bookings) if snap.ski_bookings is not None else 0
+    if snap.ski_bookings_as_of or n:
+        return SourceTime(key, label, snap.ski_bookings_as_of, True, f"{n} booking{'s' if n != 1 else ''}")
+    why = sf_ski_bookings.why_none(snap.mode, snap.folder)
+    if why:
+        return SourceTime(key, label, "", True, why.rstrip("."))
+    # A copy is there and couldn't be read.
+    return SourceTime(key, label, "", False, sf_ski_bookings.UNREADABLE.rstrip("."))
+
+
 def _covers_to(snap: "Snapshot") -> dict[str, date | None]:
     """The last day each source's copy covers. A loaded snapshot never changes (pages share one cached copy),
     so this is worked out once per snapshot: a page asks several times a run."""
@@ -338,6 +446,10 @@ def _find_ends(snap: "Snapshot") -> dict[str, date | None]:
     out["equestrian"] = _latest(rows["date"]) if rows is not None and "date" in rows else None
     for key, frame in (("ski_volunteers", snap.ski_volunteers), ("ski_ce", snap.ski_ce)):
         out[key] = _latest(frame["date"]) if frame is not None and "date" in frame else None
+    bookings, coverage = snap.ski_bookings, snap.ski_coverage
+    out["ski_bookings"] = _latest(bookings["date"]) if bookings is not None and "date" in bookings else None
+    out["ski_coverage"] = _latest(coverage["day"]) if coverage is not None and "day" in coverage else None
+    out["ski_checkoffs"] = None  # who is checked off on what: nothing in it is dated
     plan = snap.big_picture
     out["big_picture"] = _latest(plan["last_day"]) if plan is not None and "last_day" in plan else None
     out["school"] = _last_day(ev, src == "school_district")
@@ -364,12 +476,15 @@ def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTi
             out.append(SourceTime(f"sf:{key}", s.label, s.as_of, s.ok, note))
         else:
             out.append(SourceTime(f"sf:{key}", s.label, "", True, s.message or "Not read in this mode"))
+    out.append(_ski_bookings_time(snap))
     sheet_time = snap.refreshed_at if snap.mode == "sample" else ""
     for key, label, stamp, file in (("ski", "Ski & Snowboard sheet", snap.ski_imported_at, C.SKI_SCHEDULE_FILE),
                                     ("equestrian", "Equestrian session sheet", snap.eq_imported_at,
                                      C.EQUESTRIAN_SCHEDULE_FILE),
                                     ("ski_volunteers", "Ski volunteer shifts", "", C.SKI_VOLUNTEERS_FILE),
                                     ("ski_ce", "Ski CE trainings", "", C.SKI_CE_FILE),
+                                    ("ski_checkoffs", "Ski check-offs", "", C.SKI_CHECKOFFS_FILE),
+                                    ("ski_coverage", "Ski lesson coverage", "", C.SKI_COVERAGE_FILE),
                                     ("big_picture", "Big Picture plan (Groups & Military)", "", C.BIG_PICTURE_FILE),
                                     ("school", "SLC School District term", "", C.SCHOOL_DISTRICT_FILE)):
         path = snap.folder / file
@@ -386,8 +501,10 @@ def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTi
     for s in out:
         # A term calendar kept by hand changes once a term, and a HandsOn Connect export comes when someone drops
         # one in data/raw/manual/ (not with /refresh-data): their age says nothing, so it never makes "Some data
-        # may be out of date" a banner on every page. Where each stops still shows (covers_to).
-        if s.key in ("school", "handson") or now is None:
+        # may be out of date" a banner on every page. The ski team's check-offs and lesson coverage sheet are
+        # documents kept by hand too, changed when someone is checked off or asks for cover, so a week-old copy can
+        # be the current one (the managers' Audit judges them itself). Where each stops still shows (covers_to).
+        if s.key in ("school", "handson", "ski_checkoffs", "ski_coverage") or now is None:
             continue
         age = _age_hours(s.as_of, now) if s.as_of else None
         s.stale = age is not None and age > C.STALE_AFTER_HOURS
@@ -406,6 +523,8 @@ _STOPS = {
     "sf:gomeddo_reservations": ("Roundup's copy of GoMeddo reservations", "days", "in"),
     "sf:group_estimates": ("Roundup's copy of Salesforce group estimates", "days", "in"),
     "ski": ("The ski sheet", "days", "on"),
+    "ski_bookings": ("Roundup's copy of the ski bookings", "days", "in"),
+    "ski_coverage": ("The lesson coverage sheet", "days", "on"),
     "equestrian": ("The session sheet", "weeks", "on"),
     "ski_volunteers": ("The volunteer sheet", "days", "on"),
     "ski_ce": ("The CE training sheet", "days", "on"),
