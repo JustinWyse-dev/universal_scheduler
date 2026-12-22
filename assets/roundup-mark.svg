@@ -1,12 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Roundup">
   <title>Roundup</title>
-  <!-- The Roundup mark: a calendar in a cowboy hat riding a bucking bronco, one gloved hand on the rein and
-       the other thrown up for balance. NAC navy tile, white horse, Moab-family orange hat, white calendar
-       with today's dot in orange. An original drawing.
+  <!-- The Roundup mark: a calendar in a cowboy hat riding a bucking bronco, one gloved hand on the rein and the
+       other swinging a lasso overhead. NAC navy tile, white horse, Moab-family orange hat, white calendar with
+       today's dot in orange, a white rope. An original drawing.
        roundup/brand.py reads this file for the top bar, so there is one copy. The bar shows the drawing
        alone, straight on its navy as NAC's own logo is: it leaves out the tile (rb-tile) and the ground
-       shadow (rb-ground), and turns the raised arm (rb-arm) light. The browser-tab icon
-       (assets/roundup-icon.png) is this whole mark, tile and all, drawn at 192 pixels. -->
+       shadow (rb-ground), and turns the roping arm (rb-arm) light. The rope (rb-rope) is white, so it shows
+       on the tile and on the bar alike and needs no change there. The bar crops its view box to the
+       drawing (brand.ART_BOX, about a unit clear of every edge): measure it again when an edge moves.
+       The browser-tab icon (assets/roundup-icon.png) is this whole mark, tile and all, drawn at 192 pixels. -->
   <defs>
     <linearGradient id="rbMarkBg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1B6098"/>
@@ -14,64 +16,75 @@
     </linearGradient>
   </defs>
   <path class="rb-tile" d="M64 0C108.8 0 128 19.2 128 64S108.8 128 64 128 0 108.8 0 64 19.2 0 64 0Z" fill="url(#rbMarkBg)"/>
-  <ellipse class="rb-ground" cx="88" cy="113.5" rx="19" ry="3" fill="#00223D" opacity=".55"/>
-  <!-- The bronco: tail streaming back, hindquarters tipped up and kicking, front legs braced, head up. -->
-  <g fill="#FFFFFF" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M41 47C35 41 27 36.5 17 34.5C14.5 34 12 35 11.5 37C18 39 24 42 28 45.5C24 45.5 20.5 47 19 49.5C26 49 32 50.5 38 53.5Z" stroke="none"/>
-    <g transform="rotate(25 82 70)">
-      <ellipse cx="60" cy="72" rx="24" ry="12.5" stroke="none"/>
-      <circle cx="43" cy="69" r="13" stroke="none"/>
-      <path d="M48 80L36 88" stroke-width="8" fill="none"/>
-      <path d="M36 88L22 88" stroke-width="4.8" fill="none"/>
-      <circle cx="21" cy="88" r="3" fill="#A9C0D6" stroke="none"/>
-      <path d="M43 77L31 84" stroke-width="7" fill="none"/>
-      <path d="M31 84L17 83" stroke-width="4.6" fill="none"/>
-      <circle cx="16" cy="83" r="2.9" fill="#A9C0D6" stroke="none"/>
+  <ellipse class="rb-ground" cx="86.5" cy="115.6" rx="17.5" ry="2.8" fill="#00223D" opacity=".55"/>
+  <!-- Bronco, rider and lasso keep the drawing's own numbers and are set a little smaller and lower, so the
+       loop fits over the hat inside the tile. -->
+  <g transform="translate(5.12 11.04) scale(.92)">
+    <!-- The bronco: one full tail streaming back with its end falling (a single plume, nothing like a hand),
+         hindquarters tipped up and kicking, front legs braced, head up. -->
+    <g fill="#FFFFFF" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M41.5 46C38 41.2 32.5 38 26 37.2C20.5 36.6 15.5 38 12.4 41.4C10.8 43.2 10 45.4 10.2 47.2C10.3 48.1 11.4 48.3 11.9 47.4C13.3 45.4 15.8 44.6 18.8 44.7C25 45 32.5 49 38 53.5Z" stroke="none"/>
+      <g transform="rotate(25 82 70)">
+        <ellipse cx="60" cy="72" rx="24" ry="12.5" stroke="none"/>
+        <circle cx="43" cy="69" r="13" stroke="none"/>
+        <path d="M48 80L36 88" stroke-width="8" fill="none"/>
+        <path d="M36 88L22 88" stroke-width="4.8" fill="none"/>
+        <circle cx="21" cy="88" r="3" fill="#A9C0D6" stroke="none"/>
+        <path d="M43 77L31 84" stroke-width="7" fill="none"/>
+        <path d="M31 84L17 83" stroke-width="4.6" fill="none"/>
+        <circle cx="16" cy="83" r="2.9" fill="#A9C0D6" stroke="none"/>
+      </g>
+      <ellipse cx="84" cy="70" rx="11" ry="12" stroke="none"/>
+      <path d="M88 78L92 93" stroke-width="7.2" fill="none"/>
+      <path d="M92 93L96 107" stroke-width="5" fill="none"/>
+      <rect x="92.6" y="106" width="7.4" height="4.6" rx="1.6" fill="#A9C0D6" stroke="none"/>
+      <path d="M80 80L81 95" stroke-width="6.8" fill="none"/>
+      <path d="M81 95L82.6 108" stroke-width="4.8" fill="none"/>
+      <rect x="79" y="107" width="7.4" height="4.6" rx="1.6" fill="#A9C0D6" stroke="none"/>
+      <path d="M73 59C79 46 87 37.5 96 32.5L107 41C101 50 97.5 60 95 71Z" stroke="none"/>
+      <path d="M95 30C100 27 106 30 110 36L116 47C117.5 50 116 53.5 112.5 53.5C109 53.5 106 51 104 48L97 41Z" stroke="none"/>
+      <path d="M95 31L93.5 21.5L99 28.5ZM98.5 29.5L99.5 20.5L102.5 29Z" stroke-width="1.2"/>
+      <path d="M77 53L70 50L79 49ZM82 46L76 41.5L85 42ZM88 39L84 33L91 35.5Z" stroke="none"/>
     </g>
-    <ellipse cx="84" cy="70" rx="11" ry="12" stroke="none"/>
-    <path d="M88 78L92 93" stroke-width="7.2" fill="none"/>
-    <path d="M92 93L96 107" stroke-width="5" fill="none"/>
-    <rect x="92.6" y="106" width="7.4" height="4.6" rx="1.6" fill="#A9C0D6" stroke="none"/>
-    <path d="M80 80L81 95" stroke-width="6.8" fill="none"/>
-    <path d="M81 95L82.6 108" stroke-width="4.8" fill="none"/>
-    <rect x="79" y="107" width="7.4" height="4.6" rx="1.6" fill="#A9C0D6" stroke="none"/>
-    <path d="M73 59C79 46 87 37.5 96 32.5L107 41C101 50 97.5 60 95 71Z" stroke="none"/>
-    <path d="M95 30C100 27 106 30 110 36L116 47C117.5 50 116 53.5 112.5 53.5C109 53.5 106 51 104 48L97 41Z" stroke="none"/>
-    <path d="M95 31L93.5 21.5L99 28.5ZM98.5 29.5L99.5 20.5L102.5 29Z" stroke-width="1.2"/>
-    <path d="M77 53L70 50L79 49ZM82 46L76 41.5L85 42ZM88 39L84 33L91 35.5Z" stroke="none"/>
-  </g>
-  <circle cx="104.5" cy="37.5" r="1.4" fill="#003C69"/>
-  <path d="M78 40.5Q94 36 110 47" fill="none" stroke="#CFDDEA" stroke-width="1.5" stroke-linecap="round"/>
-  <!-- The rider: a calendar leaning back in a cowboy hat. The free arm goes up and back (drawn first, so the
-       calendar covers the shoulder), the other hand holds the rein, one boot down the horse's side. -->
-  <g transform="translate(-5 -1) rotate(-10 64 52)">
-    <path class="rb-arm" d="M53 40L44 37L34.5 22" fill="none" stroke="#003C69" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M60 52L59 61L64.5 62.5" fill="none" stroke="#003C69" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="51" y="30" width="26" height="24" rx="4.5" fill="#FFFFFF"/>
-    <path d="M51 34.5a4.5 4.5 0 0 1 4.5-4.5h17a4.5 4.5 0 0 1 4.5 4.5V40H51z" fill="#CFDDEA"/>
-    <rect x="51" y="30" width="26" height="24" rx="4.5" fill="none" stroke="#003C69" stroke-width="2"/>
-    <g fill="#5C7A96">
-      <circle cx="57.5" cy="45" r="1.9"/><circle cx="64" cy="45" r="1.9"/>
-      <circle cx="57.5" cy="50" r="1.9"/><circle cx="64" cy="50" r="1.9"/><circle cx="70.5" cy="50" r="1.9"/>
+    <circle cx="104.5" cy="37.5" r="1.4" fill="#003C69"/>
+    <path d="M78 40.5Q94 36 110 47" fill="none" stroke="#CFDDEA" stroke-width="1.5" stroke-linecap="round"/>
+    <!-- The roping arm goes straight up from behind the hat brim (drawn before the rider, so the calendar and
+         the brim cover the shoulder). -->
+    <path class="rb-arm" d="M41.4 34.4L35.6 19" fill="none" stroke="#003C69" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- The rider: a calendar leaning back in a cowboy hat, one hand on the rein, one boot down the horse's side. -->
+    <g transform="translate(-5 -1) rotate(-10 64 52)">
+      <path d="M60 52L59 61L64.5 62.5" fill="none" stroke="#003C69" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="51" y="30" width="26" height="24" rx="4.5" fill="#FFFFFF"/>
+      <path d="M51 34.5a4.5 4.5 0 0 1 4.5-4.5h17a4.5 4.5 0 0 1 4.5 4.5V40H51z" fill="#CFDDEA"/>
+      <rect x="51" y="30" width="26" height="24" rx="4.5" fill="none" stroke="#003C69" stroke-width="2"/>
+      <g fill="#5C7A96">
+        <circle cx="57.5" cy="45" r="1.9"/><circle cx="64" cy="45" r="1.9"/>
+        <circle cx="57.5" cy="50" r="1.9"/><circle cx="64" cy="50" r="1.9"/><circle cx="70.5" cy="50" r="1.9"/>
+      </g>
+      <circle cx="70.5" cy="45" r="1.9" fill="#E8782E"/>
+      <path d="M76 43L82.5 44.4" fill="none" stroke="#003C69" stroke-width="4" stroke-linecap="round"/>
+      <!-- A white glove outlined in navy, a fist closed on the rein. -->
+      <g fill="#FFFFFF" stroke="#003C69" stroke-width="1.7" stroke-linejoin="round">
+        <rect x="81.4" y="41.1" width="7.6" height="6.8" rx="2.6"/>
+        <path d="M83.9 41.6V44M86.5 41.6V44" fill="none" stroke-width="1" stroke-linecap="round"/>
+      </g>
+      <!-- The hat: a cattleman crown with a crease, a dark band, a wide brim curled up at both ends. -->
+      <g transform="rotate(-8 64 28)">
+        <path d="M54.5 29.5C53.8 22 55 15.6 58.6 14.6C60.9 14 62 15.8 64 15.8C66 15.8 67.1 14 69.4 14.6C73 15.6 74.2 22 73.5 29.5Z" fill="#E8782E"/>
+        <path d="M54.7 25.4H73.3V29.5H54.7Z" fill="#8A3D0C"/>
+        <path d="M41.5 22C45 27.6 52 29.2 64 29.2C76 29.2 83 27.6 86.5 22C86.6 29.6 77.5 34 64 34C50.5 34 41.4 29.6 41.5 22Z" fill="#E8782E"/>
+      </g>
     </g>
-    <circle cx="70.5" cy="45" r="1.9" fill="#E8782E"/>
-    <path d="M76 43L82.5 44.4" fill="none" stroke="#003C69" stroke-width="4" stroke-linecap="round"/>
-    <!-- White gloves outlined in navy: an open hand waving up high, a fist closed on the rein. -->
-    <g fill="#FFFFFF" stroke="#003C69" stroke-width="1.7" stroke-linejoin="round" transform="rotate(-14 33 16)">
-      <path d="M36.2 16.6C37.9 14.9 40.2 15.1 40.4 16.8C40.6 18.2 39 19.4 36.4 20.2Z"/>
-      <path d="M29.4 20V12.9C29.4 10.2 31.1 8.7 33 8.7S36.6 10.2 36.6 12.9V20Z"/>
-      <rect x="28.8" y="19.4" width="8.4" height="3.4" rx="1.2"/>
-      <path d="M31.4 9.8V13.4M33 8.9V13.2M34.6 9.8V13.4" fill="none" stroke-width="1" stroke-linecap="round"/>
-    </g>
-    <g fill="#FFFFFF" stroke="#003C69" stroke-width="1.7" stroke-linejoin="round">
-      <rect x="81.4" y="41.1" width="7.6" height="6.8" rx="2.6"/>
-      <path d="M83.9 41.6V44M86.5 41.6V44" fill="none" stroke-width="1" stroke-linecap="round"/>
-    </g>
-    <!-- The hat: a cattleman crown with a crease, a dark band, a wide brim curled up at both ends. -->
-    <g transform="rotate(-8 64 28)">
-      <path d="M54.5 29.5C53.8 22 55 15.6 58.6 14.6C60.9 14 62 15.8 64 15.8C66 15.8 67.1 14 69.4 14.6C73 15.6 74.2 22 73.5 29.5Z" fill="#E8782E"/>
-      <path d="M54.7 25.4H73.3V29.5H54.7Z" fill="#8A3D0C"/>
-      <path d="M41.5 22C45 27.6 52 29.2 64 29.2C76 29.2 83 27.6 86.5 22C86.6 29.6 77.5 34 64 34C50.5 34 41.4 29.6 41.5 22Z" fill="#E8782E"/>
+    <!-- The lasso: a wide loop spinning flat over the hat, pinched to a point at the honda (its knot), and the
+         rope running from the honda down to the raised fist. White, so it reads on the tile and on the bar. -->
+    <path class="rb-rope" d="M37.6 7.4C40.4 7.7 41.2 8.2 45.9 8.5C50.6 8.8 59.2 9.4 65.7 9C72.2 8.7 80.5 7.8 84.9 6.2C89.3 4.6 92.3 1.2 92 -0.8C91.7 -2.7 87.8 -5.1 83.2 -5.4C78.5 -5.6 70.3 -4 63.9 -2.4C57.6 -0.9 49.6 2.2 45.2 3.8C40.8 5.5 40.1 6.2 37.6 7.4" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round"/>
+    <path class="rb-rope" d="M33.5 11.5Q34.1 9.2 37.6 7.4" fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>
+    <circle class="rb-rope" cx="37.6" cy="7.4" r="1.8" fill="#FFFFFF"/>
+    <!-- A white glove outlined in navy, a fist closed on the rope: cuff, fist, knuckles facing forward. -->
+    <g fill="#FFFFFF" stroke="#003C69" stroke-width="1.7" stroke-linejoin="round" transform="translate(35 15.6) rotate(-20)">
+      <rect x="-4.2" y="2.4" width="8.4" height="3.4" rx="1.2"/>
+      <rect x="-3.8" y="-4.4" width="7.6" height="7.4" rx="2.8"/>
+      <path d="M3.4 -1.5H1.6M3.4 1H1.6" fill="none" stroke-width="1" stroke-linecap="round"/>
     </g>
   </g>
 </svg>
