@@ -11,7 +11,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from roundup import avail, planning, rules, rulesettings, store, ui
+from roundup import avail, fixes, planning, rules, rulesettings, store, ui
 from roundup import config as C
 from roundup.store import NotAllowed, Store
 
@@ -184,6 +184,40 @@ def test_the_store_reads_the_old_form_as_rulesettings_does():
                    f"k{mark}0123456789AB", f"k{mark}0123456789a", f"k{mark}0123456789abc", f"{mark}0123456789ab",
                    f"k{mark}0123456789ab\n", f"k{mark}"):
         assert store._split_old_key(stored) == rulesettings.split_key(stored), repr(stored)
+
+
+def _groups(hours_per_day: int) -> pd.DataFrame:
+    """Five group bookings of `hours_per_day` hours for one group facilitator, in the week of Mon Dec 7, 2026."""
+    rows = []
+    for i in range(5):
+        start = pd.Timestamp(f"2026-12-{7 + i:02d} 08:00")
+        rows.append(ev(f"GM - Sample Group {i}", start=str(start), end=str(start + pd.Timedelta(hours=hours_per_day)),
+                       event_type="group", code="GM", staff=["gf"], event_id=f"g{i}"))
+    return events(*rows)
+
+
+@pytest.mark.xfail(strict=True, reason="rules.run_all_checks still applies reviews by key alone (rules.apply_reviews); "
+                   "it needs rulesettings.apply_reviews, the change in this package's notes for the lead. Remove "
+                   "this mark with that change.")
+def test_a_trial_reads_a_review_as_the_page_does():
+    """A review's key is now the hit's own, so the rules over a trial week (planning.Trial: Ways to fix it, the
+    Assign form's preview) find it by its key. They must also see what the page sees: a hit changed since its
+    review counts again. Otherwise Ways to fix it says moving one booking settles a week still over the limit."""
+    staff = staff_df(person("gf", role="group facilitator"), person("gh", role="group facilitator"))
+    seen = rules.run_all_checks(_groups(9), staff, resources_df(), WEEK)  # 45 hours, said to be not a problem
+    db = fresh()
+    rulesettings.review(db, LEAD, seen[seen["rule_id"] == "weekly_hours"].iloc[0].to_dict(), "not_a_problem",
+                        "Fine as booked")
+    plans = planning.Plans.from_store(db)
+    week = _groups(12)  # 60 hours now
+    page = rulesettings.apply_reviews(rules.run_all_checks(week, staff, resources_df(), WEEK), plans.reviews)
+    v = page[page["rule_id"] == "weekly_hours"].iloc[0].to_dict()
+    assert (v["severity"], v["review_state"]) == ("conflict", rulesettings.CHANGED)
+    before = planning.Trial(week, staff, resources_df(), plans, WEEK[0]).before
+    assert list(before.loc[before["rule_id"] == "weekly_hours", "severity"]) == ["conflict"]
+    # Giving away one 12-hour booking leaves 48 hours, still over 41: no fix settles it on its own.
+    found, _ = fixes.options(v, week, staff, resources_df(), plans)
+    assert found and not any(f.solves for f in found)
 
 
 # ---------------------------------------------------------------------------
