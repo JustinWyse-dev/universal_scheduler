@@ -291,16 +291,19 @@ def on_it_now(ctx: ui.Context, ev) -> list[str]:
     return [x for x in have if x]
 
 
-def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "") -> None:
+def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "",
+                heading: bool = True) -> None:
     """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft.
     "Instead of" makes it a swap: the choice takes that person's or resource's place (`replaces`); from
     Conflicts it comes preset with the one in the conflict. What a save did is said here, at the top of the form
-    (in the pop-up it's in), and the form starts over."""
+    (in the pop-up it's in), and the form starts over. `heading=False`: the booking's title and time are already
+    the heading above it (a card on the Someone called out page)."""
     ev = ctx.event(event_id)
     if ev is None:
         st.info("This event isn't in the current snapshot any more.")
         return
-    ui.subsection(f"{ev['title']} · {when(ev)}")
+    if heading:
+        ui.subsection(f"{ev['title']} · {when(ev)}")
     show_said(ctx, key)
     st.caption(" · ".join(on_it_now(ctx, ev)))
     if not ctx.can("assignments"):

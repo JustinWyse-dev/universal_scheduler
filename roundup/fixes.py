@@ -180,14 +180,88 @@ def free_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, i
     if pool.empty:
         return []
     start = pd.Timestamp(ev["start"])
-    week = rules.week_start(start.date())
-    # Only that week matters (that day's bookings, the week's hours and days off): much quicker.
-    near = events[(events["end"].dt.date >= week) & (events["start"].dt.date <= week + timedelta(days=6))]
-    free = needs.who_is_free(near, pool, start, pd.Timestamp(ev["end"]), "", plans)
+    free = needs.who_is_free(_week_of(events, start), pool, start, pd.Timestamp(ev["end"]), "", plans)
     if free.empty:
         return []
     free = free.assign(_u=free["usual"].map(needs.USUAL_ORDER).fillna(1))
     return free.sort_values(["_u", "hours_this_week", "name"]).drop(columns="_u").head(n).to_dict("records")
+
+
+def _week_of(events: pd.DataFrame, start: pd.Timestamp) -> pd.DataFrame:
+    """The bookings of the week `start` is in. Only that week matters to who is free (that day's bookings, the
+    week's hours and days off): much quicker than the whole schedule."""
+    week = rules.week_start(start.date())
+    return events[(events["end"].dt.date >= week) & (events["start"].dt.date <= week + timedelta(days=6))]
+
+
+# Why someone who could do a booking isn't free for it (left_out), as the Someone called out page says it. Never
+# a reason for time off or for not making a shift: only that it is so.
+SAID_NO = "said they can't make it"
+ON_TIME_OFF = "on time off"
+
+
+def cover(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, mine=(),
+          instead_of: str | None = None) -> tuple[list[dict], list[tuple[dict, str]]]:
+    """Who could cover a booking someone left (the Someone called out page): everyone free_people finds, so the
+    same people as Details' best fit and Open needs' Who could cover, with the people in `mine` (the viewer's
+    own programs) first and free_people's order within; then everyone else who could do it, each with why not
+    (left_out). `instead_of`: who left it, whose program counts when the booking names none."""
+    if staff is None or staff.empty:
+        return [], []
+    free = free_people(ev, events, staff, plans, instead_of=instead_of, n=len(staff))
+    if mine:
+        free = sorted(free, key=lambda p: p["department"] not in set(mine))  # stable: free_people's order within
+    return free, left_out(ev, events, staff, plans, {p["staff_id"] for p in free}, instead_of=instead_of)
+
+
+def left_out(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, free: set[str],
+             instead_of: str | None = None) -> list[tuple[dict, str]]:
+    """Everyone who could do the booking (its pool, as free_people draws it) but isn't in `free`, by name, each
+    with why in plain words: "said they can't make it", "on time off", "already on AR - Sky Group then (9:00
+    AM–11:00 AM)", "would go over 41 hours this week", "would have fewer than 2 days off this week". The reasons
+    are the checks rules.free_staff runs (rules.why_not), then time off on file as needs.who_is_free reads it, so
+    they never disagree with who is free. People already on it aren't listed, and never a volunteer."""
+    pool = _qualified(ev, _person(staff, instead_of) if instead_of else None, staff)
+    on = set(ev.get("staff") or [])
+    rest = [p for p in pool.to_dict("records") if p["staff_id"] not in free and p["staff_id"] not in on]
+    if not rest:
+        return []
+    said_no = set(planning.declined_by(ev)) | planning.decliners(plans, str(ev["event_id"]))
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    by_person, hours, days = rules.staff_week(_week_of(events, start), start.date())
+    # The booking as needs.who_is_free asks about it: its own times, no buffer.
+    cand = {"event_id": rules.CANDIDATE_ID, "source": "candidate", "start": start, "end": end,
+            "buffer_before_min": 0, "buffer_after_min": 0, "event_type": "day group", "all_day": False,
+            "title": "", "staff": [], "group_name": ""}
+    out = []
+    for p in sorted(rest, key=lambda p: str(p["name"])):
+        sid = p["staff_id"]
+        if sid in said_no:
+            why = SAID_NO
+        else:
+            code, about = rules.why_not(cand, p, by_person.get(sid, []), hours.get(sid, 0.0), days.get(sid, set()))
+            why = _why_words(code, about, ev)
+            if not code and plans is not None and planning.time_off(plans, sid, start.date()) \
+                    and not planning.available(plans, sid, start, end):
+                why = ON_TIME_OFF
+        if why:
+            out.append((p, why))
+    return out
+
+
+def _why_words(code: str, about, ev: dict) -> str:
+    """rules.why_not's answer in words ("" for none, or for the booking itself)."""
+    if code == rules.NOT_FREE_TIME_OFF:
+        return ON_TIME_OFF
+    if code == rules.NOT_FREE_BUSY:
+        if str(about.get("event_id")) == str(ev["event_id"]):
+            return ""
+        return f"already on {about['title']} then ({rules.fmt_range(about['start'], about['end'])})"
+    if code == rules.NOT_FREE_HOURS:
+        return f"would go over {float(about):g} hours this week"
+    if code == rules.NOT_FREE_DAYS_OFF:
+        return f"would have fewer than {int(about)} day{'' if int(about) == 1 else 's'} off this week"
+    return ""
 
 
 def _about(p: dict) -> str:

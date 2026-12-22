@@ -71,6 +71,13 @@ HELP: dict[str, Help] = {
          "Use Who could cover to find someone who is free.",
          "Offer an open shift: the first person to confirm gets it."),
         "Worked out from the schedule: what each lesson needs against who is on it."),
+    "callout": Help(
+        "Which shifts someone who called out leaves, and who could cover each.",
+        ("Pick who called out and the days they'll miss.",
+         "Mark them out of every shift then at once: nobody is asked why.",
+         "Under each shift, Assign beside a name and publish: it's on Home at once."),
+        "The shared calendars and program sheets, Roundup's own plans, and the same staff rules as Open needs: "
+        "no other booking then, weekly hours, days off and time off."),
     "my": Help(
         "Your shifts and lessons, today and ahead.",
         ("Answer each shift with Confirm or Can't make it.",

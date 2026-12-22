@@ -25,7 +25,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import calendars, data, icons, offers, skiseason
+from .. import calendars, data, icons, offers, planning, skiseason
 from .. import config as C
 from .. import help as page_help
 from .. import needs as needs_mod
@@ -65,6 +65,20 @@ def _offer_section(ctx: ui.Context, need: dict) -> None:
     offer.offer_form(ctx, ev, kind, int(need.get("count") or 1), key=f"offer-{ui.wkey(need['event_id'], kind)}")
 
 
+def _hand(ctx: ui.Context, ev, kind: str, key: str) -> None:
+    """"I can take this" for a staff member free for a booking that still needs someone and hasn't started
+    (callout.hand_up): it tells the program managers, on Home. `kind` "" is the booking's own staffing need."""
+    from ..todo import now_for
+    from . import callout
+    if ev is None or ctx.can("assignments"):
+        return
+    if pd.Timestamp(ev["start"]) <= pd.Timestamp(now_for(ctx.snap.mode, ui.today(ctx))):
+        return  # under way or over: too late to say
+    kind = kind if kind in STAFFING else callout.staffing_need(ev)
+    if kind and ctx.view.staff_id not in planning.declined_by(ev):
+        callout.hand_up(ctx, ev, kind, key)
+
+
 def _open_form_on(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> None:
     """Open an Assign form (assign.assign_form, keys starting with `form`) on one person. Someone free for the
     time asked about but not for the whole booking is still in it: the form then lists everyone, and its
@@ -80,7 +94,7 @@ def _open_form_on(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> N
 def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     ctx = ui.fresh(ctx)  # after an assignment or an offer saved here, the pop-up shows it
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
-    ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
+    ui.subsection(ui.keep_together(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}"))
     code = need.get("program_code") or ""
     free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
     ev = ctx.by_id.get(need["event_id"])
@@ -88,10 +102,15 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     free = free[~free["staff_id"].isin(no)] if not free.empty and no else free  # never who said they can't
     can = ctx.can("assignments")
     form = f"cover-asg-{need['event_id']}"
+    if can and not free.empty:  # who said "I can take this" first, marked so (callout.hand_up)
+        from . import callout
+        up = callout.hands(ctx.store, need["event_id"])
+        up = set(up.loc[up["kind"].isin(STAFFING), "staff_id"]) if not up.empty else set()
+        free = free.assign(hand=free["staff_id"].isin(up)).sort_values("hand", ascending=False, kind="stable")
     # Assign beside a name opens the Assign form under the list on that person.
     _free_table(free, f"cover-{need['event_id']}", code, can, ctx.levels, target=need["title"],
                 on_assign=(lambda sid: _open_form_on(ctx, form, need["event_id"], sid)) if can else None,
-                me=ctx.view.staff_id)
+                me=ctx.view.staff_id, me_then=lambda: _hand(ctx, ev, need.get("kind") or "staff", "cover"))
     if can:
         from . import assign
         ui.section("Assign someone")
@@ -104,10 +123,60 @@ def _volunteer_dialog(ctx: ui.Context, need: dict) -> None:
     ctx = ui.fresh(ctx)  # after an offer saved here, the pop-up shows it
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     n = int(need.get("count") or 1)
-    ui.subsection(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}")
+    ui.subsection(ui.keep_together(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}"))
     st.caption(f"{ui.plural(n, 'more volunteer')} needed. Volunteers free then (nothing else on, no time off) can "
                "be asked here; HandsOn Connect stays the place volunteers sign up for everything else.")
+    _helpers_offer(ctx, need, n)
     _offer_section(ctx, need)
+
+
+def helpers_up(ctx: ui.Context, ev) -> list[str]:
+    """The volunteers who said "I can help" on this booking's volunteer spots (callout.hand_up), still free then
+    and not asked yet: ids, never shown."""
+    from . import callout
+    up = callout.hands(ctx.store, ev["event_id"])
+    up = list(dict.fromkeys(up.loc[up["kind"] == "volunteers", "staff_id"])) if not up.empty else []
+    if not up:
+        return []
+    free = set(offers.free_volunteers(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"], ctx.plans,
+                                      skip=offers.decliners(ev, ctx.plans)))
+    asked = set(offers.asked(ctx.plans, ev["event_id"], "volunteers"))
+    return [s for s in up if s in free and s not in asked]
+
+
+def _offer_helpers(ctx: ui.Context, event_id: str, ids: list[str], spots: int, words: str) -> None:
+    """Offer the spot to the volunteers who said they can help: it's at the top of their Home, to pick up."""
+    from . import answer
+    try:
+        batch = ctx.store.offer_shift(ctx.view.role, event_id, "volunteers", ids, spots=spots,
+                                      summary=f"Offered {words} to {ui.plural(len(ids), 'volunteer')} who can help")
+    except rstore.NotAllowed as e:
+        answer.say(False, str(e))
+        return
+    if batch:
+        answer.say(True, f"Offered {words} to {ui.plural(len(ids), 'volunteer')} who said they can help. It's at "
+                         "the top of their Home now; the first to confirm gets it.")
+
+
+def _helpers_offer(ctx: ui.Context, need: dict, n: int) -> None:
+    """How many volunteers said they can help with this spot, and one button to offer it to them (counted,
+    never named)."""
+    ev = ctx.by_id.get(need["event_id"])
+    if ev is None or not rstore.can_offer(ctx.view.role, "volunteers") or offers.is_draft(ev):
+        return
+    up = helpers_up(ctx, ev)
+    if not up:
+        return
+    them = ("the volunteer who said they can help" if len(up) == 1
+            else f"the {len(up)} volunteers who said they can help")
+    st.markdown(f"<div class='rb-note'>{icons.icon('volunteer')}<span>"
+                f"{html.escape(ui.plural(len(up), 'volunteer') + (' says' if len(up) == 1 else ' say'))} they can "
+                "help, and nothing else is on for them then.</span></div>", unsafe_allow_html=True)
+    k = f"helpers-{ui.wkey(need['event_id'])}"
+    words = f"{ev['title']}, {pd.Timestamp(ev['start']):%a %b} {pd.Timestamp(ev['start']).day}"
+    st.button(f"Offer it to {them}", key=k, type="primary", icon=":material/campaign:", on_click=_offer_helpers,
+              args=(ctx, str(ev["event_id"]), up, max(1, int(n or 1)), words))
+    ui.name_button(k, f"Offer {words} to {them}")
 
 
 def _offer_from_address(ctx: ui.Context) -> None:
@@ -192,8 +261,10 @@ def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str
     facts = " · ".join(x for x in (who, f"{p['hours_this_week']:g} h this week", p["usual"]) if x)
     around = " · ".join(x for x in (f"Before: {p['before']}" if p["before"] else "",
                                     f"After: {p['after']}" if p["after"] else "") if x)
+    hand = ("<div class='rb-todo-meta'><span class='rb-todo-when'>Said they can take it</span></div>"
+            if p.get("hand") in (True,) else "")
     return (f"<div class='rb-todo'>{icons.icon('ok' if p['status'] == needs_mod.AT_WORK else 'time')}"
-            f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(head))}</div>"
+            f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(head))}</div>{hand}"
             f"<div class='rb-todo-meta'><span class='rb-todo-when'>{html.escape(p['status'])}</span> · "
             f"{ui.soft_breaks(html.escape(facts))}</div>"
             + (f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(around))}</div>" if around else "")
@@ -226,10 +297,11 @@ def free_words(n: int, who: str, at_work: int) -> str:
 
 
 def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False,
-                levels: dict | None = None, on_assign=None, target: str = "", me: str = "") -> None:
+                levels: dict | None = None, on_assign=None, target: str = "", me: str = "", me_then=None) -> None:
     """Who's free, one row per person (people already at work first), in words that fit any screen. With
     `on_assign`, each row has an Assign button (it gets the person's staff_id). A role that doesn't assign sees
-    names only (person_html's `brief`), and `me`, the person viewing, is told first when they're free then."""
+    names only (person_html's `brief`), and `me`, the person viewing, is told first when they're free then, with
+    `me_then` drawn right under it (their "I can take this")."""
     who = needs_mod.who_words(code)
     if free.empty:
         st.markdown(f"<div class='rb-attn'>No one {html.escape(who)} is free then without breaking a staff rule "
@@ -238,6 +310,8 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
     if not can_assign and me and me in set(free["staff_id"]):
         st.markdown(f"<div class='rb-note'>{icons.icon('info')}<span>{html.escape(FREE_ME)}</span></div>",
                     unsafe_allow_html=True)
+        if me_then is not None:
+            me_then()
     at_work = int((free["status"] == needs_mod.AT_WORK).sum())
     n = len(free)
     head = (free_words(n, who, at_work) if can_assign
@@ -287,6 +361,12 @@ def _need_row(ctx: ui.Context, need: dict, i: int) -> None:
                 f"<span class='rb-kind'>{icons.icon(k['icon'])} {html.escape(k['head'])}:</span> "
                 f"{html.escape(need['title'])} · {html.escape(when)} {chip}"
                 f"<span class='rb-fix'>{html.escape(need['detail'] + offered)}</span></div>", unsafe_allow_html=True)
+    left = [s for s in planning.declined_by(cal) if s not in ctx.volunteer_ids] if cal is not None else []
+    if left and need["kind"] in STAFFING and ctx.can("assignments") and ui.PAGES.get("callout") is not None:
+        # Someone called out: every shift of theirs from that day, to mark them out of and cover (views/callout.py).
+        who = ui.name_or_someone(ctx, left[0])
+        c1.page_link(ui.PAGES["callout"], label=f"{who[:1].upper() + who[1:]}'s other shifts",
+                     icon=":material/person_off:", query_params={"person": left[0], "day": start.date().isoformat()})
     key = ui.wkey("need-d", need["event_id"], need["kind"], i)
     c2.button("Details", key=key, type="tertiary", icon=":material/open_in_new:",
               on_click=ui.open_details, args=([need["event_id"]], PAGE, need["title"]))
@@ -371,6 +451,9 @@ def _default_time(ctx: ui.Context, day: date, blocks: list[dict]) -> time:
 def _free_tab(ctx: ui.Context, day: date) -> None:
     st.caption("Someone called out? Pick the program and the time: Roundup lists who could take it without "
                "breaking a staff rule (hours, days off, or another booking).")
+    if ctx.can("assignments") and ui.PAGES.get("callout") is not None:
+        st.page_link(ui.PAGES["callout"], label="Mark someone out of all their shifts at once",
+                     icon=":material/person_off:", query_params={"day": day.isoformat()})
     choices, first = needs_mod.program_choices(ctx.view.programs)
     # It opens on the first of My programs, and on the new first one when My programs change (set as a value,
     # so the box on screen changes too).
@@ -408,7 +491,10 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
     can = ctx.can("assignments")
     on_assign = (lambda sid: _ask_assign(sid, start, end, choice)) if can and not targets.empty else None
     target = targets.iloc[0]["title"] if len(targets) == 1 else "a booking then"
-    _free_table(free, "free-now", choice, can, ctx.levels, on_assign=on_assign, target=target, me=ctx.view.staff_id)
+    open_ = targets[targets["need"] != ""] if not targets.empty else targets
+    one = ctx.by_id.get(open_.iloc[0]["event_id"]) if len(open_) == 1 else None  # one booking then needs someone
+    _free_table(free, "free-now", choice, can, ctx.levels, on_assign=on_assign, target=target, me=ctx.view.staff_id,
+                me_then=(lambda: _hand(ctx, one, "", "free")) if one is not None else None)
     if can and targets.empty and not free.empty:
         scope = "" if choice == needs_mod.ANY_PROGRAM else f" for {needs_mod.program_label(choice)}"
         st.caption(f"Nothing is booked then{scope}, so there's no booking to assign anyone to.")
