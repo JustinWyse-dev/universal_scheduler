@@ -333,8 +333,8 @@ SKI_SCHEDULE_FILE = "ski_schedule.csv"
 SKI_HALF_DAYS = {"AM": (time(9, 0), time(11, 30)), "PM": (time(12, 30), time(15, 0))}
 SKI_SHIFT_HALVES = {"AM": (time(8, 30), time(12, 0)), "PM": (time(12, 0), time(15, 30))}
 SKI_DEFAULT_LOCATION = "McGrath Mountain Center"
-# Resort codes from the workbook key; lessons there are off campus.
-SKI_RESORTS = {"DV": "Deer Valley", "CY": "Canyons", "BR": "Brighton"}
+# Resort codes from the workbook key; lessons there are off campus. PCM is TO CONFIRM.
+SKI_RESORTS = {"DV": "Deer Valley", "CY": "Canyons", "BR": "Brighton", "PCM": "Park City Mountain"}
 # The team's other sheets, as counts only (roundup/sources/ski_extra.py), imported with
 #   python -m roundup.import_schedule ski-volunteers "<file>"   and   ... ski-ce "<file>"
 # Their exact columns are TO CONFIRM once the real exports are in hand.
@@ -342,6 +342,80 @@ SKI_VOLUNTEERS_FILE = "ski_volunteers.csv"
 SKI_CE_FILE = "ski_ce_trainings.csv"
 # The NAC SKI&SB Outlook calendar isn't shared with this account yet (OUTLOOK_CALENDARS).
 SKI_CALENDAR_SHARED = False
+
+# The Ski & Snowboard handoff: the Audit and What changed, the ski TV board's bands, Who could cover for a ski
+# lesson, Lesson coverage and the Ski lessons page. Their column lists are in roundup/skischema.py.
+# Deer Valley's code: changing the instructor on a lesson there means a call to the resort (SKI_DV_CHANGE_HOURS).
+SKI_DV_CODE = "DV"
+# Resort names as Salesforce and the team's other sheets write them -> SKI_RESORTS' codes ("" is the home mountain,
+# SKI_DEFAULT_LOCATION). TO CONFIRM against the real exports.
+SKI_RESORT_ALIASES = {"Deer Valley": "DV", "Canyons": "CY", "Canyons Village": "CY", "Park City Mountain": "PCM",
+                      "Park City Mountain Village": "PCM", "National Ability Center": ""}
+# The ski sheet's section headings: a row whose first filled cell is one of them starts that section. TO CONFIRM.
+SKI_SECTIONS = ("Equipment", "Priority Booking", "Single", "Session")
+# A sheet lesson's type, the most the TV board and the Ski lessons page say about it (every equipment lesson is
+# "Equipment"; never a discipline). TO CONFIRM.
+SKI_LESSON_TYPES = ("Ski", "Snowboard", "Equipment", "Session")
+# A lesson cell's fill on the ski sheet (exact ARGB, as openpyxl reads it) -> what it marks; any other fill reads
+# "other". TO CONFIRM from the profile of the real sheet.
+SKI_FILLS = {"FFFF0000": "no_instructor", "FFFFFF00": "needs_volunteer", "FFF4CCCC": "offered",
+             "FFCFE2F3": "session"}
+# Fills that mark a request approved on the lesson coverage sheet (exact ARGB). TO CONFIRM.
+SKI_COVERAGE_APPROVED_FILLS = ("FFD9EAD3", "FFB6D7A8", "FF00FF00")
+# The check-offs, the lesson coverage sheet and Salesforce's ski bookings (the daily log report), imported with
+#   python -m roundup.import_schedule ski-checkoffs "<file>"   ... ski-coverage "<file>"   ... ski-bookings "<file>"
+SKI_CHECKOFFS_FILE = "ski_checkoffs.csv"
+SKI_COVERAGE_FILE = "ski_coverage.csv"
+SKI_BOOKINGS_FILE = "ski_bookings.csv"
+# The posted ski schedule runs this many days, today included (the days that need an instructor).
+SKI_POSTED_DAYS = 14
+# The ski TV board (?board=ski-tv), with the TV_* settings below.
+SKI_TV_WAITLIST_DAYS = True        # a quieter line under the band: the days with lessons requested
+SKI_TV_ROLLOVER = False            # on: once Utah's clock passes SKI_TV_ROLLOVER_AT, show the next day with lessons
+SKI_TV_ROLLOVER_AT = time(15, 30)  # TO CONFIRM
+SKI_TV_RED_LINES = 4               # days that need an instructor: at most this many, then "+ N more days"
+SKI_TV_WAITLIST_SHOWN = 3          # days with lessons requested: at most this many, then "+ N more days"
+SKI_TV_MIN_ROWS = 4                # lesson rows each page keeps, however many band lines there are
+SKI_TV_BAND_LINE_ROWS = 0.5        # a band line weighs half a lesson row (TO CONFIRM on the 1920x1080 board)
+# Snapshots of the ski sheet and the ski bookings (What changed) are kept this many days.
+SNAPSHOT_KEEP_DAYS = 30
+# The Audit says it may be out of date when the ski sheet or the ski bookings are older than this, in hours.
+# TO CONFIRM.
+SKI_AUDIT_STALE_HOURS = STALE_AFTER_HOURS
+# What changed: a change to a lesson more than this many days out reads "No one was alerted".
+SKI_UNALERTED_DAYS = 7
+# Real data only, each off until the owner says yes (sample mode uses its invented values either way):
+# lesson-by-lesson matching of the ski bookings to the sheet (ROUNDUP_SKI_AUDIT_PARTICIPANTS=1; it also needs the
+# secret ROUNDUP_MATCH_KEY, set only in the host's environment, never in a file) and the disciplines beside
+# initials on the managers' Audit tab (ROUNDUP_SKI_AUDIT_DISCIPLINE=1).
+SKI_AUDIT_PARTICIPANTS = os.environ.get("ROUNDUP_SKI_AUDIT_PARTICIPANTS", "").strip().lower() in (
+    "1", "true", "yes", "on")
+SKI_AUDIT_DISCIPLINE = os.environ.get("ROUNDUP_SKI_AUDIT_DISCIPLINE", "").strip().lower() in (
+    "1", "true", "yes", "on")
+# The Ski lessons page (read-only, for instructors) with real data: off until ROUNDUP_SKI_INSTRUCTOR_VIEW=1.
+SKI_INSTRUCTOR_VIEW_REAL = os.environ.get("ROUNDUP_SKI_INSTRUCTOR_VIEW", "").strip().lower() in (
+    "1", "true", "yes", "on")
+# Whether an "Alternative Lesson" registration belongs on the schedule. TO CONFIRM.
+SKI_ALTERNATIVE_LESSON_BELONGS = False
+# NAC's defaults, from the catalog (Conflicts > Rules can change them; code reads catalog.setting(rule, key, <this>)
+# when it runs, so a change there applies at once). All TO CONFIRM.
+# Changing the instructor on a Deer Valley lesson within this many hours of its start means a call to the resort.
+SKI_DV_CHANGE_HOURS = int(_rule_setting("ski_dv_change", "hours", 48))
+# SKI-PREF-01: a participant should have at most this many instructors (a check, never a conflict).
+SKI_MAX_INSTRUCTORS_PER_VISITOR = int(_rule_setting("ski_pref_01", "max_instructors", 3))
+# SKI-PREF-03: an instructor with more equipment lessons in a week than this is a check; 0 (None here) = no flag.
+SKI_WORKLOAD_THRESHOLD = int(_rule_setting("ski_pref_03", "weekly_equipment_max", 0)) or None
+# A lesson coverage request asked for fewer than this many days ahead is short notice.
+SKI_REQUEST_NOTICE_DAYS = int(_rule_setting("ski_request_notice", "days", 14))
+# "Open the sheet" for the lesson coverage sheet, set on the machine that runs Roundup like the other SHEET_LINKS
+# (never in a committed file: the sheet holds names). Blank = no link.
+SHEET_LINKS["ski_coverage"] = os.environ.get("ROUNDUP_SKI_COVERAGE_URL", "").strip()
+# A link to one tab of the ski sheet, with {tab} where the tab's name goes. A downloaded workbook carries no tab
+# ids, so blank = link the whole sheet and name the tab in words.
+SKI_SHEET_TAB_URL = os.environ.get("ROUNDUP_SKI_SHEET_TAB_URL", "").strip()
+# A Salesforce ski booking's record page, with {id} for its record Id; blank without SALESFORCE_BASE_URL. TO CONFIRM.
+SKI_SF_RECORD_URL = (SALESFORCE_BASE_URL.strip().rstrip("/") + "/lightning/r/{id}/view"
+                     if SALESFORCE_BASE_URL.strip() else "")
 
 # The TV boards: these settings drive both of them (?board=ski-tv, Ski & Snowboard's upstairs; ?board=tv, every
 # program in the lobby) and "View as: Display (TV board)". Built for 1920x1080, read from 4-5 m away. TO CONFIRM
