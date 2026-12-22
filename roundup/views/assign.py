@@ -336,7 +336,8 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
                         "“Show everyone” to see the rest.</div>", unsafe_allow_html=True)
         else:
             value = st.selectbox("Person", ids, format_func=labels.get, key=f"{key}-who", index=None,
-                                 placeholder="Pick someone (free people first, at work first)")
+                                 placeholder="Pick someone",  # short: a phone's box cut the longer one with "…"
+                                 help="Free people come first, and among them, those already at work then.")
         st.caption("Volunteers aren't listed by name: the volunteer team finds volunteers in HandsOn Connect.")
     elif kind == "equipment":
         value = st.text_input("Equipment", key=f"{key}-eq", max_chars=60,
@@ -776,7 +777,8 @@ def _decide(ctx: ui.Context, table: str, row_id: int, yes: bool, text: str, wher
     """Approve or Decline (a callback): what it did is said where the row was."""
     word = "Approved" if yes else "Declined"
     try:
-        ctx.store.decide(table, row_id, ctx.view.role, yes, f"{word}: {text}")
+        ctx.store.decide(table, row_id, ctx.view.role, yes, f"{word}: {text}",
+                         team=avail.team(ctx.snap.staff, ctx.view.programs))  # the store checks My programs too
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return

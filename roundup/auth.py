@@ -69,7 +69,8 @@ ROLE_ORDER = ("Leadership", "Program manager", "Group reservations", "Lodge & op
 # Roundup's admins: an app role of its own, not a "View as" role. An admin picks whom to view Roundup as
 # (starting as Leadership); what they change is saved as that role, and the audit log's summary ends ADMIN_MARK.
 # The mark is a hint, not proof: it is ordinary text, so free text someone types (a request's title, say) can
-# end with it too. Telling admin changes apart for certain needs a column of its own in the audit log.
+# end with it too. The audit log's own column, by_admin (store.Store.BY_ADMIN, set by ui.AdminStore), tells
+# admin changes apart for certain.
 ADMIN_ROLE = "Roundup.Admin"
 ADMIN_MARK = "(admin)"
 # Streamlit keeps the sign-in a tab opened with for as long as the tab stays open, so an admin's tab left open
@@ -194,7 +195,8 @@ def may_view_as_anyone(user: User | None, enabled: bool) -> bool:
 def admin_summary(summary: str) -> str:
     """An audit-log summary for a change an admin made while viewing as a role: it ends "(admin)". The log's
     role column holds the role they viewed as; their name and email are never added. A hint, not proof
-    (see ADMIN_MARK): a summary built from free text can end "(admin)" without an admin."""
+    (see ADMIN_MARK); the log's by_admin column is the record: a summary built from free text can end "(admin)"
+    without an admin."""
     text = str(summary or "").rstrip()
     if text.endswith(ADMIN_MARK):
         return text

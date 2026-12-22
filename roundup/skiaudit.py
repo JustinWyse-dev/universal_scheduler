@@ -143,6 +143,8 @@ NEAR_ON_SHEET = ("Salesforce has a booking with the same initials this half day 
                  "whether it's the same lesson.")
 NEAR_IN_SALESFORCE = ("The ski sheet has a lesson with the same initials this half day under another name: check "
                       "whether it's the same lesson.")
+# What a possible match's missing side says: one may well be there, but Roundup won't guess which.
+NOT_PAIRED = "Not paired: check which one goes with it"
 
 # The Audit's own lessons, one row each (`Audit.lessons`). on: "both", "sheet" or "salesforce"; how: how the two
 # sides were paired ("exact", "half", "day", "dead" a booking that doesn't belong, "below" a row cancelled on the
@@ -886,8 +888,9 @@ def _when_words(x: _Item, with_day: bool) -> str:
 def _sheet_says(ls: _Lesson) -> str:
     """What the ski sheet has for the lesson, in a few words (never a discipline: that sits beside the initials)."""
     r = ls.row
-    if r is None:
-        return "Cancelled on the ski sheet" if ls.cancelled is not None else "Not on the grid"
+    if r is None:  # a possible match's other side is there, but which one goes with it is the question
+        return ("Cancelled on the ski sheet" if ls.cancelled is not None else NOT_PAIRED if ls.possible
+                else "Not on the grid")
     bits = [_when_words(r, ls.how == "day")]
     if r.resort:
         bits.append(_resort_words(r.resort))
@@ -902,11 +905,12 @@ def _salesforce_says(ls: _Lesson) -> str:
     """What Salesforce has for the lesson, in a few words (its status in Salesforce's words; never a discipline)."""
     b = ls.booking
     if b is None:
-        return "No booking"
+        return NOT_PAIRED if ls.possible else "No booking"
     bits = [b.status or "no status", _when_words(b, ls.how == "day")]
     if b.resort:
         bits.append(_resort_words(b.resort))
-    bits += [b.section, "equipment" if b.equipment else ""]
+    section = b.section or ""  # an Equipment section says "equipment" once
+    bits += [section, "equipment" if b.equipment and "equipment" not in section.casefold() else ""]
     if b.group:
         try:
             n = int(float(b.participants)) if b.participants else None

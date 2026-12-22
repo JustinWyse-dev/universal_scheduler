@@ -532,7 +532,6 @@ def test_details_assign_beside_a_name_opens_the_form_and_publishing_says_so(w, s
     assert "Assigned:" in _texts(at, main=True)
 
 
-@pytest.mark.skip(reason="the lead adds the status_panel hook")
 def test_details_opened_on_a_ski_lesson_shows_its_problems_and_who_could_cover(w, ski_app):
     names = dict(zip(w.staff["staff_id"], w.staff["name"]))
     for ev in (_callout(w), _with_problem(w, "ski_aud_08", ready=True), _with_problem(w, "ski_aud_09")):
@@ -546,7 +545,6 @@ def test_details_opened_on_a_ski_lesson_shows_its_problems_and_who_could_cover(w
         assert not any(f"<div class='rb-todo-title'>{html.escape(names[s])}" in raw for s in _not_checked_off(w, ev))
 
 
-@pytest.mark.skip(reason="the lead adds the status_panel hook")
 def test_details_best_fit_on_a_ski_lesson_is_checked_off(w, ski_app):
     ev = _callout(w)
     at = ski_app("open_details", ev["event_id"])

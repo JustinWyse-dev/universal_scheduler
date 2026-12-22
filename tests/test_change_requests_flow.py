@@ -98,7 +98,8 @@ def test_making_the_file_sends_each_request_waiting_to_go_once(monkeypatch):
     assert not again.ok and [p.message for p in again.stops] == ["No change requests waiting to go."]
     # Each one sent says when, and stays in the booking's details until it's marked.
     assert text.count("Sent Wed Dec 9, 10:00 AM") == len(waiting)
-    assert _lines(db, waiting.iloc[0]["target_record_id"]) == [f"Change request: {waiting.iloc[0]['type']} (requested)"]
+    assert _lines(db, waiting.iloc[0]["target_record_id"]) == [
+        f"Change request: {waiting.iloc[0]['type']} (sent, waiting on Salesforce's admin)"]
 
 
 def test_done_in_salesforce_and_turned_down_close_a_request(monkeypatch):

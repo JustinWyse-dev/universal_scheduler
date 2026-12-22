@@ -88,14 +88,15 @@ Conflicts > Rules, which Roundup keeps in its own store.
 
 ### 4. Approvals checked by program, once sign-in exists
 
-- **Today:** any program manager can approve any instructor's availability or time off: the store checks
-  the role's `approve` right, not the program. With no sign-in, "My programs" is each manager's own pick,
-  so a check by program in the store would protect nothing yet.
+- **Today:** the store refuses a program manager's decision for anyone outside the team the page passes
+  (`avail.team` on My programs; `store.decides_for`). Leadership decides for anyone. With no sign-in, "My
+  programs" is each manager's own pick, so this keeps the pages and the store in step rather than
+  protecting anything.
 - **Where:** `Store.decide` and `Store.decide_submission` in `roundup/store.py`; the pages that approve
   are `_approve_tab` in `roundup/views/team_availability.py` and `pending_list` in
   `roundup/views/assign.py`.
-- **To decide:** once Microsoft sign-in is on, should the store itself refuse an approval for someone
-  outside the signed-in manager's programs, taken from a People table keyed by each person's Entra ID?
+- **To decide:** once Microsoft sign-in is on, should the team the store checks come from a People table
+  keyed by each person's Entra ID, rather than from My programs?
 - **Who:** the owner, with Leadership.
 
 ## Later: decisions that would change ground rule 3

@@ -34,7 +34,8 @@ from, and what the colors and marks mean.
 |---|---|
 | Home | The day at a glance. Every role starts with **To do**: what's waiting on them, most urgent first, each with the button that does it (a shift to confirm, an open shift offered to them with **Pick it up**, this week's conflicts that are theirs to decide, answers to approve); whoever offered shifts then sees **Shifts you offered**, with where each one stands. A program manager and Leadership then read one line per program ("Recreation today: 8 lessons · ✕ 1 needs an instructor · ✓ 6 ready · …"), each count opening what it counts. A row of numbers for the day, chosen per role (for a program manager and Leadership: no instructor, with how many of those are on time off under it, what needs people, conflicts, staffing unknown and answers to approve; lodge, groups and the volunteer team their own), each opening as many as it says. Filters: calendars, **Timeline** / **Time blocks** / **List**, **Only what needs attention**, and **Whole center** for a program manager (who starts on their own program). Beside the schedule (under it for Leadership, whose day takes the page's width), the three things that most need attention (each with a suggested fix), who's on duty (with **Who's free** and **Someone called out** for the roles that assign) and how availability requests are going. **Tomorrow** (the next day's numbers, counted as today's are), **Who's working** and **Vehicles & rooms** are tabs under it. A staff member or volunteer gets **My day** instead: their To do first, then their day and the next 7 days |
 | Calendar | Outlook-style Day, Work week, Week (default), Month and Agenda, with "My calendars" down the side (click anywhere on a row to switch that calendar on or off; "All calendars" and each group's own row, such as "Programs · 5 of 9 on", switch a whole group at once), a small month (conflict days underlined), search and more filters. Several events at the same time on one calendar (a morning of ski lessons, a night of lodge rooms) show as one counted block; click it to list them |
-| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (the Day board with what Salesforce has booked beside it, a Tomorrow button and the day's flex and offsite lessons, the Week, the Season by week, volunteer shifts, CE trainings, the team's calendar and the Salesforce match), the Equestrian session sheet (each day as the sheet lays it out with GoMeddo's readiness, horses, volunteer spots, and the sheet against Outlook and against GoMeddo), the SLC School District term, Groups & Military (the Big Picture plan against what's reserved, by group and by night), the Lodge (rooms by night, the day's turnovers against what housekeeping can turn, the plan by night), Interns (each intern's shifts and duties by day, with hours against their limit), vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
+| Program schedules | Each program laid out the way its team works, picked from the list of programs down the side (a drop-down on a phone): the Ski & Snowboard section (for a program manager and Leadership first the **Audit**: Salesforce's ski bookings checked against the ski sheet lesson by lesson, each problem with how to fix it and where, then what changed since a time you pick; then the Day board with what Salesforce has booked beside it, a Tomorrow button and the day's flex and offsite lessons, the Week, the Season by week, volunteer shifts, CE trainings, the team's calendar and, for the managers, **Lesson coverage**: the coverage sheet's requests), the Equestrian session sheet (each day as the sheet lays it out with GoMeddo's readiness, horses, volunteer spots, and the sheet against Outlook and against GoMeddo), the SLC School District term, Groups & Military (the Big Picture plan against what's reserved, by group and by night), the Lodge (rooms by night, the day's turnovers against what housekeeping can turn, the plan by night), Interns (each intern's shifts and duties by day, with hours against their limit), vehicles and volunteers by day, and a week of cards for every other program. Click (or tab to and press Enter on) any lesson or booking on a board for its details |
+| Ski lessons | For ski instructors, on a phone (`/ski-instructor`, or `?view=ski-instructor`): the days that need an instructor, shifts to pick up on the lesson coverage sheet, and each day's lessons, or **My days** for your own. Read-only: nothing on it changes anything. In a staff member's Today menu; not for volunteers |
 | My schedule | One person's next two weeks, day by day (lessons, groups, shifts, duties, time off), each a tap from its details, with **Confirm** or **Can't make it** on each shift (no reason asked; "Can't make it" takes them off it, so it needs someone again), or **Confirm all** for the lot; a booking during time off says a program manager will find cover instead; their week's hours, Monday to Sunday, and the hours they're usually available; **Ask for time off** for one day or several (never asks why) for a program manager to approve; and a calendar file (`.ics`) to add to Outlook or a phone. A staff member sees their own; other roles pick a person (the picker starts empty; a program manager's own programs first) |
 | My availability | Where an instructor or volunteer sends their availability: what they've been asked for (each with its dates, due date and status), a week of **Morning / Afternoon / Evening** boxes to tick for those dates or for their regular week, dates they can't make it, and **Nothing has changed** in one click. Only what you change is sent: a day you leave keeps its exact hours, a booking the new hours would leave out is listed first, and an answer with no hours at all is sent only after a yes. An instructor's answer waits for their program manager; a volunteer's counts straight away. Beside it: their regular week on file and what they've sent |
 | Team availability | For program managers and the volunteer team: **Requests** (ask instructors or volunteers for a set of dates with a due date, then follow each request's progress: sent, waiting for approval, not yet; instructors by name, volunteers as a count of who hasn't answered: the volunteer team reminds them from HandsOn Connect, as Roundup has no HandsOn Connect IDs and no list to download), **To approve**, **Coverage** (first, the half days of the next 14 days with more lessons booked than instructors free, worst first, each opening its lessons; then how many are free each morning, afternoon and evening, gaps marked, starting today or on the first day asked for, and saying so when nobody has answered yet) and **Weekly hours** (hours on file, time off coming up, instructor levels) |
@@ -229,6 +230,28 @@ anything is written. A volunteer import replaces only the days and areas it cove
 of house can come in separately. Until a file is imported, its tab says what's needed. The exact
 columns are TO CONFIRM once the real exports are in hand.
 
+**Ski check-offs, lesson coverage and Salesforce's ski daily log** (for the Audit and Who could cover).
+Import the check-off document and the lesson coverage sheet after a refresh (both match names to the staff
+list; a name that matches nobody is only counted, and the coverage sheet's reasons are never read):
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-checkoffs "C:\path\to\check-offs.xlsx"
+```
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-coverage "C:\path\to\lesson coverage.xlsx"
+```
+
+Salesforce's "Ski and Snowboard daily log" comes in only where lesson-by-lesson matching is on (see "How ski
+lessons line up with Salesforce" below); elsewhere it says matching is off and imports nothing. Before the
+first import, `.\.venv\Scripts\python.exe -m roundup.profile_exports "<folder>"` describes the exports
+without writing a name. Each import prints counts only; the ski sheet and the daily log also keep a dated copy
+in `data/raw/snapshots/` (What changed), deleted after 30 days.
+
+```powershell
+.\.venv\Scripts\python.exe -m roundup.import_schedule ski-bookings "C:\path\to\daily log.xlsx"
+```
+
 #### The TV board
 
 The screen upstairs shows today's lessons: open the app's address with `?board=ski-tv` at the end
@@ -256,7 +279,12 @@ on-call instructors are along the bottom.
   it can. On a TV, Streamlit's own "Connection error" box never covers the board.
 - Where each visitor has a sample of their own (`ROUNDUP_DEMO_STORE=private`), the TV says so under the
   clock: changes made in another browser don't reach it.
-- **Shifts to pick up**, under the lessons: what still needs an instructor, staff or volunteers in the
+- `?board=ski-tv` is Ski & Snowboard only: the ski sheet's lessons, never the department's other bookings,
+  today's with no instructor first, each with its type and, offsite, its resort. On top, a red band lists the
+  days of the next two weeks that need an instructor, one line a day ("Thu Dec 31 · 3 lessons need an
+  instructor · AM 2, PM 1"), then a quieter line of lessons requested (waitlisted on Salesforce's ski lesson
+  offerings: offerings, not people). It has no Shifts to pick up band and no volunteer count.
+- **Shifts to pick up** (`?board=tv`), under the lessons: what still needs an instructor, staff or volunteers in the
   coming days, counted, and whom to ask: the volunteer team for volunteer spots, a program manager for an
   instructor or staff. A shift a program manager offered in Roundup says "Offered on Home", never to whom,
   and leaves the list once someone takes it; only then does the band say the people asked pick it up on
@@ -292,7 +320,10 @@ booked in Salesforce against people in lessons on the sheet.
 
 - **Ski & Snowboard schedule**: the daily board starts with a "Booked in Salesforce" row (✔ the totals
   match, ⓘ the sheet has more, ⚠ Salesforce has bookings the sheet doesn't show). The Week tab
-  has both counts per day, and the **Salesforce match** tab lists every lesson type with its spots.
+  has both counts per day. The managers' **Audit** tab matches lesson by lesson, on a keyed code made from
+  each participant (never a name), in sample mode, or once the owner turns it on
+  (`ROUNDUP_SKI_AUDIT_PARTICIPANTS=1` with the host secret `ROUNDUP_MATCH_KEY`) and Salesforce's ski daily log
+  is imported; until then it shows these half-day totals, with every lesson type and its spots.
 - **A Salesforce lesson's pop-up** shows who the sheet has teaching that half day, instead of
   "nobody assigned".
 - **Home and Calendar show each lesson once.** On days the sheet covers, they show the sheet's lessons

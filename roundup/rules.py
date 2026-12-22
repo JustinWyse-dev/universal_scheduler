@@ -1388,7 +1388,8 @@ def run_all_checks(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.Data
         found = apply_rule_settings(rulecache.all_hits(events, staff, resources, window, plans, today))
     out = drop_pilot_checks(violations_frame(found), events)
     out = apply_approvals(out, getattr(plans, "overrides", None))
-    return apply_reviews(out, getattr(plans, "reviews", None))
+    # As the pages apply them: a review of a hit that has changed since no longer applies (rulesettings).
+    return rulesettings.apply_reviews(out, getattr(plans, "reviews", None))
 
 
 # ---------------------------------------------------------------------------

@@ -113,6 +113,13 @@ def matching_on(snap) -> bool:
     return bool(getattr(snap, "ski_bookings_as_of", "")) or (bookings is not None and len(bookings) > 0)
 
 
+def words_now() -> datetime:
+    """The clock the Audit's words say "today" and "yesterday" by (when a change was seen): Utah's. The sample's
+    copies are stamped with its own "as of", which can be an earlier day; skiaudit.clock stays the "now" that
+    What changed's choices count back from, so the sample's changes show on any weekday."""
+    return data.mountain_now()
+
+
 def audit_for(ctx: ui.Context, first: date, last: date) -> skiaudit.Audit:
     """skiaudit.audit on this session's merged events, from `first` to `last`: AUD-08 and AUD-09 from
     skicover.must_problems (with skicover.inputs), AUD-10 from skidays (each sheet lesson's need, with Roundup's
@@ -133,7 +140,7 @@ def audit_for(ctx: ui.Context, first: date, last: date) -> skiaudit.Audit:
         return need.get(str(row.get("event_id") or "").strip(), "")
 
     found = skiaudit.audit(snap.ski_rows, snap.ski_bookings, snap.ski_bookings_fields, first, last,
-                           now=skiaudit.clock(snap), sheet_snapshots=snapshots.load("ski", snap.folder),
+                           now=words_now(), sheet_snapshots=snapshots.load("ski", snap.folder),
                            must=must if ski is not None else None, needs=needs)
     cache[(first, last)] = found
     return found
@@ -561,9 +568,9 @@ def _by_day(rows: list[dict]) -> list[tuple[date | None, list[dict]]]:
 def all_changes(snap) -> tuple[pd.DataFrame, dict, datetime]:
     """Every change seen between two copies of the ski sheet and of the ski bookings, newest first; the time of each
     side's newest copy (for "Last refresh"); and the Audit's clock (skiaudit.clock)."""
-    now = skiaudit.clock(snap)
+    now, said = skiaudit.clock(snap), words_now()
     sheet, bookings = snapshots.load("ski", snap.folder), snapshots.load("ski_bookings", snap.folder)
-    parts = [skiaudit.changes(sheet, "sheet", now), skiaudit.changes(bookings, "salesforce", now)]
+    parts = [skiaudit.changes(sheet, "sheet", said), skiaudit.changes(bookings, "salesforce", said)]
     parts = [p for p in parts if not p.empty]
     found = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(skiaudit.CHANGE_COLUMNS))
     if not found.empty:

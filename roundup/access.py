@@ -164,7 +164,8 @@ TARGETS_CSS = f"""
 [data-testid="stPopoverButton"], [data-testid="stPageLink"] a, [data-testid="stSidebarNavLink"],
 [data-testid="stExpander"] summary,
 [role="tab"], [data-testid^="stBaseButton-pills"], [data-testid^="stBaseButton-segmented_control"],
-[data-baseweb="select"] > div, [data-baseweb="input"], [class*="st-key-evb-"] button, button.rb-cell, button.rb-who,
+[data-baseweb="select"] > div, [data-testid="stSelectbox"] [role="group"], [data-baseweb="input"],
+[class*="st-key-evb-"] button, button.rb-cell, button.rb-who,
 [class*="st-key-calon_"] label, [class*="st-key-calgrp_"] label, .st-key-calall label,
 [class*="st-key-prognav_"] button {{ min-height: {TARGET_PX}px !important; }}
 .stButton button, .stDownloadButton button, .stFormSubmitButton button {{ min-width: {TARGET_PX}px !important; }}
@@ -191,7 +192,8 @@ HIGH_CONTRAST_CSS = """
   opacity: 1 !important; }
 a { text-decoration: underline !important; text-underline-offset: .15em; }
 .stButton button, .stDownloadButton button, .stFormSubmitButton button, .stLinkButton a,
-[data-testid="stExpander"] details, [data-baseweb="select"] > div, [data-baseweb="input"],
+[data-testid="stExpander"] details, [data-baseweb="select"] > div, [data-testid="stSelectbox"] [role="group"],
+[data-baseweb="input"],
 [data-baseweb="textarea"] { border: 2px solid var(--rb-ink) !important; }
 [data-testid="stSidebar"] { border-right: 2px solid var(--rb-ink); }
 .rb-cell small, .rb-cell.rb-cancelled, [class*="st-key-evb-"] button p { opacity: 1 !important; }

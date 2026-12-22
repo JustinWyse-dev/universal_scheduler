@@ -34,8 +34,8 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    the role comes from the person's Microsoft Entra app role and "View as" is locked, except for an admin
    (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or person (starting as
    Leadership): the header says "Admin viewing as …", and what they change is saved as that role and
-   marked "(admin)" in the audit log (`ui.AdminStore`; a hint, not proof: typed text can end "(admin)"
-   too). `ROUNDUP_ADMIN_VIEW_AS=off` (`config.ADMIN_VIEW_AS`) locks admins too, and `?as=` is ignored on
+   marked "(admin)" in the audit log (`ui.AdminStore`; the words are a hint, typed text can end "(admin)"
+   too; the log's own column `by_admin`, `Store.BY_ADMIN`, is the record). `ROUNDUP_ADMIN_VIEW_AS=off` (`config.ADMIN_VIEW_AS`) locks admins too, and `?as=` is ignored on
    Azure, for admins too. An admin's tab reloads once its sign-in ends or someone else opens Roundup in
    that browser (`auth.session_check_script`; every signed-in page sends a one-way tag, `auth.signin_key`,
    never a name or address). With sign-in on and no signed-in person or no Roundup role, nothing is
@@ -46,8 +46,10 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    shared calendars) sees `my_schedule.UNMATCHED` ("We couldn't match you to a schedule yet; the Roundup
    administrator can link you.") on Home, My schedule and My availability: never a picker of other
    people's schedules or a calendar file, and Conflicts shows them no colleague's hours, days off or time
-   off (`ui.View.scope_violations`). Either way the role decides what may change in Roundup's own store,
-   nothing more. See `docs/AZURE_DEPLOY.md`.
+   off (`ui.View.scope_violations`). Ski lessons' My days (`ski_instructor.whose`) is the signed-in person's
+   on Azure (`&me=` is ignored), else View as's person, else `&me=<staff id>` in sample mode only; someone
+   Roundup can't match gets `my_schedule.UNMATCHED` there. Either way the role decides what may change in
+   Roundup's own store, nothing more. See `docs/AZURE_DEPLOY.md`.
 7. The header always shows **Data as of <time>**.
 8. Tests use only invented data. No real names, addresses or events in `tests/`, `data/sample/`,
    `roundup/config.py` or any other committed file.
@@ -168,8 +170,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Assign form keeps one). A review keeps a
   fingerprint of the hit it saw (`rulesettings.fingerprint`): once the hit's bookings, times or numbers
   change, the review stops applying (state `changed`, "Changed since it was reviewed") and the hit counts
-  again. Until `reviews` has a `fingerprint` column it rides after the key (`<key>|fp=<12 hex>`), so read
-  reviews only through `rulesettings.apply_reviews` or `split_key`, never by matching `violation_key`.
+  again. It is kept in `reviews.fingerprint`; a review saved before that column (`<key>|fp=<12 hex>`) is moved
+  into it when the store opens or writes it. Apply reviews through `rulesettings.apply_reviews` (rules.run_all_checks
+  does too, so a trial week reads them as the page does), never by matching `violation_key` alone, which misses a hit
+  changed since.
   Reopen follows the review it undoes: a "Not a problem" only by a role that may clear the hit, an "I'm
   on it" also by one that may take it on. A hit is `waiting` (in hand, "Move … in Salesforce too", no
   "Ways to fix it") only when a published move whose copy in another system still has the old time would
@@ -179,8 +183,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`ui.decisions_due`) count every rule's hits that are yours to decide (Group reservations, which runs no
   rule, gets no number). Tests: `tests/test_conflict_controls.py`, `tests/test_conflicts_yours.py`.
 - **TV board live**: `views/tv.py` reloads every `TV_REFRESH_SECONDS`; `tv.track` compares each reload
-  with the last, so a lesson or shift changed in Roundup says "Just updated" and a shift picked up says
-  "Just filled" (never by whom) for `TV_UPDATED_MINUTES`; under the clock, "Last change in Roundup"
+  with the last, so a lesson or shift changed in Roundup says "Just updated" (on the ski board a change of type
+  or resort does too; `tv.PICTURE` goes up whenever `tv._row_key` changes shape, so a picture from older code marks
+  nothing) and a shift picked up says "Just filled" (never by whom) for `TV_UPDATED_MINUTES`; under the clock, "Last change in Roundup"
   (`Store.last_change`). It always shows now: today on Utah's clock (`data.mountain_now`), in both modes;
   `?day=` never moves it, and after the day's last lesson it shows the next day with lessons within
   `TV_LOOK_AHEAD_DAYS`, labelled "Tomorrow" or "Next". Sample mode hides the invented schedule's "as of"
@@ -361,10 +366,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   - The sample: `sample_data._SkiPlanter` (its docstring lists every plant by weekday) puts AUD-01 to AUD-11,
     the lessons with no instructor, check-offs, coverage and the preference cases in both template weeks; the
     snapshots make AUD-12. `sample_store` plants `SKI_SEED`'s call-out, a published and a draft assignment.
+  - Screens: the managers' Audit and Lesson coverage tabs (`views/ski_audit.py`) and the ski-only TV board (Ski
+    section below), Who could cover for a ski lesson (`views/ski_cover.py`: Open needs and Pages below) and the
+    Ski lessons page (`views/ski_instructor.py`, its own bullet below).
   - Tests: `tests/test_ski_sources.py`, `test_ski_bookings.py`, `test_snapshots.py`, `test_ski_readers.py`,
-    `test_profile_exports.py`, `test_skidays.py`, `test_skicover.py`, `test_ski_audit.py`, `test_sample_ski.py`.
-    The managers' Audit tab, the ski-only TV board, Who could cover for ski lessons and the Ski lessons page come
-    in Wave 4's second stage.
+    `test_profile_exports.py`, `test_skidays.py`, `test_skicover.py`, `test_ski_audit.py`, `test_sample_ski.py`,
+    `test_ski_audit_tab.py`, `test_ski_tv.py`, `test_ski_cover.py`, `test_ski_instructor.py`.
 - **Program schedules boards**: `views/programs.py`. Each program's tabs come from `_tabs(view, labels)`,
   which keeps the open tab per program and in the address (`?tab=`). Lodge & operations opens on Lodge,
   Group reservations on Groups & Military, a program manager on My programs. A booking's status mark
@@ -374,30 +381,74 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`rb-blank`) and says "None" as a card. A renamed tab keeps its old address (`_OLD_TABS`). A staff member
   or volunteer opens on their own program (`programs._own_cal`: their department's calendar, else the one
   with most of their bookings in the next 14 days, else Ski & Snowboard; `?cal=` still wins) without the
-  planners' tabs (`programs._role_tabs`: the ski Calendar and Salesforce match, Equestrian's Sheet and
-  Outlook and Sheet and GoMeddo); a `?tab=` naming one opens the first tab. The Volunteers board counts
+  planners' tabs (`programs._role_tabs`: the ski Calendar, Audit and Lesson coverage, Equestrian's Sheet and
+  Outlook and Sheet and GoMeddo; Audit and Lesson coverage are a program manager's and Leadership's only,
+  `_MANAGER_TABS`); a `?tab=` naming one opens the first tab. The Volunteers board counts
   (one row per booking, each day's volunteers and a daily total) and names nobody. A week puts 7, 4, 2 or
   1 days to a row by the room it has (`WEEK_CSS`). Tests: `tests/test_programs_board.py`,
   `tests/test_programs_people.py`.
-- **Ski section and TV board**: `view_ski` in `views/programs.py` has Day, Week, Season, Front of
-  house, Back of house, CE trainings, Calendar and Salesforce match (short names: one row at 1366 px). Volunteer shifts and CE
-  sign-ups come in as counts through `roundup/sources/ski_extra.py` (names are dropped; a tab with no file
-  says what's needed); the season sums are in `roundup/skiseason.py`. The TV boards are `roundup/tv.py`
-  (what they show) and `views/tv.py` (drawing, clock, paging, refresh). On a TV use `?board=ski-tv`
-  (Ski & Snowboard), `?board=tv` (every program) or `?board=tv&programs=equestrian,rec` (only some
-  programs); "View as: Display (TV board)" shows every program. `app.py` sends them all there before the
-  page menu (with sign-in on, only after `auth.board_refusal`, rule 6). Each booking shows once
-  (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
-  still needs. Only horses on the roster are named as horses (`tv.horse_names`). The band says whom to
+- **Ski section and TV board**: `view_ski` in `views/programs.py` has Audit, Day, Week, Season, Volunteer
+  shifts, CE trainings, Calendar and Lesson coverage (short names: one row at 1366 px beside the menu). Audit and
+  Lesson coverage (`views/ski_audit.py`, each drawn only while open) are a program manager's and Leadership's
+  (`programs._MANAGER_TABS`, `_manages`); Calendar is every planning role's; a staff member or volunteer gets Day
+  to CE trainings. The Audit: Today, Tomorrow, Next 14 days or Custom range; each source's "as of" and its own
+  out-of-date line (`ski_audit.stale_line`, `C.SKI_AUDIT_STALE_HOURS`); "N of M lessons match"; a count per AUD
+  label, Possible match and Can't check yet, each a filter whose count is its cards (`ski_audit.rows_for`,
+  `count_for`); Who could cover on AUD-08, 09 and 10 opens Details, on AUD-01 Open needs (`?cover=<booking_key>`);
+  the old Salesforce match is its Half-day totals; What changed since a `skiaudit.SINCE` choice, counted back from
+  `skiaudit.clock`, its "today" and "yesterday" on Utah's clock (`ski_audit.words_now`). Lesson coverage lists the
+  coverage sheet's open, pending and approved requests ("ⓘ Check" when asked fewer than the notice days ahead),
+  never a reason. Volunteer shifts is one tab with a front or back of house choice (`ski_vol_area`); the addresses
+  front-of-house, back-of-house and salesforce-match still open (`_OLD_TABS`, `_OLD_SKI_AREAS`). Day: Who could
+  cover and "ⓘ Two resorts today" (SKI-PREF-02) for roles that plan; the Short strip, the board's "need an
+  instructor" and AUD-10 all count `programs.ski_lessons` through skidays ("(1 with a draft)"). Week: a "✕ Need an
+  instructor" row and mark-only cells (`_cell(marks_only=True)`) that wrap after their bar (`_pair`); managers get
+  lessons per instructor (SKI-PREF-03, flagged only once the Rules tab's most is above 0). Season: managers get
+  SKI-PREF-01 as initials. Volunteer shifts and CE sign-ups come in as counts through
+  `roundup/sources/ski_extra.py` (names are dropped; a tab with no file says what's needed); the season sums are in
+  `roundup/skiseason.py`. Tests: `tests/test_ski_audit_tab.py`.
+  The TV boards are `roundup/tv.py` (what they show) and `views/tv.py` (drawing, clock, paging, refresh). On a TV
+  use `?board=ski-tv` (Ski & Snowboard), `?board=tv` (every program) or `?board=tv&programs=equestrian,rec` (only
+  some programs); "View as: Display (TV board)" shows every program. `app.py` sends them all there before the
+  page menu (with sign-in on, only after `auth.board_refusal`, rule 6). `?board=ski-tv` is Ski & Snowboard only
+  (`tv.ski_board`, `tv.ski_day`): the ski sheet's lessons (`skidays.lessons` on `snap.ski_rows` and the merged,
+  published events), never the department's other bookings or a Salesforce offering, with no "Shifts to pick up"
+  band and no volunteer count. Today's lessons with no instructor come first (`skidays.needs_instructor`), each with
+  its section-level type and, offsite, its resort (`Row.section`, `Row.resort`). On top, a red band "✕ Days that
+  need an instructor": one line a day (`skidays.line_words`) over `skidays.posted_window` from Utah's today,
+  counting lessons not over yet, the soonest `C.SKI_TV_RED_LINES`, then "+ N more days", never past day 14. Under
+  it, with `C.SKI_TV_WAITLIST_DAYS`, a quieter line of lessons requested (`tv.waitlist_days`: waitlisted counts on
+  Salesforce's ski lesson offerings not over yet; offerings, not people), the soonest `C.SKI_TV_WAITLIST_SHOWN`
+  days. A band weighs max(1, ceil(lines × `C.SKI_TV_BAND_LINE_ROWS`)) lesson rows (`tv.band_rows`; a line longer
+  than `tv.DAY_CHARS` counts as two), and a page keeps `C.SKI_TV_MIN_ROWS` lesson rows (`tv.ski_bands`: the
+  waitlist line goes first, then the red band shortens). With `C.SKI_TV_ROLLOVER` on, after `C.SKI_TV_ROLLOVER_AT`
+  it shows the next day with lessons. Salesforce ski lessons booked with no lesson on the sheet are logged
+  (`views/tv.note_unmatched`: counts by campaign title, once per change), never shown. On `?board=tv` each booking
+  shows once (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
+  still needs. Only horses on the roster are named as horses (`tv.horse_names`). `?board=tv`'s band says whom to
   ask (`views/tv.how_to_help`: the volunteer team for volunteer spots, a program manager for an instructor
   or staff); only with a shift offered in Roundup on it does it say to pick it up on Home and show Home's
   short address: `TV_HOME_ADDRESS` (env `ROUNDUP_TV_HOME_ADDRESS`), else the board's own address (with
-  sample data or sign-in on only), never this computer's. Settings `TV_*` in `config.py`. Only
-  instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`.
+  sample data or sign-in on only), never this computer's. Settings `TV_*` and `SKI_TV_*` in `config.py`. Only
+  instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`, `tests/test_ski_tv.py`.
+- **Ski lessons** (`views/ski_instructor.py`, `/ski-instructor`; `?view=ski-instructor` switches there after
+  `ui.context`, never in the `?board=` block, and `&me=` goes along in sample mode with sign-in off only):
+  read-only, phone first. It is in Staff member's Today after Programs, under More pages for the other roles, and
+  closed to volunteers (`ui.MENU_HIDE`). From the top: the days that need an instructor (`skidays.day_lines` /
+  `line_words` over `posted_window`, the TV board's lines; a planner's say "(N with a draft)"); Shifts to pick up
+  (`skicover.open_requests`: day, half, resort, section; no name, reason or button; the lesson coverage sheet's
+  link when `C.SHEET_LINKS['ski_coverage']` is set); then one day for everyone, held inside the posted window
+  (`shown_day`: a `?day=` past it shows day 14), or My days. A card gives time, section-level type, resort when
+  offsite, instructor names and participant initials; never a discipline, a support need, an appointment number
+  or a volunteer's name; time off is counted, never named; it opens no Details (Details would show notes and
+  volunteers). Nothing on it writes. With real data it shows one line until `C.SKI_INSTRUCTOR_VIEW_REAL` (env
+  `ROUNDUP_SKI_INSTRUCTOR_VIEW`) is on. Tests: `tests/test_ski_instructor.py`.
 - **Roundup's own store and plans**: `roundup/store.py` (SQLite tables shaped like future Salesforce
   objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
-  `audit_log`; since Dec 21, 2026 Leadership may do what a program manager may, for every program, except
-  make import files, set instructor levels or ask for availability). `ui.open_store()` gives real mode the
+  `audit_log`, whose `by_admin` column marks an admin's change; since Dec 21, 2026 Leadership may do what a
+  program manager may, for every program, except make import files, set instructor levels or ask for
+  availability). A store file from an older Roundup gets the new columns when it opens (two workers at once are
+  fine), its reviews' fingerprints moved into their column. `ui.open_store()` gives real mode the
   one file in `data/raw/` and sample mode a copy of `data/sample/store_seed.json` (built by
   `roundup/sample_store.py`; regenerate it with `sample_data`), one shared by every visitor when
   `DEMO_STORE = "shared"`, which starts over each night and whenever
@@ -425,7 +476,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   by place. Time off never has a reason, anywhere; it runs From one day To another (at most
   `assign.TIME_OFF_DAYS`, 31), one `availability_exceptions` row per day, each approved on its own, and before
   the button `assign.cover_html` names the bookings the person is on then (`booked_in`). Tests:
-  `tests/test_store.py`, `tests/test_needs_scope.py`.
+  `tests/test_store.py`, `tests/test_needs_scope.py`, `tests/test_store_rights.py`.
 - **My schedule** (`views/my_schedule.py`): "Hours, week of ..." is Monday to Sunday of the shown day's week,
   spots a volunteer picked up in Roundup included (`week_hours`); Confirm all (`answer.confirm_all`, key
   `my-all`) when two or more bookings on the page still show Confirm (`unanswered`); each day says "Usually
@@ -452,9 +503,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `data/sample/hoc_import_template.csv`); it's a draft-only pilot and never imports sign-ups. `gomeddo.py`
   never writes the four `B25__` date and time fields GoMeddo sets itself. `change_requests.py` follows the
   proposed `Roundup_Change_Request__c` object; reasons come from a pick list and staff swaps carry
-  initials. Roundup never applies a change, and no file holds a volunteer's name, a contact or a
-  rider's full name. Prepare files has no pretend clock (`check_clock`'s `prep_pretend` is left for the
-  sample's real clock to remove). Tests: `tests/test_exports.py` (a file refused for old data too).
+  initials. Each role gets tabs only for the files it makes (`prepare.tabs_for`, `prepare.FILES`), then Files
+  made; the rest are named under a closed "Files other teams make" with who makes each (`prepare.makers`, from
+  `store.RIGHTS`). Previews show column names and Salesforce's values in words (`prepare.preview_frame`); the
+  file and its SHA-256 never change. GoMeddo's season starts with no resource picked. "Check again and make
+  the file" is a callback (`_want_file`): a second click with the same token (SHA-256 + `Store.version()`)
+  makes nothing. A change request is "Proposed" (Waiting to go) until a file carries it
+  (`change_requests.TO_SEND`); making the file marks it "Requested", listed under "Sent, waiting on
+  Salesforce's admin" with Done in Salesforce, Turned down and Send again (`prepare.MARKS`). A file refused for
+  old data says to ask the Roundup administrator (`common.ASK_REFRESH`), never a command. Roundup never applies
+  a change, and no file holds a volunteer's name, a contact or a rider's full name. Prepare files has no
+  pretend clock (`check_clock`'s `prep_pretend` is left for the sample's real clock to remove). Tests:
+  `tests/test_exports.py` (a file refused for old data too), `tests/test_change_requests_flow.py`.
 - **About the data** (`views/health.py`) speaks plainly to every role: setting names, files, folders and
   commands sit only in its closed "For the Roundup administrator" box (`health._for_admin`), drawn for the
   roles that plan and an admin, never a staff member or volunteer; the moved sample reads "data/sample, moved
@@ -474,7 +534,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   right it needs (`tests/test_page_gate.py`).
   Details fits the role (`ui.plans_here`): ways to fix a booking and who needs to know only for a role that
   plans; a staff member or volunteer gets what it still needs in plain lines (`ui.need_lines`) and only the
-  hits they would see on Conflicts. Lodge & operations' attention strip counts only vehicles, rooms, shared
+  hits they would see on Conflicts. For a role that plans, Details on a ski sheet lesson (`ui.status_panel`'s
+  ski hook, `ski_cover.details`) states its must-rule problems ("⚠︎ Conflict:") and checks ("ⓘ Check:"), then,
+  when it needs an instructor or a must-rule is broken, the best fit or a "How to fix:" line and Who could
+  cover in place of the Free then table. Lodge & operations' attention strip counts only vehicles, rooms, shared
   equipment and lodge turnovers (`ui.LODGE_RULES`, `ui._lodge_strip`). Every decision button (Approve,
   Decline, Publish, Discard, Confirm, Pick it up, No thanks, Withdraw, Reopen, Decide later) is
   `ui.action_button`: one kind and icon per verb (`ui.ACTIONS`, `ui.ACTION_WORDS`; yes is primary, no is
@@ -610,8 +673,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (never a volunteer; My programs first) and the days. "Mark them out" is one "can't make it" per shift, in one
   transaction (`Store.decline_shifts`, as `confirm_shift`: no note, no reason), with "Also add time off for
   these days" (all day, approved at once, a day already off skipped). Each shift then lists who could cover
-  (`fixes.cover`: `free_people`, My programs first) with Assign (the Assign form) and everyone left out with a
-  plain reason (`fixes.left_out` on `rules.why_not`, the checks `rules.free_staff` runs, `_left_out`). Open
+  (`fixes.cover`: `free_people`, My programs first; a ski sheet lesson only people checked off for it, "N people
+  checked off for it are free then", in the ski lists' order) with Assign (the Assign form) and everyone left
+  out with a plain reason (`fixes.left_out` on `rules.why_not`, the checks `rules.free_staff` runs, `_left_out`). Open
   needs links to it from Who's free and from a need someone can't make. Hands up, store table `help_offers`
   (`Store.offer_help` / `withdraw_help`: your own only, no note and no reason), drawn by `callout.hand_up`: a staff
   member free for an open need says "I can take this" in Open needs, a volunteer "I can help" in Details
@@ -647,8 +711,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   adding them breaks (`planning.preview`'s hits) and the Assign form's own buttons (`assign.save_buttons`:
   "Assign and publish" and "Save as a draft", callbacks that say what they did in place, with Undo; no Undo
   when the publish closed offers people were asked to pick up, which Undo couldn't open again, nor on a
-  Roundup duty, which is changed on Assignments → Duties).
-  Tests: `tests/test_needs.py`, `tests/test_presentation_repairs.py`.
+  Roundup duty, which is changed on Assignments → Duties). Who's free says "Working that day, free then" or
+  "Not working that day" (`needs.BETWEEN`, `OFF_SHIFT`), for any day. A lesson on the ski sheet gets its own
+  Who could cover (`views/ski_cover.py` on `skicover.cover_lists`): Same resort, Resort change and Call list,
+  each with its count, only people checked off for it and free for all of it, never a volunteer, each with
+  their week's lessons; "Can't check: no mapping." (or "Can't check yet: needs check-offs.") in their place
+  when check-offs can't be checked, the Deer Valley line when `skicover.dv_line` gives one, then "Other lessons
+  this half-day". Assign beside a name opens the Assign form, and the offer below goes to the same people.
+  `?cover=<booking key>` (the ski Audit's AUD-01 link) opens the lists for a Salesforce ski booking that isn't
+  on the sheet, with no buttons. `fixes` and `offers.who_could_take` take `ski=skicover.inputs(snap)` (Someone
+  called out, Conflicts' ways to fix it and Offer this shift pass it; `ski=None` changes nothing). The Assign
+  form's own Person picker still lists everyone: AUD-08 checks a manager's own pick.
+  Tests: `tests/test_needs.py`, `tests/test_presentation_repairs.py`, `tests/test_ski_cover.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`). A volunteer's availability needs no approval: the weeks they send and the
@@ -676,8 +750,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   its rail ("1 time-off request waiting for approval"), Team availability's note, Assignments' link and
   the menu's "Team availability (N)" all show this one number (To do's link to it says "Review and approve":
   only a button decides). Approve and Decline
-  show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked); the
-  store doesn't check programs until there is a sign-in. "Publish the N drafts" on Assignments publishes
+  show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked), and the
+  store refuses a program manager's Approve or Decline for anyone else (`store.decides_for`, `NOT_IN_PROGRAMS`;
+  the pages pass `team=avail.team(...)`). "Publish the N drafts" on Assignments publishes
   only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership
   approves too (Dec 21, 2026): its count is every program's, Approve and Decline show for anyone, and what it
   approves counts at once. Tests: `tests/test_approvals_count.py`.
@@ -752,7 +827,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   no line starts with "·": rule messages, booking lines, dates and program board cells (`programs._cell`)
   go through `ui.keep_together` (no-break spaces) before they are escaped. The people on an event are
   "Teaching" a lesson, program or training, "Attending" a meeting, "Away" on time off, otherwise "On it"
-  (`people.teach_word`). `tests/test_words.py` fails on "demo" in any string a person could read under
+  (`people.teach_word`). Vehicles & rooms' list of every vehicle and room is Name, Type and Location
+  (`resources.known_table`): the ID only beside a name it differs from ("Bus 05 (B05)"), never where each was
+  found. `tests/test_words.py` fails on "demo" in any string a person could read under
   `roundup/` (Python and TOML) or in app.py; identifiers, comments, docstrings and `ROUNDUP_DEMO_*` names are
   left alone. A new check of the words on screen goes in that file.
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing

@@ -48,7 +48,7 @@ Status is what the code does at `cd4d1e2`, plus work waiting on open branches. "
 | 1 | Home's morning check counts what is really uncovered: time off, staffing unknown, the next day (`home-morning-check`) | Program manager, Leadership | M | ux#2, ux#3, ux#6, ux#35, ux#36, asks#3, asks#26, benchmark#7, functional#2 | Readiness knows who is away (W1-D, not landed). Time off reaches no status yet. Home has no Staffing unknown tile, and Tomorrow shows only calendar chips. Next: W2-G, W2-A |
 | 2 | Each session once on every page, with "6 of 8" on the row that names the instructor (`one-row-per-booking`) | Program manager | M | ux#4, asks#2 | `twins.py` built (W1-E): 80 of 846 sample rows fold. The TV board uses it (W2-D). Other pages still fold ski copies only. Next: W2-F, W3-F, W3-E |
 | 3 | Someone called out: one flow from the person to every lesson they leave, and who can cover each (`callout-flow`) | Program manager | M | asks#1, ux#1, ux#15, ux#26, benchmark#2, benchmark#3 | Pieces exist: "Can't make it", ready-made fixes, Assign and publish, and (not landed) Assign from Who's free (W2-B). No single flow. Next: W3-A, W4-E, W2-A |
-| 4 | One approvals count, by kind, for my programs, the same everywhere (`one-approvals-count`) | Program manager | M | functional#2, functional#11, functional#29, benchmark#8, asks#19, ux#17, ux#36 | Being written (W2-E). Today To do and Assignments say 3 while Home says 1, and Assignments ignores My programs. The store doesn't check the program. Next: W2-E, W3-G, W2-A |
+| 4 | One approvals count, by kind, for my programs, the same everywhere (`one-approvals-count`) | Program manager | M | functional#2, functional#11, functional#29, benchmark#8, asks#19, ux#17, ux#36 | Being written (W2-E). Today To do and Assignments say 3 while Home says 1, and Assignments ignores My programs. The store's own program check: built (W3-G, landed in wave 6). Next: W2-E, W2-A |
 | 5 | One line per program for today and the next day; Leadership's whole day on one screen (`per-program-line`) | Program manager, Leadership | M | ux#5, ux#12, asks#21 | `overview.py` built (W1-E), not on Home yet. Conflicts and To do match hits to programs in different ways. Next: W2-F, W2-A |
 | 6 | One list of every short volunteer spot, ski included, with This week and Next week (`open-needs-volunteers`) | Volunteer team, Program manager | S | ux#7, ux#20, asks#22 | Built (W2-B, not landed). Home, To do and the TV band don't use it yet. Next: W3-F, W2-A |
 | 7 | Who could cover: my program first, a reason beside each name, one click to assign (`who-could-cover`) | Program manager | M | benchmark#3, ux#13, ux#14, ux#34 | Partly built (W2-B, not landed): my program first, its own time blocks, an Assign button. No reasons for the people left out. Next: W3-A |
@@ -66,7 +66,7 @@ Status is what the code does at `cd4d1e2`, plus work waiting on open branches. "
 | 19 | No real names in committed files (`names-out-of-public-files`) | Owner | S | asks#39 | Fixed in the two known files (W1-B). The name scan runs before every push |
 | 20 | Public demo: a reset that needs a code, honest notes, docs that match (`demo-guardrails`) | Owner, testers | S | functional#13, functional#14, functional#32, asks#15 | Done (W1-A, W1-C; not landed). The owner adds the secret |
 | 21 | The demo's invented week follows today (`sample-follows-today`) | Owner, testers | S | lead session, Dec 17 | Built (W4-A, not landed). Without it the demo is empty after January 4 |
-| 22 | Conflicts: a changed hit counts again; decisions stay within my programs (`conflicts-follow-ups`) | Program manager | S | Conflicts review, Dec 16 | Built (W4-B, not landed). The store column: W3-G |
+| 22 | Conflicts: a changed hit counts again; decisions stay within my programs (`conflicts-follow-ups`) | Program manager | S | Conflicts review, Dec 16 | Built (W4-B, not landed). The store column: built (W3-G, wave 6) |
 | 23 | Closures and red days: a closed room is closed, not double-booked (`closures-and-red-days`) | Program manager, Lodge & operations | M | asks#24, asks#46, asks#47, asks#50, asks#51 | Not done. W3-B |
 | 24 | Booking opens on Find a time and finds days that are really open (`booking`) | Program manager, Group reservations | M | asks#40, ux#21, ux#22, ux#23, ux#27, ux#37 | Not done. W3-B |
 | 25 | Plain words: no codes or config names on screen (`plain-words`) | Program manager, Program lead | M | asks#29, ux#11, benchmark#35 | Partly done (W1-D, W3-D; not landed). Next: W4-E, W3-B |
@@ -76,7 +76,7 @@ Status is what the code does at `cd4d1e2`, plus work waiting on open branches. "
 | 29 | Phone: headings fit and NAC's logo stays (`phone-fixes`) | Program manager on the move | S | ux#25, asks#26, asks#38 | Partly done. Next: W3-E, W4-E |
 | 30 | Orange means "needs people" only; conflicts look like conflicts (`colors-signal`) | Program manager | S | asks#25, ux#16 | Partly done: the yellow is gone. Next: W4-E |
 | 31 | TV board: the same bookings as Roundup, horses only, ski gaps (`tv-board-remainder`) | Display, and the staff and volunteers who walk past it | S | asks#17, functional#30, benchmark#21 | Mostly done and live. Same bookings and horses only: W2-D (not landed). Ski gaps: W3-F |
-| 32 | Under sign-in: an admin who can view as anyone, and a record of who did what (`azure-roles-audit`) | Owner, Leadership | M | functional#15, functional#16, asks#13 | Admin mode being written (W4-C). Audit column: W3-G. A Tester role: later |
+| 32 | Under sign-in: an admin who can view as anyone, and a record of who did what (`azure-roles-audit`) | Owner, Leadership | M | functional#15, functional#16, asks#13 | Admin mode being written (W4-C). Audit column: built (W3-G, wave 6). A Tester role: later |
 | 33 | Undo by status, never by delete; withdraw a published assignment (`undo-by-status`) | Program manager | M | functional#12 | Not done. Later |
 | 34 | Timeline bars show problems; labels aren't cut (`timeline-labels`) | Program manager | S | ux#18 | Not done. Later |
 | 35 | Lodge turnovers: flag days over the rooms-per-window limit (`lodge-turnover-rule`) | Lodge & operations | S | asks#45 | Partly done: the check exists with a limit of 4 rooms a day; the ask says about 25 rooms in 6 hours. W3-B |
@@ -177,7 +177,7 @@ Starts: when wave 1 has landed.
   - One count by kind (answers, time off, hours), for My programs, on To do, Team availability, Assignments and the menu.
   - Drafts, cover requests and picked-up shifts stay out of that number.
   - The reminder list holds no IDs made from names.
-  - The store's own program check waits for W3-G.
+  - The store's own program check: built (W6), on once the pages pass team (they do).
 - Done when: the same role and programs give the same number on every page (test).
 - Files: `app.py`, `roundup/avail.py`, `roundup/todo.py`, `roundup/views/team_availability.py`, `roundup/views/assign.py`, `tests/test_approvals_count.py` (new), `tests/test_todo.py`, `tests/test_availability_requests.py`, `tests/test_exports.py`, `tests/test_pages.py`.
 
@@ -323,6 +323,7 @@ Starts: when wave 5 has landed.
 - Files: `roundup/rules.py`, `roundup/catalog.py`, `roundup/rulesettings.py`, `roundup/rules_catalog.toml`, `roundup/config.py`, `roundup/booking.py`, `roundup/sources/outlook.py`, `roundup/views/availability.py`, `roundup/sample_data.py`, `roundup/sample_store.py`, `data/sample/`, `tests/test_rules.py`, `tests/test_booking.py`, `tests/test_catalog.py`, `tests/test_parsers.py`, `tests/test_sampleshift.py`.
 
 **W3-G. Store follow-ups**
+- Status: built Dec 22, 2026 (wave 6, `w6-store-follow-ups`); the pages pass their team to the store.
 - Items: `one-approvals-count`, `conflicts-follow-ups`, `azure-roles-audit`.
 - What:
   - The store itself refuses an approval outside the manager's programs.

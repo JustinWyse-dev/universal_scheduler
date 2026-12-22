@@ -294,7 +294,8 @@ def _decide_week(ctx: ui.Context, sid: int, yes: bool, text: str, where: str) ->
     """Approve or Decline a week someone sent (a callback): said where its row was."""
     word = "Approved" if yes else "Declined"
     try:
-        ctx.store.decide_submission(sid, ctx.view.role, yes, f"{word}: {text}")
+        ctx.store.decide_submission(sid, ctx.view.role, yes, f"{word}: {text}",
+                                    team=avail.team(ctx.snap.staff, ctx.view.programs))  # the store checks it too
     except NotAllowed as e:
         assign.note(str(e), where, ok=False)
         return

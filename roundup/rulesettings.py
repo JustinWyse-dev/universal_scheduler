@@ -536,10 +536,10 @@ def _day(hit: dict) -> str:
 # ---------------------------------------------------------------------------
 # A hit's key names its rule, day, bookings and subject, but not its numbers: someone's hours can go from
 # 43 to 52 in the same week under the same key. So a review also keeps a fingerprint of the hit it saw. The
-# store has no column for it yet (store.py would add `fingerprint` to "reviews"); until then it is kept after
-# the key in violation_key ("<key>|fp=<12 hex>"), and split off again before the rules read the reviews. So
-# read reviews only through apply_reviews() or split_key(): anything matching violation_key to a hit's key
-# directly (rules.apply_reviews on its own, as planning.Trial does) misses every review saved since.
+# store keeps it in reviews.fingerprint; a review saved before that column kept it after the key
+# ("<key>|fp=<12 hex>"), and the store moves those into the column when it opens or writes them
+# (store._plain_review); split_key() still reads that form. Apply reviews through apply_reviews() (as
+# rules.run_all_checks does): rules.apply_reviews on its own matches keys and never sees that a hit changed since.
 CHANGED = "changed"   # review_state of a hit whose review saw it otherwise: open again
 FP_MARK = "|fp="
 _FP = re.compile(r"[0-9a-f]{12}")

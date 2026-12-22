@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, fixes, planning, store, ui
+from roundup import data, fixes, planning, skicover, store, ui
 from roundup.views import assign, home
 
 from .test_pages import errors, open_as, run_page
@@ -149,10 +149,13 @@ def test_the_rail_counts_on_call_instructors_only_in_the_programs_on_screen(monk
 # ---------------------------------------------------------------------------
 def _need_with_a_fit(ctx: ui.Context) -> dict:
     """A booking still to come that needs an instructor or more staff, whose best fit breaks no conflict."""
+    ski = skicover.inputs(ctx.snap)
     for ev in ctx.snap.events.sort_values("start").to_dict("records"):
         if ev["start"] < pd.Timestamp(TODAY) or ctx.status(pd.Series(ev)).rule_id not in ("need_instructor",
                                                                                            "need_staff"):
             continue
+        if ski is not None and skicover.is_sheet_lesson(ev, ski):
+            continue  # a ski sheet lesson's best fit is from its Who could cover lists (tests/test_ski_cover.py)
         got = fixes.best_add(ev, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans)
         if got is not None and not got[0].breaks_conflict and not str(ev["event_id"]).startswith("duty-"):
             return ev

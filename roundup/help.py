@@ -111,10 +111,11 @@ HELP: dict[str, Help] = {
          "Publish drafts so they reach Home and the TV board."),
         "The schedule, plus plans saved in Roundup. Nothing is written to Outlook or Salesforce."),
     "prepare": Help(
-        "Files to upload to HandsOn Connect or GoMeddo, made from Roundup's plans.",
-        ("Choose a file and its dates.",
+        "Files to upload to HandsOn Connect, GoMeddo or Salesforce, made from Roundup's plans.",
+        ("Choose a file and its dates: your team's files come first.",
          "Look over the preview and the checks.",
-         "Make the file, then upload it yourself and delete it."),
+         "Make the file, upload it yourself and delete it. Mark each change request once Salesforce's admin "
+         "answers."),
         "Roundup's own plans. A file is refused while a source is out of date or a row has a conflict."),
     "availability": Help(
         "When a new group or lesson could go without breaking a rule.",

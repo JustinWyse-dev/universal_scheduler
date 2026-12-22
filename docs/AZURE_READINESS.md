@@ -31,8 +31,9 @@ Still to be built in Roundup before the Azure copy shows real data:
    Equestrian sheets, anyone who signs in with another address, and every volunteer) sees "We couldn't
    match you to a schedule yet", and the administrator has no way to link them yet.
 3. **Store rights by program** (the owner's open decision 4 in [DECISIONS.md](DECISIONS.md)). Roundup's
-   store checks a person's role, not their programs. A program manager picks their own programs under My
-   programs (left empty, it means every program), so they can approve and change items in any program.
+   store checks a program manager's programs as the page passes them (My programs, the manager's own pick).
+   A program manager picks their own programs under My programs (left empty, it means every program), so they
+   can still approve and change items in any program.
 4. **A check that App Service sign-in is on.** With `ROUNDUP_AUTH=azure`, Roundup trusts the sign-in
    headers without checking that Authentication is on. Until it does, stop the app before turning
    Authentication off.

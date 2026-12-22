@@ -249,6 +249,7 @@ def test_an_admins_store_is_the_same_store_and_marks_only_the_log(tmp_path, monk
     log = db.rows("audit_log")
     assert list(log["role"]) == ["Program manager", "Program manager"]  # the role viewed as, never more
     assert list(log["summary"]) == ["Added Barn chores, Wed Dec 9 (admin)", "Added Opening, Wed Dec 9"]
+    assert list(log["by_admin"]) == [1, 0]  # the log's own column: only the admin's line
     with pytest.raises(rstore.NotAllowed):  # rights are the viewed-as role's: a staff member adds no duty
         face.add("duties", "Staff member", "Added Closing", title="Closing", **duty)
 

@@ -196,9 +196,6 @@ def _groups(hours_per_day: int) -> pd.DataFrame:
     return events(*rows)
 
 
-@pytest.mark.xfail(strict=True, reason="rules.run_all_checks still applies reviews by key alone (rules.apply_reviews); "
-                   "it needs rulesettings.apply_reviews, the change in this package's notes for the lead. Remove "
-                   "this mark with that change.")
 def test_a_trial_reads_a_review_as_the_page_does():
     """A review's key is now the hit's own, so the rules over a trial week (planning.Trial: Ways to fix it, the
     Assign form's preview) find it by its key. They must also see what the page sees: a hit changed since its

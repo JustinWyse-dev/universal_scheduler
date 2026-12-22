@@ -137,7 +137,7 @@ starts over each night, whenever the app restarts or loads new code, and when so
 | Adventure; Groups & Military | Groups & Military: the week, the Big Picture plan against what's reserved (by group and by night) | The Big Picture workbook, Custom Schedule, group estimates, GoMeddo lodge stays |
 | Camps, Community & Education | Camp and intern weeks as banners over the day; the Interns board (shifts and duties, hours against each limit); the school term | Outlook (camps, intern and COACH calendars), the school CSV |
 | Equestrian | The session sheet by day with GoMeddo's readiness, horses, volunteer spots, the sheet against Outlook and against GoMeddo | The session sheet, Outlook, GoMeddo |
-| Ski & Snowboard | Today, the week, the season, volunteers, CE, the Salesforce match, the TV board | The ski sheet, Salesforce offerings, the volunteer and CE sheets |
+| Ski & Snowboard | The Audit (Salesforce's ski bookings against the sheet, lesson by lesson, and what changed), today, the week, the season, volunteer shifts, CE, Lesson coverage, Who could cover from the check-offs, the ski-only TV board, Ski lessons on a phone | The ski sheet, Salesforce offerings and its ski daily log, the check-offs and the lesson coverage sheet, the volunteer and CE sheets |
 | Volunteers | Open needs → Volunteers (the volunteer team's first tab), and the HandsOn Connect file on Prepare files | Every program source; HandsOn Connect counts |
 | Lodge and operations | Lodge: rooms by night, turnovers against housekeeping, the plan by night; Vehicles & rooms with shared equipment | GoMeddo lodge stays, Outlook |
 

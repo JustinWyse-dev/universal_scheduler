@@ -104,11 +104,11 @@ def build(blocks: list[Block], fmt: str, resource_list: pd.DataFrame, existing: 
     built = Built("gomeddo", "GoMeddo schedule import", pd.DataFrame(), sources)
     columns = FORMAT_A if fmt == "a" else FORMAT_B
     if fmt == "a":
-        built.notes.append("Format a, GoMeddo's own schedule CSV. Its exact columns are TO CONFIRM with the "
-                           "Salesforce admin before the first upload.")
+        built.notes.append("Format a, GoMeddo's own schedule file. Salesforce's admin still has to confirm its "
+                           "columns before the first upload.")
     else:
-        built.notes.append("Format b, a raw reservation import. Roundup_Key__c needs an external ID field in "
-                           "Salesforce (TO CONFIRM); without it, importing twice makes duplicates.")
+        built.notes.append("Format b, a reservation import. Salesforce's admin still has to add the field that "
+                           "keeps Roundup's key; until then, importing it twice makes duplicates.")
     caps = dict(zip(resource_list["id"], resource_list["capacity"])) if not resource_list.empty else {}
     known = set(resource_list["id"]) if not resource_list.empty else set()
     rows, skipped = [], 0

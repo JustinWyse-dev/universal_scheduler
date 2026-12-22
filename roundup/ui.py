@@ -751,9 +751,11 @@ class AdminStore(rstore.Store):
     """Roundup's store as an admin's session writes to it: the same store, not a copy. It shares the store's
     own attributes (connection, lock and anything added later), so its writes take turns with everyone
     else's. Rights are checked against the role the admin views as, as for anyone; the one difference is
-    the audit log, whose summary ends "(admin)". That mark is a hint, not proof (auth.ADMIN_MARK): a column of
-    its own (a store schema change) would make it one. Every audit line goes through Store._audit, so none
-    escapes the mark (tests/test_auth.py checks)."""
+    the audit log, whose summary ends "(admin)". That mark is a hint, not proof (auth.ADMIN_MARK); the log's own
+    column, by_admin, is the record (BY_ADMIN, read from the class, so the shared store's own writes stay
+    unmarked). Every audit line goes through Store._audit, so none escapes the mark (tests/test_auth.py checks)."""
+
+    BY_ADMIN = True  # each audit line it writes says so in the log's own column (store.Store.BY_ADMIN)
 
     def _audit(self, role, action, table, record_id, summary, *args, **kwargs):
         super()._audit(role, action, table, record_id, auth.admin_summary(summary), *args, **kwargs)
@@ -2840,6 +2842,7 @@ def source_label(ev) -> str:
             "equestrian_schedule": "Equestrian session sheet (imported file)"
                                    + (" and Outlook · NAC Equestrian" if " + " in str(ev["calendar"]) else ""),
             "school_district": f"{C.SCHOOL_DISTRICT_LABEL} schedule (manual import)",
+            "ski_coverage": "Ski lesson coverage sheet (imported file)",
             "roundup": "Planned in Roundup (a duty)"}.get(ev["source"], ev["source"])
 
 
@@ -2848,7 +2851,7 @@ def source_name(source: str) -> str:
     return {"outlook": "Outlook", "portal": "Salesforce", "group_estimates": "Salesforce", "lodge": "Booker25",
             "manual": "the manual drop", "ski_schedule": "the ski sheet",
             "equestrian_schedule": "the Equestrian session sheet", "school_district": "the school schedule",
-            "roundup": "Roundup"}.get(str(source), "its source")
+            "ski_coverage": "the lesson coverage sheet", "roundup": "Roundup"}.get(str(source), "its source")
 
 
 # A suggested next step for each kind of "needs attention" item.
@@ -3111,7 +3114,15 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     conflict = ev["event_id"] in ctx.conflict_ids
     if fit:
         _fit_said(ctx, ev, key)  # what its best fit's button did, even once the booking needs no one
+    from .views import ski_cover  # a ski sheet lesson: its own lists, must-rules and checks (views/ski_cover.py)
+    ski = plans_here(ctx) and ski_cover.is_sheet_lesson(ctx, ev)
+    ski_more = ski and (st_.rule_id in ("need_instructor", "need_staff")
+                        or bool(ski_cover.problems(ctx, ev)) or bool(ski_cover.checks(ctx, ev)))
+    if ski and fit and not ski_more:
+        ski_cover.said(ctx, ev, key, fit)  # what the Assign form under its lists did, now it needs no one
     if not st_.applies and not conflict:
+        if ski_more:
+            ski_cover.details(ctx, ev, key, fit)  # a Ready lesson the ski rules still hold something against
         return
     planner = plans_here(ctx)
     lines = [f"<div class='rb-fixbox-head'>{status_chip(st_, conflict)}"
@@ -3125,7 +3136,7 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
                 + "".join(lines) + "</div>", unsafe_allow_html=True)
     if st_.problem and ctx.view.role == "Volunteer":
         _volunteer_hand(ctx, ev, key)
-    if planner and st_.rule_id in ("need_instructor", "need_staff"):
+    if planner and not ski and st_.rule_id in ("need_instructor", "need_staff"):
         from . import needs as needs_mod
         free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
                                      str(ev.get("program_code") or "").split("/")[0], ctx.plans)
@@ -3158,6 +3169,8 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     elif planner and st_.rule_id == "need_horse":
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more horse{'s' if st_.count != 1 else ''} needed. "
                     "The Horses tab on the Equestrian page shows which horses are free.", unsafe_allow_html=True)
+    if ski_more:
+        ski_cover.details(ctx, ev, key, fit)  # its problems and checks, then Who could cover (best fit first)
     label, url = sheet_link(ev)
     if url:
         st.link_button(label, url, icon=":material/open_in_new:", key=wkey("sheet", key, ev["event_id"]))
@@ -3319,8 +3332,9 @@ def plan_lines(ev, ctx: Context) -> list[tuple[str, str]]:
         cr = plans.change_requests
         hits = cr[(cr["target_record_id"].astype(str).isin([eid, str(ev["source_id"])]))
                   & ~cr["status"].isin(["Rejected", "Withdrawn", "Done"])]
-        for r in hits.to_dict("records"):
-            out.append(("request", f"Change request: {r['type']} ({r['status'].lower()})"))
+        for r in hits.to_dict("records"):  # in Prepare files' words: where the request is now
+            state = "waiting to go" if r["status"] == "Proposed" else "sent, waiting on Salesforce's admin"
+            out.append(("request", f"Change request: {r['type']} ({state})"))
     for r in planning.answers_on(plans, eid):
         out.append(("published", answer_line(ctx, r)))
     return out

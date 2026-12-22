@@ -268,8 +268,8 @@ viewing as Staff member · …"). Nobody else can switch: their role comes only 
 in the address is ignored on Azure, for admins too.
 
 - **What an admin changes** is saved as the role they're viewing as, with that role's rights, and
-  Assignments > Change log marks it **(admin)**. The log keeps no admin's name or address. Treat the mark as
-  a hint, not proof: a note someone types can end "(admin)" too.
+  Assignments > Change log marks it **(admin)**. The log keeps no admin's name or address. The words are a
+  hint (a note someone types can end "(admin)" too); the log's own column, `by_admin`, records it for certain.
 - **Volunteers stay unnamed.** With real data and volunteer names off (`ROUNDUP_SHOW_VOLUNTEER_NAMES`
   unset, the default), View as lists volunteers as "Volunteer 1", "Volunteer 2" and so on, and the header
   says only "Volunteer".

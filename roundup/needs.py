@@ -290,8 +290,8 @@ def sources_for(keys: tuple[str, ...], departments=None) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 FREE_COLUMNS = ["staff_id", "name", "role", "department", "status", "usual", "hours_this_week", "before", "after"]
 AT_WORK = "At work and free"
-BETWEEN = "Working today, free then (adds hours)"
-OFF_SHIFT = "Not working today (adds hours)"
+BETWEEN = "Working that day, free then (adds hours)"  # "that day": the booking may be days away
+OFF_SHIFT = "Not working that day (adds hours)"
 STATUS_ORDER = {AT_WORK: 0, BETWEEN: 1, OFF_SHIFT: 2}
 # Against the weekly hours kept in Roundup (planning.py); blank when the person has none on file.
 USUAL_YES = "Usually works then"

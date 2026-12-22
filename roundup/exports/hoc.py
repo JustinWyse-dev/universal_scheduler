@@ -145,7 +145,7 @@ def build(eq_rows: pd.DataFrame, occurrences: list[dict], first: date, last: dat
         name = f"{'; '.join(roles)} · {r['title']}"
         if r["kind"] == "private" and not rider_ok(r["title"]):
             built.problems.append(Problem(STOP, "A private lesson's name holds more than the rider's initials. "
-                                                "Re-import the sheet.", n))
+                                                "Ask the Roundup administrator to import the sheet again.", n))
         rec = {"opportunity_id": opp["opportunity_id"] if opp else "",
                "name": name, "start_date": str(r["date"])[:10], "start_time": start_t,
                "end_date": str(r["date"])[:10], "end_time": end_t, "needed": len(roles),
@@ -153,8 +153,8 @@ def build(eq_rows: pd.DataFrame, occurrences: list[dict], first: date, last: dat
                "key": f"RU-EQ-{str(r['date'])[:10].replace('-', '')}-{str(start_t).replace(':', '')}-{r['row']}"}
         rec["occurrence_id"] = existing.get((rec["opportunity_id"], f"{rec['start_date']} {start_t}", name), "")
         if not opp:
-            built.problems.append(Problem(STOP, f"No opportunity for “{r['kind']}” lessons. Add it to "
-                                                "HOC_OPPORTUNITIES in config.py (TO CONFIRM with the volunteer team).", n))
+            built.problems.append(Problem(STOP, f"No opportunity for “{r['kind']}” lessons in HandsOn Connect "
+                                                "yet. Ask the Roundup administrator to add it.", n))
         for fld in ("opportunity_id", "location_id", "coordinator_id"):
             if rec[fld] and not is_sf_id(rec[fld]):
                 built.problems.append(Problem(STOP, f"{fld.replace('_', ' ').capitalize()} isn't a Salesforce ID.", n))
