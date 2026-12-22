@@ -65,8 +65,8 @@ HELP: dict[str, Help] = {
          "Click a booking for its details.",
          "Use the tabs to compare the program's sheet with Outlook or Salesforce."),
         "The program sheets (ski, Equestrian), the shared Outlook calendars and Salesforce. Ski & Snowboard's Audit "
-        "tab lists where Salesforce and the ski sheet disagree, as of each one's last import; the sheet stays the "
-        "source."),
+        "tab lists where Salesforce and the ski sheet disagree, as of each one's last import (program managers and "
+        "Leadership have it); the sheet stays the source."),
     "ski-instructor": Help(
         "Which ski lessons still need an instructor, which shifts are open to pick up, and who teaches each lesson.",
         ("Check the days that need an instructor at the top.",
