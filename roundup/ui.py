@@ -2442,7 +2442,7 @@ MENU_HIDE = {
     "Volunteer": {"assign", "prepare", "sales", "team", "staff", "availability", "needs", "conflicts", "resources",
                   "calendar"},
 }
-MORE_ORDER = ["home", "find", "calendar", "programs", "my", "my-availability", "needs", "assign", "team",
+MORE_ORDER = ["home", "find", "calendar", "programs", "my", "my-availability", "needs", "callout", "assign", "team",
               "availability", "sales", "conflicts", "staff", "resources", "prepare", "health"]
 
 

@@ -1660,7 +1660,8 @@ def free_staff(candidate: dict, people_by_id: dict[str, list[dict]], pool: pd.Da
                week_hours: dict[str, float], week_days: dict[str, set]) -> list[str]:
     """Qualified people who could take this booking without breaking a staff rule.
 
-    `people_by_id` maps staff_id -> that day's events for the person.
+    `people_by_id` maps staff_id -> that day's events for the person. Each person goes through _left_out, the
+    checks why_not also says in words.
     """
     pad_s, pad_e = padded_window(candidate)
     need_h = (pad_e - pad_s).total_seconds() / 3600
@@ -1669,23 +1670,67 @@ def free_staff(candidate: dict, people_by_id: dict[str, list[dict]], pool: pd.Da
     free = []
     for person in (pool.to_dict("records") if isinstance(pool, pd.DataFrame) else pool):
         sid = person["staff_id"]
-        evs = people_by_id.get(sid, [])
-        if any(e["event_type"] == "time off" for e in evs):
-            continue
-        timed_evs = [e for e in evs if not e["all_day"]]
-        if any(e["event_type"] not in C.SHIFT_EVENT_TYPES and staff_overlap(candidate, e) for e in timed_evs):
-            continue
-        on_shift = any(e["event_type"] in C.SHIFT_EVENT_TYPES and e["start"] <= pad_s and e["end"] >= pad_e
-                       for e in timed_evs)
-        if not on_shift:
-            limit = hour_limit(person)
-            if limit is not None and week_hours.get(sid, 0.0) + need_h > limit:
-                continue
-            days = week_days.get(sid, set())
-            if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and d not in days and len(days) >= 7 - min_off:
-                continue
-        free.append(sid)
+        if not _left_out(candidate, person, people_by_id.get(sid, []), week_hours.get(sid, 0.0),
+                         week_days.get(sid, set()), pad_s, pad_e, need_h, d, min_off)[0]:
+            free.append(sid)
     return free
+
+
+# Why free_staff leaves someone out (why_not): a code and what it is about. The words are the pages' own
+# (fixes.left_out): free_staff is outside the rule results' digest, and so is everything here.
+NOT_FREE_TIME_OFF, NOT_FREE_BUSY, NOT_FREE_HOURS, NOT_FREE_DAYS_OFF = "time off", "busy", "hours", "days off"
+
+
+def _left_out(candidate: dict, person: dict, evs: list[dict], hours: float, days: set, pad_s, pad_e,
+              need_h: float, d: date, min_off: int) -> tuple[str, object]:
+    """free_staff's checks for one person, in its order: the first that leaves them out and what it is about,
+    or ("", None) when none does."""
+    if any(e["event_type"] == "time off" for e in evs):
+        return NOT_FREE_TIME_OFF, None
+    timed_evs = [e for e in evs if not e["all_day"]]
+    busy = next((e for e in timed_evs if e["event_type"] not in C.SHIFT_EVENT_TYPES and staff_overlap(candidate, e)),
+                None)
+    if busy is not None:
+        return NOT_FREE_BUSY, busy
+    on_shift = any(e["event_type"] in C.SHIFT_EVENT_TYPES and e["start"] <= pad_s and e["end"] >= pad_e
+                   for e in timed_evs)
+    if not on_shift:
+        limit = hour_limit(person)
+        if limit is not None and hours + need_h > limit:
+            return NOT_FREE_HOURS, limit
+        if person["role"] not in C.NO_DAYS_OFF_RULE_ROLES and d not in days and len(days) >= 7 - min_off:
+            return NOT_FREE_DAYS_OFF, min_off
+    return "", None
+
+
+def why_not(candidate: dict, person: dict, evs: list[dict], week_hours: float, week_days: set) -> tuple[str, object]:
+    """Why free_staff leaves this person out of the candidate booking: (NOT_FREE_TIME_OFF, None), (NOT_FREE_BUSY,
+    the booking of theirs it runs into), (NOT_FREE_HOURS, their weekly limit) or (NOT_FREE_DAYS_OFF, the days off
+    a week they keep); ("", None) when it lists them. `evs` are their bookings that day, `week_hours` and
+    `week_days` their hours and the days they work that week (staff_week). The very checks free_staff runs
+    (_left_out), so a reason never disagrees with who it lists."""
+    pad_s, pad_e = padded_window(candidate)
+    return _left_out(candidate, person, evs, week_hours, week_days, pad_s, pad_e,
+                     (pad_e - pad_s).total_seconds() / 3600, candidate["start"].date(), min_days_off())
+
+
+def staff_week(events: pd.DataFrame, d: date) -> tuple[dict[str, list[dict]], dict[str, float], dict[str, set]]:
+    """What free_staff reads for a booking on day `d`, as needs.who_is_free works it out: each person's
+    bookings that day (explode_staff), and their hours and the days they work in its week (staff_daily_hours)."""
+    act = active(events)
+    day = act[(act["start"].dt.date <= d) & (act["end"].dt.date >= d)]
+    by_person: dict[str, list[dict]] = {}
+    for ev in explode_staff(day).to_dict("records") if not day.empty else []:
+        by_person.setdefault(ev["staff_id"], []).append(ev)
+    daily = staff_daily_hours(act)
+    hours: dict[str, float] = {}
+    days: dict[str, set] = {}
+    if not daily.empty:
+        wk = daily[daily["date"].apply(week_start) == week_start(d)]
+        hours = wk.groupby("staff_id")["hours"].sum().to_dict()
+        for r in wk.to_dict("records"):
+            days.setdefault(r["staff_id"], set()).add(r["date"])
+    return by_person, hours, days
 
 
 _CANDIDATE_CHECKS = (check_no_double_booked_programs, check_bike_sharing, check_program_vs_session,

@@ -5,7 +5,8 @@ MOD, trainings, intern administrivia), assignments of a person, horse, room, veh
 event (or one in place of another, or a new time), the horse roster and when a horse can't work,
 volunteer needs, change requests, export batches, exceptions approved and conflicts reviewed on the
 Conflicts page, rules changed there from the catalog's defaults, shift answers ("I'll be there" or "I
-can't make it"), open shifts offered to people, and the audit log.
+can't make it"), open shifts offered to people, hands up for an open one ("I can take this", "I can help"),
+and the audit log.
 
 - **Real data:** SQLite at `data/raw/roundup.db` (git-ignored, stays on this machine).
 - **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`. With
@@ -208,6 +209,14 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("status", "TEXT NOT NULL DEFAULT 'open'", "Status__c"),  # open | taken | passed | gone | filled | withdrawn
         ("offered_by_role", "TEXT", "Offered_By_Role__c"),
     ]),
+    "help_offers": ("Roundup_Help_Offer__c", [                 # "I can take this" / "I can help": a hand up
+        ("event_id", "TEXT NOT NULL", "Event_Key__c"),         # the booking with the open need
+        ("kind", "TEXT NOT NULL", "Need__c"),                  # instructor | staff | volunteers (needs.KINDS)
+        ("staff_id", "TEXT NOT NULL", "Staff__c"),             # whose hand it is (only their own)
+        ("status", "TEXT NOT NULL DEFAULT 'open'", "Status__c"),  # open | withdrawn. No note, no reason
+        ("by_role", "TEXT", "By_Role__c"),
+        ("volunteer", "INTEGER", "Volunteer__c"),              # 1: a volunteer's (counted, never named)
+    ]),
 }
 
 DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing", "schooling": "Horse schooling",
@@ -235,6 +244,10 @@ OFFER_FILLED = "filled"
 # What take_offer says: picked up, or why not (each worded on Home, views/offer.py).
 TAKE_OK, TAKE_TAKEN, TAKE_WITHDRAWN, TAKE_ANSWERED, TAKE_FILLED, TAKE_CANCELLED = (
     "ok", "taken", "withdrawn", "answered", "filled", "cancelled")
+# A hand up for an open need ("I can take this" from staff, "I can help" from a volunteer, offer_help): it tells
+# the program managers (or the volunteer team), who put the person on it as they would anyone. Only for
+# yourself, with nothing to write: no note and no reason.
+HELP_OPEN, HELP_WITHDRAWN = "open", "withdrawn"
 
 # What each "View as" role may change (section 7 of the build brief). Everything else is view only.
 # The Conflicts page needs three more: "review" (I'm on it, Not a problem), "rules" (Conflicts > Rules) and
@@ -639,6 +652,34 @@ class Store:
                 raise
         return new_id
 
+    def decline_shifts(self, role: str, own_staff_id: str, staff_id: str, event_ids,
+                       summaries: dict | None = None, volunteer: bool | None = None) -> list[int]:
+        """Someone called out: "can't make it" for each of these shifts at once, as a manager marks it on the
+        Someone called out page (views/callout.py). One transaction: every answer is written, or none is. The
+        same write as confirm_shift (state "declined", no note and no reason; the audit log's line for each is
+        `summaries[event_id]`, else "Can't make it: <event id>"). A shift whose answer still standing is already
+        "can't make it" is left as it is, so a cover found since stays found (avail.cover). Returns the new
+        answers' ids."""
+        own = bool(staff_id) and staff_id == own_staff_id and can(role, "confirm")
+        if not (can(role, "confirmations") or own):
+            raise NotAllowed(f"{role} can only answer for their own shifts")
+        sid, said = str(staff_id), summaries or {}
+        out: list[int] = []
+        with self._lock:
+            try:
+                for eid in dict.fromkeys(str(e) for e in event_ids if str(e)):
+                    if self._said_no(sid, eid):
+                        continue
+                    out.append(self._answer(role, sid, eid, DECLINED, "", volunteer,
+                                            said.get(eid) or f"Can't make it: {eid}"))
+                if out:
+                    self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return out
+
     def _answer(self, role: str, staff_id: str, event_id: str, state: str, note: str, volunteer: bool | None,
                 summary: str) -> int:
         """Write one answer (the caller holds the lock and commits): the older one is replaced, note cleared."""
@@ -832,6 +873,48 @@ class Store:
             self._bump()
             self.conn.commit()
             return len(rows)
+
+    # -- a hand up for an open need ("I can take this", "I can help") ----------
+    def offer_help(self, role: str, own_staff_id: str, event_id: str, kind: str, summary: str = "",
+                   volunteer: bool = False) -> int:
+        """Someone says they can take an open shift ("I can take this") or help on a volunteer spot ("I can
+        help"): one row for the program managers (or the volunteer team) to act on. Only for themselves (the
+        right to answer their own shifts), with nothing written: no note, no reason. Said again while it stands,
+        it stays the one hand. Returns its row id. `summary` words the audit log, which never names a volunteer."""
+        if kind not in OFFER_KINDS:
+            raise ValueError(f"kind must be one of {OFFER_KINDS}")
+        sid, eid = str(own_staff_id or ""), str(event_id)
+        if not (sid and can(role, "confirm")):
+            raise NotAllowed(f"{role} can only say so for themselves")
+        with self._lock:
+            row = self.conn.execute("SELECT id FROM help_offers WHERE event_id = ? AND kind = ? AND staff_id = ? "
+                                    "AND status = ?", (eid, kind, sid, HELP_OPEN)).fetchone()
+            if row is not None:
+                return int(row[0])
+            try:
+                cur = self.conn.execute(
+                    "INSERT INTO help_offers (event_id, kind, staff_id, status, by_role, volunteer, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (eid, kind, sid, HELP_OPEN, role, int(bool(volunteer)), _now()))
+                new_id = int(cur.lastrowid)
+                self._audit(role, "added", "help_offers", new_id,
+                            summary or f"{'A volunteer' if volunteer else 'Someone'} can help with {eid}")
+                self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return new_id
+
+    def withdraw_help(self, role: str, own_staff_id: str, row_id: int, summary: str = "") -> None:
+        """Take a hand back down: only the person whose hand it is. One already down stays as it is."""
+        with self._lock:
+            row = self.get("help_offers", row_id)
+            if row is None or row["status"] != HELP_OPEN:
+                return
+            if not (own_staff_id and str(row["staff_id"]) == str(own_staff_id) and can(role, "confirm")):
+                raise NotAllowed(f"{role} can only take back their own")
+            self.update("help_offers", int(row_id), role, summary or f"Took it back: {row['event_id']}",
+                        action="withdrawn", check=False, status=HELP_WITHDRAWN)
 
 
 # ---------------------------------------------------------------------------

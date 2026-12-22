@@ -16,7 +16,7 @@ from roundup import avail  # noqa: E402
 from roundup import config as C  # noqa: E402
 from roundup import help as page_help  # noqa: E402  (the alias keeps Python's own help() in reach)
 from roundup import ui  # noqa: E402
-from roundup.views import (assign, availability, calendar_view, conflicts, health, home, my_availability,
+from roundup.views import (assign, availability, calendar_view, callout, conflicts, health, home, my_availability,
                           my_schedule, needs, prepare, programs, resources, sales, staff, team_availability, tv)
 from roundup.views import search as find  # noqa: E402
 
@@ -44,6 +44,10 @@ def page_programs():
 
 def page_needs():
     needs.render(ctx)
+
+
+def page_callout():
+    callout.render(ctx)
 
 
 def page_my():
@@ -102,9 +106,15 @@ FOR_WHOM = {"Leadership": "leadership", "Program manager": "program managers",
             "Group reservations": "the group reservations team"}
 
 
+# Pages only a role with a right of its own may use (store.RIGHTS), besides the ones ui.MENU_HIDE leaves out:
+# closed to every other role, and in no menu of theirs. Someone called out marks people out and assigns cover.
+NEEDS_RIGHT = {"callout": "assignments"}
+
+
 def page_closed(key: str) -> None:
-    """A page this role never needs (ui.MENU_HIDE), opened from an old link or a typed address. It stays closed:
-    it says who the page is for and the way Home, and draws nothing of the page itself."""
+    """A page this role never needs (ui.MENU_HIDE, or NEEDS_RIGHT without the right), opened from an old link or
+    a typed address. It stays closed: it says who the page is for and the way Home, and draws nothing of the page
+    itself."""
     name = pages[key].title.split(" (")[0]  # without the menu's count, as in "Conflicts (3)"
     roles = [r for r, sections in ui.MENUS.items() if any(key in keys for _, keys in sections)]
     words = [FOR_WHOM.get(r, r) for r in roles]
@@ -130,6 +140,8 @@ def make_pages(n_conflicts: int, n_approvals: int = 0) -> dict[str, st.Page]:
         "programs": st.Page(page_programs, title="Program schedules", icon=":material/view_timeline:",
                             url_path="programs"),
         "needs": st.Page(page_needs, title="Open needs", icon=":material/person_search:", url_path="needs"),
+        "callout": st.Page(page_callout, title="Someone called out", icon=":material/person_off:",
+                           url_path="callout"),
         "my": st.Page(page_my, title="My schedule", icon=":material/person:", url_path="my"),
         "my-availability": st.Page(page_my_availability, title="My availability", icon=":material/event_available:",
                                    url_path="my-availability"),
@@ -181,11 +193,12 @@ if ctx.view.role == C.DISPLAY_ROLE:
 # its own pages first and the rest under "More pages". A page a role never needs (ui.MENU_HIDE) stays
 # closed to it, whatever the address says.
 nav = st.navigation(list(pages.values()), position="hidden")
-ui.page_menu(menu_box, ctx, pages, nav.url_path)
+shut = {k for k, right in NEEDS_RIGHT.items() if not ctx.can(right)}
+ui.page_menu(menu_box, ctx, {k: p for k, p in pages.items() if k not in shut}, nav.url_path)
 # Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.
 st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
 ui.header(ctx)
-hidden = ui.MENU_HIDE.get(ctx.view.role, set())
+hidden = ui.MENU_HIDE.get(ctx.view.role, set()) | shut
 closed = next((k for k in hidden if k in pages and pages[k].url_path == nav.url_path), "")
 if closed:
     page_closed(closed)

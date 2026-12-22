@@ -41,7 +41,7 @@ import pandas as pd
 from . import avail, catalog, groupsplan, offers, people, planning, readiness, rules, rulesettings, skisync
 from . import config as C
 from . import needs as needs_mod
-from .store import OFFER_FILLED, OFFER_GONE, OFFER_OPEN
+from .store import HELP_OPEN, OFFER_FILLED, OFFER_GONE, OFFER_OPEN
 
 SHIFT_DAYS = C.MY_SCHEDULE_DAYS   # shifts to confirm: the next two weeks, as My schedule shows
 NO_INSTRUCTOR_DAYS = 7            # a program manager's lessons with nobody to teach them
@@ -517,6 +517,73 @@ def _declined(ctx, found: list[tuple[dict, dict]], now: datetime, volunteers: bo
     return out
 
 
+HANDS_DAYS = 14  # hands up for bookings this far ahead ("I can take this", "I can help")
+
+
+def _hands(ctx, events: pd.DataFrame, now: datetime, *, volunteers: bool) -> list[Todo]:
+    """Someone said "I can take this" (or a volunteer "I can help", views/callout.hand_up) on a booking that
+    still needs that and hasn't started: one row per booking, to put them on it. A volunteer is counted, never
+    named. Gone once the need is filled (by them or anyone), the booking starts, they're put on it, say they
+    can't make it, or take it back."""
+    db = getattr(ctx, "store", None)
+    if db is None or events is None or events.empty:
+        return []
+    up = db.rows("help_offers", status=HELP_OPEN)
+    kinds = ("volunteers",) if volunteers else ("instructor", "staff")
+    up = up[up["kind"].isin(kinds)] if not up.empty else up
+    if up.empty:
+        return []
+    today = now.date()
+    soon = _not_over(events, now, HANDS_DAYS)
+    by_id = {str(e["event_id"]): e for e in soon[soon["start"] > pd.Timestamp(now)].to_dict("records")}
+    vols = _volunteers(ctx)
+    out = []
+    for eid, grp in up.groupby("event_id", sort=False):
+        ev = by_id.get(str(eid))
+        if ev is None or not any(k in kinds for k, _, _ in needs_mod.needs_of(ev)):
+            continue
+        said_no = set(planning.declined_by(ev))
+        ids = [s for s in dict.fromkeys(grp["staff_id"].astype(str))
+               if s not in said_no and not planning.on_it(ev, s)]
+        if not ids:
+            continue
+        d = pd.Timestamp(ev["start"]).date()
+        item = Todo(key=f"hands-{eid}", title="", detail=_event_line(ev), when=day_words(d, today),
+                    due=pd.Timestamp(ev["start"]).to_pydatetime(), urgency=urgency(d, today), count=len(ids),
+                    event_ids=(str(eid),))
+        if volunteers:
+            them = "the volunteer" if len(ids) == 1 else f"the {len(ids)} volunteers"
+            item.title = f"Offer {ev['title']} to {them} who can help"
+            item.icon, item.page, item.params = "volunteer", "needs", {"offer": str(eid)}
+            item.label = "Offer it to them"
+        else:
+            if len(ids) == 1:
+                item.title = f"Assign {_who(ctx, ids[0], vols, start=False)} to {ev['title']}"
+                said = f"{_who(ctx, ids[0], vols)} says they can take it"
+            else:
+                item.title = f"Pick who takes {ev['title']}"
+                said = f"{plural(len(ids), 'person', 'people')} say they can take it"
+            item.detail = f"{said} · {item.detail}"
+            item.icon, item.action, item.page, item.params, item.label = ("teach", "assign", "assign",
+                                                                          {"event": str(eid)}, "Assign")
+        out.append(item)
+    return out
+
+
+def _with_hands(declined: list[Todo], hands: list[Todo]) -> list[Todo]:
+    """A shift someone can't make that someone else says they can take is one row, the hand's, saying both
+    ("Pat E. can't make it · Sky L. says they can take it · 9:00 AM–11:00 AM · The Ranch")."""
+    taken = {t.event_ids[0] for t in hands}
+    left = {}
+    for t in declined:
+        if t.event_ids and t.event_ids[0] in taken:
+            left.setdefault(t.event_ids[0], []).append(t.detail)
+    for h in hands:
+        if h.event_ids[0] in left:
+            h.detail = " · ".join([*left[h.event_ids[0]], h.detail])
+    return [t for t in declined if not (t.event_ids and t.event_ids[0] in taken)] + hands
+
+
 def _not_over(events: pd.DataFrame, now: datetime, days: int) -> pd.DataFrame:
     """Active events not over yet that start by the end of the `days`-th day (one under way still counts)."""
     if events.empty:
@@ -650,7 +717,8 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     waiting = avail.waiting_for(ctx, now)
     out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None, _drafts(waiting, today))
            if t is not None]
-    found = _declined(ctx, waiting["cover"], now, volunteers=False)
+    found = _with_hands(_declined(ctx, waiting["cover"], now, volunteers=False),
+                        _hands(ctx, scoped, now, volunteers=False))
     out += found
     skip = {i for t in found for i in t.event_ids}
     out += _no_instructor(ctx, scoped, now, NO_INSTRUCTOR_DAYS, skip, manager=True)
@@ -676,7 +744,8 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None,
                        _drafts(waiting, today) if ctx.can("publish") else None) if t is not None]
     plans = ctx.can("assignments")
-    covered = _declined(ctx, waiting["cover"], now, volunteers=False) if plans else []
+    covered = (_with_hands(_declined(ctx, waiting["cover"], now, volunteers=False),
+                           _hands(ctx, ctx.snap.events, now, volunteers=False)) if plans else [])
     out += covered
     if not v.empty:
         mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
@@ -723,8 +792,9 @@ def _volunteer_team(ctx, now: datetime) -> list[Todo]:
     # Every program's spots, as Open needs lists them: the volunteer team fills them all.
     spots = _volunteer_spots(ctx, ctx.snap.events, now, team=True)
     out += [spots] if spots else []
-    out += _declined(ctx, avail.cover(ctx.plans, ctx.snap.events, now, volunteer_ids=_volunteers(ctx),
-                                      volunteers=True), now, volunteers=True)
+    out += _with_hands(_declined(ctx, avail.cover(ctx.plans, ctx.snap.events, now, volunteer_ids=_volunteers(ctx),
+                                                  volunteers=True), now, volunteers=True),
+                       _hands(ctx, ctx.snap.events, now, volunteers=True))
     # (Nothing to approve: a volunteer's availability is an offer and needs no approval, store.SELF_APPROVED.)
     out += _follow_up(ctx, "volunteers", None, today)
     hoc = _hoc_file(ctx, ctx.snap.events, today)
@@ -788,8 +858,9 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
 # then a lesson with no instructor, then approvals, drafts, conflicts (and double-bookings), lodge turnovers and
 # holds, follow-ups (and the HandsOn Connect file), and volunteer spots. Anything else (a person's own shifts
 # and availability) after them.
-KIND_ORDER = (("declined-", 0), ("noinst-", 1), ("approve", 2), ("drafts", 3), ("conflicts", 4), ("lead-approve", 4),
-              ("double-", 4), ("turnovers", 5), ("holds", 5), ("follow-", 6), ("hoc", 6), ("vol-spots", 7))
+KIND_ORDER = (("declined-", 0), ("hands-", 0), ("noinst-", 1), ("approve", 2), ("drafts", 3), ("conflicts", 4),
+              ("lead-approve", 4), ("double-", 4), ("turnovers", 5), ("holds", 5), ("follow-", 6), ("hoc", 6),
+              ("vol-spots", 7))
 OTHER_KINDS = 8
 
 
