@@ -48,14 +48,31 @@ def test_participants_are_initials_groups_or_counts_never_names():
     assert people.participants(_ev(event_type="staff shift")) == []
 
 
-def test_glance_is_short_and_never_repeats_the_group_in_the_title():
+def test_glance_is_short_and_never_names_again_whoever_the_title_names():
+    """Shown after the title, glance never says again whom the title already names: a group (nor "group" in its
+    place) or a lesson's initials (the owner, Dec 21: "Snowboard lesson · N.W. · Sawyer T. · N.W." is sloppy)."""
     ev = _ev(staff=["sawyer-tamarack", "remy-aspen"], group_name="Sample Charter Academy")
     text = people.glance(people.who(ev, ROSTER), ev["title"])
-    assert text == "Sawyer T. · Vol: Remy A. · group"
+    assert text == "Sawyer T. · Vol: Remy A."
     lesson = _ev(title="PB - Q.M.", event_type="individual lesson", staff=["sawyer-tamarack"])
-    assert people.glance(people.who(lesson, ROSTER), lesson["title"]) == "Sawyer T. · Q.M."
+    assert people.glance(people.who(lesson, ROSTER), lesson["title"]) == "Sawyer T."
+    for style in ("md", "html"):
+        assert "Q.M." not in people.glance(people.who(lesson, ROSTER), lesson["title"], style=style), style
+    # In any case; what the title doesn't say still shows ("12 of 15", "1 participant").
+    seats = _ev(title="AR - sample charter academy", group_name="Sample Charter Academy", booked=12.0, capacity=15.0)
+    assert people.glance(people.who(seats, ROSTER), seats["title"]) == "12 of 15"
+    unnamed = _ev(title="PB - lesson", event_type="individual lesson", staff=["sawyer-tamarack"])
+    assert people.glance(people.who(unnamed, ROSTER), unnamed["title"]) == "Sawyer T. · 1 participant"
+    assert people.named_in("Q.M.", "PB - Q.M.") and not people.named_in("12 of 15", "AR - Sample")
+    # A head count the title says ("2 riders") isn't said again; one it doesn't say is, whole: "12 riders" isn't 2.
+    assert people.named_in("2", "Group lesson · 2 riders") and not people.named_in("2", "Group lesson · 12 riders")
+    assert people.glance({"teach": ["Sawyer T."], "part": ["2"]}, "Group lesson · 2 riders") == "Sawyer T."
+    assert people.glance({"teach": ["Sawyer T."], "part": ["2"]}, "Group lesson · 12 riders") == "Sawyer T. · 2"
+    # With no title before it, nothing is said twice: everyone is listed.
+    assert people.glance(people.who(lesson, ROSTER)) == "Sawyer T. · Q.M."
     many = {"teach": ["A", "B", "C", "D"], "vol": [], "part": []}
     assert people.glance(many) == "A, B +2"
+    assert people.glance({"teach": ["A", "B"], "vol": ["C"], "part": ["D"]}, kinds=("teach",)) == "A, B"
 
 
 def test_glance_draws_icons_never_emoji():
