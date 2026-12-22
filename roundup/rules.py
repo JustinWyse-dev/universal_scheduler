@@ -889,16 +889,27 @@ CLOSURE = "closure"
 CLOSED_PLACE_TYPES = ("room", "lodge room", "area")
 _CLOSED_HEAD = re.compile(r"^\s*(?:closed|closure)\b\s*[-–:]?\s*", re.I)
 _CLOSED_WORDS = re.compile(r"\b(?:rooms?\s+)?(?:(?:is|are)\s+)?closed\b", re.I)
+# What may join the places a closure names ("MPR2 and MPR3", "MPR2, The Hub & MPR3"): nothing said about why.
+_PLACE_JOINS = re.compile(r"(?<![\w-])(?:and|the)(?![\w-])|[,&+/]", re.I)
 
 
 def closure_reason(ev, place: str = "") -> str:
-    """What a closure says about itself in a few words: its title without "CLOSED -", the place `place` and the
-    word "closed" ("CLOSED - MPR2: floor refinishing" -> "floor refinishing", "MPR2 closed for cleaning" -> "for
-    cleaning"), or "" when it says nothing more ("Room closed - MPR3")."""
+    """What a closure says about itself in a few words: its title without "CLOSED -", the places it names (`place`
+    and its rooms) and the word "closed", and when its places come before a colon, what follows it ("CLOSED - MPR2:
+    floor refinishing" and "CLOSED - MPR2 and MPR3: floor refinishing" -> "floor refinishing", "MPR2 closed for
+    cleaning" -> "for cleaning"), or "" when it says nothing more ("Room closed - MPR3")."""
     text = _CLOSED_HEAD.sub("", str(ev.get("title") or ""), count=1)
-    if place:
-        text = re.sub(rf"(?<![\w-]){re.escape(place)}(?![\w-])", " ", text, flags=re.I)
-    text = re.sub(r"\s+([:;,.])", r"\1", " ".join(_CLOSED_WORDS.sub(" ", text).split()))
+    rooms = ev.get("rooms")
+    names = {str(place), *(str(r) for r in (rooms if isinstance(rooms, (list, tuple)) else ()))} - {""}
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", " ", text, flags=re.I)
+    text = _CLOSED_WORDS.sub(" ", text)
+    head, colon, tail = text.partition(":")
+    if colon and not _PLACE_JOINS.sub(" ", head).strip(" -–;,."):
+        text = tail  # only the places came before the colon
+    if not _PLACE_JOINS.sub(" ", text).strip(" -–:;,."):
+        return ""  # nothing but the places and what joins them
+    text = re.sub(r"\s+([:;,.])", r"\1", " ".join(text.split()))
     return text.strip(" -–:;,.")
 
 

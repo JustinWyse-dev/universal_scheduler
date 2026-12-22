@@ -550,6 +550,11 @@ def test_closure_reason_in_a_few_words():
     assert why("Board Room is closed", "Board Room") == ""
     assert why("CLOSED - Building maintenance") == "Building maintenance"
     assert why("CLOSED") == ""
+    # A closure of several rooms: what it says after them, never the other room's name.
+    two = {"title": "CLOSED - MPR2 and MPR3: floor refinishing", "rooms": ["MPR2", "MPR3"]}
+    assert rules.closure_reason(two, "MPR2") == rules.closure_reason(two, "MPR3") == "floor refinishing"
+    assert rules.closure_reason({"title": "Unavailable: MPR2, MPR3", "rooms": ["MPR2", "MPR3"]}, "MPR3") == "Unavailable"
+    assert rules.closure_reason({"title": "Closure: MPR2 & The Hub", "rooms": ["MPR2", "The Hub"]}, "The Hub") == ""
 
 
 def test_closed_days_are_red_days_and_center_closures_by_their_own_date(monkeypatch):
