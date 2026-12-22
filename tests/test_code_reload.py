@@ -118,3 +118,43 @@ def test_roundup_records_the_code_it_loaded_including_app_py():
     import roundup
     assert roundup.LOADED_STAMP == code_reload.code_stamp()
     assert any(path.replace("\\", "/").endswith("../app.py") for path, _, _ in roundup.LOADED_STAMP)
+
+
+def test_a_stamp_never_taken_or_no_longer_on_disk_is_stale():
+    """code_reload.stale: for a fragment, which reruns without app.py (so drop_stale_modules never runs for it)."""
+    now = code_reload.code_stamp()
+    assert code_reload.stale(None)
+    assert not code_reload.stale(now)
+    assert code_reload.stale(now[1:])  # a file added or removed since
+    assert code_reload.stale(tuple((path, size + 1, at) for path, size, at in now))  # one edited
+
+
+def test_the_tv_board_reruns_the_whole_app_once_for_each_new_stamp(monkeypatch):
+    """The TV board's fragment looks for new code itself (views/tv._follow_new_code): new code on disk reruns the
+    whole app once, so app.py loads it. Only once it is the same at two refreshes in a row (a pull still writing
+    its files is never loaded half done), and never twice for one stamp, so code that can't load can't make it
+    go round."""
+    from types import SimpleNamespace
+
+    from roundup.views import tv as tv_view
+    reruns: list[str] = []
+    monkeypatch.setattr(tv_view, "st", SimpleNamespace(session_state={},
+                                                       rerun=lambda scope="fragment": reruns.append(scope)))
+    on_disk = [tv_view._LOADED]
+    monkeypatch.setattr(tv_view.code_reload, "code_stamp", lambda *a, **k: on_disk[0])
+
+    def refreshes(n: int) -> list[str]:
+        for _ in range(n):
+            tv_view._follow_new_code()
+        return reruns
+
+    assert refreshes(2) == []  # the code the board was loaded from
+    on_disk[0] = (("views/tv.py", 1, 2),)
+    assert refreshes(1) == []  # just seen: a pull may still be writing files
+    assert refreshes(3) == ["app"]  # the same at the next refresh: once, the whole app, whatever the rerun brought
+    for size in (3, 4, 5):  # a pull still being written: new at every refresh
+        on_disk[0] = (("views/tv.py", size, 2),)
+        assert refreshes(1) == ["app"]
+    assert refreshes(1) == ["app", "app"]  # done: once more
+    monkeypatch.setattr(tv_view, "_LOADED", None)  # a board loaded before the stamp existed counts as old
+    assert refreshes(2) == ["app", "app"]  # still once for the stamp on disk

@@ -22,7 +22,7 @@ import html
 import pandas as pd
 import streamlit as st
 
-from .. import icons, offers, planning, rules, ui
+from .. import away, icons, offers, planning, rules, ui
 from .. import store as rstore
 from . import answer
 
@@ -140,13 +140,60 @@ def _ask(offer_id: int) -> None:
     st.session_state[PICK] = int(offer_id)
 
 
-def still_free(store: rstore.Store, role: str, mode: str):
+def schedule_now(store: rstore.Store, mode: str, staff_id: str = "", event_id: str = ""):
+    """What take_offer's re-checks (`still_free`, `still_needed_now`) read. They run inside the store's lock,
+    where every other writer waits, so the work is done here, before it: the schedule loaded (from the cache,
+    ui.load), Roundup's published plans and their fingerprint read as one picture (Store.reading), and, given the
+    person picking it up and the shift, the rows that answer for it merged.
+
+    Returns `now(event_id, person="")`: (the rows, the plans). Inside the lock it only asks the fingerprint:
+    unchanged, what was merged here stands; changed (a write landed in between), it reads the plans again and
+    merges only those rows. The rows: the shift, the bookings of `staff_id` and of `person` and any a published
+    plan puts them on, and the time-off entries (away.mark reads them), each as the whole schedule's merge has
+    it. Published plans only: the people asked see nothing else (only a staff member or a volunteer picks a shift
+    up, and neither sees drafts)."""
+    snap = ui.load(mode)[0]
+    base, staff = snap.events, snap.staff
+    ids = base["event_id"].astype(str) if not base.empty else None
+    time_off = base["event_type"] == away.TIME_OFF if not base.empty else None
+
+    def rows(eid: str, people: tuple[str, ...], plans: planning.Plans) -> pd.DataFrame:
+        if base.empty:
+            return planning.merge(base, plans, staff)
+        keep = (ids == eid) | time_off
+        a = plans.assignments
+        for sid in people:
+            put_on = set(a.loc[a["value"].astype(str) == sid, "event_id"].astype(str)) if not a.empty else ()
+            keep = keep | planning.on_mask(base, sid) | ids.isin(put_on)
+        return planning.merge(base[keep], plans, staff)
+
+    with store.reading():
+        seen = [store.fingerprint(), planning.Plans.from_store(store).published_only(), {}]
+
+    def now(event_id: str, person: str = "") -> tuple[pd.DataFrame, planning.Plans]:
+        fp = store.fingerprint()
+        if fp != seen[0]:  # written since: the plans as they are now, and nothing merged before stands
+            seen[:] = [fp, planning.Plans.from_store(store).published_only(), {}]
+        key = (str(event_id), tuple(dict.fromkeys(str(p) for p in (staff_id, person) if p)))
+        if key not in seen[2]:
+            seen[2][key] = rows(*key, seen[1])
+        return seen[2][key], seen[1]
+
+    if event_id:
+        now(event_id)
+    return now
+
+
+def still_free(store: rstore.Store, mode: str, now=None):
     """The re-check take_offer runs just before it writes: the schedule as it is now (other people may have
-    changed it since the page was drawn), asked whether the person still has nothing else then."""
+    changed it since the page was drawn), asked whether the person still has nothing else then. `now`: what
+    `schedule_now` gave, shared with `still_needed_now`."""
+    now = now or schedule_now(store, mode)
+
     def busy(staff_id: str, event_id: str) -> str:
-        snap, _, _, plans = ui.load_planned(mode, role, store)
-        hit = snap.events[snap.events["event_id"].astype(str) == str(event_id)]
-        return "" if hit.empty else offers.clash(snap.events, plans, staff_id, hit.iloc[0])
+        events, plans = now(event_id, staff_id)
+        hit = events[events["event_id"].astype(str) == str(event_id)]
+        return "" if hit.empty else offers.clash(events, plans, staff_id, hit.iloc[0])
     return busy
 
 
@@ -162,13 +209,17 @@ def _fresh(store: rstore.Store, mode: str, event_ids) -> dict[str, dict]:
     return {str(e["event_id"]): e for e in hit.to_dict("records")}
 
 
-def still_needed_now(store: rstore.Store, mode: str):
+def still_needed_now(store: rstore.Store, mode: str, now=None):
     """The other re-check take_offer runs before it writes: how many more of that kind the shift needs now,
     with published plans only (None: cancelled or gone). Filled another way since it was offered (published),
-    the offer closes for everyone asked and the person is told so; a draft leaves it open."""
+    the offer closes for everyone asked and the person is told so; a draft leaves it open. `now`: what
+    `schedule_now` gave, shared with `still_free`."""
+    now = now or schedule_now(store, mode)
+
     def needed(event_id: str, kind: str) -> int | None:
-        ev = _fresh(store, mode, [event_id]).get(str(event_id))
-        return None if ev is None else offers.still_needed(ev, kind)
+        events, _ = now(event_id)
+        hit = events[(events["event_id"].astype(str) == str(event_id)) & (events["status"] != "cancelled")]
+        return None if hit.empty else offers.still_needed(hit.to_dict("records")[0], kind)
     return needed
 
 
@@ -206,9 +257,10 @@ TAKE_WORDS = {
 def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str,
           event_id: str = "", spot: tuple | None = None) -> None:
     st.session_state.pop(PICK, None)
+    now = schedule_now(store, mode, own, event_id)  # before take_offer takes the store's lock
     try:
-        got = store.take_offer(role, own, offer_id, what=words, who=who, busy=still_free(store, role, mode),
-                               needed=still_needed_now(store, mode))
+        got = store.take_offer(role, own, offer_id, what=words, who=who, busy=still_free(store, mode, now),
+                               needed=still_needed_now(store, mode, now))
     except rstore.NotFree as e:
         _say(False, f"You can't take {words}: {e}. Nothing was changed, and the offer stays open.", spot)
         return

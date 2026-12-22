@@ -21,23 +21,43 @@ Roundup's Home (`home_address`) for anyone walking past to type into a phone.
 
 What may appear (see roundup/tv.py): instructor names, rider initials, head counts and horse names only;
 in the shifts band, only what a booking is and what it still needs, counted.
+
+It stays up and says when it can't. A write in Roundup reaches it within C.TV_REFRESH_SECONDS (the plans and
+their fingerprint are read as one picture, ui.load_planned). After a code pull it reruns the whole app once, so
+it runs the new code (`_follow_new_code`). A refresh that fails keeps the last board on the wall (the log says
+only what kind of error it was), and a board that has stopped refreshing says "Not refreshed since 4:25 PM" in
+place of "Live" (the clock's script checks every second).
 """
 from __future__ import annotations
 
 import html
 import ipaddress
+import logging
 import re
+from dataclasses import dataclass
 from datetime import datetime
 
 import streamlit as st
 
-from .. import auth, data, offers, rules, theme, tv, ui
+import roundup
+
+from .. import auth, code_reload, data, offers, rules, theme, tv, ui
 from .. import config as C
 
 PAGE = "tv"
 TITLE = "Ski & Snowboard"
 EVERY = "Every program"
 COLUMNS = ("Time", "Lesson", "Instructor", "Who", "Where")
+_LOG = logging.getLogger(__name__)
+# The code this copy of the board was loaded from (roundup/__init__.py): its fragment reruns without app.py, so it
+# looks for newer code itself (`_follow_new_code`).
+_LOADED = getattr(roundup, "LOADED_STAMP", None)
+RELOAD_KEY = "_tv_reload_for"  # the code stamp the board last reran the app for (once per stamp)
+NEW_CODE_KEY = "_tv_new_code"  # new code seen on disk at the last refresh, not run yet (its stamp)
+# Under the clock on a TV (kiosk) when every visitor has a sample store of their own (C.DEMO_STORE "private"):
+# a change made in another browser is in that browser's copy, so it never reaches this board.
+PRIVATE_NOTE = ("This copy gives each visitor their own sample, so changes made elsewhere don't reach this "
+                "board.")
 
 
 # ---------------------------------------------------------------------------
@@ -259,14 +279,19 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
                stale_minutes: float | None = None, per_page: int | None = None,
                page_seconds: int | None = None, now: datetime | None = None, title: str = TITLE,
                source: str = "Ski sheet", shifts: list[tv.Shift] | None = None,
-               changes: tv.Changes | None = None, last_change: str = "", home: str = "") -> str:
+               changes: tv.Changes | None = None, last_change: str = "", home: str = "", note: str = "") -> str:
     """The whole board. Pure, so tests can read exactly what goes on the wall (with no `now`, Utah's clock).
     `changes`: what changed in Roundup while the wall was up (tv.track); `last_change`: "Last change in
-    Roundup 6:10 PM"; `home`: the short address of Roundup's Home for the shifts band (`home_address`).
+    Roundup 6:10 PM"; `home`: the short address of Roundup's Home for the shifts band (`home_address`); `note`: a
+    small line under the clock (PRIVATE_NOTE), '' for none.
+
+    The board carries when it was built (data-refreshed-ms, on the same clock as data-now-ms) and how often it
+    refreshes (data-refresh-seconds): once three refreshes have been missed, the clock's script puts "Not
+    refreshed since 4:25 PM" in place of "Live · refreshed …", so a wall that stopped never claims to be live.
 
     `per_page`: how much a page holds (tv.pages). By default C.TV_ROWS_PER_PAGE, less one for each band above or
-    below the lessons (out of date, no instructor, shifts to pick up): each takes about a row's height or more,
-    and without it a plain row's two lines had no air above or below them."""
+    below the lessons (out of date, no instructor, shifts to pick up) and for the note under the clock: each takes
+    about a row's height or more, and without it a plain row's two lines had no air above or below them."""
     now = now or data.mountain_now()
     stale = ""
     if stale_minutes:
@@ -277,7 +302,7 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
                  f"the {source.lower()} behind it is {age} old. Changes since then aren't shown.</div>")
     needs = _needs_band(board.needs)
     band = _shifts_band(shifts or [], now, changes=changes, home=home)
-    bands = sum(1 for x in (stale, needs, band) if x)
+    bands = sum(1 for x in (stale, needs, band, note) if x)
     cap = max(1, per_page or (C.TV_ROWS_PER_PAGE - bands))
     screens = tv.pages(board.rows, cap)
     n = len(screens)
@@ -313,9 +338,15 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
     # no such time worth showing (its date would only make a live wall look old).
     changed = f"<small class='tv-changed'>{_e(last_change)}</small>" if last_change else ""
     asof = "" if sample else f"<small>{_e(source)} as of {_e(as_of)}</small>"
-    # The server's Utah time, so the clock in the browser keeps it even when the screen's own clock is off.
+    aside = f"<small class='tv-note'>{_e(note)}</small>" if note else ""
+    # "Live · refreshed 4:25:30 PM": the time changes at every reload. Its words are the script's to change.
+    live = (f"<small class='tv-live'><i aria-hidden='true'></i>"
+            f"<span class='tv-live-words'>Live · refreshed {_e(_seconds(now))}</span></small>")
+    # The server's Utah time, so the clock in the browser keeps it even when the screen's own clock is off; the
+    # same time again as when this board was built, which the script measures a missed refresh from.
     ms = _epoch_ms(now)
-    clock_at = f' data-now-ms="{ms}"' if ms is not None else ""
+    clock_at = (f' data-now-ms="{ms}" data-refreshed-ms="{ms}" data-refresh-seconds="{int(C.TV_REFRESH_SECONDS)}"'
+                if ms is not None else "")
     return f"""<div class="tv-wrap">
 <div class="tv" id="rb-tv"{clock_at} data-reduce="{1 if reduce else 0}"
      data-seconds="{int(page_seconds or C.TV_PAGE_SECONDS)}" style="--tv-units:{per}">
@@ -323,8 +354,8 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
     <div class="tv-title"><h1>{_e(title)} <span>· {which}</span></h1>
       <p>{_day_line(board, now)} {sample_pill}</p></div>
     <div class="tv-clockbox"><time id="tv-clock">{_e(_clock(now))}</time>
-      <small class="tv-live"><i aria-hidden="true"></i>Live · refreshed {_e(_seconds(now))}</small>
-      {changed}{asof}</div>
+      {live}
+      {changed}{asof}{aside}</div>
   </header>
   {stale}{needs}
   {table}
@@ -335,18 +366,30 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
 
 
 # The clock ticks every second in Utah time, on the server's clock (data-now-ms: the screen's own clock may be
-# off), and catches up with it at every refresh. Pages turn every few seconds: a smooth scroll, or a plain
-# step when reduce motion is on. Timers from the previous refresh are cleared first, so a refresh never
-# leaves two clocks running.
+# off), and catches up with it at every refresh; the same board drawn again (a refresh that failed keeps the last
+# one up) keeps the clock it had. Once three refreshes are missed (data-refreshed-ms, data-refresh-seconds), the
+# board is marked tv-offline and says "Not refreshed since 4:25 PM" in place of "Live · refreshed …". Pages turn
+# every few seconds: a smooth scroll, or a plain step when reduce motion is on. Timers from the previous refresh
+# are cleared first, so a refresh never leaves two clocks running.
 _SCRIPT = """
 (function () {
   var W = window, root = document.getElementById('rb-tv');
   (W.__rbTvTimers || []).forEach(clearInterval); W.__rbTvTimers = [];
   if (!root) return;
-  var at = Number(root.dataset.nowMs), skew = at ? at - Date.now() : 0;
-  var clock = root.querySelector('#tv-clock');
+  var at = Number(root.dataset.nowMs);
+  if (at && W.__rbTvAt !== at) { W.__rbTvAt = at; W.__rbTvSkew = at - Date.now(); }
+  var skew = at ? W.__rbTvSkew : 0;
+  var clock = root.querySelector('#tv-clock'), words = root.querySelector('.tv-live-words');
+  var built = Number(root.dataset.refreshedMs), every = 1000 * Number(root.dataset.refreshSeconds || 15);
   var fmt = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit'});
-  function tick() { if (clock) clock.textContent = fmt.format(new Date(Date.now() + skew)); }
+  function tick() {
+    var t = Date.now() + skew;
+    if (clock) clock.textContent = fmt.format(new Date(t));
+    if (built && words && t - built > 3 * every && !root.classList.contains('tv-offline')) {
+      root.classList.add('tv-offline');
+      words.textContent = 'Not refreshed since ' + fmt.format(new Date(built));
+    }
+  }
   tick(); W.__rbTvTimers.push(setInterval(tick, 1000));
   var track = root.querySelector('.tv-track'), pages = root.querySelectorAll('.tv-page');
   if (!track || pages.length < 2) return;
@@ -371,10 +414,13 @@ _SCRIPT = """
 # ---------------------------------------------------------------------------
 def page_css(kiosk: bool) -> str:
     """Hide everything but the board. On the TV (kiosk) that includes the top bar; in the Display role
-    the top bar stays, since the sidebar (View as) opens from it."""
+    the top bar stays, since the sidebar (View as) opens from it. On the TV it also includes Streamlit's own boxes
+    (stDialog): with the server out of reach Streamlit puts a "Connection error" box over the middle of the board
+    that nobody at a wall can close, while the board itself says "Not refreshed since 4:25 PM" under the clock,
+    and the box goes once the board is back."""
     hide = ("header[data-testid='stHeader'], [data-testid='stSidebar'], [data-testid='stSidebarCollapsedControl'], "
             "[data-testid='stExpandSidebarButton'], [data-testid='stDecoration'], [data-testid='stStatusWidget'], "
-            "[data-testid='stToolbar'], .rb-skip, ") if kiosk else ""
+            "[data-testid='stToolbar'], [data-testid='stDialog'], .rb-skip, ") if kiosk else ""
     top = "0px" if kiosk else "calc(var(--rb-bar, 68px) + 0.5rem)"
     return f"""<style>
 {hide}[data-testid="stTopNavSection"], [data-testid="stNavSectionHeader"] {{ display: none !important; }}
@@ -415,6 +461,13 @@ def page_css(kiosk: bool) -> str:
   60% {{ box-shadow: 0 0 0 .45em rgba(143,196,106,0); }} }}
 .tv-reduce .tv-live i {{ animation: none; }}
 @media (prefers-reduced-motion: reduce) {{ .tv-live i {{ animation: none; }} }}
+/* Stopped refreshing (the script marks it): "Not refreshed since 4:25 PM" in words, navy on white so it reads from
+   across the room, and no pulse saying it's on. */
+.tv-offline .tv-live i {{ display: none; }}
+.tv-offline .tv-clockbox .tv-live {{ display: inline-block; background: #FFFFFF; color: #00213A; font-weight: 700;
+  padding: .05em .45em; border-radius: .25em; }}
+/* A note under the clock (a copy where each visitor has their own sample) wraps in a column of its own. */
+.tv-clockbox .tv-note {{ max-width: 24em; margin: .25em 0 0 auto; white-space: normal; }}
 .tv-stale {{ background: #FFFFFF; color: #00213A; font-weight: 700; padding: .3em 1em; font-size: .8em;
   border-left: .45em solid var(--accent); }}
 /* No instructor: the one red on the wall (roundup/theme.py), pinned above the list. White on red is 6.5:1. */
@@ -576,20 +629,27 @@ def board_title(departments: list[str] | None) -> str:
     return ui.programs_phrase(list(departments), limit=2)
 
 
-@st.fragment(run_every=C.TV_REFRESH_SECONDS)
-def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool) -> None:
-    """Reloads the schedule, with Roundup's published plans, every C.TV_REFRESH_SECONDS (only this part
-    of the page reruns). Drafts never reach the wall. Always now, on Utah's clock: a day in the address
-    (`?day=`, which the app's pages share) never moves the wall to another day."""
-    snap, _, _, plans = ui.load_planned(mode, C.DISPLAY_ROLE)
-    real_now = now = data.mountain_now()
-    if snap.mode == "sample":
-        # The sample follows today (roundup/sampleshift.py), so this changes nothing unless its world
-        # couldn't be written or ROUNDUP_SAMPLE_FOLLOWS_TODAY is off: then the wall shows the day Home shows,
-        # at Utah's time of day.
-        day = data.app_today(snap.events, snap.mode, snap.window)
-        if day != now.date():
-            now = datetime.combine(day, now.time())
+@dataclass
+class Wall:
+    """One refresh of a board (`wall`): what it shows, the picture tv.track keeps for the next refresh, and the
+    HTML that goes on the wall."""
+    board: tv.Board
+    shifts: list[tv.Shift]
+    changes: tv.Changes
+    picture: dict
+    html: str
+
+
+def wall(snap, plans, now: datetime, *, ski: bool = False, departments: list[str] | None = None,
+         seen: dict | None = None, last_change: str = "", reduce: bool = False, home: str = "",
+         note: str = "") -> Wall:
+    """The board at `now` (Utah's wall time) from `snap`, the schedule with Roundup's published plans in it
+    (ui.load_planned), and `plans`, for the shifts a program manager offered in Roundup. `ski`: the Ski &
+    Snowboard board from the ski sheet; otherwise every program, or `departments`. `seen`: the picture the last
+    refresh kept (tv.track), None the first time; `last_change`, `home` and `note` as board_html has them.
+
+    Pure: it reads `snap` and changes nothing in it (it is the snapshot every page shares, and every frame in it
+    comes through as it was), so a test can build exactly what goes on the wall."""
     # Only names on the horse roster are shown, as horses (with Roundup's own roster additions in it).
     horses = tv.horse_names(snap.resources)
     if ski:
@@ -609,18 +669,82 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
     vols = set(snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"]) if not snap.staff.empty else set()
     shifts = tv.open_shifts(snap.events, now, departments=programs, skip={r.event_id for r in board.rows},
                             offered=offers.open_event_ids(plans), volunteer_ids=vols)
+    picture, changes = tv.track(seen, board, shifts, snap.events, now)
+    page = board_html(board, as_of=ui.fmt_stamp(stamp), reduce=reduce, sample=snap.mode == "sample",
+                      stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
+                      title=TITLE if ski else board_title(list(departments or [])), source=source,
+                      shifts=shifts, changes=changes, last_change=last_change, home=home, note=note)
+    return Wall(board, shifts, changes, picture, page)
+
+
+def _follow_new_code() -> None:
+    """New code on disk (a pull from GitHub): rerun the whole app once, so app.py loads it (roundup/code_reload.py)
+    and the board runs it from then on. A fragment reruns without app.py, so without this a wall left up would keep
+    the code, and the shared sample store, it was opened with. The new code must be the same at two refreshes in a
+    row first, so a pull still writing its files is never loaded half done (an error on a wall nobody reloads
+    would stay up); then once for each new stamp, so code that can't load never sets it going round."""
+    if not code_reload.stale(_LOADED):
+        return
+    mark = hash(code_reload.code_stamp())
+    if st.session_state.get(RELOAD_KEY) == mark:
+        return
+    if st.session_state.get(NEW_CODE_KEY) != mark:  # first seen at this refresh: look again at the next
+        st.session_state[NEW_CODE_KEY] = mark
+        return
+    st.session_state[RELOAD_KEY] = mark
+    st.rerun(scope="app")
+
+
+def _refresh(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool, kiosk: bool) -> str:
+    """One refresh: the schedule and Roundup's store read again (one store for both), the picture kept for the
+    next refresh. Returns the board's HTML."""
+    db = ui.open_store(mode)
+    snap, _, _, plans = ui.load_planned(mode, C.DISPLAY_ROLE, db)
+    real_now = now = data.mountain_now()
+    if snap.mode == "sample":
+        # The sample follows today (roundup/sampleshift.py), so this changes nothing unless its world
+        # couldn't be written or ROUNDUP_SAMPLE_FOLLOWS_TODAY is off: then the wall shows the day Home shows,
+        # at Utah's time of day.
+        day = data.app_today(snap.events, snap.mode, snap.window)
+        if day != now.date():
+            now = datetime.combine(day, now.time())
     # What changed since the wall's last reload (kept for this browser between reloads, and while "View as"
     # is on another role, so a change made there is marked when the wall comes back).
-    key = f"_tv_seen:{snap.mode}:{int(ski)}:{','.join(programs or [])}"
-    st.session_state[key], changes = tv.track(st.session_state.get(key), board, shifts, snap.events, now)
-    st.html(board_html(board, as_of=ui.fmt_stamp(stamp), reduce=reduce,
-                       sample=snap.mode == "sample", stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
-                       title=TITLE if ski else board_title(list(departments or [])), source=source,
-                       shifts=shifts, changes=changes,
-                       last_change=change_words(ui.open_store(snap.mode).last_change(), real_now),
-                       home=home_address(_host() if shows_own_address(snap.mode) else "",
-                                         st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS)),
-            unsafe_allow_javascript=True)
+    key = f"_tv_seen:{snap.mode}:{int(ski)}:{TITLE if ski else ','.join(departments or ())}"
+    # A TV is a browser of its own: where each visitor has their own sample, nothing changed elsewhere reaches it.
+    private = kiosk and snap.mode == "sample" and C.DEMO_STORE == "private"
+    shown = wall(snap, plans, now, ski=ski, departments=list(departments or []) or None,
+                 seen=st.session_state.get(key), last_change=change_words(db.last_change(), real_now),
+                 reduce=reduce, note=PRIVATE_NOTE if private else "",
+                 home=home_address(_host() if shows_own_address(snap.mode) else "",
+                                   st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS))
+    st.session_state[key] = shown.picture
+    return shown.html
+
+
+@st.fragment(run_every=C.TV_REFRESH_SECONDS)
+def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool,
+                kiosk: bool = False) -> None:
+    """Reloads the schedule, with Roundup's published plans, every C.TV_REFRESH_SECONDS (only this part
+    of the page reruns). Drafts never reach the wall. Always now, on Utah's clock: a day in the address
+    (`?day=`, which the app's pages share) never moves the wall to another day.
+
+    It stays up. New code on disk reruns the whole app once first (`_follow_new_code`). A refresh that fails
+    draws the last board again, and the log says only what kind of error it was (never its message, which may
+    quote the data); its clock's script says "Not refreshed since …" once three refreshes are missed. With no
+    board drawn yet, the error shows as it would on any page."""
+    _follow_new_code()
+    last = f"_tv_last_html:{mode}:{int(ski)}:{','.join(departments or ())}"
+    try:
+        page = _refresh(mode, reduce, departments, ski, kiosk)
+    except Exception as exc:  # noqa: BLE001 - whatever failed, the wall keeps the board it had
+        if last not in st.session_state:
+            raise
+        _LOG.warning("The TV board couldn't refresh (%s), so it shows the last board it drew.", type(exc).__name__)
+        page = st.session_state[last]
+    else:
+        st.session_state[last] = page
+    st.html(page, unsafe_allow_javascript=True)
 
 
 def shows_own_address(mode: str, sign_in: str | None = None) -> bool:
@@ -680,4 +804,4 @@ def change_words(at: str, now: datetime) -> str:
 def render(mode: str, kiosk: bool, departments: list[str] | None = None, ski: bool = False) -> None:
     """`ski`: the Ski & Snowboard board from the ski sheet. Otherwise every program, or `departments`."""
     st.html(page_css(kiosk))
-    _live_board(mode, _reduce(), tuple(departments) if departments else None, ski)
+    _live_board(mode, _reduce(), tuple(departments) if departments else None, ski, kiosk)

@@ -835,3 +835,80 @@ def test_find_someone_never_opens_the_volunteer_offer():
     pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert offers.offerable(pm.by_id["pair"]) == [("instructor", 1), ("volunteers", 2)]
     assert home.can_offer_now(pm, "pair")
+
+
+# ---------------------------------------------------------------------------
+# Picking it up waits on nobody: the re-checks inside the store's lock read what was loaded before it
+# ---------------------------------------------------------------------------
+class _Watched:
+    """A store's lock that says how deep it is held (these tests run in one thread)."""
+
+    def __init__(self, lock):
+        self.lock, self.held = lock, 0
+
+    def __enter__(self):
+        self.lock.acquire()
+        self.held += 1
+        return self
+
+    def __exit__(self, *exc):
+        self.held -= 1
+        self.lock.release()
+
+
+def _watched_take(monkeypatch, db: store.Store) -> tuple[list, list]:
+    """views/offer._take on `db`, with a day of other people's lessons around shifts() (as a real schedule has):
+    what it loads and merges, and whether the store's lock is held then; and what it says."""
+    from types import SimpleNamespace
+    others = [ev(f"AR - Group {i}", start=f"2026-12-{10 + i % 9} 09:00", end=f"2026-12-{10 + i % 9} 11:00",
+                 staff=[f"guide-{i}"], event_id=f"g{i}") for i in range(60)]
+    day = events(*shifts().to_dict("records"), *others)
+    lock = db._lock = _Watched(db._lock)
+    calls, said = [], []
+    merge = planning.merge
+    monkeypatch.setattr(ui, "load", lambda mode: calls.append(("load", lock.held, [])) or (
+        SimpleNamespace(events=day, staff=crew()), None, None))
+    monkeypatch.setattr(ui, "load_planned", lambda *a, **k: pytest.fail("the whole planned schedule was loaded"))
+    monkeypatch.setattr(planning, "merge", lambda evs, *a, **k: calls.append(
+        ("merge", lock.held, sorted(evs["event_id"]))) or merge(evs, *a, **k))
+    monkeypatch.setattr(offer_view, "st", SimpleNamespace(session_state={}))
+    monkeypatch.setattr(offer_view, "_say", lambda ok, msg, spot=None: said.append((ok, msg)))
+    return calls, said
+
+
+def test_picking_it_up_loads_nothing_while_every_other_writer_waits(monkeypatch):
+    """store.take_offer re-checks inside the store's lock, where every other writer waits. The schedule is loaded
+    and laid over before it (views/offer.schedule_now); with nothing written since, nothing more is read inside
+    it than the plans' fingerprint."""
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["sky-larch"])
+    calls, said = _watched_take(monkeypatch, db)
+    offer_view._take(db, STAFF, "sky-larch", offer_id(db, "sky-larch", "open"), "AR - Open Group", "Sky L.",
+                     "sample", "open")
+    assert said == [(True, "It's yours: AR - Open Group. It's on your schedule, confirmed.")]
+    assert [c for c in calls if c[1]] == []  # nothing loaded or merged inside the lock
+    first = next(c for c in calls if c[0] == "merge")
+    assert first[2] == ["lesson", "open"]  # before it: the shift and Sky's own bookings, not the whole day
+
+
+def test_a_write_landing_before_the_pick_up_is_seen_on_the_persons_own_rows(monkeypatch):
+    """A program manager publishes between the pick-up's load and its lock: Ash, asked to take the open group, was
+    just put on Pat's group at the same time. The re-check inside the lock sees it, laying the new plans over only
+    the shift and the bookings they put Ash on (never the whole schedule), and nothing is written."""
+    db = fresh()
+    db.offer_shift(PM, "open", "staff", ["ash-cedar"])
+    oid = offer_id(db, "ash-cedar", "open")
+    calls, said = _watched_take(monkeypatch, db)
+    take = db.take_offer
+
+    def after_a_write(*args, **kwargs):
+        db.add("assignments", PM, "Ash on Pat's group", event_id="pat", kind="staff", value="ash-cedar",
+               status="published", created_by_role=PM)
+        return take(*args, **kwargs)
+
+    monkeypatch.setattr(db, "take_offer", after_a_write)
+    offer_view._take(db, STAFF, "ash-cedar", oid, "AR - Open Group", "Ash C.", "sample", "open")
+    assert said == [(False, "You can't take AR - Open Group: you're on AR - Pat Group then (10:00 AM–12:00 PM). "
+                            "Nothing was changed, and the offer stays open.")]
+    assert db.get("shift_offers", oid)["status"] == store.OFFER_OPEN
+    assert [c for c in calls if c[1]] == [("merge", 1, ["open", "pat"])]  # one, inside: the shift and Pat's group
