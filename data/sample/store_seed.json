@@ -4,7 +4,7 @@
    "staff_id": "alpine-powder",
    "weekday": 2,
    "start_time": "08:30",
-   "end_time": "15:30",
+   "end_time": "17:00",
    "effective_from": "2026-11-30",
    "effective_to": null,
    "status": "approved",
@@ -235,6 +235,16 @@
    "weekday": 5,
    "start_time": "08:00",
    "end_time": "11:00",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "bluebird-hardpack",
+   "weekday": 0,
+   "start_time": "12:30",
+   "end_time": "15:00",
    "effective_from": "2026-11-30",
    "effective_to": null,
    "status": "approved",
@@ -615,6 +625,16 @@
    "weekday": 6,
    "start_time": "08:30",
    "end_time": "15:30",
+   "effective_from": "2026-11-30",
+   "effective_to": null,
+   "status": "approved",
+   "proposed_by_role": "Program manager"
+  },
+  {
+   "staff_id": "flurry-sastrugi",
+   "weekday": 3,
+   "start_time": "12:30",
+   "end_time": "15:00",
    "effective_from": "2026-11-30",
    "effective_to": null,
    "status": "approved",
@@ -1867,6 +1887,20 @@
    "value": "V12",
    "status": "draft",
    "created_by_role": "Program manager"
+  },
+  {
+   "event_id": "ski:03c6acc74cb1ec66",
+   "kind": "staff",
+   "value": "isle-sitzmark",
+   "status": "published",
+   "created_by_role": "Program manager"
+  },
+  {
+   "event_id": "ski:696c363d3c6e8c21",
+   "kind": "staff",
+   "value": "haven-telemark",
+   "status": "draft",
+   "created_by_role": "Program manager"
   }
  ],
  "horses": [
@@ -1896,10 +1930,10 @@
   {
    "type": "Capacity drop",
    "target_object": "Offering",
-   "target_record_id": "a1WS00000000000075",
+   "target_record_id": "a1WS00000000000077",
    "field": "Capacity__c",
-   "current_value": "5",
-   "proposed_value": "3",
+   "current_value": "6",
+   "proposed_value": "4",
    "reason": "Weather",
    "requested_by_role": "Program manager",
    "requested_at": "2026-12-13T09:00:00",
@@ -2019,7 +2053,7 @@
    "role": "Program manager",
    "action": "added",
    "table_name": "availability_patterns",
-   "summary": "Entered weekly hours for 36 people"
+   "summary": "Entered weekly hours for 38 people"
   },
   {
    "at": "2026-12-10T10:00:00",
@@ -2085,11 +2119,18 @@
    "summary": "Put Tatum Summit on TB - Sample Rehab Partners"
   },
   {
+   "at": "2026-12-13T15:30:00",
+   "role": "Program manager",
+   "action": "published",
+   "table_name": "assignments",
+   "summary": "Put Isle Sitzmark on Ski lesson \u00b7 B.B."
+  },
+  {
    "at": "2026-12-14T07:40:00",
    "role": "Staff member",
    "action": "added",
    "table_name": "confirmations",
-   "summary": "Confirmed: Ski & Snowboard shift \u00b7 supervisor AM/PM (Fri Dec 18)"
+   "summary": "Confirmed: Ski & Snowboard shift \u00b7 supervisor AM/PM (Sun Dec 20)"
   },
   {
    "at": "2026-12-14T08:05:00",
@@ -2113,11 +2154,25 @@
    "summary": "Draft: V12 on SS - Sample Transition Program"
   },
   {
+   "at": "2026-12-14T11:45:00",
+   "role": "Program manager",
+   "action": "added",
+   "table_name": "assignments",
+   "summary": "Draft: Haven Telemark on Ski lesson \u00b7 B.A."
+  },
+  {
    "at": "2026-12-14T17:00:00",
    "role": "Program manager",
    "action": "added",
    "table_name": "horse_unavailable",
    "summary": "Pepper out on Tue Dec 15 (vet or farrier)"
+  },
+  {
+   "at": "2026-12-15T17:15:00",
+   "role": "Staff member",
+   "action": "added",
+   "table_name": "confirmations",
+   "summary": "Banks Corduroy can't make it: Snowboard lesson \u00b7 A.R. (Wed Dec 16)"
   },
   {
    "at": "2026-12-15T18:00:00",
@@ -2235,7 +2290,7 @@
  ],
  "confirmations": [
   {
-   "event_id": "ski:7168ff029ec02fe9",
+   "event_id": "ski:2c4be15e56fc5cd1",
    "staff_id": "alpine-powder",
    "state": "confirmed",
    "note": null,
@@ -2251,6 +2306,15 @@
    "by_role": "Staff member",
    "status": "active",
    "created_at": "2026-12-15T18:00:00"
+  },
+  {
+   "event_id": "ski:a695ba0830630b69",
+   "staff_id": "banks-corduroy",
+   "state": "declined",
+   "note": null,
+   "by_role": "Staff member",
+   "status": "active",
+   "created_at": "2026-12-15T17:15:00"
   }
  ]
 }

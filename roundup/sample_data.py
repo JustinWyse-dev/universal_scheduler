@@ -5,17 +5,21 @@
 
 Writes data/sample/: outlook_events.csv, portal_offerings.csv, lodge.csv,
 group_estimates.csv, group_history.csv, staff_overrides.csv, ski_schedule.csv,
-equestrian_schedule.csv, school_district.csv and refreshed_at.txt, with the same
-columns and conventions /refresh-data produces (calendar times include staff
-buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD subjects, vehicle and
-room mailboxes as attendees), then the sample store's seed and the rule results
-(rule_results.json, so the sample's first page only reads them). Every name is
-invented and every group is "Sample ..."; addresses use example.org. A handful
-of rule violations are planted on purpose so the Conflicts page has something
-to show.
+ski_checkoffs.csv, ski_coverage.csv, equestrian_schedule.csv, school_district.csv
+and refreshed_at.txt, with the same columns and conventions /refresh-data produces
+(calendar times include staff buffers, "Lesson Time" in notes, HOLD/REQUEST/GF/MOD
+subjects, vehicle and room mailboxes as attendees), the Salesforce-shaped fixtures
+in salesforce/ (ski_bookings.json among them) and the ski sheet's and ski bookings'
+two copies in snapshots/ (sampleshift.ski_snapshots), then the sample store's seed
+and the rule results (rule_results.json, so the sample's first page only reads
+them). Every name is invented and every group is "Sample ..."; addresses use
+example.org. A handful of rule violations are planted on purpose so the Conflicts
+page has something to show, and every ski audit issue in both template weeks
+(_SkiPlanter).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import random
@@ -27,10 +31,11 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 
 from . import config as C
-from . import skisync
+from . import sampleshift, skischema, skisync
 from .salesforce.mapping import load_mapping
-from .salesforce.sample import write_fixtures
+from .salesforce.sample import anchor_as_of, write_fixtures, write_ski_bookings
 from .sources import bigpicture, equestrian, metabase, outlook, school, ski
+from .sources.common import staff_id_for
 
 DOMAIN = "example.org"
 B = {b["label"].split(" ")[0]: b for b in C.REC_BLOCKS}  # "9:00–10:15" -> block
@@ -64,6 +69,45 @@ SKI_LAST = ["Powder", "Corduroy", "Mogul", "Gondola", "Traverse", "Cornice", "Gl
 SKI_FLEX = ["Bluebird Hardpack", "Flurry Sastrugi"]  # part-timers listed under FLEX on weekends
 VOL_FIRST = ["Lark", "Moss", "Nova", "Onyx", "Pike", "Rain"]
 VOL_LAST = ["Snowfield", "Icefall", "Hoarfrost", "Rime", "Graupel", "Firn"]
+# The ski plants roundup/sample_store.py makes in the week it is given, each found by its weekday (Monday 0), half
+# day and invented instructor (a staff id). The generator plants the lessons they need in both template weeks.
+# - callout: that instructor can't make their lesson that half day. Who could cover then fills all three lists:
+#   same resort, resort change and the call list (checked off for the lesson and free then).
+# - published: a published Roundup assignment puts them on that half day's lesson with no instructor.
+# - draft: the same as a draft only.
+SKI_SEED = {
+    "callout": {"weekday": 2, "half": "AM", "instructor": "banks-corduroy"},
+    "published": {"weekday": 4, "half": "AM", "instructor": "isle-sitzmark"},
+    "draft": {"weekday": 4, "half": "PM", "instructor": "haven-telemark"},
+}
+# The ski sheet's sections, and the start time each one's group of lessons has under its heading, by half day.
+SKI_STARTS = {"AM": {"Equipment": "09:00", "Session": "09:00", "Priority Booking": "09:30", "Single": "09:30"},
+              "PM": {"Equipment": "12:30", "Session": "12:30", "Priority Booking": "13:00", "Single": "13:00"}}
+# Generic discipline terms (sources/ski.py's): these four are taught on adaptive equipment. The rules catalog maps
+# no check-off to "slider" on purpose ([[ski_checkoff]]), so its lessons can't be checked: "Can't check: no mapping."
+SKI_EQUIPMENT = ("bi-ski", "mono-ski", "ski bike", "slider")
+SKI_UNMAPPED = "slider"
+# The check-off document's own labels for each discipline (the catalog's [[ski_checkoff]] tables map them).
+SKI_CHECKOFF_LABELS = {"two-track": "Two Track", "snowboard": "Snowboard", "bi-ski": "Bi-Ski", "mono-ski": "Mono-Ski",
+                       "ski bike": "Ski Bike", "slider": "Slider", "VI": "VI"}
+# Who is checked off for what (invented). Glen has the most check-offs and teaches the most equipment lessons; Isle,
+# this season's new hire, is checked off for one; Fern isn't checked off for the mono-ski lesson the sheet gives her.
+SKI_CHECKOFFS = {
+    "Alpine Powder": ("two-track", "snowboard", "bi-ski", "mono-ski", "ski bike", "VI"),
+    "Banks Corduroy": ("two-track", "snowboard", "bi-ski", "VI"),
+    "Carver Mogul": ("two-track", "snowboard", "bi-ski", "slider"),
+    "Dune Gondola": ("two-track", "snowboard", "bi-ski", "VI"),
+    "Edge Traverse": ("two-track", "snowboard", "bi-ski", "ski bike"),
+    "Fern Cornice": ("two-track", "snowboard", "bi-ski"),
+    "Glen Glissade": ("two-track", "snowboard", "bi-ski", "mono-ski", "ski bike", "slider", "VI"),
+    "Haven Telemark": ("two-track", "snowboard", "bi-ski", "mono-ski", "VI"),
+    "Isle Sitzmark": ("two-track",),
+    "Bluebird Hardpack": ("two-track", "bi-ski"),
+    "Flurry Sastrugi": ("two-track", "snowboard", "mono-ski"),
+}
+SKI_NEW_HIRES = ("Isle Sitzmark",)
+NOT_STAFFED = "NOT STAFFED: needs an instructor"
+DECLINED_OFFER = "Waitlist/Request \u2013 Cancelled"  # skischema.NOT_BELONG_STATUSES' declined offer (an en dash)
 # Invented horses for the Equestrian session sheet.
 SAMPLE_HORSES = ["Biscuit", "Comet", "Pepper", "Dusty", "Clover", "Bramble", "Nugget", "Sparrow"]
 
@@ -89,6 +133,36 @@ def _clock(t: time) -> str:
     return f"{h}:{t.minute:02d}{'am' if t.hour < 12 else 'pm'}"
 
 
+# The ski offerings' kinds, in the order Generator.portal makes them: single lessons, equipment lessons, and (on
+# weekends) priority booking. Each takes the sheet's lessons of its kind (SkiSample.people).
+SKI_OFFERING_KINDS = ("Single", "Equipment", "Priority")
+
+
+def _size(offering: dict, booked: int, cap: int) -> None:
+    """An offering with `booked` sign-ups of `cap` spots (full at cap, so people can wait)."""
+    offering.update({"total_spots_available_c": cap, "spots_remaining": cap - booked,
+                     "capacity_booked": round(booked / cap, 3) if cap else "",
+                     "is_waitlist": "true" if booked >= cap else "false"})
+
+
+def _plant_waitlists(rows: list[dict], monday: date, single: str, days: int = 2) -> None:
+    """People waiting on `days` weekdays of the week from `monday` (template B; A's come from the draws): its
+    weekdays' morning single lessons in order, each full (spots as booked) with 1, then 2, waiting. A week that
+    already has them is left as it is. Draws no random numbers."""
+    week = {(monday + timedelta(days=i)).isoformat() for i in range(7)}
+    waiting = {r["start_date_c"][:10] for r in rows if r["start_date_c"][:10] in week and r["waitlisted_c"]}
+    for r in rows:
+        day = r["start_date_c"][:10]
+        if len(waiting) >= days:
+            return
+        booked = r["total_spots_available_c"] - r["spots_remaining"]
+        if (day in week and day not in waiting and date.fromisoformat(day).weekday() < 5 and r["am_pm"] == "AM"
+                and r["class_name"] == single and booked >= 2 and not r["cancelled_c"]):
+            _size(r, booked, booked)
+            r["waitlisted_c"] = len(waiting) + 1
+            waiting.add(day)
+
+
 class Generator:
     def __init__(self, anchor: date, seed: int):
         self.rng = random.Random(seed)
@@ -99,6 +173,8 @@ class Generator:
         self.busy: dict[str, list[tuple]] = defaultdict(list)
         self.block_use: dict[tuple, list[str]] = defaultdict(list)
         self.n = 0
+        self._ski: SkiSample | None = None  # the ski sheet and what is planted with it, made once (ski_sample)
+        self.late = 0  # Outlook rows added last, since W3 (_outlook_frame puts them in without moving the others)
         self._make_people()
 
     # ----- people -------------------------------------------------------
@@ -261,6 +337,18 @@ class Generator:
         self._plant_violations()
         self._volunteer_and_coach()
         self._equestrian_calendar()
+        self._ski_team_elsewhere()
+
+    def _ski_team_elsewhere(self):
+        """Planted for Who could cover a ski lesson: Wednesday's ski supervisor (on the ski sheet's grid that day)
+        also helps at the Winter Club's gear check, another department's booking, after the ski day ends. Both
+        template weeks; no room, so nothing is double-booked. Draws no random numbers."""
+        supervisor = Person(SKI_FIRST[0], SKI_LAST[0], "Ski & Snowboard", "instructor")
+        for week in range(2):
+            wed = self._weekday(7 * week, 2)
+            self.add("camps", "PC ALL - Winter Club gear check", datetime.combine(wed, time(16, 15)),
+                     datetime.combine(wed, time(17, 0)), people=[supervisor])
+            self.late += 1
 
     def _copy_to(self, cal: str, subject: str, *, people=(), notes="", categories=()) -> None:
         """Put a copy of the first program called `subject` (on or after the anchor day) on another
@@ -460,7 +548,7 @@ class Generator:
                  datetime.combine(day, time(13, 30)), people=[rec[-1]], categories=["Archery"])
 
     # ----- other sources --------------------------------------------------
-    def portal(self, ski_rows: pd.DataFrame) -> pd.DataFrame:
+    def portal(self) -> pd.DataFrame:
         """Salesforce offerings (bookable lesson types with their sign-ups).
 
         Ski lesson types are sized from the ski sheet, so the two line up the way the real ones do: most
@@ -468,13 +556,16 @@ class Generator:
         booked than the sheet shows and the first Saturday afternoon two more (both "to check"), one
         offering is overbooked, a few carry a cancelled booking (the offering still runs) and one
         class is renamed "CXL …" (shown as cancelled). Days past the sheet only have Salesforce.
+
+        The random numbers are drawn as they were for W3's twelve days of the sheet (W3's own lessons size them),
+        so every offering keeps its numbers; then each W3 day's offerings take the lessons planted since (booked
+        and spots alike) and the sheet's last two days are sized from the sheet itself. Waitlists: on two days of
+        each template week (the TV board's line for days with lessons requested).
         """
         rng = random.Random(C.SAMPLE_SEED + 11)
-        lessons = ski_rows[(ski_rows["kind"] == "lesson") & (ski_rows["status"] != "cancelled")]
-        on_sheet: dict[tuple[str, str], int] = defaultdict(int)
-        for r in lessons.to_dict("records"):
-            on_sheet[(r["date"], r["half"])] += skisync.people_in(r["title"])
-        sheet_days = set(ski_rows["date"])
+        ski_sample = self.ski_sample()
+        on_sheet = ski_sample.w3_people
+        sheet_days = ski_sample.w3_days
         saturday = next(self.anchor + timedelta(days=i) for i in range(7)
                         if (self.anchor + timedelta(days=i)).weekday() == 5)
         extra = {(self.anchor.isoformat(), "PM"): 1, (saturday.isoformat(), "PM"): 2,
@@ -522,6 +613,17 @@ class Generator:
                         offering(d, clock, ampm, cls, ltype, place, "Ski & Snowboard", cap, booked,
                                  waitlisted=rng.choice([1, 2]) if full and rng.random() < 0.5 else 0,
                                  cancelled=1 if booked and rng.random() < 0.15 else 0)
+                    # The draws are made; now the sheet's later lessons (each offering kind by its lessons).
+                    for made, kind in zip(rows[len(rows) - len(kinds):], SKI_OFFERING_KINDS):
+                        booked, cap = made["total_spots_available_c"] - made["spots_remaining"], \
+                            made["total_spots_available_c"]
+                        if d.isoformat() in sheet_days:  # W3's day: the lessons planted since, booked and spots
+                            more = ski_sample.planted.get((d.isoformat(), ampm, kind), 0)
+                            _size(made, booked + more, cap + more)
+                        elif d.isoformat() in ski_sample.days:  # a day only the longer sheet has: sized from it
+                            booked = ski_sample.people.get((d.isoformat(), ampm, kind), 0)
+                            _size(made, booked, max(2, booked + 1))
+                            made.update(waitlisted_c=0, cancelled_c=0)
                 if d.weekday() == 5:
                     offering(d, "09:00:00.000Z", "AM", "Sample Snow Social Club", "Non-Equipment",
                              "Park City Mountain Village", "Ski & Snowboard", 10, rng.randint(2, 6))
@@ -532,6 +634,7 @@ class Generator:
                     offering(d, "09:00:00.000Z", "AM", "CXL Sample Alpine Team Clinic", "Non-Equipment",
                              "Park City Mountain Village", "Competition", 12, 0, minutes=420)
             d += timedelta(days=1)
+        _plant_waitlists(rows, self.anchor + timedelta(days=7), types[0][0])
         # Camps and Rec classes sold in Salesforce, on their own random numbers so the ski offerings
         # above stay the same: one camp with room to sell, one full with a waitlist, a quiet class.
         crng = random.Random(C.SAMPLE_SEED + 13)
@@ -679,82 +782,21 @@ class Generator:
                          "max_weekly_hours": max_h})
         return pd.DataFrame(rows)
 
-    # ----- ski & snowboard daily schedule (the Excel import's cleaned rows) --
+    # ----- ski & snowboard: the sheet (the Excel import's cleaned rows) and what is planted with it ------
     def ski_schedule(self) -> pd.DataFrame:
-        """Two weeks of the ski sheet: shifts, lessons (initials only), teams, trainings, time off,
-        flex (on call) instructors, request notes and team roster counts.
+        """Two weeks of the ski sheet (skischema.SHEET_COLUMNS): shifts, lessons (initials only), teams, trainings,
+        time off, flex and on-call instructors, request notes and team roster counts. See ski_sample."""
+        return self.ski_sample().rows
 
-        Planted: one lesson with no instructor each weekend day, one cancelled
-        lesson, one lesson two people share, and one instructor listed on two
-        lessons at once (a conflict).
-        """
-        rng = random.Random(C.SAMPLE_SEED + 7)
-        instructors = [f"{f} {l}" for f, l in zip(SKI_FIRST, SKI_LAST)]
-        volunteers = [f"{f} {l}" for f, l in zip(VOL_FIRST, VOL_LAST)]
-        letters = "ABCDEFGHJKLMNPRSTW"
-        rows = []
+    def ski_sample(self) -> SkiSample:
+        """The ski sheet's two template weeks, Salesforce's ski bookings for its lessons, the check-offs and lesson
+        coverage, made once (_SkiPlanter has what is planted, and where).
 
-        def row(day, half, kind, title="", instructor="", vols=(), location=C.SKI_DEFAULT_LOCATION,
-                status="confirmed", notes="", booked=""):
-            rows.append({"date": day.isoformat(), "half": half, "kind": kind, "title": title,
-                         "instructor": instructor, "volunteers": "; ".join(vols), "location": location,
-                         "status": status, "notes": notes, "booked": str(booked)})
-
-        for offset in range(12):
-            day = self.anchor + timedelta(days=offset)
-            weekend = day.weekday() >= 5
-            # Five days on, two off, staggered so every day is covered.
-            working = [p for i, p in enumerate(instructors) if (day.weekday() + i) % 7 not in (0, 1)]
-            resting = [p for p in instructors if p not in working]
-            for p in resting[:2]:
-                row(day, "AM", "off", instructor=p)
-                row(day, "PM", "off", instructor=p)
-            supervisor = working[0]
-            for p in working:
-                for half in ("AM", "PM"):
-                    row(day, half, "shift", "Supervisor" if p == supervisor else "", p)
-            crew = working[1:]
-            if weekend:
-                row(day, "DAY", "banner", "Session 1")
-                row(day, "AM", "program", "Team Flyers", crew[0], [volunteers[0]], booked=8)
-                row(day, "AM", "program", "Team Flyers", crew[1], booked=8)
-                row(day, "PM", "program", "Howlers", crew[0], [volunteers[1]], booked=6)
-                crew = crew[2:]
-                for p in SKI_FLEX:
-                    row(day, "DAY", "flex", "Flex (on call)", p, notes=ski.ON_CALL_NOTE)
-            if day.weekday() == 3:
-                for half in ("AM", "PM"):
-                    row(day, half, "program", "New Hire Ski Training Day 1", crew[-1])
-                crew = crew[:-1]
-            for half in ("AM", "PM"):
-                n = min(len(crew), 5 if weekend else 3)
-                helpers_free = rng.sample(volunteers[2:], len(volunteers) - 2)
-                picked = rng.sample(crew, n)
-                for i, p in enumerate(picked):
-                    initials = f"{rng.choice(letters)}.{rng.choice(letters)}."
-                    kind = "Snowboard lesson" if i == 1 else "Ski lesson"
-                    helpers = [helpers_free.pop()] if i % 2 == 0 and helpers_free else []
-                    offsite = weekend and i == 2 and half == "PM"
-                    notes = [f"At {C.SKI_RESORTS['CY']}"] if offsite else []
-                    if i == 0 and half == "AM":
-                        notes.append(ski.REQUESTED_NOTE)
-                    if i == 1 and half == "PM" and offset % 3 == 0:
-                        notes.append(ski.PREFERENCE_NOTE)
-                    row(day, half, "lesson", f"{kind} · {initials}", p, helpers,
-                        location="Offsite" if offsite else C.SKI_DEFAULT_LOCATION, notes="; ".join(notes))
-                if weekend:
-                    row(day, half, "lesson", f"Ski lesson · {rng.choice(letters)}.{rng.choice(letters)}.",
-                        notes="NOT STAFFED: needs an instructor")
-                free = [p for p in crew if p not in picked]
-                if offset == 4 and half == "PM" and free:  # two people sharing one lesson
-                    row(day, half, "lesson", "Ski lesson · K.M. & T.R.", free[0])
-            if offset == 2:
-                row(day, "PM", "lesson", "Ski lesson · Q.Z.", crew[0], status="cancelled")
-            if offset == 5:  # the same instructor on two lessons at once
-                row(day, "AM", "lesson", "Ski lesson · X.Y.", crew[0])
-                # Planted: a Recreation specialist on the ski sheet by first name only (two departments).
-                row(day, "PM", "lesson", "Ski lesson · R.V.", "Rowan")
-        return pd.DataFrame(rows, columns=ski.SNAPSHOT_COLUMNS)
+        W3's plants stay: one lesson with no instructor each weekend half day, one cancelled lesson, one lesson
+        two people share, and one instructor listed on two lessons at once (a conflict)."""
+        if self._ski is None:
+            self._ski = _SkiPlanter(self).make()
+        return self._ski
 
     # ----- equestrian session sheet (the Excel import's cleaned rows) -------
     def ski_volunteers(self) -> pd.DataFrame:
@@ -911,21 +953,531 @@ class Generator:
                      "note": "TBD: staging for an event (sample)"})
         return pd.DataFrame(rows, columns=school.COLUMNS)
 
+# ---------------------------------------------------------------------------
+# The ski sheet and what is planted with it (Wave 4)
+# ---------------------------------------------------------------------------
+@dataclass
+class SkiSample:
+    """The ski sheet and what is planted with it (Generator.ski_sample)."""
+    rows: pd.DataFrame       # the ski sheet's rows (skischema.SHEET_COLUMNS)
+    bookings: pd.DataFrame   # Salesforce's ski bookings (skischema.BOOKING_COLUMNS; the writer makes record_id the Id)
+    checkoffs: pd.DataFrame  # skischema.CHECKOFF_COLUMNS
+    coverage: pd.DataFrame   # skischema.COVERAGE_COLUMNS
+    days: frozenset          # every day the sheet has (ISO dates)
+    w3_days: frozenset       # the days W3's sheet had: the offerings' random numbers are drawn from their lessons
+    w3_people: dict          # (date, half) -> people on W3's own lessons those days
+    planted: dict            # (date, half, offering kind) -> people on the lessons planted since, on W3's days
+    people: dict             # (date, half, offering kind) -> people on every lesson that half day (SKI_OFFERING_KINDS)
+
+
+_SKI = {first: f"{first} {last}" for first, last in zip(SKI_FIRST, SKI_LAST)}
+BLUEBIRD, FLURRY = SKI_FLEX
+
+
+def _who(title: str) -> list[str]:
+    """'Ski lesson · K.M. & T.R.' -> ['K.M.', 'T.R.']: the initials a lesson's title names."""
+    who = title.split(" · ", 1)[1] if " · " in title else ""
+    return [p.strip() for p in who.split(" & ") if p.strip()]
+
+
+class _SkiPlanter:
+    """W3's ski sheet, now fourteen days (W3's own random numbers, so each lesson it had keeps its instructor,
+    initials and id), then the Wave 4 plants in both template weeks on the same weekday and half day, by rule (no
+    random numbers), and the Salesforce bookings, check-offs and lesson coverage that go with them.
+
+    Every lesson has a start, a section (Equipment, Session, Priority Booking or Single, each group with its start,
+    SKI_STARTS), a lesson type, a generic discipline (one, slider, left unmapped on purpose), initials and a
+    participant key; resorts are home, DV, CY and PCM; a few cells held a HandsOn Connect number (hoc "1", never the
+    number). Each week, by day (A's and B's instructors):
+    - Mon: a Session lesson; a lesson Bluebird teaches with no shift (off that day's grid, AUD-09); two lessons
+      short only of volunteers (yellow); a booking in the other half day (AUD-05); a booking with no row (AUD-01);
+      Glen approved for a sub while the sheet still has him.
+    - Tue: a CY and a DV lesson with an instructor (the snapshots swap them: AUD-12 for the DV one); three lessons
+      with no instructor, one at DV ("AM 2, PM 1 · DV 1", AUD-10); two rows below the grid under a cancelled
+      heading (one with no instructor), both cancelled in Salesforce too (nothing to fix); Bluebird on call; a
+      booking that starts at another time (AUD-05).
+    - Wed: SKI_SEED's call-out (Banks's morning snowboard lesson), with someone on the grid free then at home, one
+      teaching at CY that afternoon and Flurry on the call list; the supervisor has another department's booking
+      (sample_data's gear check); a row whose booking is cancelled and a row with no booking (AUD-02); a row with
+      two bookings ("Possible match: check.").
+    - Thu: one instructor at DV in the morning and CY in the afternoon (SKI-PREF-02; the DV lesson is past the 48
+      hours); two lessons with no instructor, one at CY, one booked this morning (a new booking in What changed);
+      the same initials on the sheet and in Salesforce under two keys ("Possible match: check."); Flurry flexing
+      with a lesson; a pale-pink row whose booking is Waitlist Registered (AUD-03); a booking at DV with no row
+      (AUD-01, for ?cover=); Haven approved for time off with no sub while teaching (AUD-09).
+    - Fri: a DV lesson Salesforce has at CY (AUD-06); SKI_SEED's lessons with no instructor (published and draft);
+      a group with no participants in Salesforce (AUD-11; K.M. & T.R. have theirs); a declined offer still on the
+      grid (AUD-04); a pink row still Waitlist Scheduled (nothing); a booking whose row is below the grid (AUD-01).
+    - Sat and Sun: Fern on two lessons at once (AUD-09); open and pending coverage requests; a lesson at PCM.
+    - All week: one participant with 7 lessons and 4 instructors (SKI-PREF-01), one with 3 lessons and 3; Glen
+      teaches the most equipment lessons, one with another discipline in Salesforce and one that isn't an
+      equipment lesson there (AUD-07); Fern's mono-ski lesson (she isn't checked off for it, AUD-08); slider
+      lessons (no mapping); bookings in every status skischema names, mostly Registered.
+    """
+
+    LETTERS = "ABCDEFGHJKLMNPRSTW"
+    HALF = {"AM": 0, "PM": 1, "DAY": 2}
+
+    def __init__(self, gen: Generator):
+        self.gen = gen
+        self.anchor = gen.anchor
+        self.instructors = list(_SKI.values())
+        self.rows: list[dict] = []
+        self.days: dict[date, dict] = {}
+        self.extra: list[dict] = []      # bookings with no lesson on the sheet
+        self.coverage: list[dict] = []
+        self.used: dict[int, set[str]] = {0: set(), 1: set()}  # initials taken, by template week
+        self.tagged: dict[tuple[int, str], str] = {}           # (week, participant tag) -> their initials
+
+    # -- making it -------------------------------------------------------------------------------
+    def make(self) -> SkiSample:
+        self._w3()
+        for r in self.rows:
+            if r["kind"] == "lesson":
+                self.used[self._week(r["_day"])].update(_who(r["title"]))
+        for week in (0, 1):
+            self._w3_columns(week)
+            self._plant(week)
+        self._columns()
+        self._keys()
+        bookings = self._bookings()
+        rows = sorted(self.rows, key=lambda r: (r["date"], r["below_grid"] == "1", r["_n"]))
+        sheet = pd.DataFrame([{c: r.get(c, "") for c in skischema.SHEET_COLUMNS} for r in rows],
+                             columns=list(skischema.SHEET_COLUMNS))
+        w3_days = frozenset((self.anchor + timedelta(days=i)).isoformat() for i in range(12))
+        w3_people: dict = defaultdict(int)
+        planted: dict = defaultdict(int)
+        people: dict = defaultdict(int)
+        for r in self.rows:
+            if r["kind"] != "lesson" or r["status"] == "cancelled":
+                continue
+            n = skisync.people_in(r["title"])
+            kind = ("Equipment" if r["lesson_type"] == "Equipment" else
+                    "Priority" if r["section"] == "Priority Booking" else "Single")
+            people[(r["date"], r["half"], kind)] += n
+            if r["date"] in w3_days:
+                if r["_w3"]:
+                    w3_people[(r["date"], r["half"])] += n
+                else:
+                    planted[(r["date"], r["half"], kind)] += n
+        return SkiSample(sheet, bookings, self._checkoffs(), self._coverage(),
+                         frozenset(r["date"] for r in self.rows), w3_days, dict(w3_people), dict(planted), dict(people))
+
+    def _week(self, day: date) -> int:
+        return (day - self.anchor).days // 7
+
+    def _row(self, day: date, half: str, kind: str, title="", instructor="", vols=(),
+             location=C.SKI_DEFAULT_LOCATION, status="confirmed", notes="", booked="", **extra) -> dict:
+        r = {"date": day.isoformat(), "half": half, "kind": kind, "title": title, "instructor": instructor,
+             "volunteers": "; ".join(vols), "location": location, "status": status, "notes": notes,
+             "booked": str(booked), "_day": day, "_w3": True, "_n": len(self.rows), **extra}
+        self.rows.append(r)
+        return r
+
+    # -- W3's sheet ------------------------------------------------------------------------------
+    def _w3(self) -> None:
+        """W3's sheet, drawn as it always was and run on to fourteen days: its two planted lessons (two people on
+        one lesson, one instructor on two at once) now come in both weeks. The second week Lark helps both teams, so
+        Moss has nothing booked that week (a volunteer's empty week, as My schedule's and Home's tests need)."""
+        rng = random.Random(C.SAMPLE_SEED + 7)
+        volunteers = [f"{f} {l}" for f, l in zip(VOL_FIRST, VOL_LAST)]
+        letters = self.LETTERS
+        row = self._row
+        for offset in range(14):
+            day = self.anchor + timedelta(days=offset)
+            weekend = day.weekday() >= 5
+            # Five days on, two off, staggered so every day is covered.
+            working = [p for i, p in enumerate(self.instructors) if (day.weekday() + i) % 7 not in (0, 1)]
+            resting = [p for p in self.instructors if p not in working]
+            busy = {"AM": set(), "PM": set()}
+            self.days[day] = {"working": working, "supervisor": working[0], "busy": busy}
+            for p in resting[:2]:
+                row(day, "AM", "off", instructor=p)
+                row(day, "PM", "off", instructor=p)
+            supervisor = working[0]
+            for p in working:
+                for half in ("AM", "PM"):
+                    row(day, half, "shift", "Supervisor" if p == supervisor else "", p)
+            crew = working[1:]
+            if weekend:
+                row(day, "DAY", "banner", "Session 1")
+                row(day, "AM", "program", "Team Flyers", crew[0], [volunteers[0]], booked=8)
+                row(day, "AM", "program", "Team Flyers", crew[1], booked=8)
+                row(day, "PM", "program", "Howlers", crew[0], [volunteers[1 if offset < 7 else 0]], booked=6)
+                busy["AM"] |= {crew[0], crew[1]}
+                busy["PM"].add(crew[0])
+                crew = crew[2:]
+                for p in SKI_FLEX:
+                    row(day, "DAY", "flex", "Flex (on call)", p, notes=ski.ON_CALL_NOTE)
+            if day.weekday() == 3:
+                for half in ("AM", "PM"):
+                    row(day, half, "program", "New Hire Ski Training Day 1", crew[-1])
+                    busy[half].add(crew[-1])
+                crew = crew[:-1]
+            for half in ("AM", "PM"):
+                n = min(len(crew), 5 if weekend else 3)
+                helpers_free = rng.sample(volunteers[2:], len(volunteers) - 2)
+                picked = rng.sample(crew, n)
+                for i, p in enumerate(picked):
+                    initials = f"{rng.choice(letters)}.{rng.choice(letters)}."
+                    kind = "Snowboard lesson" if i == 1 else "Ski lesson"
+                    helpers = [helpers_free.pop()] if i % 2 == 0 and helpers_free else []
+                    offsite = weekend and i == 2 and half == "PM"
+                    notes = [f"At {C.SKI_RESORTS['CY']}"] if offsite else []
+                    if i == 0 and half == "AM":
+                        notes.append(ski.REQUESTED_NOTE)
+                    if i == 1 and half == "PM" and offset % 3 == 0:
+                        notes.append(ski.PREFERENCE_NOTE)
+                    row(day, half, "lesson", f"{kind} · {initials}", p, helpers,
+                        location="Offsite" if offsite else C.SKI_DEFAULT_LOCATION, notes="; ".join(notes),
+                        _i=i, resort="CY" if offsite else "")
+                    busy[half].add(p)
+                if weekend:
+                    row(day, half, "lesson", f"Ski lesson · {rng.choice(letters)}.{rng.choice(letters)}.",
+                        notes=NOT_STAFFED, fill="no_instructor")
+                free = [p for p in crew if p not in picked]
+                if offset in (4, 11) and half == "PM" and free:  # two people sharing one lesson
+                    row(day, half, "lesson", "Ski lesson · K.M. & T.R.", free[0], _w3=offset == 4)
+                    busy[half].add(free[0])
+            if offset == 2:
+                row(day, "PM", "lesson", "Ski lesson · Q.Z.", crew[0], status="cancelled")
+            if offset in (5, 12):  # the same instructor on two lessons at once
+                row(day, "AM", "lesson", "Ski lesson · X.Y.", crew[0], _w3=offset == 5)
+            if offset == 5:
+                # Planted: a Recreation specialist on the ski sheet by first name only (two departments).
+                row(day, "PM", "lesson", "Ski lesson · R.V.", "Rowan")
+
+    def _w3_columns(self, week: int) -> None:
+        """W3's lessons in a week get a discipline and a section: Glen's ski lessons run through the equipment ones
+        (slider among them), the others' first ski lesson of the week is on a bi-ski (Fern's on a mono-ski, which
+        she isn't checked off for), Isle (new) teaches two-track only; weekend lessons a priority booking took."""
+        first = self.anchor + timedelta(days=7 * week)
+        mine = sorted((r for r in self.rows if r["kind"] == "lesson" and r["_w3"]
+                       and first <= r["_day"] < first + timedelta(days=7)),
+                      key=lambda r: (r["_day"], self.HALF[r["half"]], r["_n"]))
+        glen, firsts = [], {}
+        for r in mine:
+            if r["title"].startswith("Snowboard"):
+                r["discipline"] = "snowboard"
+                continue
+            r["discipline"] = "two-track"
+            if r["status"] == "cancelled" or len(_who(r["title"])) > 1 or "_i" not in r:
+                continue
+            if r["instructor"] == _SKI["Glen"]:
+                glen.append(r)
+            elif r["instructor"] not in (_SKI["Isle"], *firsts) and r["instructor"] in self.instructors:
+                firsts[r["instructor"]] = r
+        for i, r in enumerate(glen):
+            r["discipline"] = SKI_EQUIPMENT[i % len(SKI_EQUIPMENT)]
+        for name, r in firsts.items():
+            r["discipline"] = "mono-ski" if name == _SKI["Fern"] else "bi-ski"
+        for r in mine:
+            r["section"] = ("Equipment" if r["discipline"] in SKI_EQUIPMENT else
+                            "Priority Booking" if r["_day"].weekday() >= 5 and r.get("_i") == 0 else "Single")
+
+    # -- the plants --------------------------------------------------------------------------------
+    def _free(self, day: date, half: str, exclude=()) -> list[str]:
+        """Who is on the grid that half day (a shift, not the supervisor) with no lesson or program yet."""
+        info = self.days[day]
+        return [p for p in info["working"] if p != info["supervisor"] and p not in info["busy"][half]
+                and p not in exclude]
+
+    def _take(self, day: date, half: str, *, exclude=(), both: bool = False) -> str:
+        """The first instructor free that half day (and the other half too, with `both`), now busy then."""
+        free = self._free(day, half, exclude)
+        if both:
+            other = self._free(day, "PM" if half == "AM" else "AM", exclude)
+            free = [p for p in free if p in other]
+        if not free:
+            raise ValueError(f"No instructor free for a ski plant on {day} {half}.")
+        self.days[day]["busy"][half].add(free[0])
+        return free[0]
+
+    def _initials(self, week: int) -> str:
+        """Initials no lesson or booking that week has yet."""
+        for a in self.LETTERS:
+            for b in reversed(self.LETTERS):
+                found = f"{a}.{b}."
+                if found not in self.used[week]:
+                    self.used[week].add(found)
+                    return found
+        raise ValueError("No initials left for the ski sample.")
+
+    def _lesson(self, day: date, half: str, instructor: str = "", *, kind: str = "Ski lesson",
+                section: str = "Single", discipline: str = "two-track", resort: str = "", fill: str = "",
+                tag: str = "", initials: str = "", below: bool = False, booking: dict | None = None, **extra) -> dict:
+        """A lesson planted on the sheet, as the sheet's own import writes one (a resort's in its notes, an empty
+        one "NOT STAFFED" and red, one below the grid cancelled). `tag` names a participant with several lessons
+        that week; `booking` what its Salesforce booking says differently."""
+        week = self._week(day)
+        if tag and (week, tag) not in self.tagged:
+            self.tagged[(week, tag)] = self._initials(week)
+        initials = initials or (self.tagged[(week, tag)] if tag else self._initials(week))
+        notes = [f"At {C.SKI_RESORTS[resort]}"] if resort else []
+        if not instructor and not below:
+            notes.insert(0, NOT_STAFFED)
+            fill = fill or "no_instructor"
+        return self._row(day, half, "lesson", f"{kind} · {initials}", instructor,
+                         location="Offsite" if resort else C.SKI_DEFAULT_LOCATION,
+                         status="cancelled" if below else "confirmed", notes="; ".join(notes), _w3=False,
+                         _tag=tag, _booking=dict(booking or {}), discipline=discipline,
+                         section="" if below else section, resort=resort, fill=fill,
+                         below_grid="1" if below else "", **extra)
+
+    def _only_booking(self, day: date, half: str, status: str = "Registered", *, resort: str = "",
+                      initials: str = "") -> None:
+        """A booking with no lesson on the sheet."""
+        self.extra.append({"date": day.isoformat(), "half": half, "start": SKI_STARTS[half]["Single"],
+                           "section": "Single", "equipment": "0", "discipline": "two-track", "resort": resort,
+                           "status": status, "group": "", "participants": "",
+                           "initials": initials or self._initials(self._week(day)), "pkey": "", "created": "",
+                           "_day": day})
+
+    def _picked(self, day: date, half: str) -> list[dict]:
+        """W3's lessons with an instructor that half day, in the order W3 picked them."""
+        return sorted((r for r in self.rows if r["_day"] == day and r["half"] == half and r["kind"] == "lesson"
+                       and "_i" in r), key=lambda r: r["_i"])
+
+    def _not_glen(self, day: date, half: str) -> dict:
+        return next(r for r in self._picked(day, half) if r["instructor"] != _SKI["Glen"])
+
+    def _cover(self, name: str, day: date, half: str, *, asked: int, state: str, sub: str = "") -> None:
+        """A request on the lesson coverage sheet, `asked` days ahead (never a reason)."""
+        theirs = [r for r in self.rows if r["kind"] == "lesson" and r["_day"] == day and r["instructor"] == name
+                  and (not half or r["half"] == half) and r.get("below_grid") != "1"]
+        lesson = theirs[0] if theirs else {}
+        self.coverage.append({"staff_id": staff_id_for(name), "day": day.isoformat(), "half": half,
+                              "resort": lesson.get("resort", ""), "section": lesson.get("section", ""),
+                              "requested_on": (day - timedelta(days=asked)).isoformat(), "state": state,
+                              "sub_staff_id": staff_id_for(sub) if sub else ""})
+
+    def _plant(self, week: int) -> None:
+        mon = self.anchor + timedelta(days=7 * week)
+        tue, wed, thu, fri, sat, sun = (mon + timedelta(days=i) for i in range(1, 7))
+        lesson, take, only = self._lesson, self._take, self._only_booking
+        isle, glen, haven, edge, fern = _SKI["Isle"], _SKI["Glen"], _SKI["Haven"], _SKI["Edge"], _SKI["Fern"]
+
+        # Monday
+        lesson(mon, "AM", take(mon, "AM"), kind="Session lesson", section="Session", fill="session", tag="P3")
+        lesson(mon, "PM", take(mon, "PM"), tag="P7")
+        lesson(mon, "PM", BLUEBIRD)  # no shift that day: off the day's grid
+        am, pm = self._picked(mon, "AM"), self._picked(mon, "PM")
+        am[1]["fill"] = pm[0]["fill"] = "needs_volunteer"  # the day is short only of volunteers
+        am[0].setdefault("_booking", {})["status"] = "Make-up Registered"
+        moved = [r for r in pm if r["instructor"] != glen][-1]
+        moved.setdefault("_booking", {}).update(half="AM", start=SKI_STARTS["AM"]["Single"])  # another half day
+        only(mon, "PM")
+        only(mon, "AM", "Waitlist")
+        self._cover(glen, mon, "AM", asked=15, state="approved", sub=FLURRY)
+
+        # Tuesday
+        lesson(tue, "AM", take(tue, "AM", exclude=[isle]), resort="CY")
+        lesson(tue, "PM", take(tue, "PM", exclude=[isle]), resort="DV")
+        lesson(tue, "AM", discipline="bi-ski", section="Equipment", resort="DV")
+        lesson(tue, "AM")
+        lesson(tue, "PM", discipline="VI")
+        lesson(tue, "AM", self._picked(tue, "AM")[1]["instructor"], below=True, start="09:30",
+               booking={"status": "Cancelled"})
+        lesson(tue, "PM", below=True, booking={"status": "Cancelled"})
+        lesson(tue, "PM", take(tue, "PM"), tag="P7")
+        self._row(tue, "DAY", "flex", "Flex (on call)", BLUEBIRD, notes=ski.ON_CALL_NOTE, _w3=False)
+        self._picked(tue, "AM")[2].setdefault("_booking", {})["start"] = "10:00"  # another start time
+        self._picked(tue, "PM")[0].setdefault("_booking", {})["status"] = "Scheduled"
+        only(tue, "AM", "Online Cart")
+        only(tue, "PM", "Waitlist")
+
+        # Wednesday: SKI_SEED's call-out is Banks's morning snowboard lesson
+        lesson(wed, "PM", take(wed, "PM", both=True), resort="CY")  # free in the morning: a resort change
+        lesson(wed, "PM", take(wed, "PM"), tag="P7")
+        lesson(wed, "PM", take(wed, "PM"), tag="P3")
+        pm = self._picked(wed, "PM")
+        pm[0].setdefault("_booking", {})["twice"] = True        # two bookings for one lesson
+        pm[1].setdefault("_booking", {})["status"] = "Cancelled"
+        pm[2]["_nobooking"] = True
+        self._picked(wed, "AM")[2].setdefault("_booking", {})["status"] = "Waitlist Registered"
+        only(wed, "PM", "Requested")
+        only(wed, "AM", "Cancelled")
+
+        # Thursday
+        both = take(thu, "AM", both=True)
+        self.days[thu]["busy"]["PM"].add(both)
+        lesson(thu, "AM", both, resort="DV")
+        lesson(thu, "PM", both, resort="CY")
+        lesson(thu, "AM", booking={"created": f"{mon.isoformat()}T04:00"})  # booked this morning
+        lesson(thu, "PM", kind="Snowboard lesson", discipline="snowboard", resort="CY")
+        near = lesson(thu, "AM", take(thu, "AM"), _nobooking=True)
+        only(thu, "AM", initials=_who(near["title"])[0])  # the same initials under another key
+        lesson(thu, "PM", take(thu, "PM"), tag="P7")
+        self._row(thu, "DAY", "flex", "Flex", FLURRY, notes=ski.FLEX_NOTE, _w3=False)
+        lesson(thu, "PM", FLURRY, tag="P3")
+        offered = self._not_glen(thu, "PM")
+        offered["fill"] = "offered"
+        offered.setdefault("_booking", {})["status"] = "Waitlist Registered"
+        only(thu, "PM", resort="DV")
+        only(thu, "AM", "Waitlist")
+        only(thu, "PM", "Waitlist/Request Cart")
+        self._cover(haven, thu, "PM", asked=18, state="approved")
+
+        # Friday: SKI_SEED's lessons with no instructor, Isle free that morning and Haven that afternoon
+        lesson(fri, "AM", take(fri, "AM", exclude=[isle]), resort="DV", booking={"resort": "CY"})
+        lesson(fri, "AM")
+        lesson(fri, "PM", discipline="VI")
+        lesson(fri, "AM", take(fri, "AM", exclude=[isle]), tag="P7")
+        if isle not in self._free(fri, "PM", exclude=[haven]):
+            raise ValueError(f"The ski sample's group lesson needs {isle} free on {fri}.")
+        self.days[fri]["busy"]["PM"].add(isle)
+        pair = f"{self._initials(week)} & {self._initials(week)}"
+        lesson(fri, "PM", isle, initials=pair, booking={"group": "1", "participants": "0", "initials": ""})
+        declined = self._not_glen(fri, "AM")
+        declined["fill"] = "offered"
+        declined.setdefault("_booking", {})["status"] = DECLINED_OFFER
+        waiting = self._not_glen(fri, "PM")
+        waiting["fill"] = "offered"
+        waiting.setdefault("_booking", {})["status"] = "Waitlist Scheduled"
+        lesson(fri, "PM", self._picked(fri, "PM")[0]["instructor"], below=True)  # booked: Salesforce still has it
+        only(fri, "AM", "Requested")
+        only(fri, "PM", skischema.ALTERNATIVE_STATUS)
+
+        # Saturday and Sunday
+        lesson(sat, "PM", take(sat, "PM"), tag="P7")
+        self._cover(fern, sat, "AM", asked=10, state="open")
+        only(sat, "AM", "Waitlist")
+        only(sat, "PM", DECLINED_OFFER)
+        lesson(sun, "PM", take(sun, "PM"), tag="P7", resort="PCM")
+        self._cover(edge, sun, "", asked=20, state="pending", sub=BLUEBIRD)
+        offered = self._not_glen(sun, "PM")
+        offered["fill"] = "offered"
+        offered.setdefault("_booking", {})["status"] = "Waitlist Scheduled"
+        only(sun, "PM", "Requested")
+
+        # Glen's equipment lessons: one with another discipline in Salesforce, one that isn't equipment there.
+        first = mon
+        eq = sorted((r for r in self.rows if r["_w3"] and r["instructor"] == glen and r["kind"] == "lesson"
+                     and first <= r["_day"] < first + timedelta(days=7) and r.get("discipline") in SKI_EQUIPMENT),
+                    key=lambda r: (r["_day"], self.HALF[r["half"]], r["_n"]))
+        eq[1].setdefault("_booking", {})["discipline"] = "bi-ski"
+        eq[-1].setdefault("_booking", {})["equipment"] = "0"
+
+    # -- the columns, keys, bookings, check-offs and coverage ------------------------------------
+    def _columns(self) -> None:
+        for r in self.rows:
+            day = r["_day"]
+            r["tab"] = f"{day:%a} {day.isoformat()}"
+            for c in ("start", "section", "lesson_type", "fill", "below_grid", "resort", "hoc", "initials", "pkey",
+                      "discipline"):
+                r.setdefault(c, "")
+            if r["kind"] != "lesson":
+                continue
+            r["discipline"] = r["discipline"] or "two-track"
+            if r["below_grid"] != "1":
+                r["section"] = r["section"] or ("Equipment" if r["discipline"] in SKI_EQUIPMENT else "Single")
+                r["start"] = r["start"] or SKI_STARTS[r["half"]][r["section"]]
+            r["lesson_type"] = ("Snowboard" if r["discipline"] == "snowboard" else
+                                "Equipment" if r["discipline"] in SKI_EQUIPMENT else
+                                "Session" if r["section"] == "Session" else "Ski")
+            r["initials"] = " & ".join(_who(r["title"]))
+            if r["volunteers"] and day.weekday() in (0, 2, 4, 5):
+                r["hoc"] = "1"  # the cell held a HandsOn Connect number: only that there was one
+
+    def _keys(self) -> None:
+        """Participant keys, "s-0001" on: one per participant (a participant tagged in a week keeps one; a group
+        lesson joins its participants' keys, sorted, with "+"), then the bookings with no lesson."""
+        n = 0
+
+        def new() -> str:
+            nonlocal n
+            n += 1
+            return f"s-{n:04d}"
+
+        tags: dict[tuple[int, str], str] = {}
+        for r in sorted((r for r in self.rows if r["kind"] == "lesson"),
+                        key=lambda r: (r["_day"], self.HALF[r["half"]], r["_n"])):
+            if r.get("_tag"):
+                key = (self._week(r["_day"]), r["_tag"])
+                tags.setdefault(key, new())
+                r["pkey"] = tags[key]
+            else:
+                r["pkey"] = "+".join(sorted(new() for _ in _who(r["title"]) or [""]))
+        for b in sorted(self.extra, key=lambda b: (b["date"], self.HALF[b["half"]], b["initials"])):
+            b["pkey"] = new()
+
+    def _bookings(self) -> pd.DataFrame:
+        """One booking per lesson on the sheet (below the grid too, as Salesforce still has them), with what each
+        plant says differently, and the bookings with no lesson; keyed "skb-0001" on in date order."""
+        out = []
+        for r in self.rows:
+            if r["kind"] != "lesson" or r.get("_nobooking"):
+                continue
+            n = len(_who(r["title"]))
+            b = {"date": r["date"], "half": r["half"], "start": r["start"] or SKI_STARTS[r["half"]]["Single"],
+                 "section": r["section"] or "Single", "equipment": "1" if r["lesson_type"] == "Equipment" else "0",
+                 "discipline": r["discipline"], "resort": r["resort"],
+                 "status": "Cancelled" if r["status"] == "cancelled" and r["below_grid"] != "1" else "Registered",
+                 "group": "1" if n > 1 else "", "participants": str(n) if n > 1 else "", "initials": r["initials"],
+                 "pkey": r["pkey"], "created": "", "_day": r["_day"]}
+            changes = dict(r.get("_booking") or {})
+            twice = changes.pop("twice", False)
+            b.update(changes)
+            out.append(b)
+            if twice:  # registered twice: "Possible match: check."
+                out.append(dict(b))
+        out += self.extra
+        out.sort(key=lambda b: (b["date"], self.HALF[b["half"]], b["start"], b["initials"], b["pkey"]))
+        for n, b in enumerate(out, 1):
+            b["booking_key"] = f"skb-{n:04d}"
+            if not b["created"]:
+                made = b["_day"] - timedelta(days=14 + n % 22)
+                b["created"] = f"{made.isoformat()}T{9 + n % 8:02d}:{(n * 7) % 60:02d}"
+        return pd.DataFrame([{c: b.get(c, "") for c in skischema.BOOKING_COLUMNS} for b in out],
+                            columns=list(skischema.BOOKING_COLUMNS))
+
+    def _checkoffs(self) -> pd.DataFrame:
+        """SKI_CHECKOFFS in the check-off document's labels, one row per person and check-off, and an intern on the
+        Recreation team checked off for two-track."""
+        people = {**SKI_CHECKOFFS, self.gen.interns[-1].name: ("two-track",)}
+        rows = [{"staff_id": staff_id_for(name), "checkoff": SKI_CHECKOFF_LABELS[term],
+                 "new_hire": "1" if name in SKI_NEW_HIRES else ""}
+                for name, terms in people.items() for term in terms]
+        return pd.DataFrame(rows, columns=list(skischema.CHECKOFF_COLUMNS))
+
+    def _coverage(self) -> pd.DataFrame:
+        """The lesson coverage sheet's requests (never a reason), each with the id the reader gives it."""
+        rows = []
+        for r in sorted(self.coverage, key=lambda r: (r["day"], r["half"], r["staff_id"])):
+            text = "|".join(r[k] for k in ("staff_id", "day", "half", "requested_on"))
+            rows.append({"request_id": "cov-" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:12], **r})
+        return pd.DataFrame(rows, columns=list(skischema.COVERAGE_COLUMNS))
+
+
+def _outlook_frame(rows: list[dict], late: int) -> pd.DataFrame:
+    """The Outlook rows by start, the earlier ones sorted as they always were (so the file keeps its order), and the
+    last `late` rows each put in after every row that starts no later."""
+    keep = len(rows) - late
+    frame = pd.DataFrame(rows[:keep], columns=outlook.SNAPSHOT_COLUMNS).sort_values("start")
+    for row in rows[keep:]:
+        at = int(frame["start"].searchsorted(row["start"], side="right"))
+        frame = pd.concat([frame.iloc[:at], pd.DataFrame([row], columns=outlook.SNAPSHOT_COLUMNS), frame.iloc[at:]],
+                          ignore_index=True)
+    return frame
+
+
 def generate(anchor: date | None = None, seed: int | None = None, folder=None) -> dict[str, int]:
     gen = Generator(anchor or C.SAMPLE_ANCHOR_DATE, C.SAMPLE_SEED if seed is None else seed)
     gen.build()
     folder = folder or C.SAMPLE_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    outlook_df = pd.DataFrame(gen.rows, columns=outlook.SNAPSHOT_COLUMNS).sort_values("start")
-    ski_rows = gen.ski_schedule()
+    outlook_df = _outlook_frame(gen.rows, gen.late)
+    ski_sample = gen.ski_sample()
     files = {
         outlook.SNAPSHOT_FILE: outlook_df,
-        metabase.PORTAL_FILE: gen.portal(ski_rows),
+        metabase.PORTAL_FILE: gen.portal(),
         metabase.LODGE_FILE: gen.lodge(),
         metabase.GROUP_FILE: gen.group_estimates(),
         metabase.GROUP_HISTORY_FILE: gen.group_history(),
         "staff_overrides.csv": gen.staff_overrides(),
-        C.SKI_SCHEDULE_FILE: ski_rows,
+        C.SKI_SCHEDULE_FILE: ski_sample.rows,
+        C.SKI_CHECKOFFS_FILE: ski_sample.checkoffs,
+        C.SKI_COVERAGE_FILE: ski_sample.coverage,
         C.EQUESTRIAN_SCHEDULE_FILE: gen.equestrian_schedule(),
         C.SCHOOL_DISTRICT_FILE: gen.school_district(),
         C.SKI_VOLUNTEERS_FILE: gen.ski_volunteers(),
@@ -934,13 +1486,17 @@ def generate(anchor: date | None = None, seed: int | None = None, folder=None) -
     files[C.BIG_PICTURE_FILE] = gen.big_picture(files[metabase.GROUP_FILE])
     for name, df in files.items():
         df.to_csv(folder / name, index=False, encoding="utf-8")
+    as_of = anchor_as_of(gen.anchor)  # 7:00 AM on the anchor day, Utah's clock: "2026-12-07T07:00-07:00"
     (folder / "refreshed_at.txt").write_text(
-        f"refreshed_at={gen.anchor}T07:00-07:00\nwindow_start={gen.start}\nwindow_end={gen.end}\n", encoding="utf-8")
+        f"refreshed_at={as_of}\nwindow_start={gen.start}\nwindow_end={gen.end}\n", encoding="utf-8")
     counts = {name: len(df) for name, df in files.items()}
     # The same bookings as Salesforce-shaped records (sample mode reads these), plus invented GoMeddo
-    # Equestrian bookings and HandsOn Connect shifts.
-    counts.update(write_fixtures(folder, folder / "salesforce", load_mapping(prefer_private=False),
-                                 f"{gen.anchor}T07:00-07:00"))
+    # Equestrian bookings and HandsOn Connect shifts, and the ski bookings that go with the ski sheet.
+    counts.update(write_fixtures(folder, folder / "salesforce", load_mapping(prefer_private=False), as_of))
+    counts.update(write_ski_bookings(folder / "salesforce", ski_sample.bookings, as_of))
+    # Two copies of the ski sheet and of the ski bookings, six hours apart, with changes planted in the second
+    # (What changed, the 48-hour rule): every sample world makes its own the same way, from its own files.
+    counts.update(sampleshift.ski_snapshots(folder, as_of))
     if folder == C.SAMPLE_DIR:
         # Roundup's own store for the sample (availability, duties, drafts), built from the files above.
         from .sample_store import write_seed

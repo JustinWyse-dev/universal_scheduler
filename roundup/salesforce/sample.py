@@ -4,19 +4,23 @@ The fixtures in data/sample/salesforce/ are written by `python -m roundup.sample
 (write_fixtures, below). Offerings, lodge stays and group estimates are the sample CSV rows run through
 the example mapping, so sample mode shows exactly what it showed before. Equestrian GoMeddo bookings,
 GoMeddo resources and HandsOn Connect shifts and sign-up counts are invented from the sample
-Equestrian sheet, so the Winter 2 switch to GoMeddo can be built and tested now.
+Equestrian sheet, so the Winter 2 switch to GoMeddo can be built and tested now. The ski bookings
+(ski_bookings.json, write_ski_bookings) are the sample generator's own, one per lesson it plants on the
+ski sheet and a few more; roundup/salesforce/ski_bookings.py reads them.
 Every name is invented; riders are initials; volunteers are counts.
 """
 from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from .. import config as C
+from .. import skischema
 from .gateway import BaseReader, in_window, of_types
 from .mapping import Mapping
 from .records import get_path, make_record, query_response
@@ -232,8 +236,35 @@ def write_fixtures(csv_folder: Path, out_folder: Path, mapping: Mapping, as_of: 
     return {FIXTURES[n]: len(r) for n, r in bodies.items()}
 
 
+# The ski bookings: an invented object (Salesforce's ski daily log is a report, not an object Roundup queries) and
+# Id prefix, and the optional columns the sample has (ski_bookings.OPTIONAL: all of them).
+SKI_BOOKINGS_FIXTURE = "ski_bookings.json"
+SKI_BOOKING_OBJECT = "Sample_Ski_Booking__c"
+SKI_BOOKING_PREFIX = "a0KS"
+SKI_BOOKING_FIELDS = ("resort", "discipline", "start", "equipment", "participants")
+
+
+def write_ski_bookings(out_folder: Path, rows: pd.DataFrame, as_of: str) -> dict[str, int]:
+    """The sample's ski bookings as Salesforce-shaped records ({as_of, fields, totalSize, done, records}): each
+    record's Id an invented one, every other column of skischema.BOOKING_COLUMNS a key of its own, as text. The
+    sample generator makes the rows (sample_data._SkiPlanter); sampleshift moves them by date and gives each
+    week's copy its own Ids and keys."""
+    out_folder = Path(out_folder)
+    out_folder.mkdir(parents=True, exist_ok=True)
+    columns = [c for c in skischema.BOOKING_COLUMNS if c != "record_id"]
+    records = [make_record(SKI_BOOKING_OBJECT, _sf_id(SKI_BOOKING_PREFIX, i),
+                           {c: "" if row.get(c) is None else str(row.get(c)) for c in columns})
+               for i, row in enumerate(rows.to_dict("records"), 1)]
+    body = query_response(records, as_of)
+    body["fields"] = list(SKI_BOOKING_FIELDS)
+    (out_folder / SKI_BOOKINGS_FIXTURE).write_text(json.dumps(body, indent=1, ensure_ascii=False), encoding="utf-8")
+    return {SKI_BOOKINGS_FIXTURE: len(records)}
+
+
 def anchor_as_of(anchor) -> str:
-    return datetime.combine(anchor, datetime.min.time()).replace(hour=7).isoformat(timespec="minutes")
+    """The sample's "as of": 7:00 AM on Utah's clock on the anchor day, with its offset ("2026-12-07T07:00-07:00"),
+    as refreshed_at.txt and every fixture say it."""
+    return datetime.combine(anchor, time(7)).replace(tzinfo=ZoneInfo(C.TIMEZONE)).isoformat(timespec="minutes")
 
 
-__all__ = ["SampleReader", "write_fixtures", "anchor_as_of", "timedelta"]
+__all__ = ["SampleReader", "write_fixtures", "write_ski_bookings", "anchor_as_of", "timedelta"]

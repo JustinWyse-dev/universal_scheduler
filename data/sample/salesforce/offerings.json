@@ -1087,7 +1087,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 3.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1099,7 +1099,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.667",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1145,7 +1145,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 4.0,
    "Waitlisted__c": 2.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1203,7 +1203,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 5.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1215,7 +1215,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "3",
-    "capacity_booked": "0.4",
+    "capacity_booked": "0.571",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1232,7 +1232,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 3.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1244,7 +1244,7 @@
     "lesson_type": "Equipment",
     "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
     "spots_remaining": "2",
-    "capacity_booked": "0.0",
+    "capacity_booked": "0.333",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1261,7 +1261,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 6.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1273,7 +1273,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.667",
+    "capacity_booked": "0.833",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1406,7 +1406,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 4.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1418,7 +1418,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.75",
+    "capacity_booked": "0.857",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1493,7 +1493,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 4.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1505,7 +1505,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.75",
+    "capacity_booked": "0.857",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1551,7 +1551,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1563,7 +1563,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.667",
+    "capacity_booked": "0.857",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -1638,7 +1638,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 5.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1696,7 +1696,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 6.0,
    "Waitlisted__c": 2.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1841,7 +1841,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 5.0,
+   "Total_Spots_Available__c": 6.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -1853,7 +1853,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "3",
-    "capacity_booked": "0.4",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2073,7 +2073,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 4.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2085,7 +2085,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.667",
+    "capacity_booked": "0.75",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2160,8 +2160,8 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 5.0,
-   "Waitlisted__c": 0.0,
+   "Total_Spots_Available__c": 4.0,
+   "Waitlisted__c": 1.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
    "Schedule_Status__c": null,
@@ -2171,10 +2171,10 @@
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
-    "spots_remaining": "2",
-    "capacity_booked": "0.6",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
     "is_request": "false",
-    "is_waitlist": "false"
+    "is_waitlist": "true"
    }
   },
   {
@@ -2218,7 +2218,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 4.0,
+   "Total_Spots_Available__c": 6.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2230,7 +2230,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "2",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.667",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2276,8 +2276,8 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 4.0,
-   "Waitlisted__c": 0.0,
+   "Total_Spots_Available__c": 5.0,
+   "Waitlisted__c": 2.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
    "Schedule_Status__c": null,
@@ -2287,10 +2287,10 @@
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
-    "spots_remaining": "1",
-    "capacity_booked": "0.75",
+    "spots_remaining": "0",
+    "capacity_booked": "1.0",
     "is_request": "false",
-    "is_waitlist": "false"
+    "is_waitlist": "true"
    }
   },
   {
@@ -2305,7 +2305,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 3.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2317,7 +2317,7 @@
     "lesson_type": "Equipment",
     "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
     "spots_remaining": "2",
-    "capacity_booked": "0.0",
+    "capacity_booked": "0.333",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2334,7 +2334,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 4.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2346,7 +2346,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "2",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.714",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2479,7 +2479,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 6.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2491,7 +2491,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "3",
-    "capacity_booked": "0.0",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2566,7 +2566,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 5.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2624,7 +2624,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 6.0,
+   "Total_Spots_Available__c": 10.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2636,7 +2636,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "3",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.7",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2711,7 +2711,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 5.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2723,7 +2723,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.8",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2769,7 +2769,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 7.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2781,7 +2781,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.857",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2827,19 +2827,19 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 5.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
    "Schedule_Status__c": null,
-   "Cancelled__c": 1.0,
+   "Cancelled__c": 0.0,
    "_roundup_extra": {
     "am_pm": "AM",
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.8",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2856,7 +2856,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 2.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2867,8 +2867,8 @@
     "location_name": "Park City Mountain Village",
     "lesson_type": "Equipment",
     "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
-    "spots_remaining": "2",
-    "capacity_booked": "0.333",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2885,7 +2885,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 4.0,
+   "Total_Spots_Available__c": 2.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2896,8 +2896,8 @@
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Priority Booking Ski & Snowboard Single Lesson",
-    "spots_remaining": "3",
-    "capacity_booked": "0.25",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -2914,7 +2914,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 2.0,
+   "Total_Spots_Available__c": 5.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -2926,7 +2926,7 @@
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.5",
+    "capacity_booked": "0.8",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -3059,19 +3059,19 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 5.0,
+   "Total_Spots_Available__c": 4.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
    "Schedule_Status__c": null,
-   "Cancelled__c": 1.0,
+   "Cancelled__c": 0.0,
    "_roundup_extra": {
     "am_pm": "AM",
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
     "spots_remaining": "1",
-    "capacity_booked": "0.8",
+    "capacity_booked": "0.75",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -3128,8 +3128,8 @@
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Priority Booking Ski & Snowboard Single Lesson",
-    "spots_remaining": "2",
-    "capacity_booked": "0.0",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -3146,7 +3146,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 7.0,
+   "Total_Spots_Available__c": 5.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -3157,8 +3157,8 @@
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Ski & Snowboard Single Lesson",
-    "spots_remaining": "3",
-    "capacity_booked": "0.571",
+    "spots_remaining": "1",
+    "capacity_booked": "0.8",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -3175,7 +3175,7 @@
    "Duration_Mins__c": 150.0,
    "Program__c": "Ski & Snowboard",
    "Custom_Type__c": "Indv/Session",
-   "Total_Spots_Available__c": 3.0,
+   "Total_Spots_Available__c": 2.0,
    "Waitlisted__c": 0.0,
    "Expected_Staff__c": null,
    "Staff__c": 0.0,
@@ -3186,8 +3186,8 @@
     "location_name": "Park City Mountain Village",
     "lesson_type": "Equipment",
     "class_name": "Monoski/Biski/Ski Bike/Slider - Single Lesson",
-    "spots_remaining": "1",
-    "capacity_booked": "0.667",
+    "spots_remaining": "2",
+    "capacity_booked": "0.0",
     "is_request": "false",
     "is_waitlist": "false"
    }
@@ -3215,8 +3215,8 @@
     "location_name": "National Ability Center",
     "lesson_type": "Non-Equipment",
     "class_name": "Priority Booking Ski & Snowboard Single Lesson",
-    "spots_remaining": "2",
-    "capacity_booked": "0.0",
+    "spots_remaining": "1",
+    "capacity_booked": "0.5",
     "is_request": "false",
     "is_waitlist": "false"
    }
