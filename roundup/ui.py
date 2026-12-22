@@ -1289,6 +1289,13 @@ def tile_tones_css(tones: list[str], contrast: bool = False) -> str:
     return "\n".join(out)
 
 
+# The barn cat's run while a page loads (_frame_css): seconds for one lap across the window and for one stride (the
+# sprite's four steps). Styles that carry the class CALM keep it still: the Less motion setting's and the TV board's.
+CAT_LAP_S = 2.2
+CAT_STRIDE_S = .32
+CALM = "rb-calm"
+
+
 def _frame_css() -> str:
     """The page's frame: the top bar, the sidebar and the page's margins. Sent first, in a plain text block, and
     again in the main styles: Streamlit loads the code for each kind of block on its first use, so which of the two
@@ -1307,9 +1314,20 @@ def _frame_css() -> str:
     Calm runs live here too, since this block never changes (the main styles are swapped when a setting
     changes, and for that moment their rules are gone): what's on screen stays crisp while the page works out
     the next answer (as on the TV board; Streamlit's grey-out made every click flash), a part still loading
-    keeps its room without flashing a grey placeholder, and a run that takes longer than half a second shows
-    one thin, still line under the top bar in place of Streamlit's running figure (both appear at the same
-    moment). A week board's two switches, while they load, each hold a switch's size (not a button's 2.5rem), so
+    keeps its room without flashing a grey placeholder, and a run that takes longer than half a second shows the
+    barn cat below in place of Streamlit's running figure (both appear at the same moment).
+
+    The barn cat (brand.BARN_CAT_SVG) runs along the bar's orange line from the window's left edge to its right,
+    one lap every CAT_LAP_S seconds while the run lasts, its paws on the line and the line drawn out behind it from
+    the left (the bar's own rule goes navy meanwhile); its legs and tail step through the sprite's frames, one
+    stride every CAT_STRIDE_S seconds, and it bobs up one of its pixels for the stride's middle two steps. When
+    the run ends the cat and its trail go and the whole orange rule is back. It runs behind the logos (#rb-brand
+    sits above the bar), so NAC's logo is never covered; only the bar's own pseudo-elements draw it, so nothing
+    moves and a screen reader reads nothing. With less motion (the device's own setting, or the Less motion
+    setting and the TV board, whose styles carry the class CALM), and on paper, there is no cat: one thin, still
+    line under the bar instead.
+
+    A week board's two switches, while they load, each hold a switch's size (not a button's 2.5rem), so
     the row doesn't shrink under the board when they draw; with bigger targets they are 44px (access.TARGETS_CSS).
     The page keeps its scroll bar's room from the start: when a page grew taller than the window while it was
     drawn, the bar arrived, the page lost 10px of width, and a row of program chips wrapped again, moving the
@@ -1319,6 +1337,11 @@ def _frame_css() -> str:
     (1.72rem) and 2px above and below, less the .375rem Streamlit takes back on each side, and at least 44px tall
     on a touch screen (access.TARGETS_CSS does the same for bigger targets). No comments in the CSS itself: this
     block is plain text, sent on one line."""
+    run = '[data-testid="stStatusWidgetRunningIcon"]'
+    cat = f'html:not(:has(.{CALM})):has({run}) header[data-testid="stHeader"]'
+    w, h = brand.BARN_CAT_SIZE
+    px, frames = brand.BARN_CAT_PX, len(brand.BARN_CAT_FRAMES)
+    cat_w, cat_h = w * px, h * px
     return f"""
 :root {{ --rb-bar: 68px; --rb-logo: 48px; --rb-side: 300px; }}
 .block-container {{ padding-top: calc(var(--rb-bar) + 1rem) !important; padding-left: clamp(16px, 4vw, 80px) !important;
@@ -1364,9 +1387,21 @@ html:not(.rb-ready) [data-testid="stLayoutWrapper"]:has(> .st-key-rb_menu_box):n
 [data-testid="stSkeleton"] {{ visibility:hidden !important; }}
 .st-key-rb_week_toggles [data-testid="stSkeleton"] {{ height:1.5rem !important; width:9.25rem !important; }}
 header[data-testid="stHeader"]::after {{ content:""; position:absolute; left:0; right:0; bottom:-6px; height:3px;
-  background:var(--rb-link, {C.NAVY}); opacity:0; pointer-events:none; transition:opacity 200ms ease; }}
-html:has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]::after {{ opacity:.85; }}
-[data-testid="stStatusWidget"]:has([data-testid="stStatusWidgetRunningIcon"]) {{ visibility:hidden; }}
+  background:var(--rb-link, {C.NAVY}); opacity:0; pointer-events:none; }}
+html:has({run}) header[data-testid="stHeader"]::after {{ opacity:.85; transition:opacity 200ms ease; }}
+[data-testid="stStatusWidget"]:has({run}) {{ visibility:hidden; }}
+@media screen and (prefers-reduced-motion: no-preference) {{
+  {cat} {{ border-bottom-color:{C.NAVY}; }}
+  {cat}::before {{ content:""; position:absolute; right:calc(100% - {brand.BARN_CAT_PAWS * px}px); bottom:-3px;
+    width:calc(100vw + {cat_w}px); height:3px; background:{C.ORANGE}; pointer-events:none;
+    animation:rb-cat-run {CAT_LAP_S}s linear infinite; }}
+  {cat}::after {{ right:auto; bottom:0; width:{cat_w}px; height:{cat_h}px; opacity:1; transition:none;
+    background:url("{brand.barn_cat_uri()}") 0 0 / {cat_w * frames}px {cat_h}px no-repeat;
+    animation:rb-cat-run {CAT_LAP_S}s linear infinite, rb-cat-step {CAT_STRIDE_S}s steps({frames}) infinite,
+      rb-cat-bob {CAT_STRIDE_S}s steps(2, jump-none) -{CAT_STRIDE_S / frames:g}s infinite; }} }}
+@keyframes rb-cat-run {{ from {{ translate:-{cat_w}px 0; }} to {{ translate:100vw 0; }} }}
+@keyframes rb-cat-step {{ to {{ background-position:-{cat_w * frames}px 0; }} }}
+@keyframes rb-cat-bob {{ to {{ transform:translateY(-{px}px); }} }}
 """
 
 
@@ -1411,6 +1446,8 @@ def inject_css() -> None:
             f"@media (prefers-contrast: more) {{ :root {{ {_vars(LIGHT_HC, False, True)} }} "
             f"html[data-rb-theme=\"dark\"] {{ {_vars(DARK_HC, True, True)} }} {access.HIGH_CONTRAST_CSS} }}")
     light, dark = (LIGHT_HC, DARK_HC) if s.contrast else (LIGHT, DARK)
+    # Less motion: the settings' own styles carry CALM, so no barn cat runs under the bar while a page loads.
+    calm = f" class='{CALM}'" if s.motion else ""
     # The frame goes in the main styles too: on a reload the browser often draws this block before the text block,
     # and without the bar's sizes the logo showed at its full size, white over the page, for a moment.
     st.html(f"""
@@ -2283,7 +2320,7 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 {more}
 {access.RESPONSIVE_CSS}
 </style>
-<style>
+<style{calm}>
 {access.css(s)}
 </style>{_theme_marker()}{_admin_session_check()}""", unsafe_allow_javascript=True)
 

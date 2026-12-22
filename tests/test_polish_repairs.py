@@ -421,7 +421,7 @@ def test_the_page_keeps_its_scroll_bars_room_from_the_start():
     # The TV board never scrolls: it takes that room back, on the wall and in the Display role.
     from roundup.views import tv as tv_view
     for kiosk in (True, False):
-        css = re.sub(r"</?style>", "", tv_view.page_css(kiosk))
+        css = re.sub(r"</?style[^>]*>", "", tv_view.page_css(kiosk))
         assert "scrollbar-gutter: auto !important" in _one(css, '[data-testid="stMain"]', exact=True)
 
 

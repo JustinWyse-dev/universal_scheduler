@@ -572,12 +572,14 @@ def page_css(kiosk: bool) -> str:
     the top bar stays, since the sidebar (View as) opens from it. On the TV it also includes Streamlit's own boxes
     (stDialog): with the server out of reach Streamlit puts a "Connection error" box over the middle of the board
     that nobody at a wall can close, while the board itself says "Not refreshed since 4:25 PM" under the clock,
-    and the box goes once the board is back."""
+    and the box goes once the board is back. These styles carry ui.CALM: where the top bar stays (the Display
+    role), no barn cat runs along it while the board refreshes, only the thin, still line other pages show with
+    less motion."""
     hide = ("header[data-testid='stHeader'], [data-testid='stSidebar'], [data-testid='stSidebarCollapsedControl'], "
             "[data-testid='stExpandSidebarButton'], [data-testid='stDecoration'], [data-testid='stStatusWidget'], "
             "[data-testid='stToolbar'], [data-testid='stDialog'], .rb-skip, ") if kiosk else ""
     top = "0px" if kiosk else "calc(var(--rb-bar, 68px) + 0.5rem)"
-    return f"""<style>
+    return f"""<style class="{ui.CALM}">
 {hide}[data-testid="stTopNavSection"], [data-testid="stNavSectionHeader"] {{ display: none !important; }}
 /* A wall doesn't flicker: no "loading" note and no dimming while the board refreshes itself. */
 .stApp [data-testid="stSpinner"] {{ display: none !important; }}

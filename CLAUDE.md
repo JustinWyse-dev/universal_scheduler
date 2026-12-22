@@ -874,7 +874,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   for the weather itself and keeps it `brand.WEATHER_MINUTES` in its own storage, so Roundup's server still
   reads only files; it hides when no reading is under three hours old. Under 1100px only the time and
   temperature show; on a phone, none. Under 400px both logos and the word get smaller in two steps
-  (`ui.LOCKUP_NARROW`, `html:root`); NAC's logo is never left out.
+  (`ui.LOCKUP_NARROW`, `html:root`); NAC's logo is never left out. While a page loads, the barn cat
+  (`brand.BARN_CAT_SVG`: a black cat in a tan cowboy hat, four pixel-art steps) runs along the orange line behind
+  the logos, drawing it out from the window's left edge (`ui._frame_css`, the bar's own pseudo-elements only); with
+  less motion (the device's own, or the Less motion setting, whose styles and the TV board's carry `ui.CALM`) and on
+  paper it is the thin still line.
 
 ## Refresh procedure
 
