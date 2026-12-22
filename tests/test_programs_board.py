@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, groupsplan, readiness, skisync, ui
+from roundup import catalog, data, groupsplan, readiness, skisync, ui
 from roundup.salesforce.gateway import SourceStatus
 from roundup.sources import manual
 from roundup.views import programs
@@ -196,7 +196,8 @@ def test_turnovers_list_two_weeks_and_flag_a_whole_lodge_day():
     rooms = [f"Lodge Room 10{i}" for i in range(1, 6)]
     stays = [_stay(r, "2026-12-16 16:00", "2026-12-20 10:00", f"stay-{r[-3:]}") for r in rooms]  # all five leave Sun
     stays.append(_stay(rooms[0], "2026-12-20 16:00", "2026-12-23 10:00", "stay-next"))  # one turns the same day
-    turns = groupsplan.turnovers(events(*stays), date(2026, 12, 15), date(2026, 12, 28))
+    with catalog.using({"lodge_turnover": {"settings": {"rooms": 4}}}):  # as set on Conflicts > Rules
+        turns = groupsplan.turnovers(events(*stays), date(2026, 12, 15), date(2026, 12, 28))
     ahead = programs.turnover_list(turns, len(rooms))
     assert [r["day"] for r in ahead] == [date(2026, 12, 16), date(2026, 12, 20), date(2026, 12, 23)]
     sunday = ahead[1]

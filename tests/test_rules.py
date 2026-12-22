@@ -457,12 +457,169 @@ def test_staffable_capacity_needs_hours_on_file():
     assert hits[0].severity == "check"
 
 
+def _stays(n: int, first: int = 101) -> list[dict]:
+    return [ev(f"Lodge Room {r} – Program", event_type="lodge stay", rooms=[f"Lodge Room {r}"],
+               start=f"{MON} 16:00", end=f"{WED} 11:00", department="Lodge") for r in range(first, first + n)]
+
+
 def test_lodge_turnover_over_housekeeping():
-    stays = [ev(f"Lodge Room {n} – Program", event_type="lodge stay", rooms=[f"Lodge Room {n}"],
-                start=f"{MON} 16:00", end=f"{WED} 11:00", department="Lodge") for n in range(101, 106)]
-    hits = rules.check_lodge_turnover(events(*stays))
-    assert len(hits) == 1 and "5 lodge rooms" in hits[0].message and hits[0].severity == "check"
-    assert rules.check_lodge_turnover(events(*stays[:4])) == []
+    """Housekeeping turns 25 rooms in the 6 hours before the 4 PM check-in (the catalog's defaults, TO CONFIRM):
+    30 rooms out on one day is a check, 20 isn't, and 25 is just enough."""
+    assert rules.turnover_limit() == (25, 6, "4:00 PM")
+    hits = rules.check_lodge_turnover(events(*_stays(30)))
+    assert len(hits) == 1 and hits[0].severity == "check"
+    assert hits[0].message == ("30 lodge rooms check out on Wed Dec 9; housekeeping can turn 25 in the 6 hours "
+                               "before the 4:00 PM check-in.")
+    assert rules.check_lodge_turnover(events(*_stays(20))) == []
+    assert rules.check_lodge_turnover(events(*_stays(25))) == []
+
+
+def test_lodge_turnover_follows_the_rooms_and_window_set_on_the_rules_tab():
+    from roundup import catalog
+    with catalog.using({"lodge_turnover": {"settings": {"rooms": 4, "window_hours": 1, "check_in": "15:00"}}}):
+        assert rules.turnover_limit() == (4, 1, "3:00 PM")
+        [hit] = rules.check_lodge_turnover(events(*_stays(5)))
+        assert hit.message.endswith("housekeeping can turn 4 in the 1 hour before the 3:00 PM check-in.")
+        assert rules.check_lodge_turnover(events(*_stays(4))) == []
+
+
+# ---------------------------------------------------------------------------
+# Closed is closed: a closure is its own kind of entry
+# ---------------------------------------------------------------------------
+_ROOMS = (("MPR2", "MPR2", "room"), ("The Hub", "The Hub", "area"), ("Lodge Room 104", "Lodge Room 104", "lodge room"))
+
+
+def _closure(title="CLOSED - MPR2: floor refinishing", rooms=("MPR2",), start=f"{WED} 00:00",
+             end="2026-12-10 00:00", all_day=True, **kw) -> dict:
+    return ev(title, start=start, end=end, all_day=all_day, event_type="closure", code="", rooms=list(rooms), **kw)
+
+
+def test_a_closure_is_never_one_side_of_a_double_booking():
+    """A booking in a closed room is its own hit (room_closed), never a room double-booking, in a room, a lodge
+    room or a shared area alike; nor is a closure ever a double-booking with another closure. One hit a booking,
+    however many closures it falls in."""
+    lesson = ev("AR - Sample Club", rooms=["MPR2"])
+    stay = ev("Lodge Room 104 – Program", event_type="lodge stay", rooms=["Lodge Room 104"], code="",
+              start=f"{MON} 00:00", end="2026-12-11 00:00", all_day=True, department="Lodge")
+    climb = ev("IC - Sample Troop", rooms=["The Hub"])
+    shut = events(_closure(), _closure("CLOSED - MPR2: paint", start=f"{WED} 12:00", end=f"{WED} 15:00"),
+                  _closure("Lodge Room 104 closed", rooms=("Lodge Room 104",)),
+                  _closure("CLOSED - The Hub: inspection", rooms=("The Hub",)), lesson, stay, climb)
+    res = resources_df(*_ROOMS)
+    assert rules.check_room_double_booking(shut, res) == []
+    hits = rules.check_room_closed(shut, res)
+    assert sorted((h.subject, h.event_ids[1]) for h in hits) == sorted([
+        ("MPR2", lesson["event_id"]), ("Lodge Room 104", stay["event_id"]), ("The Hub", climb["event_id"])])
+    assert {h.rule_id for h in hits} == {"room_closed"} and {h.severity for h in hits} == {"conflict"}
+    first = next(h for h in hits if h.subject == "MPR2")
+    assert first.message.startswith("“AR - Sample Club” (Wed Dec 9, 12:45")
+    assert first.message.endswith("is booked in MPR2, which is closed then (floor refinishing).")
+    assert first.recommendation == "Move the booking to another room, or to a time the room is open."
+    assert first.date == date(2026, 12, 9)
+    # Two real bookings in the closed room are still a double-booking between themselves.
+    other = ev("AR - Sample Academy", rooms=["MPR2"], status="hold")
+    assert [h.subject for h in rules.check_room_double_booking(events(_closure(), lesson, other), res)] == ["MPR2"]
+
+
+def test_a_closure_that_ends_before_the_booking_or_is_cancelled_closes_nothing():
+    res = resources_df(*_ROOMS)
+    lesson = ev("AR - Sample Club", rooms=["MPR2"])  # 12:45 to 2:00 PM
+    morning = _closure(start=f"{WED} 08:00", end=f"{WED} 12:00")
+    off = _closure(status="cancelled")
+    assert rules.check_room_closed(events(morning, off, lesson), res) == []
+    # A closure that names no place closes the center (Booking skips it), never one room.
+    assert rules.check_room_closed(events(_closure("CLOSED - Building maintenance", rooms=()), lesson), res) == []
+
+
+def test_a_room_closed_hit_says_to_move_the_booking_never_to_decline_the_closure():
+    shut, lesson = _closure(), ev("AR - Sample Club", rooms=["MPR2"])
+    evs = events(shut, lesson)
+    [hit] = rules.check_room_closed(evs, resources_df(*_ROOMS))
+    assert rules.headline(hit, evs) == "Move “AR - Sample Club” to another room or time: MPR2 is closed then"
+    assert "closure" not in hit.recommendation.lower() and "decline" not in hit.recommendation.lower()
+    assert rules.RULE_NAMES["room_closed"] == "Booked in a closed room"
+    assert "room_closed" in rules.RULE_URGENCY
+
+
+def test_closure_reason_in_a_few_words():
+    def why(title, place=""):
+        return rules.closure_reason({"title": title}, place)
+    assert why("CLOSED - MPR2: floor refinishing", "MPR2") == "floor refinishing"
+    assert why("MPR2 closed for cleaning", "MPR2") == "for cleaning"
+    assert why("Room closed - MPR3", "MPR3") == ""
+    assert why("Board Room is closed", "Board Room") == ""
+    assert why("CLOSED - Building maintenance") == "Building maintenance"
+    assert why("CLOSED") == ""
+    # A closure of several rooms: what it says after them, never the other room's name.
+    two = {"title": "CLOSED - MPR2 and MPR3: floor refinishing", "rooms": ["MPR2", "MPR3"]}
+    assert rules.closure_reason(two, "MPR2") == rules.closure_reason(two, "MPR3") == "floor refinishing"
+    # The school district's day the rooms are unavailable says nothing more than that they're closed.
+    assert rules.closure_reason({"title": "Unavailable: MPR2, MPR3", "rooms": ["MPR2", "MPR3"]}, "MPR3") == ""
+    assert rules.closure_reason({"title": "Closure: MPR2 & The Hub", "rooms": ["MPR2", "The Hub"]}, "The Hub") == ""
+
+
+def test_closed_days_are_red_days_and_center_closures_by_their_own_date(monkeypatch):
+    monkeypatch.setattr(C, "RED_DAYS", {"12-25": "Christmas Day", "2026-12-31": "Staff day"})
+    monkeypatch.setattr(C, "FULL_LODGE_DAYS", {"2026-12-30": "Retreat"})
+    center = _closure("CLOSED - Building maintenance", rooms=(), start="2026-12-27 00:00", end="2026-12-28 00:00")
+    evening = _closure("CLOSED - Party", rooms=(), start="2026-12-29 17:00", end="2026-12-29 22:00", all_day=False)
+    found = rules.closed_days(date(2026, 12, 24), date(2027, 1, 1), events(center, evening))
+    assert found == {date(2026, 12, 25): ("Closed", "Christmas Day"),
+                     date(2026, 12, 27): ("Closed", "Building maintenance"),
+                     date(2026, 12, 31): ("Closed", "Staff day")}  # a closure for part of a day isn't a closed day
+    assert rules.closed_days(date(2026, 12, 30), date(2026, 12, 30), booking_type="overnight group") == {
+        date(2026, 12, 30): ("Lodge full", "Retreat")}
+    assert rules.closed_days(date(2027, 12, 25), date(2027, 12, 25)) == {date(2027, 12, 25): ("Closed", "Christmas Day")}
+    assert rules.closed_reason("Closed", "Christmas Day") == "Closed: Christmas Day."
+    assert rules.closed_reason("Closed", "") == "Closed."
+
+
+def test_find_a_time_never_offers_a_closed_day_or_a_block_in_a_closed_room(monkeypatch):
+    """Closed is closed: Christmas, a day the center is closed and an Archery block while its room is closed are
+    blocked, and the closure is the whole reason, whatever else the block has."""
+    monkeypatch.setattr(C, "RED_DAYS", {"12-25": "Christmas Day"})
+    staff = staff_df(person("pat-example"), person("sam-sample"))
+    res = resources_df(*_ROOMS)
+    evs = events(_closure(start="2026-12-21 00:00", end="2026-12-22 00:00"),
+                 _closure("CLOSED - Building maintenance", rooms=(), start="2026-12-23 00:00", end="2026-12-24 00:00"),
+                 _closure("CLOSED - Fire drill", rooms=(), start="2026-12-22 09:00", end="2026-12-22 10:00",
+                          all_day=False))
+    found = rules.find_availability(evs, staff, res, date(2026, 12, 21), date(2026, 12, 25), "AR", 8, "I")
+    by_day = {d: set(g["reasons"]) for d, g in found.groupby("date")}
+    assert set(found.loc[found["date"] == date(2026, 12, 25), "status"]) == {"Blocked"}
+    assert by_day[date(2026, 12, 25)] == {"Closed: Christmas Day."}
+    assert by_day[date(2026, 12, 23)] == {"Closed: Building maintenance."}
+    assert by_day[date(2026, 12, 21)] == {"MPR2 is closed then: floor refinishing."}
+    tue = found[found["date"] == date(2026, 12, 22)].set_index("block")
+    assert tue.loc["9:00–10:15 AM", "reasons"] == "Closed: Fire drill."
+    assert tue.loc["12:45–2:00 PM", "status"] == "Open"
+    assert set(found.loc[found["date"] == date(2026, 12, 24), "status"]) == {"Open"}
+    # Indoor Climbing isn't in MPR2: the room's closure doesn't close it.
+    climb = rules.find_availability(evs, staff, res, date(2026, 12, 21), date(2026, 12, 21), "IC", 8, "I")
+    assert set(climb["status"]) == {"Open"}
+
+
+def test_the_sample_plants_a_room_closure(sample_snapshot):
+    s = sample_snapshot
+    shut = s.events[s.events["event_type"] == "closure"]
+    assert sorted(shut["title"]) == ["CLOSED - Building maintenance", "CLOSED - MPR2: floor refinishing",
+                                     "Unavailable: MPR2, MPR3"]  # the last from the school district's schedule
+    v = rules.run_all_checks(s.events, s.staff, s.resources, s.window)
+    closed = v[v["rule_id"] == "room_closed"]
+    [hit] = closed[closed["subject"] == "MPR2"].to_dict("records")
+    assert pd.Timestamp(hit["date"]).date() == date(2026, 12, 10)
+    assert "(floor refinishing)" in hit["message"]
+    # The school district's Wednesday the MPRs are unavailable: each of MPR3's five bookings that day is in a closed
+    # room (they were five double-bookings with the closure before closed was closed).
+    school = closed[closed["subject"] == "MPR3"]
+    assert len(school) == 5 and {pd.Timestamp(d).date() for d in school["date"]} == {date(2026, 12, 16)}
+    assert all(m.endswith("is booked in MPR3, which is closed then.") for m in school["message"])
+    assert set(closed["subject"]) == {"MPR2", "MPR3"}
+    doubles = v[v["rule_id"] == "room_double_booked"]
+    assert not any(set(ids) & set(shut["event_id"]) for ids in doubles["event_ids"])
+    [turn] = v[v["rule_id"] == "lodge_turnover"].to_dict("records")
+    assert pd.Timestamp(turn["date"]).date() == date(2026, 12, 12)
+    assert turn["message"].startswith("26 lodge rooms check out")
 
 
 def test_equipment_pool_keeps_sessions_first():

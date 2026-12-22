@@ -55,13 +55,14 @@ class Violation:
 # and the role that may approve an exception. export_stale is enforced on Prepare files, not here.
 RULE_NAMES = {r.id: r.name for r in catalog.rules().values() if r.id != "export_stale"}
 # Most urgent first: two things in one place at once, then capacity and timing, then hours.
-RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_booked", "horse_double_booked",
+RULE_URGENCY = ("staff_double_booked", "vehicle_double_booked", "room_double_booked", "room_closed",
+                "horse_double_booked",
                 "on_time_off", "horse_unavailable", "double_booked_program", "block_capacity", "program_vs_session",
                 "bike_sharing", "time_blocks", "weekdays_only", "oc_groups_by_request", "weekly_hours",
                 "arena_horse_limit", "equipment_pool", "specialist_hours", "days_off", "horse_work_limit",
                 "staffable_capacity", "volunteer_unfilled", "lodge_turnover", "outside_availability",
                 "two_departments")
-RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "horse_double_booked", "bike_sharing",
+RESOURCE_RULES = ("vehicle_double_booked", "room_double_booked", "room_closed", "horse_double_booked", "bike_sharing",
                   "horse_unavailable", "horse_work_limit", "arena_horse_limit", "equipment_pool", "lodge_turnover")
 STAFF_RULES = ("staff_double_booked", "weekly_hours", "days_off", "specialist_hours", "on_time_off",
                "outside_availability", "two_departments", "staffable_capacity")
@@ -881,8 +882,62 @@ def _resource_double_booking(events, resources, types, rule_id) -> list[Violatio
     return out
 
 
+# A closure ("CLOSED - MPR2: floor refinishing", sources/outlook.py) is its own kind of entry: the room, lodge room
+# or shared area it names is closed then. It is never one side of a double-booking; a booking in the place while
+# it's closed is a room_closed hit. One that names no place closes the whole center (closed_days). The school
+# district's "Unavailable: MPR2, MPR3" (sources/school.py) is one too, and "unavailable" says no more than "closed".
+CLOSURE = "closure"
+CLOSED_PLACE_TYPES = ("room", "lodge room", "area")
+_CLOSED_HEAD = re.compile(r"^\s*(?:closed|closure)\b\s*[-–:]?\s*", re.I)
+_CLOSED_WORDS = re.compile(r"\b(?:rooms?\s+)?(?:(?:is|are)\s+)?(?:closed|unavailable)\b", re.I)
+# What may join the places a closure names ("MPR2 and MPR3", "MPR2, The Hub & MPR3"): nothing said about why.
+_PLACE_JOINS = re.compile(r"(?<![\w-])(?:and|the)(?![\w-])|[,&+/]", re.I)
+
+
+def closure_reason(ev, place: str = "") -> str:
+    """What a closure says about itself in a few words: its title without "CLOSED -", the places it names (`place`
+    and its rooms) and the word "closed", and when its places come before a colon, what follows it ("CLOSED - MPR2:
+    floor refinishing" and "CLOSED - MPR2 and MPR3: floor refinishing" -> "floor refinishing", "MPR2 closed for
+    cleaning" -> "for cleaning"), or "" when it says nothing more ("Room closed - MPR3")."""
+    text = _CLOSED_HEAD.sub("", str(ev.get("title") or ""), count=1)
+    rooms = ev.get("rooms")
+    names = {str(place), *(str(r) for r in (rooms if isinstance(rooms, (list, tuple)) else ()))} - {""}
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", " ", text, flags=re.I)
+    text = _CLOSED_WORDS.sub(" ", text)
+    head, colon, tail = text.partition(":")
+    if colon and not _PLACE_JOINS.sub(" ", head).strip(" -–;,."):
+        text = tail  # only the places came before the colon
+    if not _PLACE_JOINS.sub(" ", text).strip(" -–:;,."):
+        return ""  # nothing but the places and what joins them
+    text = re.sub(r"\s+([:;,.])", r"\1", " ".join(text.split()))
+    return text.strip(" -–:;,.")
+
+
+def _closed_hits(evs: list[dict], label: str) -> list[Violation]:
+    """One room, lodge room or shared area: each active booking in it while a closure says it's closed."""
+    shut = [e for e in evs if e["event_type"] == CLOSURE]
+    if not shut:
+        return []
+    out = []
+    for b in evs:
+        c = None if b["event_type"] == CLOSURE else next((s for s in shut if raw_overlap(b, s)), None)
+        if c is None:
+            continue
+        why = closure_reason(c, label)
+        out.append(Violation(
+            "room_closed", RULE_NAMES["room_closed"], max(b["start"], c["start"]).date(), (c["event_id"], b["event_id"]),
+            label, f"{describe(b)} is booked in {label}, which is closed then{f' ({why})' if why else ''}.",
+            "Move the booking to another room, or to a time the room is open."))
+    return out
+
+
 def _resource_hits(evs: list[dict], label: str, rule_id: str) -> list[Violation]:
-    """One vehicle, room or horse: its active bookings (in schedule order) that overlap."""
+    """One vehicle, room or horse: its active bookings (in schedule order) that overlap. A closure is never one of
+    them: for room_closed, the bookings in the place while it's closed (_closed_hits)."""
+    if rule_id == "room_closed":
+        return _closed_hits(evs, label)
+    evs = [e for e in evs if e["event_type"] != CLOSURE]
     # A program carried by a vehicle booking is judged through that booking only.
     trips = [e for e in evs if e["event_type"] == "vehicle"]
     evs = [e for e in evs if not any(same_trip(t, e) for t in trips)]
@@ -898,8 +953,14 @@ def check_vehicle_double_booking(events: pd.DataFrame, resources: pd.DataFrame) 
 
 
 def check_room_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
-    """No double-booked rooms (meeting rooms, MPRs, lodge rooms). Shared areas like The Hub don't count."""
+    """No double-booked rooms (meeting rooms, MPRs, lodge rooms). Shared areas like The Hub don't count, and
+    neither does a closure."""
     return _resource_double_booking(events, resources, ("room", "lodge room"), "room_double_booked")
+
+
+def check_room_closed(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
+    """No booking in a room, lodge room or shared area while a closure says it's closed."""
+    return _resource_double_booking(events, resources, CLOSED_PLACE_TYPES, "room_closed")
 
 
 def check_horse_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:
@@ -1107,13 +1168,22 @@ def check_staffable_capacity(events: pd.DataFrame, staff: pd.DataFrame, plans) -
     return out
 
 
-def check_lodge_turnover(events: pd.DataFrame) -> list[Violation]:
-    """More lodge rooms checking out on one day than housekeeping can turn before check-in (a check)."""
-    cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
+def turnover_limit() -> tuple[int, int, str]:
+    """(rooms, hours, check-in): housekeeping turns `rooms` lodge rooms in the `hours` before check-in (the catalog's
+    lodge_turnover settings rooms, window_hours and check_in, as changed on Conflicts > Rules), check-in as "4:00
+    PM". Every page that counts turnovers reads it here."""
     try:
         check_in = fmt_time(datetime.strptime(str(catalog.setting("lodge_turnover", "check_in", "16:00")), "%H:%M"))
     except ValueError:
         check_in = "4:00 PM"
+    rooms = int(catalog.setting("lodge_turnover", "rooms", 25))
+    return rooms, int(catalog.setting("lodge_turnover", "window_hours", 6)), check_in
+
+
+def check_lodge_turnover(events: pd.DataFrame) -> list[Violation]:
+    """More lodge rooms checking out on one day than housekeeping can turn in its window before check-in (a check).
+    Every room out that day is turned in that one window, whenever its guests leave."""
+    cap, hours, check_in = turnover_limit()
     stays = active(events)
     stays = stays[stays["event_type"] == "lodge stay"]
     out_by_day: dict[date, list[dict]] = {}
@@ -1126,8 +1196,8 @@ def check_lodge_turnover(events: pd.DataFrame) -> list[Violation]:
         if len(rooms) > cap:
             found.append(Violation(
                 "lodge_turnover", RULE_NAMES["lodge_turnover"], d, tuple(dict.fromkeys(r["event_id"] for r in rows)),
-                "Lodge", f"{len(rooms)} lodge rooms check out on {d:%a %b} {d.day}; housekeeping can turn {cap} "
-                         f"before the {check_in} check-in.",
+                "Lodge", f"{len(rooms)} lodge rooms check out on {d:%a %b} {d.day}; housekeeping can turn {cap} in "
+                         f"the {hours} hour{'s' if hours != 1 else ''} before the {check_in} check-in.",
                 "Stagger a group's arrival or departure by a day, or line up extra housekeeping help.",
                 severity="check"))
     return found
@@ -1388,6 +1458,7 @@ CHECKS = (
     Check(check_vehicle_double_booking, ("resources",), "resource", resource=(("vehicle",), "vehicle_double_booked")),
     Check(check_room_double_booking, ("resources",), "resource",
           resource=(("room", "lodge room"), "room_double_booked")),
+    Check(check_room_closed, ("resources",), "resource", resource=(CLOSED_PLACE_TYPES, "room_closed")),
     Check(check_horse_double_booking, ("resources",), "resource", resource=(("horse",), "horse_double_booked")),
     Check(check_arena_horse_limit, ("resources",)),
     Check(check_equipment_pools),
@@ -1485,7 +1556,8 @@ def _due(v, events=None, today: date | None = None, staff=None) -> tuple[datetim
         under = str(_get(v, "recommendation", "") or "").startswith("Add")
         nxt = None if under else _next_work(str(_get(v, "subject", "") or ""), events, staff, today, sunday)
         return (nxt, True) if nxt is not None else (datetime.combine(sunday, time(0, 0)), False)
-    evs = [e for e in _evs(v, events) if e.get("event_type") != "time off"] or _evs(v, events)
+    # A booking in a closed room: the booking's start, never the closure's.
+    evs = [e for e in _evs(v, events) if e.get("event_type") not in ("time off", CLOSURE)] or _evs(v, events)
     if evs:
         first = evs[0]
         if first.get("all_day"):
@@ -1564,6 +1636,10 @@ def headline(v, events=None) -> str:
         return f"Move one of {what}'s two bookings{at_words} to another vehicle"
     if rid == "room_double_booked":
         return f"Move one of {what}'s two bookings{at_words} to another room"
+    if rid == "room_closed":
+        booking = next((e for e in work if e.get("event_type") != CLOSURE), None)
+        moved = f"“{_short_title(booking)}”" if booking is not None else "the booking"
+        return f"Move {moved} to another room or time: {what} is closed then"
     if rid == "horse_double_booked":
         return f"Give one of {what}'s two lessons{at_words} another horse"
     if rid == "horse_unavailable":
@@ -1794,6 +1870,58 @@ def out_of_season(program_code: str, d: date) -> str:
     return ""
 
 
+# Why a day can't be booked (closed_days): the center is closed, or (for an overnight group) the lodge is full.
+CLOSED, LODGE_FULL = "Closed", "Lodge full"
+
+
+def _named_day(days: dict[str, str], d: date) -> str | None:
+    """What `days` (config.RED_DAYS or FULL_LODGE_DAYS: "YYYY-MM-DD" for one day, "MM-DD" for every year, -> what
+    it is) calls the day `d`, or None. A real date, never a season's template day: a holiday is the calendar's."""
+    for key in (d.isoformat(), f"{d:%m-%d}"):
+        if key in days:
+            return str(days[key])
+    return None
+
+
+def center_closures(events: pd.DataFrame | None) -> list[dict]:
+    """Active closures that name no place: the whole center is closed then."""
+    if events is None or events.empty:
+        return []
+    shut = active(events)
+    shut = shut[(shut["event_type"] == CLOSURE) & ~shut["rooms"].apply(bool)]
+    return shut.to_dict("records")
+
+
+def closed_days(first: date, last: date, events: pd.DataFrame | None = None,
+                booking_type: str = "") -> dict[date, tuple[str, str]]:
+    """Each day from `first` to `last` nothing may be booked, with (CLOSED or LODGE_FULL, what it is): a red day
+    (config.RED_DAYS, "Christmas Day"), a day a closure on the calendars that names no place covers from start to
+    end (the center is closed), and for an overnight group a full-lodge day (config.FULL_LODGE_DAYS). Booking's
+    group schedule and Find a time skip them and say why (closed_reason)."""
+    shut = center_closures(events)
+    out: dict[date, tuple[str, str]] = {}
+    d = first
+    while d <= last:
+        start, end = pd.Timestamp(d), pd.Timestamp(d) + pd.Timedelta(days=1)
+        whole = next((c for c in shut if c["start"] <= start and c["end"] >= end), None)
+        red = _named_day(C.RED_DAYS, d)
+        lodge = _named_day(C.FULL_LODGE_DAYS, d) if booking_type == "overnight group" else None
+        if red is not None:
+            out[d] = (CLOSED, red)
+        elif whole is not None:
+            out[d] = (CLOSED, closure_reason(whole))
+        elif lodge is not None:
+            out[d] = (LODGE_FULL, lodge)
+        d += timedelta(days=1)
+    return out
+
+
+def closed_reason(kind: str, name: str) -> str:
+    """A closed day's reason as Find a time writes it, a sentence: "Closed: Christmas Day" with its full stop."""
+    name = str(name or "").strip().rstrip(".")
+    return f"{kind}: {name}." if name else f"{kind}."
+
+
 def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame,
                       start_date: date, end_date: date, program_code: str, group_size: int,
                       support_level: str, booking_type: str = "day group") -> pd.DataFrame:
@@ -1802,12 +1930,16 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
     All candidate blocks are checked in one pass: blocks never overlap each other,
     so adding them together gives the same answers as adding them one at a time.
     Where the program is sold as Portal offerings, a block with enough spots left
-    is open to join; one without enough spots is blocked.
+    is open to join; one without enough spots is blocked. A closed day (closed_days) and a block the center
+    or the program's room is closed for are blocked, and the closure is the whole reason.
     """
     prog = C.PROGRAMS[program_code]
     first, last = pd.Timestamp(start_date), pd.Timestamp(end_date) + pd.Timedelta(days=1)
     act = active(events)
     act = act[(act["start"] < last) & (act["end"] > first)]
+    closed = closed_days(start_date, end_date, act, booking_type)
+    shut = center_closures(act)
+    closures = {c["event_id"]: c for c in act[act["event_type"] == CLOSURE].to_dict("records")}
     daily = staff_daily_hours(events)
     if not daily.empty:
         daily["week_start"] = daily["date"].apply(week_start)
@@ -1844,7 +1976,8 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
     # Rule hits per candidate, with the other events involved.
     hits: dict[str, list[tuple[Violation, set[str]]]] = {c["event_id"]: [] for c in cands}
     found = [v for check in _CANDIDATE_CHECKS for v in check(trial)]
-    found += [v for check in (check_room_double_booking, check_horse_double_booking) for v in check(trial, resources)]
+    found += [v for check in (check_room_double_booking, check_room_closed, check_horse_double_booking)
+              for v in check(trial, resources)]
     found = apply_rule_settings(found)  # a rule turned off on Conflicts > Rules doesn't block a block
     for v in found:
         for eid in v.event_ids:
@@ -1859,7 +1992,7 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
     rows = []
     for cand in cands:
         cid, start, end, d = cand["event_id"], cand["start"], cand["end"], cand["start"].date()
-        reasons, request_reasons, notes = [], [], []
+        reasons, request_reasons, notes, shut_rooms = [], [], [], []
         if season := out_of_season(program_code, d):
             reasons.append(season)
         offers = portal[(portal["start"] < end) & (portal["end"] > start)]
@@ -1871,6 +2004,10 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
             if joinable and others and others <= offer_ids:
                 continue  # the clash is the offering itself, which has room to join
             text = v.message.replace(f"“{cand['title']}”", "This booking")
+            if v.rule_id == "room_closed":
+                why = next((closure_reason(closures[e], v.subject) for e in sorted(others) if e in closures), "")
+                shut_rooms.append(f"{v.subject} is closed then{f': {why}' if why else ''}.")
+                continue
             if v.rule_id in RESOURCE_RULES:
                 text = f"{v.subject} is already booked then."
             if v.severity == "check":
@@ -1902,6 +2039,15 @@ def find_availability(events: pd.DataFrame, staff: pd.DataFrame, resources: pd.D
                 have = f"Only {len(free)} qualified staff free" if free else "No qualified staff free"
                 reasons.append(f"{have}; this booking needs {needed} (support level {support_level}, "
                                f"{group_size} participant{'' if group_size == 1 else 's'}).")
+        # Closed is closed: the closure is the whole reason, whatever else the block has.
+        whole = closed.get(d)
+        part = next((c for c in shut if overlaps(c["start"], c["end"], start, end)), None)
+        if whole is not None:
+            reasons = [closed_reason(*whole)]
+        elif part is not None:
+            reasons = [closed_reason(CLOSED, closure_reason(part))]
+        elif shut_rooms:
+            reasons = shut_rooms
         status = "Blocked" if reasons else ("Request only" if request_reasons else "Open")
         rows.append({
             "date": d, "day": f"{d:%a}", "block": cand["_block"], "start": start, "end": end, "status": status,

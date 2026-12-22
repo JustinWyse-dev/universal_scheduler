@@ -245,6 +245,26 @@ def test_vehicles_and_rooms_lists_each_one_by_name_with_no_id_column_and_no_sour
     assert {"Vehicle", "Lodge room", "Bike fleet"} <= set(known["Type"]) and "Vehicles" not in set(known["Type"])
 
 
+def test_vehicles_and_rooms_shows_a_closure_as_closed_never_as_a_booking(monkeypatch):
+    """Closed is closed: the sample's MPR2 closure (Thu Dec 10) and the school district's day MPR2 and MPR3 are
+    unavailable (Wed Dec 16) are "Closed" bars, never one side of a double-booking and never counted as bookings;
+    the Archery lesson booked in MPR2 that Thursday says it is in a closed room."""
+    from datetime import date
+
+    from roundup.views import resources
+    at = run_page(monkeypatch, "resources", "Lodge & operations")
+    [dates] = [d for d in at.main.date_input if d.label == "Dates"]
+    dates.set_value((date(2026, 12, 10), date(2026, 12, 16))).run()
+    assert errors(at) == []
+    [table] = [d.value for d in at.main.dataframe if "Booking" in d.value.columns]
+    shut = table[table["Booking"] == resources.CLOSED]
+    assert sorted(shut["Event"]) == ["CLOSED - MPR2: floor refinishing", "Unavailable: MPR2, MPR3",
+                                     "Unavailable: MPR2, MPR3"]  # one bar for each room the school's row closes
+    assert list(table.loc[table["Event"] == "AR - R.R.", "Booking"]) == [resources.IN_CLOSED]
+    [booked] = [m for m in at.main.metric if m.label == "Bookings"]
+    assert int(booked.value) == len(table) - len(shut)
+
+
 # ---------------------------------------------------------------------------
 # About the data: plain words for everyone, the administrator's in one box for the roles that plan
 # ---------------------------------------------------------------------------

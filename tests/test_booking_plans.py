@@ -210,8 +210,8 @@ def test_find_a_time_shows_the_schedule_with_roundups_published_plans(monkeypatc
     _at(monkeypatch, "2026-12-17 07:00")  # Thursday morning, before the first block
     at = _open(monkeypatch, "availability", "Group reservations", booking_tab="Find a time", avail_show=SHOW_ALL)
     assert errors(at) == []
-    shown = _table(at, "staff_free")
-    got = dict(zip(zip(shown["Date"], shown["block"]), shown["staff_free"]))
+    shown = _table(at, "Qualified staff free")
+    got = dict(zip(zip(shown["Date"], shown["Block"]), shown["Qualified staff free"]))
     snap = data.load_snapshot("sample")
     plans = planning.Plans.from_store(at.session_state["_rb_store_sample"]).published_only()
     merged = planning.merge(snap.events, plans, snap.staff)
@@ -237,8 +237,8 @@ def test_a_block_that_has_already_started_is_never_offered_in_sample_mode_either
     _at(monkeypatch, "2026-12-09 11:00")
     at = _open(monkeypatch, "availability", "Group reservations", booking_tab="Find a time", avail_show=SHOW_ALL)
     assert errors(at) == []
-    shown = _table(at, "staff_free")
-    today = set(shown.loc[shown["Date"] == "Wed Dec 9", "block"])
+    shown = _table(at, "Qualified staff free")
+    today = set(shown.loc[shown["Date"] == "Wed Dec 9", "Block"])
     assert today and not today & {"9:00–10:15 AM", "10:30–11:45 AM"}
     assert "12:45–2:00 PM" in today
     assert "2 time blocks are left out: already started." in [c.value for c in at.caption]
@@ -263,8 +263,8 @@ def test_a_group_schedule_never_places_a_block_that_has_already_started(monkeypa
         return real(*args, **kwargs)
 
     monkeypatch.setattr(availability, "_plan", spy)
-    at = _open(monkeypatch, "availability", "Program manager", gb_preset="day-camp-week", gb_dates=(WED, WED),
-               gb_weekdays=False, gb_per_day=6,
+    at = _open(monkeypatch, "availability", "Program manager", booking_tab="Build a group schedule",
+               gb_preset="day-camp-week", gb_dates=(WED, WED), gb_weekdays=False, gb_per_day=6,
                gb_needs=pd.DataFrame([{"Program": "Indoor Climbing (IC)", "How many": 4, "When": "Any time"}]))
     assert errors(at) == []
     assert cutoffs == ["2026-12-09 10:45:00"]
@@ -278,8 +278,8 @@ def test_a_group_schedule_on_days_gone_by_says_so(monkeypatch, sample):
     activity."""
     _at(monkeypatch, "2026-12-09 11:00")
     monkeypatch.setattr(availability, "_plan", lambda *a, **k: pytest.fail("nothing to place on days gone by"))
-    at = _open(monkeypatch, "availability", "Program manager", gb_preset="day-camp-week",
-               gb_dates=(date(2026, 12, 7), date(2026, 12, 8)), gb_needs=pd.DataFrame(
+    at = _open(monkeypatch, "availability", "Program manager", booking_tab="Build a group schedule",
+               gb_preset="day-camp-week", gb_dates=(date(2026, 12, 7), date(2026, 12, 8)), gb_needs=pd.DataFrame(
                    [{"Program": "Indoor Climbing (IC)", "How many": 1, "When": "Any time"}]))
     assert errors(at) == []
     assert [i.value for i in at.info] == ["Those dates have already passed. Pick dates from today on."]
@@ -299,7 +299,7 @@ def test_a_program_out_of_season_says_so_in_plain_words(monkeypatch, sample):
     season = "Challenge Course runs in Spring, Summer and Fall only."
     assert f"{season} Pick dates in its season, or another program." in [_plain(i.value) for i in at.info]
     assert not [m for m in at.metric if m.label == "Open"]  # no counts and no table of blocked blocks
-    assert not [d for d in at.dataframe if "staff_free" in d.value.columns]
+    assert not [d for d in at.dataframe if "Qualified staff free" in d.value.columns]
     assert not [c for c in at.caption if "already started" in c.value]
 
     at = _open(monkeypatch, "sales", "Group reservations")

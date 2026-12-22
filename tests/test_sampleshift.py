@@ -288,6 +288,75 @@ def test_each_week_is_its_template_week_moved(worlds, sample_snapshot):
     assert tiled[date(2026, 12, 21)] == a and tiled[date(2026, 12, 28)] == b
 
 
+def test_the_planted_closures_come_with_their_weeks(worlds):
+    """Closed is closed, every week: MPR2's closure (template A's Thursday), the school district's day MPR2 and MPR3
+    are unavailable (template B's Wednesday) and the center's (template B's Sunday) come in each week of their
+    template, each with an id of its own. MPR2's is still a room_closed hit on that Thursday's Archery lesson and the
+    school district's one on each of MPR3's bookings that Wednesday, never one side of a double-booking."""
+    w = worlds(DEC25)  # Dec 14 to Jan 17: A weeks and B weeks
+    ev = w.snap.events
+    shut = ev[ev["event_type"] == "closure"]
+    assert shut["event_id"].is_unique
+    want = []
+    for k in sampleshift.window(DEC25):
+        monday = sampleshift.monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=k)
+        if k % 2 == 0:
+            want.append(("CLOSED - MPR2: floor refinishing", monday + timedelta(days=3), ("MPR2",)))
+        else:
+            want.append(("Unavailable: MPR2, MPR3", monday + timedelta(days=2), ("MPR2", "MPR3")))
+            want.append(("CLOSED - Building maintenance", monday + timedelta(days=6), ()))
+    got = sorted((t, _day(s), tuple(r)) for t, s, r in zip(shut["title"], shut["start"], shut["rooms"]))
+    assert got == sorted(want)
+    hits = rules.check_room_closed(ev, w.snap.resources)
+    thursdays = sorted(d for t, d, _ in want if t.startswith("CLOSED - MPR2"))
+    assert sorted(_day(h.date) for h in hits if h.subject == "MPR2") == thursdays
+    wednesdays = sorted(d for t, d, _ in want if t.startswith("Unavailable"))
+    assert sorted({_day(h.date) for h in hits if h.subject == "MPR3"}) == wednesdays
+    assert {h.subject for h in hits} == {"MPR2", "MPR3"}
+    doubles = rules.check_room_double_booking(ev, w.snap.resources)
+    assert not any(set(h.event_ids) & set(shut["event_id"]) for h in doubles)
+    # Booking skips each Sunday the center is closed, and says why.
+    sundays = [d for t, d, _ in want if "Building" in t]
+    closed = rules.closed_days(sundays[0], sundays[-1], ev)
+    assert {d: closed[d] for d in sundays} == {d: ("Closed", "Building maintenance") for d in sundays}
+
+
+def test_a_red_day_closes_booking_only_and_its_bookings_show_everywhere(worlds, monkeypatch):
+    """Christmas Day is a red day (TO CONFIRM): Booking never offers it, and nothing else changes. The world's ski
+    lessons on Fri Dec 25 keep showing as on any other day, never hidden and never flagged for the red day: the same
+    rule hits, the same open needs (Open needs and Assignments' Needs someone), the same TV boards (?board=tv, its
+    Shifts to pick up band, ?board=ski-tv and its band of days that need an instructor)."""
+    from roundup import needs, tv
+    w = worlds(DEC25)
+    snap = w.snap
+    week = snap.events[(snap.events["start"].dt.date >= date(2026, 12, 21))
+                       & (snap.events["start"].dt.date <= date(2026, 12, 27))]
+    now = datetime.combine(DEC25, time(7, 0))
+    monkeypatch.setattr(rulecache, "ENABLED", False)  # every answer worked out again, never one kept from before
+
+    def everything() -> dict:
+        hits = rules.run_all_checks(week, snap.staff, snap.resources, snap.window, today=DEC25)
+        return {"hits": sorted(map(str, hits[["rule_id", "date", "subject", "message"]].to_dict("records"))),
+                "needs": needs.open_needs(snap.events, DEC25, DEC25).to_dict("records"),
+                "tv": tv.board_for(snap.events, snap.staff, now),
+                "band": tv.open_shifts(snap.events, now, ski_volunteers=snap.ski_volunteers),
+                "ski-tv": tv.ski_board(snap.events, snap.staff, now, snap.ski_rows)}
+
+    assert C.RED_DAYS.get("12-25") == "Christmas Day"
+    assert rules.closed_days(DEC25, DEC25) == {DEC25: ("Closed", "Christmas Day")}  # Booking skips it
+    red = everything()
+    monkeypatch.setattr(C, "RED_DAYS", {})
+    assert rules.closed_days(DEC25, DEC25) == {}
+    assert everything() == red  # with or without the red day, every other answer is the same
+    # And the day is a working day there: its lessons, the ones with no instructor among them, are all listed.
+    xmas = [n for n in red["needs"] if n["kind"] == "instructor"]
+    assert xmas and all(n["date"] == DEC25 for n in red["needs"])
+    assert red["tv"].day == DEC25 and red["tv"].rows and red["ski-tv"].day == DEC25 and red["ski-tv"].rows
+    assert {n["event_id"] for n in xmas} & {r.event_id for r in red["ski-tv"].needs}
+    assert any(line.day == DEC25 for line in red["ski-tv"].days)
+    assert not [h for h in red["hits"] if "Christmas" in h]
+
+
 def test_staff_and_resources_do_not_change_with_the_window(worlds):
     a, b = worlds(DEC18), worlds(DEC25)
     assert [sampleshift.week_index(date.fromisoformat(w.snap.window[0])) % 2 for w in (a, b)] == [0, 1]
@@ -1003,7 +1072,7 @@ def test_a_pages_own_rules_judge_the_moving_sample_on_its_template_days(july, mo
     at.run()
     assert errors(at) == []
     said = " ".join(str(i.value) for i in at.info)
-    assert "ski season only" not in said and any("staff_free" in d.value.columns for d in at.dataframe)
+    assert "ski season only" not in said and any("Qualified staff free" in d.value.columns for d in at.dataframe)
     at.session_state["avail_prog"] = "CC"
     at.run()
     assert errors(at) == []

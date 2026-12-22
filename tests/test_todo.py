@@ -405,6 +405,22 @@ def test_leadership_decides_the_exceptions_only_leadership_can_approve():
     assert titles(ops) == ["Fix 1 double-booked room this week"] and ops[0].detail == "MPR1"
 
 
+def test_lodge_and_operations_moves_a_booking_out_of_a_closed_room():
+    """Closed is closed: a booking in a closed room this week is Lodge & operations' to move, as a double-booked room
+    is theirs to fix. It is never called a double-booking, and a program manager's To do leaves it to Lodge."""
+    db = fresh()
+    evs = events(ev("CLOSED - MPR1: floor refinishing", start="2026-12-17 00:00", end="2026-12-18 00:00", all_day=True,
+                    rooms=["MPR1"], event_type="closure", code="", event_id="shut"),
+                 ev("AR - Sky Group", start="2026-12-17 09:00", end="2026-12-17 11:00", staff=["sky-larch"],
+                    rooms=["MPR1"], event_id="sky"))
+    hits = pd.DataFrame([_hit("room_closed", date(2026, 12, 17), ["shut", "sky"], "MPR1")],
+                        columns=rules.VIOLATION_COLUMNS)
+    ops = todo.items(context(db, "Lodge & operations", violations=hits, evs=evs), now=NOW)
+    assert titles(ops) == ["Move 1 booking out of a closed room this week"] and ops[0].detail == "MPR1"
+    assert ops[0].page == "conflicts" and ops[0].when == "tomorrow"
+    assert titles(todo.items(context(db, PM, programs=["Recreation"], violations=hits, evs=evs), now=NOW)) == []
+
+
 # ---------------------------------------------------------------------------
 # Each fact once, and what comes first
 # ---------------------------------------------------------------------------

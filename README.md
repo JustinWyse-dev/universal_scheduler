@@ -43,11 +43,11 @@ from, and what the colors and marks mean.
 | Someone called out | For program managers and Leadership, when a staff member can't come in: pick them and the days, and Roundup lists every shift they leave. **Mark them out** takes them off each one at once (no reason asked), with time off for those days if you tick it; each shift then lists who could cover it, with **Assign**, and why each other person can't (time off, another booking then, their weekly hours or days off). Open needs links here. A staff member free for an open shift can say **I can take this** on Open needs, and a volunteer **I can help** in a spot's details; the managers see it on Home's To do |
 | Assignments | Planning, for program managers: **Needs someone** (assign a person or horse, picking from who's free), **Duties** (barn chores, opening, schooling, trainings; once or repeating; a manager's own programs), **Horses** (the roster, lesson limits, a horse out for rest or the vet; with Equestrian in their programs), **Drafts** (each with the conflicts it would cause; publish, or discard) and the **Change log**. Every choice shows what it would break before it's added. Other roles see published plans, read-only |
 | Prepare files | Import files a person checks and uploads; Roundup never sends anything itself. **Volunteer occurrences** (a pilot: HandsOn Connect occurrences for Equestrian lessons that need volunteers, in the volunteer team's own import template), **GoMeddo schedule** (set up a season of blocks, or clone a week, with blackout days) and **Change requests** (capacity drops, staff and horse swaps, attendance, for the Salesforce admin to apply). Each file is previewed, then checked (sources under a day old, no conflicts in its rows, every row fits the template), then made as a CSV with a manifest (SHA-256, sources, an upload-by time). IDs and initials only; delete each after upload, never email it. **Files made** lists them |
-| Booking | **Build a group schedule** (a draft day for a group, checked against every rule; an activity that doesn't run on its dates is left out, with when it runs) and **Find a time** (open time blocks for a program, group size and support level, open ones first, with the reason each closed block is closed). Both count what's published in Roundup (drafts too, for a role that publishes them) and time off approved there, and never offer a block that has already started |
+| Booking | Opens on **Find a time** (open time blocks for a program, all of a department's programs or any program, group size and support level, open ones first, with the reason each closed block is closed; it starts on My programs) and has **Build a group schedule** (a draft day for a group, checked against every rule; an activity that doesn't run on its dates is left out, with when it runs). Both count what's published in Roundup (drafts too, for a role that publishes them) and time off approved there, never offer a block that has already started, and never offer a closed day (a holiday such as Christmas Day, or a closure on the calendars), saying why |
 | Sales | Open spots and classes to push from Salesforce offerings, group follow-ups by stage, organizations to invite back, and open times for groups (Booking's own answer); all counted from now, so nothing that has started is for sale |
 | Conflicts | First, how many conflicts are yours to decide and whom the rest wait on; then every rule hit with its evidence, a suggested fix and who decides it, with the rule's source once NAC has confirmed it. Show conflicts, checks or **approved exceptions** (the role the rules catalog names can approve an exception: it stays listed, marked Approved, and can be withdrawn); dismiss false positives for the session; pending holds and requests; **Salesforce vs calendar** (Recreation classes sold in Salesforce with no Adventure Schedule entry, sign-ups first, and calendar sessions with no Salesforce offering); a meeting agenda |
 | Staff & hours | Weekly hours scheduled on the shared calendars, each person's instructor level, days off, flags against the staffing rules; tick a person in the table to see their week, day by day. Staff only: volunteers are counted, never listed |
-| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved |
+| Vehicles & rooms | Vehicles, bookable rooms and lodge rooms on a timeline, with anything double-booked marked and a Details button for each booking involved. A closed room ("CLOSED - MPR2: floor refinishing") is a grey "Closed" bar, never a double-booking, and a booking in it is marked "In a closed room" |
 | About the data | When each source was last read ("Out of date" when it's old or a read failed), what was loaded, what couldn't be read, and what still needs confirming, in plain words; setting names, files and commands are in a closed box for the Roundup administrator |
 
 Click any event for its details: when, where, staff and volunteers, roster or sign-up counts, any
@@ -393,7 +393,8 @@ differ), and lodge rooms each night against Program rooms reserved in GoMeddo.
 **SLC School District term** is a hand-kept CSV, `data/raw/school_district.csv`, one row per visit or
 room closure, with the columns `date, start, end, school, level, programs, status, rooms, note` (see
 `data/sample/school_district.csv`). Dates are `YYYY-MM-DD`, times like `10:30am`; leave `school` empty
-and fill `rooms` for a room closure.
+and fill `rooms` for a room closure. A closure closes its rooms then: a booking in one is a conflict
+("Booked in a closed room"), never a double-booking.
 
 To give another program its own layout, add a view function to
 `roundup/views/programs.py`, list it in `VIEWS`, and set that calendar's `view` in `CALENDARS` in
@@ -554,7 +555,9 @@ The step-by-step guide for the Salesforce admin and IT, with the go / no-go chec
 ## Still to confirm with NAC staff
 
 Rules marked **TO CONFIRM** in `roundup/rules_catalog.toml` (listed on About the data as "To confirm"):
-which document each HR rule comes from, the arena's horse limit, housekeeping's turns a day, the bike
+which document each HR rule comes from, the arena's horse limit, how many rooms housekeeping turns before
+check-in (25 in the 6 hours before 4 PM), which days the center is closed (Christmas and New Year's for now),
+whether a booking in a closed room is a conflict Lodge & operations decides, the bike
 pool sizes, how many days out an unfilled volunteer spot is flagged, and the instructor level names. Values marked
 **TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
 season, support-level staffing ratios, whether individual lessons count toward the per-block program

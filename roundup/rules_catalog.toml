@@ -198,12 +198,22 @@ status = "confirmed"
 [[rule]]
 id = "room_double_booked"
 name = "Room double-booked"
-description = "A bookable room (or lodge room) has two bookings at once."
+description = "A bookable room (or lodge room) has two bookings at once. A closure is never one of the two."
 programs = ["*"]
 severity = "conflict"
 source = "Room mailboxes and GoMeddo"
 exception_approver = "Lodge & operations"
 status = "confirmed"
+
+[[rule]]
+id = "room_closed"
+name = "Booked in a closed room"
+description = "A booking is in a room, lodge room or shared area while a closure on the calendars says it's closed. A closure that names no place closes the whole center, and Booking skips that time."
+programs = ["*"]
+severity = "conflict"
+source = "Closures on the shared calendars and room mailboxes"
+exception_approver = "Lodge & operations"
+status = "TO CONFIRM"
 
 [[rule]]
 id = "horse_double_booked"
@@ -266,14 +276,16 @@ status = "TO CONFIRM"
 [[rule]]
 id = "lodge_turnover"
 name = "Too many lodge rooms turning in one day"
-description = "More lodge rooms check out on one day than housekeeping can turn before the 4 PM check-in."
+description = "More lodge rooms check out on one day than housekeeping can turn in the hours before check-in."
 programs = ["*"]
 severity = "check"
 source = "Groups & Military and the lodge team"
 exception_approver = "Lodge & operations"
 status = "TO CONFIRM"
 [rule.settings]
-rooms_per_day = 4
+# Housekeeping turns `rooms` rooms in the `window_hours` hours before check-in.
+rooms = 25
+window_hours = 6
 check_in = "16:00"
 
 # ---------------------------------------------------------------------------
@@ -623,3 +635,25 @@ status = "TO CONFIRM"
 discipline = "VI"
 checkoffs = ["VI"]
 status = "TO CONFIRM"
+
+# ---------------------------------------------------------------------------
+# Closed days. A red day closes the center: nothing is booked. A full-lodge day has no lodge room left for an
+# overnight group. date is "MM-DD" (every year) or "YYYY-MM-DD" (that day only); name says what the day is.
+# Read by catalog.red_days() and full_lodge_days() into config.RED_DAYS and FULL_LODGE_DAYS: Booking's group
+# schedule and Find a time skip them and say why ("Closed: Christmas Day."). A closure on the calendars that
+# names no place closes the center too. Generic holidays until NAC confirms its own list.
+# ---------------------------------------------------------------------------
+[[red_day]]
+date = "12-25"
+name = "Christmas Day"
+status = "TO CONFIRM"
+
+[[red_day]]
+date = "01-01"
+name = "New Year's Day"
+status = "TO CONFIRM"
+
+# [[full_lodge_day]]
+# date = "YYYY-MM-DD"
+# name = "Lodge booked for a retreat"
+# status = "TO CONFIRM"

@@ -379,7 +379,7 @@ _TYPE_WHAT = {"individual lesson": "Lesson", "session": "Session", "offering": "
               "GF shift": "Group facilitator shift", "staff shift": "Shift", "flex": "Flex shift",
               "MOD": "Manager on duty", "on call": "On call", "meeting": "Meeting", "training": "Training",
               "vehicle": "Vehicle trip", "room booking": "Room booking", "lodge stay": "Lodge stay",
-              "banner": "Runs several days"}
+              "banner": "Runs several days", "closure": "Closure"}
 _RES_KIND = {"horse": "horse", "room": "room", "lodge room": "room", "area": "room", "vehicle": "vehicle"}
 _RES_WHAT = {"horse": "Horse", "room": "Room", "lodge room": "Lodge room", "area": "Shared area",
              "vehicle": "Vehicle", "bike fleet": "Bike fleet"}

@@ -28,12 +28,12 @@ from .conftest import WED
 PM = "Program manager"
 LEAD = "Leadership"
 TODAY = date(2026, 12, 15)  # "today" for the rules: a day in the sample's weeks, never the computer's clock
-# What tests/test_rules.py expects the sample to plant (test_sample_snapshot_has_planted_violations and
-# test_sample_plants_each_department_check).
+# What tests/test_rules.py expects the sample to plant (test_sample_snapshot_has_planted_violations,
+# test_sample_plants_each_department_check and test_the_sample_plants_a_room_closure).
 PLANTED = ("double_booked_program", "bike_sharing", "program_vs_session", "block_capacity", "time_blocks",
            "weekdays_only", "oc_groups_by_request", "staff_double_booked", "weekly_hours", "days_off",
            "specialist_hours", "vehicle_double_booked", "room_double_booked", "arena_horse_limit", "equipment_pool",
-           "lodge_turnover", "two_departments", "volunteer_unfilled")
+           "lodge_turnover", "two_departments", "volunteer_unfilled", "room_closed")
 RUNNER = str(Path(__file__).resolve().parent / "apps" / "page_runner.py")
 
 
@@ -481,12 +481,12 @@ def test_booking_works_out_only_the_open_tab(monkeypatch, tmp_path):
     built: list[str] = []
     monkeypatch.setattr(page, "_plan", lambda *a, **k: built.append("group schedule") or (pd.DataFrame(),) * 4)
     monkeypatch.setattr(page, "_find", lambda *a, **k: built.append("open times") or pd.DataFrame())
-    at = _booking(monkeypatch, tmp_path)  # "Build a group schedule" opens first
-    assert not at.exception and built == ["group schedule"]
+    at = _booking(monkeypatch, tmp_path)  # "Find a time" opens first
+    assert not at.exception and built == ["open times"]
     built.clear()
-    at.session_state["booking_tab"] = "Find a time"
+    at.session_state["booking_tab"] = "Build a group schedule"
     at.run()
-    assert not at.exception and built == ["open times"]  # the group schedule isn't built
+    assert not at.exception and built == ["group schedule"]  # the open times aren't worked out
     # Both forms are still drawn, so what someone filled in on the other tab is kept.
     assert {"gb_name", "avail_size"} <= {w.key for w in [*at.text_input, *at.number_input]}
 

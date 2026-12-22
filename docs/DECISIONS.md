@@ -29,7 +29,9 @@ is in [ASKS.md](ASKS.md).
 | Days off | at least 2 a week, volunteers aside | `rules_catalog.toml`, `days_off` | Leadership |
 | Program specialists' hours | 30 to 40 a week | `rules_catalog.toml`, `specialist_hours` | Leadership |
 | Shared bikes | 8 adaptive bikes for cycling and mountain biking, 6 fat tire bikes | `rules_catalog.toml`, the `[[pool]]` entries and `equipment_pool` | Equipment team |
-| Lodge turnovers | 4 rooms a day, before the 4 PM check-in | `rules_catalog.toml`, `lodge_turnover` | Lodge & operations |
+| Lodge turnovers | 25 rooms in the 6 hours before the 4 PM check-in | `rules_catalog.toml`, `lodge_turnover` | Lodge & operations |
+| Days the center is closed | Christmas Day and New Year's Day; Booking never offers them, and bookings already on them still show everywhere. Sundays are open unless a closure on the calendars says otherwise | `rules_catalog.toml`, `[[red_day]]` (and `[[full_lodge_day]]` for days the lodge is full) | Leadership |
+| A booking in a closed room | a conflict Lodge & operations decides, never a double-booking | `rules_catalog.toml`, `room_closed` | Lodge & operations |
 | Volunteers still needed | flagged from 3 days out | `rules_catalog.toml`, `volunteer_unfilled` | Volunteer team |
 | A group facilitator booked for a group's whole day | helping with a program during it is allowed, not a double-booking | `rules_catalog.toml`, the `[[allowed]]` entry `facilitator_day_and_program` | Groups & Military |
 | Sales: the periods shown | the next 7, 14 and 28 days | `config.py`, `SALES_LOOK_AHEAD_DAYS` | Group reservations and marketing |

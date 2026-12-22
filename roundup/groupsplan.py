@@ -5,8 +5,9 @@
   are compared; people are never named.
 - **Plan vs reserved, by night**: lodge rooms the plan needs each night against Program rooms reserved in
   GoMeddo that night. GoMeddo's lodge stays don't name the group, so nights are compared as totals.
-- **Lodge turnovers**: rooms checking out each day (housekeeping turns them before the 4 PM check-in),
-  rooms checking in, and the same-day turns, against the housekeeping capacity in the rules catalog.
+- **Lodge turnovers**: rooms checking out each day (housekeeping turns them in the hours before the 4 PM
+  check-in), rooms checking in, and the same-day turns, against the housekeeping capacity in the rules catalog
+  (rules.turnover_limit, so the board and the lodge_turnover check always agree).
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from . import catalog, rules
+from . import rules
 
 BOOKED, ESTIMATE, NOT_YET = "Booked", "Salesforce estimate only", "Not booked yet"
 MATCHES, MORE_PLANNED, MORE_RESERVED = "Matches", "Plan needs more rooms", "More reserved than planned"
@@ -117,8 +118,9 @@ def by_night(plan: pd.DataFrame, events: pd.DataFrame, first: date, last: date) 
 
 
 def turnovers(events: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
-    """Each day's lodge rooms out, in and turning the same day, against housekeeping's capacity."""
-    cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
+    """Each day's lodge rooms out, in and turning the same day, against housekeeping's capacity: the rooms it turns
+    in its window before check-in (rules.turnover_limit, the lodge_turnover rule's own number)."""
+    cap = rules.turnover_limit()[0]
     stays = lodge_stays(events, program_only=False)
     rows = []
     d = first

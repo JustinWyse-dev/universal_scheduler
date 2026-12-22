@@ -1419,8 +1419,8 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
     if evs.empty:
         st.info(f"No {C.SCHOOL_DISTRICT_LABEL} schedule loaded. It comes in as data/raw/{C.SCHOOL_DISTRICT_FILE}.")
         return
-    visits = evs[evs["event_type"] != "room booking"]
-    closures = evs[evs["event_type"] == "room booking"]
+    visits = evs[evs["event_type"] != rules.CLOSURE]
+    closures = evs[evs["event_type"] == rules.CLOSURE]
     upcoming = visits[(visits["start"].dt.date >= today) & (visits["status"] != "cancelled")]
     if not upcoming.empty:
         nxt = upcoming.iloc[0]
@@ -1914,7 +1914,7 @@ def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
     """Turnovers across the next two weeks in one list, whatever week is showing (it ends on `week_last`)."""
     last = today + timedelta(days=_TURN_DAYS - 1)
     rooms = _lodge_room_count(ctx)
-    cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
+    cap, hours, check_in = rules.turnover_limit()  # the lodge_turnover rule's own numbers, as on Conflicts > Rules
     ui.section(f"Next {_TURN_DAYS} days")
     line = data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], last)
     if line != data.where_data_stops(ctx.snap, _VIEW_SOURCES["lodge"], week_last):  # else the page says it already
@@ -1937,8 +1937,9 @@ def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
                    headings=[f"Turnovers · {r['day']:%a %b} {r['day'].day}" for r in ahead], width="stretch",
                    hint="Tick a day to open its stays. "
                         + (f"The whole lodge turns over when all {ui.plural(rooms, 'lodge room')} check out on one "
-                           "day; " if rooms else "")
-                        + f"Housekeeping can turn {ui.plural(cap, 'room')} a day.")
+                           "day. " if rooms else "")
+                        + f"Housekeeping can turn {ui.plural(cap, 'room')} in the {ui.plural(hours, 'hour')} "
+                          f"before the {check_in} check-in.")
 
 
 def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -1947,8 +1948,7 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
     _turnovers_ahead(ctx, today, days[-1])
     ui.section(f"Week of {days[0]:%a %b} {days[0].day}")
     turns = groupsplan.turnovers(ctx.snap.events, days[0], days[-1])
-    cap = int(catalog.setting("lodge_turnover", "rooms_per_day", 4))
-    check_in = catalog.setting("lodge_turnover", "check_in", "16:00")
+    cap, hours, check_in = rules.turnover_limit()  # check-in already reads "4:00 PM"
     over = turns[turns["over"]]
     st.markdown("<div class='rb-stats'>"
                 + _pill(int(turns["out"].sum()), "rooms checking out", one="room checking out")
@@ -1987,17 +1987,11 @@ def _lodge_turnovers(ctx: ui.Context, days: list[date], today: date) -> None:
     _board("Lodge turnovers", [_day_head(d, today) for d in days],
            [("Checking out", rows_out), ("Checking in", rows_in), ("Same-day turns", rows_same)])
     whole = f"the whole lodge checks out (all {ui.plural(rooms, 'room')}) or " if rooms else ""
-    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} a day (rules catalog, still to be confirmed). A room "
-               f"that checks out is turned before the {_clock(check_in)} check-in. A same-day turn is a room checking out "
-               f"and in on one day. ⚠︎ marks a day {whole}more rooms check out than housekeeping can turn. Click a "
-               "count to see the stays. Lodge & operations approves an exception on Conflicts.")
-
-
-def _clock(hhmm: str) -> str:
-    try:
-        return rules.fmt_time(pd.Timestamp(f"2000-01-01 {hhmm}"))
-    except ValueError:
-        return str(hhmm)
+    st.caption(f"Housekeeping can turn {ui.plural(cap, 'room')} in the {ui.plural(hours, 'hour')} before the "
+               f"{check_in} check-in (rules catalog, still to be confirmed): every room that checks out that day. A "
+               f"same-day turn is a room checking out and in on one day. ⚠︎ marks a day {whole}more rooms check out "
+               "than housekeeping can turn. Click a count to see the stays. Lodge & operations approves an exception "
+               "on Conflicts.")
 
 
 def _plan_missing() -> None:

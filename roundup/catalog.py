@@ -1,6 +1,6 @@
 """The rules catalog (`roundup/rules_catalog.toml`): every check, its settings, where they come from
-and which role may approve an exception; the allowed double-bookings; equipment pools; mini-pilots; and the
-check-offs each kind of ski lesson needs (`ski_checkoffs`).
+and which role may approve an exception; the allowed double-bookings; equipment pools; mini-pilots; the
+check-offs each kind of ski lesson needs (`ski_checkoffs`); and the closed days (`red_days`, `full_lodge_days`).
 
 The catalog holds NAC's defaults. A rule changed on the Conflicts page (store table `rule_settings`,
 turned into a dict by `roundup/rulesettings.py`) is laid over them with `using(...)` for one block of
@@ -18,6 +18,7 @@ import json
 import tomllib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -183,10 +184,47 @@ def ski_checkoffs(path: Path | None = None) -> dict[str, tuple[str, ...]]:
             for t in raw(path).get("ski_checkoff", [])}
 
 
+def _days(table: str, path: Path | None = None) -> dict[str, str]:
+    return {str(t.get("date", "")).strip(): str(t.get("name", "")).strip() for t in raw(path).get(table, [])}
+
+
+def red_days(path: Path | None = None) -> dict[str, str]:
+    """[[red_day]]: the days the center is closed, "MM-DD" (every year) or "YYYY-MM-DD" -> what the day is
+    ("Christmas Day"). config.RED_DAYS; Booking skips them and says why (rules.closed_days)."""
+    return _days("red_day", path)
+
+
+def full_lodge_days(path: Path | None = None) -> dict[str, str]:
+    """[[full_lodge_day]]: the days the lodge has no room for an overnight group, as red_days. config.FULL_LODGE_DAYS."""
+    return _days("full_lodge_day", path)
+
+
+def day_key_ok(key: str) -> bool:
+    """True for "MM-DD" (a day of every year, Feb 29 included) or "YYYY-MM-DD"."""
+    text = f"2000-{key}" if len(key) == 5 else key
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return len(text) == 10
+
+
 def problems(path: Path | None = None, roles: list[str] | None = None, rule_ids: list[str] | None = None) -> list[str]:
     """What's wrong with the catalog, in words ([] when it's sound)."""
     out = []
     found = rules(path)
+    for table in ("red_day", "full_lodge_day"):
+        keys = []
+        for t in raw(path).get(table, []):
+            key = str(t.get("date", "")).strip()
+            keys.append(key)
+            if not day_key_ok(key):
+                out.append(f"{table} {key or '(no date)'}: date must be MM-DD or YYYY-MM-DD")
+            if not str(t.get("name", "")).strip():
+                out.append(f"{table} {key}: no name (say what the day is)")
+            if t.get("status", "TO CONFIRM") not in STATUSES:
+                out.append(f"{table} {key}: status {t.get('status')!r} must be one of {', '.join(STATUSES)}")
+        out += [f"{table} {k}: listed twice" for k in sorted({k for k in keys if keys.count(k) > 1})]
     for r in found.values():
         if r.severity not in SEVERITIES:
             out.append(f"{r.id}: severity {r.severity!r} must be one of {', '.join(SEVERITIES)}")

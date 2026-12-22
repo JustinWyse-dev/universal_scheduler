@@ -2747,9 +2747,9 @@ def _strip(ctx: "Context", page: str) -> bool:
     return bool(links)
 
 
-# Lodge & operations answers for vehicles, rooms, shared equipment and lodge turnovers, not for who teaches or
-# volunteers: its strip counts only these.
-LODGE_RULES = ("vehicle_double_booked", "room_double_booked", "equipment_pool", "lodge_turnover")
+# Lodge & operations answers for vehicles, rooms (a booking in a closed room too), shared equipment and lodge
+# turnovers, not for who teaches or volunteers: its strip counts only these.
+LODGE_RULES = ("vehicle_double_booked", "room_double_booked", "room_closed", "equipment_pool", "lodge_turnover")
 
 
 def _rooms_turning(ctx: "Context", ids: list[str]) -> int:
@@ -4209,7 +4209,7 @@ def show_details(ctx: Context, page: str) -> None:
 TIMELINE_HIDE = (*C.SHIFT_LIKE_TYPES, "MOD", "on call", "time off", "banner")
 _PLURAL = {"individual lesson": "lessons", "session": "sessions", "training": "trainings", "offering": "offerings",
            "day group": "groups", "overnight group": "groups", "camp": "camp sessions", "room booking": "room bookings",
-           "vehicle": "vehicle trips", "lodge stay": "lodge stays", "meeting": "meetings"}
+           "vehicle": "vehicle trips", "lodge stay": "lodge stays", "meeting": "meetings", "closure": "closures"}
 _DASH = {"confirmed": "solid", "hold": "dashed", "request": "dashed", "draft": "dotted", "estimate": "dotted"}
 
 

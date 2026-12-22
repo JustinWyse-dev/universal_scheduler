@@ -119,6 +119,7 @@ adventureschedule,SAMPLE00085,IC - Noel Moraine,2026-12-09T17:00:00,2026-12-09T1
 customschedule,SAMPLE00277,TB - Sample Veterans Retreat,2026-12-09T18:30:00,2026-12-09T20:15:00,False,Hub Conference Room,"[[""Lane Canyon"", ""lane.canyon@example.org""], [""Hub Conference Room"", ""thehubconferenceroom@example.org""]]","[""Challenge Course/TB""]",busy,False,Lesson Time: 6:45pm – 8:00pm | Staff: Lane
 vehicleschedule,SAMPLE00302,V03- Comp team to race series,2026-12-10T00:00:00,2026-12-13T00:00:00,True,,"[[""Van 03"", ""V03@example.org""], [""Trailer 03"", ""TR03@example.org""]]",[],free,False,
 camps,SAMPLE00298,Shiloh OOO,2026-12-10T00:00:00,2026-12-11T00:00:00,True,,"[[""Shiloh Ridgeway"", ""shiloh.ridgeway@example.org""]]",[],free,False,
+adventureschedule,SAMPLE00375,CLOSED - MPR2: floor refinishing,2026-12-10T00:00:00,2026-12-11T00:00:00,True,MPR2,"[[""MPR2"", ""mpr2@example.org""]]",[],free,False,
 customschedule,SAMPLE00338,REC SUPPORT,2026-12-10T07:30:00,2026-12-10T16:15:00,False,,"[[""Lane Canyon"", ""lane.canyon@example.org""]]","[""Lane""]",busy,False,
 customschedule,SAMPLE00279,GF - Sample Veterans Retreat,2026-12-10T07:30:00,2026-12-10T15:30:00,False,,"[[""Ellis Heron"", ""ellis.heron@example.org""]]","[""Ellis""]",busy,False,
 customschedule,SAMPLE00099,REC SUPPORT,2026-12-10T08:00:00,2026-12-10T14:30:00,False,,"[[""Tatum Summit"", ""tatum.summit@example.org""]]","[""Tatum""]",busy,False,
@@ -233,6 +234,7 @@ adventureschedule,SAMPLE00164,PB - Sample Community Club,2026-12-19T12:30:00,202
 internschedule,SAMPLE00166,Intern Support Shift,2026-12-19T12:30:00,2026-12-19T16:30:00,False,,"[[""Arden Birch"", ""arden.birch@example.org""]]",[],busy,False,
 equestrian,SAMPLE00372,Sample Youth League barn visit,2026-12-19T13:00:00,2026-12-19T14:00:00,False,Equestrian Center,[],[],busy,False,
 adventureschedule,SAMPLE00165,PB - Quinn Flint,2026-12-19T14:00:00,2026-12-19T15:45:00,False,MPR3,"[[""Sawyer Tamarack"", ""sawyer.tamarack@example.org""], [""MPR3"", ""mpr3@example.org""]]","[""Pickleball""]",busy,False,Lesson Time: 2:15pm – 3:30pm | Staff: Sawyer
+adventureschedule,SAMPLE00376,CLOSED - Building maintenance,2026-12-20T00:00:00,2026-12-21T00:00:00,True,,[],[],free,False,
 adventureschedule,SAMPLE00005,MOD: Avery,2026-12-21T00:00:00,2026-12-26T00:00:00,True,,"[[""Avery Cedar"", ""avery.cedar@example.org""]]","[""MOD""]",free,False,
 internschedule,SAMPLE00311,Winter Internship Week 3,2026-12-21T00:00:00,2026-12-28T00:00:00,True,,[],[],free,False,
 camps,SAMPLE00313,Winter Break Camp Week,2026-12-21T00:00:00,2026-12-26T00:00:00,True,,[],"[""Camps""]",free,False,
