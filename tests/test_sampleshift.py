@@ -288,6 +288,32 @@ def test_each_week_is_its_template_week_moved(worlds, sample_snapshot):
     assert tiled[date(2026, 12, 21)] == a and tiled[date(2026, 12, 28)] == b
 
 
+def test_the_planted_closures_come_with_their_weeks(worlds):
+    """Closed is closed, every week: MPR2's closure (template A's Thursday) and the center's (template B's Sunday)
+    come in each week of their template, each with an id of its own, and MPR2's is still a room_closed hit on that
+    Thursday's Archery lesson, never one side of a double-booking."""
+    w = worlds(DEC25)  # Dec 14 to Jan 17: A weeks and B weeks
+    ev = w.snap.events
+    shut = ev[ev["event_type"] == "closure"]
+    assert shut["event_id"].is_unique
+    want = []
+    for k in sampleshift.window(DEC25):
+        monday = sampleshift.monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=k)
+        want.append(("CLOSED - MPR2: floor refinishing", monday + timedelta(days=3), ("MPR2",)) if k % 2 == 0 else
+                    ("CLOSED - Building maintenance", monday + timedelta(days=6), ()))
+    got = sorted((t, _day(s), tuple(r)) for t, s, r in zip(shut["title"], shut["start"], shut["rooms"]))
+    assert got == sorted(want)
+    hits = rules.check_room_closed(ev, w.snap.resources)
+    thursdays = sorted(d for t, d, _ in want if "MPR2" in t)
+    assert sorted(_day(h.date) for h in hits) == thursdays and {h.subject for h in hits} == {"MPR2"}
+    doubles = rules.check_room_double_booking(ev, w.snap.resources)
+    assert not any(set(h.event_ids) & set(shut["event_id"]) for h in doubles)
+    # Booking skips each Sunday the center is closed, and says why.
+    sundays = [d for t, d, _ in want if "Building" in t]
+    closed = rules.closed_days(sundays[0], sundays[-1], ev)
+    assert {d: closed[d] for d in sundays} == {d: ("Closed", "Building maintenance") for d in sundays}
+
+
 def test_staff_and_resources_do_not_change_with_the_window(worlds):
     a, b = worlds(DEC18), worlds(DEC25)
     assert [sampleshift.week_index(date.fromisoformat(w.snap.window[0])) % 2 for w in (a, b)] == [0, 1]
@@ -1003,7 +1029,7 @@ def test_a_pages_own_rules_judge_the_moving_sample_on_its_template_days(july, mo
     at.run()
     assert errors(at) == []
     said = " ".join(str(i.value) for i in at.info)
-    assert "ski season only" not in said and any("staff_free" in d.value.columns for d in at.dataframe)
+    assert "ski season only" not in said and any("Qualified staff free" in d.value.columns for d in at.dataframe)
     at.session_state["avail_prog"] = "CC"
     at.run()
     assert errors(at) == []

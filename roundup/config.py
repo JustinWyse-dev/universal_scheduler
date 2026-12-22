@@ -20,6 +20,7 @@ from datetime import date, time
 from pathlib import Path
 
 from .catalog import default_setting as _rule_setting  # NAC's defaults; Conflicts > Rules can change them
+from .catalog import full_lodge_days as _full_lodge_days, red_days as _red_days
 
 # ---------------------------------------------------------------------------
 # App identity
@@ -672,8 +673,10 @@ MANUAL_SOURCES = {
 EVENT_TYPES = [
     "session", "individual lesson", "offering", "day group", "overnight group", "camp",
     "staff shift", "GF shift", "flex", "MOD", "on call", "time off", "vehicle", "room booking",
-    "lodge stay", "training", "meeting", "banner",
+    "lodge stay", "training", "meeting", "banner", "closure",
 ]
+# A closure ("CLOSED - MPR2: floor refinishing", "Room closed"): the rooms it names are closed then (rule
+# room_closed), never one side of a double-booking; one that names no place closes the center (Booking skips it).
 # Week-long all-day entries on these calendars ("Winter Internship Week 4", "President's Day Camp")
 # are banners: containers over the days under them, shown above the day, never counted as work.
 BANNER_CALENDARS = ("camps", "internschedule", "coachinterns")
@@ -727,6 +730,13 @@ SEASONS = [
 MAX_PROGRAMS_PER_BLOCK = dict(_rule_setting("block_capacity", "max_per_block",
                                             {"Summer": 6, "Fall": 6, "Winter": 2, "Spring": 2}))
 SKI_SEASON = (date(2026, 11, 25), date(2027, 4, 15))
+
+# Closed days (TO CONFIRM: generic holidays until NAC confirms its own list), from the catalog's [[red_day]] and
+# [[full_lodge_day]] tables: "MM-DD" (every year) or "YYYY-MM-DD" -> what the day is. A red day closes the center;
+# a full-lodge day closes the lodge to overnight groups. Booking skips both and says why (rules.closed_days),
+# always by the real date, never a sample template's.
+RED_DAYS = _red_days()
+FULL_LODGE_DAYS = _full_lodge_days()
 
 # ---------------------------------------------------------------------------
 # Programs

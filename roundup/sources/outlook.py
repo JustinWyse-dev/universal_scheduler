@@ -43,6 +43,39 @@ _GROUPISH_RE = re.compile(
 )
 _SHARED_MAILBOXES = C.SHARED_MAILBOXES
 
+# Rooms and shared areas as a subject names them (lower case) -> their one name. A lodge room is matched first, so
+# "Lodge Room 104" is that room and never the Lodge; the longest name next, so "The Hub Conference Room" is never
+# The Hub. Offsite places aren't rooms anyone closes.
+_PLACE_NAMES = {r.lower(): r for rs in C.LOCATIONS.values() for r in rs if r not in C.OFFSITE_LOCATIONS}
+_PLACE_NAMES.update({r.lower(): r for r in C.ROOM_MAILBOXES.values()})
+_PLACE_NAMES.update({**C.ROOM_ALIASES, "the hub conference room": "Hub Conference Room"})
+_LODGE_ROOM = r"(?:lodge\s+)?room\s+(\d{3}[a-z]?)"
+_PLACES_RE = re.compile(r"(?<![\w-])(?:" + "|".join([_LODGE_ROOM] + [
+    r"\s+".join(map(re.escape, k.split())) for k in sorted(_PLACE_NAMES, key=len, reverse=True)]) + r")(?![\w-])",
+    re.I)
+# A closure: "CLOSED - MPR2: floor refinishing", "Closure: Board Room", "CLOSED" (the whole center), "MPR2 closed",
+# "Board Room is closed", "Rooms closed". Never "Closed captioning training": "closed" opens the subject before a
+# dash or colon (or in capitals), or comes right after a place or the word "room".
+_CLOSED_HEAD_RE = re.compile(r"^\s*(?:(?i:closed|closure)\s*[-–:]|(?:CLOSED|CLOSURE)\b)")
+_PLACE_CLOSED_RE = re.compile(r"(?:" + _PLACES_RE.pattern + r"|\brooms?)\s+(?:(?:is|are)\s+)?closed\b", re.I)
+
+
+def places_in_text(text: str) -> list[str]:
+    """The rooms and shared areas a subject names, each by its one name: "Multi-Purpose Room 2" and "MPR 2" are
+    "MPR2", "Room 104" is "Lodge Room 104"."""
+    found: list[str] = []
+    for m in _PLACES_RE.finditer(text or ""):
+        name = (f"Lodge Room {m.group(1).upper()}" if m.group(1)
+                else _PLACE_NAMES[" ".join(m.group(0).lower().split())])
+        if name not in found:
+            found.append(name)
+    return found
+
+
+def is_closure(title: str) -> bool:
+    """Does the subject (CANCELLED, HOLD and REQUEST already taken off) say a place, or the center, is closed?"""
+    return bool(_CLOSED_HEAD_RE.match(title or "") or _PLACE_CLOSED_RE.search(title or ""))
+
 
 def ews_id(event_id: str) -> str:
     """The connector hands back the URL-safe form of an Exchange id ("/" written as "-", "+" as "_").
@@ -224,6 +257,11 @@ def parse_row(row: dict, mask_participants: bool = True) -> dict:
     elif cal == "vehicleschedule" or (vehicles and not codes and not people):
         event_type = "vehicle"
         confidence = "high" if vehicles else "medium"
+    elif is_closure(title):
+        # The places it names are closed then; one naming none closes the center. Nobody's work, no program.
+        event_type = "closure"
+        rooms = list(dict.fromkeys(rooms + places_in_text(title)))
+        codes, people = [], []
     elif _TIME_OFF_RE.search(title) and not codes:
         event_type = "time off"
     elif _WFH_RE.search(title) and not codes:

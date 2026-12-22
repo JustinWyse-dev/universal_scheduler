@@ -1,4 +1,6 @@
-"""Booking: build a whole group's schedule at once, or find a time for one program.
+"""Booking: find a time for one program (or every program, or a department's), or build a whole group's schedule
+at once. It opens on Find a time, on My programs. A closed day (rules.closed_days: a red day, the center closed on
+the calendars, the lodge full for an overnight group) is never offered, and each says why.
 
 Both tabs only suggest. Nothing is booked in Outlook or Salesforce."""
 from __future__ import annotations
@@ -14,11 +16,15 @@ from .. import booking, catalog, planning, todo
 from .. import config as C
 from .. import help as page_help
 from .. import data, rules, ui
+from ..needs import ANY_PROGRAM
 from ..schema import normalize_events
 
 PAGE = "availability"
 
 _STATUS_ICON = {"Open": "✔︎ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
+# Find a time's table, in the words on screen: a table's own column names are read aloud too, never a field's name.
+_COLUMNS = {"block": "Block", "staff_free": "Qualified staff free", "staff_needed": "Staff needed",
+            "portal_spots": "Salesforce spots left", "reasons": "Why"}
 
 
 def _rules_in(rules_key: str):
@@ -77,11 +83,77 @@ def _find(mode: str, stamp: float, plans_key: str, first, last, code: str, size:
                                        btype)
 
 
+@st.cache_data(show_spinner="Checking every program's time blocks…", max_entries=8)
+def _find_each(mode: str, stamp: float, plans_key: str, first, last, codes: tuple, size: int, support: str,
+               btype: str, rules_key: str = "", _snap=None, _plans=None) -> pd.DataFrame:
+    """_find for several programs at once, under one spinner, each row with its program's `code`."""
+    snap = _snap if _snap is not None else ui._load(mode, stamp, ui._today_key())[0]
+    events = _with_time_off(snap.events, _plans, first, last)
+    found = []
+    with _rules_in(rules_key):
+        for code in codes:
+            one = rules.find_availability(events, snap.staff, snap.resources, first, last, code, size, support, btype)
+            if not one.empty:  # spots as numbers in every frame, so one with none listed keeps the column's type
+                found.append(one.assign(code=code, portal_spots=pd.to_numeric(one["portal_spots"], errors="coerce")))
+    return pd.concat(found, ignore_index=True) if found else pd.DataFrame()
+
+
 def _out_of_season(code: str, days) -> str:
     """Why the program runs on none of `days`, in plain words ("Challenge Course runs in Spring, Summer and Fall
     only.", rules.out_of_season), or "" when it runs on at least one of them."""
     reasons = [rules.out_of_season(code, d) for d in dict.fromkeys(days)]
     return " ".join(dict.fromkeys(reasons)) if reasons and all(reasons) else ""
+
+
+def _by_department() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for code in C.PROGRAMS:
+        out.setdefault(C.PROGRAM_DEPARTMENTS.get(code, C.UNASSIGNED), []).append(code)
+    return out
+
+
+def _choices(ctx: ui.Context) -> tuple[list[str], str]:
+    """Find a time's programs and the one it starts on. Any program, then each department with more than one program
+    (all of them) and each program, My programs first. It starts on My programs: Indoor Climbing when it's one of
+    them (and for a role with none), else their first program."""
+    by_dept = _by_department()
+    mine = [d for d in ctx.view.programs if d in by_dept]
+    options = [ANY_PROGRAM]
+    for dept in [*mine, *(d for d in by_dept if d not in mine)]:
+        options += ([dept] if len(by_dept[dept]) > 1 else []) + by_dept[dept]
+    own = [c for d in mine for c in by_dept[d]] or list(C.PROGRAMS)
+    return options, "IC" if "IC" in own else own[0]
+
+
+def _choice_label(choice: str) -> str:
+    """"Indoor Climbing (IC)", "All Recreation programs", "Any program"."""
+    if choice in C.PROGRAMS:
+        return f"{C.PROGRAMS[choice]['name']} ({choice})"
+    return choice if choice == ANY_PROGRAM else f"All {choice} programs"
+
+
+def _codes_of(choice: str) -> list[str]:
+    """The programs a choice searches: the program itself, a department's programs, or every program."""
+    if choice in C.PROGRAMS:
+        return [choice]
+    return [c for c in C.PROGRAMS
+            if choice == ANY_PROGRAM or C.PROGRAM_DEPARTMENTS.get(c, C.UNASSIGNED) == choice]
+
+
+def _keep_choice(ctx: ui.Context, key: str, options: list[str]) -> None:
+    """When My programs change, Find a time starts on the new ones: an older pick is dropped (one no longer listed
+    too). A pick made before the page first draws (an address, a test) stays."""
+    seen, mine = f"_rb_seen_{key}", list(ctx.view.programs)
+    if seen in st.session_state and st.session_state[seen] != mine:
+        st.session_state.pop(key, None)
+    st.session_state[seen] = mine
+    if key in st.session_state and st.session_state[key] not in options:
+        st.session_state.pop(key, None)
+
+
+def _names(codes) -> str:
+    names = [C.PROGRAMS[c]["name"] for c in codes]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some support",
@@ -91,18 +163,20 @@ _SUPPORT_HELP = {"I": "Level I · mostly independent", "II": "Level II · some s
 def render(ctx: ui.Context) -> None:
     page_help.title(PAGE, "Booking")
     # Only the open tab is worked out (picking the other one reruns the page). Both forms are always drawn,
-    # so what someone filled in on one tab is still there when they come back to it.
-    group_tab, time_tab = st.tabs(["Build a group schedule", "Find a time"], key="booking_tab", on_change="rerun")
-    with group_tab:
-        _group_schedule(ctx, shown=group_tab.open)
+    # so what someone filled in on one tab is still there when they come back to it. Find a time opens first.
+    time_tab, group_tab = st.tabs(["Find a time", "Build a group schedule"], key="booking_tab", on_change="rerun")
     with time_tab:
         _find_a_time(ctx, shown=time_tab.open)
+    with group_tab:
+        _group_schedule(ctx, shown=group_tab.open)
 
 
 def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
     ui.section("Find a time")
-    st.caption("Pick a program, dates and group size. Open time blocks come first, and every closed block says "
-               "why. It only suggests times: nothing is booked.")
+    st.caption("Pick a program (or any program), dates and group size. Open time blocks come first, and every "
+               "closed block says why. It only suggests times: nothing is booked.")
+    options, start_on = _choices(ctx)
+    _keep_choice(ctx, "avail_prog", options)
     with st.form("avail_form", border=True):
         top = st.columns([1, 1])
         lo, hi = ui.covered_dates(ctx)
@@ -111,9 +185,9 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
         ui.keep_dates_inside("avail_dates", lo, hi)
         dates = top[0].date_input("Dates", value=(start, end), min_value=lo, max_value=hi, key="avail_dates",
                                   format="MM/DD/YYYY", help=ui.covered_help(ctx))
-        codes = list(C.PROGRAMS)
-        code = top[1].selectbox("Program", codes, format_func=lambda k: f"{C.PROGRAMS[k]['name']} ({k})",
-                                index=codes.index("IC") if "IC" in codes else 0, key="avail_prog")
+        choice = top[1].selectbox("Program", options, format_func=_choice_label, index=options.index(start_on),
+                                  key="avail_prog", help="Any program, or all of a department's, checks each program "
+                                                         "that runs on these dates.")
         c = st.columns([1, 2, 2])
         size = c[0].number_input("Group size", min_value=1, max_value=200, value=8, step=1, key="avail_size")
         support = c[1].selectbox("Support level", C.SUPPORT_LEVELS, format_func=lambda s: _SUPPORT_HELP[s],
@@ -131,8 +205,22 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
         last = first + timedelta(days=62)
 
     key, snap, plans = _schedule(ctx)
-    result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code, int(size), support,
-                   btype, catalog.overrides_key(), _snap=snap, _plans=plans)
+    codes = _codes_of(choice)
+    many = choice not in C.PROGRAMS  # any program, or a department's: each one in season, with its name
+    code = codes[0] if codes else choice
+    span = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    left = [c for c in codes if _out_of_season(c, span)] if many else []
+    if many and len(left) == len(codes):
+        st.info("None of these programs runs on these dates. Pick other dates, or another program.")
+        return
+    if many:
+        result = _find_each(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last,
+                            tuple(c for c in codes if c not in left), int(size), support, btype,
+                            catalog.overrides_key(), _snap=snap, _plans=plans)
+    else:
+        result = _find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code, int(size), support,
+                       btype, catalog.overrides_key(), _snap=snap, _plans=plans)
+    closed = rules.closed_days(first, last, ctx.snap.events, btype)
     if not result.empty:
         # Blocks that have already started today can't be booked.
         started = result["start"] < _now(ctx)
@@ -140,9 +228,13 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
         if result.empty:
             st.info("Those dates have already passed. Pick dates from today on.")
             return
-        if season := _out_of_season(code, result["date"]):
+        if not many and (season := _out_of_season(code, result["date"])):
             # The one line that answers, with no count of blocks that started: it doesn't run then either.
             st.info(ui.keep_together(f"{season} Pick dates in its season, or another program."))
+            return
+        if closed and set(result["date"]) <= set(closed):
+            # Closed is closed: every day left is, and the reason is the whole answer.
+            st.info(ui.keep_together(f"{booking.closed_line(closed, result['date'])} Pick other dates."))
             return
         if started.any():
             n = int(started.sum())
@@ -150,6 +242,10 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
     if result.empty:
         st.info("No time blocks to check for that program and booking type.")
         return
+    shut = booking.closed_line(closed, result["date"])
+    if shut or left:
+        out = f"Left out: {_names(left)} {'runs' if len(left) == 1 else 'run'} in another season." if left else ""
+        st.caption(ui.keep_together(" ".join(x for x in (shut, out) if x)))
     counts = result["status"].value_counts()
     m = st.columns(4)
     m[0].metric("Open", int(counts.get("Open", 0)))
@@ -170,27 +266,29 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
                 "why each block is closed, or try other dates or a smaller group.")
         return
     order = {"Open": 0, "Request only": 1, "Blocked": 2}
-    view = view.assign(_rank=view["status"].map(order)).sort_values(["_rank", "start"]).drop(columns="_rank")
+    view = view.assign(_rank=view["status"].map(order)).sort_values(["_rank", "start", *(["code"] if many else [])])
+    view = view.drop(columns="_rank")
     view["Status"] = view["status"].map(_STATUS_ICON)
     view["Date"] = view["date"].apply(lambda d: f"{d:%a %b} {d.day}")
     view["portal_spots"] = view["portal_spots"].apply(lambda v: "—" if pd.isna(v) else f"{int(v)}")
+    if many:
+        view["Program"] = view["code"].map(lambda c: C.PROGRAMS[c]["name"])
+    table = view[["Status", "Date", "block", *(["Program"] if many else []), "staff_free", "staff_needed",
+                  "portal_spots", "reasons"]].rename(columns=_COLUMNS)
     st.dataframe(
-        view[["Status", "Date", "block", "staff_free", "staff_needed", "portal_spots", "reasons"]],
-        hide_index=True, height=min(640, 38 + 35 * max(1, len(view))),
+        table, hide_index=True, height=min(640, 38 + 35 * max(1, len(view))),
         column_config={
-            "block": st.column_config.TextColumn("Block"),
-            "staff_free": st.column_config.NumberColumn("Qualified staff free"),
-            "staff_needed": st.column_config.NumberColumn("Staff needed"),
-            "portal_spots": st.column_config.TextColumn("Salesforce spots left",
-                                                        help="Only for programs people book through Salesforce; "
-                                                             "— means none are listed for that block"),
-            "reasons": st.column_config.TextColumn("Why", width="large"),
+            "Salesforce spots left": st.column_config.TextColumn(help="Only for programs people book through "
+                                                                      "Salesforce; — means none are listed for "
+                                                                      "that block"),
+            "Why": st.column_config.TextColumn(width="large"),
         })
     st.caption("“Qualified staff” are people whose role and department fit the program and who aren't already "
                "booked or on time off (on the calendars or in Roundup), over their weekly hours or out of working "
                "days that week. About the data explains where roles come from.")
+    slug = re.sub(r"[^a-z0-9]+", "-", choice.lower()).strip("-") if many else code
     st.download_button("Download CSV", result.to_csv(index=False).encode("utf-8"),
-                       file_name=f"roundup-availability-{code}-{first:%Y%m%d}.csv", mime="text/csv",
+                       file_name=f"roundup-availability-{slug}-{first:%Y%m%d}.csv", mime="text/csv",
                        key="avail_csv", on_click="ignore")
 
 
@@ -349,10 +447,17 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
     else:
         st.info("Pick a first and a last day.")
         return
-    days = booking.group_days(first, last, bool(weekdays))
+    # A closed day (a red day, the center closed, the lodge full for an overnight group) is never one of the
+    # group's days, and the page says why (only for the days the group could otherwise come).
+    closed = rules.closed_days(first, last, ctx.snap.events, btype)
+    days = booking.group_days(first, last, bool(weekdays), closed)
+    shut = booking.closed_line(closed, booking.group_days(first, last, bool(weekdays), {}))
     now = _now(ctx)
     if days and max(days) < now.date():
         st.info("Those dates have already passed. Pick dates from today on.")
+        return
+    if not days and shut:
+        st.info(ui.keep_together(f"{shut} Pick other dates."))
         return
     needs, left_out = _in_season(_needs_from(table), days)
     if not days or not needs:
@@ -378,8 +483,8 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
     m[2].metric("Couldn't place", int(unplaced["missing"].sum()) if not unplaced.empty else 0)
     m[3].metric("Conflicts", len(conflicts), help="Rule breaks the draft would cause next to everything already "
                                                   "on the calendars")
-    if left_out:
-        st.caption(ui.keep_together(left_out))
+    if left_out or shut:
+        st.caption(ui.keep_together(" ".join(x for x in (shut, left_out) if x)))
     for u in unplaced.to_dict("records"):
         times = "" if u["missing"] == 1 else f" ({u['missing']} times)"
         st.warning(f"**Couldn't place {u['program']}{times}.** {u['reason']}", icon=":material/event_busy:")
