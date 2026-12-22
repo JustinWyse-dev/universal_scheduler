@@ -21,7 +21,7 @@ Sunday, and **next week** is the one after. Go to the day with the arrows beside
 Home, or pick it from the calendar that opens under the date box beside them (a date typed into the box takes
 effect once you click away from it), or with the row of days on a program's page. The sample runs from last
 week to three weeks after this one, and the line under the header says where a sheet stops first ("the ski
-sheet ends Fri Jan 15"). The days and numbers below hold in the week of Mon Dec 21, 2026 and every other week
+sheet ends Sun Jan 17"). The days and numbers below hold in the week of Mon Dec 21, 2026 and every other week
 after it (Jan 4, Jan 18, …); in the weeks between, the two weeks swap, so the scenes' days and numbers differ.
 A link without `as=` opens as this browser last left **View as** and My programs.
 
@@ -131,21 +131,27 @@ once, or on approved time off. It changes nothing in Outlook or Salesforce.
 
 https://nac-roundup-demo.streamlit.app/programs?as=manager&programs=ski
 
-- **Programs** opens on **Ski & Snowboard**, on its **Day** tab. Pick Friday in the row of days. The two
-  lines at the top answer "what's short": **Short** for Friday and **Short the day after** for Saturday.
-  Saturday has ✕ 2 lessons with no instructor, ! 2 afternoon bookings in Salesforce that aren't on the
-  sheet, and ! 3 volunteer spots short. Each count opens its list: the volunteer one names the spots (the
-  check-in desk and equipment fitting, both in the afternoon).
+- **Programs** opens on **Ski & Snowboard**, on its **Audit** tab: whether Salesforce and the ski sheet
+  agree, lesson by lesson, over the next 14 days. A line says how many lessons match, then each kind of issue
+  has a count, and each issue says what to fix and where ("To fix: …"); a lesson with no instructor has
+  **Who could cover** beside it. Point it out and move on.
+- Open the **Day** tab and pick Friday in the row of days. The two lines at the top answer "what's short":
+  **Short** for Friday and **Short the day after** for Saturday. Saturday has ✕ 2 lessons with no
+  instructor, ! 2 afternoon bookings in Salesforce that aren't on the sheet, and ! 3 volunteer spots short.
+  Each count opens its list: the volunteer one names the spots (the check-in desk and equipment fitting,
+  both in the afternoon).
 - Pick Saturday in the row of days (the **Tomorrow** button under it goes to the day after today). The
   **Flex and offsite** line says 2 flex instructors, both on call (free to cover), and 1 offsite lesson at
-  Canyons; each opens its list. The numbers above the board sum the day up: 12 lessons, 7 instructors on
-  shift, 2 flex, 2 on call, 2 that need an instructor and 2 booked in Salesforce but not on the sheet. The
-  two lessons with no instructor have a row of their own, ✕ No instructor, just under what's booked in
-  Salesforce.
-- Lessons show the participant's initials only.
+  Canyons; each opens its list. The numbers above the board sum the day up: 13 lessons, 2 team and training
+  blocks, 7 instructors on shift, 2 flex, 2 on call, 4 volunteers, 2 off, 2 that need an instructor and 2
+  booked in Salesforce but not on the sheet. The two lessons with no instructor have a row of their own,
+  ✕ No instructor, just under what's booked in Salesforce, each with **Who could cover** under it: click one
+  for who could take it, the same resort first, then a resort change and the call list.
+- Lessons show the participant's initials only. If there's time, **Open the TV board** (above the board)
+  shows the ski team's TV: today's lessons and, in red, the days ahead that still need an instructor.
 
-Say: The ski sheet stays the team's own. Roundup reads it, lines it up with Salesforce by half day, and
-says what's short before the morning starts.
+Say: The ski sheet stays the team's own. Roundup reads it, checks it against Salesforce lesson by lesson,
+and says what's short before the morning starts.
 
 ## 4. The big picture (2 minutes)
 
@@ -155,26 +161,28 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
 
 - Go to next Wednesday (the arrow beside **Today**, or the date box's calendar). Under To do, a line per
   program: Recreation (8 lessons · ✕ 1 needs an instructor · ✓ 6 ready · ? 1 staffing unknown · 1 instructor
-  on time off · ⚠︎ 8 conflicts), Ski & Snowboard (all 6 lessons ready), Equestrian (6 lessons · ! 3 need
-  people · ✓ 3 ready) and Camps/Community/Education (3 lessons · ✓ 1 ready · ? 2 staffing unknown · ⚠︎ 6
-  conflicts). A conflict between two programs' bookings counts in both lines.
-- The row of numbers for the day: 1 with no instructor ("1 on time off" under it: the pickleball lesson whose
-  instructor is away), 3 that need people, 9 conflicts, 3 staff unknown and 3 to approve. Click **9
-  conflicts**: all nine open in a pop-up, each with a suggested fix and **Details**. One of them is van V12,
-  from a program manager's draft: Leadership sees drafts, because it can publish them.
+  on time off · ⚠︎ 8 conflicts), Ski & Snowboard (9 lessons · ✕ 1 needs an instructor · ✓ 8 ready),
+  Equestrian (6 lessons · ! 3 need people · ✓ 3 ready) and Camps/Community/Education (4 lessons · ✓ 2 ready ·
+  ? 2 staffing unknown · ⚠︎ 6 conflicts). A conflict between two programs' bookings counts in both lines.
+- The row of numbers for the day: 2 with no instructor ("1 on time off" under it: the pickleball lesson whose
+  instructor is away; the other is a snowboard lesson whose instructor can't make it), 3 that need people,
+  9 conflicts, 3 staff unknown and 3 to approve. Click **9 conflicts**: all nine open in a pop-up, each with
+  a suggested fix and **Details**. One of them is van V12, from a program manager's draft: Leadership sees
+  drafts, because it can publish them.
 - Home shows **Time blocks** across the page's width: a row per calendar (Rec, Ski & Snowboard, Equestrian,
   Camps, SLC School District) and a column per time block. Each cell says what's wrong in words, with its
   mark: "⚠︎ Conflict" and a dashed outline on Recreation's snowshoeing and pickleball bookings and on the Camps
-  Winter Club; the 2:15 PM pickleball lesson is filled red, "✕ PB · Q.G.", and says "needs an instructor";
-  three Equestrian lessons have "!" and an orange fill and say "needs 1 volunteer" or "needs 2 volunteers". At
+  Winter Club; the 2:15 PM pickleball lesson is filled red, "✕ PB · Q.G.", and says "needs an instructor",
+  as does the 9:00 AM snowboard lesson, "✕ Snowboard lesson · A.R."; three Equestrian lessons have "!" and an
+  orange fill and say "needs 1 volunteer" or "needs 2 volunteers". At
   1366 px or narrower the later blocks are one click away with **Later →**. Needs attention, On duty and
   Availability sit side by side under the grid.
-- Turn on **Only what needs attention**: only the programs with a conflict or a need stay (Rec, Equestrian
-  and Camps).
+- Turn on **Only what needs attention**: only the programs with a conflict or a need stay (Rec, Ski &
+  Snowboard, Equestrian and Camps).
 - Turn **Only what needs attention** off again and switch **Show the day as** to **Timeline**: every program
   across the day on one screen.
-- The **Next day** tab counts Thursday as the numbers count (1 no instructor, 4 need people, 0 conflicts,
-  3 staff unknown), then each program's line.
+- The **Next day** tab counts Thursday as the numbers count (4 no instructor, 1 of them on time off,
+  4 need people, 2 conflicts, 3 staff unknown), then each program's line.
 
 Say: Leadership sees the whole center and its problems in one place, and can fix any of them as a program
 manager would: what Leadership assigns or approves takes effect at once, with nothing left to approve.

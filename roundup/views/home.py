@@ -885,7 +885,8 @@ def working_html(rows: list[dict], day: date) -> str:
         span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"])))
         role = html.escape(r["role"])
         if not one_dept:
-            role += f"<div class='rb-muted'>{html.escape(r['department'])}</div>"
+            # "Camps/Community/Education" may wrap after a slash: whole, it alone widened the table past its box.
+            role += f"<div class='rb-muted'>{ui.soft_breaks(html.escape(r['department']))}</div>"
         cells = [(role_head, role),
                  ("Hours", f"{span}<div class='rb-muted'>{_hours_words(r['hours'])}</div>"),
                  ("Scheduled on", on)]

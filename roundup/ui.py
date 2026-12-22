@@ -1377,6 +1377,8 @@ def inject_css() -> None:
     # A board of a whole week (six columns or more) whose cells carry their column's name; a board of two half
     # days or of the parts of a day has room for its few columns and stays a grid.
     week_board = ".rb-board-wrap:has(td[data-label]):has(thead th:nth-child(6))"
+    # Home's Who's working: four columns that need about 36rem at any text size (a name and its hours never break).
+    working_board = ".rb-board-wrap.rb-working"
     s = settings()
     # A device that asks for more contrast gets the high-contrast colors without being asked.
     more = ("" if s.contrast else
@@ -2034,9 +2036,12 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .st-key-rb_strip_links [data-testid="stPageLink"] p {{ font-size:.86rem; }}
 /* Each source's "as of" */
 .rb-sources {{ list-style:none; margin:.2rem 0; padding:0; }}
-.rb-sources li {{ display:flex; gap:.6rem; justify-content:space-between; padding:.3rem 0;
+/* The name and its time side by side; where both can't fit (a phone with extra-large text), the time goes on a
+   line of its own under the name, at the right, instead of past the row's edge. */
+.rb-sources li {{ display:flex; flex-wrap:wrap; gap:.15rem .6rem; justify-content:space-between; padding:.3rem 0;
   border-bottom:1px solid var(--rb-border); font-size:.88rem; }}
-.rb-sources li span:last-child {{ text-align:right; color:var(--rb-muted); }}
+.rb-sources li span:first-child {{ flex:1 1 8rem; }}
+.rb-sources li span:last-child {{ margin-left:auto; text-align:right; color:var(--rb-muted); }}
 .rb-sources li.rb-stale span:last-child {{ color:var(--rb-ink); font-weight:700; }}
 /* The time-block overlay on Home: every block of the day across, every calendar down. The calendars' column
    keeps 9.5rem (a fixed table takes its widths from the first row, the header) and each block keeps room for
@@ -2197,6 +2202,18 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
   {week_board} :is(td:empty, td:has(> .rb-muted:only-child)) {{ display:none; }}
   {week_board} tr.rb-blank::after {{ content:"None"; display:block; padding:.3rem .6rem .45rem; color:var(--rb-muted); }}
   {week_board} tr.rb-section {{ border:none; background:transparent; margin:.8rem 0 .3rem; }} }}
+/* Who's working in a box narrower than its four columns (extra-large text on a tablet, or a narrow window): a card
+   per person, each cell under its column's name, as on a phone, instead of a table cut at the box's edge. */
+@container rb-bd (max-width: 38rem) {{
+  {working_board} {{ max-height:none; overflow:visible; border:none; border-radius:0; }}
+  {working_board} :is(.rb-board, tbody, tr, td, tbody th) {{ display:block; width:100%; }}
+  {working_board} thead {{ display:none; }}
+  {working_board} tbody tr {{ border:1px solid var(--rb-border); border-radius:8px; margin:0 0 .6rem;
+    background:var(--rb-card); overflow:hidden; }}
+  {working_board} .rb-name {{ position:static; box-shadow:none; }}
+  {working_board} td {{ border-bottom:none; padding:.3rem .6rem .45rem; }}
+  {working_board} td[data-label]::before {{ content:attr(data-label); display:block; font-size:.72rem;
+    font-weight:700; color:var(--rb-muted); letter-spacing:.03em; margin-bottom:.15rem; }} }}
 /* Program schedules in a narrow window: the list of programs sits above the board as a row of chips. */
 [data-testid="stLayoutWrapper"]:has(> [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] [class*="st-key-prognav_"]) {{
   container:rb-prog / inline-size; }}
