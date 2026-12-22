@@ -9,9 +9,11 @@
   volunteer put on an event in Roundup (kind "volunteer": they picked up a spot offered to them) fills one
   of its volunteer spots ("vol-added:<id>"; "vol-listed:<id>" too when the booking's note line names them
   already); they're never added to its staff, so they never show as its instructor or staff, and `on_it` /
-  `on_mask` find their own spots for their own pages.
+  `on_mask` find their own spots for their own pages. Last, every lesson is marked again with who on it is
+  on time off (`away.mark`), so every page reads the same "No instructor, on time off".
 - Weekly availability: `hours_on()` says when someone works on a day (their approved weekly pattern,
   minus approved time off, plus approved extra days). None means "no pattern on file": nothing is judged.
+  `time_off()` and `off_during()`: approved time off (a part day counts only where it overlaps a booking).
 - `draft_violations()` picks out the conflicts a draft would cause.
 
 The frames come from `store.Store.rows(...)`; tests build them by hand.
@@ -19,11 +21,11 @@ The frames come from `store.Store.rows(...)`; tests build them by hand.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import calendars, catalog, people
+from . import away, calendars, catalog, people
 from . import config as C
 from .schema import normalize_events
 
@@ -214,7 +216,11 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
     A volunteer's assignment (kind "volunteer"; an older "staff" one naming a volunteer reads the same) fills
     one volunteer spot ("vol-added:<id>") and never goes in `staff`: a volunteer is never listed as an
     event's staff or instructor. When the booking's "Interns/Volunteer:" note line names them as well (by
-    first name, as people.who reads it), they're also "vol-listed:<id>": the line was written with them in it."""
+    first name, as people.who reads it), they're also "vol-listed:<id>": the line was written with them in it.
+
+    Last, each lesson is marked again with who on it is on time off (away.mark: the schedule's own time-off
+    entries and the time off approved in `plans`); how many its source put on it is kept from before the
+    assignments went in, so someone added to cover makes it whole."""
     out = events.copy()
     moved = False
     duties = duty_events(plans.duties)
@@ -225,6 +231,7 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
         duties["cals"] = [[h, "staff"] if h != "staff" else ["staff"] for h in home]
         out = pd.concat([out, duties], ignore_index=True)
         moved = True
+    out = away.with_booked(out, staff)  # as its source has it, before Roundup's assignments
     if not plans.assignments.empty and not out.empty:
         index = {eid: i for i, eid in enumerate(out["event_id"])}
         vols = (set(staff.loc[staff["role"] == "volunteer", "staff_id"])
@@ -276,7 +283,7 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
                 if DRAFT_TAG not in out.at[pos, "tags"]:
                     out.at[pos, "tags"] = [*out.at[pos, "tags"], DRAFT_TAG]
     out = out.sort_values("start", kind="stable").reset_index(drop=True) if moved else out
-    return _apply_declines(out, plans, staff)
+    return away.mark(_apply_declines(out, plans, staff), staff, off=_off_test(plans))
 
 
 def _tags_of(ev) -> list:
@@ -586,8 +593,41 @@ def _cut(spans, start: time, end: time):
     return out
 
 
-def time_off(plans: Plans, staff_id: str, day: date) -> bool:
-    return any(kind == "off" for kind, _, _ in _index(plans).exceptions.get((staff_id, day.isoformat()), ()))
+def time_off(plans: Plans, staff_id: str, day: date, start=None, end=None) -> bool:
+    """Approved time off on `day`. Given a booking's `start` and `end`, a part day counts only where it overlaps
+    them (a whole day off always does); without them, any time off that day counts."""
+    for kind, a, b in _index(plans).exceptions.get((staff_id, day.isoformat()), ()):
+        if kind != "off":
+            continue
+        if start is None or end is None or (a is None and b is None):
+            return True
+        first = pd.Timestamp.combine(day, a or time(0))
+        last = pd.Timestamp.combine(day, b) if b is not None else pd.Timestamp(day) + pd.Timedelta(days=1)
+        if first < pd.Timestamp(end) and pd.Timestamp(start) < last:
+            return True
+    return False
+
+
+def off_during(plans: Plans, staff_id: str, start, end) -> bool:
+    """Is the person on approved time off at any moment from `start` to `end` (a booking, over one day or
+    several)? A whole day off counts on its day; a part day only where it overlaps (away.mark asks this)."""
+    start, end = pd.Timestamp(start), pd.Timestamp(end)
+    first = start.date()
+    last = (end - pd.Timedelta(microseconds=1)).date() if end > start else first
+    found = _index(plans).exceptions
+    for i in range(min((last - first).days, 31) + 1):
+        day = first + timedelta(days=i)
+        if (staff_id, day.isoformat()) in found and time_off(plans, staff_id, day, start, end):
+            return True
+    return False
+
+
+def _off_test(plans: Plans):
+    """off_during with these plans, for away.mark; None when nobody has time off approved."""
+    exc = _approved(plans.availability_exceptions) if plans.availability_exceptions is not None else None
+    if exc is None or exc.empty or not (exc["kind"] == "off").any():
+        return None
+    return lambda staff_id, start, end: off_during(plans, staff_id, start, end)
 
 
 def available(plans: Plans, staff_id: str, start: pd.Timestamp, end: pd.Timestamp) -> bool | None:
@@ -736,6 +776,9 @@ class Trial:
         else:
             extra = Plans(assignments=pd.DataFrame([{"id": -1 - i, "status": DRAFT_TAG, "replaces": "", **r}
                                                     for i, r in enumerate(rows or [])]))
+        # The time off already approved, so merge marks the week's lessons as they were (away.mark).
+        if self.plans is not None:
+            extra.availability_exceptions = self.plans.availability_exceptions
         events = merge(self.week, extra, self.staff)
         found = rules.run_all_checks(events, self.staff, resources_with(self.resources, events, self.plans),
                                      self.window, self.plans)

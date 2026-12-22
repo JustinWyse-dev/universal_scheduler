@@ -1713,7 +1713,7 @@
  ],
  "availability_exceptions": [
   {
-   "staff_id": "darby-lupine",
+   "staff_id": "wren-glade",
    "day": "2026-12-16",
    "start_time": null,
    "end_time": null,
@@ -2054,7 +2054,7 @@
    "role": "Program manager",
    "action": "approved",
    "table_name": "availability_exceptions",
-   "summary": "Approved time off for Darby Lupine on Wed Dec 16"
+   "summary": "Approved time off for Wren Glade on Wed Dec 16"
   },
   {
    "at": "2026-12-13T09:00:00",

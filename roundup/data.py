@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import calendars, eqsync, skisync
+from . import away, calendars, eqsync, skisync
 from . import config as C
 from .schema import normalize_events, normalize_resources, normalize_staff, empty_events
 from .salesforce import adapters as sf_adapters
@@ -203,6 +203,9 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
     events = events[~no_time].sort_values("start").reset_index(drop=True)
     events, eq_sync = eqsync.merge(events, window)
     events = calendars.assign(events, staff)
+    # Who on each lesson is on time off in the sources (Outlook, the ski sheet): planning.merge marks it again
+    # with the time off approved in Roundup.
+    events = away.mark(events, staff)
     if mode == "sample":
         events["web_link"] = ""  # invented events aren't in Outlook or Salesforce: nothing to open
     from . import rulecache

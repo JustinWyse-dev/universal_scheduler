@@ -6,7 +6,8 @@ Run by `python -m roundup.sample_data`. Everything is invented and fits the samp
   baseline raises nothing.
 - Published duties for the week (barn chores, opening, administrivia) and a published assignment that
   staffs a lesson that needed someone.
-- **Planted, so the sample has something to show:** one person scheduled on approved time off, a horse
+- **Planted, so the sample has something to show:** one instructor scheduled on approved time off (the
+  lesson they teach alone that day has no instructor, on time off, on every page), a horse
   booked while it's with the vet or farrier, a draft that double-books a van, a draft duty nobody has
   yet, a draft horse for a lesson short a horse, a proposed time off and a proposed change of hours
   waiting for a manager, two change requests (a capacity drop and a staff swap) to send, availability
@@ -154,9 +155,24 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
                 "summary": f"Entered weekly hours for {spans['staff_id'].nunique()} people"})
 
     # -- planted: someone scheduled on approved time off ------------------------
+    # A Recreation lesson one instructor teaches alone on the Wednesday, their only work that day: their day
+    # off leaves it with no instructor ("No instructor", on time off, on Home, the Calendar, Open needs, the TV
+    # board and To do; roundup/away.py), and they stay on it, so the time-off conflict shows too. With no such
+    # lesson, the first Recreation person at work that day.
     wed = days[2]
     on_wed = timed[(timed["start"].dt.date == wed)]
+    jobs = on_wed.groupby("staff_id")["event_id"].nunique().to_dict()
     on_wed = on_wed[on_wed["department"] == "Recreation"].sort_values(["start", "staff_id"])
+    by_id = {e["event_id"]: e for e in events.to_dict("records")}
+
+    def taught_alone(r: dict) -> bool:
+        ev = by_id[r["event_id"]]
+        return (ev["event_type"] in C.PROGRAM_EVENT_TYPES and jobs.get(r["staff_id"]) == 1
+                and [s for s in ev["staff"] if s not in vols] == [r["staff_id"]]
+                and not any(k in ("instructor", "staff") for k, _, _ in needs.needs_of(ev, time_off=False)))
+
+    alone = on_wed[[taught_alone(r) for r in on_wed.to_dict("records")]] if not on_wed.empty else on_wed
+    on_wed = alone if not alone.empty else on_wed
     if not on_wed.empty:
         sid = on_wed.iloc[0]["staff_id"]
         seed["availability_exceptions"].append({"staff_id": sid, "day": wed.isoformat(), "start_time": None,

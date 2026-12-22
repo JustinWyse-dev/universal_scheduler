@@ -9,6 +9,9 @@ fast when someone calls out. Everything here is worked out from what's already l
 - **Needs volunteers**: a note line asking for people ("Volunteers: 2 needed", "Interns/Volunteer: 1
   more needed"), as on the Equestrian sheet and the Adventure Schedule.
 - **Needs a horse**: an Equestrian lesson with more riders than horses assigned.
+- **On time off**: a lesson whose instructors are all on time off needs an instructor, and one left with
+  fewer than it needs needs staff ("The instructor on it is on time off."; roundup/away.py marks who is
+  away as the schedule loads). Never a reason, never who.
 
 Volunteers are counted, never named. Riders are a number.
 
@@ -23,6 +26,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 
+from . import away
 from . import config as C
 from . import people, rules, skiseason
 
@@ -43,8 +47,18 @@ def _volunteers_needed(notes: str) -> int:
     return int(found.group(1)) if found else 0
 
 
-def needs_of(ev) -> list[tuple[str, int, str]]:
-    """(kind, how many, plain detail) for one event; [] when it has everything it needs."""
+def needs_of(ev, time_off: bool = True) -> list[tuple[str, int, str]]:
+    """(kind, how many, plain detail) for one event; [] when it has everything it needs.
+
+    With `time_off` (the default) the instructors on time off are missing too (away.needs reads the event's
+    mark): everyone on it away is an instructor needed, fewer left than it needs is staff, and a staffing need
+    it had already says so. readiness.status_of asks without, and folds time off in itself."""
+    found = _source_needs(ev)
+    return away.needs(ev, found) if time_off else found
+
+
+def _source_needs(ev) -> list[tuple[str, int, str]]:
+    """What the event needs as its sources and Roundup's own plans have it, before time off."""
     from .planning import DECLINED_VOL_TAG, UNCOVERED_TAG, VOL_LEFT_TAG, volunteers_added, volunteers_listed
     out = []
     notes = ev.get("notes") or ""
@@ -388,8 +402,9 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
     hours. Then people who aren't scheduled, if the hours and days-off rules allow it. Each row says
     what the person has just before and just after, so the call is easy to make.
 
-    With Roundup's `plans` (planning.Plans), people on approved time off are left out, and the weekly
-    hours on file say who usually works then (they come first within each group).
+    With Roundup's `plans` (planning.Plans), people on approved time off then are left out (time off for
+    part of the day only when it overlaps start to end), and the weekly hours on file say who usually works
+    then (they come first within each group).
     """
     if staff is None or staff.empty:
         return pd.DataFrame(columns=FREE_COLUMNS)
@@ -419,7 +434,8 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
         if plans is not None:
             from . import planning
             ok = planning.available(plans, p["staff_id"], start, end)
-            if planning.time_off(plans, p["staff_id"], d) and not ok:
+            # Time off for part of the day leaves them out only when it overlaps start to end.
+            if planning.time_off(plans, p["staff_id"], d, start, end) and not ok:
                 continue
             usual = USUAL_YES if ok else (USUAL_NO if ok is False else "")
         evs = sorted((e for e in by_person.get(p["staff_id"], []) if not e["all_day"]), key=lambda e: e["start"])

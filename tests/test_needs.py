@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import calendars, data, ics, needs, overlay, people, planning, reconcile, rules, skiseason, ui
+from roundup import away, calendars, data, ics, needs, overlay, people, planning, reconcile, rules, skiseason, ui
 from roundup import config as C
 from roundup.salesforce.gateway import SourceStatus
 
@@ -113,6 +113,40 @@ def test_who_is_free_puts_people_at_work_first_and_skips_the_busy():
     assert list(free["staff_id"]) == ["ana", "cal"]  # ben is teaching; volunteers aren't staff
     assert free.iloc[0]["status"] == needs.AT_WORK and free.iloc[1]["status"] == needs.BETWEEN
     assert free.iloc[1]["after"].startswith("CY - Later at 1:00")
+
+
+def test_who_is_free_leaves_out_part_day_time_off_only_when_it_overlaps():
+    """Ana has the afternoon off (approved in Roundup, no weekly hours on file): free for the morning, not then."""
+    staff = staff_df(person("ana"), person("ben"))
+    plans = planning.Plans(availability_exceptions=pd.DataFrame([
+        {"id": 1, "staff_id": "ana", "day": WED, "start_time": "13:00", "end_time": "17:00", "kind": "off",
+         "status": "approved"}]))
+    df = events(ev("x", staff=[]))
+    morning = needs.who_is_free(df, staff, pd.Timestamp(f"{WED} 09:00"), pd.Timestamp(f"{WED} 10:00"), plans=plans)
+    afternoon = needs.who_is_free(df, staff, pd.Timestamp(f"{WED} 14:00"), pd.Timestamp(f"{WED} 15:00"),
+                                  plans=plans)
+    assert set(morning["staff_id"]) == {"ana", "ben"} and set(afternoon["staff_id"]) == {"ben"}
+
+
+def test_instructors_on_time_off_are_needed_again():
+    """A lesson's mark (roundup/away.py) says who on it is on time off: everyone away is an instructor needed,
+    fewer left than were booked is staff, and a gap it had already grows and says why. Never a reason."""
+    base = dict(start=f"{WED} 09:00", end=f"{WED} 10:15", staff=["ana", "ben"])
+    both = ev("AR - Group", away=["ana", "ben"], away_left=0, away_need=2, **base)
+    assert needs.needs_of(both) == [("instructor", 2, "Both instructors on it are on time off.")]
+    one = ev("AR - Group", away=["ana"], away_left=1, away_need=2, **base)
+    assert needs.needs_of(one) == [("staff", 1, "1 of the 2 instructors on it is on time off.")]
+    assert needs.needs_of(one, time_off=False) == []  # as its source has it
+    short = ev("AR - Group", notes="NOT STAFFED", away=["ana"], away_left=1, away_need=2, **base)
+    assert needs.needs_of(short) == [("staff", 2, "In the red “Not Staffed” category on the calendar. "
+                                                  "1 of the 2 instructors on it is on time off.")]
+    df = away.mark(events(ev("AR - Group", event_id="g", **base),
+                          ev("Ana · Time off", event_type="time off", staff=["ana"], start=f"{WED} 00:00",
+                             end="2026-12-10 00:00", all_day=True, code="", event_id="t")),
+                   staff_df(person("ana"), person("ben")))
+    found = needs.open_needs(df)
+    assert found[["event_id", "kind", "count", "detail"]].values.tolist() == [
+        ["g", "staff", 1, "1 of the 2 instructors on it is on time off."]]
 
 
 def test_who_is_free_respects_the_program_pool():
