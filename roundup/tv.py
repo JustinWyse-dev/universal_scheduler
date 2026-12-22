@@ -16,8 +16,11 @@ Salesforce offering and its Outlook or sheet twin are one row, the one that says
 says what it still needs in readiness's words, worked out from the events as loaded: a row that took in a
 Salesforce twin shows the more cautious status of the two (twins.cautious), and the band carries the twin's
 needs (twins.needs_of), so a staff gap only Salesforce knows about still reaches the wall. The "Shifts to
-pick up" band (`open_shifts`) lists the bookings Open needs lists, less the ones on the board above it (the
-every-program board only).
+pick up" band (`open_shifts`) lists the bookings Open needs lists, less the ones on the board above it, and the
+ski team's front- and back-of-house shifts still short (`ski_shifts`), counted (the every-program board only).
+
+While the wall is up, `track` compares each refresh with the last: a lesson or shift that changed or is new says
+so, and one that left says why (`Gone`: filled, cancelled, moved or off the schedule), never who changed it.
 
 Pure (no Streamlit): the builders turn the snapshot into a `Board`, `pages()` splits its rows into screens by
 weight (`weight()`: a row with more lines takes more of a screen, so rows never run onto each other). The page
@@ -40,7 +43,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import away, calendars, planning, readiness, skidays, skisync, twins
+from . import away, calendars, planning, readiness, skidays, skiseason, skisync, twins
 from . import config as C
 from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
@@ -90,6 +93,9 @@ class Board:
     ski: bool = False
     days: list = field(default_factory=list)       # skidays.DayLine: the posted window's days that need an instructor
     waitlist: list = field(default_factory=list)   # (day, lessons requested) in the posted window, soonest first
+    # The trainings among `total` (and with `ahead`, among `today_done`): the wall counts them apart from lessons.
+    trainings: int = 0
+    today_trainings: int = 0
 
 
 def initials(text: str) -> str:
@@ -178,7 +184,8 @@ def build(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime, *
     left = [r for r in rows if r.state != "done"]
     board = Board(day, left, [r for r in left if r.needs],
                   sorted(names.get(s, s) for s in flex), sorted(names.get(s, s) for s in on_call),
-                  done=len(rows) - len(left), total=len(rows))
+                  done=len(rows) - len(left), total=len(rows),
+                  trainings=int((work["event_type"] == "training").sum()))
     if not left:
         last = day + timedelta(days=C.TV_LOOK_AHEAD_DAYS)
         later = events[(events["source"] == SOURCE) & (events["start"].dt.date > day)
@@ -461,6 +468,17 @@ def label(ev: dict) -> tuple[str, str]:
     return title, count
 
 
+def who_beside(lesson: str, who: str) -> str:
+    """`who` as a line that names the lesson first says it ("2:00 PM Ski lesson · A.B."), or "" when it only says
+    again what the lesson's name says ("Group" after "Cycling · group", "Staff training" after "New Hire Ski Training
+    Day 1"). Rider initials and head counts always say something more."""
+    who = str(who or "").strip()
+    if not who or _INITIALS.match(who) or any(ch.isdigit() for ch in who):
+        return who
+    said = {w for w in re.findall(r"[a-z]+", str(lesson).lower()) if len(w) > 2}
+    return "" if any(w in said for w in re.findall(r"[a-z]+", who.lower())) else who
+
+
 def one_each(events: pd.DataFrame) -> pd.DataFrame:
     """Each booking once (twins.fold): a Salesforce offering whose Outlook or sheet twin says who teaches it is
     left out (its head count rides on the twin), and so are the Salesforce copies of the ski sheet's lessons.
@@ -540,7 +558,7 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
     left = [r for r in rows if r.state != "done"]
     return Board(day, left, [r for r in left if r.needs],
                  sorted(names.get(s, s) for s in flex), sorted(names.get(s, s) for s in on_call),
-                 done=len(rows) - len(left), total=len(rows))
+                 done=len(rows) - len(left), total=len(rows), trainings=int((work["event_type"] == "training").sum()))
 
 
 def board_for(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, departments: list[str] | None = None,
@@ -555,7 +573,7 @@ def board_for(events: pd.DataFrame, staff: pd.DataFrame, now: datetime, departme
         day = now.date() + timedelta(days=i)
         ahead = build_day(events, staff, day, datetime.combine(day, time(0, 0)), departments, horses)
         if ahead.rows:
-            ahead.ahead, ahead.today_done = True, today.total
+            ahead.ahead, ahead.today_done, ahead.today_trainings = True, today.total, today.trainings
             return ahead
     return today
 
@@ -589,6 +607,9 @@ class Shift:
     offered: bool = False
     # Someone already teaches or runs it (readiness.has_instructor), so a staff gap is short, not uncovered.
     has_instructor: bool = False
+    # A ski front- or back-of-house shift (`ski_shifts`): its part of the day as the sheet says it, "AM", "PM" or
+    # "Day" (the wall says "morning", "afternoon" or "all day", never a time). "" for a booking.
+    part: str = ""
 
     @property
     def urgent(self) -> bool:
@@ -597,11 +618,11 @@ class Shift:
 
 
 def need_words(kind: str, n: int, has_instructor: bool = False) -> str:
-    """What a shift still needs, in readiness's words where it has words for it: 'Needs an instructor',
-    'Needs staff', 'Needs 2 staff', 'Needs 1 more staff' (someone is on it already), 'Needs 2 horses'.
-    Volunteers are spots to fill: '1 volunteer spot', '3 volunteer spots'."""
+    """What a shift still needs, in readiness's words: 'Needs an instructor', 'Needs staff', 'Needs 2 staff',
+    'Needs 1 more staff' (someone is on it already), 'Needs 1 volunteer', 'Needs 3 volunteers', 'Needs 2 horses':
+    the words a lesson's row says it in, so the band and the rows never word one need two ways."""
     if kind == "volunteers":
-        return f"{n} volunteer {'spot' if n == 1 else 'spots'}"
+        return f"Needs {n} {'volunteer' if n == 1 else 'volunteers'}"
     if kind == "horse":
         return f"Needs {n} {'horse' if n == 1 else 'horses'}"
     if kind == "staff" and has_instructor:
@@ -613,7 +634,7 @@ def need_words(kind: str, n: int, has_instructor: bool = False) -> str:
 
 def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
                 departments: list[str] | None = None, skip=(), offered: set[str] | None = None,
-                volunteer_ids=frozenset()) -> list[Shift]:
+                volunteer_ids=frozenset(), ski_volunteers: pd.DataFrame | None = None) -> list[Shift]:
     """What still needs an instructor, staff or volunteers from `now` through the next `days` days
     (C.TV_SHIFT_DAYS, today included), soonest first: the board's own kinds of booking (lessons, sessions,
     groups, camps, trainings) and duties planned in Roundup with nobody on them. Each booking once
@@ -622,10 +643,13 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
     `skip` (the board's own rows say what they need) are left out. `offered`: the event ids with an offer
     still open in Roundup (offers.open_event_ids); those shifts are marked `offered`, an offer made on a
     hidden Salesforce twin included. Once someone picks one up it's filled, so it leaves the list.
-    `volunteer_ids`: so a volunteer on a booking isn't taken for someone teaching or running it."""
+    `volunteer_ids`: so a volunteer on a booking isn't taken for someone teaching or running it.
+    `ski_volunteers` (the snapshot's ski volunteer sheet, None when it isn't imported): the ski team's front- and
+    back-of-house shifts still short (`ski_shifts`), when Ski & Snowboard is among the programs shown."""
     offered = {str(e) for e in (offered or ())}
+    ski = ski_shifts(ski_volunteers, now, days) if not departments or C.PROGRAM_DEPARTMENTS["SKI"] in departments else []
     if events.empty:
-        return []
+        return ski
     first, last = now.date(), now.date() + timedelta(days=(days or C.TV_SHIFT_DAYS) - 1)
     # Whole days are folded first, whatever the programs and times shown.
     evs, found, raw = _loaded(events[(events["start"].dt.date >= first) & (events["start"].dt.date <= last)])
@@ -635,7 +659,7 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
         evs = evs[evs["department"].isin(departments)]
     booked = pd.to_numeric(evs["booked"], errors="coerce").fillna(0)
     evs = evs[(evs["source"] != "portal") | (booked > 0)]
-    shifts = []
+    shifts = list(ski)
     for ev in evs.to_dict("records"):
         eid = ev["event_id"]
         hidden = found.get(eid, [])
@@ -653,69 +677,234 @@ def open_shifts(events: pd.DataFrame, now: datetime, days: int | None = None,
     return sorted(shifts, key=lambda s: (s.start, s.what))
 
 
+# The ski team's front- and back-of-house shifts (the ski volunteer sheet) on the band. A sheet row has no event id,
+# so the wall gives each one of its own (`ski_shift_id`), the same at every refresh.
+SKI_SHIFT = "ski-shift:"
+PART_WORDS = {"AM": "morning", "PM": "afternoon", "Day": "all day"}
+
+
+def _sheet_text(value) -> str:
+    return "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value).strip()
+
+
+def ski_shift_id(day, area, shift, role) -> str:
+    """A ski volunteer shift's id on the wall: 'ski-shift:2026-12-12|front of house|PM|Check-in desk'."""
+    return f"{SKI_SHIFT}{day}|{_sheet_text(area)}|{_sheet_text(shift)}|{_sheet_text(role)}"
+
+
+def _ski_days(now: datetime, days: int | None) -> tuple[date, date]:
+    return now.date(), now.date() + timedelta(days=(days or C.TV_SHIFT_DAYS) - 1)
+
+
+def ski_shifts(ski_volunteers: pd.DataFrame | None, now: datetime, days: int | None = None) -> list[Shift]:
+    """The ski team's front- and back-of-house shifts still short of volunteers from `now` through the next `days`
+    days (C.TV_SHIFT_DAYS): the rows Open needs' Volunteers tab lists for them (needs.volunteer_spots, the ones with
+    no event id: skiseason.short, less the shifts already over), one each, the same count. Counted, never named:
+    "Ski front of house: Check-in desk", needing "Needs 2 volunteers", on its part of the day. None without the
+    sheet (it isn't imported yet)."""
+    if ski_volunteers is None:
+        return []
+    first, last = _ski_days(now, days)
+    spots = needs_mod.volunteer_spots(None, ski_volunteers, first, last, now=now)
+    if spots.empty:
+        return []
+    family = C.CALENDARS.get("ski", C.CALENDARS["other"])["family"]
+    out = []
+    for r in spots[spots["event_id"] == ""].to_dict("records"):
+        area = _sheet_text(r["area"]).lower() or "volunteers"
+        role = _sheet_text(r["role"]) or "Volunteer"
+        out.append(Shift(ski_shift_id(r["date"], r["area"], r["shift"], r["role"]), pd.Timestamp(r["start"]),
+                         pd.Timestamp(r["end"]), f"Ski {area}: {role}",
+                         [("volunteers", need_words("volunteers", int(r["spots"])))], program=calendars.tag("ski"),
+                         family=family, part=_sheet_text(r["shift"])))
+    return out
+
+
+def ski_shift_ids(ski_volunteers: pd.DataFrame | None, now: datetime, days: int | None = None) -> set[str]:
+    """Every ski volunteer shift on the sheet over the band's days, short or not (`ski_shift_id`): one that leaves
+    the band and is still on the sheet was filled (`track`)."""
+    if ski_volunteers is None:
+        return set()
+    first, last = _ski_days(now, days)
+    rows = skiseason.in_range(ski_volunteers, first, last)
+    return {ski_shift_id(r["date"], r["area"], r["shift"], r["role"]) for r in rows.to_dict("records")}
+
+
 # ---------------------------------------------------------------------------
 # What changed while the wall was up, so a change made in Roundup is seen to land
 # ---------------------------------------------------------------------------
 @dataclass
+class Gone:
+    """A lesson that left the board, or a shift that left the band, while the wall was up, and why: `kind` is
+    "filled" (still on, and nobody is needed any more), "cancelled", "moved" (`new_start`: when it is now) or
+    "removed" (no longer on the schedule). What it was, whom it was for and when, as the wall said them (`what`:
+    "Ski lesson", "Cycling · group"; `who`: "A.B.", "8 people", "" on the band; a ski shift's `part`: "AM", "PM" or
+    "Day"). `row`: it left the board's rows, else the band. `at`: when the wall saw it go. Never who made the
+    change, who took a shift, or why."""
+    kind: str
+    what: str
+    who: str
+    start: pd.Timestamp
+    at: datetime
+    new_start: pd.Timestamp | None = None
+    row: bool = False
+    event_id: str = ""
+    part: str = ""
+
+
+# The most a wall keeps of each: lessons that left the board and shifts that left the band (newest kept).
+GONE_KEPT = 3
+
+
+@dataclass
 class Changes:
-    """Since the wall's earlier reloads: the lessons and shifts whose people or needs changed (with when the
-    wall saw it), and the shifts that were filled (they left the band though the booking is still ahead).
-    Each is kept C.TV_UPDATED_MINUTES. Never who made the change or who took a shift."""
+    """Since the wall's earlier reloads: the lessons and shifts that changed or are new (with when the wall saw it),
+    and what left the board or the band (`gone`, newest last). Each is kept C.TV_UPDATED_MINUTES. Never who made
+    the change or who took a shift."""
     rows: dict = field(default_factory=dict)      # event id -> when the wall saw it change
-    shifts: dict = field(default_factory=dict)    # event id -> when the wall saw it change
-    filled: list = field(default_factory=list)    # (what, start, when the wall saw it), newest last
+    shifts: dict = field(default_factory=dict)    # event id -> when the wall saw it change (or come)
+    gone: list = field(default_factory=list)      # Gone, newest last
+
+    @property
+    def filled(self) -> list:
+        """The shifts filled: (what, start, when the wall saw it), newest last."""
+        return [(g.what, g.start, g.at) for g in self.gone if g.kind == "filled" and not g.row]
 
 
 def _row_key(r: Row) -> tuple:
-    return (tuple(r.instructors), r.volunteers, r.short, r.needs, tuple(r.horses), r.section, r.resort)
+    return (tuple(r.instructors), r.volunteers, r.short, r.needs, tuple(r.horses), r.section, r.resort,
+            str(r.start), str(r.end), r.where)
 
 
 # What a picture `track` keeps is made of. A picture of another kind (kept by a wall left up while Roundup's code was
 # updated) is no picture: the reload after the update marks nothing, rather than every row "Just updated".
-PICTURE = 2
+PICTURE = 3
 
 
 def _shift_key(s: Shift) -> tuple:
-    return (tuple(s.needs), s.offered)
+    return (tuple(s.needs), s.offered, str(s.start), str(s.end), s.what)
+
+
+def folded_in(events: pd.DataFrame):
+    """For `track`: a function giving, of the event ids it is given, the ones twins.fold now leaves out (folded into
+    their twin), worked out over those ids' whole days (twins.hidden pairs within the frame it is given)."""
+    def hidden(ids) -> set[str]:
+        ids = {str(i) for i in ids}
+        if events is None or events.empty or not ids:
+            return set()
+        days = set(events.loc[events["event_id"].astype(str).isin(ids), "start"].dt.date)
+        whole = events[events["start"].dt.date.isin(days)] if days else events.iloc[0:0]
+        return {str(i) for i in twins.hidden(whole)} & ids
+    return hidden
+
+
+def _events_by_id(events: pd.DataFrame, ids) -> dict[str, dict]:
+    ids = {str(i) for i in ids}
+    if events is None or events.empty or not ids:
+        return {}
+    out: dict[str, dict] = {}
+    for e in events[events["event_id"].astype(str).isin(ids)].to_dict("records"):
+        out.setdefault(str(e["event_id"]), e)
+    return out
+
+
+def _why_gone(ev: dict | None, start) -> tuple[str, pd.Timestamp | None]:
+    """Why a booking left the wall, from the event as it is now: not on the schedule ("removed"), "cancelled", or
+    at another time ("moved", with when). ("", None) when it says nothing of the kind."""
+    if ev is None:
+        return "removed", None
+    if ev.get("status") == "cancelled":
+        return "cancelled", None
+    now_at = ev.get("start")
+    if now_at is not None and not pd.isna(now_at) and start is not None and pd.Timestamp(now_at) != pd.Timestamp(start):
+        return "moved", pd.Timestamp(now_at)
+    return "", None
 
 
 def track(seen: dict | None, board: Board, shifts: list[Shift], events: pd.DataFrame, now: datetime,
-          minutes: int | None = None) -> tuple[dict, Changes]:
+          minutes: int | None = None, hidden_of=None, store_key=None,
+          on_sheet: set[str] | None = None) -> tuple[dict, Changes]:
     """Compare this reload with the picture `seen` from the reloads before (None the first time). Returns
-    the picture to keep for the next reload and the changes still worth showing. A lesson added to the day
-    counts as a change; a shift that left the band counts as filled only if its booking is still on the
-    schedule, not cancelled and still ahead (one that started or moved onto the board's rows doesn't). Pure."""
+    the picture to keep for the next reload and the changes still worth showing. Pure.
+
+    - A lesson whose people, needs, time or place changed, or one added to the day, is marked; so is a shift that
+      changed, or that is new to the band (someone can't make it, a new duty with nobody on it, a booking that
+      newly needs someone).
+    - A lesson that left the board says why (`Gone`), when the schedule says: cancelled, moved (to when), or off the
+      schedule. One that is over, folded into its Salesforce twin (`hidden_of`: given ids, those twins.fold leaves
+      out; `folded_in`) or gone for any other reason says nothing.
+    - A shift that left the band says so too: cancelled, moved, no longer on the schedule, or else filled (still
+      ahead, nobody needed). One folded into a twin, or that started (and so left the band) says nothing. A ski
+      volunteer shift, on the band until it is over, is filled while it is still on the sheet (`on_sheet`,
+      `ski_shift_ids`), else off it; once over, or without `on_sheet`, nothing.
+    - What a lesson's line says stays while it is news, unless the lesson is back on the board (a moved one may be
+      on the band for its new day); what a shift's says, unless the shift is back on the band.
+
+    A first look marks nothing: no picture, one of another kind (PICTURE), another day on the board or on the clock,
+    or another store (`store_key`: Roundup's store was started over or reset, so what changed is no news)."""
     keep = timedelta(minutes=minutes or C.TV_UPDATED_MINUTES)
     seen = seen if seen and seen.get("picture") == PICTURE else {}
     rows = {r.event_id: _row_key(r) for r in board.rows}
     found = {s.event_id: _shift_key(s) for s in shifts}
-    about = {**seen.get("about", {}), **{s.event_id: (s.what, s.start) for s in shifts}}
-    changed_rows = {k: t for k, t in seen.get("changed_rows", {}).items() if now - t < keep and k in rows}
-    changed_shifts = {k: t for k, t in seen.get("changed_shifts", {}).items() if now - t < keep and k in found}
-    filled = [f for f in seen.get("filled", []) if now - f[2] < keep]
-    if seen:
-        same_day = seen.get("day") == board.day
+    first = (not seen or seen.get("store") != store_key or seen.get("day") != board.day
+             or seen.get("today") != now.date())
+    changed_rows: dict = {}
+    changed_shifts: dict = {}
+    gone: list[Gone] = []
+    if not first:
+        changed_rows = {k: t for k, t in seen.get("changed_rows", {}).items() if now - t < keep and k in rows}
+        changed_shifts = {k: t for k, t in seen.get("changed_shifts", {}).items() if now - t < keep and k in found}
+        # Back where it left: what it says of the lesson or shift is no longer news.
+        gone = [g for g in seen.get("gone", []) if now - g.at < keep
+                and g.event_id not in (rows if g.row else found)]
+        old_rows, old_shifts = seen.get("rows", {}), seen.get("shifts", {})
         for eid, key in rows.items():
-            old = seen.get("rows", {}).get(eid)
-            if (old is not None and old != key) or (old is None and same_day):
+            if old_rows.get(eid) != key:  # changed, or new to the day
                 changed_rows[eid] = now
         for eid, key in found.items():
-            old = seen.get("shifts", {}).get(eid)
-            if old is not None and old != key:
+            if eid in old_shifts:
+                if old_shifts[eid] != key:
+                    changed_shifts[eid] = now
+            elif eid not in old_rows:  # new to the band (one that left the board for it already says why)
                 changed_shifts[eid] = now
-        gone = set(seen.get("shifts", {})) - set(found) - set(rows)
-        if gone and not events.empty:
-            ahead = events[events["event_id"].isin(gone) & (events["status"] != "cancelled")
-                           & (events["start"] > pd.Timestamp(now))]
-            for eid in ahead["event_id"]:
-                what, start = about.get(eid, ("", None))
-                if what and start is not None:
-                    filled.append((what, start, now))
-    filled = filled[-3:]
-    picture = {"picture": PICTURE, "day": board.day, "rows": rows, "shifts": found,
-               "about": {k: v for k, v in about.items() if k in found},
-               "changed_rows": changed_rows, "changed_shifts": changed_shifts, "filled": filled}
-    return picture, Changes(dict(changed_rows), dict(changed_shifts), list(filled))
+        left_rows = [e for e in old_rows if e not in rows]
+        left_shifts = [e for e in old_shifts if e not in found and e not in rows]
+        if left_rows or left_shifts:
+            now_ts = pd.Timestamp(now)
+            booked = [e for e in [*left_rows, *left_shifts] if not str(e).startswith(SKI_SHIFT)]
+            by_id = _events_by_id(events, booked)
+            folded = set(hidden_of(booked)) if hidden_of is not None and booked else set()
+            about_rows = seen.get("about_rows", {})
+            for eid in left_rows:
+                what, who, start, end = about_rows.get(eid, ("", "", None, None))
+                if not what or start is None or end is None or pd.Timestamp(end) <= now_ts or str(eid) in folded:
+                    continue
+                kind, new = _why_gone(by_id.get(str(eid)), start)
+                if kind:
+                    gone.append(Gone(kind, what, who, pd.Timestamp(start), now, new, True, str(eid)))
+            about = seen.get("about", {})
+            for eid in left_shifts:
+                what, start, part, end = about.get(eid, ("", None, "", None))
+                if not what or start is None or str(eid) in folded:
+                    continue
+                if str(eid).startswith(SKI_SHIFT):
+                    if end is None or pd.Timestamp(end) <= now_ts or on_sheet is None:
+                        continue
+                    kind, new = ("filled" if eid in on_sheet else "removed"), None
+                else:
+                    kind, new = _why_gone(by_id.get(str(eid)), start)
+                    if not kind and pd.Timestamp(start) <= now_ts:
+                        continue
+                    kind = kind or "filled"
+                gone.append(Gone(kind, what, "", pd.Timestamp(start), now, new, False, str(eid), part))
+    # The newest few of each, oldest first.
+    kept = {id(g) for g in [g for g in gone if g.row][-GONE_KEPT:] + [g for g in gone if not g.row][-GONE_KEPT:]}
+    gone = [g for g in gone if id(g) in kept]
+    picture = {"picture": PICTURE, "store": store_key, "day": board.day, "today": now.date(), "rows": rows,
+               "shifts": found, "about": {s.event_id: (s.what, s.start, s.part, s.end) for s in shifts},
+               "about_rows": {r.event_id: (r.lesson, r.who, r.start, r.end) for r in board.rows},
+               "changed_rows": changed_rows, "changed_shifts": changed_shifts, "gone": gone}
+    return picture, Changes(dict(changed_rows), dict(changed_shifts), list(gone))
 
 
 def extras(r: Row) -> list[str]:

@@ -351,6 +351,10 @@ def test_a_page_holds_one_fewer_lesson_for_each_band():
     assert "tv-stale" in html and n == cap - 3
     n, _ = first_page(shifts=[shift], needs=missing, per_page=4)
     assert n == 4  # a page size asked for is kept
+    # The line under the header for a lesson that just left the board takes a lesson's room too.
+    left = tv.Gone("cancelled", "Ski lesson", "A.B.", pd.Timestamp(f"{SAT} 10:00"), now, row=True)
+    n, html = first_page(changes=tv.Changes(gone=[left]))
+    assert "tv-gone" in html and n == cap - 1
 
 
 def test_offsite_says_so_once_and_a_light_row_keeps_its_line():
@@ -413,8 +417,8 @@ def test_shifts_to_pick_up_are_what_still_needs_someone_soonest_first():
     pm, duty, grp, eq = shifts
     assert (pm.what, pm.needs, pm.urgent) == ("Snowboard lesson", [("instructor", "Needs an instructor")], True)
     assert (duty.what, duty.needs, duty.urgent) == ("Barn chores", [("staff", "Needs staff")], True)
-    assert (grp.what, grp.needs, grp.urgent) == ("Archery · group", [("volunteers", "2 volunteer spots")], False)
-    assert eq.needs == [("volunteers", "1 volunteer spot")]
+    assert (grp.what, grp.needs, grp.urgent) == ("Archery · group", [("volunteers", "Needs 2 volunteers")], False)
+    assert eq.needs == [("volunteers", "Needs 1 volunteer")]
     # The red band already names the board's lessons with no instructor; a board for some programs keeps to them
     assert [s.event_id for s in tv.open_shifts(_week(), now, skip={"pm"})] == ["duty-1", "grp", "eq"]
     assert [s.event_id for s in tv.open_shifts(_week(), now, departments=["Equestrian"])] == ["duty-1", "eq"]
@@ -428,7 +432,7 @@ def test_the_board_lists_shifts_to_pick_up_without_names():
     page = tv_view.board_html(board, as_of="", now=now, shifts=tv.open_shifts(_week(), now))
     band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
     for words in ("Shifts to pick up", "Today 1:00 PM", "Mon Dec 14 7:00 AM", "Barn chores", "Archery · group",
-                  "Needs an instructor", "2 volunteer spots", "1 volunteer spot",
+                  "Needs an instructor", "Needs 2 volunteers", "Needs 1 volunteer",
                   "Can you help? Ask the volunteer team or a program manager."):
         assert words in band, words
     assert "Home page" not in band  # nothing here was offered in Roundup, so nobody can pick it up there
@@ -542,7 +546,7 @@ def test_a_booking_and_its_salesforce_twin_are_one_row_on_the_board_and_in_the_b
     assert [r.event_id for r in tv.board_for(_twinned(), _crew(), now, ["Ski & Snowboard"]).rows] == ["ski"]
     # The band, the evening before: the session once, with what it needs.
     shifts = tv.open_shifts(_twinned(), datetime.fromisoformat(f"{FRI} 18:00"))
-    assert [(s.event_id, s.needs) for s in shifts] == [("ar", [("volunteers", "2 volunteer spots")])]
+    assert [(s.event_id, s.needs) for s in shifts] == [("ar", [("volunteers", "Needs 2 volunteers")])]
 
 
 def test_a_folded_booking_keeps_its_salesforce_head_count():
@@ -569,7 +573,7 @@ def test_a_salesforce_staff_gap_on_a_folded_booking_reaches_the_wall():
         assert (rows["ar"].short, rows["ar"].needs) == ("Needs 1 more staff", False), programs
         shifts = tv.open_shifts(day, friday, departments=programs, offered={"ar-sf"})
         assert [(s.event_id, s.needs, s.offered, s.urgent) for s in shifts] == [
-            ("ar", [("staff", "Needs 1 more staff"), ("volunteers", "2 volunteer spots")], True, False)], programs
+            ("ar", [("staff", "Needs 1 more staff"), ("volunteers", "Needs 2 volunteers")], True, False)], programs
         page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=friday, shifts=shifts)
         assert "Offered on Home" in page
     # With nobody teaching it, the gap is the whole of it, and nobody is on it: red.
@@ -690,12 +694,14 @@ def test_the_wall_says_what_a_booking_needs_in_readinesss_words():
     assert band["short"].needs == [("staff", readiness.status_of(by_id["short"], vols).label)]
     assert band["short"].needs == [("staff", "Needs 1 more staff")] and not band["short"].urgent
     assert band["nobody"].needs == [("staff", "Needs staff")] and band["nobody"].urgent
-    assert band["vols"].needs == [("volunteers", "2 volunteer spots")] and "horses" not in band
+    assert band["vols"].needs == [("volunteers", "Needs 2 volunteers")] and "horses" not in band
+    # The band says a need in the words the lesson's own row says it in (readiness), never a second wording.
+    assert band["vols"].needs[0][1] == readiness.status_of(by_id["vols"], vols).label
     page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=datetime.fromisoformat(f"{FRI} 18:00"),
                               shifts=list(band.values()))
     assert "<span class='tv-want'><span aria-hidden='true'>! </span>Needs 1 more staff</span>" in page
     assert "<span class='tv-want is-red'><span aria-hidden='true'>✕ </span>Needs staff</span>" in page
-    assert [tv.need_words("volunteers", n) for n in (1, 3)] == ["1 volunteer spot", "3 volunteer spots"]
+    assert [tv.need_words("volunteers", n) for n in (1, 3)] == ["Needs 1 volunteer", "Needs 3 volunteers"]
     assert [tv.need_words("horse", n) for n in (1, 2)] == ["Needs 1 horse", "Needs 2 horses"]
 
 
@@ -857,6 +863,12 @@ def _live_parts():
     return replace, timedelta, row, shift, evs
 
 
+def _flat(page: str) -> str:
+    """The page as it reads: the no-break spaces and word joiners that keep a time or a date on one line
+    (ui.keep_together) as plain spaces."""
+    return page.replace("\u00a0", " ").replace("\u2060", "")
+
+
 def test_the_wall_marks_what_changed_in_roundup_and_what_was_just_filled():
     replace, timedelta, row, shift, evs = _live_parts()
     now = datetime.fromisoformat(f"{SAT}T09:00")
@@ -868,8 +880,8 @@ def test_the_wall_marks_what_changed_in_roundup_and_what_was_just_filled():
     seen, changes = tv.track(seen, tv.Board(DAY, [taught], []), [], evs, later)
     assert changes.rows == {"e1": later}
     assert [(what, start) for what, start, _ in changes.filled] == [("Cycling · group", shift.start)]
-    html_out = tv_view.board_html(tv.Board(DAY, [taught], []), as_of="Mon 7:00 AM", sample=True, now=later,
-                                  changes=changes, last_change="Last change in Roundup 9:00 AM", shifts=[])
+    html_out = _flat(tv_view.board_html(tv.Board(DAY, [taught], []), as_of="Mon 7:00 AM", sample=True, now=later,
+                                        changes=changes, last_change="Last change in Roundup 9:00 AM", shifts=[]))
     assert "Just updated" in html_out and "Just filled: Cycling · group, Tomorrow 3:00 PM" in html_out
     assert "Every shift is filled" in html_out and "Last change in Roundup 9:00 AM" in html_out
     assert "is-fresh" in html_out  # it flashes once, when it lands
@@ -891,18 +903,452 @@ def test_a_shift_that_was_cancelled_or_started_is_not_called_filled():
     cancelled = evs.assign(status=["confirmed", "cancelled"])
     _, changes = tv.track(seen, tv.Board(DAY, [row], []), [], cancelled, now + timedelta(seconds=15))
     assert not changes.filled
+    # It says so instead, in the band, never as filled.
+    assert [(g.kind, g.what, g.row) for g in changes.gone] == [("cancelled", "Cycling · group", False)]
+    page = _flat(tv_view.board_html(tv.Board(DAY, [row], []), as_of="", now=now + timedelta(seconds=15),
+                                    changes=changes))
+    assert "Cancelled: Cycling · group, Tomorrow 3:00 PM" in page and "Just filled" not in page
+    # One that started left the band because it's under way: nothing to say.
+    soon = replace(shift, start=pd.Timestamp(f"{SAT} 09:30"), end=pd.Timestamp(f"{SAT} 10:30"))
+    today = evs.assign(start=[row.start, soon.start])
+    before, _ = tv.track(None, tv.Board(DAY, [row], []), [soon], today, now)
+    _, changes = tv.track(before, tv.Board(DAY, [row], []), [], today, now + timedelta(minutes=31))
+    assert not changes.gone and not changes.filled
     # A shift whose people changed says so in the band.
-    more = replace(shift, needs=[("instructor", "Needs an instructor"), ("volunteers", "1 volunteer spot")])
+    more = replace(shift, needs=[("instructor", "Needs an instructor"), ("volunteers", "Needs 1 volunteer")])
     _, changes = tv.track(seen, tv.Board(DAY, [row], []), [more], evs, now + timedelta(seconds=15))
     assert set(changes.shifts) == {"e2"} and not changes.filled
+
+
+def _gone_line(page: str) -> str:
+    """The line under the header for a lesson that left the board, in words ("" with none)."""
+    found = re.search(r"<p class='tv-gone[^']*'>(.*?)</p>", page, flags=re.S)
+    return _flat(re.sub(r"<[^>]+>", "", found.group(1))) if found else ""
+
+
+def test_a_lesson_whose_time_changed_is_marked_and_one_that_left_the_board_says_why():
+    """The wall compared a lesson's people and needs only, so a lesson moved an hour sat there unmarked, and one that
+    left the board just vanished. Now a lesson whose time or place changed is marked "Just updated", and one that left
+    says why on a line under the header: moved (and to when), cancelled, or off the schedule. Never who changed it.
+    One that is over, or folded into its Salesforce twin, says nothing; one put back says nothing more."""
+    replace, timedelta, row, shift, evs = _live_parts()
+    now = datetime.fromisoformat(f"{SAT}T09:00")
+    later = now + timedelta(seconds=15)
+    seen, _ = tv.track(None, tv.Board(DAY, [row], []), [shift], evs, now)
+    # An hour later the same day: still on the board, marked.
+    hour = pd.Timedelta(hours=1)
+    on = replace(row, start=row.start + hour, end=row.end + hour)
+    _, changes = tv.track(seen, tv.Board(DAY, [on], []), [shift], evs.assign(start=[on.start, shift.start]), later)
+    assert changes.rows == {"e1": later} and not changes.gone
+    # So is one whose place changed.
+    _, changes = tv.track(seen, tv.Board(DAY, [replace(row, where="Canyons", offsite=True)], []), [shift], evs, later)
+    assert changes.rows == {"e1": later}
+    # To tomorrow: it left the board, and the line says where it went.
+    sunday = row.start + pd.Timedelta(days=1)
+    empty = tv.Board(DAY, [], [])
+    _, changes = tv.track(seen, empty, [shift], evs.assign(start=[sunday, shift.start]), later)
+    assert [(g.kind, g.what, g.who, g.start, g.new_start, g.row) for g in changes.gone] == [
+        ("moved", "Ski lesson", "A.B.", row.start, sunday, True)]
+    page = tv_view.board_html(empty, as_of="", now=later, changes=changes)
+    assert _gone_line(page) == "↻ Moved: 10:00 AM Ski lesson · A.B., now Tomorrow 10:00 AM"
+    assert "<p class='tv-gone is-fresh'>" in page  # it flashes once, when it lands
+    assert "10:00\u00a0AM Ski lesson\u00a0· A.B." in page  # it may wrap, never inside a time
+    assert "now Tomorrow\u00a010:00\u00a0AM" in page  # nor between a day and its time
+    assert "Just filled" not in page and not changes.filled
+    # Still needing an instructor, it comes onto the band for tomorrow: the line stays while it is news.
+    on_band = tv.Shift("e1", sunday, sunday + hour, "Ski lesson", [("instructor", "Needs an instructor")])
+    moved = evs.assign(start=[sunday, shift.start])
+    picture, changes = tv.track(seen, empty, [shift, on_band], moved, later)
+    assert [g.kind for g in changes.gone] == ["moved"] and not changes.shifts  # it says why it left: not new
+    _, changes = tv.track(picture, empty, [shift, on_band], moved, later + timedelta(seconds=15))
+    assert [g.kind for g in changes.gone] == ["moved"]
+    # Cancelled, or off the schedule altogether.
+    _, changes = tv.track(seen, empty, [shift], evs.assign(status=["cancelled", "confirmed"]), later)
+    assert [(g.kind, g.row) for g in changes.gone] == [("cancelled", True)]
+    assert _gone_line(tv_view.board_html(empty, as_of="", now=later, changes=changes)) == (
+        "↻ Cancelled: 10:00 AM Ski lesson · A.B.")
+    picture, changes = tv.track(seen, empty, [shift], evs[evs["event_id"] != "e1"], later)
+    assert [(g.kind, g.row) for g in changes.gone] == [("removed", True)]
+    assert _gone_line(tv_view.board_html(empty, as_of="", now=later, changes=changes)) == (
+        "↻ Off the schedule: 10:00 AM Ski lesson · A.B.")
+    # A few minutes on it is no longer news; put back before then, the line goes and the lesson is marked.
+    _, changes = tv.track(picture, empty, [shift], evs[evs["event_id"] != "e1"], later + timedelta(minutes=1))
+    assert [g.kind for g in changes.gone] == ["removed"]
+    _, changes = tv.track(picture, empty, [shift], evs[evs["event_id"] != "e1"], later + timedelta(minutes=4))
+    assert not changes.gone
+    _, changes = tv.track(picture, tv.Board(DAY, [row], []), [shift], evs, later + timedelta(minutes=1))
+    assert not changes.gone and changes.rows == {"e1": later + timedelta(minutes=1)}
+    # Over: a lesson that has ended leaves the board whatever the schedule says of it now.
+    _, changes = tv.track(seen, empty, [shift], evs[evs["event_id"] != "e1"], datetime.fromisoformat(f"{SAT}T11:00"))
+    assert not changes.gone
+    assert _gone_line(tv_view.board_html(empty, as_of="", now=later, changes=changes)) == ""
+
+
+def test_a_booking_folded_into_its_twin_leaves_the_wall_without_a_word():
+    """Salesforce had an archery session at 2:00 PM, Outlook at 3:45 PM: two rows. Salesforce moves it to 3:45 PM,
+    and it is one booking (twins.fold keeps the Outlook row). The Salesforce row left the board, but nothing about
+    the session moved or was cancelled: no line under the header. The same on the band the evening before."""
+    def early(**sf):
+        out = _twinned(**sf)
+        at = out["event_id"] == "ar-sf"
+        out.loc[at, "start"], out.loc[at, "end"] = pd.Timestamp(f"{SAT} 14:00"), pd.Timestamp(f"{SAT} 15:15")
+        return out
+
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    before = tv.board_for(early(), _crew(), now)
+    assert {"ar", "ar-sf"} <= {r.event_id for r in before.rows}
+    seen, _ = tv.track(None, before, [], early(), now)
+    later = now + timedelta(seconds=15)
+    after = tv.board_for(_twinned(), _crew(), later)
+    assert "ar-sf" not in {r.event_id for r in after.rows}
+    _, changes = tv.track(seen, after, [], _twinned(), later, hidden_of=tv.folded_in(_twinned()))
+    assert not changes.gone and "tv-gone" not in tv_view.board_html(after, as_of="", now=later, changes=changes)
+    assert tv.folded_in(_twinned())(["ar-sf", "ar", "cy-sf"]) == {"ar-sf"}
+    # The band, the evening before: Salesforce's staff gap was a shift of its own; folded, the Outlook row carries it.
+    friday = datetime.fromisoformat(f"{FRI} 18:00")
+    gap = {"staff_expected": 2, "staff_assigned": 0}
+    shifts = tv.open_shifts(early(**gap), friday)
+    assert {"ar", "ar-sf"} <= {s.event_id for s in shifts}
+    seen, _ = tv.track(None, tv.Board(DAY, [], []), shifts, early(**gap), friday)
+    shifts = tv.open_shifts(_twinned(**gap), friday + timedelta(seconds=15))
+    assert "ar-sf" not in {s.event_id for s in shifts}
+    _, changes = tv.track(seen, tv.Board(DAY, [], []), shifts, _twinned(**gap), friday + timedelta(seconds=15),
+                          hidden_of=tv.folded_in(_twinned(**gap)))
+    assert not changes.gone
+
+
+def test_a_new_shift_is_marked_and_one_that_left_the_band_says_why():
+    """The band marked only a shift whose needs changed, and called every shift that left it "Just filled", even one
+    moved ten days out or taken off the schedule. Now a shift new to the band is marked "Just updated", and one that
+    left says why: moved (to when), cancelled, no longer needed, or else filled. Never by whom."""
+    replace, timedelta, row, shift, evs = _live_parts()
+    now = datetime.fromisoformat(f"{SAT}T09:00")
+    later = now + timedelta(seconds=15)
+    board = tv.Board(DAY, [row], [])
+    duty = tv.Shift("duty-9", pd.Timestamp(f"{NEXT_MON} 07:00"), pd.Timestamp(f"{NEXT_MON} 09:00"), "Barn chores",
+                    [("staff", "Needs staff")])
+    planned = pd.concat([evs, pd.DataFrame({"event_id": ["duty-9"], "status": ["confirmed"], "start": [duty.start]})],
+                        ignore_index=True)
+    seen, _ = tv.track(None, board, [shift], evs, now, store_key="store-1")
+    # A duty planned in Roundup with nobody on it comes onto the band: marked.
+    picture, changes = tv.track(seen, board, [shift, duty], planned, later, store_key="store-1")
+    assert changes.shifts == {"duty-9": later} and not changes.rows and not changes.gone
+    page = tv_view.board_html(board, as_of="", now=later, shifts=[shift, duty], changes=changes)
+    [item] = [li for li in re.findall(r"<li[^>]*>.*?</li>", page) if "Barn chores" in li]
+    assert "Just updated" in item and item.startswith("<li class='is-fresh'>")
+    # One an hour later, still on the band: marked too.
+    hour = pd.Timedelta(hours=1)
+    _, changes = tv.track(seen, board, [replace(shift, start=shift.start + hour, end=shift.end + hour)],
+                          evs.assign(start=[row.start, shift.start + hour]), later, store_key="store-1")
+    assert changes.shifts == {"e2": later} and not changes.gone
+    # A first look marks nothing: Roundup's store started over, another day on the board or on the clock (past
+    # midnight the band looks a day further out), or a picture of another kind.
+    for again in (tv.track(seen, board, [shift, duty], planned, later, store_key="store-2"),
+                  tv.track(seen, tv.Board(DAY + timedelta(days=1), [row], []), [shift, duty], planned, later,
+                           store_key="store-1"),
+                  tv.track(seen, board, [shift, duty], planned, later + timedelta(days=1), store_key="store-1"),
+                  tv.track({**seen, "picture": tv.PICTURE - 1}, board, [shift, duty], planned, later,
+                           store_key="store-1")):
+        assert not again[1].shifts and not again[1].rows and not again[1].gone
+    # The duty is taken off the schedule: no longer needed, never "Just filled".
+    gone_at = later + timedelta(seconds=15)
+    _, changes = tv.track(picture, board, [shift], evs, gone_at, store_key="store-1")
+    assert [(g.kind, g.what, g.row) for g in changes.gone] == [("removed", "Barn chores", False)]
+    raw = tv_view.board_html(board, as_of="", now=gone_at, shifts=[shift], changes=changes)
+    page = _flat(raw)
+    assert "↻ No longer needed: Barn chores, Mon Dec 14 7:00 AM" in re.sub(r"<[^>]+>", "", page)
+    assert "Just filled" not in page and not changes.filled
+    assert "Mon\u00a0Dec\u00a014\u00a07:00\u00a0AM" in raw  # it may wrap, never inside when it was
+    # A shift moved ten days out leaves the band (past its days): moved, and to when.
+    far = shift.start + pd.Timedelta(days=10)
+    _, changes = tv.track(seen, board, [], evs.assign(start=[row.start, far]), later, store_key="store-1")
+    assert [(g.kind, g.new_start) for g in changes.gone] == [("moved", far)]
+    page = _flat(tv_view.board_html(board, as_of="", now=later, shifts=[], changes=changes))
+    assert "↻ Moved: Cycling · group, Tomorrow 3:00 PM, now Wed Dec 23 3:00 PM" in re.sub(r"<[^>]+>", "", page)
+    assert "Just filled" not in page and not changes.filled
+
+
+def test_the_wall_keeps_the_newest_few_of_what_left():
+    """Five lessons cancelled and five shifts taken at once: the wall keeps the newest GONE_KEPT of each."""
+    replace, timedelta, row, shift, evs = _live_parts()
+    now = datetime.fromisoformat(f"{SAT}T08:00")
+    rows = [replace(row, event_id=f"r{i}", start=row.start + pd.Timedelta(minutes=10 * i)) for i in range(5)]
+    shifts = [replace(shift, event_id=f"s{i}", start=shift.start + pd.Timedelta(minutes=10 * i)) for i in range(5)]
+    evs = pd.DataFrame({"event_id": [x.event_id for x in rows + shifts], "status": "confirmed",
+                        "start": [x.start for x in rows + shifts]})
+    seen, _ = tv.track(None, tv.Board(DAY, rows, []), shifts, evs, now)
+    _, changes = tv.track(seen, tv.Board(DAY, [], []), [], evs.assign(status=["cancelled"] * 5 + ["confirmed"] * 5),
+                          now + timedelta(seconds=15))
+    kept = tv.GONE_KEPT
+    assert [g.event_id for g in changes.gone if g.row] == [f"r{i}" for i in range(5 - kept, 5)]
+    assert [g.event_id for g in changes.gone if not g.row] == [f"s{i}" for i in range(5 - kept, 5)]
+    assert {g.kind for g in changes.gone} == {"cancelled", "filled"}
+
+
+def test_a_changed_shift_further_out_than_the_soonest_few_still_shows():
+    """The band shows the soonest C.TV_SHIFTS_SHOWN, so a change to a shift further out was marked where nobody could
+    see it. Up to two marked shifts now take a place, whatever their day, and the count says what is shown."""
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    shifts = [tv.Shift(f"s{i}", pd.Timestamp(f"{NEXT_MON} 07:00") + pd.Timedelta(hours=i),
+                       pd.Timestamp(f"{NEXT_MON} 08:00") + pd.Timedelta(hours=i), f"Barn chores {i}",
+                       [("staff", "Needs staff")]) for i in range(9)]
+
+    def band(marked: dict) -> tuple[list[str], str]:
+        page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=now, shifts=shifts,
+                                  changes=tv.Changes(shifts=marked))
+        part = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
+        return re.findall(r"Barn chores \d", part), part
+
+    shown, part = band({"s8": now})
+    assert shown == ["Barn chores 0", "Barn chores 1", "Barn chores 2", "Barn chores 8"]
+    assert f"9 shifts in the next {C.TV_SHIFT_DAYS} days · {C.TV_SHIFTS_SHOWN} shown" in part
+    assert part.count("Just updated") == 1
+    # Three marked: the two newest marks show, in time order.
+    shown, _ = band({"s6": now - timedelta(seconds=30), "s7": now, "s5": now - timedelta(seconds=15)})
+    assert shown == ["Barn chores 0", "Barn chores 1", "Barn chores 5", "Barn chores 7"]
+    # Marks among the soonest change nothing.
+    shown, part = band({"s1": now})
+    assert shown == [f"Barn chores {i}" for i in range(C.TV_SHIFTS_SHOWN)] and "soonest shown" in part
+
+
+def test_what_left_the_wall_names_no_volunteer_role_or_note():
+    """The lines that say what left the board or the band say what its row or the band said, nothing more: no
+    volunteer's name, no instructor, no role (whoever made the change), no note and no "NOT STAFFED"."""
+    now = datetime.fromisoformat(f"{SAT} 08:30")
+    week = _week()
+    week = week[week["event_id"] != "gone"]
+    both = pd.concat([_day(), week], ignore_index=True)
+    board, shifts = tv.build(_day(), _crew(), DAY, now), tv.open_shifts(week, now)
+    seen, _ = tv.track(None, board, shifts, both, now)
+    later = now + timedelta(seconds=15)
+    cancelled = both.assign(status="cancelled")
+    _, gone_rows = tv.track(seen, tv.Board(DAY, [], []), shifts, cancelled, later)
+    _, gone_shifts = tv.track(seen, board, [], both[~both["event_id"].isin([s.event_id for s in shifts])], later)
+    lines = []
+    for g in gone_rows.gone + gone_shifts.gone:
+        page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=later, changes=tv.Changes(gone=[g]))
+        found = re.search(r"<p class='tv-(?:gone|left|filled)[^']*'>(.*?)</p>", page, flags=re.S)
+        lines.append(_flat(re.sub(r"<[^>]+>", "", found.group(1))))
+    assert len(lines) == 2 * tv.GONE_KEPT
+    for line in lines:
+        for words in ("Vic", "Volunteer", "Ana", "Ben", "Flo", "Erin", "Example", "sit-ski", "Requested", "NOT STAFFED",
+                      "Volunteers:", "Interns", "Rocky Ridge", "Rotary", *C.VIEW_ROLES):
+            assert words not in line, (words, line)
+
+
+# ---------------------------------------------------------------------------
+# The ski team's volunteer shifts on the every-program band: counted, as Open needs lists them
+# ---------------------------------------------------------------------------
+def test_the_band_lists_the_ski_shifts_still_short_of_volunteers_as_counts():
+    """The ski team's front- and back-of-house shifts still short (the ski volunteer sheet, as Open needs' Volunteers
+    tab lists them) are on the every-program band: what it is, what it needs and its part of the day, never a name or a
+    clock time. Only when Ski & Snowboard is shown, and only with the sheet imported."""
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    sheet = _vols()  # Saturday's afternoon lift assist is 2 short; its morning is over-filled; Monday's tuning is full
+    [ski] = tv.ski_shifts(sheet, now)
+    assert (ski.what, ski.needs, ski.part, ski.urgent) == (
+        "Ski front of house: Lift assist", [("volunteers", "Needs 2 volunteers")], "PM", False)
+    assert (ski.start, ski.end) == (pd.Timestamp(f"{SAT} 12:00"), pd.Timestamp(f"{SAT} 15:30"))
+    assert ski.event_id == tv.ski_shift_id(DAY, "front of house", "PM", "Lift assist")
+    shifts = tv.open_shifts(_week(), now, ski_volunteers=sheet)
+    assert [s.event_id for s in shifts] == [ski.event_id, "pm", "duty-1", "grp", "eq"]
+    page = tv_view.board_html(tv.build(_day(), _crew(), DAY, now), as_of="", now=now, shifts=shifts)
+    band = re.search(r"<section class='tv-shifts'.*?</section>", page, flags=re.S).group(0)
+    assert "Needs 2 volunteers</span> <b>Today afternoon</b> Ski front of house: Lift assist</li>" in band
+    assert "Ask the volunteer team" in band and "12:00 PM" not in band
+    # Some programs: the ski shifts only with Ski & Snowboard among them. No sheet: none, and nothing breaks.
+    assert ski.event_id not in {s.event_id for s in tv.open_shifts(_week(), now, departments=["Equestrian"],
+                                                                     ski_volunteers=sheet)}
+    assert [s.event_id for s in tv.open_shifts(_week(), now, departments=["Ski & Snowboard"],
+                                               ski_volunteers=sheet)] == [ski.event_id, "pm"]
+    assert [s.event_id for s in tv.open_shifts(_week(), now, ski_volunteers=None)] == ["pm", "duty-1", "grp", "eq"]
+    assert tv.ski_shifts(None, now) == [] and tv.ski_shift_ids(None, now) == set()
+    assert [s.event_id for s in tv.open_shifts(_week().iloc[0:0], now, ski_volunteers=sheet)] == [ski.event_id]
+    # Under way it is still listed (as Open needs lists it); over, it isn't.
+    assert len(tv.ski_shifts(sheet, datetime.fromisoformat(f"{SAT} 13:00"))) == 1
+    assert tv.ski_shifts(sheet, datetime.fromisoformat(f"{SAT} 15:30")) == []
+    # An all-day shift says so; one further out says its day.
+    sunday = pd.DataFrame([{"date": date(2026, 12, 13), "area": "back of house", "shift": "Day", "role": "Tuning",
+                            "needed": 3, "filled": 0}])
+    [day] = tv.ski_shifts(sunday, now)
+    assert tv_view._when(day.start, now, day.part) == "Tomorrow, all day" and day.needs[0][1] == "Needs 3 volunteers"
+    assert tv_view._when(day.start, datetime.fromisoformat("2026-12-10 10:00"), day.part) == "Sun Dec 13, all day"
+
+
+def test_a_ski_shift_that_left_the_band_was_filled_if_the_sheet_still_has_it():
+    """A ski shift has no booking to ask: it left the band filled while the sheet still lists it, and no longer needed
+    once the sheet doesn't. Without the sheet, or once the shift is over, nothing is said."""
+    now = datetime.fromisoformat(f"{SAT} 10:00")
+    later = now + timedelta(seconds=15)
+    sheet = _vols()
+    empty = tv.Board(DAY, [], [])
+    seen, _ = tv.track(None, empty, tv.ski_shifts(sheet, now), _week(), now, on_sheet=tv.ski_shift_ids(sheet, now))
+    full = sheet.assign(filled=[3, 3, 2])
+    assert tv.ski_shifts(full, later) == [] and tv.ski_shift_ids(full, later) == tv.ski_shift_ids(sheet, now)
+    _, changes = tv.track(seen, empty, [], _week(), later, on_sheet=tv.ski_shift_ids(full, later))
+    assert [(g.kind, g.what, g.part, g.row) for g in changes.gone] == [
+        ("filled", "Ski front of house: Lift assist", "PM", False)]
+    raw = tv_view.board_html(empty, as_of="", now=later, shifts=[], changes=changes)
+    page = re.sub(r"<[^>]+>", "", _flat(raw))
+    assert "✓ Just filled: Ski front of house: Lift assist, Today afternoon" in page
+    assert "Today\u00a0afternoon" in raw  # one line, as the band's own lines keep it: never "Today" then "afternoon"
+    off = sheet[sheet["role"] != "Lift assist"]
+    _, changes = tv.track(seen, empty, [], _week(), later, on_sheet=tv.ski_shift_ids(off, later))
+    assert [g.kind for g in changes.gone] == ["removed"]
+    page = re.sub(r"<[^>]+>", "", _flat(tv_view.board_html(empty, as_of="", now=later, shifts=[], changes=changes)))
+    assert "↻ No longer needed: Ski front of house: Lift assist, Today afternoon" in page
+    _, changes = tv.track(seen, empty, [], _week(), later, on_sheet=None)
+    assert not changes.gone
+    # Under way it is still on the band (as on Open needs): filled then, it says so. Over, it just goes.
+    noon = datetime.fromisoformat(f"{SAT} 12:00:15")
+    on, _ = tv.track(seen, empty, tv.ski_shifts(sheet, noon), _week(), noon, on_sheet=tv.ski_shift_ids(sheet, noon))
+    _, changes = tv.track(on, empty, [], _week(), noon + timedelta(seconds=15), on_sheet=tv.ski_shift_ids(full, noon))
+    assert [g.kind for g in changes.gone] == ["filled"]
+    over = datetime.fromisoformat(f"{SAT} 15:30:15")
+    _, changes = tv.track(on, empty, tv.ski_shifts(sheet, over), _week(), over, on_sheet=tv.ski_shift_ids(sheet, over))
+    assert not changes.gone
+
+
+def test_the_band_counts_the_ski_shifts_open_needs_counts_and_names_no_volunteer(sample_snapshot):
+    """On the sample, the lobby wall's band lists the ski shifts Open needs' Volunteers tab lists over the same days
+    (needs.volunteer_spots, the rows with no booking), with the same counts; and no volunteer's name is anywhere on the
+    wall, the band included. The ski board has no volunteer content at all."""
+    from collections import Counter
+
+    from roundup import needs, planning, store
+    snap = sample_snapshot
+    assert snap.ski_volunteers is not None
+    plans = planning.Plans.from_store(store.Store.open("sample")).published_only()
+    names = [str(n) for n in snap.staff.loc[snap.staff["role"] == "volunteer", "name"]]
+    names += [f"{n.split()[0]} {n.split()[-1][0]}." for n in names if len(n.split()) > 1]
+    assert names
+    listed = 0
+    for now in SAMPLE_TIMES:
+        shown = tv_view.wall(snap, plans, now)
+        first, last = now.date(), now.date() + timedelta(days=C.TV_SHIFT_DAYS - 1)
+        spots = needs.volunteer_spots(None, snap.ski_volunteers, first, last, now=now)
+        ski = spots[spots["event_id"] == ""]
+        band = [s for s in shown.shifts if s.event_id.startswith(tv.SKI_SHIFT)]
+        assert Counter((s.start, s.needs[0][1]) for s in band) == Counter(
+            (pd.Timestamp(r["start"]), tv.need_words("volunteers", int(r["spots"]))) for r in ski.to_dict("records")), now
+        assert all(s.needs == [("volunteers", s.needs[0][1])] and s.part in tv.PART_WORDS for s in band)
+        for name in names:
+            assert name not in shown.html, now
+        listed += len(band)
+    assert listed  # the sample's weeks have ski shifts short of volunteers
+    ski_board = tv_view.wall(snap, plans, SAMPLE_TIMES[0], ski=True)
+    assert ski_board.shifts == [] and "tv-shifts" not in ski_board.html
+
+
+# ---------------------------------------------------------------------------
+# The footer, the red band, the address and real data that stops
+# ---------------------------------------------------------------------------
+def _foot(page: str) -> str:
+    return re.search(r'<footer class="tv-foot"><div>(.*?)</div>', page, flags=re.S).group(1)
+
+
+def test_the_footer_counts_lessons_and_trainings_apart_and_leaves_out_a_zero():
+    now = datetime.fromisoformat(f"{SAT} 08:00")
+    day = events(
+        ev("AR - Maple Club", start=f"{SAT} 10:00", end=f"{SAT} 12:00", staff=["ana"], event_id="grp"),
+        ev("New Hire Ski Training Day 1", start=f"{SAT} 13:00", end=f"{SAT} 16:00", event_type="training",
+           staff=["ben"], event_id="tr"),
+        ev("AR - Pine Club", start="2026-12-13 10:00", end="2026-12-13 12:00", staff=["ana"], event_id="sun"),
+    )
+    board = tv.board_for(day, _crew(), now)
+    assert (board.total, board.trainings) == (2, 1)
+    assert _foot(tv_view.board_html(board, as_of="", now=now)) == "<b>1</b> lesson · <b>1</b> training today"
+
+    def foot(**kw) -> str:
+        return _foot(tv_view.board_html(tv.Board(DAY, [], [], **kw), as_of="", now=now))
+
+    assert foot(total=5) == "<b>5</b> lessons today"
+    assert foot(total=2, trainings=2) == "<b>2</b> trainings today"
+    assert foot(total=4, trainings=1, done=2) == "<b>3</b> lessons · <b>1</b> training today · 2 done"
+    assert foot() == "<b>0</b> lessons today"
+    # Once today is over: what today had, then what comes next.
+    evening = datetime.fromisoformat(f"{SAT} 18:00")
+    ahead = tv.board_for(day, _crew(), evening)
+    assert (ahead.ahead, ahead.today_done, ahead.today_trainings) == (True, 2, 1)
+    assert _foot(tv_view.board_html(ahead, as_of="", now=evening)) == (
+        "Today's 1 lesson and 1 training are over · <b>1</b> lesson next")
+    assert foot(ahead=True, today_done=1, today_trainings=1, total=3) == (
+        "Today's 1 training is over · <b>3</b> lessons next")
+    assert foot(ahead=True, total=1) == "<b>1</b> lesson next"
+
+
+def test_the_no_instructor_band_says_whom_a_lesson_is_for_only_when_it_says_more():
+    """"Cycling · group · Group" said the lesson's type twice: whom it is for shows only when it says more than its
+    name (rider initials, a head count, a group named apart from its type)."""
+    assert tv.who_beside("Cycling · group", "Group") == ""
+    assert tv.who_beside("New Hire Ski Training Day 1", "Staff training") == ""
+    assert tv.who_beside("Ski lesson", "A.B.") == "A.B." and tv.who_beside("Team Flyers", "8 people") == "8 people"
+    assert tv.who_beside("Archery · Winter Session 1", "Group") == "Group" and tv.who_beside("Ski lesson", "") == ""
+    rows = [_plain(event_id="a", lesson="Cycling · group", who="Group", instructors=[], needs=True),
+            _plain(event_id="b", lesson="Ski lesson", who="A.B.", instructors=[], needs=True)]
+    page = tv_view.board_html(tv.Board(DAY, rows, rows), as_of="")
+    band = re.search(r"<section class='tv-needs'.*?</section>", page, flags=re.S).group(0)
+    assert "<b>9:00 AM</b> Cycling · group</li>" in band and "<b>9:00 AM</b> Ski lesson · A.B.</li>" in band
+    assert "· Group" not in band
+
+
+def test_an_address_naming_no_program_roundup_knows_says_the_board_shows_every_program(sample_snapshot):
+    """?board=tv&programs=… with no program Roundup knows shows every program, and says so in small type under the
+    title, so nobody takes it for the programs they asked for. Not on the ski board, nor with programs Roundup knows."""
+    from roundup import planning, store
+    note = tv_view.SCOPE_NOTE
+    assert tv_view.scope_note("nonsense", None) == note and tv_view.scope_note("archery,nonsense", []) == note
+    assert tv_view.scope_note("", None) == "" and tv_view.scope_note(" , ", None) == ""
+    assert tv_view.scope_note("equestrian,nonsense", ["Equestrian"]) == ""
+    page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", scope=note)
+    assert f"<small class='tv-scope'>{note}</small>" in page and "demo" not in note.lower()
+    assert "class='tv-scope'" not in tv_view.board_html(tv.Board(DAY, [], []), as_of="")
+    plans = planning.Plans.from_store(store.Store.open("sample")).published_only()
+    now = SAMPLE_TIMES[0]
+    assert note in tv_view.wall(sample_snapshot, plans, now, scope=note).html
+    assert note not in tv_view.wall(sample_snapshot, plans, now, ski=True, scope=note).html
+    css = tv_view.page_css(kiosk=True)
+    assert re.search(r"\.tv-top \.tv-scope \{[^}]*font-size: \.6em", css)
+
+
+def test_with_real_data_a_day_past_where_the_copy_stops_is_not_loaded_yet(sample_snapshot, monkeypatch):
+    """Real data stops where Roundup's copy does: a day past it isn't loaded yet, which is never "No lessons on the
+    schedule today", and a look ahead past it says where it stops. Sample data never says so."""
+    from roundup import data, planning, store
+    feb = datetime(2027, 2, 1, 8, 0)
+    copy_ends = date(2027, 1, 31)
+    page = _flat(tv_view.board_html(tv.Board(feb.date(), [], []), as_of="", now=feb, source="Schedule",
+                                    loaded_to=copy_ends))
+    assert "The schedule for Mon Feb 1 isn't loaded yet." in page and "No lessons" not in page
+    ski = _flat(tv_view.board_html(tv.Board(feb.date(), [], []), as_of="", now=feb, loaded_to=copy_ends))
+    assert "The ski sheet for Mon Feb 1 isn't loaded yet." in ski
+    now = datetime.fromisoformat(f"{SAT} 16:00")
+    page = _flat(tv_view.board_html(tv.Board(DAY, [], [], total=0), as_of="", now=now, source="Schedule",
+                                    loaded_to=date(2026, 12, 15)))
+    assert "No lessons on the schedule today." in page
+    assert "Nothing on the schedule through Tue Dec 15; later days aren't loaded yet." in page
+    # A copy that covers the whole look ahead says what it always said.
+    page = tv_view.board_html(tv.Board(DAY, [], []), as_of="", now=now, source="Schedule", loaded_to=date(2027, 1, 31))
+    assert f"Nothing on the schedule in the next {C.TV_LOOK_AHEAD_DAYS} days." in page
+    # The wall itself, with real data whose copy stops the day before.
+    plans = planning.Plans.from_store(store.Store.open("sample")).published_only()
+    monkeypatch.setattr(data, "source_ends", lambda snap: {"outlook": copy_ends, "ski": copy_ends})
+    real = replace(sample_snapshot, mode="real")
+    for ski_board in (False, True):
+        shown = _flat(tv_view.wall(real, plans, feb, ski=ski_board).html)
+        assert "for Mon Feb 1 isn't loaded yet." in shown and "No lessons on" not in shown, ski_board
+    assert "isn't loaded yet" not in _flat(tv_view.wall(sample_snapshot, plans, feb).html)
 
 
 def test_the_wall_counts_volunteers_who_picked_up_a_spot_in_roundup_and_says_when_roundup_changed():
     assert tv._volunteers({"staff": ["vic", "ana"], "tags": ["vol-added:val"]}, {"vic", "val"}) == 2
     now = datetime.fromisoformat(f"{SAT}T18:00")
     assert tv_view.change_words(f"{SAT}T17:58:04", now) == "Last change in Roundup 5:58 PM"
-    assert tv_view.change_words("2020-01-01T08:00:00", now) == "No changes in Roundup yet today"
-    assert tv_view.change_words("", now) == "No changes in Roundup yet today"
+    # Nothing written today: no line at all ("No changes in Roundup yet today" was noise on a two-second glance).
+    assert tv_view.change_words("2020-01-01T08:00:00", now) == ""
+    assert tv_view.change_words("", now) == ""
+    page = tv_view.board_html(tv.Board(DAY, [_plain()], []), as_of="", now=now, last_change="")
+    assert "tv-changed" not in page and "No changes" not in page
 
 
 def test_a_change_made_today_is_the_last_change_whatever_the_seed_plants_later(monkeypatch):
