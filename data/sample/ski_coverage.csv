@@ -1,0 +1,9 @@
+request_id,staff_id,day,half,resort,section,requested_on,state,sub_staff_id
+cov-6cd90661d1fb,glen-glissade,2026-12-07,AM,,Single,2026-11-22,approved,flurry-sastrugi
+cov-976c28d02976,haven-telemark,2026-12-10,PM,,Single,2026-11-22,approved,
+cov-cc9b57048e1a,fern-cornice,2026-12-12,AM,,Single,2026-12-02,open,
+cov-34f56fa1675e,edge-traverse,2026-12-13,,PCM,Single,2026-11-23,pending,bluebird-hardpack
+cov-af0e6aa4b2fb,glen-glissade,2026-12-14,AM,,Equipment,2026-11-29,approved,flurry-sastrugi
+cov-d98a1a130e00,haven-telemark,2026-12-17,PM,,Single,2026-11-29,approved,
+cov-ae9ee019047d,fern-cornice,2026-12-19,AM,,Single,2026-12-09,open,
+cov-1c1e984ad92a,edge-traverse,2026-12-20,,PCM,Single,2026-11-30,pending,bluebird-hardpack

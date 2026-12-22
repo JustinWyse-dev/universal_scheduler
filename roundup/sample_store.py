@@ -12,6 +12,9 @@ Run by `python -m roundup.sample_data`. Everything is invented and fits the samp
   yet, a draft horse for a lesson short a horse, a proposed time off and a proposed change of hours
   waiting for a manager, two change requests (a capacity drop and a staff swap) to send, availability
   requests, a confirmed shift, and an instructor who can't make a group (Home's To do).
+- **Planted on the ski sheet** (sample_data.SKI_SEED, in the planted week): a ski instructor who can't make
+  their lesson (Who could cover then has someone in each of its three lists), and a checked-off instructor
+  free then put on a lesson with no instructor, published, and another as a draft only.
 """
 from __future__ import annotations
 
@@ -284,6 +287,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
                 "table_name": "staff_levels", "summary": f"Set levels for {len(seed['staff_levels'])} instructors"})
     _seed_availability_requests(seed, staff, at, week)
     _seed_answers(seed, events, staff, at, week)
+    _seed_ski(seed, events, staff, at, week)
     log.sort(key=lambda r: r["at"])
     return seed
 
@@ -326,6 +330,59 @@ def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, wee
                                   "table_name": "confirmations",
                                   "summary": f"{names.get(sid, sid)} can't make it: {ev['title']} "
                                              f"({ev['start']:%a %b} {ev['start'].day})"})
+
+
+def _ski_lessons(events: pd.DataFrame, day: date, half: str) -> list[dict]:
+    """The ski sheet's lessons (not cancelled) on `day` in that half day, in start and id order."""
+    act = rules.active(events)
+    found = act[(act["source"] == "ski_schedule") & (act["event_type"] == "individual lesson")
+                & (act["start"].dt.date == day) & ~act["all_day"].astype(bool)]
+    found = found[(found["start"].dt.hour < 12) == (half == "AM")]
+    return found.sort_values(["start", "event_id"]).to_dict("records")
+
+
+def _teacher(ev: dict, vols: set[str]) -> str:
+    """The lesson's instructor's staff id: the first on it who isn't a volunteer ("" with none)."""
+    return next((sid for sid in ev.get("staff") or [] if sid not in vols), "")
+
+
+def _seed_ski(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, week: date = WEEK) -> None:
+    """Planted on the ski sheet's lessons in the week from `week`, each found by sample_data.SKI_SEED's weekday, half
+    day and instructor (the generator plants the lessons they need in both template weeks, so every world has them):
+    - callout: that instructor can't make their lesson then (no reason, no note), so it needs an instructor and Who
+      could cover lists someone at the same resort, someone with a resort change and someone on the call list;
+    - published: a published Roundup assignment puts that instructor, checked off and free then, on the lesson with
+      no instructor that half day;
+    - draft: the same, as a draft only."""
+    from .sample_data import SKI_SEED
+    names = dict(zip(staff["staff_id"], staff["name"]))
+    vols = set(staff.loc[staff["role"] == "volunteer", "staff_id"])
+    seed.setdefault("confirmations", [])
+
+    def when(plant: dict) -> tuple[date, str, str]:
+        return week + timedelta(days=plant["weekday"]), plant["half"], plant["instructor"]
+
+    day, half, sid = when(SKI_SEED["callout"])
+    lesson = next((ev for ev in _ski_lessons(events, day, half) if _teacher(ev, vols) == sid), None)
+    if lesson is not None:
+        said = at(day - timedelta(days=1), 17, 15)
+        seed["confirmations"].append({"event_id": lesson["event_id"], "staff_id": sid, "state": "declined",
+                                      "note": None, "by_role": "Staff member", "status": "active",
+                                      "created_at": said})
+        seed["audit_log"].append({"at": said, "role": "Staff member", "action": "added", "table_name": "confirmations",
+                                  "summary": f"{names.get(sid, sid)} can't make it: {lesson['title']} "
+                                             f"({lesson['start']:%a %b} {lesson['start'].day})"})
+    for kind, status, said, verb in (("published", "published", at(week - timedelta(days=1), 15, 30), "Put"),
+                                     ("draft", "draft", at(week, 11, 45), "Draft:")):
+        day, half, sid = when(SKI_SEED[kind])
+        lesson = next((ev for ev in _ski_lessons(events, day, half) if not _teacher(ev, vols)), None)
+        if lesson is None:
+            continue
+        seed["assignments"].append({"event_id": lesson["event_id"], "kind": "staff", "value": sid,
+                                    "status": status, "created_by_role": MGR})
+        seed["audit_log"].append({"at": said, "role": MGR, "action": status if status == "published" else "added",
+                                  "table_name": "assignments",
+                                  "summary": f"{verb} {names.get(sid, sid)} on {lesson['title']}"})
 
 
 def _seed_availability_requests(seed: dict, staff: pd.DataFrame, at, week: date = WEEK) -> None:

@@ -15,9 +15,10 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, planning, rulecache, rules, sample_store, sampleshift, store
+from roundup import data, planning, rulecache, rules, sample_store, sampleshift, skischema, store
 from roundup.exports.common import SF_ID
 from roundup.salesforce import settings as sf_settings
+from roundup.salesforce.sample import SKI_BOOKING_PREFIX
 from roundup.sources import metabase
 from roundup.store import Store
 
@@ -146,7 +147,7 @@ def test_each_real_week_takes_its_template_and_ids_of_its_own():
 def test_every_sample_file_is_tiled_copied_or_generated():
     """Each file in data/sample is in exactly one list, so a new sample file fails here until it is placed."""
     lists = (sampleshift.TILED, sampleshift.REKEYED, sampleshift.FOLLOW_TODAY, sampleshift.COPIED,
-             sampleshift.WRITTEN, sampleshift.DERIVED)
+             sampleshift.WRITTEN, sampleshift.REBUILT, sampleshift.DERIVED)
     named = [name for names in lists for name in names]
     assert len(named) == len(set(named)), "a file is in two lists"
     files = sorted(p.relative_to(C.SAMPLE_DIR).as_posix() for p in C.SAMPLE_DIR.rglob("*") if p.is_file())
@@ -270,7 +271,7 @@ def test_ids_are_unique_and_salesforce_ids_stay_valid(worlds):
 
 
 def test_each_week_is_its_template_week_moved(worlds, sample_snapshot):
-    """A full A week and a full B week have exactly the rule hits of the committed Dec 7 and Dec 14 weeks (25 and 12
+    """A full A week and a full B week have exactly the rule hits of the committed Dec 7 and Dec 14 weeks (25 and 13
     when this was written), so every week shows its conflicts."""
     w = worlds(DEC25)  # Dec 14 to Jan 17: Dec 21 is an A week inside it, Dec 28 a B week
 
@@ -370,9 +371,10 @@ def test_world_id_ignores_line_endings_and_derived_files(tmp_path, monkeypatch):
     for path in texts:  # a Windows checkout
         path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     assert sampleshift.world_id() == first
-    # The store seed and the rule results are made from the rest: a new one never makes a new world.
+    # The store seed, the rule results and the ski copies are made from the rest: new ones never make a new world.
     (copy / store.SEED_FILE).write_text("{}", encoding="utf-8")
     (copy / rulecache.RESULTS_FILE).unlink()
+    shutil.rmtree(copy / "snapshots")
     assert sampleshift.world_id() == first
     # A changed booking does, and so does a new way of tiling.
     lodge = copy / "lodge.csv"
@@ -381,6 +383,148 @@ def test_world_id_ignores_line_endings_and_derived_files(tmp_path, monkeypatch):
     assert changed != first
     monkeypatch.setattr(sampleshift, "TILING_VERSION", sampleshift.TILING_VERSION + 1)
     assert sampleshift.world_id() not in (first, changed)
+
+
+# ---------------------------------------------------------------------------
+# The ski sheet's and the ski bookings' two copies (REBUILT)
+# ---------------------------------------------------------------------------
+def _stamp(folder) -> dict[str, str]:
+    lines = (folder / "refreshed_at.txt").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def _copy(folder, source: str, n: int) -> pd.DataFrame:
+    return pd.read_csv(folder / f"snapshots/{source}/{n}.csv", dtype=str, keep_default_na=False)
+
+
+def _ahead(rec, now: pd.Timestamp) -> float:
+    """Hours from `now` to the lesson's start (its half day's when it has none), Utah wall time."""
+    clock = rec["start"] or {"AM": "09:00", "PM": "12:30"}[rec["half"]]
+    return (pd.Timestamp(f"{rec['date']} {clock}") - now) / pd.Timedelta(hours=1)
+
+
+def _on_grid(rec) -> bool:
+    return rec["below_grid"] != "1" and rec["status"] != "cancelled"
+
+
+@pytest.mark.parametrize("today", [None, DEC18, DEC25, MAR10, MAR17])
+def test_every_world_has_the_ski_copies_with_each_change_in_the_week_of_its_as_of(worlds, today):
+    """The ski sheet's and the ski bookings' two copies are each world's own (the committed sample's too): six hours
+    apart, the second at the world's "as of" and exactly its files, the first with what changed since taken back
+    out, so the changes the audit looks for land on lessons just ahead in an A week and a B week, before daylight
+    saving time starts (Sun Mar 14, 2027) and after."""
+    folder = C.SAMPLE_DIR if today is None else worlds(today).folder
+    stamp = _stamp(folder)
+    now = pd.Timestamp(stamp["refreshed_at"]).tz_convert(C.TIMEZONE).tz_localize(None)
+    assert now.hour == 7 and now.weekday() == 0  # the world's Monday at 7 AM, Utah's time either side of the change
+    if today is not None:
+        assert sampleshift.week_index(today) == sampleshift.week_index(now.date())
+    s1, s2, b1, b2 = (_copy(folder, source, n) for source in ("ski", "ski_bookings") for n in (1, 2))
+    before, after = (now - sampleshift.SNAPSHOT_GAP).isoformat(), now.isoformat()
+    assert [set(f[skischema.TAKEN_AT]) for f in (s1, s2, b1, b2)] == [{before}, {after}, {before}, {after}]
+    assert list(s2.columns) == [skischema.TAKEN_AT, *skischema.SHEET_COLUMNS]
+    assert list(b2.columns) == [skischema.TAKEN_AT, *skischema.BOOKING_COLUMNS]
+
+    # The second copy is the world's sheet and bookings as they are.
+    sheet = pd.read_csv(folder / C.SKI_SCHEDULE_FILE, dtype=str, keep_default_na=False)
+    assert s2.drop(columns=skischema.TAKEN_AT).equals(sheet[list(skischema.SHEET_COLUMNS)])
+    body = json.loads((folder / "salesforce/ski_bookings.json").read_text(encoding="utf-8"))
+    assert body["as_of"] == stamp["refreshed_at"] and body["totalSize"] == len(body["records"]) == len(b2)
+    assert b2["record_id"].tolist() == [r["Id"] for r in body["records"]]
+    assert b2["booking_key"].tolist() == [r["booking_key"] for r in body["records"]]
+    assert b2["record_id"].is_unique and b2["booking_key"].is_unique
+    # A Salesforce record Id in every world: 18 characters with the invented object's prefix.
+    assert all(SF_ID.match(i) and len(i) == 18 and i[:3] == SKI_BOOKING_PREFIX[:3] for i in b2["record_id"])
+
+    # Only lessons change: every other row of the sheet is in both copies as it is.
+    def others(f):
+        return f.loc[f["kind"] != "lesson"].drop(columns=skischema.TAKEN_AT).reset_index(drop=True)
+
+    assert others(s1).equals(others(s2))
+    key = ["pkey", "date", "half"]  # a lesson's key in the audit's comparison
+    l1, l2 = (f.loc[f["kind"] == "lesson"].drop(columns=skischema.TAKEN_AT).set_index(key) for f in (s1, s2))
+    assert l1.index.is_unique and l2.index.is_unique
+    k1, k2 = (b.drop(columns=skischema.TAKEN_AT).set_index("booking_key") for b in (b1, b2))
+    week_end = now.normalize() + pd.Timedelta(days=7)
+
+    def lesson(k) -> dict:
+        return dict(zip(key, k)) | l2.loc[k].to_dict()
+
+    def booking_of(k) -> pd.Series:
+        found = k2.loc[(k2["pkey"] == k[0]) & (k2["date"] == k[1]) & (k2["half"] == k[2])]
+        assert len(found) == 1, k
+        return found.iloc[0]
+
+    # Booked since: one lesson and its booking are new, made between the two copies. Nothing went away.
+    added = l2.index.difference(l1.index)
+    assert len(added) == 1 and not len(l1.index.difference(l2.index))
+    new = booking_of(added[0])
+    assert set(k2.index) - set(k1.index) == {new.name} and set(k1.index) <= set(k2.index)
+    made = pd.Timestamp(new["created"])
+    made = made.tz_convert(C.TIMEZONE).tz_localize(None) if made.tzinfo else made
+    assert now - sampleshift.SNAPSHOT_GAP < made <= now
+    assert 0 < _ahead(lesson(added[0]), now) and pd.Timestamp(added[0][1]) < week_end
+
+    # The sheet: three instructors swapped, a lesson moved below the grid as cancelled, a row turned pink (offered).
+    both = l1.index.intersection(l2.index)
+    changed = {k: {c for c in l2.columns if l1.at[k, c] != l2.at[k, c]} for k in both}
+    changed = {k: cols for k, cols in changed.items() if cols}
+    swaps = sorted((l2.at[k, "resort"], "inside" if 24 <= _ahead(lesson(k), now) <= C.SKI_DV_CHANGE_HOURS else
+                    "past" if _ahead(lesson(k), now) > C.SKI_DV_CHANGE_HOURS + 6 else "?")
+                   for k, cols in changed.items() if "instructor" in cols)
+    assert swaps == [("CY", "inside"), (C.SKI_DV_CODE, "inside"), (C.SKI_DV_CODE, "past")]
+    for k in (k for k, cols in changed.items() if "instructor" in cols):
+        assert changed[k] == {"instructor"} and l1.at[k, "instructor"] and l2.at[k, "instructor"]
+        assert pd.Timestamp(k[1]) < week_end
+    moved = [k for k, cols in changed.items() if "below_grid" in cols]
+    assert len(moved) == 1 and _on_grid(l1.loc[moved[0]]) and not _on_grid(l2.loc[moved[0]])
+    assert l2.at[moved[0], "below_grid"] == "1" and _ahead(lesson(moved[0]), now) > 24
+    gone = booking_of(moved[0])
+    assert k1.at[gone.name, "status"] == "Registered" and gone["status"].startswith("Cancelled")
+    pink = [k for k, cols in changed.items() if cols == {"fill"}]
+    assert len(pink) == 1 and (l1.at[pink[0], "fill"], l2.at[pink[0], "fill"]) == ("", "offered")
+    assert booking_of(pink[0])["status"] == "Waitlist Scheduled" and _ahead(lesson(pink[0]), now) > 24
+    assert len(changed) == 5  # nothing else on the sheet changed
+
+    # Salesforce: a waitlist offer taken, a start and a resort changed (from what the sheet has), a booking more than
+    # SKI_UNALERTED_DAYS days out moved into Priority Booking; the cancelled one above. Nothing else changed.
+    common = k1.index.intersection(k2.index)
+    fields = {b: {c for c in k2.columns if k1.at[b, c] != k2.at[b, c]} for b in common}
+    fields = {b: cols for b, cols in fields.items() if cols}
+    assert sorted(map(sorted, fields.values())) == [["resort"], ["section"], ["start"], ["status"], ["status"]]
+    rows = {b: l2.loc[(k2.at[b, "pkey"], k2.at[b, "date"], k2.at[b, "half"])] for b in fields if b != gone.name}
+    for b, cols in fields.items():
+        was, now_is = k1.loc[b], k2.loc[b]
+        ahead = _ahead(now_is.to_dict() | {"date": now_is["date"]}, now)
+        if cols == {"status"} and b != gone.name:
+            assert (was["status"], now_is["status"]) == ("Waitlist Scheduled", "Waitlist Registered")
+            assert rows[b]["fill"] == "offered" and ahead > 24
+        elif cols == {"start"}:
+            assert was["start"] == rows[b]["start"] != now_is["start"] and ahead > 24
+        elif cols == {"resort"}:
+            assert was["resort"] == rows[b]["resort"] != now_is["resort"] and ahead > 24
+        elif cols == {"section"}:
+            assert (was["section"], now_is["section"]) == ("Single", "Priority Booking")
+            assert ahead > 24 * C.SKI_UNALERTED_DAYS
+
+
+def test_the_committed_ski_copies_are_made_from_the_committed_files(tmp_path):
+    """data/sample's two copies are what ski_snapshots makes of its sheet and bookings, as every world's are."""
+    for name in (C.SKI_SCHEDULE_FILE, "salesforce/ski_bookings.json", "refreshed_at.txt"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(C.SAMPLE_DIR / name, tmp_path / name)
+    written = sampleshift.ski_snapshots(tmp_path, _stamp(tmp_path)["refreshed_at"])
+    assert sorted(written) == sorted(sampleshift.REBUILT)
+
+    def text(path) -> bytes:
+        return path.read_bytes().replace(b"\r\n", b"\n")
+
+    for name in sampleshift.REBUILT:
+        assert text(tmp_path / name) == text(C.SAMPLE_DIR / name), name
+    # Without the sheet or the bookings there is nothing to copy.
+    (tmp_path / C.SKI_SCHEDULE_FILE).unlink()
+    assert sampleshift.ski_snapshots(tmp_path / "x", _stamp(tmp_path)["refreshed_at"]) == {}
+    assert sampleshift.ski_snapshots(tmp_path, _stamp(tmp_path)["refreshed_at"]) == {}
 
 
 # ---------------------------------------------------------------------------

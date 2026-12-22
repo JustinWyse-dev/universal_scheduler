@@ -17,18 +17,22 @@ checks it). Tiled (TILED): the field giving a row's home day, then the fields ea
 - group_estimates.csv: service_date; id.
 - big_picture.csv: first_day.
 - equestrian_schedule.csv: date (its ids hash date, sheet and row; the sheet's tab, "Week of Dec 07", moves too).
-- school_district.csv, ski_schedule.csv, ski_volunteers.csv, ski_ce_trainings.csv: date (their ids hash it).
+- school_district.csv, ski_schedule.csv, ski_volunteers.csv, ski_ce_trainings.csv: date (their ids hash it; the
+  ski sheet's participant keys stay as they are, each week's lessons keeping theirs, as its bookings' do).
+- ski_coverage.csv: day; request_id.
 - salesforce/offerings.json: Start_Date__c; Id, Name.
 - salesforce/gomeddo_reservations.json: B25__Start_Date__c; Id, Name (the same Names as lodge.csv's).
 - salesforce/group_estimates.json: _roundup_extra.service_date; Id.
 - salesforce/volunteer_occurrences.json: Start_Date_Time__c, an instant (its Utah date); Id. The opportunity,
   location and coordinator it points at stay the same records.
+- salesforce/ski_bookings.json: date; Id, booking_key (its participant keys stay, as the sheet's do).
 Re-keyed (REKEYED): salesforce/volunteer_signup_counts.json, one row per tiled occurrence. Following today
 (FOLLOW_TODAY): group_history.csv, past group bookings, moved by 7 x weeks_ahead(today) days (the Sales page looks
-a year back). Copied as they are (COPIED): staff_overrides.csv, hoc_import_template.csv and
-salesforce/gomeddo_resources.json. Written fresh (WRITTEN): refreshed_at.txt. Never copied (DERIVED):
-store_seed.json and rule_results.json; each world gets its own (seed_file). Every Salesforce fixture's "as of"
-moves with the world, and each tiled record's attributes.url names its own Id.
+a year back). Copied as they are (COPIED): staff_overrides.csv, hoc_import_template.csv, ski_checkoffs.csv and
+salesforce/gomeddo_resources.json. Written fresh (WRITTEN): refreshed_at.txt. Made again from the world's own
+files (REBUILT): the ski sheet's and the ski bookings' two copies in snapshots/ (ski_snapshots, at the world's "as
+of"). Never copied (DERIVED): store_seed.json and rule_results.json; each world gets its own (seed_file). Every
+Salesforce fixture's "as of" moves with the world, and each tiled record's attributes.url names its own Id.
 
 Left out: every row whose home day is outside the two template weeks (the committed window's other weeks, Nov 30
 to Dec 6 and Dec 21 to Jan 3, and a few bookings in 2027), and any row longer than 14 days, which would run into
@@ -45,7 +49,9 @@ committed sample has (time-block limits above all).
 - `weeks_ahead(today)`: whole weeks from the anchor's week to today's, never back.
 - `shift_text(text, days)`: every date in a file's text, moved by `days`.
 - `window(today)`: the real weeks the world covers; `home_day`, `tile_id`, `week_index`, `week_no`: the parts.
-- `world_id()`: what the world is made from (the sample's files and TILING_VERSION).
+- `world_id()`: what the world is made from (the sample's files but REBUILT and DERIVED, and TILING_VERSION).
+- `ski_snapshots(folder, as_of)`: the two copies of the ski sheet and the ski bookings, with what changed between
+  them planted relative to `as_of` (sample_data calls it for data/sample, _write_world for each world).
 - `folder(today)`: the folder sample mode reads: the world (built once a week, in the temp folder, and reused),
   or data/sample/ itself with the setting off or where no world can be written.
 - `seed_file(today)`: the store seed for that folder. A world gets its own, built from its snapshot (its ids are
@@ -82,7 +88,7 @@ _LOCK = threading.RLock()  # one build at a time in this process
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 # Bump by hand whenever a change here would give any date different bookings or ids: world_id() changes with it.
-TILING_VERSION = 1
+TILING_VERSION = 2
 TEMPLATES = 2                            # template weeks: A (the anchor's week), then B
 LONGEST = timedelta(days=7 * TEMPLATES)  # a row longer than this would run into its own next copy
 EPOCH = date(2000, 1, 3)                 # a Monday: tiled ids carry the real week's number counted from it
@@ -111,16 +117,22 @@ TILED = {
     "ski_schedule.csv": Tiled("date"),
     "ski_volunteers.csv": Tiled("date"),
     "ski_ce_trainings.csv": Tiled("date"),
+    "ski_coverage.csv": Tiled("day", ("request_id",)),
     "salesforce/offerings.json": Tiled("Start_Date__c", ("Id", "Name")),
     "salesforce/gomeddo_reservations.json": Tiled("B25__Start_Date__c", ("Id", "Name"), end="B25__End_Date__c"),
     "salesforce/group_estimates.json": Tiled("_roundup_extra.service_date", ("Id",)),
     "salesforce/volunteer_occurrences.json": Tiled("Start_Date_Time__c", ("Id",), end="End_Date_Time__c"),
+    "salesforce/ski_bookings.json": Tiled("date", ("Id", "booking_key")),
 }
 # A file of rows keyed by another file's ids: (the key field, the tiled file it points into).
 REKEYED = {"salesforce/volunteer_signup_counts.json": ("Occurrence__c", "salesforce/volunteer_occurrences.json")}
 FOLLOW_TODAY = ("group_history.csv",)
-COPIED = ("staff_overrides.csv", "hoc_import_template.csv", "salesforce/gomeddo_resources.json")
+COPIED = ("staff_overrides.csv", "hoc_import_template.csv", "ski_checkoffs.csv", "salesforce/gomeddo_resources.json")
 WRITTEN = ("refreshed_at.txt",)
+# The ski sheet's and the ski bookings' two copies (roundup/snapshots.py reads them, oldest first by the time inside),
+# made from the folder's own ski_schedule.csv and salesforce/ski_bookings.json by ski_snapshots.
+REBUILT = ("snapshots/ski/1.csv", "snapshots/ski/2.csv", "snapshots/ski_bookings/1.csv",
+           "snapshots/ski_bookings/2.csv")
 DERIVED = ("store_seed.json", "rule_results.json")  # store.SEED_FILE and rulecache.RESULTS_FILE
 
 # A date, alone or starting a date-time: 2026-12-08, 2026-12-08T15:00:00, 2026-12-08 15:00,
@@ -331,13 +343,14 @@ _CODE_ID: list[str] = []
 
 def _sample_files(where: Path | None = None) -> list[Path]:
     where = Path(where or C.SAMPLE_DIR)
-    return [p for p in sorted(where.rglob("*")) if p.is_file() and p.relative_to(where).as_posix() not in DERIVED]
+    return [p for p in sorted(where.rglob("*"))
+            if p.is_file() and p.relative_to(where).as_posix() not in DERIVED + REBUILT]
 
 
 def world_id() -> str:
-    """What the world is made from: TILING_VERSION and every data/sample file but the derived ones (each one's
-    path and text, read with LF line endings, so a Windows checkout and Linux agree). Worked out again only when
-    a file's size or change time changes."""
+    """What the world is made from: TILING_VERSION and every data/sample file but the derived and rebuilt ones
+    (each one's path and text, read with LF line endings, so a Windows checkout and Linux agree). Worked out again
+    only when a file's size or change time changes."""
     files = _sample_files()
     stats = [p.stat() for p in files]
     key = (TILING_VERSION, str(C.SAMPLE_DIR),
@@ -473,9 +486,152 @@ def _write_world(out: Path, today: date) -> None:
     if (src / "refreshed_at.txt").exists():
         committed = dict(line.split("=", 1) for line in _read(src / "refreshed_at.txt").splitlines() if "=" in line)
     refreshed = shift_text(committed.get("refreshed_at") or f"{monday(C.SAMPLE_ANCHOR_DATE)}T07:00", as_of_days)
+    ski_snapshots(out, refreshed)  # the world's own two copies, at its "as of"
     first = monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=weeks[0])
     end = monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=weeks[-1] + 1)
     write("refreshed_at.txt", f"refreshed_at={refreshed}\nwindow_start={first}\nwindow_end={end}\n")
+
+
+# ---------------------------------------------------------------------------
+# The ski sheet's and the ski bookings' two copies (REBUILT)
+# ---------------------------------------------------------------------------
+SNAPSHOT_GAP = timedelta(hours=6)              # the first copy is taken this long before the folder's "as of"
+_HALF_START = {"AM": "09:00", "PM": "12:30"}   # a lesson's time when it has no start (sources/ski.py's windows)
+_SKI_BOOKINGS = "salesforce/ski_bookings.json"
+
+
+def _lesson_at(rec: dict) -> datetime | None:
+    """When a sheet row's or a booking's lesson starts (its start, else its half day's), Utah wall time."""
+    day = home_day(rec.get("date"))
+    clock = str(rec.get("start") or _HALF_START.get(str(rec.get("half") or ""), "")).strip()
+    m = re.match(r"^(\d{1,2}):(\d{2})", clock)
+    if day is None or not m:
+        return None
+    return datetime(day.year, day.month, day.day, int(m.group(1)), int(m.group(2)))
+
+
+def _on_grid(rec: dict) -> bool:
+    return rec.get("kind") == "lesson" and rec.get("below_grid") != "1" and rec.get("status") != "cancelled"
+
+
+def _soonest(recs: list[dict], fits) -> list[dict]:
+    """The records with a lesson time that `fits(rec, time)`, soonest first (then in file order)."""
+    found = [(t, i, r) for i, r in enumerate(recs) if (t := _lesson_at(r)) is not None and fits(r, t)]
+    return [r for _, _, r in sorted(found, key=lambda x: (x[0], x[1]))]
+
+
+def _plant_changes(rows: list[dict], books: list[dict], now: datetime) -> tuple[list[dict], list[dict]]:
+    """The first copy of the sheet's rows and the bookings: the second's (`rows`, `books`) with what changed since
+    taken back out. Each change goes on the soonest lesson after `now` that fits it; one that nothing fits is left
+    out."""
+    rows, books = [dict(r) for r in rows], [dict(b) for b in books]
+    hours = timedelta(hours=C.SKI_DV_CHANGE_HOURS)
+    day = timedelta(hours=24)
+    then = now - SNAPSHOT_GAP
+
+    def booking_of(row: dict) -> list[dict]:
+        return [b for b in books if b.get("pkey") and b["pkey"] == row.get("pkey") and b["date"] == row["date"]]
+
+    def row_of(book: dict) -> dict | None:
+        found = [r for r in rows if r.get("kind") == "lesson" and r.get("pkey") and r["pkey"] == book.get("pkey")
+                 and r["date"] == book["date"]]
+        return found[0] if found else None
+
+    def swap(resort: str, low: timedelta, high: timedelta | None) -> None:
+        """The instructor a lesson at `resort` had before: someone else teaching that day (first by name)."""
+        for r in _soonest(rows, lambda r, t: _on_grid(r) and r.get("instructor") and r.get("resort") == resort
+                          and t - now >= low and (high is None or t - now <= high)):
+            others = sorted({x["instructor"] for x in rows if x["date"] == r["date"] and _on_grid(x)
+                             and x.get("instructor") and x["instructor"] != r["instructor"]})
+            if others:
+                r["instructor"] = others[0]
+                return
+
+    # The sheet: Deer Valley swaps inside and past the rule's hours, a Canyons one inside them.
+    swap(C.SKI_DV_CODE, day, hours)
+    swap(C.SKI_DV_CODE, hours + SNAPSHOT_GAP, None)
+    swap("CY", day, hours)
+    # Booked since: the booking and its row are new.
+    new = [b for b in books if (made := _wall(b.get("created"))) is not None and then < made <= now]
+    for b in new:
+        r = row_of(b)
+        if r is not None and _on_grid(r):
+            rows.remove(r)
+        books.remove(b)
+    # Cancelled since: a lesson below the grid whose booking is cancelled was on the grid, booked.
+    for r in _soonest(rows, lambda r, t: r.get("kind") == "lesson" and r.get("below_grid") == "1" and t - now > day
+                      and any(str(b.get("status", "")).startswith("Cancelled") for b in booking_of(r))):
+        b = booking_of(r)[0]
+        r.update(below_grid="", status="confirmed", section=b.get("section", ""), start=b.get("start", ""))
+        b["status"] = "Registered"
+        break
+    # A pink row (offered) still Waitlist Scheduled: it wasn't pink before.
+    for r in _soonest(rows, lambda r, t: _on_grid(r) and r.get("fill") == "offered" and t - now > day
+                      and any(b.get("status") == "Waitlist Scheduled" for b in booking_of(r))):
+        r["fill"] = ""
+        break
+    # Salesforce: Waitlist Registered since (its row offered), a start and a resort changed (each to its row's).
+    for b in _soonest(books, lambda b, t: b.get("status") == "Waitlist Registered" and t - now > day
+                      and (row_of(b) or {}).get("fill") == "offered"):
+        b["status"] = "Waitlist Scheduled"
+        break
+    for b in _soonest(books, lambda b, t: t - now > day and (r := row_of(b)) is not None and _on_grid(r)
+                      and r.get("start") and b.get("start") and r["start"] != b["start"] and r["half"] == b["half"]):
+        b["start"] = row_of(b)["start"]
+        break
+    for b in _soonest(books, lambda b, t: t - now > day and (r := row_of(b)) is not None and _on_grid(r)
+                      and r.get("resort", "") != b.get("resort", "")):
+        b["resort"] = row_of(b).get("resort", "")
+        break
+    # More than SKI_UNALERTED_DAYS days out: moved into Priority Booking (no one was alerted).
+    for b in _soonest(books, lambda b, t: t - now > timedelta(days=C.SKI_UNALERTED_DAYS)
+                      and b.get("section") == "Priority Booking"):
+        b["section"] = "Single"
+        break
+    return rows, books
+
+
+def ski_snapshots(folder: Path, as_of: str) -> dict[str, int]:
+    """The ski sheet's and the ski bookings' two copies in `folder`/snapshots/ (REBUILT), from the folder's own
+    ski_schedule.csv and salesforce/ski_bookings.json: the second taken at `as_of` (the folder's "as of", read as
+    Utah wall time) with every row as it is, the first SNAPSHOT_GAP earlier with what changed since taken back out
+    (_plant_changes), each change on the soonest lesson after `as_of` that fits it, so every world has them in the
+    week that holds its "as of":
+    - the sheet: an instructor swapped on a Deer Valley lesson 24 to SKI_DV_CHANGE_HOURS hours ahead (AUD-12), on
+      one more than SKI_DV_CHANGE_HOURS + 6 hours ahead and on a Canyons one 24 to SKI_DV_CHANGE_HOURS hours ahead
+      (neither is a hit); a lesson booked since (its row and its booking new); one moved below the grid as
+      cancelled since (and its booking cancelled); a row that turned pink (offered);
+    - Salesforce: a booking now Waitlist Registered that was Waitlist Scheduled, one whose start and one whose
+      resort changed, and one more than SKI_UNALERTED_DAYS days out moved into Priority Booking.
+    Each file is snapshots.py's: skischema.TAKEN_AT (naive Utah time, to the second), then the source's columns.
+    Standard library only. Returns {path: rows} for the copies written; nothing when either file is missing."""
+    from . import skischema as S
+    folder = Path(folder)
+    now = _wall(as_of)
+    sheet_path, books_path = folder / C.SKI_SCHEDULE_FILE, folder / _SKI_BOOKINGS
+    if now is None or not sheet_path.exists() or not books_path.exists():
+        return {}
+    rows = [{c: row.get(c) or "" for c in S.SHEET_COLUMNS} for row in csv.DictReader(io.StringIO(_read(sheet_path)))]
+    books = []
+    for rec in json.loads(_read(books_path)).get("records", []):
+        book = {c: "" if rec.get(c) is None else str(rec.get(c)) for c in S.BOOKING_COLUMNS if c != "record_id"}
+        book["record_id"] = str(rec.get("Id") or "")
+        books.append(book)
+    before_rows, before_books = _plant_changes(rows, books, now)
+    out: dict[str, int] = {}
+    for source, columns, copies in (("ski", S.SHEET_COLUMNS, (before_rows, rows)),
+                                    ("ski_bookings", S.BOOKING_COLUMNS, (before_books, books))):
+        for n, (taken, recs) in enumerate(zip((now - SNAPSHOT_GAP, now), copies), 1):
+            text = io.StringIO()
+            writer = csv.writer(text, lineterminator="\n")
+            writer.writerow([S.TAKEN_AT, *columns])
+            stamp = taken.isoformat(timespec="seconds")
+            writer.writerows([stamp, *(rec.get(c, "") for c in columns)] for rec in recs)
+            name = f"snapshots/{source}/{n}.csv"
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(text.getvalue().encode("utf-8"))
+            out[name] = len(recs)
+    return out
 
 
 def _build(dest: Path, today: date) -> None:

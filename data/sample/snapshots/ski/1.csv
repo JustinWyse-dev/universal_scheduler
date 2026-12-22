@@ -1,0 +1,428 @@
+taken_at,date,half,kind,title,instructor,volunteers,location,status,notes,booked,start,section,lesson_type,fill,below_grid,resort,hoc,initials,pkey,discipline,tab
+2026-12-07T01:00:00,2026-12-07,AM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,shift,Supervisor,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,shift,Supervisor,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,lesson,Ski lesson · N.H.,Edge Traverse,Onyx Rime,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,1,N.H.,s-0001,bi-ski,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,lesson,Snowboard lesson · N.W.,Glen Glissade,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,needs_volunteer,,,,N.W.,s-0002,snowboard,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,lesson,Ski lesson · W.D.,Fern Cornice,Pike Graupel,McGrath Mountain Center,confirmed,,,09:00,Equipment,Equipment,,,,1,W.D.,s-0003,mono-ski,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,lesson,Ski lesson · H.S.,Fern Cornice,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,needs_volunteer,,,1,H.S.,s-0005,two-track,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,lesson,Snowboard lesson · N.N.,Dune Gondola,,McGrath Mountain Center,confirmed,Instructor preference on file: check the ski sheet before reassigning,,13:00,Single,Snowboard,,,,,N.N.,s-0006,snowboard,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,lesson,Ski lesson · M.A.,Glen Glissade,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,1,M.A.,s-0007,bi-ski,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,AM,lesson,Session lesson · A.W.,Dune Gondola,,McGrath Mountain Center,confirmed,,,09:00,Session,Session,session,,,,A.W.,s-0004,two-track,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,lesson,Ski lesson · A.T.,Edge Traverse,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0008,two-track,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-07,PM,lesson,Ski lesson · A.S.,Bluebird Hardpack,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.S.,s-0009,two-track,Mon 2026-12-07
+2026-12-07T01:00:00,2026-12-08,AM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,shift,Supervisor,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,shift,Supervisor,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Ski lesson · B.W.,Carver Mogul,Pike Graupel,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,,B.W.,s-0010,bi-ski,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Snowboard lesson · J.N.,Dune Gondola,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,J.N.,s-0011,snowboard,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Ski lesson · M.H.,Fern Cornice,Rain Firn,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,M.H.,s-0012,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Ski lesson · N.L.,Fern Cornice,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,N.L.,s-0017,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Snowboard lesson · S.F.,Edge Traverse,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,S.F.,s-0018,snowboard,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Ski lesson · F.K.,Dune Gondola,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,,F.K.,s-0019,bi-ski,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Ski lesson · A.N.,Carver Mogul,,Offsite,confirmed,At Canyons,,09:30,Single,Ski,,,CY,,A.N.,s-0013,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Ski lesson · A.M.,Dune Gondola,,Offsite,confirmed,At Deer Valley,,13:00,Single,Ski,,,DV,,A.M.,s-0020,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Ski lesson · A.L.,,,Offsite,confirmed,NOT STAFFED: needs an instructor; At Deer Valley,,09:00,Equipment,Equipment,no_instructor,,DV,,A.L.,s-0014,bi-ski,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Ski lesson · A.K.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,A.K.,s-0015,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Ski lesson · A.J.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,A.J.,s-0021,VI,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Ski lesson · A.T.,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0008,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,AM,lesson,Ski lesson · A.H.,Dune Gondola,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,A.H.,s-0016,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-08,PM,lesson,Ski lesson · A.G.,,,McGrath Mountain Center,cancelled,,,,,Ski,,1,,,A.G.,s-0022,two-track,Tue 2026-12-08
+2026-12-07T01:00:00,2026-12-09,AM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,lesson,Ski lesson · R.B.,Haven Telemark,Rain Firn,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,1,R.B.,s-0024,bi-ski,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,lesson,Snowboard lesson · D.H.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,D.H.,s-0025,snowboard,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,AM,lesson,Ski lesson · W.K.,Isle Sitzmark,Onyx Rime,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,1,W.K.,s-0026,two-track,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Ski lesson · N.P.,Banks Corduroy,Onyx Rime,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,1,N.P.,s-0027,bi-ski,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Snowboard lesson · N.L.,Haven Telemark,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,N.L.,s-0028,snowboard,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Ski lesson · P.N.,Carver Mogul,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,1,P.N.,s-0029,two-track,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Ski lesson · Q.Z.,Banks Corduroy,,McGrath Mountain Center,cancelled,,,13:00,Single,Ski,,,,,Q.Z.,s-0030,two-track,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Ski lesson · A.C.,Dune Gondola,,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,,A.C.,s-0031,two-track,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Ski lesson · A.T.,Edge Traverse,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0008,two-track,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-09,PM,lesson,Ski lesson · A.W.,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.W.,s-0004,two-track,Wed 2026-12-09
+2026-12-07T01:00:00,2026-12-10,AM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,program,New Hire Ski Training Day 1,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,program,New Hire Ski Training Day 1,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,lesson,Ski lesson · K.K.,Glen Glissade,Nova Hoarfrost,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,,K.K.,s-0034,mono-ski,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,lesson,Snowboard lesson · L.H.,Haven Telemark,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,L.H.,s-0035,snowboard,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,lesson,Ski lesson · H.T.,Banks Corduroy,Pike Graupel,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,H.T.,s-0036,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Ski lesson · P.B.,Banks Corduroy,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,offered,,,,P.B.,s-0040,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Snowboard lesson · E.W.,Glen Glissade,,McGrath Mountain Center,confirmed,Instructor preference on file: check the ski sheet before reassigning,,13:00,Single,Snowboard,,,,,E.W.,s-0041,snowboard,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Ski lesson · T.G.,Haven Telemark,Rain Firn,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,T.G.,s-0042,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,lesson,Ski lesson · B.T.,Banks Corduroy,,Offsite,confirmed,At Deer Valley,,09:30,Single,Ski,,,DV,,B.T.,s-0037,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Ski lesson · B.S.,Carver Mogul,,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,,B.S.,s-0043,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Snowboard lesson · B.P.,,,Offsite,confirmed,NOT STAFFED: needs an instructor; At Canyons,,13:00,Single,Snowboard,no_instructor,,CY,,B.P.,s-0044,snowboard,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,AM,lesson,Ski lesson · B.N.,Dune Gondola,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,B.N.,s-0039,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Ski lesson · A.T.,Dune Gondola,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0008,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,DAY,flex,Flex,Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX on the ski sheet.,,,,,,,,,,,,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-10,PM,lesson,Ski lesson · A.W.,Flurry Sastrugi,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.W.,s-0004,two-track,Thu 2026-12-10
+2026-12-07T01:00:00,2026-12-11,AM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,lesson,Ski lesson · T.W.,Glen Glissade,Rain Firn,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,1,T.W.,s-0047,ski bike,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,lesson,Snowboard lesson · T.J.,Haven Telemark,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,offered,,,,T.J.,s-0048,snowboard,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,lesson,Ski lesson · C.C.,Carver Mogul,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,1,C.C.,s-0049,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Ski lesson · C.K.,Glen Glissade,Onyx Rime,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,1,C.K.,s-0053,slider,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Snowboard lesson · E.G.,Fern Cornice,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,E.G.,s-0054,snowboard,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Ski lesson · L.T.,Carver Mogul,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,1,L.T.,s-0055,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Ski lesson · K.M. & T.R.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,K.M. & T.R.,s-0056+s-0057,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,lesson,Ski lesson · B.J.,Banks Corduroy,,Offsite,confirmed,At Deer Valley,,09:30,Single,Ski,,,DV,,B.J.,s-0050,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,lesson,Ski lesson · B.H.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,B.H.,s-0051,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Ski lesson · B.G.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,B.G.,s-0058,VI,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,AM,lesson,Ski lesson · A.T.,Fern Cornice,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,A.T.,s-0008,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Ski lesson · B.F. & B.E.,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,B.F. & B.E.,s-0059+s-0060,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-11,PM,lesson,Ski lesson · B.D.,Glen Glissade,,McGrath Mountain Center,cancelled,,,,,Ski,,1,,,B.D.,s-0061,two-track,Fri 2026-12-11
+2026-12-07T01:00:00,2026-12-12,AM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,program,Team Flyers,Banks Corduroy,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,program,Howlers,Banks Corduroy,Moss Icefall,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,lesson,Ski lesson · P.N.,Glen Glissade,Pike Graupel,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,1,P.N.,s-0062,bi-ski,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,lesson,Snowboard lesson · M.D.,Haven Telemark,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,M.D.,s-0063,snowboard,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,lesson,Ski lesson · P.G.,Fern Cornice,Onyx Rime,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,1,P.G.,s-0064,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,lesson,Ski lesson · K.A.,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,K.A.,s-0065,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,lesson,Ski lesson · K.G.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,K.G.,s-0066,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Ski lesson · K.B.,Isle Sitzmark,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Priority Booking,Ski,,,,1,K.B.,s-0068,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Snowboard lesson · P.M.,Fern Cornice,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,P.M.,s-0069,snowboard,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Ski lesson · D.K.,Haven Telemark,Onyx Rime,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,1,D.K.,s-0070,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Ski lesson · J.R.,Glen Glissade,,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,,J.R.,s-0071,mono-ski,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Ski lesson · G.S.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,G.S.,s-0072,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,AM,lesson,Ski lesson · X.Y.,Fern Cornice,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,X.Y.,s-0067,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Ski lesson · R.V.,Rowan,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,R.V.,s-0073,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-12,PM,lesson,Ski lesson · A.T.,Edge Traverse,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0008,two-track,Sat 2026-12-12
+2026-12-07T01:00:00,2026-12-13,AM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,program,Team Flyers,Dune Gondola,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,program,Howlers,Dune Gondola,Moss Icefall,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,lesson,Ski lesson · C.M.,Haven Telemark,Nova Hoarfrost,McGrath Mountain Center,confirmed,Requested this instructor,,09:30,Priority Booking,Ski,,,,,C.M.,s-0075,two-track,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,lesson,Snowboard lesson · M.H.,Fern Cornice,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,M.H.,s-0076,snowboard,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,lesson,Ski lesson · K.H.,Glen Glissade,Rain Firn,McGrath Mountain Center,confirmed,,,09:00,Equipment,Equipment,,,,,K.H.,s-0077,ski bike,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,AM,lesson,Ski lesson · F.B.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,F.B.,s-0078,two-track,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,lesson,Ski lesson · A.F.,Glen Glissade,Rain Firn,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,,A.F.,s-0079,slider,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,lesson,Snowboard lesson · C.S.,Haven Telemark,,McGrath Mountain Center,confirmed,Instructor preference on file: check the ski sheet before reassigning,,13:00,Single,Snowboard,offered,,,,C.S.,s-0080,snowboard,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,lesson,Ski lesson · W.F.,Fern Cornice,Nova Hoarfrost,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,,W.F.,s-0081,two-track,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,lesson,Ski lesson · R.N.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,R.N.,s-0082,two-track,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-13,PM,lesson,Ski lesson · A.T.,Edge Traverse,,Offsite,confirmed,At Park City Mountain,,13:00,Single,Ski,,,PCM,,A.T.,s-0008,two-track,Sun 2026-12-13
+2026-12-07T01:00:00,2026-12-14,AM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,shift,Supervisor,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,shift,Supervisor,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,lesson,Ski lesson · W.E.,Glen Glissade,Onyx Rime,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,1,W.E.,s-0084,bi-ski,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,lesson,Snowboard lesson · T.N.,Dune Gondola,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,needs_volunteer,,,,T.N.,s-0085,snowboard,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,lesson,Ski lesson · H.K.,Fern Cornice,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,09:00,Equipment,Equipment,,,,1,H.K.,s-0086,mono-ski,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,lesson,Ski lesson · S.B.,Glen Glissade,Rain Firn,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,needs_volunteer,,,1,S.B.,s-0088,mono-ski,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,lesson,Snowboard lesson · F.R.,Fern Cornice,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,F.R.,s-0089,snowboard,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,lesson,Ski lesson · F.P.,Dune Gondola,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,1,F.P.,s-0090,bi-ski,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,AM,lesson,Session lesson · A.W.,Edge Traverse,,McGrath Mountain Center,confirmed,,,09:00,Session,Session,session,,,,A.W.,s-0087,two-track,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,lesson,Ski lesson · A.T.,Edge Traverse,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0091,two-track,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-14,PM,lesson,Ski lesson · A.S.,Bluebird Hardpack,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.S.,s-0092,two-track,Mon 2026-12-14
+2026-12-07T01:00:00,2026-12-15,AM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,off,,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,shift,Supervisor,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,shift,Supervisor,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Ski lesson · C.E.,Edge Traverse,Nova Hoarfrost,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,,C.E.,s-0093,bi-ski,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Snowboard lesson · T.W.,Carver Mogul,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,T.W.,s-0094,snowboard,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Ski lesson · A.G.,Dune Gondola,Pike Graupel,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,A.G.,s-0095,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Ski lesson · T.J.,Edge Traverse,Rain Firn,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,T.J.,s-0100,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Snowboard lesson · B.P.,Fern Cornice,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,B.P.,s-0101,snowboard,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Ski lesson · B.T.,Isle Sitzmark,Onyx Rime,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,B.T.,s-0102,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Ski lesson · A.M.,Fern Cornice,,Offsite,confirmed,At Canyons,,09:30,Single,Ski,,,CY,,A.M.,s-0096,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Ski lesson · A.L.,Carver Mogul,,Offsite,confirmed,At Deer Valley,,13:00,Single,Ski,,,DV,,A.L.,s-0103,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Ski lesson · A.J.,,,Offsite,confirmed,NOT STAFFED: needs an instructor; At Deer Valley,,09:00,Equipment,Equipment,no_instructor,,DV,,A.J.,s-0097,bi-ski,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Ski lesson · A.H.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,A.H.,s-0098,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Ski lesson · A.F.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,A.F.,s-0104,VI,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Ski lesson · A.T.,Dune Gondola,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0091,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,AM,lesson,Ski lesson · A.E.,Carver Mogul,,McGrath Mountain Center,cancelled,,,09:30,,Ski,,1,,,A.E.,s-0099,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-15,PM,lesson,Ski lesson · A.D.,,,McGrath Mountain Center,cancelled,,,,,Ski,,1,,,A.D.,s-0105,two-track,Tue 2026-12-15
+2026-12-07T01:00:00,2026-12-16,AM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,off,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,lesson,Ski lesson · W.W.,Isle Sitzmark,Onyx Rime,McGrath Mountain Center,confirmed,Requested this instructor,,09:30,Single,Ski,,,,1,W.W.,s-0107,two-track,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,lesson,Snowboard lesson · A.R.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,A.R.,s-0108,snowboard,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,AM,lesson,Ski lesson · A.G.,Dune Gondola,Rain Firn,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,1,A.G.,s-0109,two-track,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,lesson,Ski lesson · H.L.,Isle Sitzmark,Rain Firn,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,1,H.L.,s-0110,two-track,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,lesson,Snowboard lesson · T.D.,Carver Mogul,,McGrath Mountain Center,confirmed,Instructor preference on file: check the ski sheet before reassigning,,13:00,Single,Snowboard,,,,,T.D.,s-0111,snowboard,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,lesson,Ski lesson · H.M.,Haven Telemark,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,1,H.M.,s-0112,bi-ski,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,lesson,Ski lesson · A.A.,Edge Traverse,,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,,A.A.,s-0113,two-track,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,lesson,Ski lesson · A.T.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0091,two-track,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-16,PM,lesson,Ski lesson · A.W.,Dune Gondola,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.W.,s-0087,two-track,Wed 2026-12-16
+2026-12-07T01:00:00,2026-12-17,AM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,off,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,program,New Hire Ski Training Day 1,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,program,New Hire Ski Training Day 1,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,lesson,Ski lesson · B.D.,Carver Mogul,Onyx Rime,McGrath Mountain Center,confirmed,Requested this instructor,,09:00,Equipment,Equipment,,,,,B.D.,s-0116,bi-ski,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,lesson,Snowboard lesson · H.H.,Dune Gondola,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,H.H.,s-0117,snowboard,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,lesson,Ski lesson · D.D.,Banks Corduroy,Nova Hoarfrost,McGrath Mountain Center,confirmed,,,09:00,Equipment,Equipment,,,,,D.D.,s-0118,bi-ski,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Ski lesson · L.N.,Dune Gondola,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,offered,,,,L.N.,s-0122,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Snowboard lesson · R.S.,Carver Mogul,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,R.S.,s-0123,snowboard,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Ski lesson · M.D.,Haven Telemark,Rain Firn,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,M.D.,s-0124,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,lesson,Ski lesson · B.N.,Glen Glissade,,Offsite,confirmed,At Deer Valley,,09:30,Single,Ski,,,DV,,B.N.,s-0119,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Ski lesson · B.M.,Glen Glissade,,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,,B.M.,s-0125,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,lesson,Ski lesson · B.L.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,B.L.,s-0120,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Snowboard lesson · B.K.,,,Offsite,confirmed,NOT STAFFED: needs an instructor; At Canyons,,13:00,Single,Snowboard,no_instructor,,CY,,B.K.,s-0126,snowboard,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,AM,lesson,Ski lesson · B.H.,Haven Telemark,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,B.H.,s-0121,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Ski lesson · A.T.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0091,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,DAY,flex,Flex,Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX on the ski sheet.,,,,,,,,,,,,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-17,PM,lesson,Ski lesson · A.W.,Flurry Sastrugi,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.W.,s-0087,two-track,Thu 2026-12-17
+2026-12-07T01:00:00,2026-12-18,AM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,off,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,lesson,Ski lesson · G.L.,Fern Cornice,Onyx Rime,McGrath Mountain Center,confirmed,Requested this instructor,,09:30,Single,Ski,offered,,,1,G.L.,s-0129,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,lesson,Snowboard lesson · W.F.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,W.F.,s-0130,snowboard,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,lesson,Ski lesson · K.C.,Haven Telemark,Rain Firn,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,1,K.C.,s-0131,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Ski lesson · B.J.,Glen Glissade,Onyx Rime,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,1,B.J.,s-0135,ski bike,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Snowboard lesson · T.B.,Fern Cornice,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,offered,,,,T.B.,s-0136,snowboard,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Ski lesson · H.W.,Carver Mogul,Rain Firn,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,1,H.W.,s-0137,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Ski lesson · K.M. & T.R.,Banks Corduroy,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,K.M. & T.R.,s-0138+s-0139,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,lesson,Ski lesson · B.C.,Carver Mogul,,Offsite,confirmed,At Deer Valley,,09:30,Single,Ski,,,DV,,B.C.,s-0132,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,lesson,Ski lesson · B.B.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,B.B.,s-0133,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Ski lesson · B.A.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,B.A.,s-0140,VI,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,AM,lesson,Ski lesson · A.T.,Glen Glissade,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,A.T.,s-0091,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Ski lesson · C.W. & C.T.,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,C.W. & C.T.,s-0141+s-0142,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-18,PM,lesson,Ski lesson · C.S.,Glen Glissade,,McGrath Mountain Center,cancelled,,,,,Ski,,1,,,C.S.,s-0143,two-track,Fri 2026-12-18
+2026-12-07T01:00:00,2026-12-19,AM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,off,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,program,Team Flyers,Banks Corduroy,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,program,Howlers,Banks Corduroy,Lark Snowfield,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,lesson,Ski lesson · B.T.,Isle Sitzmark,Nova Hoarfrost,McGrath Mountain Center,confirmed,Requested this instructor,,09:30,Priority Booking,Ski,,,,1,B.T.,s-0144,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,lesson,Snowboard lesson · N.N.,Haven Telemark,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,N.N.,s-0145,snowboard,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,lesson,Ski lesson · T.A.,Glen Glissade,Rain Firn,McGrath Mountain Center,confirmed,,,09:00,Equipment,Equipment,,,,1,T.A.,s-0146,slider,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,lesson,Ski lesson · A.K.,Fern Cornice,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,A.K.,s-0147,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,lesson,Ski lesson · E.W.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,E.W.,s-0148,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,lesson,Ski lesson · B.R.,Isle Sitzmark,Pike Graupel,McGrath Mountain Center,confirmed,,,13:00,Priority Booking,Ski,,,,1,B.R.,s-0150,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,lesson,Snowboard lesson · J.S.,Fern Cornice,,McGrath Mountain Center,confirmed,Instructor preference on file: check the ski sheet before reassigning,,13:00,Single,Snowboard,,,,,J.S.,s-0151,snowboard,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,lesson,Ski lesson · G.K.,Haven Telemark,Nova Hoarfrost,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,1,G.K.,s-0152,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,lesson,Ski lesson · P.F.,Glen Glissade,,McGrath Mountain Center,confirmed,,,12:30,Equipment,Equipment,,,,,P.F.,s-0153,bi-ski,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,lesson,Ski lesson · S.D.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,S.D.,s-0154,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,AM,lesson,Ski lesson · X.Y.,Fern Cornice,,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,X.Y.,s-0149,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-19,PM,lesson,Ski lesson · A.T.,Edge Traverse,,McGrath Mountain Center,confirmed,,,13:00,Single,Ski,,,,,A.T.,s-0091,two-track,Sat 2026-12-19
+2026-12-07T01:00:00,2026-12-20,AM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,off,,Banks Corduroy,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,off,,Carver Mogul,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,shift,Supervisor,Alpine Powder,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,shift,,Dune Gondola,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,shift,,Edge Traverse,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,shift,,Fern Cornice,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,shift,,Glen Glissade,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,program,Team Flyers,Dune Gondola,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,program,Howlers,Dune Gondola,Lark Snowfield,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,lesson,Ski lesson · N.E.,Fern Cornice,Nova Hoarfrost,McGrath Mountain Center,confirmed,Requested this instructor,,09:30,Priority Booking,Ski,,,,,N.E.,s-0156,two-track,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,lesson,Snowboard lesson · K.J.,Glen Glissade,,McGrath Mountain Center,confirmed,,,09:30,Single,Snowboard,,,,,K.J.,s-0157,snowboard,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,lesson,Ski lesson · H.C.,Haven Telemark,Rain Firn,McGrath Mountain Center,confirmed,,,09:30,Single,Ski,,,,,H.C.,s-0158,two-track,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,AM,lesson,Ski lesson · E.G.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,09:30,Single,Ski,no_instructor,,,,E.G.,s-0159,two-track,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,lesson,Ski lesson · K.A.,Haven Telemark,Rain Firn,McGrath Mountain Center,confirmed,,,13:00,Priority Booking,Ski,offered,,,,K.A.,s-0160,two-track,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,lesson,Snowboard lesson · H.J.,Glen Glissade,,McGrath Mountain Center,confirmed,,,13:00,Single,Snowboard,,,,,H.J.,s-0161,snowboard,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,lesson,Ski lesson · H.M.,Fern Cornice,Pike Graupel,Offsite,confirmed,At Canyons,,13:00,Single,Ski,,,CY,,H.M.,s-0162,two-track,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,lesson,Ski lesson · N.J.,,,McGrath Mountain Center,confirmed,NOT STAFFED: needs an instructor,,13:00,Single,Ski,no_instructor,,,,N.J.,s-0163,two-track,Sun 2026-12-20
+2026-12-07T01:00:00,2026-12-20,PM,lesson,Ski lesson · A.T.,Edge Traverse,,Offsite,confirmed,At Park City Mountain,,13:00,Single,Ski,,,PCM,,A.T.,s-0091,two-track,Sun 2026-12-20
