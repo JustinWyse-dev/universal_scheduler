@@ -144,7 +144,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `outlook.is_closure`; the school district's "Unavailable: MPR2, MPR3" rows) is event_type `closure` with the
   rooms it names (`rules.CLOSURE`), never one side of a double-booking and never a booking (Home's room and lodge
   tiles, Vehicles & rooms' "Closed" bar); rule `room_closed` (Lodge & operations, TO CONFIRM) flags a booking in a
-  closed room, lodge room or shared area, and its ready-made fix moves the booking to another room (`fixes.py`). A
+  closed room, lodge room or shared area ("Move 1 booking out of a closed room this week" in Lodge's To do,
+  `todo._operations`), and its ready-made fix moves the booking to another room (`fixes.py`). A
   closure that names no place closes the center. Red days and full-lodge days are the catalog's `[[red_day]]` and
   `[[full_lodge_day]]` (config.RED_DAYS, FULL_LODGE_DAYS; Christmas and New Year's, TO CONFIRM): `rules.closed_days`
   gives each closed day and why, by the real date. They close days in Booking only (and a ready-made move to

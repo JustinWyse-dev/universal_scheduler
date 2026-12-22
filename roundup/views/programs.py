@@ -1937,7 +1937,7 @@ def _turnovers_ahead(ctx: ui.Context, today: date, week_last: date) -> None:
                    headings=[f"Turnovers · {r['day']:%a %b} {r['day'].day}" for r in ahead], width="stretch",
                    hint="Tick a day to open its stays. "
                         + (f"The whole lodge turns over when all {ui.plural(rooms, 'lodge room')} check out on one "
-                           "day; " if rooms else "")
+                           "day. " if rooms else "")
                         + f"Housekeeping can turn {ui.plural(cap, 'room')} in the {ui.plural(hours, 'hour')} "
                           f"before the {check_in} check-in.")
 

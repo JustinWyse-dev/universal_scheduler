@@ -822,19 +822,24 @@ def on_hold(events: pd.DataFrame, first: date) -> pd.DataFrame:
 
 
 def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
-    """Lodge & operations and Group reservations. A double-booked vehicle or room is Lodge & operations' to decide
-    (rulesettings.yours): Group reservations runs no rule of its own."""
+    """Lodge & operations and Group reservations. A double-booked vehicle or room, or a booking in a closed room, is
+    Lodge & operations' to decide (rulesettings.yours): Group reservations runs no rule of its own."""
     today = now.date()
     scoped = _scoped(ctx)
     v = _yours(ctx, _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff),
                                                dismissed), today))
     out = []
-    for rule_id, noun, icon in (("vehicle_double_booked", "vehicle", "vehicle"), ("room_double_booked", "room", "room")):
+    for rule_id, noun, icon in (("vehicle_double_booked", "vehicle", "vehicle"), ("room_double_booked", "room", "room"),
+                                ("room_closed", "closed", "room")):
         hits = v[v["rule_id"] == rule_id] if not v.empty else v
         if hits.empty:
             continue
         what = hits["subject"].value_counts()
-        found = _conflicts(hits, today, f"double-{noun}", f"Fix {plural(len(what), f'double-booked {noun}')} this week",
+        # Closed is closed: a booking in a closed room is moved, as a double-booked room is fixed (one per booking).
+        title = (f"Move {plural(len(hits), 'booking')} out of {'a closed room' if len(what) == 1 else 'closed rooms'} "
+                 "this week" if rule_id == "room_closed"
+                 else f"Fix {plural(len(what), f'double-booked {noun}')} this week")
+        found = _conflicts(hits, today, f"double-{noun}", title,
                            " · ".join(s if n == 1 else f"{s} ({n} times)" for s, n in what.head(3).items())
                            + (f" and {len(what) - 3} more" if len(what) > 3 else ""))
         found.icon = icon
