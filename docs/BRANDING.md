@@ -16,8 +16,8 @@ the website is noted for reference.
 | Tints | Navy and grey tints only | ✔ | Navy at 5% and 11% as backgrounds |
 
 **Contrast note:** white on Moab Orange is about 4.3:1, which passes WCAG AA only for large text (24px,
-or 18.7px bold). In this app orange is used for borders, icons and alert stripes, not for small text
-or button labels.
+or 18.7px bold). In this app orange is used for the borders, icons and stripes of what needs people (and the
+thin rule under the top bar), not for small text or button labels.
 
 ## Calendar colors
 
@@ -40,7 +40,8 @@ How they were picked (and what `tests/test_branding.py` checks):
 - **Any two families look different**, because any two calendars can sit side by side: at least 15 apart
   for full color vision and 8 apart for red- or green-blind vision (OKLab distance x100, color blindness
   simulated with Machado et al. 2009).
-- **Nothing looks like Moab Orange**, which means "needs attention". That is why Equestrian turns from
+- **Nothing looks like Moab Orange**, which means "needs people" and nothing else (a conflict has its own
+  look; today, the page you're on and something due are navy). That is why Equestrian turns from
   saddle brown to gold in dark mode: a brown light enough to see on a dark page looks orange.
 - **Contrast:** stripes and checkboxes are at least 3:1 against the page; event text is at least 4.5:1 on
   the tint behind it.
@@ -61,7 +62,7 @@ hold under every setting. What `tests/test_access.py` checks:
   and a deeper navy (`#002A4A`) for headings and links; dark mode white text on black with a pale blue
   (`#CDE3F7`). Calendar events become white (or black) cards with black (or white) text, and the calendar
   color moves to a 2px border with a 6px stripe, so identity still never rests on a tint. Moab Orange
-  stays the attention color (`#E07A2E` on black, for 3:1). The same palette turns on by itself when the
+  stays the "needs people" color (`#E07A2E` on black, for 3:1). The same palette turns on by itself when the
   device asks for more contrast (`prefers-contrast: more`).
 - **Windows contrast themes** (`forced-colors`): the browser picks every color; cards, chips and status
   labels keep a 1px border in the system text color so they stay visible.
@@ -108,7 +109,9 @@ geometric font close to Futura.
 - Roundup's own mark (`assets/roundup-mark.svg`: a calendar in a cowboy hat riding a bucking bronco and
   swinging a lasso overhead) follows NAC's logo after a thin white rule, then the word "Roundup". In the bar
   it is the drawing alone, with no tile and no border, straight on the navy as NAC's logo is, 58px tall
-  (50px on phones) so the horse, the calendar, the hat and the lasso can be seen. The roping arm, navy on the
+  (50px on phones) so the horse, the calendar, the hat and the lasso can be seen. Under 400px both logos and
+  the word get smaller (NAC's logo 34px, 28px under 340px); NAC's logo is never left out (it used to be hidden
+  at 380px and under). The roping arm, navy on the
   tile, is light blue there; the rope is white on both. The horse's tail is one plume, so at bar size it
   can't be taken for a hand (the owner's ask, Dec 21, 2026). The browser tab's Roundup icon
   (`assets/roundup-icon.png`, 192px) keeps the navy tile; redraw it from the SVG when the mark changes.

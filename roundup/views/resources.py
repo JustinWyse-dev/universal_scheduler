@@ -10,8 +10,7 @@ import streamlit as st
 
 from .. import catalog
 from .. import help as page_help
-from .. import rules, ui
-from .. import config as C
+from .. import rules, theme, ui
 
 _TYPE_LABELS = {"vehicle": "Vehicles", "room": "Bookable rooms", "lodge room": "Lodge rooms",
                 "area": "Shared areas", "horse": "Horses", "bike fleet": "Bike fleets"}
@@ -235,7 +234,8 @@ def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int
         x2="e:T",
         y=alt.Y("Resource:N", title=None, sort=alt.SortField("Type"),
                 axis=alt.Axis(labelLimit=round(240 * k), labelOverlap=False)),
-        color=alt.Color("Booking:N", scale=alt.Scale(domain=["OK", CLASH], range=[ui.pal()["heading"], C.ORANGE]),
+        color=alt.Color("Booking:N", scale=alt.Scale(domain=["OK", CLASH], range=[ui.pal()["heading"],
+                                   theme.conflict_colors(ui.is_dark(), ui.settings().contrast)["border"]]),
                         legend=alt.Legend(title=None, orient="top")),
         strokeDash=alt.condition(alt.datum.Booking == "OK", alt.value([1, 0]), alt.value([4, 2])),
         # Page-colored edges keep back-to-back bookings in one row visibly separate.
@@ -244,7 +244,7 @@ def _chart(book: pd.DataFrame, lo: pd.Timestamp, hi: pd.Timestamp, n_double: int
         tooltip=["Resource:N", "Event:N", "When:N", "Status:N", "Department:N", "Booking:N"],
     ).properties(height=alt.Step(round(28 * k)),
                  title=alt.TitleParams("Bookings by vehicle and room",
-                                       subtitle="Orange with a dashed outline = double-booked", anchor="start"))
+                                       subtitle="Dashed outline = double-booked", anchor="start"))
     n_res = book["Resource"].nunique()
     st.altair_chart(ui.style_chart(chart), width="stretch",
                     alt=f"Timeline: {len(book)} booking{'s' if len(book) != 1 else ''} on {n_res} vehicle"
@@ -260,7 +260,7 @@ def _pools(ctx: ui.Context, events: pd.DataFrame, first, last) -> None:
     ui.section("Shared equipment")
     use = rules.pool_use(events)
     use = use[(use["date"] >= first) & (use["date"] <= last)] if not use.empty else use
-    held = " · ".join(f"{p.name}: {p.count} ({', '.join(p.programs)})" for p in pools)
+    held = " · ".join(f"{p.name}: {p.count} ({ui.program_words(p.programs)})" for p in pools)
     st.caption(f"Programs that share a pool of equipment. {held}. Each program needs one for each person booked "
                "(or its capacity, before anyone books). These counts still need NAC's sign-off.")
     if use.empty:

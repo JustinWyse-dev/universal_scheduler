@@ -3,7 +3,10 @@
 Every page shows an event's readiness the same way (roundup/readiness.py decides which):
 
 - No instructor: red, filled. The loudest thing on any page.
-- Needs people (volunteers or a horse): orange tint with a strong orange border.
+- Needs people (volunteers or a horse): orange tint with a strong orange border. Orange means this and nothing
+  else (Moab Orange in ui.py's palettes, --rb-accent, too): a conflict has its own look (CONFLICT, below), and
+  today, the page you're on and something due are marked in navy. The one other orange is the brand's thin rule
+  under the top bar, as on NAC's website. tests/test_branding.py checks every rule of the page's CSS.
 - Ready: quiet. The page's own card color with a thin green accent, so problems stand out.
 - Staffing unknown: neutral, a dashed outline. Never green unless the data proves it.
 - Cancelled: grey, struck through.

@@ -12,10 +12,14 @@ scrolling. It is live and always shows now: today in Utah, on the server's Utah 
 `?day=`, never moves it), and once today's last lesson is over the next day with lessons, labelled
 "Tomorrow" or "Next". The schedule (with Roundup's published plans) reloads every C.TV_REFRESH_SECONDS
 without reloading the page, so a change made in Roundup reaches the wall within seconds; "Live · refreshed
-4:25:30 PM" under the clock changes at every reload. A banner says when the data behind it is older than
+4:25:30 PM" under the clock changes at every reload. What changed is marked for a few minutes (tv.track): "Just
+updated" on a lesson or shift, a line under the header for a lesson that left the board ("Cancelled", "Moved",
+"Off the schedule"), and one in the band for a shift that left it ("Just filled", "Cancelled", "Moved", "No
+longer needed"), never by whom. A banner says when the data behind it is older than
 C.TV_STALE_MINUTES (real data only). Along the bottom of the every-program board (never the ski board, which
 has no volunteer content), "Shifts to pick up": what still needs an instructor,
-staff or volunteers in the coming days (roundup/tv.open_shifts, the bookings Open needs lists), and whom to
+staff or volunteers in the coming days (roundup/tv.open_shifts, the bookings Open needs lists, and the ski team's
+front- and back-of-house shifts still short, counted), and whom to
 ask (`how_to_help`): the volunteer team for volunteer spots, a program manager for an instructor or staff.
 One a program manager offered in Roundup says "Offered on Home" and leaves the band once someone takes it;
 only then does the band say the people asked pick it up on their Home page, with the short address of
@@ -37,7 +41,7 @@ import ipaddress
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import streamlit as st
 
@@ -80,6 +84,8 @@ ASK = {"volunteers": "the volunteer team", "instructor": "a program manager", "s
 # On a shift a program manager offered in Roundup (the people asked see "Pick it up" on Home).
 OFFERED = "Offered on Home"
 OFFERED_HOW = "Offered on Home: if you were asked, pick it up on your Roundup Home page."
+# Under the title on a TV whose address names no program Roundup knows (`?programs=`): it shows every program.
+SCOPE_NOTE = "Showing every program: the address names none Roundup knows"
 
 
 def _e(text) -> str:
@@ -105,6 +111,9 @@ def _program(r: tv.Row) -> str:
 
 UPDATED = "Just updated"
 FILLED = "Just filled"
+# Why a lesson left the board (the line under the header) or a shift left the band (tv.Gone), in words.
+ROW_GONE = {"cancelled": "Cancelled", "moved": "Moved", "removed": "Off the schedule"}
+SHIFT_GONE = {"filled": FILLED, "cancelled": "Cancelled", "moved": "Moved", "removed": "No longer needed"}
 
 
 def _fresh(when: datetime | None, now: datetime | None) -> bool:
@@ -151,11 +160,19 @@ def _row(r: tv.Row, changed: datetime | None = None, now: datetime | None = None
             f"<div class='tv-c tv-where' role='cell'>{where}</div></div>")
 
 
+def _named(r: tv.Row) -> str:
+    """The lesson's name, then whom it is for when that says more ("Ski lesson · A.B.", "Cycling · group")."""
+    who = tv.who_beside(r.lesson, r.who)
+    return f"{r.lesson} · {who}" if who else r.lesson
+
+
 def _needs_band(needs: list[tv.Row]) -> str:
+    """The lessons with no instructor, pinned above the list: each one's time and name, and whom it is for only
+    when that says more than its name (never "Cycling · group · Group")."""
     if not needs:
         return ""
     shown = needs[:4]
-    items = "".join(f"<li><b>{_e(_clock(r.start))}</b> {_e(r.lesson)} · {_e(r.who)}</li>" for r in shown)
+    items = "".join(f"<li><b>{_e(_clock(r.start))}</b> {_e(_named(r))}</li>" for r in shown)
     more = f"<li class='tv-more'>+ {len(needs) - len(shown)} more</li>" if len(needs) > len(shown) else ""
     n = len(needs)
     return (f"<section class='tv-needs' aria-label='No instructor'><h2><span aria-hidden='true'>✕ </span>"
@@ -187,12 +204,39 @@ def _wait_band(waitlist: list) -> str:
     return f"<section class='tv-wait' aria-label='Days with lessons requested'>{parts}</section>"
 
 
-def _when(start, now: datetime | None) -> str:
-    """'Today 1:00 PM', 'Tomorrow 9:00 AM', 'Fri Dec 18 9:00 AM'."""
+def _when(start, now: datetime | None, part: str = "") -> str:
+    """'Today 1:00 PM', 'Tomorrow 9:00 AM', 'Fri Dec 18 9:00 AM'. A ski volunteer shift (`part`, the sheet's "AM",
+    "PM" or "Day") says its part of the day instead of a time: 'Tomorrow morning', 'Fri Dec 18, all day'."""
     d = start.date()
     gap = (d - now.date()).days if now is not None else None
     day = "Today" if gap == 0 else "Tomorrow" if gap == 1 else f"{start:%a %b} {start.day}"
+    if part:
+        words = tv.PART_WORDS.get(part, part)
+        return f"{day}, {words}" if part == "Day" else f"{day} {words}"
     return f"{day} {_clock(start)}"
+
+
+def _when_whole(start, now: datetime | None, part: str = "") -> str:
+    """`_when` joined by no-break spaces, so "Today morning" or "Tomorrow 10:00 AM" stays on one line as the band's
+    own lines keep it, in the lines that may wrap around it."""
+    return _when(start, now, part).replace(" ", ui.NBSP)
+
+
+def _gone_line(changes: tv.Changes | None, now: datetime | None) -> str:
+    """One line under the header for the newest lesson that left the board while the wall was up, and why:
+    "Cancelled: 2:00 PM Ski lesson · A.B.", "Moved: 2:00 PM Ski lesson · A.B., now Tomorrow 10:00 AM", "Off the
+    schedule: 2:00 PM Climbing · 8 people". Only while it is news (tv.track keeps it C.TV_UPDATED_MINUTES); it
+    flashes once when it lands. Never who made the change. Nothing when nothing left."""
+    rows = [g for g in (changes.gone if changes else []) if g.row and g.kind in ROW_GONE]
+    if not rows:
+        return ""
+    g = rows[-1]
+    who = tv.who_beside(g.what, g.who)
+    text = f"{ROW_GONE[g.kind]}: {_clock(g.start)} {g.what}" + (f" · {who}" if who else "")
+    if g.kind == "moved" and g.new_start is not None:
+        text += f", now {_when_whole(g.new_start, now)}"
+    return (f"<p class='tv-gone{' is-fresh' if _fresh(g.at, now) else ''}'><span aria-hidden='true'>↻ </span>"
+            f"{ui.keep_together(_e(text))}</p>")
 
 
 def how_to_help(shifts: list[tv.Shift]) -> list[str]:
@@ -206,24 +250,51 @@ def how_to_help(shifts: list[tv.Shift]) -> list[str]:
     return lines + ([OFFERED_HOW] if any(s.offered for s in shifts) else [])
 
 
+def _picked(shifts: list[tv.Shift], marked: dict) -> list[tv.Shift]:
+    """The shifts the band shows: up to two marked "Just updated" (`marked`: event id -> when, newest first), then
+    the soonest of the rest, C.TV_SHIFTS_SHOWN in all, in time order. So a change further out than the soonest few
+    still shows."""
+    cap = max(0, C.TV_SHIFTS_SHOWN)
+    hot = sorted((i for i, s in enumerate(shifts) if s.event_id in marked),
+                 key=lambda i: (marked[shifts[i].event_id], -i), reverse=True)[:min(2, cap)]
+    rest = [i for i in range(len(shifts)) if i not in hot][:cap - len(hot)]
+    return [shifts[i] for i in sorted(hot + rest)]
+
+
+def _gone_shift(g: tv.Gone, now: datetime | None) -> str:
+    """The band's line for the newest shift that left it, and why: "✓ Just filled: Barn chores, Mon Dec 14 7:00 AM",
+    "↻ Cancelled: …", "↻ Moved: …, now Mon Dec 21 9:00 AM", "↻ No longer needed: …". Never by whom. It may wrap
+    (under the count), never inside a time, a date or its when (ui.keep_together, `_when_whole`)."""
+    fresh = " is-fresh" if _fresh(g.at, now) else ""
+    said = f"{SHIFT_GONE[g.kind]}: {g.what}, {_when_whole(g.start, now, g.part)}"
+    if g.kind == "moved" and g.new_start is not None:
+        said += f", now {_when_whole(g.new_start, now)}"
+    said = ui.keep_together(_e(said))
+    if g.kind == "filled":
+        return f"<p class='tv-filled{fresh}'><span aria-hidden='true'>✓ </span>{said}</p>"
+    return f"<p class='tv-left{fresh}'><span aria-hidden='true'>↻ </span>{said}</p>"
+
+
 def _shifts_band(shifts: list[tv.Shift], now: datetime | None,
                  changes: tv.Changes | None = None, home: str = "") -> str:
-    """Bookings in the coming days that still need someone, so anyone walking past can offer to help.
-    What it is and what it needs, counted: never who it's for, never a volunteer's name. One a program
-    manager offered in Roundup says "Offered on Home", never to whom. One that changed in the last few
-    minutes says "Just updated"; one just picked up (or filled on Assign) leaves the list, and a line says
-    "Just filled", never by whom. Under the count, whom to ask (`how_to_help`). `home`: Roundup's Home's
-    short address, under the line saying the people asked pick an offered shift up there (a wall has nothing
-    to click, so it is there to read and type); with no offered shift shown there is no such line, and no
-    address.
+    """Bookings in the coming days that still need someone, and the ski team's front- and back-of-house shifts
+    still short (tv.ski_shifts), so anyone walking past can offer to help. What it is and what it needs, counted:
+    never who it's for, never a volunteer's name. One a program manager offered in Roundup says "Offered on Home",
+    never to whom. One that changed or came in the last few minutes says "Just updated" (two of those show
+    whatever their day: `_picked`); one that left says why on a line under the count (`_gone_shift`: "Just filled",
+    "Cancelled", "Moved", "No longer needed"), never by whom. Under the count, whom to ask (`how_to_help`). `home`:
+    Roundup's Home's short address, under the line saying the people asked pick an offered shift up there (a wall
+    has nothing to click, so it is there to read and type); with no offered shift shown there is no such line, and
+    no address.
 
     Each shift leads with what it needs, then when and what it is, and takes a second line when it's long, so
     the marks are never cut off at the end of a line."""
-    filled = changes.filled[-1] if changes and changes.filled else None
-    if not shifts and not filled:
+    left = [g for g in (changes.gone if changes else []) if not g.row and g.kind in SHIFT_GONE]
+    last = left[-1] if left else None
+    if not shifts and last is None:
         return ""
-    shown = shifts[:C.TV_SHIFTS_SHOWN]
     moved = changes.shifts if changes else {}
+    shown = _picked(shifts, moved)
 
     def want(s: tv.Shift, kind: str, words: str) -> str:
         # Red with "✕" when nobody teaches or runs it yet, orange with "!" when it is short, as readiness has it.
@@ -248,15 +319,14 @@ def _shifts_band(shifts: list[tv.Shift], now: datetime | None,
                                  ("tv-tagged", bool(offered(s) or updated(s)))) if on]
         return f" class='{' '.join(names)}'" if names else ""
 
-    items = "".join(f"<li{cls(s)}>{marks(s)} <b>{_e(_when(s.start, now))}</b> {_e(s.what)}</li>" for s in shown)
+    items = "".join(f"<li{cls(s)}>{marks(s)} <b>{_e(_when(s.start, now, s.part))}</b> {_e(s.what)}</li>"
+                    for s in shown)
     days, n = C.TV_SHIFT_DAYS, len(shifts)
+    soonest = all(a is b for a, b in zip(shown, shifts))
     count = (f"{n} {'shift' if n == 1 else 'shifts'} in the next {days} {'day' if days == 1 else 'days'}"
-             + (f" · {len(shown)} soonest shown" if n > len(shown) else "")) if n else "Every shift is filled"
-    done = ""
-    if filled:
-        what, start, when = filled
-        done = (f"<p class='tv-filled{' is-fresh' if _fresh(when, now) else ''}'><span aria-hidden='true'>✓ </span>"
-                f"{FILLED}: {_e(what)}, {_e(_when(start, now))}</p>")
+             + (f" · {len(shown)} {'soonest ' if soonest else ''}shown" if n > len(shown) else "")
+             ) if n else "Every shift is filled"
+    done = _gone_shift(last, now) if last is not None else ""
     how = how_to_help(shown)
     where = f"<p class='tv-addr'>{_e(home)}</p>" if home and OFFERED_HOW in how else ""
     return (f"<section class='tv-shifts' aria-label='Shifts to pick up'><div class='tv-shifts-head'>"
@@ -269,9 +339,21 @@ def _people(label: str, names: list[str]) -> str:
     return f"<span><b>{_e(label)}:</b> {_e(', '.join(names))}</span>" if names else ""
 
 
-def _empty(board: tv.Board, source: str = "the ski sheet", now: datetime | None = None) -> str:
+def _short_day(d: date) -> str:
+    return f"{d:%a %b} {d.day}"
+
+
+def _empty(board: tv.Board, source: str = "the ski sheet", now: datetime | None = None,
+           loaded_to: date | None = None) -> str:
     """Nothing left today: what comes next ("Next: Tomorrow, Sunday, December 13 · 24 lessons from 9:00 AM"),
-    or that nothing does within C.TV_LOOK_AHEAD_DAYS."""
+    or that nothing does within C.TV_LOOK_AHEAD_DAYS.
+
+    `loaded_to` (real data: the last day Roundup's copy of the source covers, data.source_ends): a day past it
+    isn't loaded yet, which is never "no lessons" ("The schedule for Mon Feb 1 isn't loaded yet."), and a look
+    ahead that runs past it says where the copy stops."""
+    if loaded_to is not None and board.day > loaded_to and not board.total:
+        head = f"{source[:1].upper()}{source[1:]} for {_short_day(board.day)} isn't loaded yet."
+        return f"<div class='tv-empty'><p class='tv-empty-head'>{ui.keep_together(_e(head))}</p></div>"
     if board.total:
         head = "That's all of today's lessons."
     else:
@@ -281,6 +363,10 @@ def _empty(board: tv.Board, source: str = "the ski sheet", now: datetime | None 
         tomorrow = "Tomorrow, " if now is not None and (d - now.date()).days == 1 else ""
         first = f" from {_clock(board.next_first)}" if board.next_first is not None else ""
         nxt = f"<p>Next: <b>{tomorrow}{d:%A, %B} {d.day}</b> · {_e(ui.plural(board.next_count, 'lesson'))}{_e(first)}</p>"
+    elif loaded_to is not None and loaded_to < (now.date() if now is not None else board.day) + timedelta(
+            days=C.TV_LOOK_AHEAD_DAYS):
+        said = f"Nothing on {source} through {_short_day(loaded_to)}; later days aren't loaded yet."
+        nxt = f"<p>{ui.keep_together(_e(said))}</p>"
     else:
         days = ui.plural(C.TV_LOOK_AHEAD_DAYS, "day")
         nxt = f"<p>{_e(f'Nothing on {source} in the next {days}.')}</p>"
@@ -307,23 +393,46 @@ def _epoch_ms(now: datetime) -> int | None:
         return None
 
 
+def _tally(lessons: int, trainings: int) -> str:
+    """'<b>18</b> lessons · <b>4</b> trainings': trainings counted apart, and a zero left out ('<b>0</b> lessons'
+    only when there is nothing at all)."""
+    parts = ([f"<b>{lessons}</b> {'lesson' if lessons == 1 else 'lessons'}"] if lessons or not trainings else [])
+    if trainings:
+        parts.append(f"<b>{trainings}</b> {'training' if trainings == 1 else 'trainings'}")
+    return " · ".join(parts)
+
+
+def _over(lessons: int, trainings: int) -> str:
+    """"Today's 5 lessons are over · ", "Today's 4 lessons and 1 training are over · " ('' with nothing today)."""
+    said = [ui.plural(n, word) for n, word in ((lessons, "lesson"), (trainings, "training")) if n]
+    if not said:
+        return ""
+    return f"Today's {' and '.join(said)} {'is' if lessons + trainings == 1 else 'are'} over · "
+
+
 def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: bool = False,
                stale_minutes: float | None = None, per_page: int | None = None,
                page_seconds: int | None = None, now: datetime | None = None, title: str = TITLE,
                source: str = "Ski sheet", shifts: list[tv.Shift] | None = None,
-               changes: tv.Changes | None = None, last_change: str = "", home: str = "", note: str = "") -> str:
+               changes: tv.Changes | None = None, last_change: str = "", home: str = "", note: str = "",
+               loaded_to: date | None = None, scope: str = "") -> str:
     """The whole board. Pure, so tests can read exactly what goes on the wall (with no `now`, Utah's clock).
-    `changes`: what changed in Roundup while the wall was up (tv.track); `last_change`: "Last change in
+    `changes`: what changed in Roundup while the wall was up (tv.track): rows and shifts marked "Just updated", and
+    a line under the header for the newest lesson that left the board (`_gone_line`); `last_change`: "Last change in
     Roundup 6:10 PM"; `home`: the short address of Roundup's Home for the shifts band (`home_address`); `note`: a
-    small line under the clock (PRIVATE_NOTE), '' for none.
+    small line under the clock (PRIVATE_NOTE), '' for none; `loaded_to`: with real data, the last day Roundup's copy
+    of the source covers (`_empty`); `scope`: a small line under the title (SCOPE_NOTE), '' for none.
+
+    The footer counts lessons and trainings apart ("18 lessons · 4 trainings today"), leaving out a zero.
 
     The board carries when it was built (data-refreshed-ms, on the same clock as data-now-ms) and how often it
     refreshes (data-refresh-seconds): once three refreshes have been missed, the clock's script puts "Not
     refreshed since 4:25 PM" in place of "Live · refreshed …", so a wall that stopped never claims to be live.
 
     `per_page`: how much a page holds (tv.pages). By default C.TV_ROWS_PER_PAGE, less one for each band above or
-    below the lessons (out of date, no instructor, shifts to pick up) and for the note under the clock: each takes
-    about a row's height or more, and without it a plain row's two lines had no air above or below them.
+    below the lessons (out of date, what just left the board, no instructor, shifts to pick up) and for the note
+    under the clock: each takes about a row's height or more, and without it a plain row's two lines had no air
+    above or below them.
 
     The ski board (`board.ski`, tv.ski_board) has two bands of its own in place of the "no instructor" one: the days
     that need an instructor (red, on top) and the days with lessons requested (a quieter line under it). Each takes
@@ -338,7 +447,8 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
         stale = (f"<div class='tv-stale' role='note'><span aria-hidden='true'>⚠︎ </span>This board may be out of date: "
                  f"the {source.lower()} behind it is {age} old. Changes since then aren't shown.</div>")
     band = _shifts_band(shifts or [], now, changes=changes, home=home)
-    fixed = sum(1 for x in (stale, band, note) if x)
+    gone = _gone_line(changes, now)
+    fixed = sum(1 for x in (stale, gone, band, note) if x)
     if board.ski:
         shown, wait_on = tv.ski_bands(board.days, board.waitlist, fixed)
         needs = _days_band(board.days, shown)
@@ -365,14 +475,13 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
                  f"<div class='tv-head' role='row'>{head}</div>"
                  f"<div class='tv-viewport'><div class='tv-track'>{body}</div></div></div>")
     else:
-        table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule", now)
+        table = _empty(board, "the ski sheet" if source == "Ski sheet" else "the schedule", now, loaded_to)
     sample_pill = "<span class='tv-sample'>Sample data · invented names</span>" if sample else ""
-    lessons = "lesson" if board.total == 1 else "lessons"
+    counted = _tally(board.total - board.trainings, board.trainings)
     if board.ahead:
-        left = (f"Today's {board.today_done} {'lesson is' if board.today_done == 1 else 'lessons are'} over · "
-                if board.today_done else "") + f"<b>{board.total}</b> {lessons} next"
+        left = _over(board.today_done - board.today_trainings, board.today_trainings) + f"{counted} next"
     else:
-        left = f"<b>{board.total}</b> {lessons} today" + (f" · {board.done} done" if board.done else "")
+        left = f"{counted} today" + (f" · {board.done} done" if board.done else "")
     crew = " ".join(x for x in (_people("On call", board.on_call), _people("Flex", board.flex)) if x)
     pager = ("<div class='tv-pager' aria-hidden='true'><span class='tv-pageno'>Page 1 of "
              f"{n}</span>" + "".join(f"<i class='tv-dot{' on' if i == 0 else ''}'></i>" for i in range(n))
@@ -384,6 +493,7 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
     changed = f"<small class='tv-changed'>{_e(last_change)}</small>" if last_change else ""
     asof = "" if sample else f"<small>{_e(source)} as of {_e(as_of)}</small>"
     aside = f"<small class='tv-note'>{_e(note)}</small>" if note else ""
+    scope_line = f"<small class='tv-scope'>{_e(scope)}</small>" if scope else ""
     # "Live · refreshed 4:25:30 PM": the time changes at every reload. Its words are the script's to change.
     live = (f"<small class='tv-live'><i aria-hidden='true'></i>"
             f"<span class='tv-live-words'>Live · refreshed {_e(_seconds(now))}</span></small>")
@@ -397,12 +507,12 @@ def board_html(board: tv.Board, *, as_of: str, reduce: bool = False, sample: boo
      data-seconds="{int(page_seconds or C.TV_PAGE_SECONDS)}" style="--tv-units:{per}">
   <header class="tv-top">
     <div class="tv-title"><h1>{_e(title)} <span>· {which}</span></h1>
-      <p>{_day_line(board, now)} {sample_pill}</p></div>
+      <p>{_day_line(board, now)} {sample_pill}</p>{scope_line}</div>
     <div class="tv-clockbox"><time id="tv-clock">{_e(_clock(now))}</time>
       {live}
       {changed}{asof}{aside}</div>
   </header>
-  {stale}{needs}{wait}
+  {stale}{gone}{needs}{wait}
   {table}
   {band}
   <footer class="tv-foot"><div>{left}</div><div class="tv-crew">{crew}</div>{pager}</footer>
@@ -514,7 +624,13 @@ def page_css(kiosk: bool) -> str:
 /* A note under the clock (a copy where each visitor has their own sample) wraps in a column of its own. */
 .tv-clockbox .tv-note {{ max-width: 24em; margin: .25em 0 0 auto; white-space: normal; }}
 .tv-stale {{ background: #FFFFFF; color: #00213A; font-weight: 700; padding: .3em 1em; font-size: .8em;
-  border-left: .45em solid var(--accent); }}
+  border-left: .45em solid var(--muted); }}  /* old data isn't people short: never the orange */
+/* The address named no program Roundup knows: a small line under the day says the board shows every program. */
+.tv-top .tv-scope {{ display: block; margin: .15em 0 0; font-size: .6em; color: var(--muted); }}
+/* What just left the board ("↻ Cancelled: 2:00 PM Ski lesson · A.B."): one quiet line under the header, white on
+   navy with a white edge, in words (never color alone). It wraps rather than run off a narrow board. */
+.tv-gone {{ margin: 0; padding: .25em 1em; font-size: .8em; font-weight: 700; line-height: 1.2; color: #FFFFFF;
+  background: var(--navy); border-left: .45em solid #FFFFFF; }}
 /* No instructor: the one red on the wall (roundup/theme.py), pinned above the list. White on red is 6.5:1. */
 .tv-needs {{ background: var(--red); color: #FFFFFF; padding: .4em 1em .45em; border-left: .45em solid #FFFFFF;
   display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; }}
@@ -567,8 +683,13 @@ def page_css(kiosk: bool) -> str:
 .tv-row.is-next .tv-eyebrow .tv-upd, .tv-row.needs .tv-eyebrow .tv-upd {{ background: #00213A; color: #FFFFFF;
   border-color: #00213A; }}
 .tv-shifts-head .tv-filled {{ color: #2F4A12; font-weight: 800; font-size: .66em; }}
+/* A shift that left the band for another reason ("↻ Cancelled", "↻ Moved", "↻ No longer needed"): navy words. A
+   long one wraps under the count rather than widen it and squeeze the shifts beside it. */
+.tv-shifts-head .tv-left {{ color: #00213A; font-weight: 800; font-size: .66em; }}
+.tv-shifts-head .tv-filled, .tv-shifts-head .tv-left {{ white-space: normal; max-width: 30em; }}
 .tv-clockbox .tv-changed {{ color: #FFFFFF; }}
-.tv-row.is-fresh, .tv-shifts li.is-fresh, .tv-filled.is-fresh {{ animation: tv-flash 2.6s ease-out 1; }}
+.tv-row.is-fresh, .tv-shifts li.is-fresh, .tv-filled.is-fresh, .tv-left.is-fresh, .tv-gone.is-fresh {{
+  animation: tv-flash 2.6s ease-out 1; }}
 @keyframes tv-flash {{ 0%, 40% {{ box-shadow: inset 0 0 0 .22em #8FC46A; }}
   100% {{ box-shadow: inset 0 0 0 .22em rgba(143,196,106,0); }} }}
 .tv-reduce .is-fresh {{ animation: none !important; }}
@@ -705,16 +826,20 @@ class Wall:
 
 def wall(snap, plans, now: datetime, *, ski: bool = False, departments: list[str] | None = None,
          seen: dict | None = None, last_change: str = "", reduce: bool = False, home: str = "",
-         note: str = "") -> Wall:
+         note: str = "", store_key=None, scope: str = "") -> Wall:
     """The board at `now` (Utah's wall time) from `snap`, the schedule with Roundup's published plans in it
     (ui.load_planned), and `plans`, for the shifts a program manager offered in Roundup. `ski`: the Ski &
     Snowboard board, the ski sheet's lessons only (tv.ski_board): never the department's other bookings, and no
-    "Shifts to pick up" band; otherwise every program, or `departments`. `seen`: the picture the last refresh kept
-    (tv.track), None the first time; `last_change`, `home` and `note` as board_html has them.
+    "Shifts to pick up" band; otherwise every program, or `departments`, with the ski team's front- and
+    back-of-house shifts still short on the band (counted, from snap.ski_volunteers). `seen`: the picture the last
+    refresh kept (tv.track), None the first time; `store_key`: which of Roundup's stores the plans came from (a new
+    one, the sample started over, is a first look: nothing marked); `last_change`, `home`, `note` and `scope` as
+    board_html has them. With real data, a day past where Roundup's copy stops says it isn't loaded yet.
 
     Pure: it reads `snap` and changes nothing in it (it is the snapshot every page shares, and every frame in it
     comes through as it was), so a test can build exactly what goes on the wall."""
     unmatched: dict = {}
+    on_sheet: set[str] | None = None
     if ski:
         board = tv.ski_board(snap.events, snap.staff, now, getattr(snap, "ski_rows", None))
         stamp, source, stale_from = snap.ski_imported_at or snap.refreshed_at, "Ski sheet", snap.ski_imported_at
@@ -735,14 +860,20 @@ def wall(snap, plans, now: datetime, *, ski: bool = False, departments: list[str
         # Roundup say so (read from the store, nothing written; never who was asked or who took one). One taken
         # is filled in the plans, so it leaves the band at the next reload.
         vols = set(snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"]) if not snap.staff.empty else set()
+        sheet = getattr(snap, "ski_volunteers", None)  # None when the ski volunteer sheet isn't imported
         shifts = tv.open_shifts(snap.events, now, departments=list(departments or []) or None,
                                 skip={r.event_id for r in board.rows}, offered=offers.open_event_ids(plans),
-                                volunteer_ids=vols)
-    picture, changes = tv.track(seen, board, shifts, snap.events, now)
+                                volunteer_ids=vols, ski_volunteers=sheet)
+        on_sheet = tv.ski_shift_ids(sheet, now)
+    picture, changes = tv.track(seen, board, shifts, snap.events, now, hidden_of=tv.folded_in(snap.events),
+                                store_key=store_key, on_sheet=on_sheet)
+    # Real data stops where its copy does: past it, a day isn't loaded yet (never "no lessons").
+    loaded_to = data.source_ends(snap).get("ski" if ski else "outlook") if snap.mode == "real" else None
     page = board_html(board, as_of=ui.fmt_stamp(stamp), reduce=reduce, sample=snap.mode == "sample",
                       stale_minutes=tv.stale(stale_from, now, snap.mode), now=now,
                       title=TITLE if ski else board_title(list(departments or [])), source=source,
-                      shifts=shifts, changes=changes, last_change=last_change, home=home, note=note)
+                      shifts=shifts, changes=changes, last_change=last_change, home=home, note=note,
+                      loaded_to=loaded_to, scope="" if ski else scope)
     return Wall(board, shifts, changes, picture, page, unmatched)
 
 
@@ -779,9 +910,11 @@ def _follow_new_code() -> None:
     st.rerun(scope="app")
 
 
-def _refresh(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool, kiosk: bool) -> str:
+def _refresh(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool, kiosk: bool,
+             scope: str = "") -> str:
     """One refresh: the schedule and Roundup's store read again (one store for both), the picture kept for the
-    next refresh. Returns the board's HTML."""
+    next refresh (with which store it read: a new one, the sample started over, marks nothing). Returns the board's
+    HTML."""
     db = ui.open_store(mode)
     snap, _, _, plans = ui.load_planned(mode, C.DISPLAY_ROLE, db)
     real_now = now = data.mountain_now()
@@ -799,7 +932,7 @@ def _refresh(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: 
     private = kiosk and snap.mode == "sample" and C.DEMO_STORE == "private"
     shown = wall(snap, plans, now, ski=ski, departments=list(departments or []) or None,
                  seen=st.session_state.get(key), last_change=change_words(db.last_change(), real_now),
-                 reduce=reduce, note=PRIVATE_NOTE if private else "",
+                 reduce=reduce, note=PRIVATE_NOTE if private else "", store_key=id(db), scope=scope,
                  home=home_address(_host() if shows_own_address(snap.mode) else "",
                                    st.get_option("server.baseUrlPath") or "", C.TV_HOME_ADDRESS))
     st.session_state[key] = shown.picture
@@ -811,7 +944,7 @@ def _refresh(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: 
 
 @st.fragment(run_every=C.TV_REFRESH_SECONDS)
 def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, ski: bool,
-                kiosk: bool = False) -> None:
+                kiosk: bool = False, scope: str = "") -> None:
     """Reloads the schedule, with Roundup's published plans, every C.TV_REFRESH_SECONDS (only this part
     of the page reruns). Drafts never reach the wall. Always now, on Utah's clock: a day in the address
     (`?day=`, which the app's pages share) never moves the wall to another day.
@@ -823,7 +956,7 @@ def _live_board(mode: str, reduce: bool, departments: tuple[str, ...] | None, sk
     _follow_new_code()
     last = f"_tv_last_html:{mode}:{int(ski)}:{','.join(departments or ())}"
     try:
-        page = _refresh(mode, reduce, departments, ski, kiosk)
+        page = _refresh(mode, reduce, departments, ski, kiosk, scope)
     except Exception as exc:  # noqa: BLE001 - whatever failed, the wall keeps the board it had
         if last not in st.session_state:
             raise
@@ -877,18 +1010,26 @@ def _host() -> str:
 
 
 def change_words(at: str, now: datetime) -> str:
-    """'Last change in Roundup 6:10 PM' when something was written in Roundup today (Utah time), else
-    'No changes in Roundup yet today'."""
+    """'Last change in Roundup 6:10 PM' when something was written in Roundup today (Utah time), else '' (a line
+    saying nothing changed is noise on a two-second glance)."""
     try:
         when = datetime.fromisoformat(str(at))
     except ValueError:
         when = None
     if when is None or when.date() != now.date():
-        return "No changes in Roundup yet today"
+        return ""
     return f"Last change in Roundup {_clock(when)}"
 
 
+def scope_note(asked: str, departments: list[str] | None) -> str:
+    """SCOPE_NOTE when the address asks for programs (`?programs=`, `asked`) and none of them is one Roundup knows,
+    so the board shows every program; else ''."""
+    return SCOPE_NOTE if str(asked or "").strip(" ,") and not departments else ""
+
+
 def render(mode: str, kiosk: bool, departments: list[str] | None = None, ski: bool = False) -> None:
-    """`ski`: the Ski & Snowboard board from the ski sheet. Otherwise every program, or `departments`."""
+    """`ski`: the Ski & Snowboard board from the ski sheet. Otherwise every program, or `departments`; on a TV whose
+    address names no program Roundup knows, every program, saying so in small type (`scope_note`)."""
     st.html(page_css(kiosk))
-    _live_board(mode, _reduce(), tuple(departments) if departments else None, ski, kiosk)
+    scope = scope_note(st.query_params.get("programs", ""), departments) if kiosk and not ski else ""
+    _live_board(mode, _reduce(), tuple(departments) if departments else None, ski, kiosk, scope)

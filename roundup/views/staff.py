@@ -10,9 +10,8 @@ from functools import partial
 import pandas as pd
 import streamlit as st
 
-from .. import config as C
 from .. import help as page_help
-from .. import rules, ui
+from .. import rules, theme, ui
 
 PAGE = "staff"
 
@@ -198,9 +197,10 @@ def render(ctx: ui.Context) -> None:
             tooltip=[alt.Tooltip("name:N", title="Name"), alt.Tooltip("role:N", title="Role"),
                      alt.Tooltip("hours:Q", title="Hours", format=".1f"),
                      alt.Tooltip("days_worked:Q", title="Days worked")])
+        flagged_color = theme.conflict_colors(ui.is_dark(), ui.settings().contrast)["border"]  # a conflict, never orange
         bars = base.mark_bar(cornerRadiusEnd=3).encode(
             x=alt.X("hours:Q", title="Hours scheduled this week"),
-            color=alt.Color("Status:N", scale=alt.Scale(domain=["OK", "Flagged"], range=[p["heading"], C.ORANGE]),
+            color=alt.Color("Status:N", scale=alt.Scale(domain=["OK", "Flagged"], range=[p["heading"], flagged_color]),
                             legend=alt.Legend(title=None, orient="top")))
         labels = base.mark_text(align="left", dx=4, color=p["ink"], fontSize=round(11 * k)).encode(
             x="hours:Q", text=alt.Text("label:N"))

@@ -527,7 +527,7 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
         for i, need in enumerate(rows.to_dict("records")):
             k = needs_mod.KINDS[need["kind"]]
             c1, c2, c3 = st.columns([6, 1.2, 1.2], vertical_alignment="center", gap="small")
-            c1.markdown(f"<div class='rb-attn'><span class='rb-kind'>{icons.icon(k['icon'])} "
+            c1.markdown(f"<div class='rb-attn rb-attn-needs'><span class='rb-kind'>{icons.icon(k['icon'])} "
                         f"{html.escape(k['head'])}:</span> {html.escape(need['title'])} · "
                         f"{html.escape(rules.fmt_range(need['start'], need['end']))}"
                         f"<span class='rb-fix'>{html.escape(need['detail'])}</span></div>", unsafe_allow_html=True)
@@ -1102,7 +1102,7 @@ def _levels_section(ctx: ui.Context, people: pd.DataFrame) -> None:
              "Level": ctx.levels.get(r["staff_id"], "") or "Not set"} for r in teach.to_dict("records")]
     st.dataframe(pd.DataFrame(rows), hide_index=True, key="avail_levels")
     st.caption("Levels show next to names when choosing who to assign and on Staff & hours. The names of the "
-               "levels are TO CONFIRM with each team.")
+               "levels are still to be confirmed with each team.")
     if not ctx.can("levels"):
         st.caption(f"Viewing as {ctx.view.role}: program managers set levels.")
         return
@@ -1147,8 +1147,8 @@ def _horses_tab(ctx: ui.Context, day: date) -> None:
                          "This week": f"{lessons} of {r['weekly_limit']}" if r["weekly_limit"] else str(lessons),
                          "Daily limit": r["daily_limit"], "Next time out": nxt})
         st.dataframe(pd.DataFrame(rows), hide_index=True, key="horse_tbl")
-        st.caption("Limits are lessons a day and a week (TO CONFIRM with the Equestrian team). Over a limit shows as "
-                   "“to check” on Conflicts; a horse booked while out, as a conflict.")
+        st.caption("Limits are lessons a day and a week (still to be confirmed with the Equestrian team). Over a "
+                   "limit shows as “to check” on Conflicts; a horse booked while out, as a conflict.")
     blocks = ctx.plans.horse_unavailable
     if not blocks.empty:
         blocks = blocks[blocks["last_day"].astype(str).str[:10] >= day.isoformat()].sort_values("first_day")

@@ -402,7 +402,7 @@ def _need_row(ctx: ui.Context, need: dict, i: int) -> None:
     c1, c2, c3 = st.columns([6, 1.3, 1.6], vertical_alignment="center", gap="small")
     waiting = offers.asked(ctx.plans, need["event_id"], need["kind"])
     offered = f" · Offered to {ui.plural(len(waiting), 'person', 'people')}, waiting" if waiting else ""
-    c1.markdown(f"<div class='rb-attn{'' if need['kind'] in STAFFING else ' rb-attn-check'}'>"
+    c1.markdown(f"<div class='rb-attn {'rb-attn-needs' if need['kind'] in STAFFING else 'rb-attn-check'}'>"
                 f"<span class='rb-kind'>{icons.icon(k['icon'])} {html.escape(k['head'])}:</span> "
                 f"{html.escape(need['title'])} · {html.escape(when)} {chip}"
                 f"<span class='rb-fix'>{html.escape(need['detail'] + offered)}</span></div>", unsafe_allow_html=True)

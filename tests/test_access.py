@@ -270,6 +270,21 @@ def test_high_contrast_calendar_colors():
             assert contrast(sw["bar"], page) >= 3, key
 
 
+def test_high_contrast_keeps_no_instructor_red_and_a_double_booking_a_conflict():
+    """High contrast gives every board cell a thick edge in its calendar's color, then gives back the edges that
+    mean something: orange for what needs people, never on a lesson with no instructor (an equal !important rule
+    later on the page made its red edge orange), and a conflict's color for a double booking, or the ski sheet and
+    Salesforce apart (orange means "needs people" only)."""
+    from .test_polish_shared_look import _rules
+    found = _rules(access.css(Settings(contrast=True)))
+    orange = [s for s, b, _ in found if ".rb-cell" in s and "var(--rb-accent)" in b]
+    assert orange
+    for part in (p.strip() for s in orange for p in s.split(",")):
+        assert part.endswith(":not(.rb-st-no_instructor)"), part
+    [clash] = [b for s, b, _ in found if s == ".rb-cell.rb-clash, .rb-cell.rb-sync.rb-sync-alert"]
+    assert "border-left-color: var(--st-conflict-border) !important" in clash
+
+
 def test_every_arrow_button_has_a_spoken_name():
     # A button with an icon and no words is read out as the icon's name ("chevron_left").
     from roundup import ui

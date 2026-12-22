@@ -226,6 +226,17 @@ def programs_phrase(depts: list[str], limit: int = 2) -> str:
     return depts[0] if len(depts) == 1 else ", ".join(depts[:-1]) + " and " + depts[-1] if depts else ""
 
 
+def program_words(codes) -> str:
+    """Program codes as a reader says them, the name in full with its code once in brackets: ["CY", "MTB"] ->
+    'Cycling (CY) and Mountain Biking (MTB)'; "*" -> 'Every program'; a code Roundup doesn't know stays as it is.
+    For a rule's or a pool's programs (the catalog keeps codes): no code alone on screen (tests/test_words.py)."""
+    codes = [C.PROGRAM_CODE_ALIASES.get(str(c).strip(), str(c).strip()) for c in codes or ()]
+    if "*" in codes:
+        return "Every program"
+    named = list(dict.fromkeys(f"{C.PROGRAMS[c]['name']} ({c})" if c in C.PROGRAMS else c for c in codes if c))
+    return named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1] if named else ""
+
+
 def _twins_of(snap) -> tuple[dict[str, list[str]], dict[str, str], dict[str, dict]]:
     """(twins.pairs, hidden id -> kept id, kept id -> its twins' sign-ups) for a snapshot's events, worked out
     once per snapshot: the cached snapshot is shared by every run, and one with Roundup's plans in it is a new
@@ -949,6 +960,11 @@ LIGHT_HC = {"heading": "#002A4A", "ink": "#000000", "muted": "#2E2E2E", "card": 
 DARK_HC = {"heading": "#CDE3F7", "ink": "#FFFFFF", "muted": "#DADDE2", "card": "#000000", "surface": "#0C1018",
            "border": "#B9C0CB", "grid": "#68707D", "today": "#0F2038", "accent": "#E07A2E", "link": "#CDE3F7",
            "chip_bg": "#000000"}
+# "accent" (--rb-accent) is Moab Orange, and orange means "needs people" only (theme.py): today, the page you're on
+# and something due are marked in "heading" (navy), a conflict in theme.CONFLICT's colors.
+# The top bar on a narrow phone (inject_css): (a screen at most this many px wide, NAC's logo's height, Roundup's
+# mark's height). NAC's logo always stays; the word "Roundup" is half the logo's height.
+LOCKUP_NARROW = ((400, 34, 44), (340, 28, 38))
 
 
 def is_dark() -> bool:
@@ -1232,13 +1248,15 @@ def _theme_marker() -> str:
 </script>""" % (names, json.dumps(C.LOGO_ALT))).replace("/*RB_BAR*/", brand.bar_script(C.LOGO_ALT))
 
 
-# Home's tiles by tone: r red (no instructor), o orange (needs people), k a conflict, g nothing to fix (n, neutral,
-# has no rule): the button's box, then the color of its number and words.
+# Home's tiles by tone: r red (no instructor), o orange (needs people, and nothing else), k a conflict, a waiting for
+# your yes (navy), g nothing to fix (n, neutral, has no rule): the button's box, then the color of its number and
+# words.
 TILE_TONES = {
     "r": ("background:var(--st-no_instructor-fill); border:2px solid var(--st-no_instructor-border)",
           "var(--st-no_instructor-text)"),
     "o": ("background:var(--st-needs-fill); border:2px solid var(--st-needs-border)", "var(--st-needs-text)"),
     "k": ("border:2px dashed var(--st-conflict-border)", ""),
+    "a": ("border:2px solid var(--rb-heading)", ""),
     "g": ("border-left:5px solid var(--st-ready-border)", ""),
 }
 
@@ -1423,7 +1441,7 @@ html, body {{ font-variant-emoji: text; }}
   border-left:3px solid transparent; }}
 .st-key-rb_menu [data-testid="stPageLink"] a:hover {{ background:var(--rb-surface); }}
 .st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] {{ background:var(--rb-surface);
-  border-left-color:var(--rb-accent); }}
+  border-left-color:var(--rb-heading); }}
 .st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] p,
 .st-key-rb_menu [data-testid="stPageLink"] a[aria-current="page"] [data-testid="stIconMaterial"] {{
   color:var(--rb-heading) !important; font-weight:700; }}
@@ -1441,11 +1459,11 @@ html, body {{ font-variant-emoji: text; }}
 .rb-badge {{ display:inline-flex; align-items:center; gap:.1rem; padding:.08rem .55rem; border-radius:999px;
   border:1px solid var(--rb-heading); color:var(--rb-heading); background:var(--rb-surface); font-weight:700;
   font-size:.78rem; letter-spacing:.02em; white-space:nowrap; }}
-.rb-banner-warn {{ border-left-color:var(--rb-accent); }}
+.rb-banner-warn {{ border-left-color:var(--rb-ink); }}
 /* Cards, status chips and progress (availability, Home) */
 .rb-card {{ border:1px solid var(--rb-border); border-radius:10px; background:var(--rb-card); padding:.75rem .95rem;
   margin:.1rem 0 .7rem 0; color:var(--rb-ink); line-height:1.45; }}
-.rb-card-alert {{ border-left:5px solid var(--rb-accent); }}
+.rb-card-alert {{ border-left:5px solid var(--rb-heading); }}
 .rb-card-head {{ display:flex; flex-wrap:wrap; align-items:center; gap:.4rem .7rem; justify-content:space-between;
   font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.02rem; }}
 .rb-card small, .rb-card .rb-muted {{ color:var(--rb-muted); }}
@@ -1454,7 +1472,7 @@ html, body {{ font-variant-emoji: text; }}
   white-space:nowrap; font-family:{C.BODY_FONT_STACK}; letter-spacing:0; }}
 .rb-chip-approved {{ border-color:{C.GREEN}; }}
 .rb-chip-proposed {{ border-style:dashed; border-color:var(--rb-heading); }}
-.rb-chip-declined, .rb-chip-missing {{ border-color:var(--rb-accent); }}
+.rb-chip-declined, .rb-chip-missing {{ border-color:var(--rb-ink); }}
 .rb-chip-replaced {{ border-style:dotted; color:var(--rb-muted); }}
 .rb-summary {{ background:var(--rb-surface); border-radius:8px; padding:.5rem .8rem; margin:.3rem 0 .7rem 0;
   color:var(--rb-ink); border:1px solid var(--rb-border); }}
@@ -1470,7 +1488,7 @@ html, body {{ font-variant-emoji: text; }}
   border-radius:10px; margin:.3rem 0 .8rem 0; }}
 .rb-empty-state .rb-ms {{ display:block; font-size:2rem; margin:0 auto .3rem auto; color:var(--rb-heading); }}
 .rb-cov td {{ text-align:center !important; }}
-.rb-board tr.rb-is-today .rb-name {{ box-shadow: inset 4px 0 0 var(--rb-accent); }}
+.rb-board tr.rb-is-today .rb-name {{ box-shadow: inset 4px 0 0 var(--rb-heading); }}
 .rb-cov-cell {{ display:inline-block; min-width:2.2rem; padding:.1rem .35rem; border-radius:6px; font-weight:700; }}
 .rb-cov-none {{ border:2px solid var(--rb-accent); color:var(--rb-ink); }}
 .rb-cov-low {{ border:2px dashed var(--rb-heading); color:var(--rb-ink); }}
@@ -1482,7 +1500,7 @@ html, body {{ font-variant-emoji: text; }}
 .rb-kpi-n {{ font-family:{C.HEADING_FONT_STACK}; font-size:1.65rem; font-weight:700; color:var(--rb-heading);
   line-height:1.1; }}
 .rb-kpi-label {{ color:var(--rb-muted); font-size:.84rem; line-height:1.3; }}
-.rb-kpi-alert {{ border-left:5px solid var(--rb-accent); }}
+.rb-kpi-alert {{ border:2px dashed var(--st-conflict-border); }}
 .rb-kpi-ok {{ border-left:5px solid {C.GREEN}; }}
 .rb-kpi .rb-ms {{ color:var(--rb-heading); font-size:1.05rem; }}
 /* The same tiles as buttons: each opens the list it counts, keyed by its place in the row (rb_kpi_0...); its
@@ -1545,7 +1563,7 @@ html, body {{ font-variant-emoji: text; }}
    ones get an accent edge; the words ("due today", "2 days late") say it too. */
 .rb-todo-sum {{ color:var(--rb-ink); font-weight:600; margin:.1rem 0 .55rem 0; line-height:1.45; }}
 [class*="st-key-rb_todo_u"] {{ min-height:2.5rem; padding:.55rem .85rem !important; gap:.45rem !important; }}
-[class*="st-key-rb_todo_u0"] {{ border-left:5px solid var(--rb-accent) !important; }}
+[class*="st-key-rb_todo_u0"] {{ border-left:5px solid var(--rb-heading) !important; }}
 /* An answered row's receipt keeps the row's height while it shows (the page script sets it): its words sit in
    the middle. */
 [class*="st-key-rb_todo_ud_"] {{ justify-content:center; }}
@@ -1648,7 +1666,19 @@ html.rb-ready [data-testid="stSidebarUserContent"] {{ transition: opacity calc(v
     10px 0 30px rgba(0, 0, 0, .18); }}
   .rb-lockup {{ gap: .55rem; }}
 }}
-@media (max-width: 380px) {{ .rb-lockup .rb-rule, .rb-lockup .rb-nac {{ display: none; }} }}
+/* NAC's logo stays on every phone: a narrow one makes both logos and the word smaller (the word is sized from
+   --rb-logo), never leaves NAC's out. Everything ends clear of Streamlit's menu at the bar's right end (about 60px
+   from the edge): 380px and 360px phones, and a 320px one with the second step. html:root, so these win over the
+   phone's size in the frame's own block (_frame_css), whichever block the browser draws first. */
+@media (max-width: {LOCKUP_NARROW[0][0]}px) {{
+  html:root {{ --rb-logo: {LOCKUP_NARROW[0][1]}px; }}
+  #rb-brand {{ gap: .4rem; padding-left: .35rem; }}
+  .rb-lockup {{ gap: .45rem; }}
+  .rb-lockup .rb-mark {{ height: {LOCKUP_NARROW[0][2]}px; width: {LOCKUP_NARROW[0][2] * brand.ART_RATIO:.1f}px; }} }}
+@media (max-width: {LOCKUP_NARROW[1][0]}px) {{
+  html:root {{ --rb-logo: {LOCKUP_NARROW[1][1]}px; }}
+  .rb-lockup {{ gap: .35rem; }}
+  .rb-lockup .rb-mark {{ height: {LOCKUP_NARROW[1][2]}px; width: {LOCKUP_NARROW[1][2] * brand.ART_RATIO:.1f}px; }} }}
 @media (prefers-reduced-motion: reduce) {{ [data-testid="stSidebar"], [data-testid="stSidebarUserContent"],
   [data-testid="stSidebar"] ~ div, html.rb-ready [data-testid="stSidebar"],
   html.rb-ready [data-testid="stSidebarUserContent"], html.rb-ready [data-testid="stSidebar"] ~ div {{
@@ -1687,10 +1717,11 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-status-cancelled {{ text-decoration: line-through; color:var(--rb-muted); border-color:var(--rb-muted); }}
 .rb-line {{ padding:.15rem 0; line-height:1.55; }}
 .rb-muted {{ color:var(--rb-muted); }}
-.rb-alert {{ border-left:5px solid var(--rb-accent); padding:.15rem .7rem; margin:.25rem 0 .45rem 0; }}
-/* No yellow anywhere (Dec 16): Streamlit's warning box becomes the page's card with an orange edge. */
+.rb-alert {{ border-left:5px solid var(--st-conflict-border); padding:.15rem .7rem; margin:.25rem 0 .45rem 0; }}
+/* No yellow anywhere (Dec 16): Streamlit's warning box becomes the page's card with a navy edge (orange means
+   "needs people" only). */
 [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {{ background:var(--rb-card) !important;
-  border:1px solid var(--rb-border); border-left:5px solid var(--st-needs-border) !important; }}
+  border:1px solid var(--rb-border); border-left:5px solid var(--rb-heading) !important; }}
 [data-testid="stAlertContentWarning"], [data-testid="stAlertContentWarning"] p {{ color:var(--rb-ink) !important; }}
 .rb-check {{ border-left:5px dashed var(--rb-muted); padding:.15rem .7rem; margin:.25rem 0 .45rem 0; }}
 .rb-footer {{ margin-top:2.5rem; padding-top:.6rem; border-top:1px solid var(--rb-border); color:var(--rb-muted);
@@ -1700,6 +1731,9 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   background:var(--rb-surface); color:var(--rb-ink); font-size:.86rem; border:1px solid var(--rb-border); }}
 .rb-stat b {{ font-size:1rem; color:var(--rb-heading); }}
 .rb-stat.rb-stat-alert {{ border:2px solid var(--rb-accent); }}
+/* A count to check that isn't people short (two copies that differ, rooms the plan needs): a check's dashed edge, as
+   .rb-check, never orange, which means "needs people" only. */
+.rb-stat.rb-stat-check {{ border:2px dashed var(--rb-muted); }}
 .rb-shortlist {{ margin:.1rem 0 .9rem 0; padding-left:1.2rem; }}
 .rb-shortlist li {{ margin:.15rem 0; border-left:4px solid var(--rb-accent); padding-left:.5rem; list-style:none; }}
 /* A board scrolls inside its frame (both ways), never the page: the frame holds what's read aloud (position), and
@@ -1738,9 +1772,12 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-plans ul {{ margin:.2rem 0 0 0; padding-left:1.1rem; }}
 .rb-plans li {{ margin:.15rem 0; }}
 .rb-plans .rb-status {{ margin-right:.4rem; }}
-.rb-attn {{ border-left:5px solid var(--rb-accent); background:var(--rb-card); padding:.4rem .8rem;
+/* Something to act on: a conflict's color (a conflict, something that couldn't be done); a check is dashed grey,
+   and only what still needs people (rb-attn-needs) is orange. */
+.rb-attn {{ border-left:5px solid var(--st-conflict-border); background:var(--rb-card); padding:.4rem .8rem;
   margin:.1rem 0 .3rem 0; border-radius:0 6px 6px 0; color:var(--rb-ink); line-height:1.45; }}
 .rb-attn.rb-attn-check {{ border-left-style:dashed; border-left-color:var(--rb-muted); }}
+.rb-attn.rb-attn-needs {{ border-left-color:var(--rb-accent); }}
 .rb-attn .rb-kind {{ font-weight:700; }}
 .rb-cell {{ display:block; border-left:4px solid var(--bar); background:var(--fill); color:var(--text);
   border-radius:6px; padding:.2rem .45rem; margin:.05rem 0; line-height:1.3; }}
@@ -1750,6 +1787,8 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-cell.rb-open {{ border-left:4px dotted var(--rb-border); background:transparent; color:var(--rb-muted); }}
 .rb-cell.rb-cancelled {{ text-decoration: line-through; opacity:.75; }}
 .rb-cell.rb-unstaffed {{ border-left:4px solid var(--rb-accent); }}
+.rb-cell.rb-clash {{ border-left:4px solid var(--st-conflict-border); outline:2px dashed var(--st-conflict-border);
+  outline-offset:1px; }}
 .rb-cell.rb-st-no_instructor {{ background:var(--st-no_instructor-fill) !important; color:var(--st-no_instructor-text) !important;
   border:2px solid var(--st-no_instructor-border) !important; border-left-width:6px !important; font-weight:600; }}
 .rb-cell.rb-st-needs {{ background:var(--st-needs-fill) !important; color:var(--st-needs-text) !important;
@@ -1761,7 +1800,7 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   font-weight:700; }}
 .rb-cell.rb-sync small {{ font-weight:400; opacity:1; color:var(--rb-muted); }}
 .rb-cell.rb-sync.rb-sync-ok {{ border-left-color:{C.GREEN}; }}
-.rb-cell.rb-sync.rb-sync-alert {{ border-left-color:var(--rb-accent); }}
+.rb-cell.rb-sync.rb-sync-alert {{ border-left-color:var(--st-conflict-border); }}
 .rb-cell.rb-sync.rb-sync-alert small {{ color:var(--rb-ink); font-weight:700; }}
 .rb-cell.rb-sync.rb-st-no_instructor small, .rb-cell.rb-sync.rb-st-needs small {{ color:inherit; }}
 .rb-board tr.rb-summary td, .rb-board tr.rb-summary .rb-name {{ background:var(--rb-surface);
@@ -1778,7 +1817,7 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
   border-radius:6px; padding:.12rem .55rem; font-size:.84rem; line-height:1.35; max-width:100%; }}
 .rb-agenda-day {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1.05rem;
   border-bottom:1px solid var(--rb-border); padding:.6rem 0 .2rem 0; margin-bottom:.2rem; }}
-.rb-agenda-day.rb-is-today {{ border-bottom:3px solid var(--rb-accent); }}
+.rb-agenda-day.rb-is-today {{ border-bottom:3px solid var(--rb-heading); }}
 /* "My calendars": the whole row is the target (not just the small box), and a calendar that is on is
    filled with its color and ticked. */
 [class*="st-key-calon_"] {{ width:100% !important; margin-bottom:-.8rem; }}
@@ -1908,7 +1947,7 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
   margin-bottom:.4rem; display:flex; gap:.35rem; align-items:baseline; }}
 .rb-dayhead b {{ color:var(--rb-heading); font-size:1.05rem; }}
 .rb-dayhead .rb-muted {{ margin-left:auto; font-size:.75rem; }}
-.rb-dayhead.rb-is-today {{ border-bottom:3px solid var(--rb-accent); }}
+.rb-dayhead.rb-is-today {{ border-bottom:3px solid var(--rb-heading); }}
 .rb-empty {{ font-size:.8rem; padding:.2rem 0; }}
 .rb-pagehint {{ color:var(--rb-muted); margin:0 0 .35rem 0; }}
 .st-key-home_links [data-testid="stPageLink"] p {{ white-space:normal; }}
@@ -1995,14 +2034,14 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 /* "Needs attention" under the header on every page: one line of counts for the day being looked at. */
 .rb-strip {{ display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .5rem; padding:.4rem .7rem;
   margin:-.35rem 0 .7rem 0; border-radius:8px; background:var(--rb-surface); border:1px solid var(--rb-border);
-  border-left:6px solid var(--rb-accent); color:var(--rb-ink); font-size:.9rem; line-height:1.4; }}
+  border-left:6px solid var(--rb-heading); color:var(--rb-ink); font-size:.9rem; line-height:1.4; }}
 .rb-strip.rb-strip-ok {{ border-left-color:{C.GREEN}; }}
 .rb-strip .rb-strip-day {{ font-weight:700; color:var(--rb-heading); margin-right:.2rem; }}
 .rb-strip .rb-strip-item {{ display:inline-flex; gap:.3rem; align-items:baseline; white-space:nowrap; }}
 .rb-strip .rb-strip-item + .rb-strip-item::before {{ content:"·"; color:var(--rb-muted); margin-right:.2rem; }}
 .rb-strip b {{ color:var(--rb-heading); }}
 .st-key-rb_strip {{ padding:.3rem .6rem; margin:-.35rem 0 .5rem 0; border-radius:8px; background:var(--rb-surface);
-  border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); }}
+  border:1px solid var(--rb-border); border-left:6px solid var(--rb-heading); }}
 .st-key-rb_strip [data-testid="stMarkdownContainer"] p {{ margin:0; }}
 .st-key-rb_strip button {{ min-height:2.25rem !important; padding:.15rem .7rem !important; border-radius:999px !important;
   font-weight:700 !important; }}
@@ -2074,14 +2113,15 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 @media (max-width: {access.PHONE_MAX_PX}px) {{ .rb-overlay .rb-board {{ min-width:0; table-layout:auto; }}
   .rb-ov-nav {{ display:none !important; }} }}
 .rb-overlay .rb-cell {{ font-size:.82rem; }}
-/* An orange edge, wider than a calendar's own, says a cell needs something or has a conflict (in words too). */
+/* An orange edge, wider than a calendar's own, says a cell needs someone or something (in words too); a conflict
+   has its dashed outline (.rb-cell.rb-conflict). */
 .rb-cell.rb-needs {{ border-left:6px solid var(--rb-accent); }}
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
 /* Conflicts: the bottom line first (how many are yours to decide, what to fix first, the rest waiting on others),
    then a card per item that leads with what to do. Words and marks carry the meaning; borders use the page's own
    colors. */
 /* Streamlit pulls each text block up by the 1rem gap under it, so these margins are the spacing seen. */
-.st-key-rb_bluf {{ border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); border-radius:8px;
+.st-key-rb_bluf {{ border:1px solid var(--rb-border); border-left:6px solid var(--rb-heading); border-radius:8px;
   background:var(--rb-surface); color:var(--rb-ink); padding:.6rem .95rem .65rem; margin:.1rem 0 .9rem 0; }}
 .st-key-rb_bluf:has(.rb-bluf-ok) {{ border-left-color:{C.GREEN}; }}
 .rb-bluf-line {{ font-weight:700; font-size:1.06rem; line-height:1.45; margin:0; }}
@@ -3202,6 +3242,44 @@ def kind_line(ev, cals) -> str:
     return " · ".join(x for x in (dept if dept.casefold() not in named else "", type_label(ev)) if x)
 
 
+MARK_OUT_SKIP = ("time off", "banner", "meeting")  # nothing to cover: time off, a day's banner, a meeting
+
+
+def mark_out_ids(ctx: Context, ev) -> list[str]:
+    """Who Details offers "Mark … out" for, to a role that assigns: each person on staff on this booking (never a
+    volunteer: the volunteer team covers their spots), while it hasn't ended. The link opens Someone called out
+    (views/callout.py) on them and the day, to mark them out of every shift then at once and find who could
+    cover each. Someone who said they can't make it is off the booking already (planning._apply_declines)."""
+    if not ctx.can("assignments") or PAGES.get("callout") is None:
+        return []
+    if str(ev.get("status") or "") == "cancelled" or str(ev.get("event_type") or "") in MARK_OUT_SKIP:
+        return []
+    from .todo import now_for
+    if pd.Timestamp(ev["end"]) <= pd.Timestamp(now_for(ctx.snap.mode, today(ctx))):
+        return []  # over: there is nothing left to miss
+    staff = ctx.snap.staff
+    if staff is None or staff.empty:
+        return []
+    listed = set(staff.loc[staff["role"] != "volunteer", "staff_id"].astype(str))  # callout.people_list's people
+    vols = set(ctx.volunteer_ids)
+    return [s for s in dict.fromkeys(str(x) for x in (ev.get("staff") or [])) if s in listed and s not in vols]
+
+
+def _mark_out_links(ctx: Context, ev, key: str) -> None:
+    """ "Mark Pat E. out" for each person mark_out_ids gives, side by side, wrapping between links (one box, so a
+    booking with more or fewer people never shifts what is under it)."""
+    ids = mark_out_ids(ctx, ev)
+    if not ids:
+        return
+    day = max(pd.Timestamp(ev["start"]).date(), today(ctx)).isoformat()
+    with st.container(horizontal=len(ids) > 1, gap="small", key=f"rb_markout_{wkey(key, ev['event_id'])}"):
+        for sid in ids:
+            name = people.short_name(ctx.staff_name(sid))
+            # No help= : Streamlit draws a page link with help twice (one copy 0 by 0), so a reader met it twice.
+            st.page_link(PAGES["callout"], label=f"Mark {name} out", icon=":material/person_off:",
+                         query_params={"person": sid, "day": day})
+
+
 def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     """Full details for one event: what, when, where, who, any problems with a fix, and links. `fit`: shown on its
     own, so a booking that needs someone gets its best fit first (status_panel)."""
@@ -3265,6 +3343,7 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
                      else "Offer this shift to people", icon=":material/campaign:",
                      query_params={"offer": str(ev["event_id"])})
+    _mark_out_links(ctx, ev, key)
     # The Salesforce offerings this row shows (each booking once: their sign-ups are on this row).
     sold = [ctx.by_id[h] for h in ctx.twin_pairs.get(ev["event_id"], ()) if h in ctx.by_id]
     if ctx.can("change_requests") and PAGES.get("prepare") is not None:
@@ -4513,14 +4592,16 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         text=alt.ExprRef(f"{room} >= datum.wmin ? '' : {fit_expr(room_after, n_after, 'a', 'wa')}"),
     ).encode(x="e:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
     layers = [bars, accent]
-    if now_shown:  # over the bars, under their words
+    if now_shown:  # over the bars, under their words; navy (light blue in dark mode): orange means "needs people"
         now_df = pd.DataFrame({"t": [pd.Timestamp(now).isoformat()], "tag": [f"Now {rules.fmt_time(now)}"]})
-        layers.append(alt.Chart(now_df).mark_rule(color=C.ORANGE, strokeWidth=2).encode(x="t:T"))
+        layers.append(alt.Chart(now_df).mark_rule(color=pal()["heading"], strokeWidth=2).encode(
+            x="t:T", tooltip=[alt.Tooltip("tag:N", title=" ")]))
     layers += [labels, after]
     chart = style_chart(alt.layer(*layers).properties(height=alt.Step(height_step))).configure_view(stroke=None)
     counts = calendar_counts(pd.DataFrame({"cals": [[it["cal"]] for it in items]}))
     alt_text = (f"Timeline for {day:%A, %B} {day.day}, from {rules.fmt_time(lo)} to {rules.fmt_time(hi)}: "
                 + "; ".join(f"{calendars.label(c)}, {n} item{'s' if n != 1 else ''}" for c, n in counts.items())
+                + (f". A line across it marks now, {rules.fmt_time(now)}" if now_shown else "")
                 + ". For the same day as a list, choose Show schedules as: Lists in Accessibility & display.")
     widget = f"tl-{page}-{day}-{nonce('tl-' + page)}"
 

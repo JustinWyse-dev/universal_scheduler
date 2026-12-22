@@ -8,6 +8,10 @@ administrator's words sit in one collapsed box, for the roles that plan and an a
   one). The only strings allowed the word are the two word lists that match two spellings of a group's name,
   which are never shown.
 - The pages run through Streamlit's AppTest on the invented sample, with data/raw/ pointed at an empty folder.
+- No codes and no setting names on any page, for any role (the end of this file): every word a page shows or
+  reads aloud (text, captions, labels, hover text, options, tables) is scanned, less the administrator's box on
+  About the data and the bookings' own words (a title such as "PB - Winter Session 1" is how NAC names it, and a
+  rule's source document "EQ manual" is too).
 
 prepare-files-real and colors-logo-mark-out add to this file.
 """
@@ -17,13 +21,14 @@ import ast
 import html
 import re
 import tomllib
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from roundup import config as C
-from roundup import sampleshift
+from roundup import catalog, data, overlay, sampleshift, ui
 from roundup.views import health
 
 from .test_pages import errors, run_page
@@ -299,6 +304,18 @@ def test_an_admin_viewing_as_a_staff_member_gets_the_administrators_box():
                                                       "Lodge & operations", "Group reservations"))
 
 
+def test_about_the_data_says_to_confirm_in_words_never_the_catalogs_marker(monkeypatch):
+    """The catalog marks a rule, an allowed overlap or a shared pool TO CONFIRM until NAC signs off; About the data
+    says "To confirm" (as Conflicts does), and a source not named yet "not confirmed yet"."""
+    at = run_page(monkeypatch, "health", "Program manager")
+    assert errors(at) == []
+    words = page_words(at)  # the administrator's box (setting names, the config's own marker) left out
+    assert not [w for w in words if "TO CONFIRM" in w]
+    assert "Status: ⚠︎ To confirm" in words and "Status: ✔︎ Confirmed" in words
+    assert "Source: NAC staffing rules (which document: not confirmed yet)" in words
+    assert health._status_words("TO CONFIRM") == "To confirm" and health._status_words("confirmed") == "Confirmed"
+
+
 def test_the_sample_moved_to_follow_today_reads_as_data_sample_never_a_temp_folder(tmp_path):
     moved = tmp_path / sampleshift.COPIES / "a1b2c3-w2"
     out = health.folder_html(SimpleNamespace(mode="sample", folder=moved))
@@ -321,3 +338,204 @@ def test_setting_names_and_files_wrap_only_after_a_slash_or_an_underscore():
     assert health.code_html("roundup/rules_catalog.toml") == f"{code}roundup/<wbr>rules\\_<wbr>catalog.toml</code>"
     assert health.code_html("/refresh-data") == f"{code}/refresh-data</code>"  # nothing before its "/"
     assert health.code_html("nac.skiboard@") == f"{code}nac.skiboard@</code>"
+
+
+# ---------------------------------------------------------------------------
+# No codes and no setting names on any page, for any role
+# ---------------------------------------------------------------------------
+SCAN_PAGES = ("home", "find", "calendar", "programs", "needs", "callout", "my", "my-availability", "team", "assign",
+              "prepare", "availability", "sales", "conflicts", "staff", "resources", "health")
+SCAN_ROLES = tuple(r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE)  # the TV board has tests/test_tv.py
+# Roundup's own codes: programs (and their other spellings), departments' tags and ski resorts.
+CODES = sorted({*C.PROGRAMS, *C.PROGRAM_CODE_ALIASES, *C.SKI_RESORTS,
+                *(d["tag"] for d in C.DEPARTMENTS.values() if d["tag"].isalpha())}, key=len, reverse=True)
+CODE = re.compile(r"(?<![\w-])(" + "|".join(CODES) + r")(?![\w-])")
+# A setting's or a table's name (DATA_MODE, rule_settings), a module, a file or a folder.
+SETTING = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b"
+                     r"|\b[\w.-]+\.(?:py|toml|csv|json|xlsx|db)\b|\broundup\.[a-z_]+|\bconfig\b"
+                     r"|data/raw|data/sample|data_private|assets/|\.streamlit")
+# A code beside its program's name says what it is: "Snowshoeing (SS)" (ui.program_words, Details), and the
+# Calendar's "SS · Snowshoeing". So does one shown as an example of what to type into Find. The ski audit's labels
+# (AUD-01 to AUD-12, SKI-PREF-01 to 03) are names of their own and never match CODE (unless the owner says no).
+NAMED = [form.format(code=code, name=p["name"]) for code, p in C.PROGRAMS.items()
+         for form in ("{name} ({code})", "{code} · {name}")]
+EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
+# Codes Roundup still writes on a page, each to be fixed with ui.program_words: (page, words beside the code). The
+# scan fails on an entry no page needs any more, so each comes off this list with its fix. None are left.
+NOT_YET: set[tuple[str, str]] = set()
+# The roles that plan read where the data's folder is, beside its mode on About the data (health._admin_words); a
+# staff member or volunteer never does, so for them the scan finds it.
+FOR_PLANNERS = {("health", "Folder: ")}
+# Words of a proto that are on screen or read aloud (never an id, a key, an icon's name, an address or a script).
+SHOWN_FIELDS = {"body", "label", "help", "placeholder", "options", "content", "value", "caption", "delta"}
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+class _Words(HTMLParser):
+    """The text of an HTML snippet (a space where a tag was, so two cells never run together), and what it reads
+    aloud or shows on hover (title, aria-label, alt); never what is hidden from both (an icon drawn from its name,
+    icons.icon: aria-hidden), nor a style or a script."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text: list[str] = []
+        self.said: list[str] = []
+        self._hidden = 0  # tags open inside a hidden one
+
+    def handle_starttag(self, tag, attrs):
+        if tag in VOID:
+            return
+        if self._hidden or tag in ("style", "script") or dict(attrs).get("aria-hidden") == "true":
+            self._hidden += 1
+            return
+        self.said += [v for k, v in attrs if k in ("title", "aria-label", "alt") and v]
+
+    def handle_endtag(self, tag):
+        if tag not in VOID and self._hidden:
+            self._hidden -= 1
+
+    def handle_data(self, text):
+        if not self._hidden:
+            self.text.append(text)
+
+
+def _shown_words(text: str) -> list[str]:
+    """What a reader gets of one string of a page: markdown with HTML in it as one text, then its hover and spoken
+    words; no icon names (":material/person_off:", or an icon's own HTML), no word joiners."""
+    text = re.sub(r":material/[a-z_]+:", " ", text.replace("<wbr>", ""))
+    words = _Words()
+    words.feed(text)
+    words.close()
+    out = [re.sub(r"\\([\\`*_{}\[\]()#+\-.!$])", r"\1", t).replace("**", "") for t in (" ".join(words.text),
+                                                                                       *words.said)]
+    return [" ".join(t.replace("\u00a0", " ").replace("\u2060", "").replace("\u200b", "").split()) for t in out
+            if t.strip()]
+
+
+def _proto_words(msg, out: list[str]) -> None:
+    for field, value in msg.ListFields():
+        many = getattr(field, "is_repeated", None)
+        many = field.label == field.LABEL_REPEATED if many is None else many
+        values = list(value) if many else [value]
+        if field.type == field.TYPE_MESSAGE:
+            for v in values:
+                _proto_words(v, out)
+        elif field.type == field.TYPE_STRING and field.name in SHOWN_FIELDS:
+            out += [v for v in values if v]
+
+
+def page_words(at) -> list[str]:
+    """Every piece of text the page shows or reads aloud: each element's words, hover text and options, each
+    table's columns and cells ("Programs: AR, CY"). Leaves out the administrator's box on About the data (setting
+    names are its point) and custom components (they draw their own words: the calendar, the boards' clicks)."""
+    out: list[str] = []
+
+    def walk(node) -> None:
+        kind = type(node).__name__
+        if kind == "Expander" and node.label == health.ADMIN:
+            return
+        if kind == "Dataframe":
+            frame = node.value
+            out.extend(f"{col}: {cell}" for row in frame.astype(str).to_dict("records") for col, cell in row.items())
+            out.extend(str(c) for c in frame.columns)
+        elif kind not in ("UnknownElement",) and hasattr(getattr(node, "proto", None), "ListFields"):
+            found: list[str] = []
+            _proto_words(node.proto, found)
+            out.extend(w for text in found for w in _shown_words(text))
+        for child in getattr(node, "children", {}).values():
+            walk(child)
+
+    walk(at._tree)
+    return out
+
+
+@pytest.fixture(scope="module")
+def data_words() -> list[str]:
+    """The bookings' and people's own words, longest first: titles ("PB - Winter Session 1", Time blocks' "PB ·
+    Winter Session 1"), programs, groups, places, rooms, vehicles, horses, names, and the seed's duties. A code in
+    one is how NAC wrote it, not Roundup."""
+    import json
+    old = (C.DATA_MODE, C.SF_MODE)
+    C.DATA_MODE, C.SF_MODE = "sample", ""
+    try:
+        snap = data.load_snapshot()
+    finally:
+        C.DATA_MODE, C.SF_MODE = old
+    ev = snap.events
+    words = {str(x) for col in ("title", "program", "group_name", "location") for x in ev[col].dropna()}
+    words |= {str(x) for col in ("rooms", "vehicles", "equipment") for xs in ev[col] for x in (xs or [])}
+    words |= {str(x) for x in snap.resources["name"]} | {str(x) for x in snap.staff["name"]}
+    words |= {overlay._short(e) for e in ev.to_dict("records")}
+    seed = json.loads((C.SAMPLE_DIR / "store_seed.json").read_text(encoding="utf-8"))
+    words |= {str(r.get(k) or "") for table in ("duties", "availability_requests", "horses") for r in seed.get(table, [])
+              for k in ("title", "location", "name")}
+    # The documents a rule comes from, by NAC's own names for them ("EQ manual (Sept 2025)").
+    words |= {r.source for r in catalog.rules().values()} | {a.source for a in catalog.allowed()}
+    return sorted((w for w in words if len(w.strip()) >= 2), key=len, reverse=True)
+
+
+def codes_in(text: str, data_words: list[str] = ()) -> list[str]:
+    """The codes a piece of text shows on their own: none beside its program's name, inside a booking's own words
+    or as an example to type."""
+    for words in (*NAMED, *data_words):
+        text = text.replace(words, " ")
+    return CODE.findall(EXAMPLE.sub(" ", text))
+
+
+def settings_in(text: str) -> list[str]:
+    return SETTING.findall(text)
+
+
+def test_the_scan_finds_codes_and_setting_names_and_leaves_names_alone():
+    """The scan itself: a code alone or a setting's name is found; a code beside its name, in a booking's own
+    title, or one of the ski audit's labels is not."""
+    assert codes_in("Adaptive bikes: 8 (CY, MTB)") == ["CY", "MTB"]
+    assert codes_in("Programs: AR, OC") == ["AR", "OC"] and codes_in("Rec · REC") == ["REC"]
+    assert codes_in("Cycling (CY) and Mountain Biking (MTB)") == []
+    assert codes_in(ui.program_words(["CY", "MTB", "SSH"])) == []
+    assert codes_in("SS · Snowshoeing") == [] and codes_in('A program code such as "IC" works too.') == []
+    assert codes_in("PB - Winter Session 1 · 3:45 PM", ["PB - Winter Session 1"]) == []
+    assert codes_in("AUD-01 · Booked in Salesforce, not on the ski sheet; SKI-PREF-02 · Preferred instructor") == []
+    assert settings_in("Set ROUNDUP_SHOW_VOLUNTEER_NAMES in roundup/config.py") == [
+        "ROUNDUP_SHOW_VOLUNTEER_NAMES", "config.py"]
+    assert settings_in("the rule_settings table, data/raw, the config and staff.csv") == [
+        "rule_settings", "data/raw", "config", "staff.csv"]
+    assert settings_in("Pick a person. Ski & Snowboard, 9:00 AM–5:00 PM (2 of 3 volunteers).") == []
+    # What a page's markdown reads: its text, and its hover and spoken words, never its tags or icon names.
+    assert _shown_words("<span title='Cycling (CY)'>:material/pedal_bike: <b>CY</b>&nbsp;bikes</span>") == [
+        "CY bikes", "Cycling (CY)"]
+    assert _shown_words('<span class="rb-ms" aria-hidden="true">check_circle</span> Ready<br>'
+                        "<table><tr><td>AR</td><td>OC</td></tr></table>") == ["Ready AR OC"]
+
+
+def test_program_words_name_each_program_in_full_with_its_code_once():
+    assert ui.program_words(["CY", "MTB"]) == "Cycling (CY) and Mountain Biking (MTB)"
+    assert ui.program_words(["PS", "WS", "OC"]) == "Paddle Sports (PS), Water Sports (WS) and Outdoor Climbing (OC)"
+    assert ui.program_words(["SSH"]) == "Snowshoeing (SS)" and ui.program_words(["*"]) == "Every program"
+    assert ui.program_words(["XYZ"]) == "XYZ" and ui.program_words([]) == ""
+
+
+def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_words):
+    """Every page as every role: no program, department or resort code on its own, and no setting's name, file,
+    folder or module (the administrator's box on About the data is the one place for those)."""
+    codes, settings, used = [], [], set()
+    for role in SCAN_ROLES:
+        for page in SCAN_PAGES:
+            at = run_page(monkeypatch, page, role)
+            assert errors(at) == [], (page, role)
+            for text in dict.fromkeys(page_words(at)):
+                known = {k for k in NOT_YET if k[0] == page and k[1] in text}
+                found = codes_in(text, data_words)
+                if found and known:
+                    used |= known
+                elif found:
+                    codes.append(f"{page} as {role}: {found} in {text[:160]!r}")
+                hit = settings_in(text)
+                theirs = {k for k in FOR_PLANNERS if ui.role_plans(role) and k[0] == page and k[1] in text}
+                if hit and theirs:
+                    used |= theirs
+                elif hit:
+                    settings.append(f"{page} as {role}: {hit} in {text[:160]!r}")
+    assert codes == []
+    assert settings == []
+    assert (NOT_YET | FOR_PLANNERS) - used == set(), "fixed: take these off NOT_YET"

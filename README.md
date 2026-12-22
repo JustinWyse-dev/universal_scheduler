@@ -270,9 +270,11 @@ on-call instructors are along the bottom.
   the clock, "Live · refreshed" gives the time of the last reload, and "Last change in Roundup" the time
   of the last change made in Roundup today. With reduce motion on (the app setting, the screen's own
   setting or `&motion=reduce` in the address) it steps from page to page instead of scrolling.
-- A lesson or shift changed in Roundup says "Just updated" for a few minutes (`TV_UPDATED_MINUTES`), and
-  a shift someone picked up says "Just filled", never by whom. A change made in Roundup is on the wall at
-  its next reload.
+- While it is up, the board marks what changed for a few minutes (`TV_UPDATED_MINUTES`): "Just updated" on a
+  lesson or shift that changed (its time or place too) or is new, and one line for what left and why
+  ("Cancelled", "Moved: …, now Tomorrow 10:00 AM", "Off the schedule"; on the band "Just filled" or "No longer
+  needed"), never who made the change. A change made in Roundup is on the wall at its next reload. A board
+  opened fresh (or after midnight, or after the sample starts over) marks nothing.
 - It stays up on its own. After Roundup is updated it switches to the new version by itself. A reload that
   fails keeps the last board on the wall, and a board that has stopped reloading (the server or the network
   is down) says "Not refreshed since 4:25 PM" in place of "Live · refreshed", and comes back by itself once
@@ -288,9 +290,11 @@ on-call instructors are along the bottom.
   coming days, counted, and whom to ask: the volunteer team for volunteer spots, a program manager for an
   instructor or staff. A shift a program manager offered in Roundup says "Offered on Home", never to whom,
   and leaves the list once someone takes it; only then does the band say the people asked pick it up on
-  their Home page.
+  their Home page. It also counts the ski team's front- and back-of-house shifts still short of volunteers
+  ("Needs 2 volunteers · Tomorrow morning"), never naming anyone. The footer counts lessons and trainings
+  apart.
 - It says when the ski sheet behind it is older than `TV_STALE_MINUTES` (real data only). The sample's
-  invented "as of" date isn't shown, so a live board never looks old.
+  "as of" (midnight today) isn't shown, so a live board never looks old.
 - Only instructor names, rider initials and horse names appear: never notes, support needs, other
   equipment or contact details, and volunteers are counted, not named. A horse is named only if it is on
   the horse roster.
@@ -549,9 +553,9 @@ The step-by-step guide for the Salesforce admin and IT, with the go / no-go chec
 
 ## Still to confirm with NAC staff
 
-Rules marked **TO CONFIRM** in `roundup/rules_catalog.toml` (listed on About the data): which document
-each HR rule comes from, the arena's horse limit, housekeeping's turns a day, the bike pool sizes, how
-many days out an unfilled volunteer spot is flagged, and the instructor level names. Values marked
+Rules marked **TO CONFIRM** in `roundup/rules_catalog.toml` (listed on About the data as "To confirm"):
+which document each HR rule comes from, the arena's horse limit, housekeeping's turns a day, the bike
+pool sizes, how many days out an unfilled volunteer spot is flagged, and the instructor level names. Values marked
 **TO CONFIRM** in `roundup/config.py`: season boundaries, which programs run in which
 season, support-level staffing ratios, whether individual lessons count toward the per-block program
 limit, whether "Park City Mountain Village" means McGrath Mountain Center, ski lesson and shift times

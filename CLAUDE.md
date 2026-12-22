@@ -183,13 +183,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`ui.decisions_due`) count every rule's hits that are yours to decide (Group reservations, which runs no
   rule, gets no number). Tests: `tests/test_conflict_controls.py`, `tests/test_conflicts_yours.py`.
 - **TV board live**: `views/tv.py` reloads every `TV_REFRESH_SECONDS`; `tv.track` compares each reload
-  with the last, so a lesson or shift changed in Roundup says "Just updated" (on the ski board a change of type
-  or resort does too; `tv.PICTURE` goes up whenever `tv._row_key` changes shape, so a picture from older code marks
-  nothing) and a shift picked up says "Just filled" (never by whom) for `TV_UPDATED_MINUTES`; under the clock, "Last change in Roundup"
-  (`Store.last_change`). It always shows now: today on Utah's clock (`data.mountain_now`), in both modes;
-  `?day=` never moves it, and after the day's last lesson it shows the next day with lessons within
-  `TV_LOOK_AHEAD_DAYS`, labelled "Tomorrow" or "Next". Sample mode hides the invented schedule's "as of"
-  date. `/home` opens Home (Home is the first page, at `/`; `app.page_home_address`). A write in Roundup
+  with the last (people, needs, time and place; on the ski board type and resort too; `tv.PICTURE` goes up whenever
+  `tv._row_key` changes shape, so a picture from older code marks nothing), so for `TV_UPDATED_MINUTES` a lesson or
+  shift that changed or is new says "Just updated" (two marked shifts show on the band whatever their day), a lesson
+  that left the board says why on a line under the header ("Cancelled", "Moved: …, now Tomorrow 10:00 AM", "Off the
+  schedule") and a shift that left the band says "Just filled", "Cancelled", "Moved" or "No longer needed"
+  (`tv.Gone`), never by whom; one that is over or folded into its twin (`tv.folded_in`) says nothing, and a first
+  look (another store, board day or date) marks nothing. Under the clock, "Last change in Roundup"
+  (`Store.last_change`) once something changed today, nothing before. It always shows now: today on Utah's clock
+  (`data.mountain_now`), in both modes; `?day=` never moves it, and after the day's last lesson it shows the next
+  day with lessons within `TV_LOOK_AHEAD_DAYS`, labelled "Tomorrow" or "Next". Sample mode hides the sample's
+  "as of". `/home` opens Home (Home is the first page, at `/`; `app.page_home_address`). A write in Roundup
   reaches the wall at its next refresh (`ui.load_planned` reads the plans and their fingerprint as one picture,
   `Store.reading`); each refresh opens the store once and draws `views/tv.wall` (pure: it never changes the
   cached snapshot). It stays up: after a code pull it reruns the whole app once, when the new code is the same
@@ -218,16 +222,21 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `REBUILT` are the two copies of the ski sheet and of the ski bookings in snapshots/, made again in every world
   from its own files (`sampleshift.ski_snapshots`, never in the world id): six hours apart, the second at the
   world's "as of", the first with changes to the lessons just ahead taken back out (a Deer Valley swap 24 to 48
-  hours out for AUD-12, one past 54 hours and a Canyons swap that aren't, and Salesforce changes). The
-  world is built once a week in `<temp>/roundup-sample/<world id>-<tiling code>-<first Monday>-<last Monday>`,
-  with its own store seed (`store_seed-<code digest>.json`, planted the week after today's) and rule results
+  hours out, or else the soonest within 24 hours, for AUD-12, so none as of a Saturday or Sunday midnight; one past
+  54 hours and a Canyons swap that aren't; a lesson booked an hour before the "as of"; and Salesforce changes).
+  In sample mode every source is "as of" midnight today in Utah (`sampleshift.as_of_today`; data/sample read in
+  place too, `data.load_snapshot`) and goes out of date by the same rule as real data (`data.source_times`, by
+  Utah's clock). The world is built once a day in
+  `<temp>/roundup-sample/<world id>-<tiling code>-<first Monday>-<last Monday>-<day>`, as of that midnight, and
+  nothing in it is booked or asked after its "as of" (`sampleshift._follow_clock`), with its own store seed
+  (`store_seed-<code digest>.json`, planted the week after today's) and rule results
   worked out from it. The seed's van draft never goes on what the rules take for the van's own trip
   (`rules.same_trip`), so a seed planted on an A week has none. Seasons (`config.SKI_SEASON`, `SEASONS`) still
   go by the real date. Turn it off with `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`
   (`config.SAMPLE_FOLLOWS_TODAY`); `tests/conftest.py` turns it off, so tests see the committed dates. Every
   organization the sample invents is "Sample ..." (a school "... (sample)"), and nothing in data/sample says
   "demo"; the planted availability requests are named from their first day.
-  Tests: `tests/test_sampleshift.py`, `tests/test_sample_names.py`.
+  Tests: `tests/test_sampleshift.py`, `tests/test_sample_names.py`, `tests/test_real_clock.py`.
 - **Salesforce**: `roundup/salesforce/`. `gateway.SalesforceReader` is the one interface, with three
   backends: `sample.py` (JSON fixtures in `data/sample/salesforce/`, written by
   `roundup.sample_data`), `snapshot.py` (today's Metabase CSVs, renamed through the mapping) and
@@ -425,8 +434,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   it shows the next day with lessons. Salesforce ski lessons booked with no lesson on the sheet are logged
   (`views/tv.note_unmatched`: counts by campaign title, once per change), never shown. On `?board=tv` each booking
   shows once (`tv.one_each`, which is `twins.fold`), and "Shifts to pick up" carries what a hidden Salesforce twin
-  still needs. Only horses on the roster are named as horses (`tv.horse_names`). `?board=tv`'s band says whom to
-  ask (`views/tv.how_to_help`: the volunteer team for volunteer spots, a program manager for an instructor
+  still needs. Only horses on the roster are named as horses (`tv.horse_names`). The every-program band also lists
+  the ski team's front- and back-of-house shifts still short (`tv.ski_shifts`: the rows Open needs' Volunteers tab
+  lists, one each), counted ("Needs 2 volunteers", "Tomorrow morning"), never named, when Ski & Snowboard is shown;
+  volunteer needs read "Needs N volunteers" everywhere on the wall. An address whose `programs=` names none Roundup
+  knows shows every program and says so under the title (`views/tv.SCOPE_NOTE`). With real data, a day past where
+  Roundup's copy stops says it "isn't loaded yet". The footer counts trainings apart from lessons. `?board=tv`'s
+  band says whom to ask (`views/tv.how_to_help`: the volunteer team for volunteer spots, a program manager for an instructor
   or staff); only with a shift offered in Roundup on it does it say to pick it up on Home and show Home's
   short address: `TV_HOME_ADDRESS` (env `ROUNDUP_TV_HOME_ADDRESS`), else the board's own address (with
   sample data or sign-in on only), never this computer's. Settings `TV_*` and `SKI_TV_*` in `config.py`. Only
@@ -513,12 +527,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Salesforce's admin" with Done in Salesforce, Turned down and Send again (`prepare.MARKS`). A file refused for
   old data says to ask the Roundup administrator (`common.ASK_REFRESH`), never a command. Roundup never applies
   a change, and no file holds a volunteer's name, a contact or a rider's full name. Prepare files has no
-  pretend clock (`check_clock`'s `prep_pretend` is left for the sample's real clock to remove). Tests:
+  pretend clock: `check_clock` is Utah's clock in both modes. Tests:
   `tests/test_exports.py` (a file refused for old data too), `tests/test_change_requests_flow.py`.
 - **About the data** (`views/health.py`) speaks plainly to every role: setting names, files, folders and
   commands sit only in its closed "For the Roundup administrator" box (`health._for_admin`), drawn for the
-  roles that plan and an admin, never a staff member or volunteer; the moved sample reads "data/sample, moved
-  forward to follow today" (`health.folder_html`). Its rules table puts a ski rule's label before its name; the
+  roles that plan and an admin, never a staff member or volunteer; the moved sample reads "data/sample, its two
+  weeks repeated to follow today" (`health.folder_html`); the catalog's TO CONFIRM reads "To confirm"
+  (`health._status_words`), as on Conflicts. Its rules table puts a ski rule's label before its name; the
   administrator's box lists the ski files with their import kinds, snapshots/, the `[[ski_checkoff]]` tables and
   the ski switches, each on or off (`ROUNDUP_MATCH_KEY` only as set or not set). Tests: `tests/test_words.py`,
   `tests/test_catalog.py`.
@@ -681,8 +696,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   member free for an open need says "I can take this" in Open needs, a volunteer "I can help" in Details
   (`ui._volunteer_hand`). A program manager's and Leadership's To do gets "Assign Sky L. to …" (`todo._hands`,
   one row with a shift someone can't make) and Who could cover lists them first; the volunteer team's To do and
-  the spot's pop-up offer it to the volunteers who said they can help, counted, never named. Tests:
-  `tests/test_callout.py`.
+  the spot's pop-up offer it to the volunteers who said they can help, counted, never named. Details offers "Mark
+  Pat E. out" for each person on staff on a booking still to come (`ui.mark_out_ids`: a role that assigns; never a
+  volunteer, time off, a banner, a meeting, or a cancelled or ended booking), opening `/callout?person=&day=` (never
+  a day before today). Tests: `tests/test_callout.py`, `tests/test_mark_out.py`.
 - **Open needs page**: `views/needs.py` draws what `roundup/needs.py` works out. Ranges are
   `needs.RANGES` (The day, This week to Sunday, Next week Monday to Sunday, Next 14 days; `range_days`);
   What needs people and Volunteers open on Next 14 days. The Volunteers tab lists every short volunteer
@@ -831,18 +848,24 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`resources.known_table`): the ID only beside a name it differs from ("Bus 05 (B05)"), never where each was
   found. `tests/test_words.py` fails on "demo" in any string a person could read under
   `roundup/` (Python and TOML) or in app.py; identifiers, comments, docstrings and `ROUNDUP_DEMO_*` names are
-  left alone. A new check of the words on screen goes in that file.
+  left alone. It also runs every page as every role and fails on a program, department or resort code alone
+  (`ui.program_words` names a program in full with its code) or a setting's name, file or folder outside About the
+  data's administrator box (the roles that plan also see the data's folder beside its mode); `NOT_YET` lists the
+  codes still to fix. A new check of the words on screen goes in that file.
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
-  accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
-  signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in
-  `tests/test_branding.py`. The top bar (`roundup/brand.py`) holds NAC's logo, Roundup's mark (a calendar in a
-  cowboy hat on a bucking bronco, swinging a lasso; the drawing alone, no tile, nearly the bar's height,
-  cropped to `brand.ART_BOX`; the tab icon is the SVG drawn at 192px) and the word, then a live corner
+  accent only (never a tint or text background), and it means "needs people" only: a conflict has its own look
+  (`theme.CONFLICT`, dashed where it is a box), and today, the page you're on and something due are navy
+  (`--rb-heading`); `tests/test_branding.py` reads every rule of the page's CSS for orange. Splore Green
+  `#718F40`. WCAG AA contrast; never signal by color alone (status icons, labels and borders too). Notes in
+  `docs/BRANDING.md`; tests in `tests/test_branding.py`. The top bar (`roundup/brand.py`) holds NAC's logo,
+  Roundup's mark (a calendar in a cowboy hat on a bucking bronco, swinging a lasso; the drawing alone, no tile,
+  nearly the bar's height, cropped to `brand.ART_BOX`; the tab icon is the SVG drawn at 192px) and the word, then a live corner
   (`brand.now_html`, `now_script`): the date and time on Utah's clock, and Park City's temperature with an
   icon from the National Weather Service's hourly forecast (`brand.WEATHER_URL`, no key). Each browser asks
   for the weather itself and keeps it `brand.WEATHER_MINUTES` in its own storage, so Roundup's server still
   reads only files; it hides when no reading is under three hours old. Under 1100px only the time and
-  temperature show; on a phone, none.
+  temperature show; on a phone, none. Under 400px both logos and the word get smaller in two steps
+  (`ui.LOCKUP_NARROW`, `html:root`); NAC's logo is never left out.
 
 ## Refresh procedure
 

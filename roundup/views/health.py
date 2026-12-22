@@ -300,16 +300,17 @@ def _rules_catalog() -> None:
     rules_ = catalog.rules()
     st.caption(f"{ui.plural(len(rules_), 'rule')}: each one's source, whether it is "
                "a conflict or something to check, and the role that may approve an exception on Conflicts. "
-               "“TO CONFIRM” means NAC hasn't signed off on the numbers yet.")
+               "“To confirm” means NAC hasn't signed off on the numbers yet.")
     sev = {"conflict": "⚠︎ Conflict", "check": "ⓘ To check"}
     table = pd.DataFrame([{
         # A ski rule's label first ("AUD-01 · Booked in Salesforce, not on the ski sheet"), as the Audit names it.
         "Rule": f"{r.label} · {r.name}" if r.label else r.name, "What it checks": r.description,
         "Kind": sev.get(r.severity, r.severity),
-        "Programs": ", ".join(r.programs) or "All",
-        "Numbers": ", ".join(f"{k.replace('_', ' ')} {_fmt(v)}" for k, v in r.settings.items()),
-        "Source": r.source, "Exception approved by": r.exception_approver or "—",
-        "Status": ("✔︎ " if r.status == "confirmed" else "⚠︎ ") + r.status} for r in rules_.values()])
+        "Programs": ui.program_words(r.programs) or "All",
+        "Numbers": ", ".join(f"{k.replace('_', ' ')} {ui.program_words(v) if k == 'codes' else _fmt(v)}"
+                             for k, v in r.settings.items()),
+        "Source": _source_words(r.source), "Exception approved by": r.exception_approver or "—",
+        "Status": ("✔︎ " if r.status == "confirmed" else "⚠︎ ") + _status_words(r.status)} for r in rules_.values()])
     st.dataframe(table, hide_index=True, width="stretch", key="health_rules",
                  column_config={"What it checks": st.column_config.TextColumn(width="large"),
                                 "Source": st.column_config.TextColumn(width="medium")})
@@ -319,11 +320,11 @@ def _rules_catalog() -> None:
     if allowed:
         ui.subsection("Allowed overlaps")
         st.markdown("\n".join(f"- **{ui._md(a.description)}** Shown as an approved exception, never a conflict "
-                               f"(approved by {a.approver}; {a.status})." for a in allowed))
+                               f"(approved by {a.approver}; {_status_words(a.status).lower()})." for a in allowed))
     if pools:
         ui.subsection("Shared equipment")
-        st.markdown("\n".join(f"- **{ui._md(p.name)}**: {p.count}, shared by {', '.join(p.programs)} ({p.status})."
-                               for p in pools))
+        st.markdown("\n".join(f"- **{ui._md(p.name)}**: {p.count}, shared by {ui.program_words(p.programs)} "
+                               f"({_status_words(p.status).lower()})." for p in pools))
     if pilots:
         ui.subsection("Pilot programs")
         st.markdown("\n".join(f"- **{ui._md(p.department)}**: {ui._md(p.goal)}"
@@ -331,7 +332,21 @@ def _rules_catalog() -> None:
                                   else " Every check is on.") for p in pilots))
 
 
+def _status_words(status: str) -> str:
+    """A catalog status in words: "Confirmed", else "To confirm" (as Conflicts says it). The catalog's own marker,
+    TO CONFIRM, never shows."""
+    return "Confirmed" if status == "confirmed" else "To confirm"
+
+
+def _source_words(source: str) -> str:
+    """A rule's source, with the catalog's marker in words: "NAC staffing rules (which document: not confirmed
+    yet)"."""
+    return re.sub(r"TO CONFIRM", "not confirmed yet", source, flags=re.IGNORECASE)
+
+
 def _fmt(v) -> str:
+    if isinstance(v, dict):  # "Summer 6, Winter 4", never a Python dict
+        return ", ".join(f"{k} {_fmt(x)}" for k, x in v.items())
     if isinstance(v, (list, tuple)):
         return "–".join(str(x) for x in v) if len(v) == 2 and all(isinstance(x, (int, float)) for x in v) \
             else ", ".join(str(x) for x in v)

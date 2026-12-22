@@ -224,7 +224,7 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
             assign.show_said(ctx, form)
             return
         who = ui.name_or_someone(ctx, staff_id)
-        st.markdown(f"<div class='rb-attn'><span class='rb-kind'>{icons.icon(needs_mod.KINDS[kind]['icon'])} "
+        st.markdown(f"<div class='rb-attn rb-attn-needs'><span class='rb-kind'>{icons.icon(needs_mod.KINDS[kind]['icon'])} "
                     f"{html.escape(needs_mod.KINDS[kind]['head'])}:</span> "
                     f"{html.escape(who[:1].upper() + who[1:])} can't make it</div>", unsafe_allow_html=True)
         free, left = fixes.cover(ev, ctx.snap.events, ctx.snap.staff, ctx.plans, mine=ctx.view.programs,

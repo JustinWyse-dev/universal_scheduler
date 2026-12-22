@@ -735,7 +735,7 @@ def overlay_cell(ctx: ui.Context, it: overlay.Item, cal: str, block: str) -> str
         cls.append(f"rb-st-{worst.key}")
         if worst.problem:
             text = f"{worst.icon}\u00a0{text}"  # the mark never on a line of its own
-    if need or other:
+    if need:  # orange: people short; a word that isn't a status (`other`) stays in words, without the edge
         cls.append("rb-needs")
     if conflict:
         cls.append("rb-conflict")
@@ -1158,7 +1158,7 @@ def day_tiles(ctx: ui.Context, day_live: pd.DataFrame, conflicts: pd.DataFrame, 
             # its help, and in the line in the rail.
             tiles.append({"n": waiting, "icon": "approve", "label": "to approve",
                           "help": f"{avail.label(asks)}." if waiting else "Nothing is waiting for your approval.",
-                          "tone": "o" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""})
+                          "tone": "a" if waiting else "n", "page": "team" if ui.PAGES.get("team") is not None else ""})
     return tiles
 
 
