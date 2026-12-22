@@ -274,7 +274,7 @@ def test_the_ski_board_has_a_day_tab_and_a_tomorrow_button(monkeypatch):
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": "ski", "day": "2026-12-15"})
     assert errors(at) == []
     labels = [t.label for t in at.tabs]
-    assert labels[0] == "Day" and "Today" not in labels
+    assert labels[:2] == ["Audit", "Day"] and "Today" not in labels  # a manager's Audit first (tests/test_ski_audit_tab)
     assert "Flex and offsite · Tue Dec 15:" in _texts(at)
     tv = [b for b in at.get("link_button") if b.proto.label == "Open the TV board"]
     assert tv and f"reloads every {ui.plural(C.TV_REFRESH_SECONDS, 'second')}" in tv[0].proto.help
