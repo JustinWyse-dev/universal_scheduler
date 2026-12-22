@@ -105,11 +105,13 @@ geometric font close to Futura.
   moves to its top strip, which is navy too.
 - The logo is never shown on a light background: it's white. Don't stretch it, add effects, box it or
   redraw it. For a full-color version on white, ask NAC marketing.
-- Roundup's own mark (`assets/roundup-mark.svg`: a calendar in a cowboy hat riding a bucking bronco) follows
-  NAC's logo after a thin white rule, then the word "Roundup". In the bar it is the drawing alone, with no
-  tile and no border, straight on the navy as NAC's logo is, 58px tall (50px on phones) so the horse, the
-  calendar and the hat can be seen. The raised arm, navy on the tile, is light blue there. The browser tab's
-  Roundup icon keeps the navy tile.
+- Roundup's own mark (`assets/roundup-mark.svg`: a calendar in a cowboy hat riding a bucking bronco and
+  swinging a lasso overhead) follows NAC's logo after a thin white rule, then the word "Roundup". In the bar
+  it is the drawing alone, with no tile and no border, straight on the navy as NAC's logo is, 58px tall
+  (50px on phones) so the horse, the calendar, the hat and the lasso can be seen. The roping arm, navy on the
+  tile, is light blue there; the rope is white on both. The horse's tail is one plume, so at bar size it
+  can't be taken for a hand (the owner's ask, Dec 21, 2026). The browser tab's Roundup icon
+  (`assets/roundup-icon.png`, 192px) keeps the navy tile; redraw it from the SVG when the mark changes.
 - After the logos, a thin rule and a live corner: the time over the date (on Utah's clock), then Park City's
   weather, an icon and the temperature over "Park City", from the National Weather Service's hourly forecast.
   White on the navy, in pixels like the word "Roundup". Under 1100px only the time and the temperature; on a

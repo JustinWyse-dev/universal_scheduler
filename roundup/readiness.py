@@ -189,17 +189,21 @@ def place(ev) -> str:
     return str(ev.get("location") or "")
 
 
+# What joins a lesson's initials to its title or to each other: "Ski lesson · K.M. & T.R.", "PB - Q.M., J.S."
+_JOINED = r"\s*(?:[·\-–—&,/+]|\band\b)\s*"
+
+
 def program_and_people(ev, w: dict[str, list[str]]) -> tuple[str, list[str]]:
-    """The title without the participants it already names, and the participants (initials or a head
-    count) to show after the instructor."""
+    """The title without the lesson's initials it names ("Ski lesson" for "Ski lesson · K.M. & T.R."), and the
+    participants to show after the instructor (initials, a head count): each once, so never one the title still
+    names (people.named_in), such as a group in its title or initials it can't take out."""
     title = str(ev.get("title") or "")
     part = [p for p in (w.get("part") or []) if p]
     shown = []
     for p in part:
-        if p in title and people._INITIALS_RE.fullmatch(p):
-            title = re.sub(r"\s*[·\-–]\s*" + re.escape(p), "", title).strip() or title
-            shown.append(p)
-        elif p not in title:
+        if people._INITIALS_RE.fullmatch(p) and people.named_in(p, title):
+            title = re.sub(_JOINED + re.escape(p) + r"(?![A-Za-z])", "", title, count=1).strip() or title
+        if not people.named_in(p, title):
             shown.append(p)
     return title, shown
 
@@ -237,16 +241,17 @@ def volunteers_text(have: int, need: int) -> str:
 
 
 def volunteer_bits(w: dict[str, list[str]], st: Status, names: bool, ev=None,
-                   roster: people.Roster | None = None) -> str:
+                   roster: people.Roster | None = None, title: str = "") -> str:
     """'1 of 3 volunteers', '2 volunteers', or with names '2 of 3 volunteers: Sam R., Lee K.' (Day,
     Agenda and details only). Written in full: '2/3' reads like a date. `ev` as in volunteer_counts. Given the
     `roster` too, the names include anyone who picked up a spot in Roundup (by first name and initial, as
-    ui.volunteering_words names them in Details): they're counted, so they're named where names are."""
+    ui.volunteering_words names them in Details): they're counted, so they're named where names are. Given the
+    card's `title`, nobody it names is named again (people.named_in), though everyone is still counted."""
     listed = [people.short_name(v) for v in volunteers_on(w)]
     if names and ev is not None and roster is not None:
         from .planning import volunteers_added
         listed += [people.short_name(roster.names[sid]) for sid in volunteers_added(ev) if sid in roster.names]
-    listed = list(dict.fromkeys(listed))
+    listed = [v for v in dict.fromkeys(listed) if not people.named_in(v, title)]
     text = volunteers_text(*volunteer_counts(w, st, ev))
     if text and names and listed:
         text += ": " + ", ".join(listed[:4]) + (" …" if len(listed) > 4 else "")
@@ -272,23 +277,26 @@ def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = Fals
     """The pieces of a card, in order. `when` is the time text ('' when the calendar shows its own).
     `roster`: so the volunteers named (`vol_names`) include anyone who picked up a spot in Roundup, and an
     instructor on time off isn't listed as teaching: the card counts them instead ("1 instructor on time
-    off"), never naming them or giving a reason."""
+    off"), never naming them or giving a reason. Nobody the title names is named again after it
+    (people.named_in: "Glen Glissade OFF", never "… · Glen G.")."""
     title, part = program_and_people(ev, w)
     gone = len(away_mod.who(ev)) if st.applies else 0
     teach = [t for t in (w.get("teach") or []) if t]
     teach = _not_away(teach, ev, roster) if gone else teach
+    shown = [t for t in teach if not people.named_in(t, title)]
     bits = [when] if when else []
     bits.append(title)
     if st.applies:
-        # Nobody teaching: the red status and the empty instructor slot say it once, loudly.
+        # Nobody teaching: the red status and the empty instructor slot say it once, loudly. Someone the title
+        # names is still teaching, so the whole list decides it, not only the names shown after the title.
         bits.append(f"{st.icon} NO INSTRUCTOR" if st.key == NO_INSTRUCTOR and not teach else st.chip)
-    if teach:
-        bits.append(", ".join(teach[:teach_limit]) + (f" +{len(teach) - teach_limit}" if len(teach) > teach_limit else ""))
+    if shown:
+        bits.append(", ".join(shown[:teach_limit]) + (f" +{len(shown) - teach_limit}" if len(shown) > teach_limit else ""))
     if gone:
         bits.append(away_mod.short_words(gone))
     if part:
         bits.append(", ".join(part[:3]))
-    vols = volunteer_bits(w, st, vol_names, ev, roster)
+    vols = volunteer_bits(w, st, vol_names, ev, roster, title=title)
     if vols:
         bits.append(vols)
     where = place(ev)

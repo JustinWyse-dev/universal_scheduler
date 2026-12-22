@@ -74,6 +74,8 @@ def test_top_bar_logo_and_icon_are_in_the_repo():
 def test_roundup_mark_has_one_source_and_a_tab_icon():
     # The top bar's mark is read from the SVG file (one copy), shown as decoration beside the word,
     # and the browser tab uses the same mark drawn at 192 pixels.
+    import re
+
     from PIL import Image
 
     from roundup import brand
@@ -82,14 +84,23 @@ def test_roundup_mark_has_one_source_and_a_tab_icon():
     assert "<title>" not in brand.MARK_SVG and "<!--" not in brand.MARK_SVG
     assert brand.MARK_SVG.count("<svg") == 1
     # In the bar the drawing sits straight on the navy, with no tile or border (as NAC's own logo does), and its
-    # raised arm turns light so it shows there. The file keeps the tile for the browser tab's icon.
+    # roping arm turns light so it shows there. The file keeps the tile for the browser tab's icon.
     assert "rb-tile" not in brand.MARK_SVG and "rb-ground" not in brand.MARK_SVG and "rbMarkBg" not in brand.MARK_SVG
-    assert f'class="rb-arm" d="M53 40L44 37L34.5 22" fill="none" stroke="{brand.BAR_ARM}"' in brand.MARK_SVG
+    assert f'class="rb-arm" d="M41.4 34.4L35.6 19" fill="none" stroke="{brand.BAR_ARM}"' in brand.MARK_SVG
+    # The owner (Dec 21, 2026) couldn't tell the raised hand from the tail, so the rider swings a lasso: every part
+    # of it (the arm, the loop, the rope into the fist and its knot) is light on the bar's navy, never navy.
+    lasso = re.findall(r'<\w+ class="rb-(?:arm|rope)"[^>]*>', brand.MARK_SVG)
+    assert len(lasso) == 4 and sum('class="rb-rope"' in part for part in lasso) == 3
+    assert all("#003C69" not in part and (brand.BAR_ARM in part or "#FFFFFF" in part) for part in lasso), lasso
     x, y, w, h = brand.ART_BOX
     assert f'viewBox="{x} {y} {w} {h}"' in brand.MARK_SVG
     assert 'class="rb-tile"' in brand.MARK_FILE.read_text(encoding="utf-8")
     assert C.ICON_PATH == "assets/roundup-icon.png"
-    assert Image.open(C.ROOT / C.ICON_PATH).size == (192, 192)
+    icon = Image.open(C.ROOT / C.ICON_PATH).convert("RGBA")
+    # The whole tile, edge to edge, with nothing drawn in the corners outside its rounded edge.
+    assert icon.size == (192, 192)
+    assert all(icon.getpixel(p)[3] == 0 for p in ((0, 0), (191, 0), (0, 191), (191, 191)))
+    assert all(icon.getpixel(p)[3] == 255 for p in ((96, 0), (0, 96), (96, 191), (191, 96), (96, 96)))
 
 
 def test_the_bar_shows_the_date_time_and_park_city_weather_after_the_logos():

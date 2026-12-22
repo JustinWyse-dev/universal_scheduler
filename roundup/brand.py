@@ -1,11 +1,11 @@
 """Roundup's own mark and the top bar that carries it beside NAC's logo.
 
 The mark (assets/roundup-mark.svg, and assets/roundup-icon.png for the browser tab): a calendar in a
-cowboy hat riding a bucking bronco, every program's schedule rounded up in one place. NAC navy tile, a
-white horse, an orange hat, today's dot in orange. MARK_SVG is read from the file, so there is one copy;
-redraw the PNG from the SVG when the mark changes. In the top bar the drawing has no tile and no border:
-it sits straight on the navy, as NAC's own logo does, nearly as tall as the bar, so the horse, the
-calendar and the hat can be seen.
+cowboy hat riding a bucking bronco and swinging a lasso, every program's schedule rounded up in one place.
+NAC navy tile, a white horse with one plume of a tail, a white rope, an orange hat, today's dot in orange.
+MARK_SVG is read from the file, so there is one copy; redraw the PNG from the SVG when the mark changes. In
+the top bar the drawing has no tile and no border: it sits straight on the navy, as NAC's own logo does,
+nearly as tall as the bar, so the horse, the calendar, the hat and the lasso can be seen.
 
 The top bar (`bar_script`): one bar across the whole window, above the sidebar. At its left, always in the
 same place, the menu button and the lockup "NAC logo | mark Roundup". The sidebar glides in under the bar
@@ -24,18 +24,21 @@ MARK_FILE = Path(__file__).resolve().parent.parent / "assets" / "roundup-mark.sv
 
 
 # The drawing's bounds in the file's 128 x 128 grid (x, y, width, height), tile and ground shadow left out:
-# the top bar's view box, so the picture fills its box. ui.py sizes the box from ART_RATIO.
-ART_BOX = (9, 1, 110, 113)
+# the top bar's view box, so the picture fills its box. ui.py sizes the box from ART_RATIO. The drawing runs
+# from about x 14.4 (the tail) to 112.4 (the muzzle) and y 4.1 (the top of the lasso's loop) to 113.8 (the front
+# hooves); the box leaves a unit or more clear on every side, so no edge loses its soft rim.
+ART_BOX = (13, 3, 101, 112)
 ART_RATIO = ART_BOX[2] / ART_BOX[3]
-# The raised arm is navy, drawn over the tile's lighter top; on the bar's own navy it would vanish, so there it
-# takes the light blue of the calendar's top row.
+# The roping arm is navy, drawn over the tile's lighter top; on the bar's own navy it would vanish, so there it
+# takes the light blue of the calendar's top row. The rope (rb-rope) is white, so it shows there as it is.
 BAR_ARM = "#CFDDEA"
 
 
 def _inline_mark(svg: str) -> str:
-    """The file's drawing for the top bar, beside the word "Roundup": no tile, no ground shadow, the raised arm
-    light, the view box cropped to the drawing. Decorative (the word says it), so no title, comments or
-    label, and one line. Its own width and height hold its size until the page's styles arrive."""
+    """The file's drawing for the top bar, beside the word "Roundup": no tile, no ground shadow, the roping arm
+    light (the rope is white already), the view box cropped to the drawing. Decorative (the word says it), so no
+    title, comments or label, and one line. Its own width and height hold its size until the page's styles
+    arrive."""
     svg = re.sub(r"<!--.*?-->|<title>.*?</title>|<defs>.*?</defs>", "", svg, flags=re.S)
     svg = re.sub(r'<\w+ class="rb-(?:tile|ground)"[^>]*/>', "", svg)
     svg = re.sub(r'(<path class="rb-arm"[^>]*?) stroke="#003C69"', rf'\1 stroke="{BAR_ARM}"', svg)

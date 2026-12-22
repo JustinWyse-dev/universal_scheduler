@@ -449,7 +449,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   this day", whose Details takes its place; on duty; availability), and
   Tomorrow / Who's working / Vehicles & rooms in tabs (Who's working is an HTML list that wraps,
   `home.working_html`, each name opening that person's day; staff only: volunteers are one counted line
-  under it, `home.volunteers_line`, as on Staff & hours). The day's view is drawn in one box
+  under it, `home.volunteers_line`, as on Staff & hours). A Timeline bar's label is the longest that fits
+  inside it, `ui.LABEL_IN` px from its start and `LABEL_END` from its end at any chart width (`ui.label_steps`,
+  `fit_expr`): everyone on it, fewer, who teaches, the title, the code and start; picked, never cut with "…".
+  A bar too short for any names itself just after its end when the gap holds it. Nobody the title names is
+  named again (`people.named_in`: initials, a group, a count, or a person, "Glen G." after "Glen Glissade OFF";
+  the Calendar's boxes and My day's rows too, `readiness.program_and_people`, `card_bits`). Tests:
+  `tests/test_timeline_labels.py`, `tests/test_people.py`. The day's view is drawn in one box
   (`home.DAY_BOX`, an `rb_hold_` box: `ui._theme_marker` keeps its height until the new view is drawn), so a
   view switch moves nothing under it twice. A staff member or volunteer gets "My day": their
   To do first, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
@@ -657,12 +663,14 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
 - **Branding**: navy `#003C69` primary, Duct Tape Grey `#5F6063`, Moab Orange `#C75B12` as a sparing
   accent only (never a tint or text background), Splore Green `#718F40`. WCAG AA contrast; never
   signal by color alone (status icons, labels and borders too). Notes in `docs/BRANDING.md`; tests in
-  `tests/test_branding.py`. The top bar (`roundup/brand.py`) holds NAC's logo, Roundup's mark (the drawing
-  alone, no tile, nearly the bar's height) and the word, then a live corner (`brand.now_html`, `now_script`):
-  the date and time on Utah's clock, and Park City's temperature with an icon from the National Weather
-  Service's hourly forecast (`brand.WEATHER_URL`, no key). Each browser asks for the weather itself and keeps
-  it `brand.WEATHER_MINUTES` in its own storage, so Roundup's server still reads only files; it hides when
-  no reading is under three hours old. Under 1100px only the time and temperature show; on a phone, none.
+  `tests/test_branding.py`. The top bar (`roundup/brand.py`) holds NAC's logo, Roundup's mark (a calendar in a
+  cowboy hat on a bucking bronco, swinging a lasso; the drawing alone, no tile, nearly the bar's height,
+  cropped to `brand.ART_BOX`; the tab icon is the SVG drawn at 192px) and the word, then a live corner
+  (`brand.now_html`, `now_script`): the date and time on Utah's clock, and Park City's temperature with an
+  icon from the National Weather Service's hourly forecast (`brand.WEATHER_URL`, no key). Each browser asks
+  for the weather itself and keeps it `brand.WEATHER_MINUTES` in its own storage, so Roundup's server still
+  reads only files; it hides when no reading is under three hours old. Under 1100px only the time and
+  temperature show; on a phone, none.
 
 ## Refresh procedure
 
