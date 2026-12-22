@@ -847,7 +847,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
 - **Polish (owner, Dec 18, 2026)**: no text spills past, overlaps or is cut off by its card, tile, chip,
   cell or button, at any width or setting; no word breaks mid-word; no label sits on content; cards grow
-  to fit their text and tiles in a row line up. A line of names or times wraps after a slash between
+  to fit their text and tiles in a row line up. Hovering never shows the red "not allowed" cursor (owner, Dec 22):
+  a greyed-out button, anything marked data-disabled and a widget whose input is greyed out (`ui.GREYED_WIDGETS`)
+  show the plain arrow (`ui._frame_css`). A line of names or times wraps after a slash between
   names and never inside "8:30 AM": `ui.soft_breaks` (`<wbr>`, or `ui.ZWSP` in a plain label). A click is
   one run: its work is done in a callback (`on_click`, `on_select`; `ui.event_table`), not before an
   `st.rerun` (only a pop-up that closes on Save needs one), and what it did is one quiet line where it was
@@ -890,7 +892,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   for the weather itself and keeps it `brand.WEATHER_MINUTES` in its own storage, so Roundup's server still
   reads only files; it hides when no reading is under three hours old. Under 1100px only the time and
   temperature show; on a phone, none. Under 400px both logos and the word get smaller in two steps
-  (`ui.LOCKUP_NARROW`, `html:root`); NAC's logo is never left out.
+  (`ui.LOCKUP_NARROW`, `html:root`); NAC's logo is never left out. While a page loads, the barn cat
+  (`brand.BARN_CAT_SVG`: a black cat in a tan cowboy hat, four pixel-art steps) runs along the orange line behind
+  the logos, drawing it out from the window's left edge (`ui._frame_css`, the bar's own pseudo-elements only); with
+  less motion (the device's own, or the Less motion setting, whose styles and the TV board's carry `ui.CALM`) and on
+  paper it is the thin still line.
 
 ## Refresh procedure
 

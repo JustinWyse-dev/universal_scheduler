@@ -244,6 +244,84 @@ def test_a_run_shows_one_still_line_under_the_top_bar_instead_of_the_running_fig
     assert "*::after { animation: none !important; transition: none !important;" in access.css(Settings(motion=True))
 
 
+def test_while_a_page_loads_the_barn_cat_runs_along_the_bars_line_and_less_motion_keeps_it_still(monkeypatch):
+    """The owner's ask (Dec 22): while a page loads, a black barn cat in a cowboy hat runs along the orange line under
+    the top bar, drawing it out behind it from the window's left edge (brand.BARN_CAT_SVG, ui._frame_css). Only the
+    bar's own pseudo-elements draw it, so nothing moves and there is nothing to click or read. With less motion (the
+    device's own setting or the Less motion setting), on the TV board and on paper, it is the thin still line."""
+    from roundup import brand, config as C
+    from roundup.views import tv as tv_view
+    running = '[data-testid="stStatusWidgetRunningIcon"]'
+    cat = f'html:not(:has(.{ui.CALM})):has({running}) header[data-testid="stHeader"]'
+    moving = "@media screen and (prefers-reduced-motion: no-preference)"
+    (w, h), px, frames = brand.BARN_CAT_SIZE, brand.BARN_CAT_PX, len(brand.BARN_CAT_FRAMES)
+    for setting in ({}, {"text": "xlarge"}, {"contrast": True}):
+        css = _sent(monkeypatch, **setting)
+        # The cat: the sprite's frames side by side, stepped through as it runs a lap across the window ...
+        body = _one(css, f"{cat}::after", exact=True, at=moving)
+        assert f'url("{brand.barn_cat_uri()}") 0 0 / {w * px * frames}px {h * px}px no-repeat' in body
+        assert f"width:{w * px}px; height:{h * px}px;" in body and "bottom:0;" in body
+        assert f"rb-cat-run {ui.CAT_LAP_S}s linear infinite" in body
+        assert f"rb-cat-step {ui.CAT_STRIDE_S}s steps({frames}) infinite" in body and "rb-cat-bob" in body
+        # ... from just off the window's left edge to its right edge.
+        assert f"translate:-{w * px}px 0" in _one(css, "from", exact=True, at="@keyframes rb-cat-run")
+        assert "translate:100vw 0" in _one(css, "to", exact=True, at="@keyframes rb-cat-run")
+        assert f"background-position:-{w * px * frames}px 0" in _one(css, "to", exact=True, at="@keyframes rb-cat-step")
+        # The trail: the bar's orange line, from the left edge to the cat's front paws on the same lap; the bar's
+        # own rule goes navy meanwhile.
+        trail = _one(css, f"{cat}::before", exact=True, at=moving)
+        assert f"background:{C.ORANGE};" in trail and "height:3px" in trail and "bottom:-3px" in trail
+        assert f"right:calc(100% - {brand.BARN_CAT_PAWS * px}px)" in trail
+        assert f"rb-cat-run {ui.CAT_LAP_S}s linear infinite" in trail
+        assert f"border-bottom-color:{C.NAVY}" in _one(css, cat, exact=True, at=moving)
+        # Nothing to click, read or make room for: empty pseudo-elements, out of the page's flow.
+        for part in (trail, _one(css, 'header[data-testid="stHeader"]::after', exact=True)):
+            assert 'content:""' in part and "position:absolute" in part and "pointer-events:none" in part
+        # The device's reduced motion: whatever moves the cat is only where a screen that allows motion reads it.
+        moves = [(s, at) for s, b, at in _rules(css) if "rb-cat-" in b and not at.startswith("@keyframes")]
+        assert len(moves) == 4 and all(at == moving and s.startswith(cat) for s, at in moves)  # in both blocks
+    # It comes with the frame, sent first, so it runs from a page's first load.
+    frame = _calls(monkeypatch)[0][1]
+    assert brand.barn_cat_uri() in _one(frame, f"{cat}::after", exact=True, at=moving)
+    # The Less motion setting's own styles, and the TV board's, carry the class that keeps the cat still.
+    assert f"<style class='{ui.CALM}'>" in _sent(monkeypatch, motion=True)
+    assert f"class='{ui.CALM}'" not in _sent(monkeypatch)
+    for kiosk in (True, False):
+        assert tv_view.page_css(kiosk).startswith(f'<style class="{ui.CALM}">')
+
+
+def test_the_barn_cat_is_a_small_crisp_pixel_drawing():
+    """Four steps of one size, in its own colors only, a whole number of screen pixels to a pixel (crisp edges),
+    in one small picture that the frame's styles carry."""
+    from roundup import brand
+    w, h = brand.BARN_CAT_SIZE
+    assert len(brand.BARN_CAT_FRAMES) == 4 and isinstance(brand.BARN_CAT_PX, int)
+    for frame in brand.BARN_CAT_FRAMES:
+        assert len(frame) == h and {len(row) for row in frame} == {w}
+        assert set("".join(frame)) <= set(brand.BARN_CAT_COLORS) | {"."}
+    assert "shape-rendering='crispEdges'" in brand.BARN_CAT_SVG and len(brand.BARN_CAT_SVG) < 3000
+    assert re.fullmatch(r"data:image/svg\+xml,[\w%./:=,~-]+", brand.barn_cat_uri())
+
+
+def test_a_greyed_out_control_never_shows_the_not_allowed_cursor(monkeypatch):
+    """The owner's ask (Dec 22): hovering never shows the red "not allowed" cursor. Streamlit's rule for a greyed-out
+    button beat Roundup's on hover (Home's tiles that read 0, Publish on a draft with a conflict, Prepare files'
+    button, a number box's step at its limit); a widget whose own input is greyed out is greyed out as a whole.
+    It comes with the frame, sent first, so it holds in every setting, and Roundup never asks for that cursor."""
+    frame = _calls(monkeypatch)[0][1]
+    for css in (frame, _sent(monkeypatch), _sent(monkeypatch, contrast=True, text="xlarge")):
+        found = [(s, b) for s, b, _ in _rules(css) if "button:disabled:hover" in s]
+        assert found and all("cursor:default !important" in b for _, b in found)
+        sel = found[0][0]
+        assert sel.startswith("button:disabled, button:disabled:hover, [data-disabled]:not([data-disabled=\"false\"]),")
+        assert ':has(input:disabled, textarea:disabled, [role="slider"][aria-disabled="true"]) *' in sel
+        for testid in ui.GREYED_WIDGETS:
+            assert f'[data-testid="{testid}"]' in sel
+        assert "not-allowed" not in css
+    # The widgets Roundup greys out are all among them: a rule's settings (number boxes, lists, times, toggles).
+    assert {"stNumberInput", "stSelectbox", "stMultiSelect", "stTimeInput", "stCheckbox"} <= set(ui.GREYED_WIDGETS)
+
+
 def test_the_menu_glides_only_once_the_page_is_drawn(monkeypatch):
     css = _sent(monkeypatch)
     for s, b, at in _rules(css):

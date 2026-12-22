@@ -11,12 +11,16 @@ The top bar (`bar_script`): one bar across the whole window, above the sidebar. 
 same place, the menu button and the lockup "NAC logo | mark Roundup". The sidebar glides in under the bar
 (CSS in ui.inject_css), so nothing in the bar moves when the menu opens or closes. The menu button works
 Streamlit's own open and close buttons, which stay in the page out of sight.
+
+The barn cat (`BARN_CAT_SVG`, `barn_cat_uri`): while a page loads, a black barn cat in a cowboy hat runs along
+the orange line under the bar, drawing the line out behind it (ui._frame_css moves it). An original pixel drawing.
 """
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 from . import icons
 
@@ -49,6 +53,114 @@ def _inline_mark(svg: str) -> str:
 
 
 MARK_SVG = _inline_mark(MARK_FILE.read_text(encoding="utf-8"))
+
+# The barn cat, seen from the side and running right, its face turned to us: black with a cream outline so it shows
+# on the bar's navy, amber eyes, whiskers, a pink nose and inner ears, its tail up, and a tan cowboy hat whose band
+# is the mark's own band color. Pixel art, one character per pixel ("." is clear), BARN_CAT_PX screen pixels to a
+# pixel. The four steps of its run, two side by side in each block: A, legs stretched fore and aft and a puff of
+# dust kicked up behind; B, legs passing under, tail swung back; C, legs gathered; D, passing again, tail forward.
+BARN_CAT_COLORS = {
+    "O": "#FDF3E1",  # the outline, cream
+    "K": "#141414",  # the cat, black
+    "Y": "#F7B32B",  # its eyes, amber
+    "N": "#F29CB0",  # its nose and the inside of its ears
+    "w": "#D9D4CC",  # its whiskers
+    "T": "#D8AE74",  # the hat, tan
+    "L": "#EDCB95",  # the crown's lit side
+    "t": "#A8784A",  # the crown's crease and shade
+    "B": "#8A3D0C",  # the band (the mark's)
+    "d": "#E6DED2",  # dust
+    "e": "#B8AE9F",  # the dust's shade
+}
+_BARN_CAT_ART = ((
+    "......................TtT......... ......................TtT.........",
+    "....OO...........OO..LTtTT..OO.... ...OO............OO..LTtTT..OO....",
+    "...OKKO..........OKO.LTTTt.OKO.... ..OKKO...........OKO.LTTTt.OKO....",
+    "...OKO.........TTOKNOBBBBBONKOTT.. ..OKO..........TTOKNOBBBBBONKOTT..",
+    "...OKO.........TTTTTTTTTTTTTTTTT.. ...OKO.........TTTTTTTTTTTTTTTTT..",
+    "....OKO..........OKKKKKKKKKKKO.... ....OKO..........OKKKKKKKKKKKO....",
+    ".....OKO.........OKKKKKKKKKKKO.... .....OKO.........OKKKKKKKKKKKO....",
+    "......OKOOOOOOOOOOKYYKKKKKYYKO.... ......OKOOOOOOOOOOKYYKKKKKYYKO....",
+    ".......OKKKKKKKKKOKYKKKKKKYKKO.... .......OKKKKKKKKKOKYKKKKKKYKKO....",
+    ".......OKKKKKKKKKOKKKKKNKKKKKOwww. .......OKKKKKKKKKOKKKKKNKKKKKOwww.",
+    ".......OKKKKKKKKKOKKKKOKOKKKKO.... .......OKKKKKKKKKOKKKKOKOKKKKO....",
+    ".......OKKKKKKKKKOKKKKKKKKKKKOwww. .......OKKKKKKKKKOKKKKKKKKKKKOwww.",
+    ".......OKKKKKKKKKKOKKKKKKKKKO..... .......OKKKKKKKKKKOKKKKKKKKKO.....",
+    "........OKKKKKKKKKKOOOOOOOOO...... ........OKKKKKKKKKKOOOOOOOOO......",
+    "......OKKOKKOOOOOOOKKOKKO......... .......OKKOKKOOOOOKKOKKO..........",
+    "......OKKOKKO.....OKKOKKO......... .......OKKOKKO...OKKOKKO..........",
+    ".....dOKKOKKO.....OKKOKKO......... ...d...OKKOKKO...OKKOKKO..........",
+    "....deeOO.OO.......OO.OO.......... ..ded...OO.OO.....OO.OO...........",
+), (
+    "......................TtT......... ......................TtT.........",
+    "....OO...........OO..LTtTT..OO.... .....OO..........OO..LTtTT..OO....",
+    "...OKKO..........OKO.LTTTt.OKO.... ....OKKO.........OKO.LTTTt.OKO....",
+    "...OKO.........TTOKNOBBBBBONKOTT.. ....OKO........TTOKNOBBBBBONKOTT..",
+    "...OKO.........TTTTTTTTTTTTTTTTT.. ....OKO........TTTTTTTTTTTTTTTTT..",
+    "....OKO..........OKKKKKKKKKKKO.... ....OKO..........OKKKKKKKKKKKO....",
+    ".....OKO.........OKKKKKKKKKKKO.... .....OKO.........OKKKKKKKKKKKO....",
+    "......OKOOOOOOOOOOKYYKKKKKYYKO.... ......OKOOOOOOOOOOKYYKKKKKYYKO....",
+    ".......OKKKKKKKKKOKYKKKKKKYKKO.... .......OKKKKKKKKKOKYKKKKKKYKKO....",
+    ".......OKKKKKKKKKOKKKKKNKKKKKOwww. .......OKKKKKKKKKOKKKKKNKKKKKOwww.",
+    ".......OKKKKKKKKKOKKKKOKOKKKKO.... .......OKKKKKKKKKOKKKKOKOKKKKO....",
+    ".......OKKKKKKKKKOKKKKKKKKKKKOwww. .......OKKKKKKKKKOKKKKKKKKKKKOwww.",
+    ".......OKKKKKKKKKKOKKKKKKKKKO..... .......OKKKKKKKKKKOKKKKKKKKKO.....",
+    "........OKKKKKKKKKKOOOOOOOOO...... ........OKKKKKKKKKKOOOOOOOOO......",
+    "........OKKOKKOOOKKOKKO........... .......OKKOKKOOOOOKKOKKO..........",
+    "........OKKOKKO.OKKOKKO........... .......OKKOKKO...OKKOKKO..........",
+    "........OKKOKKO.OKKOKKO........... .......OKKOKKO...OKKOKKO..........",
+    ".dd......OO.OO...OO.OO............ ........OO.OO.....OO.OO...........",
+))
+BARN_CAT_FRAMES = tuple(tuple(row.split(" ")[k] for row in block) for block in _BARN_CAT_ART for k in (0, 1))
+BARN_CAT_SIZE = (len(BARN_CAT_FRAMES[0][0]), len(BARN_CAT_FRAMES[0]))  # one frame, in pixels: 34 x 18
+BARN_CAT_PX = 2  # screen pixels to a pixel: a cat 68 x 36 pixels, standing in the bar on its line
+# Where the line ends under the cat, in pixels from the frame's left edge: just past its front paws in every step
+# (they reach to x 24), so all four paws run on it.
+BARN_CAT_PAWS = 25
+
+
+def _strokes(rows) -> dict[str, str]:
+    """Each color's runs of pixels as path data: a stroke one pixel wide along each run (the sprite's view box starts
+    half a pixel up, so a stroke at y fills row y), moving to the next run absolutely or relatively, whichever is
+    shorter. Commas, not spaces, so the data URI needs no escapes for them."""
+    paths: dict[str, list[str]] = {}
+    pen: dict[str, tuple[int, int]] = {}
+    for y, row in enumerate(rows):
+        for run in re.finditer(r"([^.])\1*", row):
+            ch, x, n = run.group(1), run.start(), len(run.group(0))
+            move = f"M{x},{y}"
+            if ch in pen:
+                move = min(move, f"m{x - pen[ch][0]},{y - pen[ch][1]}", key=len)
+            paths.setdefault(ch, []).append(f"{move}h{n}")
+            pen[ch] = (x + n, y)
+    return {ch: "".join(parts) for ch, parts in paths.items()}
+
+
+def _pixel_sprite(frames, colors: dict[str, str], px: int) -> str:
+    """The frames side by side in one SVG, drawn crisp, one path per color: what every frame shares is drawn once
+    and placed in each (<use>); what changes from step to step is drawn where it is."""
+    w, h, n = len(frames[0][0]), len(frames[0]), len(frames)
+    same = ["".join(c if all(f[y][x] == c for f in frames) else "." for x, c in enumerate(frames[0][y]))
+            for y in range(h)]
+    steps = ["".join("".join("." if s != "." else c for s, c in zip(same[y], f[y])) for f in frames)
+             for y in range(h)]
+
+    def paths(rows):
+        return "".join(f"<path stroke='{colors[ch]}' d='{d}'/>" for ch, d in _strokes(rows).items())
+    places = "".join(f"<use href='#c' x='{k * w}'/>" for k in range(n))
+    return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -.5 {w * n} {h}' width='{w * n * px}' "
+            f"height='{h * px}' shape-rendering='crispEdges'><defs><g id='c'>{paths(same)}</g></defs>{places}"
+            f"{paths(steps)}</svg>")
+
+
+BARN_CAT_SVG = _pixel_sprite(BARN_CAT_FRAMES, BARN_CAT_COLORS, BARN_CAT_PX)
+
+
+def barn_cat_uri() -> str:
+    """The barn cat's sprite as a data URI for a CSS url(""): percent-encoded, so it holds no "#", quote, brace,
+    semicolon or space that could end the rule it sits in or the URI itself."""
+    return "data:image/svg+xml," + quote(BARN_CAT_SVG, safe="/:=,")
+
 
 # A sidebar glyph (a window with its left pane), as on a Mac or an iPad: the pane fills in while the menu is open.
 MENU_SVG = (

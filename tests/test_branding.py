@@ -279,6 +279,10 @@ ORANGE_MARKS = {
 }
 # The brand's thin rule under the top bar, as on NAC's website: the one orange that isn't a mark.
 BRAND_RULE = ('header[data-testid="stHeader"]', "border-bottom")
+# The same rule while a page loads: the barn cat draws it out behind it from the window's left edge (the bar's own
+# rule goes navy meanwhile, ui._frame_css). Still the brand's line, never a mark; this one rule only.
+BRAND_TRAIL = ('html:not(:has(.rb-calm)):has([data-testid="stStatusWidgetRunningIcon"]) header[data-testid="stHeader"]'
+               "::before", "background")
 
 
 def _orange(value: str) -> bool:
@@ -304,8 +308,8 @@ def test_orange_marks_only_what_needs_people(monkeypatch, setting):
             prop, _, value = declaration.partition(":")
             if not prop.strip().startswith("--") and _orange(value):  # a color's name is no use of it
                 drawn.add((selector, prop.strip()))
-    assert BRAND_RULE in drawn
-    others = sorted((s, p) for s, p in drawn if s not in ORANGE_MARKS and (s, p) != BRAND_RULE)
+    assert BRAND_RULE in drawn and BRAND_TRAIL in drawn
+    others = sorted((s, p) for s, p in drawn if s not in ORANGE_MARKS and (s, p) not in (BRAND_RULE, BRAND_TRAIL))
     assert others == [], "orange means needs people only: a conflict, today or the page you're on is marked otherwise"
     # Each of those still draws in orange (nothing left on the list that no rule uses).
     assert {s for s, _ in drawn} >= set(ORANGE_MARKS)
@@ -344,7 +348,8 @@ def test_of_homes_tile_tones_only_needs_people_is_orange():
 
 def test_orange_in_the_code_is_only_the_palettes_accent_and_the_bars_rule():
     """Moab Orange by name (C.ORANGE) in ui.py: the palettes' "accent" (--rb-accent, what needs people) and the top
-    bar's thin rule, nowhere else: the timeline's now line is navy (light blue in dark mode)."""
+    bar's thin rule (with the barn cat's trail, the same rule drawn out), nowhere else: the timeline's now line is
+    navy (light blue in dark mode)."""
     import ast
     tree = ast.parse((C.ROOT / "roundup" / "ui.py").read_text(encoding="utf-8"))
     where = set()
