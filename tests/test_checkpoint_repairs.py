@@ -159,7 +159,9 @@ def test_about_the_data_lists_park_city_mountain_as_still_to_confirm(monkeypatch
     at = run_page(monkeypatch, "health", "Program manager")
     assert errors(at) == []
     text = " ".join(str(m.value) for m in at.markdown).replace(ui.NBSP, " ")
-    assert "**Park City Mountain (PCM):**" in text and "McGrath Mountain Center, the home mountain" in text
+    # In words: no page shows the code alone (test_words).
+    assert "**Park City Mountain:** a ski lesson the ski sheet marks as Park City Mountain counts as off site" in text
+    assert "McGrath Mountain Center, the home mountain" in text and "PCM" not in text
 
 
 # ---------------------------------------------------------------------------

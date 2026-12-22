@@ -1035,7 +1035,8 @@ def test_a_new_shift_is_marked_and_one_that_left_the_band_says_why():
     assert changes.shifts == {"duty-9": later} and not changes.rows and not changes.gone
     page = tv_view.board_html(board, as_of="", now=later, shifts=[shift, duty], changes=changes)
     [item] = [li for li in re.findall(r"<li[^>]*>.*?</li>", page) if "Barn chores" in li]
-    assert "Just updated" in item and item.startswith("<li class='is-fresh'>")
+    # Fresh, and tagged so its time and what it is keep a line of their own after "Just updated".
+    assert "Just updated" in item and item.startswith("<li class='is-fresh tv-tagged'>")
     # One an hour later, still on the band: marked too.
     hour = pd.Timedelta(hours=1)
     _, changes = tv.track(seen, board, [replace(shift, start=shift.start + hour, end=shift.end + hour)],
