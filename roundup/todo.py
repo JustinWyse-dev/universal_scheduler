@@ -30,6 +30,9 @@ and where to do it: a page, the Assign pop-up for one event, or Confirm and Can'
 (store.Store.confirm_shift writes the answer). Each fact is said once: the day in "when", the hours and
 place in the detail. The list puts today's and late ones first, then by kind (KIND_ORDER: someone who can't
 make a shift and a lesson with no instructor come before approvals, drafts and conflicts).
+
+Under the list, a program manager and Leadership read one line per program for the day (program_lines,
+roundup/overview.py): "Recreation today: 8 lessons · 1 needs an instructor · 6 ready · 1 staffing unknown".
 """
 from __future__ import annotations
 
@@ -38,7 +41,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import avail, catalog, groupsplan, offers, people, planning, readiness, rules, rulesettings, skisync
+from . import avail, catalog, groupsplan, offers, overview, people, planning, readiness, rules, rulesettings, skisync
 from . import config as C
 from . import needs as needs_mod
 from .store import HELP_OPEN, OFFER_FILLED, OFFER_GONE, OFFER_OPEN
@@ -857,6 +860,29 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
                         urgency=urgency(first, today), count=len(evs), icon="waiting", action="details",
                         label="See them", event_ids=tuple(e["event_id"] for e in evs)))
     return out
+
+
+# ---------------------------------------------------------------------------
+# One line per program for a day, under To do on Home (roundup/overview.py)
+# ---------------------------------------------------------------------------
+LINE_ROLES = ("Program manager", "Leadership")  # the roles that run programs: the others' tiles say their day
+
+
+def program_lines(ctx, day: date, violations: pd.DataFrame | None = None, *, whole: bool = False) -> list[dict]:
+    """The lines Home shows under To do, one per program (overview.program_lines): a program manager's My
+    programs, each even with no lessons ("Equestrian today: no lessons"); with "Whole center" on (`whole`) or none
+    picked, and for Leadership, every program with lessons that day. Other roles get none: their days are rooms,
+    groups and volunteer spots, which their tiles count.
+
+    Each booking once, as every page shows it (twins.fold), counted under the status its card shows
+    (ctx.statuses, which reads who is on time off); `violations` are the open conflicts this role looks at (as
+    Home lists them), any day: each line counts its day's."""
+    role = ctx.view.role
+    if role not in LINE_ROLES:
+        return []
+    mine = list(ctx.view.programs) if role == "Program manager" and not whole else []
+    return overview.program_lines(ctx.snap.events, ctx.statuses, violations, day, mine or None,
+                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
 
 
 # ---------------------------------------------------------------------------

@@ -3,14 +3,16 @@ and where they show (Home, My schedule). Invented data only; the pages run in sa
 pointed at an empty folder."""
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
+from html import unescape
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, needs, people, planning, readiness, rules, store, todo, ui
+from roundup import data, needs, overview, people, planning, readiness, rules, store, todo, ui
 from roundup.store import NotAllowed, Store
 from roundup.views import answer, assign
 
@@ -532,6 +534,49 @@ def test_the_assign_pop_up_says_who_cant_make_it_and_never_lists_them(monkeypatc
 
 
 # ---------------------------------------------------------------------------
+# Under To do: one line per program (todo.program_lines, roundup/overview.py)
+# ---------------------------------------------------------------------------
+def _two_programs() -> pd.DataFrame:
+    """Today: a Recreation group Pat teaches and one nobody is teaching, and an Equestrian lesson Sky teaches."""
+    day = TODAY.isoformat()
+    return events(
+        ev("AR - Pat Group", start=f"{day} 09:00", end=f"{day} 11:00", staff=["pat-ember"], event_id="pat"),
+        ev("AR - Open Group", start=f"{day} 12:00", end=f"{day} 13:00", notes="NOT STAFFED", event_id="open"),
+        ev("EQ - Sample Lesson", start=f"{day} 10:00", end=f"{day} 11:00", department="Equestrian",
+           staff=["sky-larch"], event_id="eq"),
+    )
+
+
+def _lines(db: Store, role: str, programs=(), violations=None, whole: bool = False) -> list[str]:
+    ctx = context(db, role, programs=programs, evs=_two_programs())
+    return [overview.words(r, "today") for r in todo.program_lines(ctx, TODAY, violations, whole=whole)]
+
+
+def test_program_lines_follow_my_programs_and_leadership_reads_every_program():
+    db = fresh()
+    rec, eq = "Recreation today: 2 lessons · 1 needs an instructor · 1 ready", "Equestrian today: 1 lesson ready"
+    # A program manager reads My programs, in their order, one with nothing on that day too.
+    assert _lines(db, PM, ["Recreation"]) == [rec]
+    assert _lines(db, PM, ["Equestrian", "Recreation"]) == [eq, rec]
+    assert _lines(db, PM, ["Recreation", "Ski & Snowboard"]) == [rec, "Ski & Snowboard today: no lessons"]
+    # "Whole center", or no program picked, and Leadership: every program with lessons that day.
+    assert _lines(db, PM, ["Recreation"], whole=True) == _lines(db, PM) == _lines(db, LEAD) == [rec, eq]
+    # The roles that don't run programs get none: their tiles say their day.
+    for role in ("Volunteer team", "Lodge & operations", "Group reservations", STAFF, VOL):
+        assert _lines(db, role, whole=True) == [], role
+
+
+def test_program_lines_count_the_open_conflicts_of_their_own_day():
+    def hit(day: date, ids: tuple) -> rules.Violation:
+        return rules.Violation("room_double_booked", "Room double-booked", day, ids, "MPR2", "Two bookings at once.")
+
+    found = rules.violations_frame([hit(TODAY, ("open", "eq")), hit(date(2026, 12, 17), ("pat",))])
+    assert _lines(fresh(), LEAD, violations=found) == [
+        "Recreation today: 2 lessons · 1 needs an instructor · 1 ready · 1 conflict",
+        "Equestrian today: 1 lesson · 1 ready · 1 conflict"]
+
+
+# ---------------------------------------------------------------------------
 # The pages
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])
@@ -541,6 +586,27 @@ def test_home_starts_with_to_do_for_every_role(monkeypatch, role):
     assert len(h1s(at)) == 1
     h2s = [m.value for m in at.markdown if "<h2" in m.value]
     assert h2s and "To do" in h2s[0]
+
+
+@pytest.mark.parametrize("role", [PM, LEAD, "Volunteer team", "Lodge & operations", "Group reservations"])
+def test_home_reads_one_line_per_program_under_to_do(monkeypatch, role):
+    """A program manager and Leadership read their programs' day in words right under To do (and the shifts they
+    offered), above the day's numbers: "Recreation today: 8 lessons · ✕ 1 needs an instructor · ✓ 6 ready"."""
+    at = run_page(monkeypatch, "home", role)
+    assert errors(at) == []
+    kids = [at.main.children[i] for i in sorted(at.main.children)]
+    keys = [str(getattr(k, "key", "") or "") for k in kids]
+    at_lines = [n for n, k in enumerate(kids) if "rb-pline" in str(getattr(k, "value", ""))]
+    if role not in todo.LINE_ROLES:
+        assert at_lines == []
+        return
+    [n] = at_lines
+    assert keys.index("home_todo_list") < n < keys.index("rb_kpis")
+    lines = re.findall(r"<li>(.*?)</li>", str(kids[n].value))
+    shown = [unescape(re.sub(r"<[^>]+>", "", li)).replace(ui.NBSP, " ") for li in lines]
+    assert shown and all(re.match(r"[A-Z][\w &/]+ today: \S", s) for s in shown), shown
+    if role == PM:  # My programs: the sample's program manager starts on Recreation
+        assert [s.split(" today:")[0] for s in shown] == at.session_state["view_depts"]
 
 
 def _store(at):
