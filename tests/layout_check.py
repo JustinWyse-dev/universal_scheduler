@@ -43,6 +43,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -271,10 +272,31 @@ def _stop(proc: subprocess.Popen | None) -> None:
         pass
 
 
+def _stop_pid(pid: int) -> None:
+    """Stops a process this run started by way of another (the browser Edge started again), by its own id."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        try:
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        except OSError:
+            pass
+
+
 def _port_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) != 0
+
+
+def _wait_port_free(port: int, timeout: float) -> bool:
+    """Is the port free, or free within `timeout` seconds?"""
+    end = time.monotonic() + timeout
+    while not _port_free(port):
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.25)
+    return True
 
 
 def _get(url: str, timeout: float = 2.0) -> str:
@@ -323,8 +345,21 @@ class Server:
             self._log.close()
 
 
+def browser_pid(cdp: CDP) -> int:
+    """The browser's own process id, as the browser gives it (0 when it doesn't say)."""
+    try:
+        procs = cdp.send("SystemInfo.getProcessInfo", timeout=10).get("processInfo") or []
+    except Exception:  # noqa: BLE001 - best effort: stop() asks the browser to close first anyway
+        return 0
+    return next((int(p["id"]) for p in procs if p.get("type") == "browser" and p.get("id")), 0)
+
+
 class Browser:
-    """A headless Edge or Chrome with its own profile, driven over the DevTools protocol."""
+    """A headless Edge or Chrome with its own profile, driven over the DevTools protocol.
+
+    Edge may start itself again under the process launched (its compatibility relaunch) and that process then
+    exits, so its id no longer reaches the browser: `pid` is the browser's own id, asked of the browser, and stop()
+    asks the browser to close before stopping by that id whatever still holds the debugging port."""
 
     def __init__(self, path: str, port: int, profile: Path):
         self.path, self.port, self.profile = path, port, profile
@@ -332,6 +367,7 @@ class Browser:
         self.cdp: CDP | None = None
         self.lock = threading.Lock()
         self.user_agent = ""
+        self.pid = 0
 
     def start(self) -> None:
         if not _port_free(self.port):
@@ -358,6 +394,7 @@ class Browser:
             raise SystemExit(f"The browser didn't start ({self.path}).")
         self.cdp = CDP(info["webSocketDebuggerUrl"])
         self.user_agent = info.get("User-Agent", "").replace("HeadlessChrome", "Chrome")
+        self.pid = browser_pid(self.cdp)
 
     def call(self, method: str, params: dict | None = None) -> dict:
         with self.lock:
@@ -377,13 +414,25 @@ class Browser:
             except Exception:  # noqa: BLE001 - closing anyway
                 pass
 
-    def stop(self) -> None:
+    def stop(self, wait: float = 5) -> None:
+        """Closes the browser, then stops the process launched and, while the debugging port is still held after
+        `wait` seconds, the browser by its own id (once the port is free, the id may already be another program's)."""
         if self.cdp:
+            try:
+                if self.lock.acquire(timeout=wait):
+                    try:
+                        self.cdp.send("Browser.close", timeout=wait)
+                    finally:
+                        self.lock.release()
+            except Exception:  # noqa: BLE001 - stopping anyway
+                pass
             try:
                 self.cdp.close()
             except Exception:  # noqa: BLE001
                 pass
         _stop(self.proc)
+        if self.pid and self.pid != getattr(self.proc, "pid", None) and not _wait_port_free(self.port, wait):
+            _stop_pid(self.pid)
 
 
 class CDPError(RuntimeError):
