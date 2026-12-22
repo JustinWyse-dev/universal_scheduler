@@ -152,3 +152,31 @@ fields = [
   { api = "Occurrence__c", type = "reference" },
   { api = "Status__c", type = "picklist" },
 ]
+
+# Ski bookings: the "Ski and Snowboard daily log" report, exported to Excel and imported with
+#   .\.venv\Scripts\python.exe -m roundup.import_schedule ski-bookings "<xlsx>"
+# (roundup/salesforce/ski_bookings.py). Not a Salesforce object Roundup queries: each line below names the
+# report's column for one thing Roundup keeps, so the allowlist is these columns and nothing else. A column not
+# named here is never read; a <placeholder> is a column not mapped yet; a column whose name looks sensitive
+# (roundup/salesforce/sensitive.py) is refused. NAC's real column names go in data_private/salesforce/mapping.toml.
+# - participant: the name becomes initials and a key in memory (roundup/skikey.py), never kept or printed;
+# - campaign: only the section it names is kept;
+# - discipline: read only with ROUNDUP_SKI_AUDIT_DISCIPLINE on;
+# - date and status are needed; the import does nothing while ROUNDUP_SKI_AUDIT_PARTICIPANTS is off.
+[ski_bookings]
+label = "Ski bookings (Salesforce daily log)"
+verified = false
+
+[ski_bookings.columns]
+record_id = "<the registration's record Id column>"
+date = "<the lesson's date column>"
+half = "<the AM or PM column>"
+start = "<the start time column>"
+campaign = "<the campaign column>"
+equipment = "<the equipment column>"
+discipline = "<the discipline column>"
+resort = "<the resort column>"
+status = "<the registration status column>"
+group = "<the group booking column>"
+participant = "<the participant's name column>"
+created = "<the created date column>"

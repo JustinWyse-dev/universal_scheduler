@@ -92,6 +92,23 @@ def test_ski_import_reads_the_grid(ski_rows):
     assert list(ski_rows.loc[ski_rows["kind"] == "banner", "title"]) == ["Session 1"]
 
 
+def test_ski_rows_carry_the_new_columns_and_read_the_old_layout_as_before(ski_rows):
+    """Wave 4's columns come after W3's ten (roundup/skischema.SHEET_COLUMNS), and a sheet with no sections, fills
+    or cancelled block reads as it did (tests/test_ski_sources.py has the sheet with them)."""
+    assert list(ski_rows.columns) == ski.SNAPSHOT_COLUMNS
+    assert ski.SNAPSHOT_COLUMNS[:10] == ["date", "half", "kind", "title", "instructor", "volunteers", "location",
+                                         "status", "notes", "booked"]
+    assert set(ski_rows["tab"]) == {"MON 12-7"}
+    assert set(ski_rows["section"]) == set(ski_rows["fill"]) == set(ski_rows["below_grid"]) == {""}
+    assert set(ski_rows["pkey"]) == set(ski_rows["discipline"]) == {""}  # matching and disciplines are off
+    lessons = ski_rows[ski_rows["kind"] == "lesson"].set_index("initials")
+    assert sorted(lessons.index) == ["A.B. & C.D.", "J.S.", "M.M."]
+    assert (lessons.loc["J.S.", "resort"], lessons.loc["J.S.", "hoc"]) == ("DV", "1")
+    assert (lessons.loc["M.M.", "resort"], lessons.loc["M.M.", "hoc"]) == ("", "")
+    assert list(lessons.loc[["J.S.", "M.M.", "A.B. & C.D."], "lesson_type"]) == ["Equipment", "Equipment", "Ski"]
+    assert set(ski_rows.loc[ski_rows["kind"] != "lesson", "initials"]) == {""}
+
+
 def test_ski_rows_become_events(ski_rows):
     ev = normalize_events(ski.events_from_rows(ski_rows))
     assert set(ev["source"]) == {"ski_schedule"}
