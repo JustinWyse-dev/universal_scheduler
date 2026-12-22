@@ -284,3 +284,95 @@ def test_sample_data_shows_each_booking_once(sample_snapshot):
     kept = once[once["event_id"].isin(list(found))]
     assert found and len(kept) == len(found)
     assert (kept["booked_of"] != "").all() and (kept["source"] != twins.SALESFORCE).all()
+
+
+# ---------------------------------------------------------------------------
+# Every page: ui.Context folds once per snapshot (fold_ski), and a hidden twin stands for the row that shows it
+# ---------------------------------------------------------------------------
+def _context(evs, violations=None):
+    from types import SimpleNamespace
+
+    from roundup import rules, ui
+    from tests.conftest import person, staff_df
+    snap = SimpleNamespace(events=evs, staff=staff_df(person("pat"), person("lee"), person("sam")), mode="sample",
+                           window=("", ""))
+    found = violations if violations is not None else pd.DataFrame(columns=rules.VIOLATION_COLUMNS)
+    return ui.Context(snap=snap, violations=found, attention=pd.DataFrame(columns=["event_id", "date", "reason"]),
+                      view=ui.View(role="Leadership"), default_day=pd.Timestamp(WED).date())
+
+
+def test_every_page_folds_a_narrowed_list_as_the_whole_snapshot_folds():
+    evs = events(session(event_id="cal"), offering(event_id="sf"), offering("PB", "Pickleball", event_id="pb"),
+                 ski_line(event_id="line"), ski_offering(event_id="ski"))
+    ctx = _context(evs)
+    assert ctx.twin_pairs == {"cal": ["sf"]} and ctx.twin_of == {"sf": "cal"} and ctx.folded_ids == {"sf", "ski"}
+    out = ctx.fold_ski(evs)
+    assert list(out["event_id"]) == ["cal", "pb", "line"]
+    row = out.set_index("event_id").loc["cal"]
+    assert (row["booked"], row["capacity"], row["spots_remaining"]) == (6, 8, 2)  # its card and Details say it
+    # A page's own narrowed list (only the session) folds as the whole snapshot does: its twin's sign-ups come along.
+    alone = ctx.fold_ski(evs[evs["event_id"] == "cal"])
+    assert list(alone["event_id"]) == ["cal"] and alone.iloc[0]["booked"] == 6
+    pd.testing.assert_frame_equal(ctx.fold_ski(out), out)  # folding twice changes nothing
+    assert pd.isna(evs.set_index("event_id").at["cal", "booked"])  # the snapshot itself is never written to
+    assert ctx.kept_ids(["sf", "cal", "pb", "ski"]) == ["cal", "pb", "ski"]  # each once; a ski copy is no one's twin
+    # Details shows the row with its twin's sign-ups, and the rows it doesn't fold stay as they are.
+    shown = ctx.with_sign_ups(evs)
+    assert len(shown) == len(evs) and shown.set_index("event_id").at["cal", "booked"] == 6
+
+
+def test_a_hidden_twin_counts_as_the_row_that_shows_it(monkeypatch):
+    """Its status, its conflicts and a click on it go to the Outlook or sheet row: the more cautious status of the
+    two (twins.cautious), the ⚠ badge, the hits in Details. The twin keeps its own for the boards that show it."""
+    from roundup import rules, ui
+    monkeypatch.setattr(ui, "dismissed", lambda: set())
+    # Someone teaches the session; Salesforce expects three staff on its copy: short, not uncovered.
+    evs = events(session(event_id="cal", staff=("pat",)), offering(event_id="sf", staff_expected=3, staff_assigned=0),
+                 session("PB", "Open Play", at=(f"{WED} 09:00", f"{WED} 10:00"), event_id="pb"))
+    hit = rules.Violation("room_double_booked", "Room double-booked", pd.Timestamp(WED).date(), ("sf", "pb"), "MPR2",
+                          "Two bookings at once.")
+    ctx = _context(evs, rules.violations_frame([hit]))
+    assert (ctx.statuses["cal"].key, ctx.statuses["cal"].label) == (NEEDS, "Needs 2 more staff")
+    assert ctx.statuses["sf"].key == NO_INSTRUCTOR and ctx.statuses["pb"].key == READY
+    assert ctx.status(ctx.by_id["cal"]) == ctx.statuses["cal"]
+    assert ctx.conflict_ids == {"sf", "cal", "pb"}
+    assert ctx.worst(["sf"]) == (ctx.statuses["cal"], True)
+    found, _ = ui.problems_for(ctx, "cal")
+    assert list(found["key"]) == [hit.key]
+    assert ui.problems_for(ctx, "pb")[0]["key"].tolist() == [hit.key]
+
+
+def test_carried_sign_ups_are_worked_out_once_and_add_up():
+    evs = events(session(event_id="cal"), offering(event_id="sf1", capacity=8, booked=3),
+                 offering(event_id="sf2", name="Winter Session 1 (Adults)", capacity=4, booked=2),
+                 session("PB", "Open Play", event_id="pb", capacity=10, booked=7), offering("PB", "Pickleball", event_id="pb-sf"))
+    found = twins.pairs(evs)
+    assert found == {"cal": ["sf1", "sf2"], "pb": ["pb-sf"]}  # two offerings sold for one session share it
+    carry = twins.carried(found, {r["event_id"]: r for r in evs.to_dict("records")})
+    assert (carry["cal"]["booked"], carry["cal"]["capacity"], carry["cal"]["spots_remaining"]) == (5, 12, 7)
+    out = twins.fold_onto(evs, twins.hidden(evs, found), carry).set_index("event_id")
+    assert list(out.index) == ["cal", "pb"]
+    assert (out.at["cal", "booked"], out.at["cal", "capacity"]) == (5, 12)
+    assert (out.at["pb", "booked"], out.at["pb", "capacity"]) == (7, 10)  # a row with numbers of its own keeps them
+    assert twins.fold_onto(evs.iloc[0:0], {"sf1"}, carry).empty
+
+
+def test_a_program_board_card_says_a_hidden_twins_staff_gap():
+    """Program schedules' week card for the session that shows a Salesforce twin: "1 of 3 staff" from the twin's
+    numbers, counting who teaches on the session (twins.staff_short), as the card's status says it."""
+    from types import SimpleNamespace
+
+    from roundup.views import programs
+    evs = events(session(event_id="cal", staff=("pat",)), offering(event_id="sf", staff_expected=3, staff_assigned=0),
+                 session("PB", "Open Play", at=(f"{WED} 09:00", f"{WED} 10:00"), event_id="pb"))
+    ctx = _context(evs)
+    assert programs._staff_gap(ctx.by_id["cal"], ctx) == "⚠︎ 1 of 3 staff"
+    assert programs._staff_gap(ctx.by_id["pb"], ctx) == ""  # no twin, no numbers of its own: nothing to say
+    # Enough people teaching on the session: the twin's gap is closed.
+    ctx = _context(events(session(event_id="cal", staff=("pat", "lee", "sam")),
+                          offering(event_id="sf", staff_expected=3, staff_assigned=0)))
+    assert programs._staff_gap(ctx.by_id["cal"], ctx) == ""
+    # A card's own numbers come first, and a page without twins (or an event without an id) is no problem.
+    own = {"staff_expected": 2, "staff_assigned": 1}
+    assert programs._staff_gap(own, SimpleNamespace()) == "⚠︎ 1 of 2 staff"
+    assert programs._staff_gap({"staff_expected": None, "staff_assigned": None}, SimpleNamespace()) == ""

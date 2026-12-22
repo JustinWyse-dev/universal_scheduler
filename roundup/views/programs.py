@@ -36,7 +36,7 @@ import streamlit as st
 from .. import calendars
 from .. import config as C
 from .. import help as page_help
-from .. import catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skiseason, skisync, ui
+from .. import catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skiseason, skisync, twins, ui
 from ..sources import equestrian, ski
 from .prepare import reader as sf_reader
 
@@ -2009,9 +2009,28 @@ def _card_label(ev: dict, ctx: ui.Context) -> str:
     seen = ui.glance(ev, ctx, style="md")  # icons in Streamlit's own syntax; short names need no escaping
     if seen:
         bits.append(seen)
-    if pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) and ev["staff_assigned"] < ev["staff_expected"]:
-        bits.append(f"⚠︎ {int(ev['staff_assigned'])} of {int(ev['staff_expected'])} staff")
+    short = _staff_gap(ev, ctx)
+    if short:
+        bits.append(short)
     return " · ".join(bits)
+
+
+def _staff_gap(ev: dict, ctx) -> str:
+    """"⚠︎ 1 of 3 staff" when Salesforce expects more staff than a booking has: its own numbers, or, on a row
+    that shows a Salesforce twin, the twin's, counting who teaches on the row (twins.staff_short)."""
+    if pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) and ev["staff_assigned"] < ev["staff_expected"]:
+        return f"⚠︎ {int(ev['staff_assigned'])} of {int(ev['staff_expected'])} staff"
+    hidden = (getattr(ctx, "twin_pairs", None) or {}).get(ev.get("event_id"), ())
+    if not hidden:
+        return ""
+    by_id = getattr(ctx, "by_id", None) or {}
+    teaching = len(twins.teachers(ev, getattr(ctx, "volunteer_ids", None) or frozenset()))
+    for twin in (by_id[h] for h in hidden if h in by_id):
+        short = twins.staff_short(twin, teaching)
+        if short:
+            expected = int(twin["staff_expected"])
+            return f"⚠︎ {expected - short} of {expected} staff"
+    return ""
 
 
 def _flag(status: str) -> str:
@@ -2055,7 +2074,8 @@ def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources:
 
 
 def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...]) -> None:
-    evs = ui.in_range(ctx.snap.events, days[0], days[-1])
+    # Each booking once: a Salesforce class on the session that staffs it, with its sign-ups (ui.Context.fold_ski).
+    evs = ctx.fold_ski(ui.in_range(ctx.snap.events, days[0], days[-1]))
     # astype(bool): an empty week's mask would otherwise be read as a list of columns
     evs = evs[evs["cals"].apply(lambda cs: cal in cs).astype(bool)]
     if sources:

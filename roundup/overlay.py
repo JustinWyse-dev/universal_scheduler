@@ -15,7 +15,7 @@ import pandas as pd
 
 from . import config as C
 from . import needs as needs_mod
-from . import rules
+from . import rules, twins
 
 SHOWN_TYPES = (*C.PROGRAM_EVENT_TYPES, "offering", "camp", "training", "meeting")
 GROUP_OVER = 3  # more than this many items from one calendar in one block: show a count instead
@@ -80,27 +80,22 @@ def _short(ev) -> str:
 def build(events: pd.DataFrame, day: date, conflict_ids: set[str] | None = None) -> dict:
     """{"blocks": [...], "rows": [(calendar key, {block key: [Item]})], "empty": bool}.
 
-    `events` should already carry `cal` (calendars.assign) and be folded (each ski lesson once).
+    `events` should already carry `cal` (calendars.assign). Each booking shows once, as on every page
+    (roundup/twins.py): a Salesforce offering sits on the Adventure Schedule session or sheet line that says
+    who teaches it, with its sign-ups ("5 of 8 signed up"; two offerings sold for one session add up), and
+    each ski lesson once. Events folded beforehand (ui.Context.fold_ski) show the same.
     """
     conflict_ids = conflict_ids or set()
     all_blocks = blocks()
     act = rules.active(events)
     act = act[(act["start"].dt.date == day) & ~act["all_day"] & act["event_type"].isin(SHOWN_TYPES)]
-    recs = act.sort_values(["start", "title"]).to_dict("records")
-    # A Salesforce offering and its Adventure Schedule entry are one class: show it once, on the
-    # calendar row, with its sign-ups.
-    planned = [e for e in recs if e["source"] == "outlook"]
-    kept = []
-    for ev in recs:
-        partner = next((c for c in planned if rules.same_booking(ev, c)), None) if ev["source"] == "portal" else None
-        if partner is None:
-            if ev["source"] == "portal" and set(rules.codes_of(ev)) & set(C.BLOCK_CAP_CODES) and planned:
-                ev["_sf_only"] = True  # sold in Salesforce, but nobody planned it on the Adventure Schedule
-            kept.append(ev)
-            continue
-        partner["_also"] = [*partner.get("_also", []), ev["event_id"]]
-        if pd.notna(ev["booked"]) and pd.notna(ev["capacity"]):
-            partner["_signed"] = f"{int(ev['booked'])} of {int(ev['capacity'])} signed up"
+    found = twins.pairs(act)  # the same pairs as everywhere: a day group beside a session takes nothing of it
+    kept = twins.fold(act).sort_values(["start", "title"]).to_dict("records")
+    planned = any(e["source"] == "outlook" for e in kept)
+    for ev in kept:
+        ev["_also"] = list(found.get(ev["event_id"], ()))
+        if (ev["source"] == "portal" and set(rules.codes_of(ev)) & set(C.BLOCK_CAP_CODES) and planned):
+            ev["_sf_only"] = True  # sold in Salesforce, but nobody planned it on the Adventure Schedule
     cells: dict[str, dict[str, list[dict]]] = {}
     for ev in kept:
         cal = ev.get("cal") or "other"
@@ -132,9 +127,9 @@ def _items(evs: list[dict], conflict_ids: set[str]) -> list[Item]:
     out = []
     for e in evs:
         n_staff = len(e["staff"]) if isinstance(e["staff"], list) else 0
-        signed = e.get("_signed", "")
-        if e.get("_sf_only") and pd.notna(e.get("booked")) and pd.notna(e.get("capacity")):
-            signed = f"{int(e['booked'])} of {int(e['capacity'])} signed up"
+        # Its twins' sign-ups added up (twins.fold), or its own: an offering's, or a twin's carried on beforehand.
+        signed = e.get("booked_of") or twins.booked_of(e.get("booked"), e.get("capacity"))
+        signed = f"{signed} signed up" if signed else ""
         small = " · ".join(x for x in (f"{n_staff} staff" if n_staff else "", signed) if x)
         out.append(Item(ids=[e["event_id"], *e.get("_also", [])], text=_short(e), small=small, needs=needs_words(e),
                         conflict=bool(conflict_ids & {e["event_id"], *e.get("_also", [])}), status=e["status"]))
