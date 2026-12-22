@@ -39,9 +39,11 @@ FIXTURES = {
 class SampleReader(BaseReader):
     mode = "sample"
 
-    def __init__(self, folder: Path, mapping: Mapping):
+    def __init__(self, folder: Path, mapping: Mapping, as_of: str = ""):
         super().__init__(mapping)
         self.folder = Path(folder)
+        # The sample's "as of" (data.load_snapshot's: midnight today in sample mode), or "" for each fixture's own.
+        self.as_of = as_of
 
     def _load(self, name: str) -> list[dict]:
         path = self.folder / FIXTURES[name]
@@ -50,7 +52,7 @@ class SampleReader(BaseReader):
             return []
         body = json.loads(path.read_text(encoding="utf-8"))
         records = body.get("records", [])
-        self._note(name, len(records), body.get("as_of", ""))
+        self._note(name, len(records), self.as_of or body.get("as_of", ""))
         return records
 
     def offerings(self, start=None, end=None) -> list[dict]:

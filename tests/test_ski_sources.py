@@ -413,8 +413,10 @@ def test_approved_coverage_is_time_off_and_marks_the_lesson(ski_snapshot):
     assert len(lesson) and all(who in a for a in lesson["away"])  # W3's away marks see it
 
 
-def test_each_new_source_has_an_as_of_and_where_it_stops(ski_snapshot):
+def test_each_new_source_has_an_as_of_and_where_it_stops(ski_snapshot, monkeypatch):
     snap, _ = ski_snapshot
+    # This copy is as of Mon Dec 7, 2026, 7:00 AM: judge it on Utah's clock an hour later, whatever the real date.
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 7, 8, 0))
     times = {s.key: s for s in data.source_times(snap)}
     assert times["ski_bookings"].label == "Ski bookings (Salesforce daily log)"
     assert times["ski_bookings"].as_of == "2026-12-07T07:00:00" and times["ski_bookings"].ok

@@ -211,6 +211,13 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
     mode = resolve_mode(mode)
     folder = C.RAW_DIR if mode == "real" else Path(folder or sampleshift.folder())
     refreshed, window = _read_refresh_info(folder)
+    # In sample mode the sample is Roundup's own database, current as of the start of each day
+    # (sampleshift.as_of_today). A world says so in its own files (it is built for its day, as of that midnight);
+    # data/sample read in place (the setting off, or where no world can be written) is as of midnight today, every
+    # source alike. Its window stays the file's.
+    in_place = mode == "sample" and _same_folder(folder, C.SAMPLE_DIR)
+    if in_place:
+        refreshed = sampleshift.as_of_today(mountain_today())
     # Salesforce bookings come through roundup/salesforce/ only (sample, snapshot or live backend).
     reader, messages = sf_settings.get_reader(mode, folder, refreshed)
     sf_window = sf_settings.live_window(mountain_today()) if reader.mode == "live" else (None, None)
@@ -232,6 +239,9 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
     coverage = _read_kept(folder / C.SKI_COVERAGE_FILE, skischema.COVERAGE_COLUMNS)
     raw = _coverage_time_off(coverage, staff, raw)
     bookings_reader, _ = sf_ski_bookings.get_reader(mode, folder)
+    bookings_as_of = bookings_reader.as_of if bookings_reader else ""
+    if in_place and bookings_as_of:  # the ski bookings' daily log is as of the same midnight
+        bookings_as_of = refreshed
     events = normalize_events(raw) if not raw.empty else empty_events()
     no_time = events["start"].isna() | events["end"].isna()
     missing = events.loc[no_time, ["source", "calendar", "title", "event_type"]].reset_index(drop=True)
@@ -253,7 +263,14 @@ def load_snapshot(mode: str | None = None, folder: Path | None = None) -> Snapsh
                     ski_rows=ski_rows, ski_checkoffs=checkoffs, ski_coverage=coverage,
                     ski_bookings=bookings_reader.rows() if bookings_reader else _frame(skischema.BOOKING_COLUMNS),
                     ski_bookings_fields=bookings_reader.fields if bookings_reader else frozenset(),
-                    ski_bookings_as_of=bookings_reader.as_of if bookings_reader else "")
+                    ski_bookings_as_of=bookings_as_of)
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return Path(a) == Path(b)
 
 
 # How an approved request on the ski team's lesson coverage sheet shows: time off, as the sheet's own OFF does.
@@ -326,16 +343,16 @@ def _imported_at(path: Path) -> str:
 
 def snapshot_stamp(mode: str | None = None) -> float:
     """Changes whenever /refresh-data writes new files, so cached loads refresh. In sample mode it also
-    changes each week the sample moves to follow today (roundup/sampleshift.py), so a page cached by the stamp
-    alone never keeps last week's copy on a server that runs across a Monday."""
+    changes each day, with the setting to follow today on or off: the sample is as of midnight today
+    (sampleshift.as_of_today; a world is built for each day), so a page cached by the stamp alone never keeps
+    yesterday's copy on a server that runs across midnight."""
     real = resolve_mode(mode) == "real"
     folder = C.RAW_DIR if real else C.SAMPLE_DIR
     files = [p for p in folder.glob("*.csv")] + [folder / "refreshed_at.txt"]
     manual_files = list(C.MANUAL_DIR.glob("*")) if C.MANUAL_DIR.exists() else []
     stamp = max((p.stat().st_mtime for p in files + manual_files if p.exists()), default=0.0)
-    if not real and C.SAMPLE_FOLLOWS_TODAY:
-        from . import sampleshift
-        stamp += sampleshift.weeks_ahead(mountain_today())
+    if not real:
+        stamp += mountain_today().toordinal()
     if sf_settings.sf_mode(resolve_mode(mode)) == "live":  # live data has no file to watch: look again on a timer
         step = C.SF_LIVE_REFRESH_SECONDS
         stamp = max(stamp, (datetime.now().timestamp() // step) * step)
@@ -463,9 +480,10 @@ def _find_ends(snap: "Snapshot") -> dict[str, date | None]:
 def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTime]:
     """Every source's "as of" and the last day it covers, oldest problem first.
 
-    A copy older than STALE_AFTER_HOURS is stale, in both modes. Real data goes by the real clock (`now`, Utah
-    time by default). Sample data has an invented clock, as fresh as its newest source, so a sample source is
-    stale only when it is that much older than the newest one (whatever the real date)."""
+    A copy older than STALE_AFTER_HOURS by Utah's clock (`now`, Utah time by default) is stale, in both modes.
+    Sample data is Roundup's own database, current as of the start of each day: every sample source is as of
+    midnight today (sampleshift.as_of_today), so the same rule finds it fresh, as it would real data refreshed
+    then."""
     now = now or mountain_now()
     out = [SourceTime("outlook", "Outlook shared calendars", snap.refreshed_at, note="Copied by /refresh-data")]
     for key, s in (snap.salesforce or {}).items():
@@ -495,16 +513,13 @@ def source_times(snap: "Snapshot", now: datetime | None = None) -> list[SourceTi
     ends = _covers_to(snap)
     for s in out:
         s.covers_to = ends.get(s.key) if s.as_of else None
-    if snap.mode != "real":  # the sample's own clock: as fresh as its newest source
-        stamps = [t for t in (_timestamp(s.as_of) for s in out if s.as_of) if t is not None]
-        now = max(stamps).to_pydatetime() if stamps else None
     for s in out:
         # A term calendar kept by hand changes once a term, and a HandsOn Connect export comes when someone drops
         # one in data/raw/manual/ (not with /refresh-data): their age says nothing, so it never makes "Some data
         # may be out of date" a banner on every page. The ski team's check-offs and lesson coverage sheet are
         # documents kept by hand too, changed when someone is checked off or asks for cover, so a week-old copy can
         # be the current one (the managers' Audit judges them itself). Where each stops still shows (covers_to).
-        if s.key in ("school", "handson", "ski_checkoffs", "ski_coverage") or now is None:
+        if s.key in ("school", "handson", "ski_checkoffs", "ski_coverage"):
             continue
         age = _age_hours(s.as_of, now) if s.as_of else None
         s.stale = age is not None and age > C.STALE_AFTER_HOURS

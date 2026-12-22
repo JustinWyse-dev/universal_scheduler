@@ -381,14 +381,17 @@ def test_an_old_handson_drop_is_never_out_of_date(tmp_path):
 
 
 def test_a_stale_source_is_flagged_in_sample_mode_too(tmp_path):
-    # The sample's clock is its own: a source is out of date when it is much older than the rest of the copy.
+    # Sample data goes by Utah's clock, as real data does (the sample is as of midnight each day): a source is out of
+    # date when it is older than STALE_AFTER_HOURS, never measured against the rest of the copy.
     snap = data.Snapshot("sample", tmp_path, events(), staff_df(), pd.DataFrame(), refreshed_at="2026-12-07T07:00",
                          salesforce={"offerings": SourceStatus("offerings", "Salesforce offerings",
                                                                "2026-12-03T07:00", True, 5)},
                          ski_imported_at="2026-12-06T23:00")
-    times = {s.key: s for s in data.source_times(snap, now=datetime(2030, 1, 1))}
-    assert times["sf:offerings"].stale  # four days older than the newest source
-    assert not times["outlook"].stale and not times["ski"].stale  # eight hours: fresh
+    times = {s.key: s for s in data.source_times(snap, now=datetime(2026, 12, 7, 9, 0))}
+    assert times["sf:offerings"].stale  # four days old
+    assert not times["outlook"].stale and not times["ski"].stale  # two and ten hours: fresh
+    years = {s.key: s for s in data.source_times(snap, now=datetime(2030, 1, 1))}
+    assert years["outlook"].stale and years["ski"].stale and years["sf:offerings"].stale
 
 
 def test_a_ski_day_past_the_sheet_says_the_sheet_isnt_out_yet(monkeypatch):

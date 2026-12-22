@@ -7,7 +7,8 @@ from them: real week k (counted from the anchor's week, negative before it) is t
 the template week's planted conflicts. Each date keeps its bookings and ids when the window moves on (a plan made
 for next week is still on the same booking after Monday): every id in a tiled row carries its real week's number
 (tile_id), so no id appears twice and a date always gets the same ids. The world covers C.SAMPLE_WEEKS_BACK weeks
-before today's week to C.SAMPLE_WEEKS_AHEAD weeks after it.
+before today's week to C.SAMPLE_WEEKS_AHEAD weeks after it, and it is as of midnight today (as_of_today): in sample
+mode the sample is Roundup's own database, current as of the start of each day, so a world is built for each day.
 
 What happens to each sample file (every file in data/sample/ is in exactly one list; tests/test_sampleshift.py
 checks it). Tiled (TILED): the field giving a row's home day, then the fields each copy gets its own value of:
@@ -32,7 +33,9 @@ a year back). Copied as they are (COPIED): staff_overrides.csv, hoc_import_templ
 salesforce/gomeddo_resources.json. Written fresh (WRITTEN): refreshed_at.txt. Made again from the world's own
 files (REBUILT): the ski sheet's and the ski bookings' two copies in snapshots/ (ski_snapshots, at the world's "as
 of"). Never copied (DERIVED): store_seed.json and rule_results.json; each world gets its own (seed_file). Every
-Salesforce fixture's "as of" moves with the world, and each tiled record's attributes.url names its own Id.
+Salesforce fixture's "as of" is the world's, and each tiled record's attributes.url names its own Id. Nothing in a
+world is booked or asked after its "as of" (_follow_clock: a ski booking's "created", a lesson coverage request's
+"requested_on"), and one ski lesson is booked just before it, so the ski copies have a new booking on any day.
 
 Left out: every row whose home day is outside the two template weeks (the committed window's other weeks, Nov 30
 to Dec 6 and Dec 21 to Jan 3, and a few bookings in 2027), and any row longer than 14 days, which would run into
@@ -47,16 +50,18 @@ the world falls outside the ski season and into other seasons' limits, so it sho
 committed sample has (time-block limits above all).
 
 - `weeks_ahead(today)`: whole weeks from the anchor's week to today's, never back.
+- `as_of_today(today)`: the sample's "as of" on `today`, midnight in Utah.
 - `shift_text(text, days)`: every date in a file's text, moved by `days`.
 - `window(today)`: the real weeks the world covers; `home_day`, `tile_id`, `week_index`, `week_no`: the parts.
 - `world_id()`: what the world is made from (the sample's files but REBUILT and DERIVED, and TILING_VERSION).
 - `ski_snapshots(folder, as_of)`: the two copies of the ski sheet and the ski bookings, with what changed between
   them planted relative to `as_of` (sample_data calls it for data/sample, _write_world for each world).
-- `folder(today)`: the folder sample mode reads: the world (built once a week, in the temp folder, and reused),
-  or data/sample/ itself with the setting off or where no world can be written.
+- `folder(today)`: the folder sample mode reads: the world (built once a day, in the temp folder, and reused),
+  or data/sample/ itself with the setting off or where no world can be written (data.load_snapshot then reads it
+  as of midnight today too).
 - `seed_file(today)`: the store seed for that folder. A world gets its own, built from its snapshot (its ids are
   not the committed sample's), and its rule results (rule_results.json, roundup/rulecache.py) are worked out then
-  too, so a restart that week only reads them. A failure there never stops the seed; the rules are then simply
+  too, so a restart that day only reads them. A failure there never stops the seed; the rules are then simply
   worked out.
 
 On by default; ROUNDUP_SAMPLE_FOLLOWS_TODAY=0 shows the sample on its own dates (config.SAMPLE_FOLLOWS_TODAY).
@@ -75,6 +80,7 @@ import shutil
 import tempfile
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -82,7 +88,7 @@ from zoneinfo import ZoneInfo
 
 from . import config as C
 
-COPIES = "roundup-sample"  # <temp folder>/roundup-sample/<signature>-<the world's first Monday>-<its last Monday>
+COPIES = "roundup-sample"  # <temp folder>/roundup-sample/<signature>-<first Monday>-<last Monday>-<the world's day>
 KEEP_DAYS = 8              # older copies are removed (best effort) when a new one is built
 _LOCK = threading.RLock()  # one build at a time in this process
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -147,12 +153,20 @@ _TAB = re.compile(r"\b(Week of )(" + "|".join(_MONTHS) + r") (\d{1,2})\b")
 
 def weeks_ahead(today: date, anchor: date | None = None) -> int:
     """Whole weeks from the anchor's week to today's, never back: how far the past group bookings
-    (group_history.csv) move to follow today, and what data.snapshot_stamp adds so a page cached by the stamp
-    alone sees each Monday's world."""
+    (group_history.csv) move to follow today."""
     anchor = anchor or C.SAMPLE_ANCHOR_DATE
     if isinstance(today, datetime):
         today = today.date()
     return max(0, (today - anchor).days // 7)
+
+
+def as_of_today(today: date) -> str:
+    """The sample's "as of" on `today`: midnight in Utah, with that date's offset ("2026-12-16T00:00-07:00";
+    "-06:00" in daylight saving time). In sample mode the sample is Roundup's own database, current as of the start
+    of each day: every sample source is as of this time, so the same staleness rules as real data's apply to it."""
+    if isinstance(today, datetime):
+        today = today.date()
+    return datetime(today.year, today.month, today.day, tzinfo=ZoneInfo(C.TIMEZONE)).isoformat(timespec="minutes")
 
 
 # ---------------------------------------------------------------------------
@@ -434,17 +448,18 @@ def _tile_records(records: list[dict], spec: Tiled, weeks: range) -> tuple[list[
     return out, copies
 
 
-def _fixture(body: dict, records: list[dict], as_of_days: int) -> str:
+def _fixture(body: dict, records: list[dict], as_of: str) -> str:
     body = {**body, "records": records, "totalSize": len(records)}
     if isinstance(body.get("as_of"), str):
-        body["as_of"] = shift_text(body["as_of"], as_of_days)
+        body["as_of"] = as_of
     return json.dumps(body, indent=1) + "\n"
 
 
 def _write_world(out: Path, today: date) -> None:
-    """Every sample file as the world for `today` has it (the lists in the module docstring), into `out`."""
-    weeks, k0 = window(today), week_index(today)
-    as_of_days = 7 * k0  # the world's "as of" is Monday of today's week, as the sample's is the anchor's Monday
+    """Every sample file as the world for `today` has it (the lists in the module docstring), into `out`, as of
+    midnight that day (as_of_today): refreshed_at.txt, every Salesforce fixture and the ski copies alike."""
+    weeks = window(today)
+    as_of = as_of_today(today)
     src = C.SAMPLE_DIR
     copies: dict[str, dict[str, list[str]]] = {}
 
@@ -462,34 +477,31 @@ def _write_world(out: Path, today: date) -> None:
             continue
         body = json.loads(text)
         records, copies[name] = _tile_records(body.get("records", []), spec, weeks)
-        write(name, _fixture(body, records, as_of_days))
+        write(name, _fixture(body, records, as_of))
     for name, (key, into) in REKEYED.items():
         if not (src / name).exists():
             continue
         body = json.loads(_read(src / name))
         ids = copies.get(into, {})
         records = [{**r, key: new} for r in body.get("records", []) for new in ids.get(r.get(key), [])]
-        write(name, _fixture(body, records, as_of_days))
+        write(name, _fixture(body, records, as_of))
     for name in FOLLOW_TODAY:
         if (src / name).exists():
             write(name, shift_text(_read(src / name), 7 * weeks_ahead(today)))
     for name in COPIED:
         if not (src / name).exists():
             continue
-        if name.endswith(".json"):  # a fixture: its "as of" moves with the world
+        if name.endswith(".json"):  # a fixture: its "as of" is the world's
             body = json.loads(_read(src / name))
-            write(name, _fixture(body, body.get("records", []), as_of_days))
+            write(name, _fixture(body, body.get("records", []), as_of))
         else:
             (out / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src / name, out / name)
-    committed = {}
-    if (src / "refreshed_at.txt").exists():
-        committed = dict(line.split("=", 1) for line in _read(src / "refreshed_at.txt").splitlines() if "=" in line)
-    refreshed = shift_text(committed.get("refreshed_at") or f"{monday(C.SAMPLE_ANCHOR_DATE)}T07:00", as_of_days)
-    ski_snapshots(out, refreshed)  # the world's own two copies, at its "as of"
+    _follow_clock(out, as_of)  # nothing booked or asked after the "as of"; one lesson booked just before it
+    ski_snapshots(out, as_of)  # the world's own two copies, at its "as of"
     first = monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=weeks[0])
     end = monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=weeks[-1] + 1)
-    write("refreshed_at.txt", f"refreshed_at={refreshed}\nwindow_start={first}\nwindow_end={end}\n")
+    write("refreshed_at.txt", f"refreshed_at={as_of}\nwindow_start={first}\nwindow_end={end}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -537,7 +549,7 @@ def _plant_changes(rows: list[dict], books: list[dict], now: datetime) -> tuple[
                  and r["date"] == book["date"]]
         return found[0] if found else None
 
-    def swap(resort: str, low: timedelta, high: timedelta | None) -> None:
+    def swap(resort: str, low: timedelta, high: timedelta | None) -> bool:
         """The instructor a lesson at `resort` had before: someone else teaching that day (first by name)."""
         for r in _soonest(rows, lambda r, t: _on_grid(r) and r.get("instructor") and r.get("resort") == resort
                           and t - now >= low and (high is None or t - now <= high)):
@@ -545,12 +557,15 @@ def _plant_changes(rows: list[dict], books: list[dict], now: datetime) -> tuple[
                              and x.get("instructor") and x["instructor"] != r["instructor"]})
             if others:
                 r["instructor"] = others[0]
-                return
+                return True
+        return False
 
-    # The sheet: Deer Valley swaps inside and past the rule's hours, a Canyons one inside them.
-    swap(C.SKI_DV_CODE, day, hours)
+    # The sheet: Deer Valley swaps inside and past the rule's hours, a Canyons one inside them. Inside is 24 hours to
+    # the rule's ahead or, with no lesson there (a world's "as of" is midnight, so on some days the next one is that
+    # day's), the soonest still to come within 24 hours.
+    swap(C.SKI_DV_CODE, day, hours) or swap(C.SKI_DV_CODE, timedelta(0), day)
     swap(C.SKI_DV_CODE, hours + SNAPSHOT_GAP, None)
-    swap("CY", day, hours)
+    swap("CY", day, hours) or swap("CY", timedelta(0), day)
     # Booked since: the booking and its row are new.
     new = [b for b in books if (made := _wall(b.get("created"))) is not None and then < made <= now]
     for b in new:
@@ -591,16 +606,85 @@ def _plant_changes(rows: list[dict], books: list[dict], now: datetime) -> tuple[
     return rows, books
 
 
+def _before(text, limit: datetime):
+    """A date or date-time (its text) moved back by whole weeks, its weekday and time kept, until it is no later than
+    `limit`; as it is when it already is, or when it isn't a date."""
+    wall = _wall(text)
+    if wall is None or wall <= limit:
+        return text
+    return shift_text(str(text), -7 * -((limit - wall) // timedelta(weeks=1)))
+
+
+def _bookable(books: list[dict], rows: list[dict], now: datetime) -> dict | None:
+    """The booking a world books just before its "as of": the soonest lesson more than a day and at most a week
+    ahead that is a plain one at the home mountain, so no other change _plant_changes plants is on it (registered on
+    its own, in Single or Equipment, no group, no other booking with its key, its one row on the grid with the same
+    half and start, not pink, no resort on either side)."""
+    keys = Counter((b.get("pkey"), b.get("date")) for b in books)
+
+    def plain(b: dict) -> bool:
+        found = [r for r in rows if r.get("kind") == "lesson" and r.get("pkey") == b.get("pkey")
+                 and r.get("date") == b.get("date")]
+        return (len(found) == 1 and _on_grid(found[0]) and not found[0].get("fill") and not found[0].get("resort")
+                and found[0].get("half") == b.get("half") and bool(b.get("start"))
+                and found[0].get("start") == b.get("start"))
+
+    found = _soonest(books, lambda b, t: timedelta(hours=24) < t - now <= timedelta(days=7) and bool(b.get("pkey"))
+                     and keys[(b.get("pkey"), b.get("date"))] == 1 and b.get("status") == "Registered"
+                     and b.get("section") in ("Single", "Equipment") and not b.get("group") and not b.get("resort")
+                     and plain(b))
+    return found[0] if found else None
+
+
+def _follow_clock(folder: Path, as_of: str) -> None:
+    """A world's ski bookings and lesson coverage requests as of `as_of`: nothing booked or asked after it. Tiling
+    moves a booking's "created" and a request's "requested_on" with their week, so in the weeks ahead some fall after
+    the world's "as of": each goes back by whole weeks until a booking's is before the ski copies' first copy
+    (SNAPSHOT_GAP before `as_of`) and a request's is before `as_of`'s day. Then one lesson (_bookable) is booked an
+    hour before `as_of`, so ski_snapshots finds a booking made since the first copy on any day. A world only: the
+    committed sample plants its own (sample_data)."""
+    now = _wall(as_of)
+    if now is None:
+        return
+    books_path, sheet_path = folder / _SKI_BOOKINGS, folder / C.SKI_SCHEDULE_FILE
+    if books_path.exists():
+        body = json.loads(_read(books_path))
+        records = body.get("records", [])
+        for rec in records:
+            if rec.get("created"):
+                rec["created"] = _before(rec["created"], now - SNAPSHOT_GAP)
+        rows = list(csv.DictReader(io.StringIO(_read(sheet_path)))) if sheet_path.exists() else []
+        new = _bookable(records, rows, now)
+        if new is not None:
+            new["created"] = f"{now - timedelta(hours=1):%Y-%m-%dT%H:%M}"
+        books_path.write_bytes((json.dumps(body, indent=1) + "\n").encode("utf-8"))
+    cover = folder / C.SKI_COVERAGE_FILE
+    if cover.exists():
+        reader = csv.DictReader(io.StringIO(_read(cover)))
+        fields, requests = list(reader.fieldnames or []), list(reader)
+        if "requested_on" in fields:
+            last = datetime.combine(now.date() - timedelta(days=1), datetime.min.time())
+            for req in requests:
+                req["requested_on"] = _before(req["requested_on"], last)
+            out = io.StringIO()
+            writer = csv.DictWriter(out, fieldnames=fields, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(requests)
+            cover.write_bytes(out.getvalue().encode("utf-8"))
+
+
 def ski_snapshots(folder: Path, as_of: str) -> dict[str, int]:
     """The ski sheet's and the ski bookings' two copies in `folder`/snapshots/ (REBUILT), from the folder's own
     ski_schedule.csv and salesforce/ski_bookings.json: the second taken at `as_of` (the folder's "as of", read as
     Utah wall time) with every row as it is, the first SNAPSHOT_GAP earlier with what changed since taken back out
     (_plant_changes), each change on the soonest lesson after `as_of` that fits it, so every world has them in the
-    week that holds its "as of":
-    - the sheet: an instructor swapped on a Deer Valley lesson 24 to SKI_DV_CHANGE_HOURS hours ahead (AUD-12), on
-      one more than SKI_DV_CHANGE_HOURS + 6 hours ahead and on a Canyons one 24 to SKI_DV_CHANGE_HOURS hours ahead
-      (neither is a hit); a lesson booked since (its row and its booking new); one moved below the grid as
-      cancelled since (and its booking cancelled); a row that turned pink (offered);
+    days just after its "as of":
+    - the sheet: an instructor swapped on a Deer Valley lesson 24 to SKI_DV_CHANGE_HOURS hours ahead, or with none
+      there the soonest within 24 hours (AUD-12; none as of a Saturday or a Sunday midnight, the sample's next Deer
+      Valley lesson with an instructor then being Tuesday's), on one more than SKI_DV_CHANGE_HOURS + 6 hours ahead
+      and on a Canyons one inside the hours as the first (neither is a hit); a lesson booked since (its row and its
+      booking new: a booking whose "created" falls between the two copies, _follow_clock's in a world); one moved
+      below the grid as cancelled since (and its booking cancelled); a row that turned pink (offered);
     - Salesforce: a booking now Waitlist Registered that was Waitlist Scheduled, one whose start and one whose
       resort changed, and one more than SKI_UNALERTED_DAYS days out moved into Priority Booking.
     Each file is snapshots.py's: skischema.TAKEN_AT (naive Utah time, to the second), then the source's columns.
@@ -667,9 +751,9 @@ def _tidy(base: Path, keep: Path, now: float | None = None) -> None:
 
 
 def folder(today: date | None = None, root: Path | None = None) -> Path:
-    """The folder sample mode reads: the world for today's week, built once in <root or the temp
-    folder>/roundup-sample/ and reused; data/sample/ itself when the setting is off, or where no world can be
-    written (the sample is then shown on its own dates)."""
+    """The folder sample mode reads: the world for today, as of its midnight, built once in <root or the temp
+    folder>/roundup-sample/ and reused that day; data/sample/ itself when the setting is off, or where no world can
+    be written (the sample is then shown on its own dates)."""
     if not C.SAMPLE_FOLLOWS_TODAY:
         return C.SAMPLE_DIR
     today = today or _today()
@@ -677,10 +761,11 @@ def folder(today: date | None = None, root: Path | None = None) -> Path:
         today = today.date()
     base = Path(root or tempfile.gettempdir()) / COPIES
     weeks = window(today)
-    # Its first and last Monday: a change to C.SAMPLE_WEEKS_BACK or SAMPLE_WEEKS_AHEAD builds a new world.
+    # Its first and last Monday (a change to C.SAMPLE_WEEKS_BACK or SAMPLE_WEEKS_AHEAD builds a new world), then its
+    # day: the bookings are the same all week, but its "as of" and the ski copies made at it are that day's.
     first, last = (monday(C.SAMPLE_ANCHOR_DATE) + timedelta(weeks=k) for k in (weeks[0], weeks[-1]))
     try:
-        dest = base / f"{signature()}-{first:%Y%m%d}-{last:%Y%m%d}"
+        dest = base / f"{signature()}-{first:%Y%m%d}-{last:%Y%m%d}-{today:%Y%m%d}"
         if dest.is_dir():
             return dest
         with _LOCK:
@@ -729,7 +814,7 @@ def seed_file(today: date | None = None, root: Path | None = None) -> Path:
 
 def _save_rule_results(snap, seed: Path, where: Path) -> None:
     """The world's rule results, as sample_data makes the committed ones (rulecache.save: the snapshot, then the
-    seed store's plans as a planner and as everyone else sees them), so the first page after a restart that week
+    seed store's plans as a planner and as everyone else sees them), so the first page after a restart that day
     reads them instead of working them out. Best effort: any failure leaves the rules to be worked out as usual."""
     try:
         from . import rulecache
