@@ -198,8 +198,12 @@ a { text-decoration: underline !important; text-underline-offset: .15em; }
 [data-testid="stSidebar"] { border-right: 2px solid var(--rb-ink); }
 .rb-cell small, .rb-cell.rb-cancelled, [class*="st-key-evb-"] button p { opacity: 1 !important; }
 .rb-cell, .rb-allday, .rb-cal { border: 2px solid var(--bar) !important; border-left-width: 6px !important; }
-/* ...and a cell that needs something, or a horse booked on a day it's out, keeps its orange edge. */
-.rb-cell.rb-needs, .rb-cell.rb-unstaffed { border-left-color: var(--rb-accent) !important; }
+/* ...and a cell that needs someone or something, or a horse booked on a day it's out, keeps its orange edge (one
+   with no instructor keeps its red edge: orange means "needs people" only); a double-booked one, or the ski sheet
+   and Salesforce apart, a conflict's edge. */
+.rb-cell.rb-needs:not(.rb-st-no_instructor), .rb-cell.rb-unstaffed:not(.rb-st-no_instructor) {
+  border-left-color: var(--rb-accent) !important; }
+.rb-cell.rb-clash, .rb-cell.rb-sync.rb-sync-alert { border-left-color: var(--st-conflict-border) !important; }
 /* A cell's thicker edges come out of its padding, so a board is as wide as with the usual colors: a week that
    fits its frame still fits, instead of its last day being cut at the frame's edge. */
 .rb-cell { padding-left: calc(.45rem - 2px) !important; padding-right: calc(.45rem - 2px) !important; }

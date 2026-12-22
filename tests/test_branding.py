@@ -254,3 +254,134 @@ def test_calendar_day_lines_read_in_every_theme(name):
     from datetime import date
     css = cv._day_lines_css({date(2026, 12, 15): cv.DayLine(lessons=2, red=1)}, p, dark, hc)
     assert f"color: {p['ink']}; font-weight: 700;" in css and f"color: {p['muted']}; }}" in css
+
+
+# ---------------------------------------------------------------------------
+# Orange means "needs people" only (improvement plan W4-E): a conflict has its own look (theme.CONFLICT), and today,
+# the page you're on and something due are marked in navy (--rb-heading). NAC's logo stays on a phone.
+# ---------------------------------------------------------------------------
+# Every rule of the page's CSS that draws in orange, and what it marks: each needs someone or something.
+ORANGE_MARKS = {
+    ".rb-st-needs": "the Needs volunteers status, wherever it shows",
+    ".rb-cell.rb-st-needs": "a board's booking whose status is Needs volunteers",
+    '[class*="st-key-evb-"][class*="-so-"] button, [class*="st-key-evb-"][class*="-sok-"] button':
+        "a schedule's booking whose status is Needs volunteers",
+    ".rb-fixbox.rb-fixbox-needs": "Details' What needs fixing, for a booking that needs volunteers",
+    '[class*="st-key-rb_strip_o_"] button': "the Needs attention strip's count of bookings that need people",
+    ".rb-cell.rb-needs": "a Time blocks cell that needs someone or something",
+    ".rb-cell.rb-unstaffed": "a board's booking short of people, or of a horse",
+    ".rb-cell.rb-needs:not(.rb-st-no_instructor), .rb-cell.rb-unstaffed:not(.rb-st-no_instructor)":
+        "the same two with high contrast",
+    ".rb-attn.rb-attn-needs": "a line about volunteers or a horse still needed",
+    ".rb-stat.rb-stat-alert": "a count of people or spots short",
+    ".rb-shortlist li": "a ski shift short of volunteers",
+    ".rb-cov-none": "a part of a day nobody is free for",
+}
+# The brand's thin rule under the top bar, as on NAC's website: the one orange that isn't a mark.
+BRAND_RULE = ('header[data-testid="stHeader"]', "border-bottom")
+
+
+def _orange(value: str) -> bool:
+    """Orange in a CSS value: Moab Orange's variable, a "needs" status color's, or any orange of its own."""
+    import colorsys
+    import re
+    if re.search(r"var\(--(?:rb-accent|st-needs-[a-z]+)\)", value):
+        return True
+    for hex_color in re.findall(r"#[0-9A-Fa-f]{6}\b", value):
+        h, light, sat = colorsys.rgb_to_hls(*(int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+        if 10 <= h * 360 <= 50 and sat >= .35 and .1 <= light <= .95:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("setting", [{}, {"contrast": True}], ids=["default", "high contrast"])
+def test_orange_marks_only_what_needs_people(monkeypatch, setting):
+    from .test_polish_shared_look import _rules, _sent
+    css = _sent(monkeypatch, **setting)
+    drawn = set()
+    for selector, body, _ in _rules(css):
+        for declaration in body.split(";"):
+            prop, _, value = declaration.partition(":")
+            if not prop.strip().startswith("--") and _orange(value):  # a color's name is no use of it
+                drawn.add((selector, prop.strip()))
+    assert BRAND_RULE in drawn
+    others = sorted((s, p) for s, p in drawn if s not in ORANGE_MARKS and (s, p) != BRAND_RULE)
+    assert others == [], "orange means needs people only: a conflict, today or the page you're on is marked otherwise"
+    # Each of those still draws in orange (nothing left on the list that no rule uses).
+    assert {s for s, _ in drawn} >= set(ORANGE_MARKS)
+
+
+def test_a_conflict_today_and_something_due_are_never_orange(monkeypatch):
+    from .test_polish_shared_look import _one, _sent
+    css = _sent(monkeypatch)
+    # A conflict: its own color (theme.CONFLICT), in a dashed line where it is a box, as on Home's tiles.
+    for selector in (".rb-alert", ".rb-attn", ".rb-cell.rb-sync.rb-sync-alert"):
+        assert "var(--st-conflict-border)" in _one(css, selector, exact=True), selector
+    assert "2px dashed var(--st-conflict-border)" in _one(css, ".rb-kpi-alert", exact=True)
+    clash = _one(css, ".rb-cell.rb-clash", exact=True)
+    assert "var(--st-conflict-border)" in clash and "dashed" in clash
+    # Today, the page you're on, what's due and the page's own notes: navy (light blue in dark mode) ...
+    for selector in (".rb-agenda-day.rb-is-today", ".rb-dayhead.rb-is-today", ".rb-board tr.rb-is-today .rb-name",
+                     '[class*="st-key-rb_todo_u0"]', ".rb-strip", ".st-key-rb_strip", ".st-key-rb_bluf",
+                     ".rb-card-alert"):
+        assert "var(--rb-heading)" in _one(css, selector, exact=True), selector
+    # ... and a warning banner's edge, or the chip of someone who can't make it, the words' own color.
+    for selector in (".rb-banner-warn", ".rb-chip-declined, .rb-chip-missing"):
+        assert "var(--rb-ink)" in _one(css, selector, exact=True), selector
+    # A count to check that isn't people short (two copies that differ) has a check's dashed edge.
+    assert "dashed var(--rb-muted)" in _one(css, ".rb-stat.rb-stat-check", exact=True)
+
+
+def test_of_homes_tile_tones_only_needs_people_is_orange():
+    """Home's tiles take their tone from ui.TILE_TONES: orange is "o", what needs people, and nothing else; what waits
+    for your yes (approvals) has its own navy tone, "a"."""
+    from roundup import ui
+    assert [t for t, (box, text) in ui.TILE_TONES.items() if _orange(box) or _orange(text)] == ["o"]
+    assert "var(--rb-heading)" in ui.TILE_TONES["a"][0] and "dashed var(--st-conflict-border)" in ui.TILE_TONES["k"][0]
+    css = ui.tile_tones_css(["o", "a", "k"], contrast=True)
+    assert ".st-key-rb_kpi_1 button { border:2px solid var(--rb-heading) !important; }" in css
+
+
+def test_orange_in_the_code_is_only_the_palettes_accent_and_the_bars_rule():
+    """Moab Orange by name (C.ORANGE) in ui.py: the palettes' "accent" (--rb-accent, what needs people) and the top
+    bar's thin rule, nowhere else: the timeline's now line is navy (light blue in dark mode)."""
+    import ast
+    tree = ast.parse((C.ROOT / "roundup" / "ui.py").read_text(encoding="utf-8"))
+    where = set()
+    for top in tree.body:
+        name = getattr(top, "name", "") or ",".join(t.id for t in getattr(top, "targets", ()) if isinstance(t, ast.Name))
+        for node in ast.walk(top):
+            if isinstance(node, ast.Attribute) and node.attr == "ORANGE" and getattr(node.value, "id", "") == "C":
+                where.add(name)
+    assert where == {"LIGHT", "DARK", "LIGHT_HC", "_frame_css"}
+    from roundup import ui
+    assert {ui.LIGHT["accent"], ui.DARK["accent"], ui.LIGHT_HC["accent"]} == {C.ORANGE}
+    assert _orange(ui.DARK_HC["accent"]) and ui.DARK_HC["heading"] != ui.DARK_HC["accent"]
+
+
+def test_nacs_logo_stays_on_a_380_pixel_screen(monkeypatch):
+    """The owner's ask (W4-E): NAC's logo is never left out of the top bar. A narrow phone makes both logos and the
+    word smaller in two steps (ui.LOCKUP_NARROW), html:root so they win over the frame's own phone size."""
+    from roundup import brand, ui
+
+    from .test_polish_shared_look import _rules, _sent
+    for setting in ({}, {"text": "xlarge"}, {"contrast": True}):
+        css = _sent(monkeypatch, **setting)
+        for selector, body, at in _rules(css):
+            if any(part in selector for part in (".rb-nac", ".rb-rule", ".rb-lockup", "#rb-brand")):
+                assert "display:none" not in body.replace(" ", ""), (selector, at)
+                assert "visibility:hidden" not in body.replace(" ", ""), (selector, at)
+    css = _sent(monkeypatch)
+    steps = sorted(ui.LOCKUP_NARROW, reverse=True)
+    assert steps[0][0] >= 380 and steps[-1][0] < 360  # 380px phones get the first step, 320px ones the second
+    for width, logo, mark in steps:
+        at = f"@media (max-width: {width}px)"
+        assert f"--rb-logo: {logo}px" in " ".join(b for s, b, a in _rules(css) if s == "html:root" and a == at)
+        assert f"height: {mark}px" in " ".join(b for s, b, a in _rules(css) if s == ".rb-lockup .rb-mark" and a == at)
+        assert f"width: {mark * brand.ART_RATIO:.1f}px" in " ".join(
+            b for s, b, a in _rules(css) if s == ".rb-lockup .rb-mark" and a == at)
+    # Smaller at each step, and never smaller than a logo that can still be read (28px tall, about 80px wide).
+    assert [s[1] for s in steps] == sorted((s[1] for s in steps), reverse=True) and steps[-1][1] >= 28
+    # The frame's own phone size is :root (less specific), so a narrow step wins wherever its block lands.
+    assert any(s == ":root" and "--rb-logo: 40px" in b for s, b, _ in _rules(css))
+    assert not any(s == "html:root" and "--rb-logo" in b and "max-width" not in a for s, b, a in _rules(css))
