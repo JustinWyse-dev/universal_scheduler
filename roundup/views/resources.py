@@ -187,11 +187,20 @@ def render(ctx: ui.Context) -> None:
     _pools(ctx, events, first, last)
 
     with st.expander("Every vehicle and room Roundup knows about"):
-        st.dataframe(ctx.snap.resources.assign(resource_type=ctx.snap.resources["resource_type"].map(
-            lambda t: _TYPE_LABELS.get(t, t))).rename(columns={"resource_id": "ID", "name": "Name",
-                                                              "resource_type": "Type", "location": "Location",
-                                                              "source": "From"}), hide_index=True)
+        st.dataframe(known_table(ctx.snap.resources), hide_index=True)
     ui.show_details(ctx, PAGE)
+
+
+def known_table(resources: pd.DataFrame) -> pd.DataFrame:
+    """Every vehicle and room, in words: its name, what it is ("Vehicle", one of the Show choices) and where.
+    The ID shows only where it isn't the name already, beside it ("Bus 05 (B05)", as bookings write it), and
+    never for Roundup's own stand-ins (the bike fleets); where each was found is left out."""
+    res = resources
+    own = res["resource_id"].astype(str)
+    show = (own != res["name"].astype(str)) & (res.get("source", pd.Series("", index=res.index)) != "placeholder")
+    names = res["name"].astype(str).where(~show, res["name"].astype(str) + " (" + own + ")")
+    kind = res["resource_type"].map(lambda t: _TYPE_LABELS.get(t, t)).map(lambda w: str(w).removesuffix("s"))
+    return pd.DataFrame({"Name": names, "Type": kind, "Location": res["location"]}).reset_index(drop=True)
 
 
 def _hit_card(ctx: ui.Context, row: dict) -> None:

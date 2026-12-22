@@ -235,3 +235,49 @@ def test_the_volunteer_file_that_exists_holds_no_part_of_a_volunteers_name(sampl
              if len(p) >= 3}
     assert parts
     assert [p for p in parts if re.search(rf"(?<![\w-]){re.escape(p)}(?![\w-])", text, flags=re.I)] == []
+
+
+# ---------------------------------------------------------------------------
+# Change requests move on, and previews in words (prepare-files-real)
+# ---------------------------------------------------------------------------
+def test_a_file_carries_only_the_change_requests_waiting_to_go():
+    """A request a file has carried is sent ("Requested"): the next file leaves it out, as it leaves out one done,
+    turned down or withdrawn. The file still asks for each as "Proposed"; record_ids says which requests it
+    carries, so the page can mark them sent once it is made."""
+    reqs = pd.DataFrame([_request(), _request(id=2, status="Requested", target_record_id="a1WT00000000000002"),
+                         _request(id=3, status="Done"), _request(id=4, status="Rejected"),
+                         _request(id=5, status="Withdrawn"), _request(id=6, target_record_id="a1WT00000000000006")])
+    built = crq.build(reqs, {})
+    assert built.ok and built.record_ids == [1, 6]
+    assert list(built.rows["Target_Record_Id__c"]) == ["a1WT00000000000001", "a1WT00000000000006"]
+    assert set(built.rows["Status__c"]) == {"Proposed"}
+    assert "a1WT00000000000002" not in built.csv_bytes().decode("utf-8")
+    assert crq.TO_SEND == ("Proposed",) and crq.SENT == "Requested" and crq.SENT in crq.OPEN  # still in details
+
+
+def test_nothing_waiting_to_go_stops_the_change_request_file():
+    for reqs in (pd.DataFrame([_request(status="Requested"), _request(id=2, status="Done")]), pd.DataFrame()):
+        built = crq.build(reqs, {})
+        assert not built.ok and built.record_ids == []
+        assert [p.message for p in built.stops] == ["No change requests waiting to go."]
+    assert common.Built("hoc", "Volunteer occurrences", pd.DataFrame(), {}).record_ids == []
+
+
+def test_the_preview_shows_columns_in_words_and_the_file_never_changes():
+    """Prepare files previews a file with its column names (and Salesforce's own names in it) in words; the file
+    keeps the names its upload needs, and its SHA-256 is the same after the preview as before."""
+    from roundup.views import prepare
+    built = crq.build(pd.DataFrame([_request(), _request(id=2, type="Staff swap", field="Instructor__c",
+                                                          current_value="", proposed_value="A.P.")]), {})
+    before = built.sha256()
+    shown = prepare.preview_frame(built.rows)
+    assert built.sha256() == before and list(built.rows.columns) == crq.COLUMNS
+    assert list(built.rows["Field__c"]) == ["Capacity__c", "Instructor__c"]
+    assert [c for c in shown.columns if "__c" in c] == [] and len(set(shown.columns)) == len(shown.columns)
+    assert list(shown.columns[:3]) == ["Type", "What it changes", "Record ID"] and "New value" in shown.columns
+    assert list(shown["Field"]) == ["Capacity", "Instructor"]
+    assert list(shown["What it changes"]) == ["Salesforce offering"] * 2
+    assert [prepare.header_words(c) for c in gomeddo.FORMAT_B] == ["Title", "Resource ID", "Starts", "Ends",
+                                                                    "Roundup key"]
+    assert prepare.header_words("B25__Group_Size__c") == "Group Size"
+    assert [prepare.header_words(c) for c in TEMPLATE + gomeddo.FORMAT_A] == TEMPLATE + gomeddo.FORMAT_A

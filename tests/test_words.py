@@ -143,6 +143,104 @@ def test_prepare_files_has_no_pretend_clock(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Prepare files: each role's own files first, previews and refusals in words; Vehicles & rooms in words
+# ---------------------------------------------------------------------------
+OWN_TABS = {"Program manager": ["Volunteer occurrences", "GoMeddo schedule", "Change requests", "Files made"],
+            "Volunteer team": ["Volunteer occurrences", "Files made"],
+            "Leadership": ["Files made"]}
+
+
+@pytest.mark.parametrize("role", OWN_TABS)
+def test_prepare_files_shows_each_role_its_own_files_first(monkeypatch, role):
+    """The files a role makes are its tabs, then Files made. The rest are named under one closed box that says
+    who makes each, with nothing to fill in (a role makes none of them there)."""
+    at = run_page(monkeypatch, "prepare", role)
+    assert errors(at) == []
+    assert [t.label for t in at.main.tabs] == OWN_TABS[role]
+    assert not DEMO.search(_texts(at.main))
+    boxes = [e for e in at.main.expander if e.label == "Files other teams make"]
+    others = [t for t in ("Volunteer occurrences", "GoMeddo schedule", "Change requests") if t not in OWN_TABS[role]]
+    if not others:
+        assert boxes == []
+        return
+    [box] = boxes
+    assert box.proto.expanded is False
+    words = _texts(box)
+    assert all(f"{t}:" in words for t in others)
+    assert "GoMeddo schedule: open lesson blocks for GoMeddo" in words and "Made by program managers." in words
+    if "Volunteer occurrences" in others:
+        assert "Made by program managers and the volunteer team." in words
+    for kind in ("button", "selectbox", "multiselect", "date_input", "time_input", "text_input", "number_input",
+                 "toggle", "tabs"):
+        assert len(getattr(box, kind)) == 0, kind
+
+
+def test_the_gomeddo_resource_starts_empty_and_the_file_waits_for_one(monkeypatch):
+    """No lodge room is paired with Equestrian before anyone picks: Make waits until a resource is picked."""
+    at = run_page(monkeypatch, "prepare", "Program manager")
+    res = at.selectbox(key="gm_res")
+    assert res.value is None and res.proto.placeholder == "Pick a resource"
+    assert at.button(key="gm-Set up a season-make").disabled
+    assert "Pick a resource first." in _texts(at.main)
+    arena = _gomeddo_resources().query("type in @C.GOMEDDO_EQ_RESOURCE_TYPES")["id"].iloc[0]
+    res.set_value(arena).run()
+    assert errors(at) == []
+    assert at.selectbox(key="gm_res").value == arena and "Pick a resource first." not in _texts(at.main)
+
+
+def _gomeddo_resources():
+    """The sample's GoMeddo resources, as the GoMeddo tab lists them."""
+    from roundup import data
+    from roundup.exports import gomeddo
+    from roundup.salesforce import settings as sf
+    snap = data.load_snapshot("sample")
+    reader, _ = sf.get_reader("sample", snap.folder, snap.refreshed_at)
+    return gomeddo.resources(reader.gomeddo_resources())
+
+
+def test_previews_name_their_columns_in_words(monkeypatch):
+    """A preview's column names are words, never Salesforce's API names (the file keeps those:
+    tests/test_exports.py)."""
+    at = run_page(monkeypatch, "prepare", "Program manager")
+    assert errors(at) == []
+    previews = [d.value for d in at.main.dataframe]
+    assert previews and [c for df in previews for c in df.columns if "__c" in str(c)] == []
+    [asks] = [df for df in previews if "What it changes" in df.columns]
+    assert {"Type", "Field", "Current value", "New value", "Why"} <= set(asks.columns)
+    assert "__c" not in " ".join(map(str, asks["Field"]))
+    text = _texts(at.main)
+    assert "Column names are in words here" in text
+    assert "Instructor: none → A.P." in text  # an empty current value reads "none", never a dash
+    assert "Roundup_Change_Request__c" not in text and "__c" not in text
+
+
+def test_a_file_refused_for_old_data_says_whom_to_ask_never_a_command():
+    """The refusal a person reads (tests/test_exports.py makes one): ask the Roundup administrator. The command
+    and the sheet import that refresh it are the administrator's words."""
+    from datetime import datetime
+
+    from roundup.exports import common
+    found = common.stale_problems({"Equestrian session sheet": "2026-12-01T08:00", "HandsOn Connect occurrences": ""},
+                                  datetime(2026, 12, 9, 12, 0), 24)
+    assert len(found) == 2
+    for p in found:
+        assert p.message.endswith("Ask the Roundup administrator to refresh it, then check again.")
+        assert [w for w in (*SETTING_WORDS, "/refresh", "import the sheet", "build again") if w in p.message] == []
+
+
+def test_vehicles_and_rooms_lists_each_one_by_name_with_no_id_column_and_no_source(monkeypatch):
+    """Every vehicle and room Roundup knows about: its name (with the code bookings use where the name isn't it),
+    what it is and where. No ID column repeating the name, and no "From: events"."""
+    at = run_page(monkeypatch, "resources", "Lodge & operations")
+    assert errors(at) == []
+    [known] = [d.value for d in at.main.dataframe if "Location" in d.value.columns]
+    assert list(known.columns) == ["Name", "Type", "Location"]
+    assert {"Board Room", "Lodge Room 101", "Bus 05 (B05)", "Van 12 (V12)", "Adaptive bike fleet"} <= set(known["Name"])
+    assert not [n for n in known["Name"] if "BIKE-" in n or "HORSE-" in n]  # Roundup's own stand-ins: no code
+    assert {"Vehicle", "Lodge room", "Bike fleet"} <= set(known["Type"]) and "Vehicles" not in set(known["Type"])
+
+
+# ---------------------------------------------------------------------------
 # About the data: plain words for everyone, the administrator's in one box for the roles that plan
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize("role", ["Staff member", "Volunteer"])

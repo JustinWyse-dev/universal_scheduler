@@ -4,11 +4,16 @@ Each file goes the same four steps, numbered on screen: choose what goes in, pre
 (sources not too old, no conflicts in its rows, every row fits the template), then make it. Making it
 checks everything again first, then gives the CSV and its manifest (and, in real mode, saves both in
 `data/raw/exports/`). The screen says to delete each file after upload and never to email it.
+
+Each role gets tabs for the files it makes, then Files made (tabs_for); the files other teams make are named
+under one expander, with who makes each and no form. A change request moves on once a file carries it: it
+waits under Sent until the program manager marks it done in Salesforce, turned down, or to send again.
 """
 from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import date, datetime, time, timedelta
 from typing import Callable
 
@@ -18,15 +23,41 @@ import streamlit as st
 from .. import config as C
 from .. import data
 from .. import help as page_help
-from .. import icons, rules, ui
+from .. import icons, planning, rules, ui
 from ..exports import change_requests as crq
 from ..exports import common, gomeddo, hoc
 from ..salesforce import settings as sf_settings
-from ..store import NotAllowed
+from ..store import RIGHTS, NotAllowed
 from . import assign
 
 PAGE = "prepare"
 TABS = ["Volunteer occurrences", "GoMeddo schedule", "Change requests", "Files made"]
+# Each file's tab: the right that makes it, and what it is (for "Files other teams make").
+FILES = {
+    "Volunteer occurrences": ("exports", "occurrences in HandsOn Connect for the Equestrian lessons that need "
+                                         "volunteers"),
+    "GoMeddo schedule": ("export_gomeddo", "open lesson blocks for GoMeddo: a season set up, or a week copied "
+                                           "forward"),
+    "Change requests": ("change_requests", "changes to Salesforce bookings, such as a capacity drop or a staff "
+                                           "swap, for Salesforce's admin to make"),
+}
+# The roles that make files, as a sentence names them.
+ROLE_WORDS = {"Program manager": "program managers", "Volunteer team": "the volunteer team"}
+# Column names in words, for the preview only: the file keeps the names its upload needs (and its SHA-256).
+HEADERS = {"Type__c": "Type", "Target_Object__c": "What it changes", "Target_Record_Id__c": "Record ID",
+           "Field__c": "Field", "Current_Value__c": "Current value", "Proposed_Value__c": "New value",
+           "Reason__c": "Why", "Requested_By_Role__c": "Asked by", "Requested_At__c": "Asked at",
+           "Status__c": "Status", "Source_As_Of__c": "Data as of", "B25__Title__c": "Title",
+           "B25__Resource__c": "Resource ID", "B25__StartLocal__c": "Starts", "B25__EndLocal__c": "Ends",
+           "Roundup_Key__c": "Roundup key"}
+# And the values that are Salesforce's own names, in the preview too.
+VALUES = {"Field__c": {f: w[:1].upper() + w[1:] for f, w in crq.FIELD_WORDS.items()},
+          "Target_Object__c": {"Offering": "Salesforce offering", "B25__Reservation__c": "GoMeddo reservation"}}
+# A change request sent in a file, as a program manager marks it once Salesforce's admin says:
+# button -> (key part, icon, status, audit action, the line said in its place).
+MARKS = {"Done in Salesforce": ("done", ":material/task_alt:", "Done", "done", "Done in Salesforce"),
+         "Turned down": ("no", ":material/block:", "Rejected", "rejected", "Turned down"),
+         "Send again": ("again", ":material/schedule_send:", "Proposed", "reopened", "Back under Waiting to go")}
 
 
 @st.cache_resource(show_spinner=False, max_entries=4)
@@ -74,9 +105,72 @@ def _sources_html(sources: dict[str, str], now: datetime) -> str:
     return f"<ul class='rb-srcs'>{''.join(items)}</ul>"
 
 
+def header_words(name: str) -> str:
+    """A file's column name in words for the preview (HEADERS; else the API name without its prefix, its
+    "__c" and its underscores). Names already in words stay as they are."""
+    if name in HEADERS:
+        return HEADERS[name]
+    words = re.sub(r"\s+", " ", re.sub(r"^B25__|__c$", "", str(name)).replace("_", " ")).strip()
+    return words[:1].upper() + words[1:] if words else str(name)
+
+
+def preview_frame(rows: pd.DataFrame) -> pd.DataFrame:
+    """The preview's copy of a file, in words: its column names (header_words) and the values that are
+    Salesforce's own names (VALUES). For the screen only: the file itself, and its SHA-256, never change."""
+    shown = rows.copy()
+    for col, words in VALUES.items():
+        if col in shown.columns:
+            shown[col] = shown[col].map(lambda v, w=words: w.get(v, v))
+    names: list[str] = []
+    for col in shown.columns:
+        name = header_words(col)
+        names.append(name if name not in names else f"{name} ({len(names) + 1})")  # never two of one name
+    return shown.set_axis(names, axis=1)
+
+
+def _want_file(key: str, token: str) -> None:
+    """Check again and make the file (a callback): the file is made in this run, once the page has read the
+    choices on screen (review). `token`: the preview the click was on (its file's SHA-256 and the store's
+    version), so the second click of a double click makes nothing new."""
+    st.session_state[f"_rb_make_{key}"] = token
+
+
+def _make(ctx: ui.Context, key: str, make: Callable[[datetime], common.Built],
+          after_make: Callable[[common.Built, dict], str | None] | None, wanted: str) -> None:
+    """Make the file asked for: every check again with the latest data, then the CSV and its manifest (saved
+    in real mode, listed under Files made). Said under the button (assign.note)."""
+    made_key, where = f"_rb_made_{key}", f"{key}-make"
+    made = st.session_state.get(made_key)
+    if made and made.get("token") == wanted:  # a second click on the preview this file was made from
+        assign.note("That file is made: download it below.", where)
+        return
+    again = make(check_clock(ctx, make(None).sources))  # right before download, as the brief asks
+    if not again.ok:
+        st.session_state.pop(made_key, None)
+        assign.note("Something changed since the preview, and the file can't be made now. See the check above.",
+                    where, ok=False)
+        return
+    meta = common.manifest(again, ctx.view.role, data.mountain_now(), ctx.snap.mode)
+    if ctx.snap.mode == "real":
+        common.save(again, meta)
+    ctx.store.add("export_batches", ctx.view.role, f"Made {meta['file']} ({meta['rows']} rows)",
+                  kind=again.kind, built_at=meta["built_at"], built_by_role=ctx.view.role, rows=meta["rows"],
+                  sha256=meta["sha256"], expires_at=meta["expires_at"], file=meta["file"],
+                  sources=json.dumps(again.sources))
+    said = after_make(again, meta) if after_make is not None else None
+    st.session_state[made_key] = {"csv": again.csv_bytes(), "meta": meta, "token": wanted}
+    if said:
+        assign.note(said, where)
+
+
 def review(ctx: ui.Context, key: str, make: Callable[[datetime], common.Built], allowed: bool,
-           who_cant: str) -> None:
-    """Preview, check and make one file. `make(now)` builds it with every check run as of `now`."""
+           who_cant: str, after_make: Callable[[common.Built, dict], str | None] | None = None) -> None:
+    """Preview, check and make one file. `make(now)` builds it with every check run as of `now`. A file made
+    is made first, so everything drawn below is as it now stands; `after_make(built, meta)` runs right after
+    it's listed under Files made and may return a line to say under the button."""
+    wanted = st.session_state.pop(f"_rb_make_{key}", None)
+    if wanted and allowed:
+        _make(ctx, key, make, after_make, wanted)
     first = make(None)
     now = check_clock(ctx, first.sources)
     built = make(now)
@@ -90,8 +184,10 @@ def review(ctx: ui.Context, key: str, make: Callable[[datetime], common.Built], 
     if built.rows.empty:
         st.caption("Nothing to preview yet.")
     else:
-        st.dataframe(built.rows.head(300), hide_index=True, key=f"{key}-preview")
-        st.caption(f"{ui.plural(len(built.rows), 'row')}. " + " ".join(built.notes))
+        st.dataframe(preview_frame(built.rows.head(300)), hide_index=True, key=f"{key}-preview")
+        named = any(header_words(c) != c for c in built.rows.columns)
+        st.caption(f"{ui.plural(len(built.rows), 'row')}. " + " ".join(built.notes)
+                   + (" Column names are in words here; the file keeps the names its upload needs." if named else ""))
     ui.subsection("3. Check")
     st.markdown(_sources_html(built.sources, now), unsafe_allow_html=True)
     if built.stops:
@@ -111,22 +207,11 @@ def review(ctx: ui.Context, key: str, make: Callable[[datetime], common.Built], 
         st.caption(who_cant)
         return
     made_key = f"_rb_made_{key}"
-    if st.button("Check again and make the file", key=f"{key}-make", type="primary", disabled=not built.ok,
-                 icon=":material/fact_check:",
-                 help="Runs every check again with the latest data, then makes the CSV and its manifest."):
-        again = make(check_clock(ctx, built.sources))  # right before download, as the brief asks
-        if not again.ok:
-            st.session_state.pop(made_key, None)
-            st.error("Something changed since the preview, and the file can't be made now. See the check above.")
-        else:
-            meta = common.manifest(again, ctx.view.role, data.mountain_now(), ctx.snap.mode)
-            if ctx.snap.mode == "real":
-                common.save(again, meta)
-            ctx.store.add("export_batches", ctx.view.role, f"Made {meta['file']} ({meta['rows']} rows)",
-                          kind=again.kind, built_at=meta["built_at"], built_by_role=ctx.view.role, rows=meta["rows"],
-                          sha256=meta["sha256"], expires_at=meta["expires_at"], file=meta["file"],
-                          sources=json.dumps(again.sources))
-            st.session_state[made_key] = {"csv": again.csv_bytes(), "meta": meta}
+    st.button("Check again and make the file", key=f"{key}-make", type="primary", disabled=not built.ok,
+              icon=":material/fact_check:", on_click=_want_file,
+              args=(key, f"{built.sha256()}-{ctx.store.version()}"),
+              help="Runs every check again with the latest data, then makes the CSV and its manifest.")
+    assign.show_done(f"{key}-make")
     made = st.session_state.get(made_key)
     if made:
         meta = made["meta"]
@@ -194,7 +279,10 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
     blocks: list[gomeddo.Block] = []
     if how == "Set up a season":
         c1, c2 = st.columns([1.4, 1])
-        rid = c1.selectbox("Resource", list(labels), format_func=labels.get, key="gm_res")
+        # Starts empty: no lodge room is paired with Equestrian until someone picks one.
+        rid = c1.selectbox("Resource", list(labels), format_func=labels.get, key="gm_res", index=None,
+                           placeholder="Pick a resource")
+        picked = [rid] if rid is not None else []
         title = c2.text_input("Title on each block", value="Open lesson block", max_chars=60, key="gm_title")
         c1, c2, c3, c4 = st.columns(4)
         first = c1.date_input("First day", value=day, key="gm_first", format="MM/DD/YYYY")
@@ -207,8 +295,9 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
         cap = c2.number_input("Capacity", 1, 40, 1, key="gm_cap")
         program = st.text_input("Program (as GoMeddo names it)", value="Equestrian", max_chars=60, key="gm_prog")
         blackout = _blackout(first, last, "gm_black")
-        blocks = gomeddo.season(rid, names[rid], title, program, [gomeddo.WEEKDAYS.index(w) for w in wds or []],
-                                t1, t2, first, last, blackout, int(cap))
+        if rid is not None:
+            blocks = gomeddo.season(rid, names[rid], title, program, [gomeddo.WEEKDAYS.index(w) for w in wds or []],
+                                    t1, t2, first, last, blackout, int(cap))
     else:
         c1, c2 = st.columns([2, 1])
         rids = c1.multiselect("Resources", list(labels), format_func=labels.get, key="gm_cres",
@@ -221,6 +310,7 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
                              format="MM/DD/YYYY")
         blackout = _blackout(first, last, "gm_cblack")
         blocks = gomeddo.clone_week(existing, names, rids, week, first, last, blackout, "Equestrian")
+        picked = list(rids or [])
         st.caption("Each booking that week becomes an open block on the same weekday and time; riders' initials are "
                    "left out.")
     fmt = C.GOMEDDO_IMPORT_FORMAT
@@ -229,6 +319,8 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
         sources = {"GoMeddo reservations": as_of(ctx, "gomeddo_reservations"),
                    "GoMeddo resources": as_of(ctx, "gomeddo_resources")}
         built = gomeddo.build(blocks, fmt, res, existing, sources)
+        if not picked:  # nothing to make blocks on yet, so the file waits (its Make button too)
+            built.problems = [common.Problem(common.STOP, "Pick a resource first.")]
         if now is not None:
             built.problems = common.stale_problems(sources, now) + built.problems
         return built
@@ -319,8 +411,8 @@ def _add_request(ctx: ui.Context, eid: str, kind: str, reason: str, field: str, 
     except NotAllowed as e:
         assign.note(str(e), "cr-add", ok=False)
         return
-    assign.note(f"Added: {kind.lower()} on {assign.full_stop(ev['title'])} It shows as “Requested” in the booking's "
-                "details.", "cr-add")
+    assign.note(f"Added: {kind.lower()} on {assign.full_stop(ev['title'])} It waits under Waiting to go until the "
+                "change-request file is made.", "cr-add")
 
 
 def _withdraw_request(ctx: ui.Context, row_id: int, kind: str, what: str, where: str) -> None:
@@ -332,6 +424,53 @@ def _withdraw_request(ctx: ui.Context, row_id: int, kind: str, what: str, where:
         assign.note(str(e), where, ok=False)
         return
     assign.note(f"Withdrawn: {kind.lower()} on {assign.full_stop(what)}", where)
+
+
+def _mark_request(ctx: ui.Context, row_id: int, mark: str, kind: str, what: str, where: str) -> None:
+    """Done in Salesforce, Turned down or Send again on a request sent in a file (a callback; MARKS): Roundup's
+    own record of what Salesforce's admin said, said where its row was. Send again puts it back under Waiting
+    to go, for the next file (one never uploaded, say)."""
+    _, _, status, action, said = MARKS[mark]
+    try:
+        ctx.store.update("change_requests", row_id, ctx.view.role, f"{said}: the {kind.lower()} on {what}",
+                         action=action, status=status)
+    except NotAllowed as e:
+        assign.note(str(e), where, ok=False)
+        return
+    assign.note(f"{said}: {kind.lower()} on {assign.full_stop(what)}", where)
+
+
+def _sent_in(ctx: ui.Context, record_ids: list[int], meta: dict) -> str:
+    """After the change-request file is made (review's after_make): each request it carries is sent, waiting on
+    Salesforce's admin, so the next file never carries it again. Said under the button."""
+    reqs = _requests_table(ctx)
+    what = dict(zip(reqs["id"].astype(int), reqs["What"])) if not reqs.empty else {}
+    sent = 0
+    for rid in record_ids:
+        row = ctx.store.get("change_requests", rid)
+        if row is None or row["status"] not in crq.TO_SEND:  # sent meanwhile, from another page or browser
+            continue
+        ctx.store.update("change_requests", rid, ctx.view.role,
+                         f"Sent in {meta['file']}: {row['type']} on {what.get(rid, row['target_record_id'])}",
+                         action="sent", status=crq.SENT)
+        sent += 1
+    if not sent:
+        return ""
+    them = "The change request in this file is" if sent == 1 else f"The {sent} change requests in this file are"
+    return f"{them} now under “Sent, waiting on Salesforce's admin”."
+
+
+def _request_html(r: dict, tail: str) -> str:
+    """One change request in words: what, on which booking, the field from and to (one piece on a line: "5 → 3"),
+    and why; `tail` under it. An empty current value reads "none" (Instructor: none → A.P.)."""
+    def text(v) -> str:
+        return "" if planning.blank(v) else str(v)
+    field = crq.FIELD_WORDS.get(text(r["field"]), text(r["field"]))
+    words = (f"{html.escape(text(r['type']))}</strong> on {html.escape(text(r['What']))} · "
+             f"{html.escape(field[:1].upper() + field[1:])}: {html.escape(text(r['current_value']) or 'none')}"
+             f"{ui.NBSP}→{ui.NBSP}{html.escape(text(r['proposed_value']))} · {html.escape(text(r['reason']))}")
+    return (f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} <strong>{ui.keep_together(words)}"
+            f"<span class='rb-fix'>{html.escape(ui.keep_together(tail))}</span></div>")
 
 
 def _initials(name: str) -> str:
@@ -346,30 +485,60 @@ def _requests_table(ctx: ui.Context) -> pd.DataFrame:
     return reqs.assign(What=reqs["target_record_id"].map(lambda r: by_sid.get(r, r)))
 
 
-def _requests_tab(ctx: ui.Context, day: date) -> None:
+def _sent_times(ctx: ui.Context) -> dict[int, str]:
+    """When each change request was last sent in a file (the audit log's "sent" lines), by its id."""
+    sent = ctx.store.rows("audit_log", table_name="change_requests", action="sent")
+    return {int(r): str(at) for r, at in zip(sent["record_id"], sent["at"]) if not planning.blank(r)}
+
+
+def _request_lists(ctx: ui.Context) -> None:
+    """Waiting to go (no file has carried them yet; Withdraw) and Sent, waiting on Salesforce's admin (in a file
+    made; Done in Salesforce, Turned down, Send again). What a click did is said in its row's place."""
     reqs = _requests_table(ctx)
-    open_ = reqs[reqs["status"].isin(crq.OPEN)] if not reqs.empty else reqs
+    may = ctx.can("change_requests")
+    waiting = reqs[reqs["status"].isin(crq.TO_SEND)] if not reqs.empty else reqs
     ui.subsection("Waiting to go")
-    if open_.empty:
+    if waiting.empty:
         assign.show_rest("cr-w", 0)  # the last one, just withdrawn
-        st.caption("No change requests waiting.")
+        st.caption("No change requests waiting to go.")
     else:
-        for n, r in enumerate(open_.to_dict("records")):
+        for n, r in enumerate(waiting.to_dict("records")):
             assign.show_done(f"cr-w-{n}")  # one just withdrawn: said where its row was
-            c1, c2 = st.columns([6, 1.3], vertical_alignment="center")
-            c1.markdown(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} <strong>"
-                        f"{html.escape(r['type'])}</strong> on {html.escape(r['What'])} · "
-                        f"{html.escape(crq.FIELD_WORDS.get(r['field'], r['field'] or ''))} "
-                        f"{html.escape(r['current_value'] or '–')} → "
-                        f"{html.escape(r['proposed_value'] or '')} · {html.escape(r['reason'] or '')}"
-                        f"<span class='rb-fix'>Asked by {html.escape(r['requested_by_role'] or '')}</span></div>",
-                        unsafe_allow_html=True)
-            if ctx.can("change_requests"):
-                with c2:
+            acts = ui.decision_row(_request_html(r, f"Asked by {r['requested_by_role'] or ''}"),
+                                   ui.wkey("cr-w-row", r["id"], n))
+            if may:
+                with acts:
                     ui.action_button("undo", "Withdraw", ui.wkey("cr-w", r["id"], n),
                                      f"Withdraw: {r['type']} on {r['What']}", on_click=_withdraw_request,
                                      args=(ctx, int(r["id"]), r["type"], r["What"], f"cr-w-{n}"))
-        assign.show_rest("cr-w", len(open_))
+        assign.show_rest("cr-w", len(waiting))
+    sent = reqs[reqs["status"] == crq.SENT] if not reqs.empty else reqs
+    ui.subsection("Sent, waiting on Salesforce's admin")
+    if sent.empty:
+        assign.show_rest("cr-s", 0)  # the last one, just marked
+        st.caption("Nothing sent is waiting on Salesforce's admin.")
+        return
+    when = _sent_times(ctx)
+    for n, r in enumerate(sent.to_dict("records")):
+        assign.show_done(f"cr-s-{n}")  # one just marked: said where its row was
+        stamp = when.get(int(r["id"]))
+        tail = (f"Sent {ui.fmt_stamp(stamp)} · " if stamp else "") + f"Asked by {r['requested_by_role'] or ''}"
+        acts = ui.decision_row(_request_html(r, tail), ui.wkey("cr-s-row", r["id"], n))
+        if not may:
+            continue
+        with acts:
+            for label, (part, icon, *_rest) in MARKS.items():
+                k = ui.wkey("cr-s", part, r["id"], n)
+                st.button(label, key=k, type="tertiary", icon=icon, on_click=_mark_request,
+                          args=(ctx, int(r["id"]), label, r["type"], r["What"], f"cr-s-{n}"))
+                ui.name_button(k, f"{label}: {r['type']} on {r['What']}")
+    assign.show_rest("cr-s", len(sent))
+
+
+def _requests_tab(ctx: ui.Context, day: date) -> None:
+    # Filled last, so a file just made has moved its requests on (review makes it first); one keyed box, as its
+    # rows come and go.
+    lists = st.container(key="rb_cr_lists")
     if ctx.can("change_requests"):
         with st.expander("1. Ask Salesforce for a change", icon=":material/edit_note:",
                          expanded=bool(st.query_params.get("cr"))):
@@ -385,9 +554,12 @@ def _requests_tab(ctx: ui.Context, day: date) -> None:
         return built
 
     review(ctx, "cr", make, ctx.can("change_requests"),
-           f"Viewing as {ctx.view.role}: program managers send change requests.")
-    st.caption("Roundup never applies a change: the Salesforce admin does, from this file. The staging object "
-               "Roundup_Change_Request__c is a proposal for the Salesforce admin to own.")
+           f"Viewing as {ctx.view.role}: program managers send change requests.",
+           after_make=lambda built, meta: _sent_in(ctx, built.record_ids, meta))
+    st.caption("Roundup never applies a change: Salesforce's admin does, from this file. When they say how it went, "
+               "mark each request under Sent, waiting on Salesforce's admin.")
+    with lists:
+        _request_lists(ctx)
 
 
 # ---------------------------------------------------------------------------
@@ -413,6 +585,28 @@ def _made_tab(ctx: ui.Context) -> None:
                + "Never email them.")
 
 
+def makers(rights: tuple[str, ...]) -> str:
+    """Who makes these files, in words, from store.RIGHTS: "program managers and the volunteer team"."""
+    who = [ROLE_WORDS.get(role, role) for role, has in RIGHTS.items() if has & set(rights)]
+    return (who[0] if len(who) == 1 else ", ".join(who[:-1]) + " and " + who[-1]) if who else "nobody yet"
+
+
+def tabs_for(ctx: ui.Context) -> list[str]:
+    """The role's tabs: the files it makes, in TABS order, then Files made. The same for the role every time."""
+    return [t for t in TABS if t not in FILES or ctx.can(FILES[t][0])]
+
+
+def _others(ctx: ui.Context, shown: list[str]) -> None:
+    """The files this role doesn't make, under one expander: what each is and who makes it, with no form."""
+    others = [t for t in FILES if t not in shown]
+    if not others:
+        return
+    with st.expander("Files other teams make", icon=":material/groups:"):
+        items = "".join(f"<li><strong>{html.escape(t)}</strong>: {html.escape(FILES[t][1])}. Made by "
+                        f"{html.escape(makers((FILES[t][0],)))}.</li>" for t in others)
+        st.markdown(f"<ul>{items}</ul>", unsafe_allow_html=True)
+
+
 def render(ctx: ui.Context) -> None:
     assign.show_done()
     day = ui.current_day(ctx)
@@ -421,18 +615,19 @@ def render(ctx: ui.Context) -> None:
                "one is previewed, checked (sources not too old, no conflicts, every row fits the template), then "
                "made as a CSV with a manifest. IDs and initials only. Delete each file after you upload it, and never "
                "email it.")
-    if not any(ctx.can(r) for r in ("exports", "export_gomeddo", "change_requests")):
+    shown = tabs_for(ctx)
+    if not any(t in FILES for t in shown):
+        who = makers(tuple(right for right, _ in FILES.values()))
         st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
-                    "</strong>: you can look, but program managers and the volunteer team make these files."
-                    "</div>", unsafe_allow_html=True)
-    default = TABS[2] if st.query_params.get("cr") else TABS[0]
-    tabs = st.tabs(TABS, default=default, key="prep_tabs")
-    with tabs[0]:
-        _hoc_tab(ctx, day)
-    with tabs[1]:
-        _gomeddo_tab(ctx, day)
-    with tabs[2]:
-        _requests_tab(ctx, day)
-    with tabs[3]:
-        _made_tab(ctx)
+                    f"</strong>: you can look at the files made; {html.escape(who)} make them.</div>",
+                    unsafe_allow_html=True)
+    default = "Change requests" if st.query_params.get("cr") and "Change requests" in shown else shown[0]
+    draw = {"Volunteer occurrences": lambda: _hoc_tab(ctx, day), "GoMeddo schedule": lambda: _gomeddo_tab(ctx, day),
+            "Change requests": lambda: _requests_tab(ctx, day), "Files made": lambda: _made_tab(ctx)}
+    for name, tab in zip(shown, st.tabs(shown, default=default, key="prep_tabs")):
+        with tab:
+            draw[name]()
+    _others(ctx, shown)
+    for k in [k for k in st.session_state.keys() if str(k).startswith("_rb_make_")]:
+        del st.session_state[k]  # a make asked for in a tab not drawn this run: never made later by surprise
     ui.show_details(ctx, PAGE)

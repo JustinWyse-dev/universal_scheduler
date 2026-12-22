@@ -52,6 +52,7 @@ class Built:
     event_ids: list[list[str]] = field(default_factory=list)  # per row: the events it comes from
     draft: bool = False             # a pilot file: not for upload until the owners confirm
     notes: list[str] = field(default_factory=list)
+    record_ids: list[int] = field(default_factory=list)  # Roundup's own rows it carries (change requests)
 
     @property
     def stops(self) -> list[Problem]:
@@ -99,6 +100,11 @@ def age_hours(as_of: str, now: datetime) -> float | None:
     return _age_hours(as_of, now) if as_of else None
 
 
+# What a person does about old data, in words for the page: the refresh itself is the administrator's
+# (/refresh-data, or importing a sheet again), never named on screen.
+ASK_REFRESH = "Ask the Roundup administrator to refresh it, then check again."
+
+
 def stale_problems(sources: dict[str, str], now: datetime, max_hours: float | None = None) -> list[Problem]:
     """A stop for each source older than the limit, or with no "as of" at all."""
     limit = C.EXPORT_MAX_AGE_HOURS if max_hours is None else max_hours
@@ -107,11 +113,10 @@ def stale_problems(sources: dict[str, str], now: datetime, max_hours: float | No
         age = age_hours(as_of, now)
         if age is None:
             out.append(Problem(STOP, f"{label} has no “as of” time, so Roundup can't tell how old it is. "
-                                     "Refresh it, then build again."))
+                                     f"{ASK_REFRESH}"))
         elif age > limit:
             nice = f"{age / 24:.0f} days" if age >= 48 else f"{age:.0f} hours"
-            out.append(Problem(STOP, f"{label} is {nice} old (the limit is {limit:g} hours). Refresh it with "
-                                     "/refresh-data or import the sheet again, then build again."))
+            out.append(Problem(STOP, f"{label} is {nice} old (the limit is {limit:g} hours). {ASK_REFRESH}"))
     return out
 
 
