@@ -420,11 +420,7 @@ class Browser:
         if self.cdp:
             # Ask the browser itself to close first: on Windows Edge's launcher can hand off to a process of its
             # own and exit, so stopping the process started (below) would leave the real browser running and
-            # holding --debug-port.
-            try:
-                self.cdp.send("Browser.close", timeout=5)
-            except Exception:  # noqa: BLE001 - it closes as it answers, or is already gone
-                pass
+            # holding --debug-port. The lock keeps the request from crossing a page call on another thread.
             try:
                 if self.lock.acquire(timeout=wait):
                     try:
