@@ -62,7 +62,7 @@ from streamlit_calendar import calendar
 from .. import access, calendars, readiness, theme
 from .. import config as C
 from .. import help as page_help
-from .. import data, rules, ui
+from .. import rules, ui
 
 PAGE = "calendar"
 VIEWS = {"Day": "timeGridDay", "Work week": "workWeek", "Week": "timeGridWeek", "Month": "dayGridMonth",

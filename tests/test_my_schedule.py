@@ -301,3 +301,28 @@ def test_the_page_says_usually_available_never_weekly_hours(monkeypatch):
     captions = [plain(c.value) for c in at.caption]
     assert any(c.startswith("Usually available ") for c in captions)
     assert not any("Weekly hours:" in c for c in captions)
+
+
+def test_time_off_reads_as_words():
+    """Time off in the side column is a line of words, never a reason: where it's kept and where it stands."""
+    assert my.off_words({"Day": "Mon Dec 21", "Time": "all day", "Status": "On the calendar", "Kept in": "Outlook"}) \
+        == "all day · On the Outlook calendar"
+    assert my.off_words({"Day": "Tue Dec 22", "Time": "9:00 AM–12:00 PM", "Status": "Waiting for approval",
+                         "Kept in": "Roundup"}) == "9:00 AM–12:00 PM · Waiting for approval in Roundup"
+
+
+def test_the_side_column_lists_wrap_never_a_table_that_cuts_them(monkeypatch):
+    """Weekly hours and Time off are lists whose words wrap in the narrow side column (ui._kv), not canvas tables
+    that cut "On the calendar" off at their edge."""
+    plans = planning.Plans.from_store(store.Store.open("sample"))
+    sid = next(s for s in staff_ids() if planning.pattern_text(plans, s, NOW.date()))
+    at = open_as(monkeypatch, "my", STAFF, view_person=sid)
+    _store(at).propose_availability(STAFF, sid, sid, "Time off", "availability_exceptions",
+                                    day=NOW.date() + timedelta(days=2), kind="off")
+    at.run()
+    assert errors(at) == []
+    assert not at.main.dataframe
+    lists = [plain(m.value) for m in at.markdown if "rb-kv" in m.value]
+    assert len(lists) == 2
+    assert all(f"<dt>{wd}</dt>" in lists[0] for wd in ("Monday", "Sunday"))
+    assert "Waiting for approval in Roundup" in lists[1]

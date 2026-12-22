@@ -104,9 +104,10 @@ def render(ctx: ui.Context) -> None:
     m[2].metric("Resources", len(snap.resources))
     window = f"{snap.window[0]} to {snap.window[1]}" if snap.window[0] else "unknown"
     mode = "Real snapshot" if snap.mode == "real" else "Sample data"
-    folder = f" · **Folder:** {folder_html(snap)}" if _admin_words(ctx) else ""
-    st.markdown(f"**Mode:** {mode} · **Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · "
-                f"**Window:** {ui._md(window)}{folder}",
+    folder = f"{ui.keep_together(' · **Folder:** ')}{folder_html(snap)}" if _admin_words(ctx) else ""
+    # No line starts with "·" (ui.keep_together), on a phone with extra-large text too.
+    st.markdown(ui.keep_together(f"**Mode:** {mode} · **Last refresh:** {ui._md(ui.fmt_stamp(snap.refreshed_at))} · "
+                                 f"**Window:** {ui._md(window)}") + folder,
                 unsafe_allow_html=True)
     if snap.mode == "real":
         st.caption("Real data stays in its own folder, never in the code, and the app picks up each new copy of the "

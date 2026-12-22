@@ -548,7 +548,9 @@ def render(ctx: ui.Context) -> None:
     # ?tab=volunteers); the labels never change, so a tab is always found where it was.
     first = ("Volunteers" if ctx.view.role == "Volunteer team" or st.query_params.get("tab") == "volunteers"
              else tabs[0])
-    need_tab, free_tab, vol_tab = st.tabs(tabs, default=first)
+    # Keyed: the line naming a booking (above) comes and goes as a pop-up opens and closes, and an unkeyed tab
+    # bar would then start over on its first tab behind the pop-up.
+    need_tab, free_tab, vol_tab = st.tabs(tabs, default=first, key="needs_tabs")
     with need_tab:
         _needs_tab(ctx, day, focus)
     with free_tab:

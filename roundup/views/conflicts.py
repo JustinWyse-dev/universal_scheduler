@@ -71,8 +71,10 @@ def _events_of(v: dict, ctx: ui.Context) -> list[dict]:
 
 
 def _approver(rule_id: str) -> str:
-    r = catalog.rule(rule_id)
-    return r.exception_approver if r else ""
+    """Who decides the rule's hits ("Decided by"): the catalog's exception approver, and Leadership too for a
+    program manager's rules (rulesettings.answers_for; the owner, Dec 21, 2026)."""
+    who = rulesettings.decider(rule_id)
+    return f"{who} or {rulesettings.LEADERSHIP}" if who == rulesettings.PROGRAM_MANAGER else who
 
 
 def _departments(v: dict, ctx: ui.Context) -> list[str]:

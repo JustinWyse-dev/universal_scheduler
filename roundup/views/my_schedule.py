@@ -123,6 +123,13 @@ def time_off_list(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd
     return out.sort_values("_d").drop(columns="_d").reset_index(drop=True)
 
 
+def off_words(row: dict) -> str:
+    """A row of time_off_list in words: "all day · Waiting for approval in Roundup", "all day · On the Outlook
+    calendar". Never a reason."""
+    where = "On the Outlook calendar" if row["Kept in"] == "Outlook" else f"{row['Status']} in Roundup"
+    return f"{row['Time']} · {where}"
+
+
 def _hours(ev) -> float:
     return 0.0 if ev["all_day"] else (ev["end"] - ev["start"]).total_seconds() / 3600
 
@@ -297,8 +304,9 @@ def _weekly_hours(ctx: ui.Context, staff_id: str, on: date) -> None:
     if not pat:
         st.caption("No weekly hours on file yet. Until there are, Roundup doesn't judge when this person is available.")
     else:
-        rows = [{"Day": wd, "Hours": pat.get(i, "Off")} for i, wd in enumerate(assign.WEEKDAYS)]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, key="my_hours")
+        # A list whose words wrap in the narrow side column (a canvas table cut them off there).
+        st.markdown(ui._kv([(wd, ui.keep_together(pat.get(i, "Off"))) for i, wd in enumerate(assign.WEEKDAYS)]),
+                    unsafe_allow_html=True)
     later = ctx.plans.availability_patterns
     if not later.empty:
         later = later[(later["staff_id"] == staff_id) & (later["status"] == "approved")
@@ -339,8 +347,10 @@ def render(ctx: ui.Context) -> None:
         st.markdown(f"**{first:%a %b} {first.day} – {last:%a %b} {last.day}**")
     events = mine(ctx, staff_id, first, last)
     _summary(ctx, events, staff_id, first)
-    phone = ui.is_phone()
-    main, side = (st.container(), st.container()) if phone else st.columns([2.1, 1], gap="large")
+    # On a phone, or with extra-large text, the side column goes under the days: beside them it's too narrow
+    # for its words and the time-off form's dates.
+    stacked = ui.is_phone() or ui.text_scale() >= 1.5
+    main, side = (st.container(), st.container()) if stacked else st.columns([2.1, 1], gap="large")
     with main:
         ui.section("Day by day")
         if answer.can_answer(ctx, staff_id):
@@ -371,7 +381,8 @@ def render(ctx: ui.Context) -> None:
         if off.empty:
             st.caption("No time off in Outlook or Roundup in the next 60 days.")
         else:
-            st.dataframe(off, hide_index=True, key="my_off")
+            st.markdown(ui._kv([(r["Day"], ui.keep_together(off_words(r))) for r in off.to_dict("records")]),
+                        unsafe_allow_html=True)
         if ctx.can("availability") or own:
             with st.expander("Add time off" if assign.time_off_at_once(ctx) else "Ask for time off",
                              icon=":material/event_busy:"):

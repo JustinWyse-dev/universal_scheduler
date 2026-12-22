@@ -30,6 +30,7 @@ from ..store import NotAllowed
 
 PAGE = "my-availability"
 OWN_ROLES = ("Staff member", "Volunteer")
+PICK = "Pick a person to see their availability."  # a planner's empty picker, said as My schedule says it
 
 
 def _choices(ctx: ui.Context) -> pd.DataFrame:
@@ -125,7 +126,9 @@ def _grid_editor(ctx: ui.Context, person: dict, start: date,
     """The weekly grid. Returns what's on file, the ticks it started with and the ticks as they are now; above
     it, the exact hours on file, which a day left as it is keeps."""
     on_file, before = _prefill(ctx, person["staff_id"], start)
-    df = pd.DataFrame([{"Day": wd, **{p: p in before[i] for p in avail.PARTS}}
+    # "Wed" on a phone or with large text: the grid is a canvas, and its narrow Day column cut "Wednesday" off.
+    short = ui.is_phone() or ui.text_scale() > 1
+    df = pd.DataFrame([{"Day": wd[:3] if short else wd, **{p: p in before[i] for p in avail.PARTS}}
                        for i, wd in enumerate(avail.WEEKDAYS)])
     hours = " · ".join(f"{p} {rules.fmt_time(pd.Timestamp('2000-01-01 ' + a))}–"
                        f"{rules.fmt_time(pd.Timestamp('2000-01-01 ' + b))}" for p, (a, b) in C.AVAILABILITY_PARTS.items())
@@ -360,7 +363,7 @@ def render(ctx: ui.Context) -> None:
         elif _choices(ctx).empty:
             st.info("No staff found on the shared calendars.")
         else:
-            st.caption("Pick a person to see their availability.")
+            st.info(PICK, icon=":material/person_search:")
         return
     today = ui.today(ctx)
     narrow = ui.is_phone()

@@ -1929,8 +1929,9 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 /* An orange edge, wider than a calendar's own, says a cell needs something or has a conflict (in words too). */
 .rb-cell.rb-needs {{ border-left:6px solid var(--rb-accent); }}
 .rb-cell .rb-need-word {{ display:block; font-weight:700; font-size:.76rem; }}
-/* Conflicts: the bottom line first (how many need a decision, what to fix first), then a card per item that
-   leads with what to do. Words and marks carry the meaning; borders use the page's own colors. */
+/* Conflicts: the bottom line first (how many are yours to decide, what to fix first, the rest waiting on others),
+   then a card per item that leads with what to do. Words and marks carry the meaning; borders use the page's own
+   colors. */
 /* Streamlit pulls each text block up by the 1rem gap under it, so these margins are the spacing seen. */
 .st-key-rb_bluf {{ border:1px solid var(--rb-border); border-left:6px solid var(--rb-accent); border-radius:8px;
   background:var(--rb-surface); color:var(--rb-ink); padding:.6rem .95rem .65rem; margin:.1rem 0 .9rem 0; }}

@@ -320,7 +320,8 @@ def test_a_planners_picker_starts_empty_with_their_own_programs_first(monkeypatc
     pick = at.selectbox(key="ma_person")
     assert pick.value is None and pick.placeholder == "Pick a person"
     assert _plain(h1s(at)[0]).endswith("Someone's availability")
-    assert any("Pick a person to see their availability." in c.value for c in at.caption)
+    # Said as My schedule's empty picker says it: one info line with the same icon.
+    assert [i.value for i in at.info] == ["Pick a person to see their availability."]
     assert not [b for b in at.button if (b.key or "").startswith("ma_send_")]
     staff = data.load_snapshot("sample").staff
     progs = list(at.session_state["view_depts"])

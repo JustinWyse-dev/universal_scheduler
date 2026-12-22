@@ -346,4 +346,6 @@ def test_about_the_data_shows_the_folder_with_its_breaks_and_the_mode_in_words(m
     assert "<code>" in line and "/<wbr>" in line and "`" not in line
     # The tiles hold numbers only: "Sample data" ran out of room in a tile on a tablet ("Sample d…").
     assert [m.label for m in at.metric][:4] == ["Events", "Staff seen", "Resources", "High confidence"]
-    assert line.startswith("**Mode:** Sample data · **Last refresh:** ")
+    # No line starts with "·": each is joined to the word before it (ui.keep_together).
+    assert line.startswith(rui.keep_together("**Mode:** Sample data · **Last refresh:** "))
+    assert " ·" not in line and f"{rui.NBSP}· **Folder:** " in line

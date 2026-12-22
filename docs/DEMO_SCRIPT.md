@@ -59,10 +59,12 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 - Home opens on today. Go to next Wednesday with the arrow beside **Today** (or the date box's calendar).
 - The line under the header says **Data as of** (how fresh the picture is) and **Viewing as Program
   manager · Recreation**.
-- **To do** comes first: what's waiting for you, most urgent first, such as this week's conflicts to
-  review, a lesson whose instructor can't make it, and availability answers to approve. It counts from
-  today, not from the day on screen, so its list changes from one day to the next: point it out and
-  move on.
+- **To do** comes first: what's waiting for you, most urgent first, such as a lesson whose instructor
+  can't make it, availability answers to approve, and this week's conflicts that are yours to decide
+  (**Decide … conflicts this week**: a double-booked room waits on Lodge & operations, so it isn't
+  counted here). It counts from today, not from the day on screen, so its list changes from one day to
+  the next: point it out and move on. The number beside **Conflicts** in the menu counts only what is
+  yours to decide, too.
 - The row of numbers for the day answers the question at a glance: 11 bookings, 3 to approve, 0 with no
   instructor, 0 that need people and 8 conflicts.
 - **Needs attention**, beside the schedule (on a smaller screen, below it and its tabs), puts the most serious
