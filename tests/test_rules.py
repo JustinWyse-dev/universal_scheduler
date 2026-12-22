@@ -364,7 +364,19 @@ def test_find_availability_staffing_shortfall():
 def test_find_availability_out_of_season():
     out = rules.find_availability(events(), staff_df(person("sam")), resources_df(),
                                   date(2026, 12, 9), date(2026, 12, 9), "CC", 6, "I")
-    assert out["reasons"].str.contains("isn't offered in Winter").all()
+    assert (out["status"] == "Blocked").all()
+    assert out["reasons"].str.startswith("Challenge Course runs in Spring, Summer and Fall only.").all()
+    assert not out["reasons"].str.contains("config").any()
+
+
+def test_out_of_season_says_when_a_program_runs():
+    assert rules.out_of_season("CC", date(2026, 12, 9)) == "Challenge Course runs in Spring, Summer and Fall only."
+    assert rules.out_of_season("PS", date(2026, 12, 9)) == "Paddle Sports runs in Summer only."
+    assert rules.out_of_season("SS", date(2027, 7, 1)) == "Snowshoeing runs in Winter only."
+    assert rules.out_of_season("CC", date(2027, 7, 1)) == rules.out_of_season("IC", date(2026, 12, 9)) == ""
+    # A winter day outside the ski season's dates.
+    assert rules.out_of_season("SKI", date(2027, 12, 1)) == \
+        "Ski & Snowboard Lesson runs in ski season only (Nov 25 to Apr 15)."
 
 
 def test_sample_snapshot_has_planted_violations(sample_snapshot):

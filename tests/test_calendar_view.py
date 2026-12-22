@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from roundup import calendars, people, readiness, theme, ui
+from roundup import calendars, data, people, readiness, theme, ui
 from roundup import config as C
 from roundup.access import Settings
 from roundup.readiness import CANCELLED, NEEDS, NO_INSTRUCTOR, READY, UNKNOWN
@@ -27,6 +27,13 @@ def plain_settings(monkeypatch):
     """Default accessibility settings on a computer, whatever this machine's session holds."""
     monkeypatch.setattr(ui, "settings", lambda: Settings())
     monkeypatch.setattr(ui, "user_agent", lambda: "")
+
+
+@pytest.fixture(autouse=True)
+def pinned_clock(monkeypatch):
+    """Utah's clock at 10 AM on the sample's own day (Tuesday): the sample follows today, so its "now" is the
+    real time (todo.now_for)."""
+    monkeypatch.setattr(data, "mountain_now", lambda: TUE.to_pydatetime() + timedelta(hours=10))
 
 
 class FakeCtx:
@@ -357,3 +364,16 @@ def test_scale_hours_and_a_spoken_now_line():
     assert cv.now_label(pd.Timestamp("2026-12-15 13:05")) == "Now, 1:05 PM"
     assert "Agenda" in cv.AGENDA_HINT and "rb-sr" in cv.AGENDA_HINT  # screen readers are pointed to the list
     assert ".fc .fc-timegrid-now-indicator-arrow .rb-sr { display: none !important; }" in cv._css(ui.LIGHT)
+
+
+def test_the_now_line_is_utahs_clock_in_sample_mode_too(monkeypatch):
+    """The sample follows today, so its now line is the real time: on Tuesday afternoon it said "Now, 10:00
+    AM". A sample showing another day (following it off) starts from the top of its day."""
+    ctx = FakeCtx()
+    monkeypatch.setattr(data, "mountain_now", lambda: TUE.to_pydatetime() + timedelta(hours=14, minutes=30))
+    opts = cv._options(ctx, "Day", TUE.date(), hours=(6, 22))
+    assert opts["nowIndicatorContent"] == {"html": "<span class='rb-sr'>Now, 2:30 PM</span>"}
+    assert opts["scrollTime"] == "13:00:00" and opts["now"] == "2026-12-15T14:30:00"
+    monkeypatch.setattr(data, "mountain_now", lambda: TUE.to_pydatetime() + timedelta(days=40, hours=14))
+    frozen = cv._options(ctx, "Day", TUE.date(), hours=(6, 22))
+    assert frozen["now"] == "2026-12-15T00:00:00" and frozen["scrollTime"] == "06:00:00"

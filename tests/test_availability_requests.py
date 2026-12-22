@@ -1,8 +1,10 @@
 """Instructors and volunteers send their availability; program managers ask for it and track who has.
-Invented people only."""
+Invented people only (the page tests run the invented sample, with data/raw/ pointed at an empty folder)."""
 from __future__ import annotations
 
-from datetime import date, time
+import html
+import re
+from datetime import date, time, timedelta
 
 import pandas as pd
 import pytest
@@ -10,9 +12,18 @@ import pytest
 from roundup import avail, planning
 from roundup import config as C
 from roundup.store import NotAllowed, Store
+from tests.conftest import ev, events
+from tests.test_pages import errors, h1s, open_as, pinned, run_page  # noqa: F401  (pinned: a fixture)
 
 PM, STAFF, VOL = "Program manager", "Staff member", "Volunteer"
 MON = date(2027, 1, 4)
+
+
+@pytest.fixture(autouse=True)
+def sample_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
 
 
 def fresh() -> Store:
@@ -122,3 +133,265 @@ def test_coverage_counts_free_off_and_unknown():
     assert (morning["free_ids"], morning["unknown_ids"]) == (["ash-ridge"], ["bay-cedar"])  # who, for staff
     evening = cov[cov["part"] == "Evening"].iloc[0]
     assert (evening["free"], evening["off"], evening["free_ids"]) == (0, 1, [])
+
+
+# ---------------------------------------------------------------------------
+# Only a change is sent: a day left as it is keeps its exact hours (A2-01), and "not available at all" is
+# never sent by accident (A2-02)
+# ---------------------------------------------------------------------------
+def test_an_untouched_day_keeps_its_exact_hours_and_only_a_changed_day_is_its_ticks():
+    on_file = {2: [(time(10, 30), time(18, 30))], 3: [(time(9), time(17))], 4: [(time(8), time(11))]}
+    before = avail.spans_to_grid(on_file)
+    assert before[2] == {"Afternoon"} and before[4] == {"Morning"}  # the grid only shows them rounded
+    assert avail.merge_spans(on_file, before, before) == [(2, "10:30", "18:30"), (3, "09:00", "17:00"),
+                                                          (4, "08:00", "11:00")]
+    after = {**before, 3: {"Morning"}, 5: {"Evening"}}
+    assert avail.changed_days(before, after) == [3, 5]
+    sent = avail.merge_spans(on_file, before, after)
+    assert sent == [(2, "10:30", "18:30"), (3, "08:00", "12:00"), (4, "08:00", "11:00"), (5, "17:00", "20:00")]
+    assert avail.week_summary(sent, [MON]) == ("Wed: 10:30 AM–6:30 PM · Thu: mornings · Fri: 8:00 AM–11:00 AM · "
+                                               "Sat: evenings · 1 date off")
+    assert avail.day_hours(avail.as_list(on_file))[0] == "Wed\u00a010:30 AM–6:30 PM"
+    whole = avail.grid_to_spans({0: {"Morning", "Afternoon"}, 6: set(C.AVAILABILITY_PARTS)})
+    assert avail.week_summary(whole) == "Mon: mornings and afternoons · Sun: all day"
+    assert avail.week_summary([]) == "Not available"
+
+
+def test_bookings_the_hours_sent_would_leave_out_are_found():
+    wed, fri = "2027-01-06", "2027-01-08"
+    evs = events(ev(title="IN - Early", start=f"{wed} 10:30", end=f"{wed} 11:30", staff=["ash-ridge"]),
+                 ev(title="IN - Inside", start=f"{wed} 13:00", end=f"{wed} 14:00", staff=["ash-ridge"]),
+                 ev(title="IN - Shift", start=f"{wed} 07:00", end=f"{wed} 15:00", staff=["ash-ridge"],
+                    event_type="staff shift"),
+                 ev(title="IN - Theirs", start=f"{wed} 10:30", end=f"{wed} 11:30", staff=["bay-cedar"]),
+                 ev(title="IN - Called off", start=f"{wed} 18:00", end=f"{wed} 19:00", staff=["ash-ridge"],
+                    status="cancelled"),
+                 ev(title="IN - Friday", start=f"{fri} 10:30", end=f"{fri} 11:30", staff=["ash-ridge"]))
+    spans = [(2, "12:00", "17:00"), (4, "08:00", "12:00")]
+    two_weeks = MON + timedelta(days=13)
+    # Wednesday's hours changed: the lesson before noon falls outside (a shift is the working time itself).
+    assert list(avail.outside_hours(evs, "ash-ridge", spans, [2], [], MON, two_weeks)["title"]) == ["IN - Early"]
+    # A date they can't make: whatever they're booked on then.
+    assert list(avail.outside_hours(evs, "ash-ridge", spans, [], [date(2027, 1, 8)], MON, two_weeks)["title"]) == \
+        ["IN - Friday"]
+    assert avail.outside_hours(evs, "ash-ridge", spans, [], [], MON, two_weeks).empty  # nothing changed
+    assert avail.outside_hours(evs, "ash-ridge", spans, [2], [], MON, MON + timedelta(days=1)).empty  # past the end
+
+
+def test_who_has_a_regular_week_on_file():
+    db = fresh()
+    db.submit_availability(PM, "", "ash-ridge", spans=[(0, "08:00", "12:00")], off_days=[], effective_from=MON)
+    db.submit_availability(PM, "", "bay-cedar", spans=[(0, "08:00", "12:00")], off_days=[], effective_from=MON,
+                           effective_to=MON + timedelta(days=6))  # an answer for set dates, not a regular week
+    db.submit_availability(VOL, "dee-fern", "dee-fern", spans=[(5, "08:00", "12:00")], off_days=[],
+                           effective_from=MON)
+    plans = planning.Plans.from_store(db)
+    assert avail.with_regular_week(plans, ["dee-fern", "bay-cedar", "ash-ridge", "cy-dune"], MON) == \
+        ["dee-fern", "ash-ridge"]
+
+
+# ---------------------------------------------------------------------------
+# The pages, on the invented sample
+# ---------------------------------------------------------------------------
+def _store(at) -> Store:
+    return at.session_state["_rb_store_sample"]
+
+
+def _plans(at) -> planning.Plans:
+    return planning.Plans.from_store(_store(at))
+
+
+def _today():
+    from roundup import data
+    snap = data.load_snapshot("sample")
+    return data.app_today(snap.events, snap.mode, snap.window)
+
+
+def _plain(text: str) -> str:
+    """Words as read: no-break spaces as spaces, no word joiners, no markup, no icon names."""
+    text = re.sub(r"<span class=['\"]rb-ms[^>]*>[^<]*</span>", "", str(text))
+    return html.unescape(re.sub(r"<[^>]+>", "", text)).replace("\u00a0", " ").replace("\u2060", "")
+
+
+def _said(at) -> list[str]:
+    """What a click did, said in place under the buttons (assign.done_html), as words."""
+    return [_plain(m.value) for m in at.markdown if "rb-done" in m.value]
+
+
+def _edit(at, key: str, rows: dict[int, dict[str, bool]]):
+    """Tick or untick parts of days in the weekly grid, as the browser sends an edit."""
+    at.session_state[key] = {"edited_rows": {str(r): c for r, c in rows.items()}, "added_rows": [],
+                             "deleted_rows": []}
+    return at.run()
+
+
+def _booked_staff_member(at) -> tuple[str, int]:
+    """A staff member with hours on file this week and a booking (not a shift) inside them, on a weekday in the
+    next 60 days: (their id, that weekday)."""
+    from roundup import data
+    snap, plans, today = data.load_snapshot("sample"), _plans(at), _today()
+    ev_ = snap.events
+    soon = ev_[(ev_["start"] >= pd.Timestamp(today)) & (ev_["start"] < pd.Timestamp(today + timedelta(days=60)))
+               & ~ev_["all_day"].astype(bool) & (ev_["status"] != "cancelled")
+               & ~ev_["event_type"].isin(C.SHIFT_LIKE_TYPES)]
+    for sid in snap.staff.loc[snap.staff["role"] != "volunteer"].sort_values("name")["staff_id"]:
+        spans = avail.week_spans(plans, sid, today)
+        if not spans:
+            continue
+        ticks = avail.spans_to_grid(spans)
+        for e in soon[planning.on_mask(soon, sid)].to_dict("records"):
+            wd = e["start"].weekday()
+            if ticks[wd] and any(a <= e["start"].time() and e["end"].time() <= b for a, b in spans.get(wd, [])):
+                return sid, wd
+    raise AssertionError("the sample has no staff member booked inside their hours")
+
+
+def test_the_regular_week_sends_only_a_change_and_keeps_every_other_days_exact_hours(monkeypatch, pinned):
+    sid, wd = _booked_staff_member(run_page(monkeypatch, "my-availability", STAFF))
+    at = open_as(monkeypatch, "my-availability", STAFF, view_person=sid)
+    at.radio(key=f"ma_for_{sid}").set_value("open").run()
+    assert errors(at) == []
+    send, same = at.button(key=f"ma_send_{sid}"), at.button(key=f"ma_same_{sid}")
+    assert send.disabled and send.help == "Change a tick or pick a date to send."  # untouched: nothing to send
+    assert not same.disabled  # for the regular week too, once something is on file
+    db, today = _store(at), _today()
+    on_file = avail.week_spans(_plans(at), sid, today)
+    shown = " ".join(_plain(c.value) for c in at.caption)
+    assert all(_plain(line) in shown for line in avail.day_hours(avail.as_list(on_file)))  # exact hours, above
+    for c in at.caption:  # a time never splits across two lines: "5:00 / PM" (375 px, extra-large text)
+        assert not re.search(r"\d (AM|PM)", c.value), c.value
+    n = len(db.rows("availability_responses"))
+    same.click().run()
+    assert errors(at) == [] and len(db.rows("availability_responses")) == n  # nothing written
+    assert "Your hours on file stand." in _said(at)
+    # Untick the day they're booked: the booking is listed, and Send waits for "Send anyway".
+    _edit(at, f"ma_grid_{sid}_open", {wd: {p: False for p in avail.spans_to_grid(on_file)[wd]}})
+    assert errors(at) == []
+    assert any("outside what you're sending" in m.value for m in at.markdown)
+    send = at.button(key=f"ma_send_{sid}")
+    assert send.disabled and "Send anyway" in send.help
+    at.checkbox(key=f"ma_anyway_{sid}_open").check().run()
+    at.button(key=f"ma_send_{sid}").click().run()
+    assert errors(at) == [] and "Sent: a program manager will approve it." in _said(at)
+    sent = db.rows("availability_responses", staff_id=sid).iloc[-1]
+    assert sent["status"] == "proposed"
+    rows = db.rows("availability_patterns", submission_id=sent["submission_id"])
+    got = sorted((int(r["weekday"]), str(r["start_time"]), str(r["end_time"])) for r in rows.to_dict("records"))
+    assert got == [x for x in avail.as_list(on_file) if x[0] != wd]  # every other day exactly as on file
+
+
+def test_a_volunteers_empty_answer_is_sent_only_after_a_yes(monkeypatch, pinned):
+    from roundup import data
+    probe = run_page(monkeypatch, "my-availability", VOL)
+    db, plans = _store(probe), _plans(probe)
+    reqs = db.rows("availability_requests")
+    req = reqs[(reqs["audience"] == "volunteers") & (reqs["status"] == "open")].iloc[0]
+    rid, first = int(req["id"]), planning._d(req["first_day"])
+    staff = data.load_snapshot("sample").staff
+    sid = next(s for s in staff.loc[staff["role"] == "volunteer"].sort_values("name")["staff_id"]
+               if avail.latest_response(plans, s, rid) is None and avail.week_spans(plans, s, first) is None)
+    at = open_as(monkeypatch, "my-availability", VOL, view_volunteer=sid)
+    assert errors(at) == [] and at.radio(key=f"ma_for_{sid}").value == f"req-{rid}"
+    send = at.button(key=f"ma_send_{sid}")
+    assert send.disabled and "I can't help on any of these dates" in send.help  # nothing ticked: never "Send"
+    tag = f"{sid}_{rid}"
+    assert at.button(key=f"ma_none_send_{tag}").disabled
+    n = len(db.rows("availability_responses", staff_id=sid))
+    at.checkbox(key=f"ma_none_ok_{tag}").check().run()
+    assert not at.button(key=f"ma_none_send_{tag}").disabled
+    # The yes taken back as the button is pressed: a volunteer's answer counts at once, so nothing is sent.
+    at.checkbox(key=f"ma_none_ok_{tag}").uncheck()
+    at.button(key=f"ma_none_send_{tag}").click().run()
+    assert errors(at) == [] and len(db.rows("availability_responses", staff_id=sid)) == n
+    assert any(line.startswith("Not sent") for line in _said(at))
+    at.checkbox(key=f"ma_none_ok_{tag}").check().run()
+    at.button(key=f"ma_none_send_{tag}").click().run()
+    assert errors(at) == []
+    sent = db.rows("availability_responses", staff_id=sid).iloc[-1]
+    assert (sent["status"], int(sent["request_id"]), sent["details"]) == ("approved", rid, "Not available")
+    assert db.rows("availability_patterns", submission_id=sent["submission_id"]).empty
+    assert planning.hours_on(_plans(at), sid, first) == []  # counted at once: not available then
+
+
+def test_a_planners_picker_starts_empty_with_their_own_programs_first(monkeypatch, pinned):
+    from roundup import data
+    at = run_page(monkeypatch, "my-availability", PM)
+    assert errors(at) == []
+    pick = at.selectbox(key="ma_person")
+    assert pick.value is None and pick.placeholder == "Pick a person"
+    assert _plain(h1s(at)[0]).endswith("Someone's availability")
+    # Said as My schedule's empty picker says it: one info line with the same icon.
+    assert [i.value for i in at.info] == ["Pick a person to see their availability."]
+    assert not [b for b in at.button if (b.key or "").startswith("ma_send_")]
+    staff = data.load_snapshot("sample").staff
+    progs = list(at.session_state["view_depts"])
+    roles = [o.rsplit(" · ", 1)[1] for o in pick.options]
+    split = roles.index("volunteer")
+    assert set(roles[split:]) == {"volunteer"} and "volunteer" not in roles[:split]
+    names = [o.rsplit(" · ", 1)[0] for o in pick.options[:split]]
+    mine = staff[(staff["role"] != "volunteer") & staff["department"].isin(progs)]
+    assert names == sorted(names) and sorted(names) == sorted(mine["name"])
+    sid = mine.sort_values("name").iloc[0]["staff_id"]
+    pick.set_value(sid).run()
+    assert errors(at) == [] and at.button(key=f"ma_send_{sid}")
+    assert _plain(h1s(at)[0]).endswith(f"{mine.set_index('staff_id').loc[sid, 'name']}'s availability")
+
+
+# ---------------------------------------------------------------------------
+# Team availability: Coverage starts today or on the request's first day (A1-10)
+# ---------------------------------------------------------------------------
+def _board_days(at) -> list[str]:
+    [board] = [m.value for m in at.markdown if "rb-cov" in m.value and "<table" in m.value]
+    return re.findall(r"<th scope='row' class='rb-name'>([^<]+)</th>", board)
+
+
+def test_coverage_starts_on_the_requests_first_day_or_today_and_says_when_nothing_is_on_file(monkeypatch, pinned):
+    from roundup import data
+    at = run_page(monkeypatch, "team", "Volunteer team")
+    assert errors(at) == []
+    db, today = _store(at), _today()
+    reqs = db.rows("availability_requests")
+    req = reqs[(reqs["audience"] == "volunteers") & (reqs["status"] == "open")].iloc[0]
+    first = planning._d(req["first_day"])
+    assert first > today and _board_days(at)[0] == f"{first:%a %b} {first.day}"
+    assert any(req["title"] in _plain(c.value) for c in at.caption)  # why it doesn't start today
+    # The request closed: from today, never a day already past. Nobody has anything on file for these dates,
+    # so no grid of zeros ("nobody free") but a plain line and a way to ask.
+    db.update("availability_requests", int(req["id"]), "Volunteer team", "Closed", status="closed")
+    at.run()
+    assert errors(at) == []
+    staff = data.load_snapshot("sample").staff
+    vols = list(staff.loc[staff["role"] == "volunteer", "staff_id"])
+    cov = avail.coverage(_plans(at), vols, today, today + timedelta(days=13))
+    assert all(set(vols) <= set(found) for found in cov["unknown_ids"])
+    assert not [m for m in at.markdown if "rb-cov" in m.value and "<table" in m.value]
+    assert any("No volunteer has sent availability for these dates yet." in m.value for m in at.markdown)
+    # Weekly hours counts volunteers' regular weeks, never names them, and asks the same way.
+    have = avail.with_regular_week(_plans(at), vols, today)
+    line = f"{len(have)} of {len(vols)} volunteers" if have else "No volunteer has a regular week on file yet."
+    assert any(line in _plain(m.value) for m in at.markdown)
+    assert at.button(key="team_wk_ask")
+    at.button(key="team_cov_ask").click().run()
+    assert errors(at) == []
+    assert (at.session_state["team_tabs"], at.session_state["team_ask_open"], at.session_state["team_ask_who"]) == \
+        ("Requests", True, "Volunteers")
+
+
+def test_coverage_says_why_it_starts_later_with_one_period():
+    from roundup.views import team_availability as ta
+    line = _plain(ta.from_line(date(2027, 1, 18), "Winter session availability"))
+    assert line == "From Mon Jan 18, the first day asked for in “Winter session availability.”"
+    assert _plain(ta.from_line(date(2027, 1, 18), "Lessons · G.S.")).endswith("“Lessons · G.S.”")  # never "G.S.”."
+    assert "Jan\u00a018" in ta.from_line(date(2027, 1, 18), "x")  # a date never splits across two lines
+
+
+def test_coverage_never_starts_on_a_day_already_past(monkeypatch, pinned):
+    at = run_page(monkeypatch, "team", PM, query={"day": "2026-12-07"})
+    assert errors(at) == []
+    days = _board_days(at)
+    today = _today()
+    reqs = _store(at).rows("availability_requests")
+    assert days and all(d != f"{today - timedelta(days=1):%a %b} {(today - timedelta(days=1)).day}" for d in days)
+    first = days[0]
+    assert first == f"{today:%a %b} {today.day}" or any(
+        first == f"{planning._d(d):%a %b} {planning._d(d).day}" for d in reqs["first_day"])

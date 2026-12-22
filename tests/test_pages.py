@@ -298,7 +298,9 @@ def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch)
     assert db.rows("audit_log").iloc[-1]["action"] == "approved"
 
 
-def test_a_program_manager_makes_a_file_and_old_data_is_refused(monkeypatch):
+def test_a_program_manager_makes_a_file(monkeypatch):
+    """Making a file from the sample. A file refused for old data is covered in tests/test_exports.py
+    (test_old_or_unknown_sources_stop_a_file): Prepare files has no pretend clock to show it."""
     at = run_page(monkeypatch, "prepare", "Program manager")
     assert errors(at) == []
     make = at.button(key="cr-make")
@@ -311,11 +313,6 @@ def test_a_program_manager_makes_a_file_and_old_data_is_refused(monkeypatch):
     assert any(b.label.startswith("Download RU-") or b.label.startswith("Download ")
                for b in at.get("download_button"))
     assert "never email" in _texts(at).lower() or "Never email" in _texts(at)
-    # A day later the same file is refused until the data is refreshed.
-    at.toggle(key="prep_pretend").set_value(True).run()
-    assert errors(at) == []
-    assert at.button(key="cr-make").disabled and at.button(key="hoc-make").disabled
-    assert "Can't make this file yet" in _texts(at)
 
 
 def test_only_the_right_roles_can_make_files(monkeypatch):
@@ -611,6 +608,8 @@ def test_run_b_what_staff_send_reaches_a_manager_in_another_browser(monkeypatch,
     from roundup import ui as rui
     staff = run_page(monkeypatch, "my-availability", "Staff member")
     who = staff.session_state["view_person"]
+    [off] = [m for m in staff.multiselect if m.label.startswith("Dates you can't make it")]
+    off.select(off.options[-1]).run()  # a change: Send waits for one (an untouched week is never sent)
     staff.button(key=f"ma_send_{who}").click().run()
     assert errors(staff) == []
     db = staff.session_state["_rb_store_sample"]
@@ -659,6 +658,9 @@ def test_run_j_a_volunteers_answer_is_saved_at_once_and_counted(monkeypatch, pin
     staff = data.load_snapshot("sample").staff
     sid = next(s for s in staff.loc[staff["role"] == "volunteer"].sort_values("name")["staff_id"] if s not in answered)
     vol = open_as(monkeypatch, "my-availability", "Volunteer", view_volunteer=sid)
+    vol.session_state[f"ma_grid_{sid}_{int(req['id'])}"] = {"edited_rows": {"5": {"Morning": True}},
+                                                            "added_rows": [], "deleted_rows": []}
+    vol.run()  # Saturday mornings ticked: Send never sends an empty week (that takes its own button and a yes)
     vol.button(key=f"ma_send_{sid}").click().run()
     assert errors(vol) == []
     mine = db.rows("availability_responses", staff_id=sid).iloc[-1]

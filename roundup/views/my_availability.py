@@ -2,11 +2,15 @@
 
 Top: anything they've been asked for ("Winter session availability · due Fri Dec 18") and where their
 answer stands. Then one form: tick the parts of each weekday they can work, pick any dates they can't,
-and send. An instructor's goes to a program manager to approve; a volunteer's is saved at once. When
-nothing has changed, one button says so. Underneath: what they've sent before.
+and send. An instructor's goes to a program manager to approve; a volunteer's is saved at once. Only a change
+is sent: a day left as it is keeps its exact hours on file (the ticks only round them), Send waits for a
+change and for at least one tick, and bookings the new hours would leave out are listed first and need "Send
+anyway". "Not available on any of these dates" is its own answer, sent only after a yes. When nothing has
+changed, one button says so. Underneath: what they've sent before.
 
-Program managers (and the volunteer team, for volunteers) can open anyone's and fill it in for them. An
-instructor or volunteer Roundup can't match to anyone never gets that picker: only UNMATCHED.
+Program managers (and the volunteer team, for volunteers) can open anyone's and fill it in for them; their
+picker starts empty, their own programs' people first. An instructor or volunteer Roundup can't match to
+anyone never gets that picker: only UNMATCHED.
 No reason is ever asked for or kept for time off.
 """
 from __future__ import annotations
@@ -26,32 +30,41 @@ from ..store import NotAllowed
 
 PAGE = "my-availability"
 OWN_ROLES = ("Staff member", "Volunteer")
+PICK = "Pick a person to see their availability."  # a planner's empty picker, said as My schedule says it
 
 
 def _choices(ctx: ui.Context) -> pd.DataFrame:
+    """Whose availability a planner may open, in the picker's order: a program manager's own programs' staff
+    first, then volunteers (anyone else: all staff, then volunteers), each group by name. The volunteer team
+    picks among volunteers only."""
     staff = ctx.snap.staff
+    volunteers = staff[staff["role"] == "volunteer"].sort_values("name")
     if ctx.view.role == "Volunteer team":
-        return staff[staff["role"] == "volunteer"]
+        return volunteers
+    workers = staff[staff["role"] != "volunteer"]
     if ctx.view.programs:
-        mine = staff[staff["department"].isin(ctx.view.programs) & (staff["role"] != "volunteer")]
-        return pd.concat([mine, staff[staff["role"] == "volunteer"]])
-    return staff
+        workers = workers[workers["department"].isin(ctx.view.programs)]
+    return pd.concat([workers.sort_values("name"), volunteers])
 
 
 def _person(ctx: ui.Context) -> dict | None:
+    """The person whose availability this is: a staff member's or volunteer's own, or the one a planner picked
+    (nobody until they pick: the picker starts empty, never on whoever comes first by name)."""
     staff = ctx.snap.staff
     if ctx.view.role in OWN_ROLES:
         # Their own availability or nothing: never a picker of everyone's.
         row = staff[staff["staff_id"] == ctx.view.staff_id] if ctx.view.staff_id else staff.iloc[0:0]
         return row.iloc[0].to_dict() if not row.empty else None
-    pool = _choices(ctx).sort_values("name")
+    pool = _choices(ctx)
     if pool.empty:
         return None
     labels = {r["staff_id"]: (people.short_name(r["name"]) if r["role"] == "volunteer" else r["name"]) + f" · {r['role']}"
               for r in pool.to_dict("records")}
-    sid = st.selectbox("Whose availability", list(labels), format_func=labels.get, key="ma_person",
-                       width=round(360 * ui.text_scale()),
+    sid = st.selectbox("Whose availability", list(labels), index=None, placeholder="Pick a person",
+                       format_func=labels.get, key="ma_person", width=round(360 * ui.text_scale()),
                        help="Instructors and volunteers open their own here without being asked.")
+    if sid is None or sid not in labels:
+        return None
     return pool[pool["staff_id"] == sid].iloc[0].to_dict()
 
 
@@ -100,19 +113,65 @@ def _target(reqs: list[dict], person: dict, ctx: ui.Context, today: date) -> tup
     return req, planning._d(req["first_day"]), planning._d(req["last_day"])
 
 
-def _grid_editor(ctx: ui.Context, person: dict, start: date, key: str) -> dict[int, set[str]]:
-    spans = avail.week_spans(ctx.plans, person["staff_id"], start) or {}
-    current = avail.spans_to_grid(spans)
-    df = pd.DataFrame([{"Day": wd, **{p: p in current.get(i, set()) for p in avail.PARTS}}
+def _prefill(ctx: ui.Context, sid: str, start: date) -> tuple[dict, dict[int, set[str]]]:
+    """What's on file for the week from `start` (exact hours by weekday, {} for none) and the ticks the grid
+    starts with: a part is ticked when its middle is covered, so the ticks are only those hours rounded."""
+    spans = avail.week_spans(ctx.plans, sid, start) or {}
+    ticks = avail.spans_to_grid(spans)
+    return spans, {i: set(ticks.get(i, ())) for i in range(len(avail.WEEKDAYS))}
+
+
+def _grid_editor(ctx: ui.Context, person: dict, start: date,
+                 key: str) -> tuple[dict, dict[int, set[str]], dict[int, set[str]]]:
+    """The weekly grid. Returns what's on file, the ticks it started with and the ticks as they are now; above
+    it, the exact hours on file, which a day left as it is keeps."""
+    on_file, before = _prefill(ctx, person["staff_id"], start)
+    # "Wed" on a phone or with large text: the grid is a canvas, and its narrow Day column cut "Wednesday" off.
+    short = ui.is_phone() or ui.text_scale() > 1
+    df = pd.DataFrame([{"Day": wd[:3] if short else wd, **{p: p in before[i] for p in avail.PARTS}}
                        for i, wd in enumerate(avail.WEEKDAYS)])
     hours = " · ".join(f"{p} {rules.fmt_time(pd.Timestamp('2000-01-01 ' + a))}–"
                        f"{rules.fmt_time(pd.Timestamp('2000-01-01 ' + b))}" for p, (a, b) in C.AVAILABILITY_PARTS.items())
-    st.caption(f"Tick when you can work. {hours}.")
+    days = avail.day_hours(avail.as_list(on_file))
+    if days:
+        st.caption(ui.keep_together("On file: " + " · ".join(days) + ".") + " A day you leave as it is keeps "
+                   "these exact hours.")
+    st.caption(ui.keep_together(f"Tick when you can work. {hours}."))  # never "5:00 / PM"
     edited = st.data_editor(
         df, key=key, hide_index=True, width="stretch", disabled=["Day"], num_rows="fixed",
         column_config={"Day": st.column_config.TextColumn("Day", width="small"),
                        **{p: st.column_config.CheckboxColumn(p, width="small") for p in avail.PARTS}})
-    return {i: {p for p in avail.PARTS if bool(row[p])} for i, row in enumerate(edited.to_dict("records"))}
+    after = {i: {p for p in avail.PARTS if bool(row[p])} for i, row in enumerate(edited.to_dict("records"))}
+    return on_file, before, after
+
+
+def _last_day(start: date, end: date | None) -> date:
+    """The last day whose bookings are checked against what's sent: the request's last day, or 60 days on."""
+    return min(end, start + timedelta(days=59)) if end else start + timedelta(days=59)
+
+
+def _why_not(changed: bool, spans: list, anyway: bool, req: dict | None) -> str:
+    """Why Send can't be pressed yet, in a few words ('' when it can): nothing ticked (an answer that says "not
+    available at all" needs its own button and a yes), nothing changed, or bookings it would leave outside the
+    hours sent, with "Send anyway" not ticked."""
+    if not spans:
+        return ("Tick when you can work, or use “I can't help on any of these dates”." if req else
+                "Tick when you can work to send.")
+    if not changed:
+        return "Change a tick or pick a date to send."
+    return "" if anyway else "Tick “Send anyway” to send it."
+
+
+def _clash_html(found: pd.DataFrame) -> str:
+    """The bookings the hours being sent would leave out, soonest first (five, then how many more)."""
+    lines = [ui.keep_together(f"{pd.Timestamp(e['start']):%a %b} {pd.Timestamp(e['start']).day} · "
+                              f"{rules.fmt_range(pd.Timestamp(e['start']), pd.Timestamp(e['end']))} · {e['title']}")
+             for e in found.head(5).to_dict("records")]
+    more = len(found) - len(lines)
+    items = "".join(f"<li>{html.escape(x)}</li>" for x in lines) + (f"<li>and {more} more</li>" if more else "")
+    head = ui.plural(len(found), "booking falls", "bookings fall")
+    return (f"<div class='rb-attn rb-attn-check'>{icons.icon('warning')}<span><strong>{head} outside what you're "
+            f"sending:</strong><ul style='margin:.3rem 0 0'>{items}</ul></span></div>")
 
 
 def _form(ctx: ui.Context, person: dict, reqs: list[dict], today: date) -> None:
@@ -121,39 +180,71 @@ def _form(ctx: ui.Context, person: dict, reqs: list[dict], today: date) -> None:
     approves = not (volunteer or ctx.can("availability"))
     ui.section("Send your availability" if ctx.view.role in OWN_ROLES else f"{person['name'] if not volunteer else people.short_name(person['name'])}'s availability")
     req, start, end = _target(reqs, person, ctx, today)
-    grid = _grid_editor(ctx, person, start, key=f"ma_grid_{sid}_{req['id'] if req else 'open'}")
+    tag = f"{sid}_{req['id'] if req else 'open'}"
+    on_file, before, after = _grid_editor(ctx, person, start, key=f"ma_grid_{tag}")
     lo, hi = start, end or (start + timedelta(days=90))
     days = [lo + timedelta(days=i) for i in range((hi - lo).days + 1)]
     off = st.multiselect("Dates you can't make it (optional)", days, format_func=lambda d: f"{d:%a %b} {d.day}",
-                         key=f"ma_off_{sid}_{req['id'] if req else 'open'}",
+                         key=f"ma_off_{tag}",
                          help="No reason is asked for or kept: it shows as “Time off”.")
-    text = avail.summary(grid, off)
-    st.markdown(f"<div class='rb-summary'>{icons.icon('available')}<span><strong>You're sending:</strong> "
-                f"{html.escape(text)}</span></div>", unsafe_allow_html=True)
-    on_file = avail.week_spans(ctx.plans, sid, start) is not None
-    keys = (f"ma_grid_{sid}_{req['id'] if req else 'open'}", f"ma_off_{sid}_{req['id'] if req else 'open'}")
+    # Only what changed is sent: untouched days keep their exact hours (avail.merge_spans).
+    spans = avail.merge_spans(on_file, before, after)
+    moved = avail.changed_days(before, after)
+    changed = bool(moved or off)
+    if changed:
+        said = (f"<strong>You're sending:</strong> {html.escape(ui.keep_together(avail.week_summary(spans, off)))}")
+    else:
+        said = "<strong>No changes yet.</strong> Tick or untick a part of a day, or pick a date you can't make it."
+    st.markdown(f"<div class='rb-summary'>{icons.icon('available')}<span>{said}</span></div>", unsafe_allow_html=True)
+    found = (avail.outside_hours(ctx.snap.events, sid, spans, moved, off, start, _last_day(start, end))
+             if changed and spans else pd.DataFrame())
+    anyway = True
+    if not found.empty:
+        st.markdown(_clash_html(found), unsafe_allow_html=True)
+        anyway = st.checkbox("Send anyway: I've checked these bookings", key=f"ma_anyway_{tag}")
+    known = avail.week_spans(ctx.plans, sid, start) is not None
+    keys = (f"ma_grid_{tag}", f"ma_off_{tag}", f"ma_anyway_{tag}")
+    why = _why_not(changed, spans, anyway, req)
     with st.container(horizontal=True, gap="small", key=f"ma_buttons_{sid}"):
         st.button("Send for approval" if approves else "Save my availability", type="primary",
-                  icon=":material/send:", key=f"ma_send_{sid}", on_click=_send,
-                  args=(ctx, person, req, start, end, approves, keys, (grid, off)))
+                  icon=":material/send:", key=f"ma_send_{sid}", disabled=bool(why), help=why or None,
+                  on_click=_send, args=(ctx, person, req, start, end, approves, keys, (after, off)))
         st.button("Nothing has changed", icon=":material/task_alt:", key=f"ma_same_{sid}",
-                  disabled=not (req and on_file), on_click=_same, args=(ctx, sid, req, start, end),
-                  help="Sends what's already on file as your answer." if on_file else
+                  disabled=not known, on_click=_same, args=(ctx, sid, req, start, end),
+                  help=("Sends what's already on file as your answer." if req else
+                        "Keeps the hours on file as they are; nothing is sent.") if known else
                        "There's nothing on file yet: tick when you can work and send that.")
+        if req:
+            _none_popover(ctx, person, req, start, end, approves, tag)
     assign.show_done(f"ma-{sid}")
     if approves:
         st.caption("A program manager approves it on Team availability. Until then your current availability stands.")
 
 
-def _grid_now(ctx: ui.Context, person: dict, start: date, key: str, drawn: dict[int, set[str]]) -> dict[int, set[str]]:
-    """The grid as ticked at the click: what's on file (as _grid_editor drew it) with the editor's changes laid
-    over it, so a box ticked just before Send counts. The grid drawn last run if the changes can't be read."""
+def _none_popover(ctx: ui.Context, person: dict, req: dict, start: date, end: date | None, approves: bool,
+                  tag: str) -> None:
+    """"I can't help on any of these dates": an answer of no hours at all, sent only after a yes. A volunteer's
+    counts at once (store.SELF_APPROVED), so the yes is what keeps it from being sent by accident."""
+    ok = f"ma_none_ok_{tag}"
+    with st.popover("I can't help on any of these dates", icon=":material/event_busy:", key=f"ma_none_{tag}"):
+        st.markdown(f"**{ui._md(req['title'])}** · {ui._md(avail.period_text(req))}")
+        st.caption("This answers the request with no hours at all. No reason is asked for or kept."
+                   + (" A program manager approves it." if approves else ""))
+        sure = st.checkbox("Yes, not available on every date", key=ok)
+        st.button("Send for approval" if approves else "Send", type="primary", icon=":material/send:",
+                  key=f"ma_none_send_{tag}", disabled=not sure, on_click=_none,
+                  args=(ctx, person, req, start, end, approves, ok))
+
+
+def _grid_now(before: dict[int, set[str]], key: str, drawn: dict[int, set[str]]) -> dict[int, set[str]]:
+    """The grid as ticked at the click: the ticks it started with (`before`, from what's on file) with the
+    editor's changes laid over them, so a box ticked just before Send counts. The grid drawn last run if the
+    changes can't be read."""
     state = st.session_state.get(key)
     if not isinstance(state, dict):
         return drawn
     try:
-        current = avail.spans_to_grid(avail.week_spans(ctx.plans, person["staff_id"], start) or {})
-        grid = {i: {p for p in avail.PARTS if p in current.get(i, set())} for i in range(len(avail.WEEKDAYS))}
+        grid = {i: set(before.get(i, ())) for i in range(len(avail.WEEKDAYS))}
         for row, change in (state.get("edited_rows") or {}).items():
             for part, on in change.items():
                 if part in avail.PARTS:
@@ -164,23 +255,58 @@ def _grid_now(ctx: ui.Context, person: dict, start: date, key: str, drawn: dict[
 
 
 def _send(ctx: ui.Context, person: dict, req: dict | None, start: date, end: date | None, approves: bool,
-          keys: tuple[str, str], drawn: tuple) -> None:
-    """Send (a callback): the grid and dates off as they are at the click; said under the buttons."""
+          keys: tuple[str, str, str], drawn: tuple) -> None:
+    """Send (a callback): the grid and dates off as they are at the click; said under the buttons. Only the days
+    changed are sent as ticked; the rest keep their exact hours on file. Nothing changed, nothing ticked, or
+    bookings left outside without "Send anyway": nothing is sent, and it says why."""
     sid = person["staff_id"]
-    grid = _grid_now(ctx, person, start, keys[0], drawn[0])
+    on_file, before = _prefill(ctx, sid, start)
+    after = _grid_now(before, keys[0], drawn[0])
     off = sorted(st.session_state.get(keys[1], drawn[1]) or [])
+    spans = avail.merge_spans(on_file, before, after)
+    moved = avail.changed_days(before, after)
+    found = (avail.outside_hours(ctx.snap.events, sid, spans, moved, off, start, _last_day(start, end))
+             if (moved or off) and spans else pd.DataFrame())
+    why = _why_not(bool(moved or off), spans, found.empty or bool(st.session_state.get(keys[2])), req)
+    if why:
+        assign.note(f"Not sent: {why[0].lower()}{why[1:]}", f"ma-{sid}", ok=False)
+        return
     try:
-        ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=avail.grid_to_spans(grid),
+        ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=spans,
                                       off_days=off, effective_from=start, effective_to=end,
-                                      request_id=int(req["id"]) if req else None, summary=avail.summary(grid, off))
+                                      request_id=int(req["id"]) if req else None,
+                                      summary=avail.week_summary(spans, off))
     except NotAllowed as e:
         assign.note(str(e), f"ma-{sid}", ok=False)
         return
     assign.note("Sent: a program manager will approve it." if approves else "Saved: thank you.", f"ma-{sid}")
 
 
-def _same(ctx: ui.Context, sid: str, req: dict, start: date, end: date | None) -> None:
-    """Nothing has changed (a callback): what's on file is the answer; said under the buttons."""
+def _none(ctx: ui.Context, person: dict, req: dict, start: date, end: date | None, approves: bool, ok: str) -> None:
+    """I can't help on any of these dates (a callback): no hours for the request's dates, only with the yes
+    ticked at the click; said under the buttons."""
+    sid = person["staff_id"]
+    if not st.session_state.get(ok):
+        assign.note("Not sent: tick “Yes, not available on every date” first.", f"ma-{sid}", ok=False)
+        return
+    try:
+        ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=[], off_days=[],
+                                      effective_from=start, effective_to=end, request_id=int(req["id"]),
+                                      summary=avail.week_summary([]))
+    except NotAllowed as e:
+        assign.note(str(e), f"ma-{sid}", ok=False)
+        return
+    st.session_state[ok] = False
+    assign.note("Sent: not available on any of these dates. A program manager will approve it." if approves else
+                "Saved: not available on any of these dates.", f"ma-{sid}")
+
+
+def _same(ctx: ui.Context, sid: str, req: dict | None, start: date, end: date | None) -> None:
+    """Nothing has changed (a callback): what's on file is the answer to a request; for the regular week nothing
+    is written. Said under the buttons."""
+    if req is None:
+        assign.note("Your hours on file stand.", f"ma-{sid}")
+        return
     try:
         ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=[], off_days=[],
                                       effective_from=start, effective_to=end, request_id=int(req["id"]),
@@ -223,17 +349,21 @@ def render(ctx: ui.Context) -> None:
     assign.show_done()
     head = st.container()
     person = _person(ctx)
+    own = ctx.view.role in OWN_ROLES
     with head:
-        if person is None or ctx.view.role in OWN_ROLES:
+        if own:
             page_help.title(PAGE, "My availability")
-        else:
-            name = people.short_name(person["name"]) if person["role"] == "volunteer" else person["name"]
+        else:  # a planner: "Someone's availability" until they pick a person, as their menu says
+            name = ("Someone" if person is None else
+                    people.short_name(person["name"]) if person["role"] == "volunteer" else person["name"])
             page_help.title(PAGE, "My availability", shown=f"{name}'s availability")
     if person is None:
-        if ctx.view.role in OWN_ROLES:
+        if own:
             st.info(UNMATCHED, icon=":material/link_off:")
-        else:
+        elif _choices(ctx).empty:
             st.info("No staff found on the shared calendars.")
+        else:
+            st.info(PICK, icon=":material/person_search:")
         return
     today = ui.today(ctx)
     narrow = ui.is_phone()
@@ -252,9 +382,9 @@ def render(ctx: ui.Context) -> None:
         if spans is None:
             st.caption("Nothing on file yet: until there is, Roundup doesn't judge when you're free. Answers for "
                        "a set of dates are below.")
-        else:
-            grid = avail.spans_to_grid(spans)
-            st.markdown(f"<div class='rb-summary'>{icons.icon('schedule')}<span>{html.escape(avail.summary(grid))}"
+        else:  # the hours themselves, never rounded to parts of the day
+            text = ui.keep_together(avail.week_summary(avail.as_list(spans)))
+            st.markdown(f"<div class='rb-summary'>{icons.icon('schedule')}<span>{html.escape(text)}"
                         "</span></div>", unsafe_allow_html=True)
         _history(ctx, person)
     ui.show_details(ctx, PAGE)

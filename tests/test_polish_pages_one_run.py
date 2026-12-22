@@ -252,6 +252,8 @@ def test_publish_and_discard_write_in_the_click_and_say_so_where_the_draft_was(m
 def test_sending_availability_and_approving_it_are_one_run_each(monkeypatch, pinned, runs):
     staff = run_page(monkeypatch, "my-availability", "Staff member")
     who = staff.session_state["view_person"]
+    [off] = [m for m in staff.multiselect if m.label.startswith("Dates you can't make it")]
+    off.select(off.options[-1]).run()  # a change: Send waits for one (an untouched week is never sent)
     _zero(runs)
     staff.button(key=f"ma_send_{who}").click().run()
     assert errors(staff) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
@@ -344,4 +346,6 @@ def test_about_the_data_shows_the_folder_with_its_breaks_and_the_mode_in_words(m
     assert "<code>" in line and "/<wbr>" in line and "`" not in line
     # The tiles hold numbers only: "Sample data" ran out of room in a tile on a tablet ("Sample d…").
     assert [m.label for m in at.metric][:4] == ["Events", "Staff seen", "Resources", "High confidence"]
-    assert line.startswith("**Mode:** Sample data · **Last refresh:** ")
+    # No line starts with "·": each is joined to the word before it (ui.keep_together).
+    assert line.startswith(rui.keep_together("**Mode:** Sample data · **Last refresh:** "))
+    assert " ·" not in line and f"{rui.NBSP}· **Folder:** " in line

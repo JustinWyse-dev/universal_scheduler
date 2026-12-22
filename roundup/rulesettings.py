@@ -11,6 +11,8 @@ turned off, made to count as a conflict or a check, or given new numbers:
 - Who may do what (narrow on purpose, see "Who may act on what" below): `answers_for`, `may_take_on`
   (I'm on it), `may_clear` / `clear_reasons` (Not a problem), `may_reopen`, `may_approve` and
   `may_change` (the Rules tab); `takes_note` (never a free-text note on a hit about people's time).
+- What is yours to decide: `yours` (answers_for on a hit, its programs from `hit_departments`); the rest waits
+  on its rule's `decider`. Conflicts' bottom line, the menu's count and To do all count by it.
 - `save()` / `reset()` / `review()` / `reopen()` / `approve()` / `withdraw()`: write through the store
   with those checks (and the store's own), every change in the audit log. Pages call these, never the
   store directly, so a button somewhere else can't skip a check.
@@ -289,6 +291,35 @@ def answers_for(role: str, rule, departments=(), mine=()) -> bool:
         covers = set(departments) if departments else rule_departments(r)
         return bool(covers and covers & set(mine))
     return True
+
+
+def hit_departments(v, events_by_id: dict, staff: pd.DataFrame | None) -> list[str]:
+    """The programs a hit is about: its bookings' departments (soonest booking first), and for a rule about
+    people the person's own program too (its manager answers for them). `events_by_id`: event_id -> the event
+    as a dict (ui.Context.by_id). Conflicts, the menu's count and To do all ask this (todo.py doesn't import ui)."""
+    from . import rules
+    ids = v.get("event_ids")
+    ids = [] if ids is None or isinstance(ids, (str, float)) else list(ids)
+    evs = sorted((events_by_id[i] for i in ids if i in events_by_id), key=lambda e: e["start"])
+    depts = [e.get("department") for e in evs]
+    if v.get("rule_id") in rules.STAFF_RULES and staff is not None and not staff.empty:
+        depts += list(staff.loc[staff["name"] == v.get("subject"), "department"])
+    return [d for d in dict.fromkeys(depts) if d and d != C.UNASSIGNED]
+
+
+def yours(role: str, v, departments=(), mine=()) -> bool:
+    """Is this hit the viewer's to decide? Whoever answers for its rule (answers_for): the catalog's exception
+    approver, a program manager only on its own programs, and Leadership on a program manager's rules too.
+    Conflicts' bottom line, the menu's count and To do count what is yours by this, and the rest is waiting on
+    the role that decides it (decider)."""
+    return answers_for(role, v.get("rule_id"), departments, mine)
+
+
+def decider(rule) -> str:
+    """The role that decides a rule's hits, as the catalog names it ("Lodge & operations"); "" when it names
+    none."""
+    r = _rule(rule)
+    return r.exception_approver if r is not None else ""
 
 
 def _about_people(rule) -> bool:

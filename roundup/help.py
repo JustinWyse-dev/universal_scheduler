@@ -114,7 +114,7 @@ HELP: dict[str, Help] = {
         "Salesforce offerings and group bookings in the latest data. Nothing here changes Salesforce."),
     "conflicts": Help(
         "What breaks a scheduling rule, what to do about each one, and by when.",
-        ("Start with Fix first at the top.",
+        ("Start with Fix first at the top: what is yours to decide. The rest wait on others, folded below it.",
          "Open a card for the ways to fix it.",
          "Say I'm on it, or Not a problem if it's fine as it is and the call is yours."),
         "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them).",

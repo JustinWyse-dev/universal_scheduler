@@ -335,7 +335,9 @@ Jan 1–4. The calendar greys out Jan 5–31 without saying why. It looks as if 
   availability says nobody is free on Sundays.
 - "Build a group schedule" placed Pickleball on Fri Dec 25.
 - The reasons are cut off, and Status shows "✕ Blocke…".
-- "Challenge Course isn't offered in Winter (config)": "(config)" means nothing to a coordinator.
+- "Challenge Course isn't offered in Winter (config)": "(config)" means nothing to a coordinator. (Done
+  Dec 21, 2026: it reads "Challenge Course runs in Spring, Summer and Fall only.", and a group schedule
+  leaves out an activity that doesn't run on its dates, with that line.)
 - Booking took 3.0 s to open the first time.
 
 **Fix**

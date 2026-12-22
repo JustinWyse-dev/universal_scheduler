@@ -379,6 +379,13 @@ class Browser:
 
     def stop(self) -> None:
         if self.cdp:
+            # Ask the browser itself to close first: on Windows Edge's launcher can hand off to a process of its
+            # own and exit, so stopping the process started (below) would leave the real browser running and
+            # holding --debug-port.
+            try:
+                self.cdp.send("Browser.close", timeout=5)
+            except Exception:  # noqa: BLE001 - it closes as it answers, or is already gone
+                pass
             try:
                 self.cdp.close()
             except Exception:  # noqa: BLE001
