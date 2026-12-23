@@ -13,7 +13,7 @@ import pytest
 
 from roundup import config as C
 from roundup import data, needs, offers, planning, signoffs, store, ui
-from roundup.views import answer, offer as offer_view, signoff
+from roundup.views import answer, offer as offer_view, signoff, team_home
 
 from .conftest import ev, events
 from .test_offers import crew
@@ -239,7 +239,8 @@ def test_the_volunteer_teams_home_opens_on_the_urgent_spots_and_approve_sends_on
     n = int(next(h for h in heads if "Urgent spots to offer (" in h).split("(")[1].split(")")[0])
     shown_rows = [b for b in at.button if str(b.key or "").endswith("-home-ok")]
     assert len(shown_rows) == min(n, signoff.HOME_SHOWN)
-    more = [pl.proto.label for pl in at.get("page_link") if pl.proto.label.endswith("more on Open needs")]
+    more = [pl.proto.label for pl in at.get("page_link") if pl.proto.label.endswith("more on Open needs")
+            and pl.proto.icon != team_home.MORE_ICON]  # the coverage board's own link has its own icon
     assert more == ([f"{n - signoff.HOME_SHOWN} more on Open needs"] if n > signoff.HOME_SHOWN else [])
     go.click().run()
     assert errors(at) == []
@@ -287,3 +288,19 @@ def test_only_the_volunteer_team_sees_the_panel_on_home_and_the_volunteers_tab(m
     for role in (PM, LEAD):
         at = run_page(monkeypatch, "needs", role, {"tab": "volunteers"})
         assert errors(at) == [] and "Urgent spots to offer" not in " ".join(m.value for m in at.markdown), role
+
+
+def test_the_coverage_board_follows_the_urgent_spots_on_the_volunteer_teams_home(monkeypatch):
+    """Urgent spots to offer still comes first on the team's Home; the coverage board follows it, before To do."""
+    at = run_page(monkeypatch, "home", VT)
+    assert errors(at) == []
+    heads = _headings(at)
+    urgent = next(i for i, h in enumerate(heads) if "Urgent spots to offer (" in h)
+    board = next(i for i, h in enumerate(heads) if ">Volunteer coverage<" in h)
+    todo_at = next(i for i, h in enumerate(heads) if ">To do<" in h)
+    assert urgent == 0 and urgent < board < todo_at, heads
+    assert at.segmented_control(key=team_home.WINDOW_KEY).value == "3 days"
+    assert team_home.NEVER_NAMED in [c.value for c in at.caption]
+    for role in (PM, LEAD, "Lodge & operations"):
+        other = run_page(monkeypatch, "home", role)
+        assert errors(other) == [] and ">Volunteer coverage<" not in " ".join(m.value for m in other.markdown), role

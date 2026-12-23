@@ -1,0 +1,343 @@
+"""The center board: Home's Whole center, for Leadership and a program manager (roundup/center.py works out the
+numbers).
+
+`render(ctx, day, today, *, events=None, rail=None, only=frozenset(), open_program=None)` draws, under the title
+and the chips manager_home draws above it:
+
+On a computer
+- "Programs today, worst first" (another day: "Programs on Wed Dec 23, worst first"): a scoreboard, one row per
+  program (todo.program_lines over every program, center.scoreboard's order). Its columns are Lessons, ✕ No
+  instructor, ! Need people, ⚠︎ Conflicts, ? Unknown and ✓ Ready; each count is a button that opens its bookings in
+  Details, the conflicts count opens Home's Conflicts pop-up (home._open_conflicts), and a zero is "–", words. The
+  program's name opens that program on Home (`open_program`), or is words without it.
+- The day by program, beside the rail: "Show the day as" By program (ui.day_timeline, one row per program's
+  calendar, overlapping bookings as one block), Time blocks or List (home._day_view), in Home's one day box; the
+  rail (`rail()`, manager_home's parts) beside it.
+- "Next 14 days": an HTML table, a column a day from the day shown and a row a program (the five with the most
+  problems, then "Everything else"), each cell its marks and counts (center.fourteen), a button that opens those
+  bookings in Details; "·" where nothing needs anyone. It scrolls sideways inside its own box on a narrow screen.
+
+On a phone: the scoreboard as cards (worst first), each with its counts and "Open" ("Open the board" for Ski &
+Snowboard and Equestrian), then the rail, then "Days ahead that need help" (center.ahead_lines), each day a button
+that opens it. No picture.
+
+It draws no title and no chips, and calls neither ui.board_clicks nor ui.show_details: the page calls each once.
+Volunteers are counted, never named. Tests: tests/test_center_home.py.
+"""
+from __future__ import annotations
+
+import html
+import re
+from datetime import date, timedelta
+from typing import Callable
+
+import pandas as pd
+import streamlit as st
+
+from .. import access, center, todo, ui
+from .. import config as C
+
+PICTURES = ["By program", "Time blocks", "List"]
+BY_PROGRAM = PICTURES[0]
+VIEW_KEY = "home_view"           # manager_home.VIEW_KEY: "Show the day as"
+SCOREBOARD = "rb_hold_home_scoreboard"
+CACHE = "_rb_center_14"          # one entry: the 14 days last worked out and what they gave
+DAYS = 14
+OWN_BOARDS = ("Ski & Snowboard", "Equestrian")  # a phone's card says "Open the board" for these
+KEY_LINE = ("Each mark opens its day's bookings. \u2715 no instructor \u00b7 ! needs people \u00b7 \u26a0\ufe0e conflicts "
+            "\u00b7 ? staffing unknown \u00b7 \u00b7 nothing needs anyone.")
+BY_PROGRAM_NOTE = "One row per program. A block holds the bookings that overlap; click it to open them."
+NOTHING_AHEAD = "\u2713 Nothing needs help in the next 14 days."
+# Each count's look (its status's chip): red and filled, orange, dashed, quiet.
+LOOK = {"no_instructor": "no_instructor", "need_people": "needs", "conflicts": "conflict",
+        "staffing_unknown": "unknown", "ready": "ready"}
+WORDS = {"lessons": ("lesson", "lessons"), "no_instructor": ("needs an instructor", "need an instructor"),
+         "need_people": ("needs people", "need people"), "conflicts": ("conflict", "conflicts"),
+         "staffing_unknown": ("staffing unknown", "staffing unknown"), "ready": ("ready", "ready")}
+
+CSS = """
+[class*="st-key-rb_sb_row_"] { border-bottom:1px solid var(--rb-border); padding:.1rem 0; }
+.st-key-rb_sb_head { border-bottom:2px solid var(--rb-border); }
+p.rb-sb-h { margin:0; font-size:.85rem; font-weight:700; color:var(--rb-muted); line-height:1.3; }
+p.rb-sb-zero { margin:0; color:var(--rb-muted); padding-left:.55rem; }
+p.rb-sb-name { margin:0; font-weight:700; color:var(--rb-ink); }
+[class*="st-key-home-sb"] button p { color:inherit !important; }
+[class*="st-key-home-sb"][class*="-no_instructor"] button, [class*="st-key-home-sb"][class*="-need_people"] button,
+[class*="st-key-home-sb"][class*="-conflicts"] button, [class*="st-key-home-sb"][class*="-staffing_unknown"] button,
+[class*="st-key-home-sb"][class*="-ready"] button {
+  border-radius:.9em !important; padding:.05rem .55rem !important; min-height:0 !important; font-weight:700; }
+[class*="st-key-home-sb"][class*="-no_instructor"] button { background:var(--st-no_instructor-fill) !important;
+  color:var(--st-no_instructor-text) !important; border:1.5px solid var(--st-no_instructor-border) !important; }
+[class*="st-key-home-sb"][class*="-need_people"] button { background:var(--st-needs-fill) !important;
+  color:var(--st-needs-text) !important; border:1.5px solid var(--st-needs-border) !important; }
+[class*="st-key-home-sb"][class*="-conflicts"] button { background:var(--st-conflict-fill) !important;
+  color:var(--st-conflict-text) !important; border:1.5px dashed var(--st-conflict-border) !important; }
+[class*="st-key-home-sb"][class*="-staffing_unknown"] button { color:var(--rb-muted) !important;
+  border:1.5px dashed var(--st-unknown-border) !important; }
+[class*="st-key-home-sb"][class*="-ready"] button { color:var(--st-ready-mark) !important;
+  border:1.5px solid var(--st-ready-border) !important; font-weight:600; }
+.rb-c14 { overflow-x:auto; max-width:100%; margin:.2rem 0 .3rem 0; }
+.rb-c14:focus-visible { outline:2px solid var(--rb-heading); outline-offset:2px; }
+table.rb-c14-t { border-collapse:collapse; width:100%; min-width:58rem; font-size:.85rem; }
+table.rb-c14-t th, table.rb-c14-t td { border-bottom:1px solid var(--rb-border); padding:.3rem .2rem;
+  text-align:left; vertical-align:top; }
+table.rb-c14-t thead th { color:var(--rb-muted); font-weight:700; white-space:nowrap; }
+table.rb-c14-t thead th.rb-c14-today { color:var(--rb-heading); border-bottom:3px solid var(--rb-heading); }
+table.rb-c14-t tbody th { font-weight:700; color:var(--rb-ink); min-width:7.5rem; }
+table.rb-c14-t td.rb-c14-none { color:var(--rb-muted); text-align:center; }
+button.rb-c14-b { background:none; border:0; margin:0; padding:0; font:inherit; cursor:pointer; text-align:left;
+  display:flex; flex-wrap:wrap; gap:.2rem; }
+button.rb-c14-b .rb-st { font-size:.75rem; padding:0 .35rem; white-space:nowrap; }
+button.rb-c14-b:hover .rb-st { text-decoration:underline; }
+p.rb-c14-key { margin:0 0 1rem 0; font-size:.85rem; }
+[class*="st-key-rb_center_card_"] { border:1px solid var(--rb-border); border-radius:8px; padding:.5rem .7rem;
+  margin-bottom:.5rem; }
+p.rb-cc-head { margin:0 0 .2rem 0; font-weight:700; color:var(--rb-heading); }
+.rb-sr { """ + access.SR_ONLY + """ }
+"""
+
+
+# ---------------------------------------------------------------------------
+# Pure parts
+# ---------------------------------------------------------------------------
+def heading(day: date, today: date) -> str:
+    """The scoreboard's heading: "Programs today, worst first", or "Programs on Wed Dec 23, worst first"."""
+    return "Programs today, worst first" if day == today else f"Programs on {day:%a %b} {day.day}, worst first"
+
+
+def slug(name: str) -> str:
+    """A program's name as a key part: "Ski & Snowboard" -> "ski-snowboard"."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-") or "program"
+
+
+def count_key(program: str, kind: str, where: str = "sb") -> str:
+    """A count's button: home-sb-<slug>-<kind> (on a phone's card, home-sbp-...)."""
+    return f"home-{where}-{slug(program)}-{kind}"
+
+
+def spoken(program: str, kind: str, n: int) -> str:
+    one, many = WORDS[kind]
+    return f"{program}: {n} {one if n == 1 else many}"
+
+
+def cell_html(program: str, cell: dict) -> str:
+    """One day of one program in the 14 days: its marks as chips with their counts, a button that opens those
+    bookings in Details; "·" when nothing needs anyone."""
+    if not cell["marks"]:
+        return f"<td class='rb-c14-none'><span aria-hidden='true'>{center.NOTHING}</span>" \
+               f"<span class='rb-sr'>nothing needs anyone</span></td>"
+    d = cell["day"]
+    words = ", ".join(f"{n} {WORDS[k][0 if n == 1 else 1]}" for k, n in cell["counts"].items() if n)
+    chips = "".join(f"<span class='rb-st rb-st-{LOOK[k]}'><span aria-hidden='true'>{html.escape(mark)}</span>"
+                    f"{ui.NBSP}{n}</span>" for k, mark in center.MARKS if (n := cell["counts"].get(k)))
+    label = f"{program}, {d:%a %b} {d.day}: {words}"
+    return (f"<td><button type='button' class='rb-c14-b' aria-label=\"{html.escape(label, quote=True)}\""
+            f"{ui.open_attr(cell['ids'], f'{program} · {center.day_words(d)}')}>{chips}</button></td>")
+
+
+def table_html(f: dict, today: date) -> str:
+    """The 14 days as an HTML table in its own box, which scrolls sideways inside itself when the screen is narrow."""
+    head = "".join(f"<th scope='col'{' class=\"rb-c14-today\"' if d == today else ''}>"
+                   f"<span aria-hidden='true'>{d:%a}{ui.NBSP}{d.day}</span>"
+                   f"<span class='rb-sr'>{d:%A, %B} {d.day}</span></th>" for d in f["days"])
+    body = "".join(f"<tr><th scope='row'>{html.escape(r['program'])}</th>"
+                   + "".join(cell_html(r["program"], c) for c in r["cells"]) + "</tr>" for r in f["rows"])
+    if not f["rows"]:
+        body = (f"<tr><th scope='row'>Every program</th>"
+                + "".join(cell_html("Every program", {"day": d, "marks": [], "ids": [], "counts": {}})
+                          for d in f["days"]) + "</tr>")
+    first, last = f["days"][0], f["days"][-1]
+    name = f"Next 14 days by program, {first:%B} {first.day} to {last:%B} {last.day}"
+    return (f"<div class='rb-c14' role='region' tabindex='0' aria-label=\"{html.escape(name, quote=True)}\">"
+            f"<table class='rb-c14-t'><thead><tr><th scope='col'>Program</th>{head}</tr></thead>"
+            f"<tbody>{body}</tbody></table></div>")
+
+
+# ---------------------------------------------------------------------------
+# The numbers, worked out once
+# ---------------------------------------------------------------------------
+def every_conflict(ctx: ui.Context) -> pd.DataFrame:
+    from . import home
+    return home.home_conflicts(ctx, whole=True)
+
+
+def days_ahead(ctx: ui.Context, day: date, every_conf: pd.DataFrame) -> dict:
+    """center.fourteen for the 14 days from `day`, each day's program lines as Home counts them (todo.program_lines
+    over every program). Worked out once for each picture of the data and first day, and kept as one entry (CACHE),
+    so any other click doesn't work out 14 days again."""
+    key = (ctx.plans_key, getattr(ctx.snap, "refreshed_at", ""), id(ctx.snap.events), ui.today(ctx).isoformat(),
+           ctx.view.role, tuple(ctx.view.programs), day.isoformat())
+    kept = st.session_state.get(CACHE)
+    if kept and kept[0] == key:
+        return kept[1]
+    found = center.fourteen({day + timedelta(days=i): todo.program_lines(ctx, day + timedelta(days=i), every_conf,
+                                                                         whole=True) for i in range(DAYS)})
+    st.session_state[CACHE] = (key, found)
+    return found
+
+
+# ---------------------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------------------
+def _count(row: dict, kind: str, day: date, where: str = "sb", text: str = "") -> None:
+    """One count: a button that opens what it counts (its bookings in Details; the conflicts, Home's Conflicts
+    pop-up), in its status's look; a zero is "–", words."""
+    from . import home
+    n = int(row.get(kind) or 0)
+    program = str(row["program"])
+    if not n:
+        st.markdown("<p class='rb-sb-zero'><span aria-hidden='true'>\u2013</span><span class='rb-sr'>none</span></p>",
+                    unsafe_allow_html=True)
+        return
+    mark = center.MARK.get(kind, "")
+    label = text or (f"{mark} {n}" if mark else str(n))
+    key = count_key(program, kind, where)
+    if kind == "conflicts":
+        keys = list(dict.fromkeys(row.get("conflict_keys") or ()))
+        st.button(label, key=key, type="tertiary", width="content", on_click=home._open_conflicts,
+                  args=(day.isoformat(), keys, program))
+    else:
+        one, many = WORDS[kind]
+        words = f"{n} {one if n == 1 else many}"
+        st.button(label, key=key, type="tertiary", width="content", on_click=ui.open_details,
+                  args=(list((row.get("ids") or {}).get(kind, ())), home.PAGE,
+                        f"{program} \u00b7 {words[:1].upper()}{words[1:]} \u00b7 {center.day_words(day)}"))
+    ui.name_button(key, spoken(program, kind, n))
+
+
+def _name(program: str, open_program: Callable[[str], None] | None, key: str, words: str = "") -> None:
+    if open_program is None:
+        st.markdown(f"<p class='rb-sb-name'>{html.escape(program)}</p>", unsafe_allow_html=True)
+        return
+    st.button(words or program, key=key, type="tertiary", width="content", on_click=open_program, args=(program,))
+    ui.name_button(key, f"Open {program} on Home")
+
+
+SB_WIDTHS = [2.2, 1, 1.3, 1.3, 1.2, 1.1, 1]
+
+
+def _scoreboard(ctx: ui.Context, rows: list[dict], day: date, today: date,
+                open_program: Callable[[str], None] | None) -> None:
+    """The scoreboard on a computer: a header row, then a row per program, worst first, in one box."""
+    from . import home
+    with st.container(key=SCOREBOARD):
+        ui.section(heading(day, today))
+        if not rows:
+            st.markdown(f"<p class='rb-pline rb-muted'>{html.escape(home.NO_LINES)}</p>", unsafe_allow_html=True)
+            return
+        with st.container(key="rb_sb_head"):
+            cols = st.columns(SB_WIDTHS, vertical_alignment="bottom", gap="small")
+            cols[0].markdown("<p class='rb-sb-h'>Program</p>", unsafe_allow_html=True)
+            for col, (_, words, mark) in zip(cols[1:], center.COLUMNS):
+                col.markdown(f"<p class='rb-sb-h'>{html.escape(f'{mark} {words}' if mark else words)}</p>",
+                             unsafe_allow_html=True)
+        for i, row in enumerate(center.scoreboard(rows)):
+            with st.container(key=f"rb_sb_row_{i}"):
+                cols = st.columns(SB_WIDTHS, vertical_alignment="center", gap="small")
+                with cols[0]:
+                    _name(str(row["program"]), open_program, count_key(row["program"], "name"))
+                for col, (kind, _, _) in zip(cols[1:], center.COLUMNS):
+                    with col:
+                        _count(row, kind, day)
+
+
+def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail) -> None:
+    """"Show the day as" By program, Time blocks or List, in Home's day box, with the rail beside it."""
+    from . import home
+    if st.session_state.get(VIEW_KEY) not in PICTURES:
+        st.session_state[VIEW_KEY] = "List" if ui.use_lists() else BY_PROGRAM
+    view = st.segmented_control(
+        "Show the day as", PICTURES, key=VIEW_KEY, required=True,
+        help="By program: a row per program across the day, the bookings that overlap as one block. Time blocks: "
+             "every program in each of Recreation's time blocks, side by side. List: every item as a button you can "
+             "reach with the Tab key.") or BY_PROGRAM
+    day_events = ui.on_day(events, day)
+    shown = ctx.fold_ski(day_events)
+    if only:
+        shown = shown[shown["event_id"].isin(set(only))]
+    ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
+                "the same lessons are on the Ski & Snowboard schedule."
+                if day_events["event_id"].isin(ctx.ski_duplicates).any() else "")
+    left, right = st.columns([2.2, 1], gap="large")
+    with left:
+        ui.banner_line(day_events, day, home.PAGE)
+        if view == BY_PROGRAM:
+            with st.container(key=home.DAY_BOX):
+                ui.day_timeline(shown, day, ctx, home.PAGE, max_lanes=1)
+                st.caption(BY_PROGRAM_NOTE + ski_note)
+        else:
+            home._day_view(ctx, view, False, shown, set(C.CALENDARS), day, ski_note)
+    with right:
+        if rail is not None:
+            rail()
+
+
+def _fourteen(ctx: ui.Context, f: dict, today: date) -> None:
+    ui.section("Next 14 days")
+    st.markdown(table_html(f, today) + f"<p class='rb-c14-key rb-muted'>{html.escape(KEY_LINE)}</p>",
+                unsafe_allow_html=True)
+
+
+def _cards(ctx: ui.Context, rows: list[dict], day: date, today: date,
+           open_program: Callable[[str], None] | None) -> None:
+    """The scoreboard on a phone: a card per program, worst first: its name and lessons, its counts (each opening
+    what it counts), then a way to open it."""
+    from . import home
+    with st.container(key=SCOREBOARD):
+        ui.section(heading(day, today))
+        if not rows:
+            st.markdown(f"<p class='rb-pline rb-muted'>{html.escape(home.NO_LINES)}</p>", unsafe_allow_html=True)
+            return
+        for i, row in enumerate(center.scoreboard(rows)):
+            program = str(row["program"])
+            head, parts = center.card_words(row)
+            with st.container(key=f"rb_center_card_{i}"):
+                st.markdown(f"<p class='rb-cc-head'>{home._words(head)}</p>", unsafe_allow_html=True)
+                with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+                    for kind, text in parts:
+                        if kind == "on_time_off":  # people, not bookings: counted, never opened
+                            st.markdown(f"<p class='rb-sb-zero'>{html.escape(text)}</p>", unsafe_allow_html=True,
+                                        width="content")
+                        elif kind == "lessons":  # "✓ All 6 lessons ready": every lesson is ready
+                            _count(row, "ready", day, "sbp", text)
+                        else:
+                            _count(row, kind, day, "sbp", text)
+                if open_program is not None:
+                    _name(program, open_program, count_key(program, "open", "sbp"),
+                          "Open the board" if program in OWN_BOARDS else "Open")
+
+
+def _ahead(f: dict) -> None:
+    ui.section("Days ahead that need help")
+    lines = center.ahead_lines(f)
+    with st.container(key="rb_hold_home_ahead"):
+        if not lines:
+            st.markdown(f"<p class='rb-pline rb-muted'>{html.escape(NOTHING_AHEAD)}</p>", unsafe_allow_html=True)
+            return
+        for d, text, _ in lines:
+            key = f"home-ahead-{d.isoformat()}"
+            st.button(ui.keep_together(text), key=key, type="tertiary", on_click=ui.set_day, args=(d,),
+                      icon=":material/arrow_forward:")
+            ui.name_button(key, f"Open {d:%A, %B} {d.day}: {text}")
+
+
+def render(ctx: ui.Context, day: date, today: date, *, events: pd.DataFrame | None = None,
+           rail: Callable[[], None] | None = None, only=frozenset(),
+           open_program: Callable[[str], None] | None = None) -> None:
+    """The center board (see the module's docstring). `events`: the bookings Whole center shows (None: ctx.events);
+    `rail`: draws the rail's parts; `only`: the chips' ids (empty: everything); `open_program`: an on_click callback
+    that takes a program's name and opens it on Home (None: names are words)."""
+    events = ctx.events if events is None else events
+    st.html(f"<style>{CSS}</style>")
+    every_conf = every_conflict(ctx)
+    rows = todo.program_lines(ctx, day, every_conf, whole=True)
+    f = days_ahead(ctx, day, every_conf)
+    if ui.is_phone():
+        _cards(ctx, rows, day, today, open_program)
+        if rail is not None:
+            rail()
+        _ahead(f)
+        return
+    _scoreboard(ctx, rows, day, today, open_program)
+    _picture(ctx, day, events, only, rail)
+    _fourteen(ctx, f, today)
