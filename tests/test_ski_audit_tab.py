@@ -148,10 +148,13 @@ def test_other_planning_roles_get_the_calendar_but_not_the_managers_tabs(monkeyp
     assert "Do Salesforce and the schedule agree?" not in _text(at)
 
 
-@pytest.mark.parametrize("role, tab", [("Staff member", "audit"), ("Volunteer", "lesson-coverage")])
-def test_staff_and_volunteers_get_no_audit_and_its_address_opens_the_day(monkeypatch, role, tab):
+@pytest.mark.parametrize("role, tab, labels", [
+    ("Staff member", "audit", ["Day", "Week", "Season", "Volunteer shifts", "CE trainings"]),
+    # A volunteer gets no list of spots the volunteer team hasn't offered them (programs._VOLUNTEER_HIDDEN).
+    ("Volunteer", "lesson-coverage", ["Day", "Week", "Season", "CE trainings"])])
+def test_staff_and_volunteers_get_no_audit_and_its_address_opens_the_day(monkeypatch, role, tab, labels):
     at = _ski(monkeypatch, role, tab=tab)
-    assert [t.label for t in at.tabs] == ["Day", "Week", "Season", "Volunteer shifts", "CE trainings"]
+    assert [t.label for t in at.tabs] == labels
     assert at.session_state["prog_tab_ski"] == "Day"
     text = _text(at)
     assert "Do Salesforce and the schedule agree?" not in text and "Lesson coverage requests" not in text
