@@ -13,10 +13,10 @@ from pathlib import Path
 import pandas as pd
 
 from roundup import config as C
-from roundup import data, overlay, skiaudit, tv, ui
+from roundup import data, overlay, skiaudit, todo, tv, ui
 from roundup.salesforce import ski_bookings
 from roundup.sources import ski, ski_coverage
-from roundup.views import home
+from roundup.views import home, home_rail
 from roundup.views import tv as tv_view
 
 from .test_auth import _html, _shown, azure  # noqa: F401  (azure is a fixture)
@@ -194,8 +194,6 @@ def _todo_total(node) -> int:
 
 
 def test_leaderships_to_do_is_folded_one_click_away_with_its_short_form_and_the_rest_on_show_all(monkeypatch):
-    from roundup import todo
-
     at = open_as(monkeypatch, "home", LEAD)
     assert errors(at) == []
     fold = _fold(at)
@@ -218,9 +216,10 @@ def test_leaderships_to_do_is_folded_one_click_away_with_its_short_form_and_the_
 # ---------------------------------------------------------------------------
 # The presentation script: the live TV scene, and what these repairs changed on the screens it walks through
 # ---------------------------------------------------------------------------
-def test_the_script_has_the_live_tv_scene_and_leaderships_two_rows():
+def test_the_script_has_the_live_tv_scene_and_leaderships_folded_to_do():
     """The script had no scene for a shift offered, picked up and "Just filled" on the TV boards, and said nothing
-    of Leadership's To do on a computer (two rows, then Show all) or of the next day's "staffing unknown"."""
+    of Leadership's To do on a computer or of the next day's counts. Home, round 2: To do is folded one click away
+    ("All of To do (N)", its short form inside, then Show all), and the next day is Fix first's one line."""
     script = (Path(__file__).resolve().parents[1] / "docs" / "DEMO_SCRIPT.md").read_text(encoding="utf-8")
     flat = re.sub(r"\s+", " ", script)
     assert "| 5 | Live on the TV boards |" in flat and "## 5. Live on the TV boards" in flat
@@ -229,5 +228,8 @@ def test_the_script_has_the_live_tv_scene_and_leaderships_two_rows():
                   "?board=ski-tv", "**Assign and publish**", "Just filled: Ski lesson"):
         assert words in scene, words
     assert "never by whom" in scene and "It never says to whom" in scene  # the board names nobody
-    assert "On a computer it shows its first two rows" in flat and home.LEAD_TODO_ROWS == 2
-    assert "0 staffing unknown" in flat  # the next day's line, in the program lines' words
+    assert "On a computer it shows its first two rows" not in flat
+    big = flat[flat.index("## 4. The big picture"):flat.index("## 5. Live on the TV boards")]
+    assert "**All of To do (7)**" in big and "five rows" in big and "**Show all 7**" in big and todo.SHOWN == 5
+    tomorrow = home_rail.tomorrow_words({"no_instructor": 1}).replace(ui.NBSP, " ")
+    assert f"**Thu Dec 31: {tomorrow}**" in flat and "**Open Thursday**" in flat  # Fix first's next day, in its words

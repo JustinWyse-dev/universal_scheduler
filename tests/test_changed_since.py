@@ -126,6 +126,13 @@ def test_with_nothing_changed_it_says_so_and_when_roundup_read_the_schedules(mon
     first = changed.body_html(ctx, NOW.date(), since=pd.Timestamp("2026-12-16 00:00"), first=True, now=NOW)
     assert said(first).endswith("✓ Nothing changed in Roundup since midnight.")
     assert "<h2" not in body
+    # The schedules' "as of" says its zone (refreshed_at.txt, "2026-12-16T06:00-07:00"): read on Utah's clock.
+    ctx.snap.refreshed_at = "2026-12-16T06:00-07:00"
+    zoned = changed.body_html(ctx, NOW.date(), since=pd.Timestamp("2026-12-16 05:00"), first=False, now=NOW)
+    assert said(zoned) == said(body)
+    ctx.snap.refreshed_at = "2026-12-16T13:00:00Z"  # the same time, said in UTC
+    assert said(changed.body_html(ctx, NOW.date(), since=pd.Timestamp("2026-12-16 05:00"), first=False,
+                                  now=NOW)) == said(body)
 
 
 def _script():

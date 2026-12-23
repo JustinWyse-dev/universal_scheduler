@@ -63,14 +63,23 @@ def test_a_tile_keeps_its_key_whatever_its_tone_so_the_row_never_falls_apart(mon
     """A key with the tone in it ("rb_kpi_g_4", then "rb_kpi_k_4" on a day with a conflict) made a new tile:
     Streamlit kept the old one beside it while the page ran, six tiles matched none of the row's layouts, and the
     row fell to two columns, pushing everything under it down 163 px for a moment."""
-    # The tiles stay on the Homes that keep them (the volunteer team's, Lodge's, Group reservations').
+    from streamlit.testing.v1 import AppTest
+
+    from .test_home import _ctx, _day_tiles
+    from .test_polish_home import _draw_tiles
+    # Home round 2 counts each role's day in a line of its own (the chips, Lodge's and Group reservations' count
+    # lines, the volunteer team's coverage board: next test, tests/test_home_round2.py): no Home draws the tile row
+    # now. The row itself (home._tiles) still keys each tile by its place alone, whatever its tone.
     at = run_page(monkeypatch, "home", "Volunteer team")
-    assert errors(at) == []
-    keys = [str(b.key) for b in at.button if str(b.key or "").startswith("rb_kpi")]
-    assert keys == [f"rb_kpi_{i}" for i in range(len(keys))] and len(keys) >= 4
-    at.button(key="home_next").click().run()
-    assert errors(at) == []
-    assert [str(b.key) for b in at.button if str(b.key or "").startswith("rb_kpi")] == keys
+    assert errors(at) == [] and not [b for b in at.button if str(b.key or "").startswith("rb_kpi")]
+    found = _day_tiles(_ctx("Volunteer team"))
+    keys = []
+    for tone in ("g", "k"):  # a calm day, then a day with a conflict: every tile in another tone
+        at = AppTest.from_function(_draw_tiles, args=([{**t, "tone": tone} for t in found],), default_timeout=60)
+        at.run()
+        assert errors(at) == []
+        keys.append([str(b.key) for b in at.button if str(b.key or "").startswith("rb_kpi")])
+    assert keys[0] == keys[1] == [f"rb_kpi_{i}" for i in range(len(found))] and len(found) >= 4
 
 
 def test_a_program_managers_chips_are_one_box_whatever_the_day_counts(monkeypatch):

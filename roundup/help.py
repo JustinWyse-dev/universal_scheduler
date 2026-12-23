@@ -42,17 +42,19 @@ class Help:
 
 HELP: dict[str, Help] = {
     "home": Help(
-        "What needs you today. Program managers and Leadership open on the day: pick a program under Program "
-        "(beside each, ✕ needs an instructor, ! needs people, ⚠︎ conflicts) or Whole center, and To do is under the "
-        "day. The volunteer team opens on the urgent spots to offer to volunteers. Staff open on what they're on now "
-        "and next; volunteers on the spots the volunteer team asks them to pick up, then their next shift.",
-        ("Look at the day first: each bar or cell opens its booking. Ski & Snowboard and Equestrian open on their "
-         "own boards, and the week strip opens another day.",
-         "Work down To do under the day: the most urgent is at the top.",
-         "Answer each shift with Confirm or Can't make it. A spot the volunteer team offers you comes first, with "
-         "Pick it up."),
+        "What needs you today, and who is where. Program managers and Leadership open on the day: pick a program "
+        "under Program (beside each, ✕ needs an instructor, ! needs people, ⚠︎ conflicts) or Whole center, where "
+        "every program is a row, worst first. Lodge & operations opens on its rooms and vehicles, Group reservations "
+        "on its groups and the volunteer team on the urgent spots to offer. Staff open on what they're on now and "
+        "next; volunteers on the spots the volunteer team asks them to pick up, or on their shift that day.",
+        ("Pick a chip above the day to see only those bookings. Each bar, row or count opens what it shows.",
+         "In Fix first, Assign and publish puts the best fit on a booking right there, and Review in To approve "
+         "opens what waits for your yes. The rest of To do is under the day.",
+         "Answer each of your shifts on the booking itself: Confirm or Can't make it. A spot the volunteer team "
+         "offers you comes first, with Pick it up."),
         "The shared Outlook calendars, the program sheets and Salesforce, as of the time in the header, plus "
-        "changes made in Roundup."),
+        "changes made in Roundup. Changed since you looked lists Roundup's own changes since this browser last "
+        "opened Home."),
     "find": Help(
         "A person, a group, a horse, a room, a vehicle or a day, and when each is next.",
         ("Type a name, a group, a horse, a room or vehicle, or a day.",

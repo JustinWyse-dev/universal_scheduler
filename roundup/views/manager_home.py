@@ -9,19 +9,20 @@ mark and the number, as its select box shows its choice on one line), never the 
 pick ("Recreation today · Tuesday, December 22").
 
 One program shows its bookings and its staff's (ui.View.scope, as that program's own manager sees them). A program opens
-on its Team day: its staff as lanes across the day (views/day_panel.team_panel), each bar opening its booking,
-volunteers counted under it, never named; above the lanes, "✕ Needs an instructor:" and each lesson with nobody to
-teach it, each opening Details; under them, how many of its people are on time off, never who or why. Ski & Snowboard
-opens on the ski Day tab's board and Equestrian on its Day sheet (DEFAULT_PICTURE; owner answer 4b), with links to the
-rest of each on Program schedules. FIRST_PICTURE and DEFAULT_PICTURE are TO CONFIRM with the program managers (owner
-answer 4a). Phones, and "Show schedules as: Lists", start on the List. Whole center has its own pictures
-(CENTER_PICTURES: By program, Time blocks, List) and a rail that starts with Only Leadership decides (_center, a stub
-until the center package's board takes its place).
+on its Team day (views/team_day.py): the lessons with nobody to teach them as the grid's first row ("✕ Needs an
+instructor"), then its staff as lanes across the day, each bar opening its booking; volunteers counted under it, never
+named, and how many of its people are on time off, never who or why. Ski & Snowboard opens on the ski Day tab's board
+and Equestrian on its Day sheet (DEFAULT_PICTURE; owner answer 4b), with links to the rest of each on Program
+schedules. FIRST_PICTURE and DEFAULT_PICTURE are TO CONFIRM with the program managers (owner answer 4a). Phones, and
+"Show schedules as: Lists", start on the List. Whole center is the center board (views/center_home.py: Programs
+today, worst first, then the day By program, Time blocks or List, and the next 14 days), with a rail that starts with
+Only Leadership decides.
 
 Which program Home opens on (default_program): the one picked on Home earlier in this visit (it stays while you move
 between pages, never across visits), else the address's ?cal=, else for a program manager the program Program
 schedules last showed, else Whole center for Leadership (and a program manager with none picked) and the first of My
-programs for any other program manager. Picking one opens Program schedules on it too.
+programs for any other program manager. Picking one opens Program schedules on it too, and so does a program's name
+on the center board's scoreboard (open_program), which keeps it a choice in the switcher while it is picked.
 
 The day board (Home, round 2, Dec 23, 2026), top to bottom on a computer: the toolbar and the switcher; one chip line
 that counts the day ("Recreation today: 6 lessons", then "✕ 1 needs an instructor", "! 3 need people", "⚠︎ 2
@@ -29,10 +30,10 @@ conflicts", "? 2 staffing unknown", "✓ 4 ready"; views/chips.py) and filters t
 Show all; the ski board and the Day sheet can't be filtered, so there each count opens its bookings); the calendars and
 "Show the day as"; then the day's picture with the week strip under it, beside the rail (views/home_rail.py): Fix
 first (roundup/fixfirst.py: numbered, a shift someone can't make, then no instructor, conflicts yours, staff, a horse,
-volunteers, with the best fit approved in place), To approve, the Changed slot, On duty. Under both: To do folded one
-click away ("All of To do (N)"; unfolded with its all-clear when there is nothing), the shifts offered and the tabs
-Who's working, Vehicles & rooms and Availability. On a phone the problems come first: the chips, Fix first, the day,
-To approve, the week strip, the Changed slot, On duty, then the rest.
+volunteers, with the best fit approved in place), To approve, Changed since you looked (views/changed.py), On duty.
+Under both: To do folded one click away ("All of To do (N)"; unfolded with its all-clear when there is nothing), the
+shifts offered and the tabs Who's working, Vehicles & rooms and Availability. On a phone the problems come first: the
+chips, Fix first, the day, To approve, the week strip, Changed since you looked, On duty, then the rest.
 
 This render is no longer a copy of home.render: it draws home.py's parts it needs and its own.
 """
@@ -45,10 +46,10 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import assistant, avail, data, fixfirst, icons, overview, planning, readiness, rules, rulesettings, todo, ui
+from .. import avail, data, fixfirst, icons, overview, planning, readiness, rules, rulesettings, todo, ui
 from .. import config as C
 from .. import needs as needs_mod
-from . import chips, day_panel, home, home_rail, programs
+from . import center_home, changed, chips, day_panel, home, home_rail, programs, team_day
 
 PAGE = home.PAGE  # the same page: every click and Details go through Home's own name
 ROLES = ("Program manager", "Leadership")
@@ -57,10 +58,10 @@ KEY = "home_program"   # the Program switcher
 VIEW_KEY = "home_view"  # "Show the day as"
 TEAM = "Team day"
 PICTURES = [TEAM, "Timeline", "Time blocks", "List"]
-# Whole center's pictures (the center package's board takes "By program" over, W2): every program's day by calendar,
-# Recreation's time blocks, or the List.
-BY_PROGRAM = "By program"
-CENTER_PICTURES = [BY_PROGRAM, "Time blocks", "List"]
+# Whole center's pictures (the center board's, views/center_home.py): every program's day a row each, Recreation's
+# time blocks, or the List.
+BY_PROGRAM = center_home.BY_PROGRAM
+CENTER_PICTURES = center_home.PICTURES
 SKI, EQ = "Ski & Snowboard", "Equestrian"
 SKI_BOARD, DAY_SHEET = "Ski board", "Day sheet"
 # A program with a board of its own (Program schedules' ski Day tab, Equestrian's Day sheet): it comes first among
@@ -154,10 +155,11 @@ def default_program(ctx: ui.Context, options: list[str]) -> str:
 
 
 def _with_kept(ctx: ui.Context, options: list[str]) -> list[str]:
-    """The choices, keeping the program picked here when the week shown has no lessons for it (Leadership moving a
-    day on): it stays picked, so nothing jumps to Whole center. (My programs are always the choices.)"""
+    """The choices, keeping the program picked here when it isn't one of them: Leadership moving a day on into a
+    week with no lessons for it, or a program opened from Whole center's scoreboard that isn't in My programs. It stays
+    picked, so nothing jumps to Whole center, until another program is picked."""
     kept = st.session_state.get(KEY)
-    if not ctx.view.programs and kept and kept not in options and kept in C.DEPARTMENTS:
+    if kept and kept not in options and kept in C.DEPARTMENTS:
         return [*options[:-1], kept, options[-1]]
     return options
 
@@ -345,10 +347,6 @@ def program_volunteers(ctx: ui.Context, day: date, program: str) -> int:
     return len(found)
 
 
-NEEDS_HEAD = f"{readiness.ICONS[readiness.NO_INSTRUCTOR]} Needs an instructor:"
-NEED_KEY = "home-need-"  # a lesson's button on that line: NEED_KEY + its event id
-
-
 def no_instructor(ctx: ui.Context, day_live: pd.DataFrame) -> list[dict]:
     """The lessons on a program's day with nobody to teach them, by start time: of its bookings that day, each once
     (ctx.fold_ski), the ones the program lines count as lessons (overview.is_lesson) whose status is No instructor
@@ -367,50 +365,16 @@ def off_count(ctx: ui.Context, day: date, program: str, events: pd.DataFrame) ->
     return len(home.duty_off(_lens(ctx, program), day, events))
 
 
-def off_words(n: int) -> str:
-    """Under the Team day's rows: "1 on time off", "2 on time off" (as under the No instructor tile); none, nothing."""
-    return f"{n} on time off" if n else ""
-
-
-def _needs_line(lessons: list[dict]) -> None:
-    """Above the Team day's rows: "✕ Needs an instructor:", then each lesson with nobody to teach it ("10:00 AM
-    Adaptive Climbing"), a button that opens it in Details (with Details' own icon, as on the rail). A time never
-    splits from its AM or PM."""
-    if not lessons:
-        return
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_team_needs"):
-        st.markdown(f"<span class='rb-pl-head'>{html.escape(NEEDS_HEAD)}</span>", unsafe_allow_html=True,
-                    width="content")
-        for ev in lessons:
-            words = ui.keep_together(f"{rules.fmt_time(pd.Timestamp(ev['start']))} {ev['title']}")
-            key = f"{NEED_KEY}{ev['event_id']}"
-            st.button(ui._md(words), key=key, type="tertiary", width="content", icon=":material/open_in_new:",
-                      on_click=ui.open_details, args=([ev["event_id"]], PAGE, str(ev["title"])))
-            ui.name_button(key, f"Needs an instructor: {words}")
-
-
 def _team_day(ctx: ui.Context, day: date, program: str, day_live: pd.DataFrame, events: pd.DataFrame, *,
               only: frozenset | None = None, pins: dict | None = None) -> None:
-    """The program's staff as lanes across the day (day_panel.team_panel), in the day's one box: each bar opens its
-    booking, volunteers are counted under it. What its rows can't show is said around them: above, the lessons with
-    nobody to teach them (_needs_line); under, how many of its people are on time off. With nobody on its staff
-    working, says so for the program, and both lines still show. `only` (the chips' pick) and `pins` (Fix first's
-    numbers) are for the lanes that take this body's place (team_day.draw, the lead's W1); unused here."""
-    people = team_people(ctx, day, program, day_live)
-    n = program_volunteers(ctx, day, program)
-    off = off_words(off_count(ctx, day, program, events))
+    """The program's Team day in the day's one box (views/team_day.py): the lessons with nobody to teach them as the
+    grid's first row, then the program's staff as lanes (people on a booking with a problem first), each bar opening
+    its booking; volunteers counted and how many are on time off under it. `only` (the chips' pick) dims every other
+    bar; `pins` (Fix first's numbers) badge theirs."""
     with st.container(key=home.DAY_BOX):
-        _needs_line(no_instructor(ctx, day_live))
-        if people:
-            day_panel.team_panel(ctx, day, key="home", ids=people, volunteers=n)
-        else:
-            words = " ".join(x for x in (f"Nobody on the {program} staff has time on the shared calendars on "
-                                         f"{day:%a %b} {day.day}.", assistant.volunteers_line(n)) if x)
-            st.markdown(f"<div class='rb-empty-state'>{icons.icon('people')}<span>{home._words(words)}</span></div>",
-                        unsafe_allow_html=True)
-        if off:
-            st.markdown(f"<p class='rb-pline rb-muted rb-team-off'>{icons.icon('unavailable')} {home._words(off)}</p>",
-                        unsafe_allow_html=True)
+        team_day.draw(ctx, day, program=program, people=team_people(ctx, day, program, day_live),
+                      volunteers=program_volunteers(ctx, day, program), lessons=no_instructor(ctx, day_live),
+                      off=off_count(ctx, day, program, events), only=frozenset(only or ()), pins=pins)
 
 
 BOARD_HELP = {SKI: "Ski board: the ski sheet's day, as on Program schedules, with what it is short of. ",
@@ -472,9 +436,9 @@ def _board(ctx: ui.Context, day: date, program: str, view: str) -> None:
 
 def _picture(ctx: ui.Context, view: str, program: str, shown: pd.DataFrame, on, day: date, day_live: pd.DataFrame,
              events: pd.DataFrame, ski_note: str, *, only: frozenset | None = None, pins: dict | None = None) -> None:
-    """The day as picked: a program's board, its Team day, or home._day_view's Timeline, Time blocks or List (By
-    program is the Timeline until the center's board, W2). The chips' pick (`only`) leaves only its bookings on the
-    Timeline, Time blocks and the List; when it leaves none, says so with Show all."""
+    """One program's day as picked: its board, its Team day, or home._day_view's Timeline, Time blocks or List (Whole
+    center's day is the center board's, _center). The chips' pick (`only`) leaves only its bookings on the Timeline,
+    Time blocks and the List; when it leaves none, says so with Show all."""
     if program != WHOLE and view in (SKI_BOARD, DAY_SHEET):
         _board(ctx, day, program, view)
     elif program != WHOLE and view == TEAM:
@@ -548,8 +512,9 @@ def _week_strip(ctx: ui.Context, day: date, program: str, violations: pd.DataFra
 # The page
 # ---------------------------------------------------------------------------
 def _changed(ctx: ui.Context, day: date, scope_ids: set[str] | None) -> None:
-    """The rail's Changed slot: "Your changes today (N)" (home._rail_changes) until Changed since you looked takes
-    its place (the lead's W5: changed.changed_since(ctx, day, key='home', scope_ids=scope_ids))."""
+    """The rail's Changed slot: Changed since you looked (views/changed.py: Roundup's own changes to the Home's
+    bookings, `scope_ids`; every booking for Whole center), then "Your changes today (N)" (home._rail_changes)."""
+    changed.changed_since(ctx, day, key="home", scope_ids=scope_ids)
     home._rail_changes(ctx)
 
 
@@ -595,34 +560,12 @@ def _under(ctx: ui.Context, lens: ui.Context, day: date, day_live: pd.DataFrame,
         _availability_tab(ctx)
 
 
-def _center(ctx: ui.Context, day: date, today: date, *, events: pd.DataFrame, rail, only: frozenset | None,
-            open_conf: pd.DataFrame, sets: dict) -> None:
-    """Whole center's day (a stub until the center package's board takes its place, the lead's W2): the calendars and
-    "Show the day as" (CENTER_PICTURES), the day by program (the Timeline), Time blocks or the List with `rail` beside
-    it (under it on a phone, the rail first), the week strip under the day, then each program's line."""
-    day_events = ui.on_day(events, day)
-    shown = ctx.fold_ski(day_events)
-    day_live = rules.active(shown)
-    ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
-                "the same lessons are on the Ski & Snowboard schedule."
-                if day_events["event_id"].isin(ctx.ski_duplicates).any() else "")
-    if st.session_state.get(VIEW_KEY) not in CENTER_PICTURES:
-        st.session_state[VIEW_KEY] = default_picture(WHOLE, ctx.view.role, ui.use_lists())
-    on, view = _filters(ctx, day_live, WHOLE)
-    if ui.is_phone():
-        rail()
-        ui.banner_line(day_events, day, PAGE)
-        _picture(ctx, view, WHOLE, shown, on, day, day_live, events, ski_note, only=only)
-        _week_strip(ctx, day, WHOLE, open_conf)
-    else:
-        left, right = st.columns([2.2, 1], gap="large")
-        with left:
-            ui.banner_line(day_events, day, PAGE)
-            _picture(ctx, view, WHOLE, shown, on, day, day_live, events, ski_note, only=only)
-            _week_strip(ctx, day, WHOLE, open_conf)
-        with right:
-            rail()
-    home._program_lines(ctx, todo.program_lines(ctx, day, open_conf, whole=True), day, sets)
+def _center(ctx: ui.Context, day: date, today: date, *, events: pd.DataFrame, rail, only: frozenset | None) -> None:
+    """Whole center's day: the center board (views/center_home.py): Programs today, worst first (each count opens
+    what it counts, each name opens that program here), the day by program, Time blocks or the List beside `rail`, and
+    the next 14 days; on a phone the programs as cards, the rail, then the days ahead that need help."""
+    center_home.render(ctx, day, today, events=events, rail=rail, only=frozenset(only or ()),
+                       open_program=open_program)
 
 
 def chip_row(ctx: ui.Context, program: str, day: date, open_conf: pd.DataFrame) -> dict:
@@ -679,7 +622,7 @@ def render(ctx: ui.Context) -> None:
             _changed(ctx, day, None)
             _duty(ctx, lens, day, events, whole)
 
-        _center(ctx, day, today, events=events, rail=rail, only=only, open_conf=open_conf, sets=sets)
+        _center(ctx, day, today, events=events, rail=rail, only=only)
         _under(ctx, lens, day, day_live, found)
     else:
         items = fixfirst.items(ctx, day, scope=fixfirst.PROGRAM, program=program, events=events)
@@ -725,5 +668,6 @@ def render(ctx: ui.Context) -> None:
     ui.keep_day_in_address(day)
     ui.board_clicks(PAGE)  # once: the boards, the Team day, Time blocks grid, Fix first, Who's working and the counts
     home._conflicts_clicked()   # ... and a count of conflicts its conflicts
-    home._show_conflicts(ctx, open_conf)
+    # Whole center's scoreboard counts every program's conflicts (home.home_conflicts(whole=True)): its ⚠︎ opens them.
+    home._show_conflicts(ctx, every_conf if whole else open_conf)
     ui.show_details(ctx, PAGE)

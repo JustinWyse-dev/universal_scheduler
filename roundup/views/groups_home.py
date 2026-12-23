@@ -65,12 +65,8 @@ p.rb-gh-hold { margin:0; color:var(--rb-ink); }
 
 
 def named(ev) -> str:
-    """The booking's title, its program named in full where names-marks gives readiness.named_title."""
-    fn = getattr(readiness, "named_title", None)
-    try:
-        return str(fn(ev)) if fn is not None else str(ev.get("title") or "")
-    except Exception:  # noqa: BLE001 - the title is always better than a broken row
-        return str(ev.get("title") or "")
+    """The booking's title, its program named in full (readiness.named_title: "Archery · Morning Group")."""
+    return str(readiness.named_title(ev))
 
 
 def program_of(ev) -> str:

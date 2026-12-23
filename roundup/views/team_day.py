@@ -140,16 +140,10 @@ def _e(text) -> str:
 # Words
 # ---------------------------------------------------------------------------
 def named(ctx: ui.Context, event_id: str, title: str) -> str:
-    """The booking's title as Home's pictures name it (readiness.named_title, "Archery · Morning Group"), or its own
-    title until that is there."""
-    name = getattr(readiness, "named_title", None)
+    """The booking's title as Home's pictures name it (readiness.named_title, "Archery · Morning Group"); `title`
+    for a booking Roundup doesn't have (a stand-in)."""
     ev = ctx.by_id.get(event_id)
-    if name is None or ev is None:
-        return str(title)
-    try:
-        return str(name(ev) or title)
-    except Exception:  # a stand-in event without what it reads
-        return str(title)
+    return str(readiness.named_title(ev) or title) if ev is not None else str(title)
 
 
 def word_steps(mark: str, title: str, time: str, tail: str = "") -> list[str]:

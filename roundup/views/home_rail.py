@@ -6,7 +6,8 @@ Leadership, "Only Leadership decides".
   yes publishes at once; one that breaks a conflict saves as a draft only), Other options (the Assign pop-up over Home),
   Fix it or Ways to fix it on a conflict, Ask the volunteer team for volunteer spots, Find a horse. Then a line for
   tomorrow, or a clear all-clear.
-- to_approve: the one count the menu shows ("Team availability (N)"), what waits by kind in one line, and Review.
+- to_approve: the one count the menu shows ("Team availability (N)"), what it counts by kind, then what else waits,
+  and Review.
 - only_leadership: the exceptions only Leadership approves (To do's "lead-approve" row), with its Review.
 
 Volunteers are counted, never named; nothing asks or keeps a reason for time off or for not making a shift. Every
@@ -317,8 +318,9 @@ def _go_drafts() -> None:
 
 
 def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
-    """'To approve (N)': N is the menu's number; one line of what waits; Review (Team availability's To approve, or
-    Assignments' Drafts when only drafts wait). A clear zero when nothing does."""
+    """'To approve (N)': N is the menu's number; a line of what N counts ("1 time-off request · 1 availability
+    answer"), then "Also waiting: 1 draft to publish · 1 shift someone can't make"; Review (Team availability's To
+    approve, or Assignments' Drafts when only drafts wait). A clear zero when nothing does."""
     from . import home
     now = todo.now_for(ctx.snap.mode, ctx.default_day)
     found = avail.waiting_for(ctx, now) if (ctx.can("approve") or ctx.can("publish")) else {}
@@ -333,7 +335,13 @@ def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
         if not words:
             _ok("Nothing waiting for your yes.")
             return
-        st.markdown(f"<p class='rb-ff-next'>{_words(words)}</p>", unsafe_allow_html=True)
+        # What N counts first, then what else waits (drafts, a shift someone can't make), so the line adds up to N.
+        approvals = waiting_words({k: v for k, v in found.items() if k in avail.APPROVALS})
+        others = waiting_words({k: v for k, v in found.items() if k not in avail.APPROVALS})
+        lines = [approvals] if approvals else []
+        if others:
+            lines.append(f"Also waiting: {others}" if approvals else others)
+        st.markdown("".join(f"<p class='rb-ff-next'>{_words(line)}</p>" for line in lines), unsafe_allow_html=True)
         only_drafts = not n and found.get("drafts") and not found.get("cover")
         k = "home_appr_review" if key == "home" else f"home_appr_review_{key}"
         if only_drafts:

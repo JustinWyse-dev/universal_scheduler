@@ -1,18 +1,19 @@
 """Home: the day at a glance, calm and in order of importance.
 
 Each role opens on its own Home (render routes it): program managers and Leadership on the day, one program at a time
-(views/manager_home.py, which draws with this module's parts, To do under the day); a staff member on Now and next
-(views/my_day.py); a volunteer on the spots the volunteer team asks them to pick up, then their next shift
-(views/volunteer_day.py); Lodge & operations on its resource day, each room, lodge room and vehicle a lane
-(views/lodge_home.py); Group reservations on its groups day (views/groups_home.py); the volunteer team on a short frame
-(_team_frame): the urgent spots to offer and its boards (views/team_home.py), then "To do" (roundup/todo.py: what's
-waiting on them, most urgent first, each with where to do it), the shifts it offered, On duty and Availability.
+(views/manager_home.py, which draws with this module's parts: the chips, the day and its rail, To do folded under the
+day); a staff member on Now and next (views/my_day.py); a volunteer on the spots the volunteer team asks them to pick
+up, or their shift that day (views/volunteer_day.py); Lodge & operations on its resource day, each room, lodge room
+and vehicle a lane (views/lodge_home.py); Group reservations on its groups day (views/groups_home.py); the volunteer
+team on a short frame (_team_frame): the urgent spots to offer and its coverage board (views/team_home.py), then "To
+do" (roundup/todo.py: what's waiting on them, most urgent first, each with where to do it), the shifts it offered,
+Changed since you looked (views/changed.py), On duty and Availability.
 
 The parts every Home draws with live here: the toolbar (the day, its arrows and the one h1 with Help), To do (Confirm
 and Can't make it right here for a shift; "Pick it up" for a shift offered to them, views/offer.py), the shifts a
 manager offered, the program lines and the next day's counts, the conflicts pop-up, the rail's On duty, Availability
-and "Your changes today", Who's working and Vehicles & rooms, and the tiles (day_tiles: each count with what it
-opens).
+and "Your changes today", Who's working and Vehicles & rooms, and the day's counts (day_tiles: each count with what it
+opens; Lodge's count line and the next day's counts read them, and no Home draws them as tiles since Wave 13).
 
 For a staff member or a volunteer (_personal, with my_day's and volunteer_day's hooks): their own day ("My day")
 and what's coming up, each booking a button that opens its details. One they said they can't make stays listed,
@@ -54,9 +55,6 @@ PAGE = "home"
 # To do (roundup/todo.py says what's on it; where it comes on each role's Home, the docstring above)
 # ---------------------------------------------------------------------------
 TODO_ALL = "home_todo_all"
-# Leadership's To do on a computer: its first two rows, then "Show all", so the program lines, the day's numbers
-# and the start of the grid fit a 1920x1080 screen (and the lines and numbers a 1366x768 projector).
-LEAD_TODO_ROWS = 2
 _PAGE_ICONS = {"my-availability": ":material/event_available:", "team": ":material/groups:",
                "assign": ":material/assignment_ind:", "needs": ":material/person_search:",
                "conflicts": ":material/warning:", "prepare": ":material/upload_file:", "my": ":material/person:",
@@ -289,7 +287,7 @@ def _done_details(t: todo.Todo, ids: list[str], k: str) -> None:
 def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: bool = True,
                 empty_day: date | None = None, rows: int = todo.SHOWN) -> None:
     """What this person has to do, most urgent first: the bottom line, then up to `rows` rows ("Show all"):
-    five, or LEAD_TODO_ROWS for Leadership on a computer.
+    todo.SHOWN, or fewer where a Home asks (a staff member's two, my_day.TODO_ROWS).
     An answer just given (Confirm, Can't make it, Pick it up, No thanks) says what it did in its row's place,
     one after another, until the next other click. One block of its own whose rows keep their places
     (placed()), so an answer redraws only its own row and nothing under it moves into another's place.
@@ -1403,7 +1401,7 @@ def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = Fa
                                        spot=(MINE, row))
             continue
         status = "" if e["status"] in ("confirmed", "cancelled") else ui.status_text(e["status"])
-        label = row_label(f"**{ui._md(when)}**", status, ui._md(ui.card_text(e, ctx, names=True)))
+        label = row_label(f"**{ui._md(when)}**", status, ui._md(ui.card_text(e, ctx, names=True, named=True)))
         flag = ui.status_flag(ctx.status(e), e["event_id"] in ctx.conflict_ids)
         st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{k}",
                   on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")
@@ -1560,7 +1558,10 @@ def render(ctx: ui.Context) -> None:
 
 
 def _changed(ctx: ui.Context, day: date) -> None:
-    """Where "Changed since you looked" goes on the volunteer team's Home; until then "Your changes today (N)"."""
+    """The volunteer team's Changed since you looked (views/changed.py: Roundup's own changes to bookings since this
+    browser last opened Home), then "Your changes today (N)"."""
+    from . import changed  # changed imports nothing from home; imported here as the other Homes are
+    changed.changed_since(ctx, day, key="team")
     _rail_changes(ctx)
 
 

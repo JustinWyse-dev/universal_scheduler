@@ -284,6 +284,149 @@ answers, then moves to Decided with its date. **Who:** the owner (14 and 15 with
   through NAC's mail, or from HandsOn Connect for volunteers?
 - Check-in: none.
 
+## Waiting for the owner's yes: Wave 13's defaults
+
+Wave 13 (Home, round 2, Dec 23, 2026) follows the Home benchmark (each role's Home researched and walked on Dec 22)
+and, where it doesn't say, the defaults below. None of them is the owner's answer: each holds until the owner
+answers, then moves to [Decided](#decided) with its date. **Who:** the owner, and the program managers for the
+Team day. The questions for the owner come after the defaults.
+
+### 19. How the chip line works
+
+- **Default:** a program manager's and Leadership's chips filter the picture in place: the Team day dims the rest,
+  and the Timeline, Time blocks and List draw only those bookings. On the ski board and the Day sheet, which can't
+  be filtered, each count opens its bookings in Details.
+- **Why:** the benchmark's chips are a filter. The program boards are drawn by Program schedules and keep their own
+  order.
+
+### 20. What Fix first lists
+
+- **Default:** only the day shown, and nothing that has ended. Numbered, at most 5, in this order: a shift someone
+  can't make, no instructor, a conflict that is yours to decide, staff, a horse, volunteers. Then one Tomorrow line
+  of counts, not numbered.
+- **Why:** a missing instructor stops a lesson, and a shift someone dropped is the most urgent of those. Volunteers
+  come last because the volunteer team fills them.
+
+### 21. Fix first's fixes
+
+- **Default:** the best fit, with Assign and publish and Save as a draft right there; Other options opens the Assign
+  pop-up. Fix it or Ways to fix it on a conflict; Ask the volunteer team on volunteer spots.
+- **Why:** the owner's rule: the best fit is approved in place, with no trip to another page.
+
+### 22. Where Fix first's numbers show
+
+- **Default:** numbered pins only on the Team day and the Lodge grid.
+- **Why:** the Timeline's chart and the program boards would each need their own drawing; a later wave.
+
+### 23. To do for program managers and Leadership
+
+- **Default:** folded under "All of To do (N)" below the day; drawn open when it has nothing, so the all-clear and
+  the barn cat show.
+- **Why:** the benchmark puts the day first and To do one click away. Its urgent rows already show in Fix first and
+  To approve.
+
+### 24. To do for Lodge & operations, Group reservations and the volunteer team
+
+- **Default:** open on Home.
+- **Why:** for these roles To do is the work list.
+
+### 25. Changed since you looked
+
+- **Default:** kept per browser, in a cookie that holds only a time (a Utah minute); a first visit counts from
+  midnight. It lists Roundup's own changes (the audit log), by every role, on that Home's bookings, plus a line when
+  Roundup read the schedules again. On a program manager's and Leadership's rail and the volunteer team's Home;
+  Lodge's and Groups' Homes come later.
+- **Why:** Roundup has no per-person sign-in until Azure, and a time alone names nobody.
+
+### 26. The day by program
+
+- **Default:** Whole center's day is one row per program (`ui.day_timeline`); bookings that overlap show as one
+  block that opens them all.
+- **Why:** the benchmark draws the day by program as blocks.
+
+### 27. The next 14 days
+
+- **Default:** counts per program per day, for the 5 programs with the most problems, then Everything else; a cell
+  opens its bookings in Details. Whole center has no week strip: the 14 days look further ahead.
+- **Why:** it fits at 1366 px and shows where help is needed.
+
+### 28. The week strip on a phone
+
+- **Default:** shown under the day, wrapping.
+- **Why:** it was on computers only, but the benchmark's phone sketch has it.
+
+### 29. The Team day's details
+
+- **Default:** time off for the whole day is counted under the grid; time off for part of a day is drawn on the
+  lane. "Not confirmed" shows in words only.
+- **Why:** lanes for people who aren't there waste rows, and a third look would crowd the bars.
+
+### 30. Names, not codes
+
+- **Default:** a program's name in place of its code ("Archery · Morning Group") only on Home's pictures and rows,
+  with the code only as the last thing that fits. The Calendar, the program boards and Details keep the booking's
+  own title.
+- **Why:** the smallest change that answers the benchmark. Names everywhere wait for the owner.
+
+### 31. A staff member's Home
+
+- **Default:** Confirm on the booking itself. To do shows at most 2 rows of what the page doesn't already show.
+  Could you take one? looks 7 days ahead and shows at most 3 open needs. Changed for you uses Roundup's change
+  marks for the next 7 days.
+- **Why:** the benchmark's staff sketch.
+
+### 32. A volunteer's Home
+
+- **Default:** Wave 12's order, except on a shift day, when that shift's card comes first. Add to my calendar on the
+  card. The title stays My day.
+- **Why:** owner answer 1 keeps spots first, but on a shift day the shift is what matters.
+
+### 33. The volunteer team's window
+
+- **Default:** the coverage board opens on the next 3 days; the choices are 12 hours, 24 hours, 3 days and This
+  week.
+- **Why:** it matches the catalog's 3 days for volunteer spots still short (`needs.soon_days`).
+
+### 34. Lodge's free rooms and vehicles
+
+- **Default:** one line under the grid.
+- **Why:** lanes for free rooms would push the problems off the screen.
+
+### 35. Group reservations' holds
+
+- **Default:** counted in days to the hold's first day. Open times for groups is a link to Sales.
+- **Why:** Roundup has no real hold-lapse dates yet.
+
+### 36. Home's tabs
+
+- **Default:** Who's working, Vehicles & rooms and Availability. Tomorrow moves into Fix first's Tomorrow line.
+- **Why:** the benchmark's tabs.
+
+### 37. Only Leadership decides
+
+- **Default:** To do's row for the exceptions only Leadership approves, at the top of Leadership's rail.
+- **Why:** To do already counts them, so nothing new has to be kept in step.
+
+### 38. The phone's header
+
+- **Default:** one line: Data as of, and Viewing as. The dates covered show on a computer only.
+- **Why:** the benchmark.
+
+### Questions for the owner
+
+- Fix first lists, in order: a shift someone can't make, no instructor, your conflicts, staff, horses,
+  volunteers (20). Is that the right order? And should tomorrow's problems be numbered too, or stay one line?
+- To confirm with the program managers: the Team day as a program's first picture (answer 4a), with the ski and
+  Equestrian boards for those programs.
+- To do is folded under the day for program managers and Leadership (23). Is that right, or should its first two
+  rows always show?
+- Changed since you looked counts from this browser's last visit (25). Is that fine until sign-in comes with
+  Azure, or should it be since 8:00 AM for everyone?
+- The Team day shows "Not confirmed" in words only (29). Should it have its own look?
+- Names instead of codes (30): on Home only, or on the Calendar and the program boards too?
+- The volunteer team's board opens on the next 3 days (33). Is that the right window?
+- Lodge: should free rooms and vehicles stay on one line under the grid (34), or get rows of their own?
+
 ## Decided
 
 ### The quick fixes before the presentation

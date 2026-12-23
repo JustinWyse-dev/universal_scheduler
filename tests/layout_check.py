@@ -99,11 +99,12 @@ PAGE_TESTIDS = ["stApp", "stAppViewContainer", "stMain", "stMainBlockContainer",
 
 # The quick subset for someone fixing a layout: Home (its views and tabs), the Calendar's Week, the board
 # Program schedules opens on, and Conflicts, as a program manager, on a phone and a computer, at the default and
-# the extra-large text size; and Leadership's Time blocks, the grid with every program's row (a manager's has
-# only their own programs).
+# the extra-large text size; and Leadership's Home, Whole center: the scoreboard and the day By program, in Time
+# blocks (the grid with every program's row; a manager's has only their own programs) and as a List on a computer,
+# the program cards on a phone.
 QUICK = [(["manager"], ["home", "calendar:Week", "programs:default", "conflicts:default"], ["375", "1366"],
           ["default", "xlarge"]),
-         (["leadership"], ["home:Time blocks"], ["375", "1366"], ["default", "xlarge"])]
+         (["leadership"], ["home"], ["375", "1366"], ["default", "xlarge"])]
 # The whole matrix.
 FULL = [
     # Every page for every role on a computer.
@@ -123,11 +124,37 @@ FULL = [
 # What the app has: pages, roles, menus, views, calendars (read from its own code)
 # ---------------------------------------------------------------------------
 def _literal(path: Path, name: str):
-    """A module-level constant (a list or dict of plain values), read without importing the module."""
+    """A module-level constant (a list or dict of plain values), read without importing the module. A name in it
+    stands for a word or number the module set before it (PICTURES = [TEAM, "Timeline"], TEAM = "Team day")."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    words: dict[str, object] = {}  # the module's plain words and numbers so far, by name
+
+    class _Names(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name):
+            return ast.copy_location(ast.Constant(words[node.id]), node) if node.id in words else node
+
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
-            return ast.literal_eval(node.value)
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets, value = [node.target], node.value
+        else:
+            continue
+        for target in targets:
+            pairs = (list(zip(target.elts, value.elts)) if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
+                     and len(target.elts) == len(value.elts) else [(target, value)])
+            for t, v in pairs:
+                if not isinstance(t, ast.Name):
+                    continue
+                if t.id == name:
+                    return ast.literal_eval(_Names().visit(v))
+                try:
+                    found = ast.literal_eval(_Names().visit(v))
+                except (ValueError, TypeError, SyntaxError):
+                    words.pop(t.id, None)
+                    continue
+                if isinstance(found, (str, int, float, bool)):
+                    words[t.id] = found
     raise LookupError(f"{name} not found in {path}")
 
 
@@ -176,8 +203,12 @@ def load_app(data_dir: str) -> App:
         menus[slug] = [k for k in dict.fromkeys(keys) if k in pages]
     display = ui.role_slug(C.DISPLAY_ROLE)
     menus[display] = ["home"]  # the Display role sees the TV board on every page
-    views = {"home": list(_literal(ROOT / "roundup" / "views" / "home.py", "VIEWS")),
-             "calendar": list(_literal(ROOT / "roundup" / "views" / "calendar_view.py", "VIEWS"))}
+    here = ROOT / "roundup" / "views"
+    # Home's "Show the day as": its own views, one program's (manager_home: a board of its own, the Team day) and
+    # Whole center's (center_home). Each Home offers some of them; the check visits those its switch shows.
+    home_views = [*_literal(here / "home.py", "VIEWS"), *_literal(here / "manager_home.py", "BOARDS").values(),
+                  *_literal(here / "manager_home.py", "PICTURES"), *_literal(here / "center_home.py", "PICTURES")]
+    views = {"home": list(dict.fromkeys(home_views)), "calendar": list(_literal(here / "calendar_view.py", "VIEWS"))}
     cals = [k for k in C.CALENDARS if k != "other"]  # as Program schedules lists them
     return App(dict(ui.ROLE_SLUGS), pages, menus, views, cals, display, access.COOKIE, access.dump, access.Settings)
 
@@ -2131,7 +2162,7 @@ def summary_text(doc: dict) -> str:
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--quick", action="store_true", help="Home, the Calendar's Week, one Programs board and Conflicts, "
-                    "as a program manager, and Leadership's Time blocks, at 375 and 1366, default and extra-large text")
+                    "as a program manager, and Leadership's Home, at 375 and 1366, default and extra-large text")
     ap.add_argument("--full", action="store_true", help="every page, role, size and setting in the matrix (FULL)")
     ap.add_argument("--roles", default="all", help="?as= roles, comma separated, or all (default)")
     ap.add_argument("--pages", default="all", help="page keys, comma separated, or all (default: every page in the "

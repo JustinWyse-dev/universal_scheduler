@@ -224,10 +224,11 @@ _CODE_TITLE_RE = re.compile(r"^(?P<code>[A-Z]{2,4}(?:/[A-Z]{2,4})*)(?:(?:\s+[-鈥
 def named_title(ev) -> str:
     """The booking's title with its program code said in words, for Home's pictures: "AR - Morning Group" ->
     "Archery 路 Morning Group", "PB - Q.M." -> "Pickleball 路 Q.M.", "AR" -> "Archery"; codes joined by "/" name
-    each program ("Nordic Skiing and Snowshoeing 路 Ridge Middle"). Only a title that starts with the booking's own
-    program code (ev['program_code'], an alias such as SSH for SS too) changes: one that already names its program,
-    starts with another code ("SOAR 路 J.S."), has no code or a code Roundup doesn't know stays exactly as it is.
-    Initials are never touched. Takes a dict or a row."""
+    each program ("Nordic Skiing and Snowshoeing 路 Ridge Middle"); a title that only names its program says it once
+    ("CY - Cycling" -> "Cycling"). Only a title that starts with the booking's own program code (ev['program_code'],
+    an alias such as SSH for SS too) changes: one that already names its program, starts with another code ("SOAR 路
+    J.S."), has no code or a code Roundup doesn't know stays exactly as it is. Initials are never touched. Takes a
+    dict or a row."""
     title = str(ev.get("title") or "")
     own = _program_codes(ev.get("program_code"))
     found = _CODE_TITLE_RE.match(title.strip())
@@ -236,8 +237,8 @@ def named_title(ev) -> str:
     name = programs_said(ev.get("program_code"))
     if not name:
         return title
-    rest = found.group("rest")
-    return f"{name} 路 {rest.strip()}" if rest else name
+    rest = (found.group("rest") or "").strip()
+    return f"{name} 路 {rest}" if rest and rest.casefold() != name.casefold() else name
 
 
 def program_and_people(ev, w: dict[str, list[str]]) -> tuple[str, list[str]]:

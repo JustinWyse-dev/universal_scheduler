@@ -369,6 +369,45 @@ def test_a_volunteers_shift_comes_first_on_a_shift_day_with_confirm_and_add_to_m
         assert keys.index(volunteer_day.SPOTS_BOX) < keys.index(volunteer_day.NEXT_BOX)
 
 
+def test_picking_up_a_spot_today_keeps_the_list_where_it_was_clicked(monkeypatch, sample_snapshot):
+    """A spot picked up for today makes it the volunteer's shift day, whose card comes first: never on the run the
+    answer is given (its line shows in the row's place, and nothing moves under the click), only from the next click
+    on."""
+    from .test_signoff import _volunteer_spot
+    spot, vol = _volunteer_spot(sample_snapshot)
+    if spot is None:
+        pytest.skip("No sample booking short of volunteers with a volunteer free then")
+    day = pd.Timestamp(spot["start"]).date()
+    _at(monkeypatch, datetime.combine(day, time(6)))
+    at = open_as(monkeypatch, "home", VOL, {"day": day.isoformat()}, view_volunteer=vol)
+    assert errors(at) == []
+    db = _store(at)
+    db.offer_shift(VT, spot["event_id"], "volunteers", [vol])
+    at.run()
+    assert errors(at) == []
+
+    def spots_first(keys: list[str]) -> bool:
+        return volunteer_day.NEXT_BOX not in keys or keys.index(volunteer_day.SPOTS_BOX) < keys.index(
+            volunteer_day.NEXT_BOX)
+    before = spots_first(_keys(at))
+    [pick] = [b for b in at.button if str(b.key or "").endswith("-pick")]
+    pick.click().run()
+    [take] = [b for b in at.button if str(b.key or "").endswith("-take")]
+    take.click().run()
+    assert errors(at) == []
+    assert db.rows("shift_offers").iloc[-1]["status"] == "taken"
+    keys = _keys(at)
+    assert "yours" in _plain(_texts(next(b for b in _blocks(at.main) if b.key == volunteer_day.SPOTS_BOX)))
+    assert spots_first(keys) == before  # the answer run moves nothing
+    at.run()  # the next click: their shift today comes first
+    assert errors(at) == []
+    keys = _keys(at)
+    card = next(b for b in _blocks(at.main) if b.key == volunteer_day.NEXT_BOX)
+    assert "Today, " in _plain(_texts(card))
+    if volunteer_day.SPOTS_BOX in keys:
+        assert keys.index(volunteer_day.NEXT_BOX) < keys.index(volunteer_day.SPOTS_BOX)
+
+
 def test_confirm_on_the_volunteers_card(monkeypatch, sample_snapshot):
     snap, _ = _merged(Store.open("sample"), sample_snapshot)
     sid, on, _ = _volunteer_days(snap)

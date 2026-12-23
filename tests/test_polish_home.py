@@ -6,7 +6,7 @@ data/raw/ pointed at an empty folder."""
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,11 +144,21 @@ def test_answers_one_after_another_leave_every_other_row_in_its_place(monkeypatc
     """Each answer shows in its own row's place, earlier answers stay in theirs while answers keep coming, and
     the next other click empties those places at once: no other row (nor anything under To do) ever moves into
     another's place, where Streamlit would show the old row's buttons for a moment."""
-    at = run_page(monkeypatch, "home", STAFF)
+    # A day ahead: the confirms To do lists aren't that day's bookings, which have Confirm on the booking itself. On a
+    # phone the page is one column, so To do is one of the page's own places.
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = run_page(monkeypatch, "home", STAFF, {"day": (NOW.date() + timedelta(days=3)).isoformat()})
     assert errors(at) == []
+    more = next((b for b in at.button if b.key == "home_todo_more"), None)
+    if more is not None:  # every row of To do (it shows two here)
+        more.click().run()
     page = _page(at)
     assert page.count("home_todo_list") == 1  # To do is one block of its own
-    start = _layout(_block(at, "home_todo_list"))
+
+    def rows_of() -> list[str]:  # To do's places, without "Show fewer" under them (it goes once 3 rows are left)
+        found = _layout(_block(at, "home_todo_list"))
+        return found[:-1] if found and found[-1] == "button" else found
+    start = rows_of()
     rows = [k for k in start if k.startswith("rb_todo_u")]
     can = [k for k in rows if _answer_in(at, k) is not None]
     if len(can) < 2:
@@ -157,12 +167,12 @@ def test_answers_one_after_another_leave_every_other_row_in_its_place(monkeypatc
     for row in can[:2]:
         _answer_in(at, row).click().run()
         assert errors(at) == []
-        now = _layout(_block(at, "home_todo_list"))
+        now = rows_of()
         expected[start.index(row)] = "rb_todo_ud_" + row.rsplit("_", 1)[1]  # its answer, in its place
         assert now == expected, (now, expected)
         assert _page(at) == page
     at.run()  # the next other click: the answers go, their places stay, empty
-    now = _layout(_block(at, "home_todo_list"))
+    now = rows_of()
     assert now == ["empty" if k.startswith("rb_todo_ud_") else k for k in expected], now
     assert not any("Confirmed: " in str(m.value) for m in at.markdown)
     assert _page(at) == page
@@ -182,7 +192,11 @@ def test_shifts_you_offered_keep_one_place_on_home(monkeypatch):
     if e is None:
         pytest.skip("No open Recreation shift in the sample")
     page = _page(at)
-    at_place = page.index("home_todo_list") + 1
+    if "home_todo_list" in page:  # To do drawn open (nothing in it)
+        at_place = page.index("home_todo_list") + 1
+    else:  # a program manager's To do, folded one click away: the shifts offered come right under the fold
+        kids = [at.main.children[i] for i in sorted(at.main.children)]
+        at_place = next(i for i, c in enumerate(kids) if str(getattr(c, "label", "")).startswith("All of To do")) + 1
     assert page[at_place] == "empty"  # nothing offered yet: an empty place
     db.offer_shift(PM, e["event_id"], kind, [sid])
     at.run()
@@ -277,7 +291,7 @@ def test_the_approvals_tile_opens_team_availability_without_drawing_home_again(m
     at.run()
     assert errors(at) == [] and drawn == [1]
     assert at.session_state["view_role"] == PM
-    [tile] = [b for b in at.button if re.fullmatch(r"\*\*\d+\*\* to approve", b.label)]
+    tile = at.button(key="home_appr_review")  # To approve's Review, in the rail
     tile.click().run()
     assert errors(at) == []
     assert h1s(at) and h1s(at)[0].startswith("Team availability")
@@ -376,7 +390,9 @@ def test_a_card_needs_more_room_with_larger_text(monkeypatch):
 def test_every_time_blocks_cell_names_its_block(monkeypatch):
     at = run_page(monkeypatch, "home", "Leadership")
     assert errors(at) == []
-    assert at.session_state["home_view"] == "Time blocks"
+    assert at.session_state["home_view"] == "By program"  # Leadership opens on the center board's day by program
+    at.segmented_control(key="home_view").set_value("Time blocks").run()
+    assert errors(at) == []
     [board] = [m.value for m in at.markdown if "rb-overlay" in str(m.value)]
     heads = re.findall(r"<th scope='col'>(.*?)</th>", board)[1:]  # after "Calendar"
     cells = re.findall(r"<td([^>]*)>", board)

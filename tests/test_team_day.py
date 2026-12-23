@@ -154,8 +154,9 @@ def test_the_lessons_nobody_teaches_are_the_first_row_inside_the_grid():
     bar = _bar_of(markup, "cycling")
     assert "rb-st-no_instructor" in bar
     label = html.unescape(re.search(r'aria-label="([^"]*)"', bar).group(1))
-    assert label == f"✕ No instructor: CY - Cycling, {rules.fmt_range(pd.Timestamp(f'{D} 14:15'), pd.Timestamp(f'{D} 15:30'))}"
-    assert "✕ CY - Cycling 2:15 PM" in html.unescape(bar)
+    # Home's pictures name the program (readiness.named_title): "CY - Cycling" says "Cycling", once.
+    assert label == f"✕ No instructor: Cycling, {rules.fmt_range(pd.Timestamp(f'{D} 14:15'), pd.Timestamp(f'{D} 15:30'))}"
+    assert "✕ Cycling 2:15 PM" in html.unescape(bar)
     none = _html(ctx, lessons=[])
     assert "Needs an instructor" not in _text(none)
     assert ["cycling"] not in _opens(none)
@@ -253,10 +254,10 @@ def test_a_bar_says_every_word_in_its_title_and_aria_label():
     markup = _html(ctx)
     bar = _bar_of(markup, "morning")
     label = html.unescape(re.search(r'aria-label="([^"]*)"', bar).group(1))
-    assert label.startswith("AR - Morning Group, 9:00") and label == html.unescape(
+    assert label.startswith("Archery · Morning Group, 9:00") and label == html.unescape(
         re.search(r'title="([^"]*)"', bar).group(1))
     shown = [html.unescape(s) for s in re.findall(r'<span class="rb-tw[^"]*">(.*?)</span>', bar)]
-    assert shown[0].startswith("✓ AR - Morning Group 9:00 AM") and shown[-2:] == ["✓ AR - Morning Group", "✓"]
+    assert shown[0].startswith("✓ Archery · Morning Group 9:00 AM") and shown[-3:] == ["✓ Archery 9:00 AM", "✓ Archery", "✓"]
     assert "Ready" in label
     assert "white-space:nowrap" in team_day.STEP_CSS and "…" not in markup and "ellipsis" not in team_day.CSS
 
@@ -312,7 +313,7 @@ def test_a_conflict_is_dashed_and_marked_and_the_key_says_every_mark():
     ctx = _ctx(violations=_hit("afternoon"))
     markup = _html(ctx)
     bar = _bar_of(markup, "afternoon")
-    assert "rb-dp-conflict" in bar and "⚠︎ AR - Afternoon Group" in html.unescape(bar)
+    assert "rb-dp-conflict" in bar and "⚠︎ Archery · Afternoon Group" in html.unescape(bar)
     key = _text(re.search(r'<p class="rb-dp-foot rb-td-key">.*?</p>', markup).group(0))
     for words in ("✕ No instructor", "! Needs people", "⚠︎ Conflict", "✎ Changed in Roundup", "dotted: draft",
                   "? Not confirmed", "grey: Time off"):

@@ -16,11 +16,11 @@ import pandas as pd
 
 from roundup import config as C
 from roundup import overview, readiness, ui
-from roundup.views import home, manager_home
+from roundup.views import center_home, home, manager_home
 
 from .conftest import ev, person, staff_df
 from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
-from .test_manager_home import _ctx, _lines
+from .test_manager_home import _board, _ctx, need_bars
 from .test_pages import again, errors, h1s, open_as
 
 WHOLE = manager_home.WHOLE
@@ -156,7 +156,7 @@ def test_the_one_place_a_programs_board_comes_first():
 # ---------------------------------------------------------------------------
 def test_the_day_comes_before_to_do_for_program_managers_and_leadership(monkeypatch):
     for role, depts, picture in ((PM, ["Recreation"], "rb-dp-grid"), (PM, [SKI], "rb-halves"),
-                                 (PM, [EQ], "rb-daysheet"), (LEAD, [], "vega_lite_chart|tl-home")):
+                                 (PM, [EQ], "rb-daysheet")):
         at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, view_depts=depts)
         assert errors(at) == [], (role, depts)
         order = _order(at.main)
@@ -164,13 +164,24 @@ def test_the_day_comes_before_to_do_for_program_managers_and_leadership(monkeypa
         assert (_at(order, "rb-chips-head") < _at(order, picture) < _at(order, f"button|{manager_home.WEEK_KEY}0")
                 < _at(order, TODO_FOLD)), (role, depts)
         assert "rb_kpi_0" not in {str(b.key) for b in at.button}  # no tiles: the chips count the day
-    # Whole center: the rail beside the picture, then each program's line, then To do.
-    assert _at(order, "rb-rail-head") < _at(order, "rb-plines") < _at(order, TODO_FOLD)
-    # The volunteer team keeps To do before its picture (home.render).
+    # Whole center, where Leadership opens: the chips, the scoreboard, the day By program with the rail beside it, the
+    # next 14 days, then To do. No week strip (the 14 days look ahead) and no program lines (the scoreboard).
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    order = _order(at.main)
+    parts = [_at(order, "rb-chips-head"), _at(order, center_home.SCOREBOARD), _at(order, home.DAY_BOX),
+             _at(order, "rb-rail-head"), _at(order, ">Next 14 days<"), _at(order, TODO_FOLD)]
+    assert parts == sorted(parts), parts
+    assert not [b for b in at.button if str(b.key or "").startswith(manager_home.WEEK_KEY)]
+    assert not [part for part in order if "rb-plines" in part] and "rb_kpi_0" not in {str(b.key) for b in at.button}
+    # The volunteer team (home._team_frame): Urgent spots to offer, its coverage board, then To do, open. No tiles, no
+    # timeline or time blocks, no week strip.
     at = open_as(monkeypatch, "home", VT, {"day": TODAY.isoformat()}, home_view="Time blocks")
     assert errors(at) == []
-    assert _first(at, TODO_HEAD) < _first(at, "rb-overlay")
-    assert not [b for b in at.button if str(b.key or "").startswith(manager_home.WEEK_KEY)]
+    order = _order(at.main)
+    assert _at(order, "Urgent spots to offer (") < _at(order, ">Volunteer coverage<") < _at(order, TODO_HEAD)
+    assert not [part for part in order if "rb-overlay" in part or "tl-home" in part]
+    assert not [b for b in at.button if str(b.key or "").startswith(("rb_kpi_", manager_home.WEEK_KEY))]
 
 
 def test_on_a_phone_the_chips_then_fix_first_then_the_day_then_to_approve_then_the_week(monkeypatch):
@@ -180,8 +191,8 @@ def test_on_a_phone_the_chips_then_fix_first_then_the_day_then_to_approve_then_t
     assert errors(at) == []
     assert at.session_state["home_view"] == "List"  # a phone opens on the List
     order = _order(at.main)
-    parts = [_at(order, "rb-chips-head"), _at(order, "Fix first"), _at(order, "rb_hold_home_day"),
-             _at(order, "To approve"), _at(order, f"button|{manager_home.WEEK_KEY}0"), _at(order, "On duty</div>"),
+    parts = [_at(order, "rb-chips-head"), _at(order, "Fix first ("), _at(order, "rb_hold_home_day"),
+             _at(order, "To approve ("), _at(order, f"button|{manager_home.WEEK_KEY}0"), _at(order, "On duty</div>"),
              _at(order, TODO_FOLD)]
     assert parts == sorted(parts), parts
     assert len(_strip(at)) == 7  # the week strip shows on a phone too now, wrapping
@@ -242,33 +253,20 @@ def _marks(text: str) -> dict[str, int]:
     return out
 
 
-def _line_counts(text: str) -> dict[str, int]:
-    """A program line's counts: "Recreation today: 8 lessons · 1 needs an instructor · 2 conflicts"."""
-    out = {}
-    for key, words in (("no_instructor", r"needs? an instructor"), ("need_people", r"needs? people"),
-                       ("conflicts", r"conflicts?")):
-        found = re.search(rf"(\d+) {words}\b", text)
-        out[key] = int(found.group(1)) if found else 0
-    return out
-
-
-def test_the_week_strip_has_seven_days_and_todays_counts_are_the_program_lines(monkeypatch):
+def test_the_week_strip_has_seven_days_and_todays_counts_are_the_scoreboards(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    days = _strip(at)
-    assert [d.split(" · ")[0] for d in days] == ["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19", "Sun 20"]
-    lines = _lines(at)
-    # Whole center: today is every program's line summed; a conflict two programs share counts once.
-    counts = [_line_counts(t) for t in lines.values()]
-    today = _marks(days[2])
-    for key in ("no_instructor", "need_people"):
-        assert today[key] == sum(c[key] for c in counts), key
-    assert max(c["conflicts"] for c in counts) <= today["conflicts"] <= sum(c["conflicts"] for c in counts)
-    # One program: today is its own line.
-    for program in [p for p in lines if p in C.DEPARTMENT_CALENDARS][:3]:
+    board = _board(at)  # Whole center's scoreboard: each program's counts for the day
+    assert board and not _strip(at)  # Whole center has no week strip
+    # One program: its week, Monday to Sunday, and today's counts are its row on the scoreboard.
+    for program in [p for p in board if p in C.DEPARTMENT_CALENDARS][:3]:
         at.segmented_control(key=manager_home.KEY).set_value(program).run()
         assert errors(at) == []
-        assert _marks(_strip(at)[2]) == _line_counts(lines[program]), program
+        days = _strip(at)
+        assert [d.split(" · ")[0] for d in days] == ["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19",
+                                                     "Sun 20"]
+        assert _marks(days[2]) == {k: board[program].get(k, 0) for k in ("no_instructor", "need_people",
+                                                                          "conflicts")}, program
     # The day shown is navy and bold (the heading color), never orange; the key says what each mark means.
     css = next(m for m in _md(at) if "rb-week-key" in m)
     assert f".st-key-{manager_home.WEEK_KEY}2 button p {{ color:var(--rb-heading)" in css
@@ -302,15 +300,14 @@ def test_a_click_on_the_week_strip_opens_that_day_and_the_week_is_worked_out_onc
 # ---------------------------------------------------------------------------
 # (g) and note 5: the Team day
 # ---------------------------------------------------------------------------
-def test_a_recreation_lesson_with_no_instructor_is_on_the_needs_an_instructor_line(monkeypatch, sample_snapshot):
+def test_a_recreation_lesson_with_no_instructor_is_in_the_team_days_first_row(monkeypatch, sample_snapshot):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == [] and at.session_state["home_view"] == manager_home.TEAM
-    assert any(manager_home.NEEDS_HEAD in html.unescape(m) for m in _md(at))
-    found = [b.key.removeprefix(manager_home.NEED_KEY) for b in at.button
-             if str(b.key or "").startswith(manager_home.NEED_KEY)]
+    [grid] = [m for m in _md(at) if "rb-td-need" in m]
+    found = [i for _, ids in need_bars(grid) for i in ids]
     by_id = sample_snapshot.events.set_index("event_id")
     assert found and {by_id.loc[i, "department"] for i in found} == {"Recreation"}
-    # As many as the strip's ✕ for today.
+    # As many as the strip's \u2715 for today.
     assert _marks(_strip(at)[2])["no_instructor"] == len(found)
 
 

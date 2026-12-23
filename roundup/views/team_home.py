@@ -1,9 +1,8 @@
-"""The volunteer team's Home: what it opens on, above its tiles.
+"""The volunteer team's Home: what it opens on, above To do.
 
-home.render calls `top(ctx, day)` right under the toolbar for the roles that keep home.render (the volunteer team,
-Lodge & operations, Group reservations); it draws only for the volunteer team: the urgent spots waiting for its
-sign-off before they go out to volunteers (views/signoff.py: Approve, Decline and Not now), then the coverage board,
-before To do.
+home._team_frame (the volunteer team's Home, and any role without a Home of its own) calls `top(ctx, day)` right
+under the toolbar; it draws only for the volunteer team: the urgent spots waiting for its sign-off before they go out
+to volunteers (views/signoff.py: Approve, Decline and Not now), then the coverage board, before To do.
 
 The coverage board (roundup/seats.py works out its rows): every volunteer spot short in the window the team picks
 (12 hours, 24 hours, 3 days, this week, from now on Utah's clock), bookings that ask for volunteers and the ski

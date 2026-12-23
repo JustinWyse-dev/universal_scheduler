@@ -5,7 +5,7 @@ the store itself). views/team_home.py draws it on the volunteer team's Home, und
 that ask for volunteers, and the ski team's front- and back-of-house shifts) into one row each:
 
 - when: "Today, morning" (a ski shift's half day), "Today 2:45 PM", "Tomorrow 9:00 AM", "Thu Dec 24 1:00 PM";
-- what: the program's name, the booking's title (named, once names-marks lands: readiness.named_title) and a
+- what: the program's name, the booking's title (named, readiness.named_title) and a
   shift's role: "Ski front of house · Check-in desk", "Equestrian · Private lesson J.W.";
 - have and need: the volunteers on it and the seats it has in all (have + the spots still open). A booking counts
   as its cards do (readiness.volunteer_counts: the volunteers it lists, and anyone who picked up a spot in Roundup);
@@ -35,15 +35,8 @@ SKI = "Ski & Snowboard"
 
 
 def _named(ev) -> str:
-    """A booking's title as Home's pictures name it (readiness.named_title, once it exists), else its own."""
-    named = getattr(readiness, "named_title", None)
-    title = str(ev.get("title") or "")
-    if named is None:
-        return title
-    try:
-        return str(named(ev) or title)
-    except Exception:  # noqa: BLE001 - a title it can't name stays as it is
-        return title
+    """A booking's title as Home's pictures name it (readiness.named_title: "Archery · Morning Group")."""
+    return str(readiness.named_title(ev))
 
 
 def day_words(d: date, today: date) -> str:

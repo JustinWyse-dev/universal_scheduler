@@ -6,7 +6,8 @@ only this one's), newest first, each in the log's own words (a volunteer is "A v
 reason is ever kept) and each opening its booking in Details. When Roundup read the schedules again after then, one
 line says so. Nothing here writes to Roundup's store: seen.mark saves the time in the browser, last.
 
-It imports nothing from home.py, which calls it (the lead wires it into the Homes: W4, W5).
+It imports nothing from home.py, which calls it: the volunteer team's Home (home._changed) and the rail of a program
+manager's and Leadership's Home (manager_home._changed).
 Tests: tests/test_changed_since.py.
 """
 from __future__ import annotations
@@ -17,11 +18,24 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
+from .. import config as C
 from .. import data, icons, people, rules, seen
 from .. import ui
 from . import assign
 
 LIMIT = 5  # the newest changes listed; the rest are "and N more" (styles: ui.py, ".rb-chg")
+
+
+def local(at) -> pd.Timestamp | None:
+    """A time on Utah's clock with no zone, as `since` and now are (the schedules' "as of" says its zone:
+    "2026-12-07T07:00-07:00"); None for no time."""
+    try:
+        ts = pd.Timestamp(at)
+    except (ValueError, TypeError):
+        return None
+    if pd.isna(ts):
+        return None
+    return ts.tz_convert(C.TIMEZONE).tz_localize(None) if ts.tzinfo is not None else ts
 
 
 def when_words(at, today: date) -> str:
@@ -77,7 +91,7 @@ def body_html(ctx: ui.Context, day: date, *, since, first: bool, scope_ids=None,
               now=None) -> str:
     """The part's HTML (no h2): its rail head, the newest `limit` changes, "and N more", the line saying Roundup read
     the schedules again, or the all-clear."""
-    now = pd.Timestamp(now if now is not None else data.mountain_now())
+    now = local(now if now is not None else data.mountain_now())
     today = now.date()
     found = changes(ctx, since, scope_ids=scope_ids, now=now.to_pydatetime())
     head = "Changed today" if first else "Changed since you looked"
@@ -95,11 +109,8 @@ def body_html(ctx: ui.Context, day: date, *, since, first: bool, scope_ids=None,
         out.append(f"<ul class='rb-chg-list'>{''.join(items)}</ul>")
         if len(found) > limit:
             out.append(f"<p class='rb-chg-note'>and {len(found) - limit} more</p>")
-    try:
-        read_at = pd.Timestamp(getattr(ctx.snap, "refreshed_at", None) or None)
-    except (ValueError, TypeError):
-        read_at = None
-    if read_at is not None and not pd.isna(read_at) and read_at > pd.Timestamp(since) and read_at <= now:
+    read_at, since_at = local(getattr(ctx.snap, "refreshed_at", None) or None), local(since)
+    if read_at is not None and since_at is not None and since_at < read_at <= now:
         out.append(f"<p class='rb-chg-note'>Roundup read the schedules again at "
                    f"{html.escape(ui.keep_together(when_words(read_at, today)))}.</p>")
     if not found:

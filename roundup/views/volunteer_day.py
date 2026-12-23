@@ -9,7 +9,8 @@ their next shift (on a shift day, that shift first), then To do and their shifts
 - Your next shift (_card): when it is, what it is and where, who leads it (staff, first name and initial), how many
   other volunteers are on it (counted, never named), whether it's confirmed; Confirm and Can't make it on the card
   while it waits for an answer, Add to my calendar (that one shift as a calendar file: no notes, nobody's name) and
-  Details. On a day with a shift of theirs today that isn't over, that shift's card comes first, before the spots.
+  Details. On a day with a shift of theirs today that isn't over, that shift's card comes first, before the spots,
+  except on the run an answer is given under the spots: that list stays where it was clicked (_answered_here).
 - Then To do (without the spots or a Confirm the page already has), Your shifts (the next two weeks, dated, with
   Confirm all for two or more), and whom to ask on the day.
 
@@ -142,9 +143,8 @@ def next_html(ctx: ui.Context, ev: dict, me: str, lead: str = "Your next shift")
 
 
 def named(ev) -> str:
-    """The booking's title in words (readiness.named_title, when this Roundup has it)."""
-    from .my_day import named as _named
-    return _named(ev)
+    """The booking's title in words (readiness.named_title: "Archery · Morning Group")."""
+    return str(readiness.named_title(ev))
 
 
 CARD_LIST = "vol"          # the list an answer given on the card belongs to (answer.take_done)
@@ -207,6 +207,20 @@ def _card(ctx: ui.Context, ev: dict, lead: str = "Your next shift") -> bool:
     return True
 
 
+def _lead(ctx: ui.Context, ev: dict) -> str:
+    """What the card is called: "Your shift now" once it has started, else "Your next shift"."""
+    return "Your shift now" if pd.Timestamp(ev["start"]) <= pd.Timestamp(answer.now(ctx)) else "Your next shift"
+
+
+def _answered_here() -> bool:
+    """An answer was just given under Spots that need you (Pick it up, then Confirm): it shows in its row's place on
+    this run, so the list stays where the person clicked, even when the shift it gave them is today's. That shift's
+    card comes first from the next click on, never under their finger."""
+    found = st.session_state.get(answer.DONE)
+    spot = found[2] if found and len(found) > 2 else None
+    return bool(spot) and spot[0] == SPOTS
+
+
 def _next_card(ctx: ui.Context) -> bool:
     """Your next shift (todo.next_event), with Details. True when drawn (nothing with no next shift)."""
     ev = todo.next_event(ctx)
@@ -266,11 +280,9 @@ def render(ctx: ui.Context) -> None:
         home._todo_panel(ctx, listing, empty_day=day)  # nothing to do, nothing booked: one empty state
     else:
         today_ev = todays_shift(ctx, day)
-        card = None
-        if today_ev is not None:
-            started = pd.Timestamp(today_ev["start"]) <= pd.Timestamp(answer.now(ctx))
+        if today_ev is not None and not _answered_here():
             card = today_ev
-            _card(ctx, today_ev, "Your shift now" if started else "Your next shift")
+            _card(ctx, card, _lead(ctx, card))
             _spots(ctx, found)
         else:
             _spots(ctx, found)
@@ -278,9 +290,9 @@ def render(ctx: ui.Context) -> None:
                 words = "Nothing booked today." if day == ui.today(ctx) else "Nothing booked this day."
                 st.markdown(f"<p class='rb-muted' style='margin:.2rem 0'>{html.escape(words)}</p>",
                             unsafe_allow_html=True)
-            card = todo.next_event(ctx)
+            card = today_ev if today_ev is not None else todo.next_event(ctx)
             if card is not None:
-                _card(ctx, card)
+                _card(ctx, card, _lead(ctx, card))
         # To do without the spots (listed first), the card's own Confirm, or a Confirm all that Your shifts' covers.
         ids = waiting_ids(ctx, day, mine)
         covered = set(ids) if len(ids) >= 2 else set()

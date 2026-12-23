@@ -6,6 +6,7 @@ for what a test needs). The pages run in sample mode with data/raw/ pointed at a
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import date
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ import pytest
 from roundup import config as C
 from roundup import planning, rules, todo, ui
 from roundup.store import Store
-from roundup.views import day_panel, home, manager_home, team_home
+from roundup.views import day_panel, home, manager_home, team_day, team_home
 
 from .conftest import ev, events, person, staff_df
 from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
@@ -244,12 +245,27 @@ def test_the_team_day_finds_the_lessons_with_no_instructor_and_counts_who_is_off
     # Its people off that day, counted as the rail counts them, never named.
     assert manager_home.off_count(ctx, friday, "Adventure", manager_home.scoped(ctx, "Adventure")) == 1
     assert manager_home.off_count(ctx, friday, "Equestrian", manager_home.scoped(ctx, "Equestrian")) == 0
-    assert [manager_home.off_words(n) for n in (0, 1, 2)] == ["", "1 on time off", "2 on time off"]
+    assert [team_day.off_words(n) for n in (0, 1, 2)] == ["", "1 on time off", "2 on time off"]
 
 
-def test_with_nobody_working_the_team_day_says_so_for_the_program_and_both_lines_still_show(monkeypatch):
+def _words(markup: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", markup)).replace(ui.NBSP, " ")).strip()
+
+
+def need_bars(markup: str) -> list[tuple[str, list[str]]]:
+    """The Team day's first row: each lesson nobody teaches, (its spoken words, "\u2715 No instructor: ...", the ids it
+    opens). A booking on someone's lane says its title first, so it is never one of them."""
+    found = []
+    for bar in re.findall(r'<button type="button" class="[^"]*rb-td-bar[^"]*"[^>]*>', markup):
+        label = html.unescape(re.search(r'aria-label="([^"]*)"', bar).group(1))
+        if label.startswith("\u2715 No instructor: "):
+            found.append((label, json.loads(html.unescape(re.search(r'data-rb-open="([^"]*)"', bar).group(1)))["ids"]))
+    return found
+
+
+def test_with_nobody_working_the_team_day_says_so_for_the_program_and_its_lessons_still_show(monkeypatch):
     """Friday Dec 18: Adventure's only lesson has nobody on it, and its one instructor is off all day."""
-    drawn: list[str] = []
+    drawn: list[dict] = []
 
     class Box:
         def __enter__(self):
@@ -258,47 +274,66 @@ def test_with_nobody_working_the_team_day_says_so_for_the_program_and_both_lines
         def __exit__(self, *a):
             return False
 
-    fake = SimpleNamespace(container=lambda **kw: Box(), markdown=lambda text, **kw: drawn.append(str(text)),
-                           button=lambda label, **kw: drawn.append(f"[{label}] {kw['key']}"))
-    monkeypatch.setattr(manager_home, "st", fake)
-    monkeypatch.setattr(ui, "name_button", lambda key, name: None)
-    monkeypatch.setattr(day_panel, "team_panel", lambda *a, **kw: drawn.append("lanes"))
+    monkeypatch.setattr(manager_home, "st", SimpleNamespace(container=lambda **kw: Box()))
+    monkeypatch.setattr(team_day, "draw", lambda ctx, day, **kw: drawn.append(kw))
     friday = date(2026, 12, 18)
     ctx = _ctx(LEAD, extra=[_off("lee", 18, "Adventure")])
-    scoped = manager_home.scoped(ctx, "Adventure")
-    manager_home._team_day(ctx, friday, "Adventure", _day_live(ctx, "Adventure", friday), scoped)
-    words = [html.unescape(re.sub(r"<[^>]+>", "", d)).replace(ui.NBSP, " ") for d in drawn]
-    assert "lanes" not in words
-    assert words[0] == manager_home.NEEDS_HEAD == "✕ Needs an instructor:"
-    assert words[1] == f"[9:00 AM Sample Adventure lesson 18] {manager_home.NEED_KEY}adv18"
-    assert "Nobody on the Adventure staff" in words[2] and "Fri Dec 18" in words[2]
-    assert words[3].endswith("1 on time off") and len(words) == 4
-    assert "Lee" not in " ".join(words)
-    # With people working: their lanes, and no line for a day with nobody off and every lesson taught.
+    manager_home._team_day(ctx, friday, "Adventure", _day_live(ctx, "Adventure", friday),
+                           manager_home.scoped(ctx, "Adventure"))
+    [kw] = drawn
+    assert kw["program"] == "Adventure" and kw["people"] == [] and kw["off"] == 1
+    assert [e["event_id"] for e in kw["lessons"]] == ["adv18"]
+    markup, n = team_day.html_of(ctx, friday, **kw)
+    words = _words(markup)
+    # The lesson with nobody on it is the grid's first row, a red bar that opens it; then the program's empty words.
+    assert n and words.index(team_day.NEEDS_HEAD) < words.index("Nobody on the Adventure staff")
+    assert "Fri Dec 18" in words and "1 on time off" in words
+    [(label, ids)] = need_bars(markup)
+    assert ids == ["adv18"] and label.startswith("\u2715 No instructor: Sample Adventure lesson 18, 9:00")
+    assert "Lee" not in words  # off all day: counted, never named
+    # With people working: their lanes, and no row for a day with every lesson taught.
     drawn.clear()
     manager_home._team_day(ctx, TODAY, "Equestrian", _day_live(ctx, "Equestrian", TODAY),
                            manager_home.scoped(ctx, "Equestrian"))
-    assert drawn == ["lanes"]
+    [kw] = drawn
+    assert kw["people"] == ["kim"] and kw["lessons"] == [] and kw["off"] == 0
+    markup, n = team_day.html_of(ctx, TODAY, **kw)
+    assert n and "Kim Invented" in _words(markup) and team_day.NEEDS_HEAD not in _words(markup)
+
+
+def _board(at) -> dict[str, dict[str, int]]:
+    """Whole center's scoreboard (the center board), by program: each count it shows, from its buttons
+    (home-sb-<slug>-<kind>, "\u2715 1"). A program with nothing to count in a column has no button there."""
+    names = {str(b.key).removesuffix("-name"): b.label.replace(ui.ZWSP, "") for b in at.button
+             if str(b.key or "").startswith("home-sb-") and str(b.key).endswith("-name")}
+    found: dict[str, dict[str, int]] = {name: {} for name in names.values()}
+    for b in at.button:
+        key = str(b.key or "")
+        if key.startswith("home-sb-") and not key.endswith("-name"):
+            head, kind = key.rsplit("-", 1)
+            found[names[head]][kind] = int(re.search(r"\d+", b.label).group(0))
+    return found
 
 
 def test_the_team_day_opens_a_sample_lesson_with_no_instructor_in_details(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    counts = {p: int(m.group(1)) for p, text in _lines(at).items()
-              if (m := re.search(r"(\d+) needs? an instructor", text))}
+    counts = {p: row["no_instructor"] for p, row in _board(at).items() if row.get("no_instructor")}
+    counts = {p: n for p, n in counts.items() if manager_home.default_picture(p, LEAD) == manager_home.TEAM}
     assert counts, "the sample has a lesson with no instructor today"
     program, n = next(iter(counts.items()))
-    assert not [b for b in at.button if str(b.key or "").startswith(manager_home.NEED_KEY)]  # Whole center: none
+    assert not [m for m in at.markdown if "rb-td-need" in str(m.value)]  # Whole center: no Team day
     at.segmented_control(key=manager_home.KEY).set_value(program).run()
     assert errors(at) == [] and at.session_state["home_view"] == "Team day"
-    assert any(manager_home.NEEDS_HEAD in html.unescape(str(m.value)) for m in at.markdown)
-    found = [b for b in at.button if str(b.key or "").startswith(manager_home.NEED_KEY)]
-    assert len(found) == n  # as many as its choice in the switcher says
-    assert all(re.match(r"\d{1,2}:\d\d [AP]M \S", b.label.replace(ui.NBSP, " ")) for b in found)
-    eid = found[0].key.removeprefix(manager_home.NEED_KEY)
-    found[0].click().run()
+    [grid] = [str(m.value) for m in at.markdown if "rb-td-need" in str(m.value)]
+    bars = need_bars(grid)
+    assert len(bars) == n  # as many as the scoreboard and the switcher say
+    asked = {"ids": bars[0][1]}
+    # The browser's click on the bar, handed on by ui.board_clicks (no browser here: its answer stands in).
+    monkeypatch.setattr(ui, "_board_component", lambda **kw: SimpleNamespace(open=json.dumps(asked)))
+    at.run()
     assert errors(at) == []
-    assert at.session_state["_rb_dialog"]["ids"] == [eid] and at.session_state["_rb_dialog"]["page"] == home.PAGE
+    assert at.session_state["_rb_dialog"]["ids"] == asked["ids"] and at.session_state["_rb_dialog"]["page"] == home.PAGE
 
 
 # ---------------------------------------------------------------------------
@@ -337,19 +372,6 @@ def _grid_names(at) -> list[str]:
     return [html.unescape(n) for g in grids for n in re.findall(r"class=\"rb-who\"[^>]*>([^<]+)</button>", g)]
 
 
-def _lines(at) -> dict[str, str]:
-    """Each program's line for today under To do (Whole center), by program: what it says. (The next day's tab has
-    lines of its own, with no "today".)"""
-    found = {}
-    for m in at.markdown:
-        for li in re.findall(r"<li>(.*?)</li>", str(m.value), flags=re.S):
-            text = html.unescape(re.sub(r"<[^>]+>", "", li)).replace(ui.NBSP, " ")
-            head = text.split(":", 1)[0]
-            if head.endswith(" today"):
-                found[head.removesuffix(" today").strip()] = text
-    return found
-
-
 def test_a_recreation_manager_opens_on_recreations_team_day(monkeypatch, sample_snapshot):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
@@ -362,17 +384,18 @@ def test_a_recreation_manager_opens_on_recreations_team_day(monkeypatch, sample_
     depts = dict(zip(sample_snapshot.staff["name"], sample_snapshot.staff["department"]))
     roles = dict(zip(sample_snapshot.staff["name"], sample_snapshot.staff["role"]))
     assert names and {depts[n] for n in names} == {"Recreation"} and "volunteer" not in {roles[n] for n in names}
-    # The Team day's key says nothing of a booking being considered (there is none on Home).
-    foot = " ".join(str(m.value) for m in at.markdown if "rb-dp-foot" in str(m.value))
-    assert "Light band: usual hours." in foot and "this booking" not in foot
-    # No program lines for one program: the chips say its day.
-    assert not _lines(at)
-    # Whole center: every program's line, and the day By program.
+    # The Team day's key (views/team_day.key_line) says what its marks mean, and nothing of a booking being
+    # considered (there is none on Home).
+    foot = " ".join(str(m.value) for m in at.markdown if "rb-td-key" in str(m.value))
+    assert "dotted: draft" in foot and "grey: Time off" in foot and "this booking" not in foot
+    # No scoreboard for one program: the chips say its day.
+    assert not _board(at)
+    # Whole center: the center board's scoreboard, a row for every program with lessons, and the day By program.
     at.segmented_control(key=manager_home.KEY).set_value(WHOLE).run()
     assert errors(at) == []
     assert "Whole center today" in html.unescape(h1s(at)[0])
     assert at.session_state["home_view"] == "By program"
-    assert len(_lines(at)) > 1 and "Recreation" in _lines(at)
+    assert len(_board(at)) > 1 and "Recreation" in _board(at)
     assert not _grid_names(at)
 
 
@@ -386,20 +409,20 @@ def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
     [fold] = [e for e in at.expander if e.label.startswith("All of To do (")]
     shown = sum("rb-todo-title" in str(m.value) for m in fold.markdown)
     assert 0 < shown <= todo.SHOWN
-    # (d) Beside each program its worst count, as the program lines count them: ✕ for a lesson with no instructor.
-    lines = _lines(at)
+    # (d) Beside each program its worst count, as the scoreboard counts it: \u2715 for a lesson with no instructor.
+    board = _board(at)
     options = [o.replace(ui.NBSP, " ") for o in at.segmented_control(key=manager_home.KEY).options]  # on screen
     marked = 0
-    for program, text in lines.items():
+    for program, row in board.items():
         [label] = [o for o in options if o == program or o.startswith(f"{program} · ")]
-        found = re.search(r"(\d+) (needs?) an instructor", text)
-        if found:
+        if n := row.get("no_instructor"):
             marked += 1
-            assert label == f"{program} · ✕ {found.group(1)} {found.group(2)} an instructor", label
+            words = "needs" if n == 1 else "need"
+            assert label == f"{program} · \u2715 {n} {words} an instructor", label
     assert marked, "the sample has a lesson with no instructor today"
     assert options[-1] == WHOLE
     # One program: its Team day, its title.
-    program = next(iter(lines))
+    program = next(iter(board))
     at.segmented_control(key=manager_home.KEY).set_value(program).run()
     assert errors(at) == []
     assert f"{program} today" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "")
@@ -424,7 +447,7 @@ def test_program_schedules_opens_on_the_program_picked_on_home(monkeypatch):
 def test_another_view_as_opens_on_its_own_program(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    other = next(p for p in _lines(at) if p != "Recreation")
+    other = next(p for p in _board(at) if p != "Recreation")
     at.segmented_control(key=manager_home.KEY).set_value(other).run()
     assert errors(at) == [] and at.segmented_control(key=manager_home.KEY).value == other
     at.session_state[ui.MY_PROGRAMS_KEY] = ["Recreation"]

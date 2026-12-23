@@ -318,8 +318,8 @@ def test_the_time_blocks_grid_takes_each_cells_status_from_the_session():
              for items in row.values() for it in items}
     words = {i: re.sub(r"<[^>]+>", " ", c).replace(ui.NBSP, " ") for i, c in cells.items()}
     assert "rb-st-no_instructor" in cells["away"] and "rb-needs" in cells["away"] and "rb-conflict" in cells["away"]
-    assert "✕ AR · Sky Group" in words["away"] and "⚠︎ Conflict · 1 staff · needs an instructor" in words["away"]
-    assert "rb-st-needs" in cells["short"] and "! AR · Short Group" in words["short"]
+    assert "✕ Archery · Sky Group" in words["away"] and "⚠︎ Conflict · 1 staff · needs an instructor" in words["away"]
+    assert "rb-st-needs" in cells["short"] and "! Archery · Short Group" in words["short"]
     assert "1 staff · needs 2 volunteers" in words["short"]
     assert "rb-st-ready" in cells["ready"] and "rb-needs" not in cells["ready"] and "needs" not in words["ready"]
     assert not any("Conflict: " in c for c in cells.values())
@@ -338,43 +338,48 @@ def test_the_whole_center_counts_everyones_time_off_on_duty():
 # ---------------------------------------------------------------------------
 # The counts on the page (the sample)
 # ---------------------------------------------------------------------------
-def test_a_count_of_conflicts_opens_them_in_a_pop_up(monkeypatch):
-    """The conflicts tile, and a program line's "N conflicts", open their conflicts (a Details for each), never
-    every booking in them in one Details list; no rule's key is ever written into the page."""
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
-    assert errors(at) == []
-    conf = at.button(key="rb_kpi_2")
-    n = int(re.match(r"\*\*(\d+)\*\*", conf.label).group(1))
-    if not n:
-        pytest.skip("No conflict in the sample on this day")
+def _opens_its_conflicts(at, button, n: int, program: str) -> None:
+    """Clicking a count of `n` conflicts opens Home's Conflicts pop-up on exactly those (a Details for each), never
+    every booking in them in one Details list; Details from the pop-up takes its place; no rule's key is ever
+    written into the page."""
     rail = {b.key for b in at.button if b.label == "Details"}
-    conf.click().run()
+    button.click().run()
     assert errors(at) == []
     opened = at.session_state[home.CONFLICTS]
-    assert opened["day"] == TODAY.isoformat() and len(opened["keys"]) == n
+    assert opened["day"] == TODAY.isoformat() and len(opened["keys"]) == n and opened["program"] == program
+    assert "_rb_dialog" not in at.session_state or not at.session_state["_rb_dialog"]
+    shown = " ".join(str(m.value) for m in at.markdown)
+    assert not any(k in shown for k in opened["keys"])
     inside = [b for b in at.button if b.label == "Details" and b.key not in rail]
     assert len(inside) == n
     inside[0].click().run()  # Details takes the pop-up's place
     assert errors(at) == [] and home.CONFLICTS not in at.session_state and at.session_state["_rb_dialog"]["ids"]
     at.session_state["_rb_dialog"] = None
     at.run()
-    # A program line's count comes back through the board's click (ui.board_clicks) with its token. The program
-    # lines are Whole center's (one program's Home says its day in its tiles).
-    at.segmented_control(key="home_program").set_value("Whole center").run()
+
+
+def test_a_count_of_conflicts_opens_them_in_a_pop_up(monkeypatch):
+    """The center board's ⚠︎ count for a program (Whole center's scoreboard), and the conflicts chip above a
+    program's own board (which can't be filtered), open their conflicts in Home's Conflicts pop-up."""
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    lines = next(str(m.value) for m in at.markdown if "rb-plines" in str(m.value))  # today's (then the next day's)
-    [rec] = [li for li in re.findall(r"<li>(.*?)</li>", lines, flags=re.S) if "Recreation today:" in li]
-    found = [b for b in _buttons(rec) if b["ids"][0].startswith(home.CONF_MARK)]
-    if not found:
-        pytest.skip("No Recreation conflict in the sample on this day")
-    at.session_state["_rb_dialog"] = {"ids": found[0]["ids"], "page": home.PAGE, "heading": found[0]["heading"]}
-    at.run()
-    assert errors(at) == []
-    opened = at.session_state[home.CONFLICTS]
-    assert (len(opened["keys"]), opened["program"]) == (_number(found[0]["text"]), "Recreation")
-    assert "_rb_dialog" not in at.session_state  # never Details with a token for an id
-    shown = " ".join(str(m.value) for m in at.markdown)
-    assert not any(k in shown for k in opened["keys"])
+    assert at.session_state["home_program"] == "Whole center"
+    counts = [b for b in at.button if re.fullmatch(r"home-sb-[a-z0-9-]+-conflicts", str(b.key or ""))]
+    if not counts:
+        pytest.skip("No conflict in the sample on this day")
+    first = counts[0]
+    n = int(re.search(r"(\d+)", first.label).group(1))
+    slug = first.key.removeprefix("home-sb-").removesuffix("-conflicts")
+    [program] = [p for p in C.DEPARTMENTS if re.sub(r"[^a-z0-9]+", "-", p.lower()).strip("-") == slug]
+    _opens_its_conflicts(at, first, n, program)
+    # A program whose own board can't be filtered: its chips are buttons, and the conflicts one opens them.
+    for program in ("Equestrian", "Ski & Snowboard"):
+        at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=[program])
+        assert errors(at) == []
+        chip = next((b for b in at.button if b.key == "home_chips_open_conflicts"), None)
+        if chip is None:
+            continue
+        _opens_its_conflicts(at, chip, int(re.search(r"(\d+)", chip.label).group(1)), program)
 
 
 @pytest.mark.parametrize("role", [PM, LEAD, LODGE])
@@ -394,22 +399,25 @@ def _rail_columns(at) -> list:
     return [c for c in at.columns if any("rb-rail-head" in str(m.value) for m in c.markdown)]
 
 
-def test_leaderships_day_takes_the_pages_width_with_the_rail_under_it(monkeypatch):
-    """Leadership reads every program's day on one screen: the schedule takes the page's width (no narrow column
-    beside it), and Needs attention, On duty and availability sit side by side under it."""
+def test_leadership_and_a_program_manager_keep_the_rail_beside_the_day(monkeypatch):
+    """Leadership's center board puts the day by program beside its rail: Only Leadership decides, To approve,
+    Changed since you looked, On duty. A program manager's day keeps its rail (Fix first first) beside it too, the
+    narrower column."""
     def heads(col) -> str:
         return " ".join(str(m.value) for m in col.markdown if "rb-rail-head" in str(m.value))
 
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    cols = _rail_columns(at)
-    assert len(cols) == 3 and len({round(c.weight, 3) for c in cols}) == 1
-    assert "Needs attention" in heads(cols[0]) and "On duty" in heads(cols[1])
-    assert not any(home.DAY_BOX in str(getattr(b, "key", "")) for c in at.columns for b in _all_blocks(c))
-    # A program manager keeps the rail beside the schedule.
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()})
     [rail] = _rail_columns(at)
-    assert "Needs attention" in heads(rail) and "On duty" in heads(rail) and rail.weight < 0.5
+    said = heads(rail)
+    order = [said.index(w) for w in ("Only Leadership decides", "To approve", "On duty")]
+    assert order == sorted(order) and rail.weight < 0.5
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    [rail] = _rail_columns(at)
+    said = heads(rail)
+    order = [said.index(w) for w in ("Fix first", "To approve", "On duty")]
+    assert order == sorted(order) and rail.weight < 0.5
 
 
 def _all_blocks(node) -> list:
@@ -485,33 +493,15 @@ def test_a_volunteer_sees_one_empty_state_then_the_spot_they_picked_up(monkeypat
     at.run()
     assert errors(at) == []
     shown = _words(at)
-    assert "Nothing booked" not in shown and "Nothing else" not in shown and "in the dates loaded" not in shown
-    assert "Coming up" in _h2s(at)
+    assert "Nothing booked through" not in shown and "Nothing booked yet" not in shown and "Nothing else" not in shown
+    assert "in the dates loaded" not in shown
+    assert "Your shifts" in _h2s(at)
     start = pd.Timestamp(snap.events.set_index("event_id").loc[eid, "start"])
     [card] = [b for b in at.button if str(b.key or "").startswith("evb-")]
     assert card.label.replace(ui.NBSP, " ").startswith(f"**{start:%a %b} {start.day} · ")  # Coming up: its day first
     card.click().run()
     assert errors(at) == []
     assert at.session_state["_rb_dialog"]["ids"] == [eid]
-
-
-def test_the_rest_of_what_needs_attention_opens_in_a_pop_up_that_gives_way_to_details(monkeypatch):
-    """Beside the schedule the rail is narrow: five more hits in an expander there stretched the page thousands of
-    pixels below the schedule on a projector. The rest open in a pop-up instead, and Details from the pop-up takes
-    its place (one pop-up at a time)."""
-    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
-    assert errors(at) == []
-    assert not [e for e in at.expander if "more on this day" in e.label]
-    [more] = [b for b in at.button if b.label.endswith(" more on this day")]
-    n = int(more.label.split()[0])
-    rail = {b.key for b in at.button if b.label == "Details"}
-    more.click().run()
-    assert errors(at) == [] and at.session_state[home.MORE] == TODAY.isoformat()
-    inside = [b for b in at.button if b.label == "Details" and b.key not in rail]
-    assert len(inside) == n
-    inside[0].click().run()
-    assert errors(at) == []
-    assert home.MORE not in at.session_state and at.session_state["_rb_dialog"]["ids"]
 
 
 def test_the_rail_leaves_out_the_day_already_on_screen():

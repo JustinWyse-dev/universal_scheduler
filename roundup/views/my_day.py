@@ -323,13 +323,9 @@ DAY_CSS = (
 
 
 def named(ev) -> str:
-    """A booking's title in words: the program's name for its code where Roundup knows it (readiness.named_title,
-    when this Roundup has it), else the title as it is."""
-    find = getattr(readiness, "named_title", None)
-    try:
-        return str(find(ev)) if find is not None else str(ev["title"])
-    except Exception:  # noqa: BLE001 - a title is never worth a broken Home
-        return str(ev["title"])
+    """A booking's title in words: the program's name for its code where Roundup knows it (readiness.named_title:
+    "Archery · Morning Group"), else the title as it is."""
+    return str(readiness.named_title(ev))
 
 
 def _week_css(shown: int) -> str:

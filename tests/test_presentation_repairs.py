@@ -105,7 +105,10 @@ def test_home_draws_whos_working_as_that_list_and_opens_a_persons_day(monkeypatc
     assert home.WORKING_HINT in [c.value for c in at.caption]
     # Time blocks draw their own clickable grid on the same page: one click handler for both, so no clash.
     at = open_as(monkeypatch, "home", LEAD, {"day": SAT.isoformat()})
+    assert errors(at) == [] and at.session_state["home_view"] == "By program"  # Whole center's first picture
+    at.segmented_control(key="home_view").set_value("Time blocks").run()
     assert errors(at) == [] and at.session_state["home_view"] == "Time blocks"
+    assert any("rb-overlay" in str(m.value) for m in at.markdown)
 
 
 def _paths(node, want, path=()):
@@ -469,12 +472,13 @@ def _flat(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def test_the_script_says_where_needs_attention_is_at_every_size():
-    """At 1280x720 with the sidebar open the rail drops below the schedule and its tabs: "on the right" sent the
-    presenter looking for it."""
+def test_the_script_says_where_fix_first_is_at_every_size():
+    """At 1280x720 with the sidebar open the old rail dropped below the schedule and its tabs: "on the right" sent
+    the presenter looking for it. Home, round 2: Fix first sits beside the day (columns side by side from a tablet
+    up) and right under the chips on a phone (tests/test_home_round2.py checks that order)."""
     flat = _flat(SCRIPT)
-    assert "**Needs attention**, on the right" not in flat
-    assert "**Needs attention**, beside the schedule (on a smaller screen, below it and its tabs)" in flat
+    assert "**Needs attention**" not in flat and "**Fix first**, on the right" not in flat
+    assert "**Fix first**, beside the day (on a phone, under the chips)" in flat
 
 
 def test_the_script_clicks_a_name_in_whos_working_as_the_screen_says():
@@ -486,13 +490,14 @@ def test_the_script_clicks_a_name_in_whos_working_as_the_screen_says():
 
 def test_the_script_promises_only_what_every_size_shows():
     flat = _flat(SCRIPT)
-    # At 1280x720 five blocks fit and Later shows the evening; at 1920 there is no Later at all.
+    # How many blocks fit depends on the width (beside the rail since Home, round 2): Later shows the rest.
     assert "shows the last two of those lessons" not in flat
     assert "the later blocks are one click away with **Later →**." in flat
-    # "Only what needs attention" is still on when the Timeline comes: turned off first, so every program shows.
-    focus, timeline = flat.index("Turn on **Only what needs attention**"), flat.index("to **Timeline**")
-    assert "Turn **Only what needs attention** off again and switch **Show the day as** to **Timeline**" in flat
-    assert focus < timeline
+    # The chips' Only problems is still picked when By program comes back: Show all first, so every program shows.
+    assert "Only what needs attention" not in flat  # the chips replaced that switch
+    focus, whole = flat.index("Click **Only problems**"), flat.index("to **By program** again")
+    assert "Click **Show all** and switch **Show the day as** to **By program** again" in flat
+    assert focus < whole
     # A date typed into the box takes effect when the box loses focus (Streamlit's date input), not on Enter.
     assert "(or the date box)" not in flat and "the date box)." not in flat
     assert "a date typed into the box takes effect once you click away from it" in flat

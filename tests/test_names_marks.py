@@ -54,6 +54,7 @@ def _lesson(event_id, start="09:00", end="10:00", **kw) -> dict:
     ("AR - Morning Group", "AR", "Archery · Morning Group"),
     ("PB - Q.M.", "PB", "Pickleball · Q.M."),
     ("AR", "AR", "Archery"),
+    ("CY - Cycling", "CY", "Cycling"),                  # a title that only names its program says it once
     ("AR: Morning Group", "AR", "Archery · Morning Group"),
     ("SSH - Juniper Elementary (sample)", "SS", "Snowshoeing · Juniper Elementary (sample)"),
     ("NS/SSH - Ridge Middle (sample)", "NS/SS", "Nordic Skiing and Snowshoeing · Ridge Middle (sample)"),

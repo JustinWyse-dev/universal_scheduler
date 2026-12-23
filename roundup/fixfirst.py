@@ -67,16 +67,8 @@ class Item:
 
 
 def _title(ev: dict) -> str:
-    """The booking's title, named where names-marks gives a named title (readiness.named_title), else as it is."""
-    named = getattr(readiness, "named_title", None)
-    if named is not None:
-        try:
-            found = named(ev)
-        except Exception:  # noqa: BLE001 - a title it can't name stays as it is
-            found = ""
-        if found:
-            return str(found)
-    return str(ev.get("title") or "")
+    """The booking's title as Home's pictures name it (readiness.named_title: "Archery · Morning Group")."""
+    return str(readiness.named_title(ev) or ev.get("title") or "")
 
 
 def head_words(ev: dict) -> str:

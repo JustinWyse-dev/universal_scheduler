@@ -30,11 +30,12 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    `ui.SOON_DAYS` days, `ui.on_soon`). The browser remembers "View as" and My programs for the next visit
    (`roundup/prefs.py`, cookie `rb_view`: role and program keys only, never a name or a staff id); the address
    wins, the TV board's display role is never remembered, and with sign-in on only My programs is (tests:
-   `tests/test_my_programs.py`). On Azure (`ROUNDUP_AUTH=azure`, `roundup/auth.py`)
-   the role comes from the person's Microsoft Entra app role and "View as" is locked, except for an admin
-   (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or person (starting as
-   Leadership): the header says "Admin viewing as …", and what they change is saved as that role and
-   marked "(admin)" in the audit log (`ui.AdminStore`; the words are a hint, typed text can end "(admin)"
+   `tests/test_my_programs.py`). Home's Changed since you looked keeps when this browser last opened Home in cookie
+   `rb_seen` (`roundup/seen.py`): a Utah minute only, never a name, a staff id, a role or a page. On Azure
+   (`ROUNDUP_AUTH=azure`, `roundup/auth.py`) the role comes from the person's Microsoft Entra app role and "View
+   as" is locked, except for an admin (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or
+   person (starting as Leadership): the header says "Admin viewing as …", and what they change is saved as that
+   role and marked "(admin)" in the audit log (`ui.AdminStore`; the words are a hint, typed text can end "(admin)"
    too; the log's own column `by_admin`, `Store.BY_ADMIN`, is the record). `ROUNDUP_ADMIN_VIEW_AS=off` (`config.ADMIN_VIEW_AS`) locks admins too, and `?as=` is ignored on
    Azure, for admins too. An admin's tab reloads once its sign-in ends or someone else opens Roundup in
    that browser (`auth.session_check_script`; every signed-in page sends a one-way tag, `auth.signin_key`,
@@ -142,8 +143,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   horse limits, arena, pools, turnovers). Values marked `TO CONFIRM` still need NAC sign-off.
 - **Closed is closed**: a closure ("CLOSED - MPR2: floor refinishing", "Board Room is closed",
   `outlook.is_closure`; the school district's "Unavailable: MPR2, MPR3" rows) is event_type `closure` with the
-  rooms it names (`rules.CLOSURE`), never one side of a double-booking and never a booking (Home's room and lodge
-  tiles, Vehicles & rooms' "Closed" bar); rule `room_closed` (Lodge & operations, TO CONFIRM) flags a booking in a
+  rooms it names (`rules.CLOSURE`), never one side of a double-booking and never a booking (Lodge's count line and
+  lanes, Vehicles & rooms' "Closed" bar); rule `room_closed` (Lodge & operations, TO CONFIRM) flags a booking in a
   closed room, lodge room or shared area ("Move 1 booking out of a closed room this week" in Lodge's To do,
   `todo._operations`), and its ready-made fix moves the booking to another room (`fixes.py`). A
   closure that names no place closes the center. Red days and full-lodge days are the catalog's `[[red_day]]` and
@@ -310,7 +311,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   carries the sign-ups (`twins.carried`, `fold_onto`), `statuses` are `twins.cautious`, `kept_ids` /
   `twin_of` / `twin_pairs` send a click, a conflict or Details on a hidden twin to its row, and `needs_of`
   carries a twin's needs onto it (`twins.needs_of`, as the TV board does; Open needs and Home pass it to
-  `needs.open_needs`). So Home (tiles, Time blocks), the Calendar (its "Salesforce ski sign-ups" toggle adds
+  `needs.open_needs`). So Home (its counts, Time blocks), the Calendar (its "Salesforce ski sign-ups" toggle adds
   the ski copies only), Open needs, Conflicts, Program schedules, Find, To do and the Assign form list each
   booking once, and the rules still see every row. Time blocks pair with `twins.pairs` and `fold`. Tests:
   `tests/test_twins.py`, `tests/test_overview.py`, `tests/test_overlay.py`.
@@ -565,10 +566,17 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   show (My schedule's `week_hours` is `assistant.week_hours`). `day_panel.person_panel` and `team_panel` draw
   them as HTML grids of 15-minute columns that fill their box at any width (the hours thin out as it narrows, to
   none in a box too narrow for one, `day_panel.FIRST_ONLY`),
-  the proposed time dotted, each booking opening Details, for a role that plans only; Home's Team day draws
-  `team_panel` with `ids=` (exactly those people, in that order) and `volunteers=` (counted). The
-  Calendar's time grid fits its hours with the same `assistant.fit_hours`. Tests: `tests/test_assistant.py`,
-  `tests/test_day_panel.py`.
+  the proposed time dotted, each booking opening Details, for a role that plans only (`team_panel` takes `ids=`,
+  exactly those people in that order, and `volunteers=`, counted). Home's Team day is `views/team_day.py`
+  (`draw(ctx, day, program=, people=, volunteers=, lessons=, off=, only=, pins=)` on day_panel's grid): first "✕
+  Needs an instructor", each lesson nobody teaches a red bar (no such lesson, no row), then a lane per person with
+  their most useful fact ("On shift 8:00 AM–2:30 PM · nothing assigned: open", "On call · free to cover"), their
+  shift a pale band, on call a dashed one, part-day time off a grey "Time off" block (never why); each bar holds the
+  longest of its words that fits (CSS container queries, `team_day.STEP_CSS`), every word in its title and
+  aria-label; a navy now line on today; Fix first's pins; the chips' pick dims the rest; more than `SCROLL_AFTER`
+  people scroll inside the box. Volunteers counted and "N on time off" under it. The Calendar's time grid fits its
+  hours with the same `assistant.fit_hours`. Tests: `tests/test_assistant.py`, `tests/test_day_panel.py`,
+  `tests/test_team_day.py`.
 - **Planning depth**: banners (an all-day entry of 3+ days on the camps or intern calendars, e.g.
   "Winter Internship Week 2", is `event_type="banner"`: a container shown above the day, never on a
   timeline); the Big Picture plan (`roundup/sources/bigpicture.py`, imported with
@@ -632,8 +640,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   phone the sidebar folds away and closes itself when a page is picked. Under the menu: "View as",
   Accessibility & display and the data source. The header is one quiet line (`ui.header`: sample-data
   badge, Data as of, the dates covered and, when a source of the programs shown stops first, where ("the ski
-  sheet ends Fri Jan 1", `ui.stops_early`), Viewing as); the attention strip shows only for planning roles on
-  `ui.STRIP_PAGES`. Speed: Booking works out only its open tab (`st.tabs(key=, on_change="rerun")` and
+  sheet ends Fri Jan 1", `ui.stops_early`), Viewing as; on a phone only Data as of and Viewing as); the attention
+  strip shows only for planning roles on `ui.STRIP_PAGES`. Speed: Booking works out only its open tab (`st.tabs(key=, on_change="rerun")` and
   `tab.open`; Streamlit 1.59 or later), Altair is imported inside chart code (views/staff.py,
   views/resources.py), and `tests/time_pages.py` times Home in sample mode (the sample world unless
   `$env:ROUNDUP_SAMPLE_FOLLOWS_TODAY = "0"`).
@@ -679,83 +687,116 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   details from its first run (never inside a test: the option is the whole process's). With sign-in on,
   a broken page shows no details, so `test_pages.errors` counts that message as an error too. Import it as
   `help as page_help`: a bare `help` hides Python's own.
-- **Home**: `views/home.py`. Program managers and Leadership open on the day, with To do under it
-  (`views/manager_home.py`, next bullet); a staff member on Now and next and a volunteer on Spots that need you
-  (`views/my_day.py`, `views/volunteer_day.py`, the bullet after); the volunteer team on Urgent spots to offer
-  (`views/team_home.py` draws `views/signoff.py`'s panel under the title), then To do; Lodge & operations and Group
-  reservations keep To do (below) first. Planning roles then get "Shifts you
-  offered"; under Whole center, a program manager (My programs; every program with none picked) and
-  Leadership (every program) then one line per program for the day (`todo.program_lines` over
-  `overview.program_lines`, drawn by `home.lines_html`: "Recreation today: 8 lessons · ✕ 1 needs an instructor
-  · ✓ 6 ready · ? 1 staffing unknown · 1 instructor on time off · ⚠︎ 2 conflicts"), each count a button that
-  opens as many as it says (its lessons in Details, its conflicts in Home's Conflicts pop-up, `home.CONFLICTS`,
-  through a token that rides `ui.board_clicks`, never a rule key; a conflict between two programs counts in
-  both lines, once in the tile). Then tiles for the day (per role), filters (calendars in a
-  pop-over, Timeline / Time blocks / List, "Only what needs attention"), the schedule with a rail (top three
-  things needing attention, the rest in a pop-up, "N more on this day", whose Details takes its place; on duty,
-  with Who's free (Open needs `?tab=free`) and Someone called out for the roles that assign, `home.duty_links`;
-  availability; Leadership's schedule takes the page's width on a computer, with these three side by side under
-  it), and Tomorrow ("Next day" when the day shown
-  isn't today: its counts by the tiles' own definitions, `home.next_day_tiles`, then each program's line) /
-  Who's working / Vehicles & rooms in tabs (Who's working is an HTML list that wraps,
-  `home.working_html`, each name opening that person's day; staff only: volunteers are one counted line
-  under it, `home.volunteers_line`, as on Staff & hours). A Timeline bar's label is the longest that fits
-  inside it, `ui.LABEL_IN` px from its start and `LABEL_END` from its end at any chart width (`ui.label_steps`,
-  `fit_expr`): everyone on it, fewer, who teaches, the title, the code and start; picked, never cut with "…".
-  A bar too short for any names itself just after its end when the gap holds it. Nobody the title names is
-  named again (`people.named_in`: initials, a group, a count, or a person, "Glen G." after "Glen Glissade OFF";
-  the Calendar's boxes and My day's rows too, `readiness.program_and_people`, `card_bits`). Tests:
-  `tests/test_timeline_labels.py`, `tests/test_people.py`. The day's view is drawn in one box
-  (`home.DAY_BOX`, an `rb_hold_` box: `ui._theme_marker` keeps its height until the new view is drawn), so a
-  view switch moves nothing under it twice. A staff member or volunteer gets "My day" (`home._personal`): To
-  do, then their day and the next 7 days; its Coming up rows open Details, a shift they can't make
-  stays listed, muted, with "I can make it after all", and nothing to do with nothing booked is one empty
-  state with "Tell us when you're free". The tiles (`home.day_tiles`, worked out without drawing them) are
-  a number and a few words, with help for the rest, and each opens as many as it counts: the red tile counts
-  only what an instructor teaches (`todo.TEACH_TYPES`), with "N on time off" under its words (away.py's marks;
-  never a tile of its own, `home._away_css`), and a duty or shift with nobody on it counts with what needs
-  people. A program manager's and Leadership's tiles: no instructor, need people, conflicts (in the Conflicts
-  pop-up), staff unknown (`overview.is_lesson` lessons whose status is Staffing unknown) and to approve; the
-  volunteer team's: filled, to fill, bookings, conflicts; Lodge & operations': lodge stays, vehicle trips, room
-  bookings (bookings, each once), conflicts; Group reservations': groups, bookings on hold or requested over
-  the next `todo.HOLD_DAYS` days (`todo.on_hold`, what To do follows up on), lodge stays, conflicts. The Time
-  blocks grid takes each cell's status from the session (`home.overlay_cell`, `ctx.worst`): its mark and fill,
-  what it still needs in words, and "⚠︎ Conflict" with a dashed outline for a conflict. When To do has nothing
-  left, its all-clear carries the napping barn cat (Barn cat easter eggs, below).
-- **Home for program managers and Leadership** (`views/manager_home.py`; `home.render` sends them there): one
-  program at a time (owner answer 4c, Dec 22, 2026). Under the title one "Program" switcher (a segmented control
-  on a computer; a select box on a phone or past `MOST_SEGMENTS` choices): My programs (every program with lessons
-  that week, busiest first, for Leadership or with none picked), then "Whole center", each with its worst count as
-  a mark, a number and words ("Equestrian · ✕ 1 needs an instructor"). Leadership opens on Whole center, a program
-  manager on the first of My programs (`default_program`: this visit's pick, `?cal=`, Program schedules' program;
-  never remembered across visits); a pick opens Program schedules on it too (`_picked` sets `prog_cal` and
-  `_prog_role`). The h1's hidden name stays "Home"; its visible words name the program and the day
-  (`home._toolbar(shown=heading(...))`). Day first: the switcher, the week strip (`overview.week`: each day its
-  program lines summed, a conflict two programs share counted once; kept in session `_rb_week_strip`; buttons
-  `home_wk_0` to `home_wk_6`, the day shown in navy; none on a phone), the tiles, the filters, then the day's
-  picture with the rail (Leadership's three rail parts side by side under it); under the day To do, Shifts you
-  offered, Whole center's program lines and the tabs. On a phone: Needs attention, the day, To do, then On duty and
-  Availability. One program reads its own bookings and staff (`scoped`, `program_conflicts`) and opens on Team day
-  (`FIRST_PICTURE`: its staff as lanes, `day_panel.team_panel`, people on a booking with a problem first; "✕ Needs
-  an instructor:" above, a button per lesson; "N on time off" under, counted), or its own board (`DEFAULT_PICTURE`:
-  Ski & Snowboard the ski Day tab's board, Equestrian its Day sheet, with `BOARD_LINKS` to the rest on Program
-  schedules). Both constants are TO CONFIRM with the program managers (owner answer 4a). Whole center is the
-  Home of before (Time blocks for Leadership, the Timeline for a program manager). manager_home.render is a copy of
-  home.render's planner part, reordered: `tests/test_manager_boards.py`'s guard fails when home.render calls a home
-  helper it doesn't, so port each such call (inline code by hand). Tests: `tests/test_manager_home.py`,
-  `tests/test_manager_boards.py`.
-- **A staff member's and a volunteer's Home** (`views/my_day.py`, `views/volunteer_day.py`, through
-  `home._personal`'s hooks `top`, `keep` and `after_day`): a staff member opens, on today while one of their
-  bookings isn't over, on Now and next (`my_day.now_and_next`, pure: "Now, until …", "Free until …", "Next, …",
-  "Nothing more today."; each booking opens Details; with them, staff by first name and initial and volunteers
-  counted, or only a count with the program's `shift_partners` setting off), then To do (not drawn when it has
-  nothing and the card drew), their day, "Working in <department> today" (`assistant.working`, never a volunteer or
-  anyone on time off; counted with `coworkers` off), "Manager on duty", and for Equestrian staff only the session
-  sheet's "Equestrian manager on duty". A volunteer opens on Spots that need you (the open offers made to them,
-  which only the volunteer team makes; "! Urgent", Pick it up and No thanks in `home_spots_list`), then Your next
-  shift (who leads it, other volunteers counted, Confirmed or "? Not confirmed yet", Details; Confirm stays in To
-  do), then To do without the spots. No check-in, and nothing sends (owner answers 2 and 5). Tests:
-  `tests/test_my_day.py`.
+- **Home**: `views/home.py`. `home.render` sends each role to its own Home (the bullets after this one): program
+  managers and Leadership to `views/manager_home.py`, a staff member to `views/my_day.py`, a volunteer to
+  `views/volunteer_day.py`, Lodge & operations to `views/lodge_home.py`, Group reservations to
+  `views/groups_home.py`, the volunteer team to `home._team_frame`. No Home draws tiles (Wave 13): each opens on its
+  own count line or chips. home.py keeps the parts they share: the toolbar (`home._toolbar`: the day, its arrows,
+  the one h1 with Help), To do (below), Shifts you offered, the program lines (`todo.program_lines` over
+  `overview.program_lines`), the conflicts pop-up (`home.CONFLICTS`, through a token that rides `ui.board_clicks`,
+  never a rule key), On duty (Who's free, Open needs `?tab=free`, and Someone called out for the roles that assign,
+  `home.duty_links`), Availability, "Your changes today" (`home._rail_changes`), Who's working (an HTML list that
+  wraps, `home.working_html`, each name opening that person's day; staff only: volunteers are one counted line,
+  `home.volunteers_line`, as on Staff & hours), Vehicles & rooms, the Timeline, Time blocks and List
+  (`home._day_view`), and the day's counts (`home.day_tiles`, worked out without drawing them: the red count is only
+  what an instructor teaches, `todo.TEACH_TYPES`, with "N on time off" under it; a duty or shift with nobody on it
+  counts with what needs people; Lodge's count line and `home.next_day_tiles` read them). Home's pictures and rows
+  name programs, not codes: "AR - Morning Group" reads "Archery · Morning Group", "CY - Cycling" just "Cycling"
+  (`readiness.named_title`, `ui.card_text(named=True)`); the Calendar, the program boards and Details keep the
+  booking's own title. A Timeline bar carries the Calendar's marks and looks (✕ filled red, ! an orange border, ⚠︎ a
+  dashed outline, ?, ✓), its hover text leads with the status in words, and its label is the longest that fits inside
+  it, `ui.LABEL_IN` px from its start and `LABEL_END` from its end at any chart width (`ui.label_steps`, `fit_expr`):
+  everyone on it, fewer, who teaches, the named title, "Archery 10:30", "Archery", then the code; picked, never cut
+  with "…". A bar too short for any names itself just after its end when the gap holds it. Nobody the title names is
+  named again (`people.named_in`: initials, a group, a count, or a person, "Glen G." after "Glen Glissade OFF"; the
+  Calendar's boxes and My day's rows too, `readiness.program_and_people`, `card_bits`). The List says the program in
+  words and has a "Now" row on today. The day's view is drawn in one box (`home.DAY_BOX`, an `rb_hold_` box:
+  `ui._theme_marker` keeps its height until the new view is drawn), so a view switch moves nothing under it twice. The
+  Time blocks grid takes each cell's status from the session (`home.overlay_cell`, `ctx.worst`): its mark and fill,
+  what it still needs in words, and "⚠︎ Conflict" with a dashed outline. When To do has nothing left, its all-clear
+  carries the napping barn cat (Barn cat easter eggs, below). Changed since you looked (`views/changed.py` on
+  `roundup/seen.py`, the volunteer team's Home and a planner's rail): Roundup's own changes to that Home's bookings
+  since this browser last opened Home (the audit log's lines, every role's, newest first, each opening Details; a
+  volunteer is "A volunteer"; a first visit counts from midnight), and a line when Roundup read the schedules again
+  (their "as of" read on Utah's clock). Tests: `tests/test_timeline_labels.py`, `tests/test_people.py`,
+  `tests/test_names_marks.py`, `tests/test_changed_since.py`, `tests/test_home_round2.py` (each role's first parts, in
+  order, at 1366 and 375 px).
+- **Home for program managers and Leadership** (`views/manager_home.py`): one program at a time (owner answer 4c,
+  Dec 22, 2026). Under the title one "Program" switcher (a segmented control on a computer; a select box on a phone or
+  past `MOST_SEGMENTS` choices): My programs (every program with lessons that week, busiest first, for Leadership or
+  with none picked), then "Whole center", each with its worst count as a mark, a number and words ("Equestrian · ✕ 1
+  needs an instructor"). Leadership opens on Whole center, a program manager on the first of My programs
+  (`default_program`: this visit's pick, `?cal=`, Program schedules' program; never remembered across visits); a
+  pick opens Program schedules on it too (`_picked` sets `prog_cal` and `_prog_role`), and so does a program's name
+  on the scoreboard (`open_program`). The h1's hidden name stays "Home"; its visible words name the program and the
+  day (`home._toolbar(shown=heading(...))`). Top to bottom on a computer: the switcher; one chip line
+  (`views/chips.py`: "Recreation today: 6 lessons", then "✕ 1 needs an instructor", "! 3 need people", "⚠︎ 2
+  conflicts", "? 2 staffing unknown", "✓ 4 ready") that filters the picture in place (Only problems, Show all; on
+  the ski board and the Day sheet, which can't be filtered, each count opens its bookings); the calendars and "Show
+  the day as"; the day's picture with the week strip under it (`overview.week`: each day its program lines summed, a
+  conflict two programs share counted once; session `_rb_week_strip`; buttons `home_wk_0` to `home_wk_6`, the day
+  shown in navy) beside the rail (`views/home_rail.py`): Fix first, To approve (the menu's one count, with Review),
+  Changed since you looked with Your changes today, On duty. Fix first (`roundup/fixfirst.py`) is the day's problems
+  that are this role's to fix, nothing that has ended, each booking once, numbered, at most 5: a shift someone can't
+  make, no instructor, a conflict yours to decide, staff, a horse, volunteers; each with its fix in place (the best
+  fit with Assign and publish and Save as a draft, Other options, Fix it on a conflict, Ask the volunteer team), then
+  one Tomorrow line of counts; its numbers are pins on the Team day's and the Lodge grid's bars (`fixfirst.pins`).
+  Under both: To do folded, "All of To do (N)" (open with its all-clear when empty), Shifts you offered, and the
+  tabs Who's working, Vehicles & rooms and Availability. On a phone the problems come first: the chips, Fix first,
+  the day, To approve, the week strip, Changed since you looked, On duty, then the rest. One program reads its own
+  bookings and staff (`scoped`, `program_conflicts`) and opens on Team day (`FIRST_PICTURE`; `views/team_day.py`,
+  under Their day, everyone that day) or its own board (`DEFAULT_PICTURE`: Ski & Snowboard the ski Day tab's board,
+  Equestrian its Day sheet, with `BOARD_LINKS` to the rest on Program schedules); both are TO CONFIRM with the program
+  managers (owner answer 4a). Whole center (`CENTER_PICTURES`) is the center board (`views/center_home.py` on
+  `roundup/center.py`): "Programs today, worst first", a scoreboard row per program with lessons (Lessons, ✕ No
+  instructor, ! Need people, ⚠︎ Conflicts, ? Unknown, ✓ Ready; each count a button that opens its bookings, the
+  conflicts every program's in Home's Conflicts pop-up; buttons `home-sb-<program>-<kind>`), the day By program
+  (`ui.day_timeline`, a row per program, overlapping bookings as one block), Time blocks or List beside the rail
+  (Leadership's starts with Only Leadership decides, To do's lead-approve row), then "Next 14 days" (a table, the
+  five programs with most problems, then Everything else, each cell opening its bookings); on a phone the programs
+  as cards, the rail, then the days ahead that need help. No week strip there. Tests: `tests/test_manager_home.py`,
+  `tests/test_manager_boards.py`, `tests/test_chips.py`, `tests/test_fix_first.py`, `tests/test_home_rail.py`,
+  `tests/test_center.py`, `tests/test_center_home.py`.
+- **A staff member's Home** (`views/my_day.py`, its day's rows in `roundup/myday.py`, pure), their working day: on a
+  computer Today, who else is working and Coming up on the left, Now and next, Changed for you, This week, Could you
+  take one? and To do on the right; on a phone one column, Now and next first. Now and next (`my_day.now_and_next`,
+  pure; on today while one of their bookings isn't over: "Now, until …", "Free until …", "Next, …", "Nothing more
+  today."; with them, staff by first name and initial and volunteers counted, or only a count with the program's
+  `shift_partners` setting off). Today: their shift, each booking with Confirm and Can't make it on the booking
+  itself while it waits, the free gaps, a navy now line. This week: a button a day (`my_wk_0` to `my_wk_6`) with its
+  hours, the week's total and Confirm all. Could you take one?: the shifts offered to them, then up to 3 open needs
+  in their program in the next 7 days they're free for, with "I can take this". To do: at most 2 rows of what the
+  page doesn't already show. Under the day: "Working in <department> today" (`assistant.working`, never a volunteer
+  or anyone on time off; counted with `coworkers` off), "Manager on duty", and for Equestrian staff only the session
+  sheet's "Equestrian manager on duty". Tests: `tests/test_my_day.py`, `tests/test_personal_home.py`.
+- **A volunteer's Home** (`views/volunteer_day.py`): Spots that need you (the open offers made to them, which only
+  the volunteer team makes; "! Urgent", Pick it up and No thanks in `home_spots_list`), then Your next shift (a card:
+  who leads it, other volunteers counted, Confirmed or "? Not confirmed yet", Confirm and Can't make it while it
+  waits, Add to my calendar: that one shift as a calendar file, no notes and nobody's name; Details); on a day with
+  a shift of theirs that isn't over, that shift's card comes first, from the click after an answer under the spots
+  (`volunteer_day._answered_here`: nothing moves under a click). Then To do without the spots, Your shifts (two
+  weeks, Confirm all) and whom to ask. No check-in, and nothing sends (owner answers 2 and 5). Tests:
+  `tests/test_my_day.py`, `tests/test_personal_home.py`.
+- **Lodge & operations' and Group reservations' Homes**: `views/lodge_home.py` opens on one count line (room
+  bookings, lodge stays, vehicle trips, conflicts, each opening what it counts), then the resource day
+  (`roundup/resday.py`, pure: each room, lodge room and vehicle with something that day a lane, problems first, its
+  line "⚠︎ Double-booked 1:30–2:00 PM", "Arrives 3:00 PM · 2 nights", "Out 9:00 AM–1:00 PM", "Closed"; bars on
+  day_panel's grid, a dashed box over a double-booked overlap, a navy now line; a list on a phone), the rooms and
+  vehicles free all day on one line, beside a rail of Fix first (`fixfirst.LODGE`: the lodge rules' hits, numbered,
+  each number a pin on its bar), This week, Tomorrow and On duty; then To do (open: its work list), Shifts you
+  offered and a week strip (`home_lwk_0` to 6). `views/groups_home.py` opens on "Groups today: 5 groups · 3 holds to
+  follow up", then a table of the day's groups (head count, what they do, rooms and stay, Confirmed solid or On hold
+  dashed with Follow up; cards on a phone), Holds to follow up (`todo.on_hold`), a link to Open times for groups,
+  this week's conflicts on group bookings, then To do (open). Never a contact, a price or a participant's name.
+  Tests: `tests/test_lodge_home.py`, `tests/test_groups_home.py`.
+- **The volunteer team's Home** (`home._team_frame`): Urgent spots to offer (`views/signoff.py`'s panel), then the
+  coverage board (`views/team_home.py` on `roundup/seats.py`, pure): every volunteer spot short from now in 12 hours,
+  24 hours, 3 days (`seats.DEFAULT_WINDOW`) or this week (`home_vt_window`), a counter, then a row per
+  booking or ski shift, unfilled first, then soonest, with its seats (a square each, "1 of 3") and the next step:
+  "Offer a spot" (the Offer to volunteers pop-up), "Offered", "Asked by a program manager", "✓ Filled", or "Change it
+  on the ski sheet"; at most `BOARD_ROWS`, then "N more on Open needs". Then To do (open), Shifts you offered, Changed
+  since you looked, and On duty and Availability side by side. Volunteers are counted, never named. Tests:
+  `tests/test_coverage_board.py`, `tests/test_team_signoff.py`.
 - **Privacy settings** (owner answer 3, Dec 22, 2026: every staff name for now, with settings program managers can
   use): `roundup/privacy.py` (pure) holds two per program, both on (`SETTINGS`: `coworkers`, staff see who else is
   working in the program today; `shift_partners`, who is on their bookings with them), read from store table
@@ -952,8 +993,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   planner's yes, by kind: availability answers, time off and hours to approve (`avail.to_approve`; in words
   `avail.label` / `avail.phrase`), drafts to publish from today on, and shifts someone can't make. A
   program manager's count covers My programs (their staff, and events in those programs or staffed by
-  them); with none picked, everyone on the staff list. Home's To do, its approvals tile and the line in
-  its rail ("1 time-off request waiting for approval"), Team availability's note, Assignments' link and
+  them); with none picked, everyone on the staff list. Home's To do, its rail's To approve ("1 time-off request waiting for approval"), Team availability's note, Assignments' link and
   the menu's "Team availability (N)" all show this one number (To do's link to it says "Review and approve":
   only a button decides). Approve and Decline
   show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked), and the
@@ -1032,8 +1072,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   done (`assign.note` / `show_done`, `answer.say`), never a toast or a spinner that only flashes. Streamlit matches a run's elements to the screen by place, not
   key, so a part whose number of elements varies is one keyed container (`rb_strip_box`, Home's To do
   rows), and boxes keyed `rb_hold_` and an answered To do row keep their height while drawn again
-  (`ui._theme_marker`); a Home tile is keyed by its place (`rb_kpi_<i>`), its tone a rule for that place
-  (`ui.tile_tones_css`), so a new tone never makes a new tile. A segmented control is one track that grows
+  (`ui._theme_marker`); a count drawn as a tile is keyed by its place (`rb_kpi_<i>`), its tone a rule for that
+  place (`ui.tile_tones_css`), so a new tone never makes a new tile. A segmented control is one track that grows
   a row, never a bar torn in two, and one with a single choice is `required=True`. The page keeps its scroll
   bar's room from the start (`scrollbar-gutter: stable` in `ui._frame_css`; the TV board takes it back), so a
   bar that arrives while a page is drawn never narrows it and rewraps a row; the attention strip's size is
@@ -1050,7 +1090,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   "Teaching" a lesson, program or training, "Attending" a meeting, "Away" on time off, otherwise "On it"
   (`people.teach_word`). Vehicles & rooms' list of every vehicle and room is Name, Type and Location
   (`resources.known_table`): the ID only beside a name it differs from ("Bus 05 (B05)"), never where each was
-  found. `tests/test_words.py` fails on "demo" in any string a person could read under
+  found. Home's pictures and rows say a booking's program by name, never its code ("Archery · Morning Group",
+  `readiness.named_title`). `tests/test_words.py` fails on "demo" in any string a person could read under
   `roundup/` (Python and TOML) or in app.py; identifiers, comments, docstrings and `ROUNDUP_DEMO_*` names are
   left alone. It also runs every page as every role and fails on a program, department or resort code alone
   (`ui.program_words` names a program in full with its code) or a setting's name, file or folder outside About the

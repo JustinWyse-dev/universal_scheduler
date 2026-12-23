@@ -5,10 +5,12 @@ lodge stay · 1 vehicle trip · ⚠︎ 1 conflict"), each count opening what it 
 conflicts in Home's Conflicts pop-up), then the day: each room, lodge room and vehicle with something that day as a
 lane (roundup/resday.py), problems first, each booking a bar that opens Details, a double-booked overlap dashed over
 its two bars, a closure grey, and on today a navy now line. Under it the rooms and vehicles free all day on one line,
-and what the looks mean. Beside it, Fix first (a stub until manager-day's Fix first lands), This week (the lodge
-rules' hits by kind, each opening them), Tomorrow (its counts, by the count line's definitions) and On duty. Under
-both, To do (open: for Lodge & operations it is the work list), the shifts offered, and the week strip (Monday to
-Sunday, each day's bookings and conflicts, opening that day).
+and what the looks mean. Beside it, Fix first (views/home_rail.py on fixfirst.LODGE: the day's double-bookings,
+closed rooms, shared equipment and turnovers that are Lodge's to decide, numbered, each number badged on its bar),
+This week (the lodge rules' hits by kind, each opening them), Tomorrow (its counts, by the count line's definitions)
+and On duty. Under both, To do (open: for Lodge & operations it is the work list), the shifts offered, and the week
+strip (Monday to Sunday, each day's bookings and conflicts, opening that day). A bar too narrow for its number keeps
+it only in its spoken name ("..., Fix first 1").
 
 On a phone, one column: the count line, Fix first, the day as a list (each lane's name and line, then each booking's
 time and title, opening Details), To do, Tomorrow, This week, On duty and the week strip.
@@ -23,15 +25,16 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import icons, resday, rules, todo, ui
+from .. import fixfirst, icons, resday, rules, todo, ui
 from .. import groupsplan
-from . import day_panel, home
+from . import day_panel, home, home_rail
 
 PAGE = home.PAGE
 COUNT_BOX = "rb_hold_lodge_counts"
 COUNT_KEY = "lodge-count-"     # a count's button: COUNT_KEY + its kind
 WEEK_KEY = "home_lwk_"          # a day's button in the week strip: WEEK_KEY + its place in the week (0 is Monday)
 SCROLL_LANES = 12               # more lanes than this scroll up and down inside the grid's box
+PIN_REM = 2                     # the room (rem) a Fix first number takes at the start of a bar
 KEY_LINE = "\u26a0\ufe0e dashed: double-booked · grey: closed · navy line: now"
 WARN = "\u26a0\ufe0e"
 # The kinds of hit This week counts, in order, each with its words for one and for several.
@@ -58,6 +61,10 @@ CSS = """
 .rb-lg-bar.rb-lg-closed { background:repeating-linear-gradient(135deg, var(--rb-grid) 0 .3rem, transparent .3rem .6rem);
   color:var(--rb-ink); border-color:var(--rb-muted); align-self:stretch; margin:.3rem 0; z-index:2; }
 .rb-lg-bar.rb-lg-past { opacity:.75; }
+.rb-lg-pin { flex:none; display:inline-flex; align-items:center; justify-content:center; min-width:1.15em;
+  margin-right:.25em; padding:0 .2em; border-radius:.6em; background:var(--rb-heading); color:var(--rb-card);
+  font-weight:700; font-size:.9em; line-height:1.15; }
+@container (max-width: 2.6rem) { .rb-lg-pin { display:none; } }
 .rb-lg-clash { border:2px dashed var(--st-conflict-border); border-radius:4px; pointer-events:none; z-index:4;
   align-self:stretch; margin:.05rem 0; }
 .rb-lg-now { border-left:2px solid var(--rb-heading); width:0; pointer-events:none; z-index:5; justify-self:start; }
@@ -76,16 +83,18 @@ p.rb-lg-week { margin:.2rem 0 .4rem 0; color:var(--rb-ink); }
 
 
 # ---------------------------------------------------------------------------
-# Fix first: manager-day's (the lead's W3 puts fixfirst.items and home_rail.fix_first here)
+# Fix first: the program managers' rail part, for Lodge's own rules (roundup/fixfirst.py, views/home_rail.py)
 # ---------------------------------------------------------------------------
 def _fix_items(ctx: ui.Context, day: date) -> list:
-    """What Fix first lists for Lodge & operations: nothing until W3."""
-    return []
+    """What Fix first lists for Lodge & operations: the day's hits of its own rules that are its to decide
+    (fixfirst.LODGE: double-booked rooms and vehicles, a booking in a closed room, shared equipment, turnovers),
+    numbered."""
+    return fixfirst.items(ctx, day, scope=fixfirst.LODGE)
 
 
 def _fix_first(ctx: ui.Context, day: date, items: list) -> None:
-    """Fix first in the rail: draws nothing until W3."""
-    return None
+    """Fix first at the top of the rail (on a phone under the count line), its numbers on the grid's bars."""
+    home_rail.fix_first(ctx, day, items, key="lodge")
 
 
 # ---------------------------------------------------------------------------
@@ -215,11 +224,14 @@ def _bar_words(b: dict) -> str:
     return ", ".join(bits)
 
 
-def grid_html(ctx: ui.Context, lanes: list[dict], day: date, now=None) -> tuple[str, int, tuple[list[int], list[int]]]:
+def grid_html(ctx: ui.Context, lanes: list[dict], day: date, now=None,
+              pins: dict | None = None) -> tuple[str, int, tuple[list[int], list[int]]]:
     """(the lanes as day_panel's grid, HTML; its quarter-hour columns; the label widths (rem) its bars use, full
     and short).
     Each lane's name and its line on the left; its bars in their status looks, each a button that opens Details;
-    bookings that overlap in their own rows; a double-booked overlap dashed over both; on today, the now line."""
+    bookings that overlap in their own rows; a double-booked overlap dashed over both; on today, the now line.
+    `pins` ({event id: n}, fixfirst.pins): a bar Fix first lists starts with its number in a navy badge."""
+    pins = {str(k): int(v) for k, v in (pins or {}).items()}
     lo, hi = resday.hours(lanes, day)
     n = (hi - lo) * 4
     heading = f"{day:%a %b} {day.day}"
@@ -242,11 +254,13 @@ def grid_html(ctx: ui.Context, lanes: list[dict], day: date, now=None) -> tuple[
             row = r + sub
             ev = ctx.by_id.get(b["event_id"])
             mark, short, words = _bar_text(b, ev)
-            w = _label_rem(words)
+            pin = pins.get(str(b["event_id"]))
+            room = PIN_REM if pin else 0  # a numbered bar needs its badge's room beside the words
+            w = _label_rem(words) + room
             widths.add(w)
             bcls = ["rb-dp-bar", "rb-lg-bar", f"rb-lg-w{w}"]
             if short:
-                sw = _label_rem(short)
+                sw = _label_rem(short) + room
                 shorts.add(sw)
                 bcls.append(f"rb-lg-s{sw}")
             bcls.append(f"rb-cal-{ev['cal']}" if ev is not None and ev.get("cal") else "rb-cal-other")
@@ -256,13 +270,14 @@ def grid_html(ctx: ui.Context, lanes: list[dict], day: date, now=None) -> tuple[
                 bcls.append(f"rb-st-{b['status']}")
             if b["over"]:
                 bcls.append("rb-lg-past")
-            said = _bar_words(b)
+            said = _bar_words(b) + (f", Fix first {pin}" if pin else "")
             opens = ui.open_attr([b["event_id"]], f"{b['label']} · {heading}")
+            badge = f'<span class="rb-lg-pin" aria-hidden="true">{pin}</span>' if pin else ""
             body.append(f'<button type="button" class="{" ".join(bcls)}"{day_panel._at(row, at)}{opens}'
                         f' data-m="{html.escape(mark, quote=True)}" data-short="{html.escape(short, quote=True)}"'
                         f' data-full="{html.escape(words, quote=True)}"'
                         f' aria-label="{html.escape(said, quote=True)}" title="{html.escape(said, quote=True)}">'
-                        '</button>')
+                        f'{badge}</button>')
         for a, z in ln["overlaps"]:
             at = day_panel.place(a, z, day, lo, n)
             if at:
@@ -304,13 +319,13 @@ def free_line(names: list[str]) -> str:
             + "</p>")
 
 
-def _day_grid(ctx: ui.Context, lanes: list[dict], day: date, free: list[str]) -> None:
+def _day_grid(ctx: ui.Context, lanes: list[dict], day: date, free: list[str], pins: dict | None = None) -> None:
     with st.container(key=home.DAY_BOX):
         if not lanes:
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>No room, lodge room or vehicle is "
                         "booked on this day.</span></div>", unsafe_allow_html=True)
         else:
-            body, n, widths = grid_html(ctx, lanes, day, _now(ctx) if day == ui.today(ctx) else None)
+            body, n, widths = grid_html(ctx, lanes, day, _now(ctx) if day == ui.today(ctx) else None, pins=pins)
             st.html(f"<style>{day_panel.CSS}{day_panel._cols_css(n)}{CSS}{_widths_css(widths)}</style>")
             st.markdown(body, unsafe_allow_html=True)
         st.markdown(free_line(free) + f"<p class='rb-lg-key'>{html.escape(KEY_LINE)}</p>", unsafe_allow_html=True)
@@ -474,7 +489,7 @@ def render(ctx: ui.Context) -> None:
     else:
         main, rail = st.columns([2.2, 1], gap="large")
         with main:
-            _day_grid(ctx, lanes, day, free)
+            _day_grid(ctx, lanes, day, free, fixfirst.pins(items))
         with rail:
             _fix_first(ctx, day, items)
             _this_week(ctx, hits, day)
