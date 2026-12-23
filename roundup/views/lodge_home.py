@@ -1,0 +1,491 @@
+"""Lodge & operations' Home: the resource day (home.render sends the role here).
+
+From the top: the title with Help (home._toolbar), one count line ("Rooms and vehicles today: 11 room bookings · 1
+lodge stay · 1 vehicle trip · ⚠︎ 1 conflict"), each count opening what it counts (its bookings in Details, the
+conflicts in Home's Conflicts pop-up), then the day: each room, lodge room and vehicle with something that day as a
+lane (roundup/resday.py), problems first, each booking a bar that opens Details, a double-booked overlap dashed over
+its two bars, a closure grey, and on today a navy now line. Under it the rooms and vehicles free all day on one line,
+and what the looks mean. Beside it, Fix first (a stub until manager-day's Fix first lands), This week (the lodge
+rules' hits by kind, each opening them), Tomorrow (its counts, by the count line's definitions) and On duty. Under
+both, To do (open: for Lodge & operations it is the work list), the shifts offered, and the week strip (Monday to
+Sunday, each day's bookings and conflicts, opening that day).
+
+On a phone, one column: the count line, Fix first, the day as a list (each lane's name and line, then each booking's
+time and title, opening Details), To do, Tomorrow, This week, On duty and the week strip.
+"""
+from __future__ import annotations
+
+import html
+import math
+from datetime import date, timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .. import config as C
+from .. import icons, resday, rules, todo, ui
+from .. import groupsplan
+from . import day_panel, home
+
+PAGE = home.PAGE
+COUNT_BOX = "rb_hold_lodge_counts"
+COUNT_KEY = "lodge-count-"     # a count's button: COUNT_KEY + its kind
+WEEK_KEY = "home_lwk_"          # a day's button in the week strip: WEEK_KEY + its place in the week (0 is Monday)
+SCROLL_LANES = 12               # more lanes than this scroll up and down inside the grid's box
+KEY_LINE = "\u26a0\ufe0e dashed: double-booked · grey: closed · navy line: now"
+WARN = "\u26a0\ufe0e"
+# The kinds of hit This week counts, in order, each with its words for one and for several.
+WEEK_KINDS = (("room_double_booked", "double-booked room", "double-booked rooms"),
+              ("vehicle_double_booked", "double-booked vehicle", "double-booked vehicles"),
+              ("room_closed", "booking in a closed room", "bookings in a closed room"),
+              ("lodge_turnover", "turnover over the limit", "turnovers over the limit"),
+              ("equipment_pool", "time shared equipment runs short", "times shared equipment runs short"))
+# The count line's kinds, in the order they're said, by the icon home.day_tiles gives each Lodge tile.
+COUNT_KINDS = (("room", "rooms"), ("lodge", "lodge"), ("vehicle", "vehicles"), ("warning", "conflicts"))
+
+# No "<" anywhere in it (Streamlit drops a style block that has one).
+CSS = """
+.rb-lg .rb-dp-box { margin-bottom:.3rem; }
+.rb-lg-scroll .rb-dp-box { max-height:34rem; overflow-y:auto; }
+.rb-lg-scroll .rb-dp-hour, .rb-lg-scroll .rb-dp-rule { position:sticky; top:0; background:var(--rb-card); z-index:6; }
+.rb-lg-scroll .rb-dp-corner { top:0; z-index:7; }
+.rb-lg-line { color:var(--rb-muted); font-size:.82rem; }
+.rb-lg-warn { color:var(--st-conflict-text); font-weight:700; }
+.rb-lg-lab.rb-lg-problem { box-shadow:inset 4px 0 0 var(--st-conflict-border); }
+.rb-lg-bar { justify-content:flex-start; padding:0 .3rem; white-space:nowrap; container-type:inline-size; }
+.rb-lg-bar::after { content:attr(data-m); }
+@container (max-width: 1.3rem) { .rb-lg-bar::after { content:none; } }
+.rb-lg-bar.rb-lg-closed { background:repeating-linear-gradient(135deg, var(--rb-grid) 0 .3rem, transparent .3rem .6rem);
+  color:var(--rb-ink); border-color:var(--rb-muted); align-self:stretch; margin:.3rem 0; z-index:2; }
+.rb-lg-bar.rb-lg-past { opacity:.75; }
+.rb-lg-clash { border:2px dashed var(--st-conflict-border); border-radius:4px; pointer-events:none; z-index:4;
+  align-self:stretch; margin:.05rem 0; }
+.rb-lg-now { border-left:2px solid var(--rb-heading); width:0; pointer-events:none; z-index:5; justify-self:start; }
+p.rb-lg-free, p.rb-lg-key { margin:.15rem 0 .35rem 0; color:var(--rb-ink); }
+p.rb-lg-key { color:var(--rb-muted); font-size:.85rem; }
+.rb-lg-list-head { font-weight:700; margin:.5rem 0 0 0; }
+.rb-lg-list-line { color:var(--rb-muted); font-size:.88rem; margin:0 0 .1rem 0; }
+p.rb-lg-week { margin:.2rem 0 .4rem 0; color:var(--rb-ink); }
+.st-key-rb_hold_lodge_counts [data-testid="stBaseButton-tertiary"] { padding:.25rem .2rem !important; }
+.st-key-rb_lodge_week_lines [data-testid="stBaseButton-tertiary"],
+.st-key-rb_hold_home_day [data-testid="stBaseButton-tertiary"] { justify-content:flex-start !important;
+  text-align:left; padding-left:0 !important; }
+.st-key-rb_lodge_week_lines [data-testid="stBaseButton-tertiary"] p,
+.st-key-rb_hold_home_day [data-testid="stBaseButton-tertiary"] p { text-align:left; }
+"""
+
+
+# ---------------------------------------------------------------------------
+# Fix first: manager-day's (the lead's W3 puts fixfirst.items and home_rail.fix_first here)
+# ---------------------------------------------------------------------------
+def _fix_items(ctx: ui.Context, day: date) -> list:
+    """What Fix first lists for Lodge & operations: nothing until W3."""
+    return []
+
+
+def _fix_first(ctx: ui.Context, day: date, items: list) -> None:
+    """Fix first in the rail: draws nothing until W3."""
+    return None
+
+
+# ---------------------------------------------------------------------------
+# What the page counts
+# ---------------------------------------------------------------------------
+def _now(ctx: ui.Context):
+    """Utah's clock (todo.now_for: the start of the sample's own today when it shows another day)."""
+    return todo.now_for(ctx.snap.mode, ui.today(ctx))
+
+
+def lodge_hits(ctx: ui.Context) -> pd.DataFrame:
+    """The lodge rules' hits still open (ui.LODGE_RULES: rooms, vehicles, closures, shared equipment and turnovers),
+    the turnover check included: never a Recreation time-block conflict that isn't theirs."""
+    v = ui.active_violations(ctx, include_checks=True)
+    return v[v["rule_id"].isin(ui.LODGE_RULES)] if not v.empty else v
+
+
+def counts(ctx: ui.Context, day: date, hits: pd.DataFrame) -> list[dict]:
+    """The count line's parts, in order: room bookings, lodge stays, vehicle trips, conflicts, each from
+    home.day_tiles for this role (its words, its number and what it opens: "ids" or the conflicts' "keys")."""
+    events = ctx.events
+    day_live = rules.active(ctx.fold_ski(ui.on_day(events, day)))
+    conf = hits[(hits["date"] == day) & (hits["severity"] == "conflict")] if not hits.empty else hits
+    tiles = home.day_tiles(ctx, day_live, conf, pd.DataFrame(columns=["event_id", "kind"]), day, events,
+                           approvals=False)
+    by_icon = {t["icon"]: t for t in tiles}
+    out = []
+    for icon, kind in COUNT_KINDS:
+        t = by_icon.get(icon)
+        if t is not None:
+            out.append({**t, "kind": kind})
+    return out
+
+
+def count_head(day: date, today: date) -> str:
+    when = home.when_words(day, today)
+    return f"Rooms and vehicles {when}:" if when else "Rooms and vehicles:"
+
+
+def count_words(t: dict) -> str:
+    """'11 room bookings', '⚠︎ 1 conflict'."""
+    return (f"{WARN} " if t["kind"] == "conflicts" else "") + f"{t['n']} {t['label']}"
+
+
+def _count_line(ctx: ui.Context, day: date, parts: list[dict]) -> None:
+    """One line of counts, each a quiet button that opens what it counts (a count of none opens nothing). One keyed
+    box that keeps its height while drawn again, so nothing under it moves."""
+    heading_day = f"{day:%a %b} {day.day}"
+    with st.container(key=COUNT_BOX, horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown(f"<span class='rb-pl-head'>{html.escape(count_head(day, ui.today(ctx)))}</span>",
+                    unsafe_allow_html=True, width="content")
+        for i, t in enumerate(parts):
+            words = count_words(t)
+            label = ui._md(words.replace(" ", ui.NBSP)) + (f"{ui.NBSP}·" if i < len(parts) - 1 else "")
+            key = f"{COUNT_KEY}{t['kind']}"
+            kwargs: dict = {}
+            if t.get("keys"):
+                kwargs = {"on_click": home._open_conflicts, "args": (day.isoformat(), list(t["keys"]))}
+            elif t.get("ids"):
+                heading = f"{t['label'][:1].upper()}{t['label'][1:]} · {heading_day}"
+                kwargs = {"on_click": ui.open_details, "args": (list(dict.fromkeys(t["ids"])), PAGE, heading)}
+            st.button(label, key=key, type="tertiary", width="content", disabled=not kwargs,
+                      help=t.get("help") or None, **kwargs)
+            ui.name_button(key, words)
+
+
+# ---------------------------------------------------------------------------
+# The grid: one lane per room, lodge room and vehicle (resday.lanes), drawn with day_panel's grid
+# ---------------------------------------------------------------------------
+# Not "Double-booked": `_whole` keeps it with its mark, and a narrow line breaks between it and its time.
+LEADS = ("Out", "Arrives", "Leaves", "Turnover", "Staying")
+
+
+def kept(part: str) -> str:
+    """A lane's line as it may wrap: never inside a time, a date, a count and its noun ("3 nights"), nor after the
+    word that leads it ("Out 9:00 AM–1:00 PM")."""
+    out = ui.keep_counts(part)
+    for word in LEADS:
+        out = out.replace(f"{word} ", f"{word}{ui.NBSP}", 1)
+    return out
+
+
+def _whole(escaped: str) -> str:
+    """Escaped words with "⚠︎ Double-booked" kept on one line, its mark with it: a narrow name column would break
+    it at its hyphen."""
+    for words in (f"{WARN} Double-booked", "Double-booked"):
+        if words in escaped:
+            return escaped.replace(words, f"<span style='white-space:nowrap'>{words}</span>", 1)
+    return escaped
+
+
+def _label_rem(text: str) -> int:
+    """About how wide (rem) a bar must be to show `text` whole at the bar's .75rem: never too little, so a label
+    shows only where all of it fits."""
+    return max(2, math.ceil(.5 + .47 * len(text)))
+
+
+def _program(ev) -> str:
+    """The program a booking is for, in full ("Archery"), from its program code; "" when it names none Roundup
+    knows (never a code alone on screen)."""
+    if ev is None:
+        return ""
+    for code in str(ev.get("program_code") or "").replace(",", "/").split("/"):
+        code = C.PROGRAM_CODE_ALIASES.get(code.strip(), code.strip())
+        if code in C.PROGRAMS:
+            return str(C.PROGRAMS[code]["name"])
+    return ""
+
+
+def _bar_text(b: dict, ev=None) -> tuple[str, str, str]:
+    """(the mark a bar always shows when it has room; its program's name, shown where that fits and the whole
+    label doesn't, "" when it has none shorter; the words it shows when all of them fit)."""
+    mark = WARN if b["conflict"] else (b["icon"] if b["problem"] else "")
+    lead = mark or b["icon"]
+    words = b["label"] if b["closure"] else f"{lead} {b['label']}".strip()
+    prog = "" if b["closure"] else _program(ev)
+    short = f"{lead} {prog}".strip() if prog else ""
+    return mark, (short if short and len(short) < len(words) else ""), words
+
+
+def _bar_words(b: dict) -> str:
+    bits = [b["label"], rules.fmt_range(b["start"], b["end"]) if not b["closure"] else "all day"]
+    if b["words"]:
+        bits.append(b["words"])
+    if b["conflict"]:
+        bits.append("Conflict")
+    return ", ".join(bits)
+
+
+def grid_html(ctx: ui.Context, lanes: list[dict], day: date, now=None) -> tuple[str, int, tuple[list[int], list[int]]]:
+    """(the lanes as day_panel's grid, HTML; its quarter-hour columns; the label widths (rem) its bars use, full
+    and short).
+    Each lane's name and its line on the left; its bars in their status looks, each a button that opens Details;
+    bookings that overlap in their own rows; a double-booked overlap dashed over both; on today, the now line."""
+    lo, hi = resday.hours(lanes, day)
+    n = (hi - lo) * 4
+    heading = f"{day:%a %b} {day.day}"
+    body: list[str] = []
+    widths: set[int] = set()
+    shorts: set[int] = set()
+    r = 2
+    for ln in lanes:
+        placed = [(b, day_panel.place(b["start"], b["end"], day, lo, n)) for b in ln["bars"]]
+        placed = [(b, at) for b, at in placed if at]
+        rows_of, k = day_panel._lanes([at for _, at in placed])
+        line = "".join(
+            f"<span class='rb-lg-line{' rb-lg-warn' if p.startswith(WARN) else ''}'>{_whole(html.escape(kept(p)))}</span>"
+            for p in ln["parts"])
+        cls = "rb-dp-lab rb-lg-lab" + (" rb-lg-problem" if ln["problem"] else "")
+        body.append(f'<div class="{cls}"{day_panel._at(r, "1", k)}><span class="rb-dp-t">{day_panel._e(ln["name"])}'
+                    f'</span><span class="rb-sr">{html.escape(ln["type"])}</span>{line}</div>'
+                    f'<div class="rb-dp-track"{day_panel._at(r, "2 / -1", k)}></div>')
+        for (b, at), sub in zip(placed, rows_of):
+            row = r + sub
+            ev = ctx.by_id.get(b["event_id"])
+            mark, short, words = _bar_text(b, ev)
+            w = _label_rem(words)
+            widths.add(w)
+            bcls = ["rb-dp-bar", "rb-lg-bar", f"rb-lg-w{w}"]
+            if short:
+                sw = _label_rem(short)
+                shorts.add(sw)
+                bcls.append(f"rb-lg-s{sw}")
+            bcls.append(f"rb-cal-{ev['cal']}" if ev is not None and ev.get("cal") else "rb-cal-other")
+            if b["closure"]:
+                bcls.append("rb-lg-closed")
+            elif b["problem"] and b["status"]:
+                bcls.append(f"rb-st-{b['status']}")
+            if b["over"]:
+                bcls.append("rb-lg-past")
+            said = _bar_words(b)
+            opens = ui.open_attr([b["event_id"]], f"{b['label']} · {heading}")
+            body.append(f'<button type="button" class="{" ".join(bcls)}"{day_panel._at(row, at)}{opens}'
+                        f' data-m="{html.escape(mark, quote=True)}" data-short="{html.escape(short, quote=True)}"'
+                        f' data-full="{html.escape(words, quote=True)}"'
+                        f' aria-label="{html.escape(said, quote=True)}" title="{html.escape(said, quote=True)}">'
+                        '</button>')
+        for a, z in ln["overlaps"]:
+            at = day_panel.place(a, z, day, lo, n)
+            if at:
+                body.append(f'<div class="rb-lg-clash"{day_panel._at(r, at, k)} aria-hidden="true"></div>')
+        r += k
+    total = r - 1
+    if now is not None and total:
+        t = pd.Timestamp(now)
+        mins = (t - (pd.Timestamp(day) + pd.Timedelta(hours=lo))).total_seconds() / 60
+        if t.date() == day and 0 <= mins < n * day_panel.QUARTER:
+            col = int(mins // day_panel.QUARTER) + 2
+            frac = (mins % day_panel.QUARTER) / day_panel.QUARTER
+            body.append(f'<div class="rb-lg-now" style="grid-row:2 / {total + 1};grid-column:{col} / {col + 1};'
+                        f'margin-left:{frac * 100:.1f}%" aria-hidden="true"></div>')
+    grid = day_panel._grid(n, max(total, 1), f"Rooms and vehicles, {heading}",
+                           day_panel._ruler(lo, hi, max(total, 1)) + "".join(body))
+    scroll = " rb-lg-scroll" if len(lanes) > SCROLL_LANES else ""
+    return f'<div class="rb-lg{scroll}">{grid}</div>', n, (sorted(widths), sorted(shorts))
+
+
+def _widths_css(widths) -> str:
+    """Each bar shows its words only where all of them fit (a container query on the bar), else its program's name
+    where that fits, else its mark alone. `widths` is grid_html's (full widths, short widths); the full rules come
+    last, so they win where both fit."""
+    full, short = widths if isinstance(widths, tuple) else (widths, [])
+    return "\n".join(
+        [f"@container (min-width: {w}rem) {{ .rb-lg-bar.rb-lg-s{w}::after {{ content:attr(data-short); }} }}"
+         for w in short]
+        + [f"@container (min-width: {w}rem) {{ .rb-lg-bar.rb-lg-w{w}::after {{ content:attr(data-full); }} }}"
+           for w in full])
+
+
+def free_line(names: list[str]) -> str:
+    """'Free all day: Van 2, Bus 07, MPR1', wrapping between names only; "" when everything is used."""
+    if not names:
+        return ""
+    return ("<p class='rb-lg-free'><strong>Free all day:</strong> "
+            + ", ".join(f"<span style='white-space:nowrap'>{html.escape(ui.keep_together(n))}</span>" for n in names)
+            + "</p>")
+
+
+def _day_grid(ctx: ui.Context, lanes: list[dict], day: date, free: list[str]) -> None:
+    with st.container(key=home.DAY_BOX):
+        if not lanes:
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>No room, lodge room or vehicle is "
+                        "booked on this day.</span></div>", unsafe_allow_html=True)
+        else:
+            body, n, widths = grid_html(ctx, lanes, day, _now(ctx) if day == ui.today(ctx) else None)
+            st.html(f"<style>{day_panel.CSS}{day_panel._cols_css(n)}{CSS}{_widths_css(widths)}</style>")
+            st.markdown(body, unsafe_allow_html=True)
+        st.markdown(free_line(free) + f"<p class='rb-lg-key'>{html.escape(KEY_LINE)}</p>", unsafe_allow_html=True)
+
+
+def _day_list(ctx: ui.Context, lanes: list[dict], day: date, free: list[str]) -> None:
+    """On a phone: one row per lane, its name and line, then each booking's time and title, opening Details."""
+    heading = f"{day:%a %b} {day.day}"
+    with st.container(key=home.DAY_BOX):
+        st.html(f"<style>{CSS}</style>")
+        if not lanes:
+            st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>No room, lodge room or vehicle is "
+                        "booked on this day.</span></div>", unsafe_allow_html=True)
+        for ln in lanes:
+            line = " · ".join(kept(p) for p in ln["parts"])
+            st.markdown(f"<p class='rb-lg-list-head'>{html.escape(ui.keep_together(ln['name']))}</p>"
+                        + (f"<p class='rb-lg-list-line{' rb-lg-warn' if ln['problem'] else ''}'>"
+                           f"{_whole(html.escape(line))}</p>" if line else ""), unsafe_allow_html=True)
+            for b in ln["bars"]:
+                key = "lodge-bar-" + ui.wkey(ln["resource_id"], b["event_id"])
+                when = "All day" if b["closure"] else rules.fmt_range(b["start"], b["end"]) if \
+                    b["start"].date() == b["end"].date() else _stay_words(b, day)
+                mark = (WARN + " ") if b["conflict"] else ""
+                st.button(ui._md(f"{mark}{ui.keep_together(when)} · {b['label']}"), key=key, type="tertiary",
+                          on_click=ui.open_details, args=([b["event_id"]], PAGE, f"{b['label']} · {heading}"))
+        st.markdown(free_line(free) + "", unsafe_allow_html=True)
+
+
+def _stay_words(b: dict, day: date) -> str:
+    """A bar that runs past the day, as a list says it: 'From 4:00 PM', 'Until 10:00 AM', 'All day'."""
+    d0 = pd.Timestamp(day)
+    starts, ends = b["start"] >= d0, b["end"] <= d0 + pd.Timedelta(days=1)
+    if starts and not ends:
+        return f"From {rules.fmt_time(b['start'])}"
+    if ends and not starts:
+        return f"Until {rules.fmt_time(b['end'])}"
+    return "All day" if not (starts and ends) else rules.fmt_range(b["start"], b["end"])
+
+
+# ---------------------------------------------------------------------------
+# The rail: This week, Tomorrow
+# ---------------------------------------------------------------------------
+def week_lines(hits: pd.DataFrame, day: date, today: date) -> list[dict]:
+    """This week's lodge-rule hits (from the day shown, or today when later, to Sunday) by kind: one line each,
+    '⚠︎ 4 double-booked rooms, the first tomorrow', '⚠︎ 1 double-booked vehicle, Sat', with the hits' keys."""
+    first = max(day, today) if day - timedelta(days=day.weekday()) <= today else day
+    sunday = day + timedelta(days=6 - day.weekday())
+    if hits.empty or first > sunday:
+        return []
+    v = hits[(hits["date"] >= first) & (hits["date"] <= sunday)]
+    out = []
+    for rule, one, many in WEEK_KINDS:
+        mine = v[v["rule_id"] == rule].sort_values("date")
+        if mine.empty:
+            continue
+        n = len(mine)
+        d = mine.iloc[0]["date"]
+        when = "today" if d == today else "tomorrow" if d == today + timedelta(days=1) else f"{d:%a}"
+        words = f"{WARN} {n} {one if n == 1 else many}" + (f", {when}" if n == 1 else f", the first {when}")
+        out.append({"rule": rule, "words": words, "keys": list(mine["key"]), "day": d})
+    return out
+
+
+def _this_week(ctx: ui.Context, hits: pd.DataFrame, day: date) -> None:
+    st.markdown(f"<div class='rb-rail-head'>{icons.icon('date')}This week</div>", unsafe_allow_html=True)
+    with st.container(key="rb_lodge_week_lines"):
+        lines = week_lines(hits, day, ui.today(ctx))
+        if not lines:
+            st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}Nothing double-booked this week.</div>",
+                        unsafe_allow_html=True)
+        for ln in lines:
+            key = f"lodge-week-{ln['rule']}"
+            st.button(ui._md(ln["words"]), key=key, type="tertiary",
+                      on_click=home._open_conflicts,
+                      args=(day.isoformat(), ln["keys"], "", f"This week: {ln['words'].removeprefix(WARN + ' ')}"))
+
+
+def _tomorrow(ctx: ui.Context, day: date, open_conf: pd.DataFrame, sets: dict) -> None:
+    nxt = day + timedelta(days=1)
+    head = "Tomorrow" if day == ui.today(ctx) else f"{nxt:%A}"
+    st.markdown(f"<div class='rb-rail-head'>{icons.icon('date')}{head}</div>", unsafe_allow_html=True)
+    conf = open_conf[open_conf["severity"] == "conflict"] if not open_conf.empty else open_conf
+    st.markdown(home.counts_html(home.next_day_tiles(ctx, ctx.events, nxt, conf), nxt, sets), unsafe_allow_html=True)
+    st.button(f"Open {head.lower() if head == 'Tomorrow' else head}", key="lodge_open_next", type="tertiary",
+              icon=":material/arrow_forward:", on_click=ui.set_day, args=(nxt,))
+
+
+# ---------------------------------------------------------------------------
+# The week strip
+# ---------------------------------------------------------------------------
+def week_words(row: dict) -> str:
+    """'Thu 24 · 12 bookings · ⚠︎ 1', 'Sun 27 · Nothing booked'."""
+    d = row["day"]
+    head = f"{d:%a} {d.day}"
+    if not row["bookings"] and not row["conflicts"]:
+        return f"{head} · Nothing booked"
+    out = f"{head} · {ui.plural(row['bookings'], 'booking')}"
+    return out + (f" · {WARN} {row['conflicts']}" if row["conflicts"] else "")
+
+
+def week_rows(ctx: ui.Context, monday: date, hits: pd.DataFrame) -> list[dict]:
+    """Monday to Sunday by the count line's own definitions (`counts`), so a day's numbers on the strip are the ones
+    the count line says when it is shown: its bookings (room bookings, lodge stays and vehicle trips, each booking
+    once) and its conflicts. [{"day", "bookings", "conflicts"}]"""
+    out = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        parts = counts(ctx, d, hits)
+        ids = {i_ for t in parts if t["kind"] != "conflicts" for i_ in (t.get("ids") or [])}
+        conf = next((int(t["n"]) for t in parts if t["kind"] == "conflicts"), 0)
+        out.append({"day": d, "bookings": len(ids), "conflicts": conf})
+    return out
+
+
+def _week_strip(ctx: ui.Context, day: date, hits: pd.DataFrame) -> None:
+    monday = day - timedelta(days=day.weekday())
+    rows = week_rows(ctx, monday, hits)
+    shown = next((i for i, r in enumerate(rows) if r["day"] == day), -1)
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_lodge_week"):
+        for i, row in enumerate(rows):
+            key = f"{WEEK_KEY}{i}"
+            words = week_words(row)
+            st.button(ui._md(words.replace(" ", ui.NBSP)), key=key, type="tertiary", width="content",
+                      on_click=ui.set_day, args=(row["day"],))
+            ui.name_button(key, f"{row['day']:%A, %B} {row['day'].day}: " + words.split(" · ", 1)[1]
+                           + (" (the day shown)" if i == shown else ""))
+    st.html("<style>"
+            f".st-key-{WEEK_KEY}{shown} button p {{ color:var(--rb-heading); font-weight:700; }}"
+            f".st-key-{WEEK_KEY}{shown} button {{ text-decoration:underline; text-underline-offset:.25em; }}"
+            "</style>")
+
+
+# ---------------------------------------------------------------------------
+# The page
+# ---------------------------------------------------------------------------
+def render(ctx: ui.Context) -> None:
+    day = ui.current_day(ctx)
+    today = ui.today(ctx)
+    home._toolbar(ctx, day)
+    if not (ctx.first_day <= day <= ctx.last_day):
+        st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
+                   f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
+    st.html(f"<style>{home.HOME_CSS}{CSS}</style>")
+    hits = lodge_hits(ctx)
+    sets: dict = {}  # the conflicts each count of conflicts on the page opens (home._conflicts_clicked)
+    _count_line(ctx, day, counts(ctx, day, hits))
+    window = ui.in_range(ctx.events, day - timedelta(days=1), day)
+    lanes = resday.lanes(window, ctx.snap.resources, day, turnovers=groupsplan.turnovers(ctx.events, day, day),
+                         hits=hits, now=_now(ctx), status_of=ctx.status)
+    free = resday.free(ctx.snap.resources, lanes)
+    items = _fix_items(ctx, day)
+    if ui.is_phone():
+        _fix_first(ctx, day, items)
+        _day_list(ctx, lanes, day, free)
+        home._todo_panel(ctx)
+        home._offered(ctx)
+        _tomorrow(ctx, day, hits, sets)
+        _this_week(ctx, hits, day)
+        home._rail_duty(ctx, day)
+        _week_strip(ctx, day, hits)
+    else:
+        main, rail = st.columns([2.2, 1], gap="large")
+        with main:
+            _day_grid(ctx, lanes, day, free)
+        with rail:
+            _fix_first(ctx, day, items)
+            _this_week(ctx, hits, day)
+            _tomorrow(ctx, day, hits, sets)
+            home._rail_duty(ctx, day)
+        home._todo_panel(ctx)
+        home._offered(ctx)  # in the place right under To do, offers or none (nothing under it moves)
+        _week_strip(ctx, day, hits)
+    st.session_state[home.CONF_SETS] = sets
+    ui.keep_day_in_address(day)
+    ui.board_clicks(PAGE)  # once: the grid's bars and the Tomorrow counts open Details through it
+    home._conflicts_clicked()  # ... and a count of conflicts its conflicts
+    home._show_conflicts(ctx, hits)
+    ui.show_details(ctx, PAGE)
