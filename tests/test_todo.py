@@ -728,9 +728,11 @@ FIRST_PART = {LEAD: "rb_hold_home_chips", PM: "rb_hold_home_chips", "Volunteer t
 
 
 def _top_keys(at) -> list[str]:
-    """The keys of the page's top-level parts, in the order drawn (the toolbar and the switcher left out)."""
+    """The keys of the page's top-level parts, in the order drawn (the toolbar and the switchers left out: the Program
+    switcher, and a Ski & Snowboard staff member's My day | Front desk, views/front_desk.py)."""
+    from roundup.views import front_desk
     keys = [str(getattr(at.main.children[i], "key", "") or "") for i in sorted(at.main.children)]
-    return [k for k in keys if k and k not in ("home_toolbar", "home_program_row")]
+    return [k for k in keys if k and k not in ("home_toolbar", "home_program_row", front_desk.ROW)]
 
 
 @pytest.mark.parametrize("role", [r for r in C.VIEW_ROLES if r != C.DISPLAY_ROLE])

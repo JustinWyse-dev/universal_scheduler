@@ -233,6 +233,53 @@ def test_conflicts_are_the_open_ones_that_day_touching_the_program():
     assert set(rec["conflict_keys"]) <= set(found["key"]) and eq["conflict_keys"] == [hit(["ic", "eq"]).key]
 
 
+def test_whole_center_counts_a_conflict_whose_department_has_no_lessons_that_day():
+    """cp2 #6: Whole center's chips and lines counted a conflict only under a program with lessons that day, so a
+    lodge room or a van double-booked on a day the Lodge and Equipment have no lessons (they never do) was in the
+    Conflicts pop-up and missing from every count. Now each department a conflict is about gets a line ("no
+    lessons", its conflicts), and the week strip and the chips count every conflict that day, one about no program
+    too (its bookings have none)."""
+    from roundup.views import chips
+    lodge = {"department": "Lodge", "source": "lodge", "event_type": "lodge stay", "code": ""}
+    van = {"department": "Equipment", "event_type": "vehicle", "code": ""}
+    nobody = {"department": "Unassigned", "event_type": "meeting", "code": ""}
+    evs = events(*rec_rows(),
+                 ev("Lodge Room 202 · Sample Family", f"{WED} 15:00", "2026-12-10 11:00", event_id="stay-1", **lodge),
+                 ev("Lodge Room 202 · Sample Group", f"{WED} 15:00", "2026-12-10 11:00", event_id="stay-2", **lodge),
+                 ev("Van 12 · Sample trip", f"{WED} 08:00", f"{WED} 12:00", event_id="van-1", **van),
+                 ev("Van 12 · Sample errand", f"{WED} 09:00", f"{WED} 10:00", event_id="van-2", **van),
+                 ev("Room hold", f"{WED} 13:00", f"{WED} 14:00", event_id="hold-1", **nobody),
+                 ev("Room hold", f"{WED} 13:00", f"{WED} 14:00", event_id="hold-2", **nobody))
+
+    def hit(rule: str, ids: tuple, subject: str) -> rules.Violation:
+        return rules.Violation(rule, "Double-booked", DAY, ids, subject, "Two bookings at once.")
+
+    found = rules.violations_frame([hit("room_double_booked", ("stay-1", "stay-2"), "Lodge Room 202"),
+                                    hit("vehicle_double_booked", ("van-1", "van-2"), "Van 12"),
+                                    hit("room_double_booked", ("hold-1", "hold-2"), "MPR3"),
+                                    hit("room_double_booked", ("ic", "pb"), "MPR2")])
+    statuses = readiness.statuses(evs)
+    lines = overview.program_lines(evs, statuses, found, DAY, None)
+    # Every program with lessons, then each department a conflict that day is about, in the departments' order.
+    assert [(r["program"], r["lessons"], r["conflicts"]) for r in lines] == [
+        ("Recreation", 4, 1), ("Equestrian", 1, 0), ("Equipment", 0, 1), ("Lodge", 0, 1)]
+    assert set(lines[-1]["ids"]["conflicts"]) == {"stay-1", "stay-2"}
+    assert overview.words(lines[-1]) == "Lodge today: no lessons · 1 conflict"
+    # One program picked: its own conflicts only, as before.
+    [rec] = overview.program_lines(evs, statuses, found, DAY, ["Recreation"])
+    assert rec["conflicts"] == 1
+    # The week strip and the chips: every conflict that day (4), the one about no program too.
+    [w] = overview.week(evs, statuses, found, DAY, days=1)
+    assert w["conflicts"] == len(set(found["key"])) == 4
+    total = chips.summed(lines, conflicts=overview.day_conflicts(found, DAY))
+    assert total["conflicts"] == 4 and set(total["conflict_keys"]) == set(found["key"])
+    assert {"hold-1", "hold-2", "van-1", "stay-2"} <= set(chips.ids_for(total, ["conflicts"]))
+    # Without the day's conflicts the chips count only the lines' (what Whole center showed before).
+    assert chips.summed(lines)["conflicts"] == 3
+    # Another day: nothing.
+    assert overview.program_lines(evs, statuses, found, date(2026, 12, 1), None) == []
+
+
 def test_a_hit_about_a_person_counts_for_their_own_program_as_on_conflicts():
     """The overview and Conflicts match a hit to programs with one helper (rulesettings.hit_departments): a rule
     about people counts for the person's own program too, whose manager answers for them."""

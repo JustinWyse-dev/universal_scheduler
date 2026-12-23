@@ -628,25 +628,40 @@ def test_an_admin_sees_no_volunteers_name_where_names_are_off(azure, monkeypatch
 def test_a_staff_member_roundup_cant_match_sees_nothing_of_the_center(azure, monkeypatch):
     """The cp2 review: signed in as a staff member whose address isn't on the shared calendars, Calendar showed the
     whole center (colleagues' bookings and time off, volunteers' names) with Download, and Conflicts had 48 items to
-    review. Their view holds nothing now, as a volunteer's does: the Calendar's download is empty and Conflicts has
-    nothing to review."""
-    import re
-
+    review. Their view holds nothing now, as a volunteer's does (ui.View.scope), and Calendar, Conflicts and My
+    schedule say why in the words Home and My availability use (my_schedule.UNMATCHED): no calendar, nothing to
+    review, and no file to download (a calendar file or a CSV, not even an empty one)."""
     from roundup import data, ui
+    from roundup.views.my_schedule import UNMATCHED
 
     from .test_approvals_count import captured_downloads
     snap = data.load_snapshot("sample")
     assert ui.staff_for_email(snap.staff, "pat.example@example.org") is None  # the fake sign-in matches nobody
     assert ui.View(role="Staff member").scope(snap.events, snap.staff).empty
     got = captured_downloads(monkeypatch)
-    at = azure("calendar", ["Roundup.Staff"], query={"day": "2026-12-09"})
-    assert "Viewing as Staff member" in _text(at)
-    files = [body for label, body in got if label == "Download CSV"]
-    assert files and all(len(body.decode("utf-8").strip().splitlines()) == 1 for body in files)  # the header only
-    at = azure("conflicts", ["Roundup.Staff"])
-    tiles = dict((name, int(n)) for n, name in re.findall(
-        r"<span class='rb-kpi-n'>(\d+)</span><span class='rb-kpi-label'>(?:\S+ )?([^<]+)</span>", _text(at)))
-    assert tiles.get("To review") == 0, tiles
+    for page in ("calendar", "conflicts", "my"):
+        at = azure(page, ["Roundup.Staff"], query={"day": "2026-12-09"})
+        assert "Viewing as Staff member" in _text(at), page
+        assert [str(i.value) for i in at.info] == [UNMATCHED], page
+        assert len([m for m in at.markdown if "<h1" in str(m.value)] + list(at.title)) == 1, page  # its title
+        assert "rb-kpi-n" not in _text(at) and not at.get("download_button"), page  # no tiles, no Download
+    assert got == []
+
+
+def test_a_volunteer_roundup_cant_match_gets_no_calendar_no_conflicts_and_the_same_words(azure, monkeypatch):
+    """A signed-in volunteer whose address matches nobody: Calendar and Conflicts stay closed to volunteers
+    (ui.MENU_HIDE, app.page_closed: "This page is for ..."), My schedule says my_schedule.UNMATCHED, and no page hands
+    over a file."""
+    from roundup.views.my_schedule import UNMATCHED
+
+    from .test_approvals_count import captured_downloads
+    got = captured_downloads(monkeypatch)
+    for page in ("calendar", "conflicts"):
+        at = azure(page, ["Roundup.Volunteer"])
+        assert "This page is for" in _shown(at) and "rb-kpi-n" not in _text(at), page
+    at = azure("my", ["Roundup.Volunteer"])
+    assert [str(i.value) for i in at.info] == [UNMATCHED]
+    assert got == []
 
 
 # ---------------------------------------------------------------------------

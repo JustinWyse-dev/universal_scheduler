@@ -1412,6 +1412,12 @@ def _picked() -> None:
 
 
 def render(ctx: ui.Context) -> None:
+    if ctx.view.role in ui.PERSONAL_ROLES and not ctx.view.staff_id:
+        # Signed in, but Roundup can't match them to a schedule: none of the center (ui.View.scope), and why.
+        from .my_schedule import UNMATCHED
+        page_help.title(PAGE, "Calendar")
+        st.info(UNMATCHED, icon=":material/link_off:")
+        return
     anchor, view = _anchor(ctx), _view()
     first, last = _range(view, anchor)
     phone = ui.is_phone()

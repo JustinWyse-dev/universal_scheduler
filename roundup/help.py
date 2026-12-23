@@ -46,7 +46,9 @@ HELP: dict[str, Help] = {
         "under Program (beside each, ✕ needs an instructor, ! needs people, ⚠︎ conflicts) or Whole center, where "
         "every program is a row, worst first. Lodge & operations opens on its rooms and vehicles, Group reservations "
         "on its groups and the volunteer team on the urgent spots to offer. Staff open on what they're on now and "
-        "next; volunteers on the spots the volunteer team asks them to pick up, or on their shift that day.",
+        "next; volunteers on the spots the volunteer team asks them to pick up, or on their shift that day. Ski & "
+        "Snowboard staff can switch Home to Front desk: the whole day's ski board, where they check instructors and "
+        "participants in.",
         ("Pick a chip above the day to see only those bookings. Each bar, row or count opens what it shows.",
          "In Fix first, Assign and publish puts the best fit on a booking right there, and Review in To approve "
          "opens what waits for your yes. The rest of To do is under the day.",
@@ -74,7 +76,8 @@ HELP: dict[str, Help] = {
     "programs": Help(
         "Each program's day and week: lessons, instructors, volunteers and horses.",
         ("Pick a program.",
-         "Click a booking for its details.",
+         "Click a booking for its details. On the ski Day tab, ski staff, the program manager and Leadership check "
+         "people in: tap a name when they arrive, and tap again to take it back.",
          "Use the tabs to compare the program's sheet with Outlook or Salesforce."),
         "The program sheets (ski, Equestrian), the shared Outlook calendars and Salesforce. Ski & Snowboard's Audit "
         "tab lists where Salesforce and the ski sheet disagree, as of each one's last import (program managers and "

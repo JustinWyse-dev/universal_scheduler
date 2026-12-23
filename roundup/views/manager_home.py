@@ -569,10 +569,12 @@ def _center(ctx: ui.Context, day: date, today: date, *, events: pd.DataFrame, ra
 
 
 def chip_row(ctx: ui.Context, program: str, day: date, open_conf: pd.DataFrame) -> dict:
-    """The chips' counts: one program's line for the day (overview.program_lines, as the switcher counts it), or for
-    Whole center every program's lines summed (chips.summed)."""
+    """The chips' counts: one program's line for the day (overview.program_lines, as the switcher and the week strip
+    count it), or for Whole center every program's lines summed (chips.summed), its conflicts every one open that
+    day (`open_conf` dated `day`), as the Conflicts pop-up lists them."""
     if program == WHOLE:
-        return chips.summed(todo.program_lines(ctx, day, open_conf, whole=True))
+        return chips.summed(todo.program_lines(ctx, day, open_conf, whole=True),
+                            conflicts=overview.day_conflicts(open_conf, day))
     rows = overview.program_lines(ctx.snap.events, ctx.statuses, open_conf, day, [program],
                                   volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
     return rows[0] if rows else chips.summed([], program)

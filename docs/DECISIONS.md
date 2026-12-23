@@ -282,7 +282,7 @@ answers, then moves to Decided with its date. **Who:** the owner (14 and 15 with
   (`ROUNDUP_BARN_CAT_EGGS`) to turn them off. Keep all five?
 - Email reminders: nothing is built and nothing sends. Once they're built, should they come from the Azure copy
   through NAC's mail, or from HandsOn Connect for volunteers?
-- Check-in: none.
+- Check-in: decided Dec 23, 2026 (Front-desk check-in, under [Decided](#decided)); its numbers are 39 to 41.
 
 ## Waiting for the owner's yes: Wave 13's defaults
 
@@ -427,6 +427,41 @@ Team day. The questions for the owner come after the defaults.
 - The volunteer team's board opens on the next 3 days (33). Is that the right window?
 - Lodge: should free rooms and vehicles stay on one line under the grid (34), or get rows of their own?
 
+## Waiting for the owner's yes: Wave 14's defaults
+
+Wave 14 (front-desk check-in, Dec 23, 2026) is built on the owner's Dec 23 answer (Front-desk check-in, under
+[Decided](#decided)) and on the defaults below, each marked TO CONFIRM in `roundup/config.py`. Each holds until the
+owner answers. **Who:** the owner, with the Ski & Snowboard team.
+
+### 39. How often a desk sees the other desks' taps
+
+- **Default:** every 30 seconds (`CHECKIN_REFRESH_SECONDS`): a board with check-in reads the taps made at other desks
+  that often while it is on screen (the ski Day tab, the ski program manager's Home or Front desk). A desk's own tap
+  shows at once.
+- **Why:** quick enough for two desks at one door, without redrawing the board under a finger.
+
+### 40. How long check-ins are kept
+
+- **Default:** today and yesterday (`CHECKIN_KEEP_DAYS`, 2), then deleted. Yesterday's marks show without buttons.
+- **Why:** check-in is for the morning's rush, not an attendance record. Keeping them longer would make one.
+
+### 41. The front desk's highlight on the ski sheet
+
+- **Default:** none listed (`SKI_DESK_FILLS` is empty). Once the ski team says which fill the desk marks arrivals
+  with on the ski sheet, Roundup reads that fill as no fill. Roundup never reads a highlight as a check-in.
+- **Why:** the sheet's other fills mean something (no instructor, needs a volunteer, offered, a session); the desk's
+  colour must never be read as one of them.
+
+### Questions for the owner (check-in)
+
+- Roles that can't check in see the ski board without check-in. Should they see its counts ("Instructors here 6 of
+  9") too?
+- An instructor is checked in once a day. Should a split shift (morning, then afternoon) ask again?
+- Offsite lessons (another resort) and group lessons with a head count: check in at the desk too, or leave them out?
+- After how many minutes past a lesson's start should someone not here be called a no-show, if ever?
+- Who works the desk: are they all on Roundup's staff list as Ski & Snowboard staff? A shared desk sign-in would need
+  its own role, which isn't built.
+
 ## Decided
 
 ### The quick fixes before the presentation
@@ -451,16 +486,36 @@ Team day. The questions for the owner come after the defaults.
   4. **Program managers' Home.** (a) The first picture: "lets start with your rec then confirm with them later".
      (b) The Ski & Snowboard and Equestrian managers land on their own boards: "yes". (c) "one at a time with a
      very, very clear switcher".
-  5. **Check-in** is an in-person, physical process: Roundup has none.
+  5. **Check-in** is an in-person, physical process: Roundup has none. (Narrowed on Dec 23, 2026: the front desk
+     checks people in on the ski day board; see Front-desk check-in, below.)
 - **What Roundup does:** Wave 12 builds on them. The volunteer team signs off every volunteer offer
   (`roundup/signoffs.py`, `roundup/views/signoff.py`); volunteers see only what the team offered and their own
   shifts; staff names show, with two settings per program (`roundup/privacy.py`, Staff & hours' "What your staff
   see"); program managers and Leadership see one program at a time with a "Program" switcher, the day first, and
-  the ski and Equestrian boards (`roundup/views/manager_home.py`). Nothing sends, and there is no check-in. The
-  defaults the answers left open are above (14 to 17).
+  the ski and Equestrian boards (`roundup/views/manager_home.py`). Nothing sends. The defaults the answers left open
+  are above (14 to 17).
 - **Where:** CLAUDE.md, the Home, Offered shifts and Privacy settings bullets. Tests: `tests/test_signoff.py`,
   `tests/test_team_signoff.py`, `tests/test_manager_home.py`, `tests/test_manager_boards.py`,
   `tests/test_my_day.py`, `tests/test_privacy.py`, `tests/test_boards.py`.
+
+### Front-desk check-in on the ski day board
+
+- **Decided:** Dec 23, 2026, by the owner, accepting the check-in design. It changes the Dec 22 answer 5 (Roundup
+  has no check-in): check-in stays in person, at the front desk, and the desk now marks it on Roundup's ski board.
+  - Check-in is in the one ski day view Roundup already draws: the Ski & Snowboard Day tab on Program schedules, the
+    ski program manager's Home and a ski staff member's Front desk are one board, with no page of its own.
+  - Ski & Snowboard staff, program managers with Ski & Snowboard in My programs (or none picked) and Leadership
+    check instructors and participants in. No new sign-in role.
+  - A ski staff member's Home has "My day | Front desk", and the desk's browser remembers which (a desk-mode flag
+    only, never a name or an id).
+  - Check-in never shows on the TV boards.
+  - Instructors checking themselves and their own participants in isn't built yet: the owner asked on Dec 23, 2026
+    for it in a later wave.
+- **What Roundup does:** Wave 14 (`roundup/checkin.py`, `roundup/views/checkin_view.py`,
+  `roundup/views/front_desk.py`; store table `check_ins`). A tap is kept in Roundup only, with no name, and goes to
+  no other system. Its numbers wait for the owner's yes (39 to 41).
+- **Where:** CLAUDE.md, the Front-desk check-in bullet and ground rule 6. Tests: `tests/test_checkin.py`,
+  `tests/test_checkin_store.py`, `tests/test_checkin_board.py`, `tests/test_front_desk.py`.
 
 ### Who may act on Conflicts
 

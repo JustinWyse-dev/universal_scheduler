@@ -450,7 +450,8 @@ def render(ctx: ui.Context) -> None:
         _agenda(ctx, events, staff_id, first, last, gone=given_up(ctx, staff_id, first, last))
         if not events.empty:
             st.download_button(
-                "Add these to my calendar (.ics)", to_ics(events, f"{C.APP_NAME} – {name}").encode("utf-8"),
+                "Add these to my calendar (.ics)",
+                to_ics(events, f"{C.APP_NAME} – {name}", roster=ctx.roster, plans=ctx.plans).encode("utf-8"),
                 file_name=f"roundup-my-schedule-{first:%Y%m%d}.ics", mime="text/calendar", key="my_ics",
                 on_click="ignore", icon=":material/download:",
                 help="Opens in Outlook, Google Calendar or a phone. It's a copy: download it again after changes.")

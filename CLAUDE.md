@@ -30,7 +30,10 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    `ui.SOON_DAYS` days, `ui.on_soon`). The browser remembers "View as" and My programs for the next visit
    (`roundup/prefs.py`, cookie `rb_view`: role and program keys only, never a name or a staff id); the address
    wins, the TV board's display role is never remembered, and with sign-in on only My programs is (tests:
-   `tests/test_my_programs.py`). Home's Changed since you looked keeps when this browser last opened Home in cookie
+   `tests/test_my_programs.py`). A Ski & Snowboard staff member's Home view, My day or Front desk, is kept the same
+   way in cookie `rb_desk` (`prefs.DESK_COOKIE`: "1" or "0", a desk-mode flag only, never a name or a staff id), with
+   sign-in on too, since it is a view and not a role; `?desk=1` or `?desk=0` wins, and the session keeps a pick
+   (`front_desk.SAVED`; tests: `tests/test_front_desk.py`). Home's Changed since you looked keeps when this browser last opened Home in cookie
    `rb_seen` (`roundup/seen.py`): a Utah minute only, never a name, a staff id, a role or a page. On Azure
    (`ROUNDUP_AUTH=azure`, `roundup/auth.py`) the role comes from the person's Microsoft Entra app role and "View
    as" is locked, except for an admin (app role `Roundup.Admin`, `auth.is_admin`), who may view as any role or
@@ -45,9 +48,10 @@ every command in docs must work in PowerShell, using `.\.venv\Scripts\python.exe
    or an admin while admin viewing is on, sees the board, and a signed-in board page sends the same one-way
    tag. A staff member or volunteer Roundup can't match to a schedule (signed in, address not on the
    shared calendars) sees `my_schedule.UNMATCHED` ("We couldn't match you to a schedule yet; the Roundup
-   administrator can link you.") on Home, My schedule and My availability: never a picker of other
-   people's schedules or a calendar file, and Conflicts shows them no colleague's hours, days off or time
-   off (`ui.View.scope_violations`). Ski lessons' My days (`ski_instructor.whose`) is the signed-in person's
+   administrator can link you.") on Home, My schedule, My availability, Calendar and Conflicts: never a picker of
+   other people's schedules, a download or a calendar file; their `ui.View.scope` is empty, as an unmatched
+   volunteer's is, so no page shows them a colleague's bookings, hours, days off or time off
+   (`ui.View.scope_violations`; tests: `tests/test_auth.py`, `tests/test_cp2_privacy.py`). Ski lessons' My days (`ski_instructor.whose`) is the signed-in person's
    on Azure (`&me=` is ignored), else View as's person, else `&me=<staff id>` in sample mode only; someone
    Roundup can't match gets `my_schedule.UNMATCHED` there. Either way the role decides what may change in
    Roundup's own store, nothing more. See `docs/AZURE_DEPLOY.md`.
@@ -96,7 +100,10 @@ counts ("2 of 3 volunteers"). An admin's "View as" follows the same switch: with
 `View.hide_name`). Home's timeline, Conflicts' lines and the program week cards (`ui.glance`) follow the same
 switch: with it off they count ("2 volunteers"). Staff & hours (`views/staff.py`) lists staff only: volunteers
 are one counted line under the filters, never a row, a name, hours or pay. Never on the TV board, in exports,
-in screenshots or in committed files.
+in screenshots or in committed files. A download (`ui.downloads`: CSV and .ics; My schedule's .ics too) names staff
+only, counts volunteers in its own `volunteers` column and writes the notes as Details shows them with names off
+(`ui.export_frame`, `ics.to_ics(roster=, plans=)`, `people.shown_notes`), so it never names a volunteer, in any
+mode, nor anyone who said they can't make it.
 
 **Status colors (approved Dec 16, 2026).** One status per event, from `roundup/readiness.py`
 (`status_of`), colors from `roundup/theme.py`: red "No instructor" (filled, ✕) beats orange "Needs
@@ -425,9 +432,12 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `_MANAGER_TABS`); a `?tab=` naming one opens the first tab. A volunteer doesn't get Equestrian's Volunteer spots
   or Ski & Snowboard's Volunteer shifts either (`programs._VOLUNTEER_HIDDEN`; owner answer 1, Dec 22, 2026: no list
   of spots the volunteer team hasn't offered them); an address naming either opens the first tab, and staff members
-  keep both. Home draws two boards from here: `ski_day_board(ctx, day, page=, key=)` (the ski Day tab under its day
-  bar; `key` goes right after each widget key's `ski_`, `_after_ski`, so `SHORT_STRIP_CSS` styles both copies) and
-  `eq_day_sheet(ctx, day)` (Equestrian's Day sheet). The Volunteers board counts
+  keep both. On duty & time off (`cal=staff`) is the planners' own: a staff member or volunteer doesn't get it, and
+  an address naming it opens their own program (`programs._may_open`, `_PLANNER_CALS`); every board they see keeps
+  their own time off only (`programs._own_time_off_only`), and a card's hover text is `people.shown_notes`, never the
+  raw notes. Home draws two boards from here: `ski_day_board(ctx, day, page=, key=)` (the ski Day tab under its day
+  bar; `key` goes right after each widget key's `ski_`, `_after_ski`, so `SHORT_STRIP_CSS` styles every copy; it
+  carries Front-desk check-in, below) and `eq_day_sheet(ctx, day)` (Equestrian's Day sheet). The Volunteers board counts
   (one row per booking, each day's volunteers and a daily total) and names nobody. A week puts 7, 4, 2 or
   1 days to a row by the room it has (`WEEK_CSS`). Tests: `tests/test_programs_board.py`,
   `tests/test_programs_people.py`.
@@ -481,7 +491,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   or staff); only with a shift offered in Roundup on it does it say to pick it up on Home and show Home's
   short address: `TV_HOME_ADDRESS` (env `ROUNDUP_TV_HOME_ADDRESS`), else the board's own address (with
   sample data or sign-in on only), never this computer's. Settings `TV_*` and `SKI_TV_*` in `config.py`. Only
-  instructor names and rider initials may appear on it. Tests: `tests/test_tv.py`, `tests/test_ski_tv.py`.
+  instructor names and rider initials may appear on it, and check-in never shows on either TV board (owner, Dec 23,
+  2026). Tests: `tests/test_tv.py`, `tests/test_ski_tv.py`.
 - **Ski lessons** (`views/ski_instructor.py`, `/ski-instructor`; `?view=ski-instructor` switches there after
   `ui.context`, never in the `?board=` block, and `&me=` goes along in sample mode with sign-in off only):
   read-only, phone first. It is in Staff member's Today after Programs, under More pages for the other roles, and
@@ -494,12 +505,37 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   or a volunteer's name; time off is counted, never named; it opens no Details (Details would show notes and
   volunteers). Nothing on it writes. With real data it shows one line until `C.SKI_INSTRUCTOR_VIEW_REAL` (env
   `ROUNDUP_SKI_INSTRUCTOR_VIEW`) is on. Tests: `tests/test_ski_instructor.py`.
+- **Front-desk check-in** (owner, Dec 23, 2026; `roundup/checkin.py`, pure; `views/checkin_view.py`; store table
+  `check_ins`, `Roundup_Check_In__c`, right `check_in`): one ski day view, in `programs.ski_day_board`, so the ski Day
+  tab, the ski program manager's Home picture and a ski staff member's Front desk (`views/front_desk.py`, the "My day
+  | Front desk" switch under Home's toolbar) are one board. Who: Leadership, a program manager with Ski & Snowboard in
+  My programs (or none picked), and a staff member whose staff-list department is Ski & Snowboard and who isn't a
+  volunteer (`checkin.may_check_in`, `checkin.own_department`; the store checks it too); everyone else sees the board
+  as before. Today only, on Utah's clock: "Check in" under an instructor's name or a participant's initials
+  (`checkin.slots`) reads "✓ Here 9:02 AM", and a second tap or Undo takes it back, no confirm box; a double tap or
+  two desks keep the first time (`Store.check_in` answers `CHECK_IN_SAME`). Taps go through one click component
+  (`rb_checkin_clicks`); the bar counts "Instructors here 6 of 9 · Participants here 11 of 14", "Only who isn't here
+  yet" moves no row under the finger until the next refresh, and after a lesson's start an unmarked person reads
+  "10 min past start" in grey. A fragment reads the other desks' taps every `C.CHECKIN_REFRESH_SECONDS` (30, TO
+  CONFIRM; `checkin_view.no_timer` while the Day tab is closed). Stored: day, program, lesson key
+  (`checkin.lesson_keys`), kind, slot (a staff id or a place, never initials), in or out, time, role, by_admin; no
+  name, note or reason; one audit line naming nobody; kept `C.CHECKIN_KEEP_DAYS` (2, TO CONFIRM), then deleted
+  (`Store.prune_check_ins`). No `Store.version()` bump, not in the fingerprint, `Store.last_change` or Your changes
+  (`store.QUIET_TABLES`); never on the TV boards, in exports, the ski sheet or Salesforce, and the sample plants
+  none. A desk highlight on the sheet is never a check-in: `C.SKI_DESK_FILLS` (TO CONFIRM) read as no fill
+  (`sources/ski.fill_of`). Instructors checking themselves and their own participants in isn't built yet (a later
+  wave). Tests: `tests/test_checkin.py`, `tests/test_checkin_store.py`, `tests/test_checkin_board.py`,
+  `tests/test_front_desk.py`.
 - **Roundup's own store and plans**: `roundup/store.py` (SQLite tables shaped like future Salesforce
   objects; `RIGHTS` says which "View as" role may change what, and every write checks it and lands in
   `audit_log`, whose `by_admin` column marks an admin's change; since Dec 21, 2026 Leadership may do what a
   program manager may, for every program, except make import files, set instructor levels or ask for
   availability; Wave 12 added the tables `offer_asks`, right `sign_off`, the volunteer team's, and
-  `privacy_settings`, right `privacy`: Offered shifts and Privacy settings, below). `Store.change_booking` saves
+  `privacy_settings`, right `privacy`: Offered shifts and Privacy settings, below; Wave 14 `check_ins` and right
+  `check_in`, Front-desk check-in above). An Undo removes only the row it saved (`store.saved_row` / `same_row`,
+  `Store.remove(expect=)`), else says "Nothing left to undo: it was changed or taken back since." and its done line
+  loses Undo (`assign.still_saved`, `assign.forget_undone`); ids are never given again (AUTOINCREMENT; an older file
+  is rebuilt when it opens, `Store._never_reuse_ids`). `Store.change_booking` saves
   Change this booking (below) in one transaction, every row in the audit log, all drafts or all published; its
   kinds are `store.CHANGE_KINDS` (`<kind>_off` takes someone or something off, `volunteers_needed`), and Roundup
   never marks a booking cancelled or confirmed. A store file from an older
@@ -750,7 +786,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   managers (owner answer 4a). Whole center (`CENTER_PICTURES`) is the center board (`views/center_home.py` on
   `roundup/center.py`): "Programs today, worst first", a scoreboard row per program with lessons (Lessons, ✕ No
   instructor, ! Need people, ⚠︎ Conflicts, ? Unknown, ✓ Ready; each count a button that opens its bookings, the
-  conflicts every program's in Home's Conflicts pop-up; buttons `home-sb-<program>-<kind>`), the day By program
+  conflicts every program's in Home's Conflicts pop-up; buttons `home-sb-<program>-<kind>`), then a row per other
+  department a conflict that day is about (Lodge, Equipment: "no lessons", its conflicts; `overview.program_lines`
+  with no programs), so Whole center's chips count every conflict open that day, one about no program too
+  (`chips.summed(..., conflicts=overview.day_conflicts(...))`), as the Conflicts pop-up lists them, the way one
+  program's chips and week strip count its own (tests: `tests/test_overview.py`); the day By program
   (`ui.day_timeline`, a row per program, overlapping bookings as one block), Time blocks or List beside the rail
   (Leadership's starts with Only Leadership decides, To do's lead-approve row), then "Next 14 days" (a table, the
   five programs with most problems, then Everything else, each cell opening its bookings); on a phone the programs
@@ -768,15 +808,18 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   in their program in the next 7 days they're free for, with "I can take this". To do: at most 2 rows of what the
   page doesn't already show. Under the day: "Working in <department> today" (`assistant.working`, never a volunteer
   or anyone on time off; counted with `coworkers` off), "Manager on duty", and for Equestrian staff only the session
-  sheet's "Equestrian manager on duty". Tests: `tests/test_my_day.py`, `tests/test_personal_home.py`.
+  sheet's "Equestrian manager on duty". A Ski & Snowboard staff member gets "My day | Front desk" right under the
+  toolbar (`front_desk.offered`, the same people `checkin.own_department` lets check in): Front desk is the whole
+  day's ski board with check-in (Front-desk check-in, above), remembered per browser (rule 6). Tests:
+  `tests/test_my_day.py`, `tests/test_personal_home.py`, `tests/test_front_desk.py`.
 - **A volunteer's Home** (`views/volunteer_day.py`): Spots that need you (the open offers made to them, which only
   the volunteer team makes; "! Urgent", Pick it up and No thanks in `home_spots_list`), then Your next shift (a card:
   who leads it, other volunteers counted, Confirmed or "? Not confirmed yet", Confirm and Can't make it while it
   waits, Add to my calendar: that one shift as a calendar file, no notes and nobody's name; Details); on a day with
   a shift of theirs that isn't over, that shift's card comes first, from the click after an answer under the spots
   (`volunteer_day._answered_here`: nothing moves under a click). Then To do without the spots, Your shifts (two
-  weeks, Confirm all) and whom to ask. No check-in, and nothing sends (owner answers 2 and 5). Tests:
-  `tests/test_my_day.py`, `tests/test_personal_home.py`.
+  weeks, Confirm all) and whom to ask. Checking yourself in isn't built yet, and nothing sends (owner answers 2 and
+  5). Tests: `tests/test_my_day.py`, `tests/test_personal_home.py`.
 - **Lodge & operations' and Group reservations' Homes**: `views/lodge_home.py` opens on one count line (room
   bookings, lodge stays, vehicle trips, conflicts, each opening what it counts), then the resource day
   (`roundup/resday.py`, pure: each room, lodge room and vehicle with something that day a lane, problems first, its
@@ -998,7 +1041,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   only a button decides). Approve and Decline
   show only for people in My programs ("Not in My programs" otherwise; anyone when none are picked), and the
   store refuses a program manager's Approve or Decline for anyone else (`store.decides_for`, `NOT_IN_PROGRAMS`;
-  the pages pass `team=avail.team(...)`). "Publish the N drafts" on Assignments publishes
+  the pages pass `team=avail.team(...)`); so does every other availability write: a program manager's time off for
+  someone outside My programs is asked for ("Ask for time off", then waits), and weekly hours and My availability say
+  who changes them. An answer sent again replaces the one waiting (`store._replace_waiting`), and time off asked for
+  twice is asked once (`assign.already_off`). "Publish the N drafts" on Assignments publishes
   only the drafts that count; the rest are under "Other drafts", each with its own Publish. Leadership
   approves too (Dec 21, 2026): its count is every program's, Approve and Decline show for anyone, and what it
   approves counts at once. Tests: `tests/test_approvals_count.py`.

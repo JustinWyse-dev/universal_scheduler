@@ -406,3 +406,31 @@ def test_a_staff_member_or_volunteer_is_shown_their_own_whatever_the_address_say
         assert not any(names()[other] in plain(h) for h in h1s(at))
         assert at.button_group(key=my.SPAN_KEY).value == my.TWO_WEEKS  # the address picked nothing for them
         assert at.query_params.get("person") == other  # left as it was: never rewritten to their own id
+
+
+def test_my_calendar_file_reads_the_notes_as_details_does(monkeypatch):
+    """The .ics under My schedule passes the staff list and Roundup's plans (ics.to_ics(roster=, plans=)), as the
+    Calendar's download does: nobody who said in Roundup they can't make a booking is named back on it by a note
+    line, and no volunteer is named, in any mode."""
+    from roundup import people
+
+    from .test_approvals_count import captured_downloads
+    seen: list = []
+    real = my.to_ics
+
+    def spy(events, cal_name, roster=None, plans=None):
+        seen.append((roster, plans))
+        return real(events, cal_name, roster=roster, plans=plans)
+
+    monkeypatch.setattr(my, "to_ics", spy)
+    got = captured_downloads(monkeypatch)
+    evs = seeded()
+    sid = next(s for s in staff_ids() if not booked(evs, s, NOW.date(), NOW.date() + timedelta(days=13)).empty)
+    at = open_as(monkeypatch, "my", STAFF, view_person=sid)
+    assert errors(at) == []
+    [(roster, plans)] = seen
+    assert isinstance(roster, people.Roster) and plans is not None
+    [body] = [b for label, b in got if str(label).startswith("Add these to my calendar")]
+    text = body.decode("utf-8")
+    volunteers = [names()[v] for v in staff_ids(volunteers=True)]
+    assert not [n for n in volunteers if n in text or people.short_name(n) in text]

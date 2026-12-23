@@ -17,7 +17,7 @@ import pytest
 from roundup import config as C
 from roundup import planning, rules, todo, ui
 from roundup.store import Store
-from roundup.views import day_panel, home, manager_home, team_day, team_home
+from roundup.views import center_home, day_panel, home, manager_home, team_day, team_home
 
 from .conftest import ev, events, person, staff_df
 from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
@@ -414,7 +414,13 @@ def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
     options = [o.replace(ui.NBSP, " ") for o in at.segmented_control(key=manager_home.KEY).options]  # on screen
     marked = 0
     for program, row in board.items():
-        [label] = [o for o in options if o == program or o.startswith(f"{program} · ")]
+        found = [o for o in options if o == program or o.startswith(f"{program} · ")]
+        if not found:
+            # A department with no lessons this week (Lodge, Equipment) is on the board only for a conflict that day
+            # (overview.program_lines), so the chips' count is every conflict that day; its name still opens it.
+            assert not row.get("lessons") and row.get("conflicts"), (program, row)
+            continue
+        [label] = found
         if n := row.get("no_instructor"):
             marked += 1
             words = "needs" if n == 1 else "need"
@@ -428,6 +434,25 @@ def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
     assert f"{program} today" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "")
     assert at.session_state["home_view"] == "Team day"
     assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
+
+
+def test_a_department_on_the_board_only_for_a_conflict_opens_on_home(monkeypatch):
+    # The sample's Sunday of week A: a lodge room double-booked, and Lodge has no lessons (overview.program_lines
+    # gives it a row of its own, so Whole center counts every conflict that day). Its name opens it as any other.
+    day = date(2026, 12, 13)
+    at = open_as(monkeypatch, "home", LEAD, {"day": day.isoformat()})
+    assert errors(at) == []
+    found = {p: row for p, row in _board(at).items() if not row.get("lessons") and row.get("conflicts")}
+    assert "Lodge" in found, _board(at)
+    at.button(key=center_home.count_key("Lodge", "name")).click().run()
+    assert errors(at) == []
+    assert at.session_state[manager_home.KEY] == "Lodge"
+    # Kept a choice while it is picked (a segmented control, or a select box past MOST_SEGMENTS choices).
+    [switch] = [w for w in (*at.segmented_control, *at.selectbox) if w.key == manager_home.KEY]
+    assert str(switch.options[-2]).startswith("Lodge") and switch.options[-1] == WHOLE
+    title = html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
+    assert "Lodge \u00b7 Sunday, December 13" in title, title
+    assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS["Lodge"]
 
 
 def test_program_schedules_opens_on_the_program_picked_on_home(monkeypatch):

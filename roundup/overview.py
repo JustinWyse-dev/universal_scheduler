@@ -95,26 +95,36 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
       lists their events as the rules name them, hidden Salesforce twins included: open the conflicts
       themselves by conflict_keys.
 
-    `programs` are department names, shown in that order. Empty: every program with lessons that day.
+    `programs` are department names, shown in that order. Empty: every program with lessons that day, then every
+    other department a conflict that day is about (Lodge, Equipment: "no lessons" and its conflicts), so Whole
+    center's lines count each conflict that day that is about a program.
     """
     day = pd.Timestamp(day).date()
-    day_events = _on_day(events, day) if events is not None and not events.empty else None
-    if day_events is None or day_events.empty:
-        return [_row(p) for p in (programs or [])]
+    have = events is not None and not events.empty
+    day_events = _on_day(events, day) if have else None
+    hits = day_conflicts(violations, day)
+    named = {i for v in hits for i in v["event_ids"]}
+    by_id = ({ev["event_id"]: ev for ev in events[events["event_id"].isin(named)].to_dict("records")}
+             if named and have else {})
+    about = [rulesettings.hit_departments(v, by_id, staff) for v in hits]  # each hit's programs, in order
     statuses = statuses or {}
-    raw = {ev["event_id"]: ev for ev in day_events.to_dict("records")}
+    if day_events is None or day_events.empty:
+        raw, found, lessons, off = {}, {}, [], {}
+    else:
+        raw = {ev["event_id"]: ev for ev in day_events.to_dict("records")}
+        found = twins.pairs(day_events)
+        lessons = [ev for ev in twins.fold(day_events).to_dict("records") if is_lesson(ev)]
+        off = _time_off(day_events)
 
     def status(eid: str) -> readiness.Status:
         return statuses.get(eid) or readiness.status_of(raw[eid], volunteer_ids)
 
-    found = twins.pairs(day_events)
-    lessons = [ev for ev in twins.fold(day_events).to_dict("records") if is_lesson(ev)]
-    names = list(programs) if programs else _order(list(dict.fromkeys(ev["department"] for ev in lessons
-                                                                       if ev["department"])))
-    off, is_away = _time_off(day_events), _away_test(away, day)
-    hits = _conflicts(violations, day)
-    named = {i for v in hits for i in v["event_ids"]}
-    by_id = {ev["event_id"]: ev for ev in events[events["event_id"].isin(named)].to_dict("records")} if named else {}
+    if programs:
+        names = list(programs)
+    else:
+        names = _order(list(dict.fromkeys(ev["department"] for ev in lessons if ev["department"])))
+        names += _order([d for d in dict.fromkeys(d for ds in about for d in ds) if d not in names])
+    is_away = _away_test(away, day)
     rows = []
     for name in names:
         row = _row(name)
@@ -140,8 +150,8 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
                 people_off |= gone
                 row["ids"]["on_time_off"].append(eid)
         row["on_time_off"], row["off"] = len(people_off), sorted(people_off)
-        for v in hits:
-            if name in rulesettings.hit_departments(v, by_id, staff):
+        for v, depts in zip(hits, about):
+            if name in depts:
                 row["conflicts"] += 1
                 row["conflict_keys"].append(v["key"])
                 row["ids"]["conflicts"] += [i for i in v["event_ids"] if i not in row["ids"]["conflicts"]]
@@ -164,8 +174,9 @@ def _time_off(day_events: pd.DataFrame) -> dict[str, list[tuple]]:
     return out
 
 
-def _conflicts(violations: pd.DataFrame | None, day: date) -> list[dict]:
-    """Each conflict dated `day`: its key, rule_id, subject and event ids (what hit_departments reads)."""
+def day_conflicts(violations: pd.DataFrame | None, day: date) -> list[dict]:
+    """Each conflict dated `day`: its key, rule_id, subject and event ids (what hit_departments reads). The tile's
+    own count of a day's conflicts is how many keys these have (Whole center's chips, the week strip)."""
     if violations is None or violations.empty:
         return []
     v = violations[violations["severity"] == "conflict"] if "severity" in violations.columns else violations
@@ -216,14 +227,19 @@ def week(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame |
     """One dict per day for `days` days from `first`: {"day", "lessons", "no_instructor", "need_people", "ready",
     "conflicts"}. Each day is program_lines for that day, summed over `programs` (None: every program with lessons
     that day), so its counts are the program lines' own, except that a conflict two programs share counts once
-    (as Home's conflicts tile counts it; each of their lines counts it). A day with nothing on it is all zeros."""
+    (as Home's conflicts tile counts it; each of their lines counts it). With no `programs`, conflicts is every
+    conflict dated that day (day_conflicts), one about no program too, as Whole center's chips count them. A day
+    with nothing on it is all zeros."""
     first = pd.Timestamp(first).date()
     out = []
     for i in range(days):
         day = first + pd.Timedelta(days=i)
         rows = program_lines(events, statuses, violations, day, programs, volunteer_ids=volunteer_ids, staff=staff)
         sums = {k: sum(int(r[k]) for r in rows) for k in WEEK_KEYS}
-        sums["conflicts"] = len({key for r in rows for key in r["conflict_keys"]})
+        keys = {key for r in rows for key in r["conflict_keys"]}
+        if not programs:
+            keys |= {v["key"] for v in day_conflicts(violations, day)}
+        sums["conflicts"] = len(keys)
         out.append({"day": day, **sums})
     return out
 

@@ -1273,6 +1273,11 @@ def render(ctx: ui.Context) -> None:
     with page_help.title_row("rb_title_conflicts"):
         st.markdown("<h1>Conflicts</h1>", unsafe_allow_html=True, anchors=False)
         page_help.button(PAGE)
+    if ctx.view.role in ui.PERSONAL_ROLES and not ctx.view.staff_id:
+        # Signed in, but Roundup can't match them to a schedule: no colleague's hits (ui.View.scope), and why.
+        from .my_schedule import UNMATCHED
+        st.info(UNMATCHED, icon=":material/link_off:")
+        return
     assign.show_done()
     if "conf_dates" not in st.session_state:  # the page opened afresh: what was decided here before is old news
         st.session_state.pop(JUST, None)

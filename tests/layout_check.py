@@ -63,7 +63,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
 BROWSERS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -117,6 +117,11 @@ FULL = [
     # The TV boards: the Display role, and the lobby and ski boards on a TV.
     (["display"], ["home"], ["1366"], ["default"]),
     (["display"], ["board:tv", "board:ski-tv"], ["1920"], ["default"]),
+    # Front-desk check-in: a ski staff member's Front desk (the staff persona teaches ski), a ski program manager's
+    # Home (its ski board) and Leadership's ski Day tab, at more sizes and settings.
+    (["staff"], ["home?desk=1"], ["375", "768", "1366"], ["default", "xlarge", "dark+contrast"]),
+    (["manager"], ["home?programs=ski"], ["375", "1366"], ["default", "xlarge"]),
+    (["leadership"], ["programs:ski/Day"], ["768", "1366"], ["xlarge", "dark+contrast"]),
 ]
 
 
@@ -228,6 +233,8 @@ class Load:
     @property
     def name(self) -> str:
         page = self.page + (f"/{self.extra['cal']}" if "cal" in self.extra else "")
+        more = {k: v for k, v in self.extra.items() if k != "cal"}
+        page += f"?{urlencode(more)}" if more else ""
         return f"{self.role} {page}{(':' + self.only) if self.only else ''} {self.size} {self.setting}"
 
 
@@ -245,6 +252,8 @@ def build_plan(app: App, sweeps: list[tuple]) -> list[Load]:
             specs = app.menus[role] if pages == ["all"] else pages
             for spec in specs:
                 page, _, only = spec.partition(":")
+                page, _, query = page.partition("?")  # "home?desk=1": more of the address
+                more = dict(parse_qsl(query))
                 if page == "board":
                     targets = [("board", {"board": only}, "")]
                 elif page not in app.pages:
@@ -257,9 +266,9 @@ def build_plan(app: App, sweeps: list[tuple]) -> list[Load]:
                     bad = [c for c in cals if c not in app.calendars]
                     if bad:
                         raise SystemExit(f"Unknown program {bad[0]!r}. Programs: {', '.join(app.calendars)}")
-                    targets = [("programs", {"cal": c}, tab) for c in cals]
+                    targets = [("programs", {"cal": c, **more}, tab) for c in cals]
                 else:
-                    targets = [(page, {}, only)]
+                    targets = [(page, more, only)]
                 for size in sizes:
                     if size not in SIZES:
                         raise SystemExit(f"Unknown width {size!r}. Widths: {', '.join(SIZES)}")
@@ -2167,7 +2176,8 @@ def parse_args(argv=None):
     ap.add_argument("--roles", default="all", help="?as= roles, comma separated, or all (default)")
     ap.add_argument("--pages", default="all", help="page keys, comma separated, or all (default: every page in the "
                     "role's menu). A page may name one state: home:List, calendar:Week, programs:ski, "
-                    "programs:ski/Season, conflicts:default (only the state it opens on), board:tv")
+                    "programs:ski/Season, conflicts:default (only the state it opens on), board:tv; and more of its "
+                    "address: home?desk=1, home?programs=ski")
     ap.add_argument("--widths", default="1366", help="375, 768, 1280, 1366, 1366x768, 1366@125, 1920 (comma separated)")
     ap.add_argument("--settings", default="default", help="default, large, xlarge, contrast, dark, readable, targets, "
                     "motion, lists, compact; join with + (dark+contrast); comma separated")

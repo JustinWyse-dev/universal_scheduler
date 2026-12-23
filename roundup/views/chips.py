@@ -59,9 +59,11 @@ def kinds_of(row: dict) -> list[str]:
     return [k for k in KINDS if int(row.get(k) or 0)]
 
 
-def summed(rows: list[dict], program: str = "Whole center") -> dict:
+def summed(rows: list[dict], program: str = "Whole center", conflicts=()) -> dict:
     """The day's program lines as one (Whole center's chips): each count summed, the ids joined, conflicts the number
-    of distinct conflicts (one two programs share counts once)."""
+    of distinct conflicts (one two programs share counts once). `conflicts`: every conflict that day
+    (overview.day_conflicts), so a conflict no line counts (its bookings have no program) counts too, its bookings
+    opening with the rest: the chip then says what the conflicts tile always said, every conflict open that day."""
     keys = ("lessons", *KINDS, "on_time_off")
     out = {"program": program, **{k: 0 for k in keys}, "ids": {k: [] for k in (*keys, "lessons")},
            "conflict_keys": []}
@@ -71,6 +73,10 @@ def summed(rows: list[dict], program: str = "Whole center") -> dict:
                 out[k] += int(r.get(k) or 0)
             out["ids"][k] = list(dict.fromkeys([*out["ids"][k], *(r.get("ids", {}).get(k) or [])]))
         out["conflict_keys"] = list(dict.fromkeys([*out["conflict_keys"], *(r.get("conflict_keys") or [])]))
+    for v in conflicts:
+        if v["key"] not in out["conflict_keys"]:
+            out["conflict_keys"].append(v["key"])
+            out["ids"]["conflicts"] = list(dict.fromkeys([*out["ids"]["conflicts"], *v["event_ids"]]))
     out["conflicts"] = len(out["conflict_keys"])
     return out
 
