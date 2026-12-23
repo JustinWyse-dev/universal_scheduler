@@ -11,7 +11,9 @@ day, who else in their program is working, and what's coming up.
   off), then the manager on duty. The Equestrian session sheet's manager on duty is a line of its own, labeled, and
   only an Equestrian staff member sees it. Never a colleague's hours, time off, availability or level.
 
-No check-in, nothing sends, and "Can't make it" asks no reason (To do's own buttons, views/answer.py).
+Nobody checks themselves in, and nothing sends (owner answers 2 and 5); "Can't make it" asks no reason (To do's own
+buttons, views/answer.py). A Ski & Snowboard staff member's Home has My day and Front desk (views/front_desk.py): the
+whole day's ski board, where the front desk checks people in.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ import streamlit as st
 
 from .. import assistant, people, planning, privacy, rules, ui
 from ..sources import equestrian
-from . import answer, home
+from . import answer, front_desk, home
 
 PAGE = home.PAGE
 SKIP_TYPES = ("time off", "banner", "closure")  # never "now" or "next": not something a person is on
@@ -251,6 +253,12 @@ def _after_day(ctx: ui.Context, day: date) -> None:
 
 def render(ctx: ui.Context) -> None:
     """A staff member's Home: Now and next on a day they work, then To do (everything on it), their day, who else
-    is working, Coming up."""
-    home._personal(ctx, top=_now_card, after_day=_after_day, details=False)
+    is working, Coming up. A Ski & Snowboard staff member gets "My day | Front desk" above it, and on Front desk the
+    whole day's ski board (views/front_desk.py)."""
+    desk = front_desk.offered(ctx)
+    if desk and front_desk.chosen(ctx) == front_desk.FRONT_DESK:
+        front_desk.render(ctx)
+        return
+    home._personal(ctx, top=front_desk.with_switch(_now_card) if desk else _now_card, after_day=_after_day,
+                   details=False)
     ui.show_details(ctx, PAGE)  # each booking's words and Details open it here
