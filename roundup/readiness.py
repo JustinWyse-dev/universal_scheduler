@@ -193,6 +193,53 @@ def place(ev) -> str:
 _JOINED = r"\s*(?:[·\-–—&,/+]|\band\b)\s*"
 
 
+def _program_codes(code) -> list[str]:
+    """A booking's program codes as Roundup knows them: "IC/TB" -> ["IC", "TB"], "SSH" -> ["SS"]."""
+    parts = [p.strip() for p in str(code or "").split("/")]
+    return [C.PROGRAM_CODE_ALIASES.get(p, p) for p in parts if p]
+
+
+def program_name(code) -> str:
+    """The program a code names, in words: "AR" -> "Archery", "SSH" -> "Snowshoeing", "IC/TB" -> "Indoor Climbing"
+    (a code with a slash: its first part). '' for a code Roundup doesn't know."""
+    codes = _program_codes(code)
+    return str(C.PROGRAMS[codes[0]]["name"]) if codes and codes[0] in C.PROGRAMS else ""
+
+
+def programs_said(code) -> str:
+    """Every program a code names, in words: "AR" -> "Archery", "NS/SSH" -> "Nordic Skiing and Snowshoeing"; ''
+    when Roundup doesn't know one of them."""
+    codes = _program_codes(code)
+    names = [str(C.PROGRAMS[c]["name"]) for c in codes if c in C.PROGRAMS]
+    if not codes or len(names) != len(codes):
+        return ""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# A title that starts with its program code: the code (letters, or codes joined by "/"), then " - ", " – ", " · ",
+# ": " or nothing else ("AR - Morning Group", "PB - Q.M.", "NS/SSH - Ridge Middle", "AR").
+_CODE_TITLE_RE = re.compile(r"^(?P<code>[A-Z]{2,4}(?:/[A-Z]{2,4})*)(?:(?:\s+[-–·]\s+|:\s+)(?P<rest>\S.*)|\s*)$")
+
+
+def named_title(ev) -> str:
+    """The booking's title with its program code said in words, for Home's pictures: "AR - Morning Group" ->
+    "Archery · Morning Group", "PB - Q.M." -> "Pickleball · Q.M.", "AR" -> "Archery"; codes joined by "/" name
+    each program ("Nordic Skiing and Snowshoeing · Ridge Middle"). Only a title that starts with the booking's own
+    program code (ev['program_code'], an alias such as SSH for SS too) changes: one that already names its program,
+    starts with another code ("SOAR · J.S."), has no code or a code Roundup doesn't know stays exactly as it is.
+    Initials are never touched. Takes a dict or a row."""
+    title = str(ev.get("title") or "")
+    own = _program_codes(ev.get("program_code"))
+    found = _CODE_TITLE_RE.match(title.strip())
+    if not own or not found or _program_codes(found.group("code")) != own:
+        return title
+    name = programs_said(ev.get("program_code"))
+    if not name:
+        return title
+    rest = found.group("rest")
+    return f"{name} · {rest.strip()}" if rest else name
+
+
 def program_and_people(ev, w: dict[str, list[str]]) -> tuple[str, list[str]]:
     """The title without the lesson's initials it names ("Ski lesson" for "Ski lesson · K.M. & T.R."), and the
     participants to show after the instructor (initials, a head count): each once, so never one the title still
@@ -273,13 +320,14 @@ def _not_away(teach: list[str], ev, roster: people.Roster | None) -> list[str]:
 
 
 def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = False, when: str = "",
-              teach_limit: int = 2, roster: people.Roster | None = None) -> list[str]:
+              teach_limit: int = 2, roster: people.Roster | None = None, named: bool = False) -> list[str]:
     """The pieces of a card, in order. `when` is the time text ('' when the calendar shows its own).
     `roster`: so the volunteers named (`vol_names`) include anyone who picked up a spot in Roundup, and an
     instructor on time off isn't listed as teaching: the card counts them instead ("1 instructor on time
     off"), never naming them or giving a reason. Nobody the title names is named again after it
-    (people.named_in: "Glen Glissade OFF", never "… · Glen G.")."""
-    title, part = program_and_people(ev, w)
+    (people.named_in: "Glen Glissade OFF", never "… · Glen G."). `named`: the title with its program code said in
+    words (named_title, Home's pictures); the Calendar, the boards and Details keep the booking's own title."""
+    title, part = program_and_people({**dict(ev), "title": named_title(ev)} if named else ev, w)
     gone = len(away_mod.who(ev)) if st.applies else 0
     teach = [t for t in (w.get("teach") or []) if t]
     teach = _not_away(teach, ev, roster) if gone else teach

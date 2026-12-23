@@ -1,0 +1,121 @@
+"""Changed since you looked: a rail part for Home listing Roundup's own changes to a Home's bookings since this
+browser last opened Home (roundup/seen.py keeps that time, only a minute, in the browser's rb_seen cookie).
+
+The changes are the audit log's lines about bookings (assign.your_changes with everyone=True: every role's, not
+only this one's), newest first, each in the log's own words (a volunteer is "A volunteer", never named, and no
+reason is ever kept) and each opening its booking in Details. When Roundup read the schedules again after then, one
+line says so. Nothing here writes to Roundup's store: seen.mark saves the time in the browser, last.
+
+It imports nothing from home.py, which calls it (the lead wires it into the Homes: W4, W5).
+Tests: tests/test_changed_since.py.
+"""
+from __future__ import annotations
+
+import html
+from datetime import date, timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .. import data, icons, people, rules, seen
+from .. import ui
+from . import assign
+
+LIMIT = 5  # the newest changes listed; the rest are "and N more" (styles: ui.py, ".rb-chg")
+
+
+def when_words(at, today: date) -> str:
+    """'10:12 AM' today, 'Yesterday 4:05 PM', else 'Mon Dec 21, 4:05 PM'."""
+    at = pd.Timestamp(at)
+    t = rules.fmt_time(at)
+    if at.date() == today:
+        return t
+    if at.date() == today - timedelta(days=1):
+        return f"Yesterday {t}"
+    return f"{at:%a %b} {at.day}, {t}"
+
+
+def since_words(since, today: date, first: bool) -> str:
+    """'midnight' on a first visit (or since today's midnight), else when_words of the time ('8:00 AM')."""
+    since = pd.Timestamp(since)
+    if first or (since.date() == today and since.hour == 0 and since.minute == 0):
+        return "midnight"
+    words = when_words(since, today)
+    return words[:1].lower() + words[1:] if words.startswith("Yesterday") else words
+
+
+def _volunteer_free(text: str, ctx: ui.Context) -> str:
+    """The log's words never name a volunteer; a guard all the same: any volunteer's name becomes "A volunteer"."""
+    out = str(text or "")
+    staff = ctx.snap.staff
+    if staff is None or staff.empty or not out:
+        return out
+    vols = staff[staff["staff_id"].isin(set(ctx.volunteer_ids))]
+    for name in vols["name"].astype(str):
+        for said in dict.fromkeys((name, people.short_name(name))):
+            if said and said in out:
+                out = out.replace(said, "A volunteer")
+    return out
+
+
+def changes(ctx: ui.Context, since, *, scope_ids=None, now=None) -> list[dict]:
+    """The audit log's lines about bookings at or after `since`, every role's, newest first: each with "at",
+    "summary" and "event_id" (a booking Roundup still has). `scope_ids`: only those bookings (None: every one)."""
+    lines = assign.your_changes(ctx, now=now, since=since, everyone=True)
+    keep = None if scope_ids is None else {str(i) for i in scope_ids}
+    out = []
+    for line in lines:
+        eid = str(line.get("event_id") or "")
+        if not eid or (keep is not None and eid not in keep):
+            continue
+        out.append({"at": pd.Timestamp(line["at"]), "summary": _volunteer_free(line.get("summary"), ctx),
+                    "event_id": eid})
+    return out
+
+
+def body_html(ctx: ui.Context, day: date, *, since, first: bool, scope_ids=None, limit: int = LIMIT,
+              now=None) -> str:
+    """The part's HTML (no h2): its rail head, the newest `limit` changes, "and N more", the line saying Roundup read
+    the schedules again, or the all-clear."""
+    now = pd.Timestamp(now if now is not None else data.mountain_now())
+    today = now.date()
+    found = changes(ctx, since, scope_ids=scope_ids, now=now.to_pydatetime())
+    head = "Changed today" if first else "Changed since you looked"
+    out = [f"<div class='rb-rail-head'>{icons.icon('time')}{html.escape(head)} ({len(found)})</div>"]
+    if found:
+        items = []
+        for c in found[:limit]:
+            ev = ctx.by_id.get(c["event_id"], {})
+            title = str(ev.get("title") or "")
+            heading = f"{title} · {when_words(c['at'], today)}" if title else when_words(c["at"], today)
+            summary = assign.full_stop(c["summary"]) if c["summary"] else (title or "A booking changed")
+            items.append(f"<li><span class='rb-chg-when'>{html.escape(ui.keep_together(when_words(c['at'], today)))}"
+                         f"</span><button type='button' class='rb-chg'{ui.open_attr([c['event_id']], heading)}>"
+                         f"{html.escape(summary)}</button></li>")
+        out.append(f"<ul class='rb-chg-list'>{''.join(items)}</ul>")
+        if len(found) > limit:
+            out.append(f"<p class='rb-chg-note'>and {len(found) - limit} more</p>")
+    try:
+        read_at = pd.Timestamp(getattr(ctx.snap, "refreshed_at", None) or None)
+    except (ValueError, TypeError):
+        read_at = None
+    if read_at is not None and not pd.isna(read_at) and read_at > pd.Timestamp(since) and read_at <= now:
+        out.append(f"<p class='rb-chg-note'>Roundup read the schedules again at "
+                   f"{html.escape(ui.keep_together(when_words(read_at, today)))}.</p>")
+    if not found:
+        words = since_words(since, today, first)
+        out.append(f"<p class='rb-chg-note'>✓ Nothing changed in Roundup since "
+                   f"{html.escape(ui.keep_together(words))}.</p>")
+    return "".join(out)
+
+
+def changed_since(ctx: ui.Context, day: date, *, key: str, scope_ids=None, limit: int = LIMIT) -> None:
+    """Draw Changed since you looked for a Home's rail, in one box that keeps its height while drawn again
+    (rb_hold_changed_<key>). Each line opens its booking in Details (the page's ui.board_clicks hands the click on).
+    Saves this browser's look (seen.mark) last."""
+    since = seen.since(ctx)
+    first = seen.first_visit()
+    with st.container(key=f"rb_hold_changed_{key}"):
+        st.markdown(body_html(ctx, day, since=since, first=first, scope_ids=scope_ids, limit=limit),
+                    unsafe_allow_html=True)
+        seen.mark(ctx)

@@ -67,7 +67,7 @@ def test_a_lessons_initials_come_once_wherever_its_people_are_listed():
     rec = _record(ctx, "les-1")
     assert ui.glance(rec, ctx, limit=3) == "Sawyer T. · Vol: Remy A."
     bar = ui._single("ski", rec, ctx)
-    assert bar["label"] == "Ski lesson · W.D. · Sawyer T. · Vol: Remy A."
+    assert bar["label"] == "✓ Ski lesson · W.D. · Sawyer T. · Vol: Remy A."  # its status mark leads (Wave 13)
     said = {
         "timeline label": bar["label"], "timeline hover": f"{bar['tip_title']} · {bar['tip_more']}",
         "Conflicts' line": ui.event_line(rec, ctx),
@@ -79,8 +79,8 @@ def test_a_lessons_initials_come_once_wherever_its_people_are_listed():
     for where, text in said.items():
         assert text.count("W.D.") == 1, (where, text)
     # Each shorter label too: the initials once, or (with no room for them) not at all.
-    assert bar["fits"] == ["Ski lesson · W.D. · Sawyer T. · Vol: Remy A.", "Ski lesson · W.D. · Sawyer T.",
-                           "Ski lesson · W.D.", "Ski lesson"]
+    assert bar["fits"] == ["✓ Ski lesson · W.D. · Sawyer T. · Vol: Remy A.", "✓ Ski lesson · W.D. · Sawyer T.",
+                           "✓ Ski lesson · W.D.", "✓ Ski lesson"]
     # The people after the title never carry the initials, in words, Markdown or HTML.
     for style in ("text", "md", "html"):
         after_title = ui.glance(rec, ctx, limit=3, style=style)
@@ -116,14 +116,17 @@ def test_two_riders_in_a_title_come_once_each_and_the_title_without_them_says_wh
     for where, text in said.items():
         assert text.count("K.M.") == 1 and text.count("T.R.") == 1, (where, text)
     assert "Ski lesson" in said["Calendar hover"].splitlines()  # never "Ski lesson & T.R." left behind
-    assert bar["fits"][-2:] == ["Ski lesson · K.M. & T.R.", "Ski lesson"]
+    assert bar["fits"][-2:] == ["✓ Ski lesson · K.M. & T.R.", "✓ Ski lesson"]
 
 
-def test_a_title_of_a_code_and_initials_steps_down_to_the_code_and_start():
-    """"PB - Q.M." without its initials is "PB", which says less than "PB 9:00": the code and start come next."""
+def test_a_title_of_a_code_and_initials_steps_down_to_the_program_and_start():
+    """"PB - Q.M." says its program in words, "Pickleball · Q.M." (Wave 13); without its initials it is "Pickleball",
+    which says less than "Pickleball 9:00": the program and start come next, then its name, and the code only as the
+    last resort inside the bar (never after it)."""
     ctx = _ctx(_lesson(event_id="les-1", title="PB - Q.M.", code="PB"))
     inside, after = ui.label_steps(ui._single("rec", _record(ctx, "les-1"), ctx))
-    assert inside[-3:] == after == ["PB - Q.M.", "PB 9:00", "PB"]
+    assert inside[-5:] == ["✓ Pickleball · Q.M.", "✓ Pickleball 9:00", "✓ Pickleball", "Pickleball", "PB"]
+    assert after == inside[-5:-1]
 
 
 def test_what_the_title_doesnt_say_still_shows():
@@ -169,7 +172,7 @@ def _draw(monkeypatch, ctx: ui.Context, setting: Settings | None = None, now: st
 
 SPARE = 8  # the least room a label keeps from its bar's edges, and from the next bar on its row, in pixels
 CROWD = ["sawyer-tamarack", "indy-talus", "rowan-sage", "blake-mesa", "remy-aspen", "hollis-birch"]
-EVERYONE = "Ski lesson · W.D. · Sawyer T., Indy T., Rowan S. +1 · Vol: Remy A., Hollis B."
+EVERYONE = "✓ Ski lesson · W.D. · Sawyer T., Indy T., Rowan S. +1 · Vol: Remy A., Hollis B."
 
 
 def _kind(layer: dict) -> str:
@@ -229,9 +232,11 @@ def test_a_narrow_bar_with_a_long_label_shows_a_shorter_one_inside_it(monkeypatc
     key = next(r["key"] for r in _rows(spec) if r["s"].endswith("09:00:00"))
     for width in (320, 560, 700, 900, 1100, 1400, 1900, 2600):
         _check(_placed(spec, width))
-    # At 700 px the hour-long bar is about 64 px: the program code and start, inside it.
+    # At 700 px the hour-long bar is about 64 px: only the program code fits inside it (its last resort); a little
+    # wider, the title without the rider's initials.
     one = next(b for b in _placed(spec, 700) if b["row"]["key"] == key)
-    assert (one["inside"], one["after"]) == ("SS 9:00", "")
+    assert (one["inside"], one["after"]) == ("SS", "")
+    assert next(b for b in _placed(spec, 1100) if b["row"]["key"] == key)["inside"] == "✓ Ski lesson"
     # Where the bar has the room, everyone on it.
     wide = (ui.text_px(EVERYONE) + 2 * SPARE + 20) * 11
     assert next(b for b in _placed(spec, wide) if b["row"]["key"] == key)["inside"] == EVERYONE
@@ -242,9 +247,11 @@ def test_a_wider_chart_shows_more_and_each_shorter_label_in_turn(monkeypatch):
     boxes call it), then the code and start, then the code: each one in turn as the chart narrows, and never a
     longer one at a narrower width."""
     spec = _draw(monkeypatch, _ctx(_lesson("09:00", "12:00", event_id="les-1", staff=CROWD)))
-    order = [EVERYONE, "Ski lesson · W.D. · Sawyer T., Indy T. +2 · Vol: Remy A., Hollis B.",
-             "Ski lesson · W.D. · Sawyer T. +3 · Vol: Remy A. +1", "Ski lesson · W.D. · Sawyer T. +3",
-             "Ski lesson · W.D.", "Ski lesson", "SS 9:00", "SS"]
+    # The program's name and start ("✓ Snowshoeing 9:00", the code in this test) is longer than "✓ Ski lesson" here,
+    # so it never comes up: the code is the last resort.
+    order = [EVERYONE, "✓ Ski lesson · W.D. · Sawyer T., Indy T. +2 · Vol: Remy A., Hollis B.",
+             "✓ Ski lesson · W.D. · Sawyer T. +3 · Vol: Remy A. +1", "✓ Ski lesson · W.D. · Sawyer T. +3",
+             "✓ Ski lesson · W.D.", "✓ Ski lesson", "SS"]
     seen: list[str] = []
     for width in range(60, 4000, 5):
         b = _placed(spec, width)[0]
@@ -330,4 +337,6 @@ def test_the_hover_text_keeps_what_a_shorter_label_leaves_out(monkeypatch):
     row = _rows(spec)[0]
     assert row["What"] == f"{ui.status_text('hold')} · Ski lesson · W.D."
     assert row["More"] == "The Ranch · Sawyer T. · Vol: Remy A."
-    assert row["t0"] == f"{row['What']} · Sawyer T. · Vol: Remy A."
+    # The label says its program and status after the hold's words; the hover text keeps the booking's own title.
+    assert row["t0"] == f"{ui.status_text('hold')} · ✓ Ski lesson · W.D. · Sawyer T. · Vol: Remy A."
+    assert row["Status"] == "✓ Ready"  # the hover text's first line: the status in words

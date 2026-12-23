@@ -15,7 +15,7 @@ import pandas as pd
 
 from . import config as C
 from . import needs as needs_mod
-from . import rules, twins
+from . import readiness, rules, twins
 
 SHOWN_TYPES = (*C.PROGRAM_EVENT_TYPES, "offering", "camp", "training", "meeting")
 GROUP_OVER = 3  # more than this many items from one calendar in one block: show a count instead
@@ -69,13 +69,16 @@ def block_of(ev, all_blocks: list[Block]) -> str:
 
 
 def _short(ev) -> str:
+    """What an item says: its program in words and its group ("Archery · Afternoon Group",
+    readiness.programs_said); the code only when Roundup knows no name for it."""
     code = ev.get("program_code") or ""
     if ev["source"] != "outlook" or not code:
         return ev["title"]  # sheet, Salesforce and GoMeddo titles already say what it is
     rest = ev.get("group_name") or ev["title"]
     if code and rest.startswith(code):
         rest = rest[len(code):].lstrip(" -–·")
-    return f"{code} · {rest}" if code and rest else (rest or ev["title"])
+    name = readiness.programs_said(code) or code
+    return f"{name} · {rest}" if rest else (name or ev["title"])
 
 
 def build(events: pd.DataFrame, day: date, conflict_ids: set[str] | None = None) -> dict:

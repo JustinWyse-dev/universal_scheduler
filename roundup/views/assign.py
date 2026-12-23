@@ -1744,7 +1744,8 @@ CHANGES_NOTE = ("Volunteers are never named here, and no reason for time off is 
 EVENT_TABLES = ("assignments", "confirmations", "shift_offers", "help_offers", "volunteer_needs", "offer_asks")
 
 
-def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = None) -> list[dict]:
+def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = None, *, since=None,
+                 everyone: bool = False) -> list[dict]:
     """What was changed in Roundup as this role (ctx.view.role; an admin's change made viewing as it too, its words
     ending "(admin)"), newest first: today's, or this week's from Monday, by Utah's clock. Never a line stamped
     after now (the sample's seed plants some ahead of its clock). Each is an audit-log line (at, action, table_name,
@@ -1754,12 +1755,16 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     "Assign and publish" adds a draft and publishes it in one click: that is one change, said once ("Published:
     …"), so the draft's own line is left out when its publish follows within SAME_CLICK. Change this booking saves
     several parts as one (Store.change_booking: a line per part, each with the whole change's words): said once, its
-    "undo" the first part and "also" the rest, so one Undo takes back all of it (_undo_change)."""
+    "undo" the first part and "also" the rest, so one Undo takes back all of it (_undo_change).
+    `since` (a time): the lines at or after it, in place of the span's start (Changed since you looked,
+    views/changed.py). `everyone`: every role's lines, not only this role's."""
     if ctx.store is None:
         return []
     now = now or data.mountain_now()
     first = datetime.combine(now.date() - timedelta(days=now.weekday() if span == CHANGE_SPANS[1] else 0), time(0, 0))
-    log = ctx.store.rows("audit_log", role=ctx.view.role)
+    if since is not None:
+        first = pd.Timestamp(since).to_pydatetime()
+    log = ctx.store.rows("audit_log") if everyone else ctx.store.rows("audit_log", role=ctx.view.role)
     if log.empty:
         return []
     log = log.assign(at=pd.to_datetime(log["at"], errors="coerce"))

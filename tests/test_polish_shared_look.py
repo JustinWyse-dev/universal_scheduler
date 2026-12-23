@@ -711,7 +711,8 @@ def test_a_timeline_label_fits_inside_its_bar_in_pixels_and_never_runs_into_the_
     assert ui.fit_expr("R", 2, "t", "wt") == "R >= datum.wt0 ? datum.t0 : R >= datum.wt1 ? datum.t1 : ''"
     assert (after["encoding"]["x"]["field"], after["mark"]["dx"]) == ("e", ui.LABEL_GAP)
     assert after["mark"]["limit"] == {"expr": f"max(1, {room_after} + {ui.LABEL_END - 2})"}
-    assert after["mark"]["text"] == {"expr": f"{room} >= datum.wmin ? '' : {ui.fit_expr(room_after, 3, 'a', 'wa')}"}
+    # After the bar: its title and its short form, never the bare code (only a last resort inside, Wave 13).
+    assert after["mark"]["text"] == {"expr": f"{room} >= datum.wmin ? '' : {ui.fit_expr(room_after, 2, 'a', 'wa')}"}
     for layer in (inside, after):
         assert "text" not in layer["encoding"]  # the label is picked per bar, never a fixed string cut to "…"
     rows = {r["key"]: r for d in spec["datasets"].values() for r in d if "t0" in r}

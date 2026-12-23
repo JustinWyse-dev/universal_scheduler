@@ -45,6 +45,9 @@ def test_participants_are_initials_groups_or_counts_never_names():
     assert group == ["Sample Charter Academy"]
     offering = people.participants(_ev(event_type="offering", booked=12.0, capacity=15.0, waitlisted=2.0))
     assert offering == ["12 of 15 +2 waitlist"]
+    # A count alone says what it counts (Wave 13): "8 booked", or "about 8 people" for a group estimate.
+    assert people.participants(_ev(booked=8.0)) == ["8 booked"]
+    assert people.participants(_ev(booked=8.0, status="estimate")) == ["about 8 people"]
     assert people.participants(_ev(event_type="staff shift")) == []
 
 

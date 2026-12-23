@@ -1681,6 +1681,14 @@ html, body {{ font-variant-emoji: text; }}
   .rb-meta {{ gap:.25rem .6rem; }} }}
 .rb-rail-head {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; color:var(--rb-heading); font-size:1rem;
   margin:.1rem 0 .35rem 0; display:flex; align-items:center; gap:.2rem; }}
+/* Changed since you looked (views/changed.py): one line per change, its time then its words, each opening Details. */
+ul.rb-chg-list {{ list-style:none; margin:0 0 .4rem 0; padding:0; }}
+ul.rb-chg-list li {{ margin:0 0 .35rem 0; padding:0; line-height:1.45; color:var(--rb-ink); }}
+ul.rb-chg-list .rb-chg-when {{ color:var(--rb-muted); font-size:.84rem; white-space:nowrap; margin-right:.35rem; }}
+button.rb-chg {{ background:none; border:0; margin:0; padding:0; font:inherit; color:var(--rb-link); white-space:normal;
+  text-align:left; text-decoration:underline; text-underline-offset:.15em; cursor:pointer; line-height:inherit; }}
+button.rb-chg:hover {{ text-decoration-thickness:2px; }}
+p.rb-chg-note {{ margin:0 0 .4rem 0; line-height:1.45; color:var(--rb-muted); }}
 /* To do (Home): the bottom line, then one row per thing to do, each at least 2.5rem tall. Today's and late
    ones get an accent edge; the words ("due today", "2 days late") say it too. */
 .rb-todo-sum {{ color:var(--rb-ink); font-weight:600; margin:.1rem 0 .55rem 0; line-height:1.45; }}
@@ -1958,6 +1966,11 @@ button.rb-who.rb-yc-what {{ font-weight:400; }}
   color:var(--rb-muted); margin:.6rem 0 .1rem 0; }}
 .rb-calhead {{ font-family:{C.HEADING_FONT_STACK}; font-weight:700; font-size:1rem; color:var(--rb-heading);
   margin:.1rem 0 .2rem 0; }}
+/* The day as a list (day_list), on today: where now is, a navy rule with the time ("Now, 10:43 AM"). */
+.rb-list-now {{ display:flex; align-items:center; gap:.5rem; margin:.15rem 0 .35rem 0; color:var(--rb-heading);
+  font-weight:700; font-size:.84rem; }}
+.rb-list-now::after {{ content:""; flex:1 1 auto; border-top:2px solid var(--rb-heading); }}
+.rb-list-now span {{ white-space:nowrap; }}
 .rb-allday-row {{ display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; margin:.1rem 0 .5rem 0; }}
 .rb-allday-label {{ font-size:.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
   color:var(--rb-muted); margin-right:.3rem; }}
@@ -2738,9 +2751,19 @@ def header(ctx: Context) -> None:
                   f"here is a real person or reservation.'>{icons.icon('info')}Sample data</span>"
                   "<span class='rb-sr'>: invented names and bookings, not real people or reservations.</span>")
     times = data.source_times(snap)
-    # Its dates and times never split across lines ("Jan 11," / "2027"): keep_together.
-    bits = [f"<strong>Data as of {html.escape(keep_together(fmt_stamp(snap.refreshed_at)))}</strong>"]
-    if window:
+    phone = is_phone()
+    # Its dates and times never split across lines ("Jan 11," / "2027"): keep_together. On a phone the header is one
+    # line (Sample data, Data as of, Viewing as): data from today says only its time ("Data as of 12:00 AM"), and the
+    # dates covered and where a source stops early show on a computer only. The out-of-date banner shows on both.
+    stamp = fmt_stamp(snap.refreshed_at)
+    if phone:
+        try:
+            ts = pd.Timestamp(snap.refreshed_at)
+            stamp = rules.fmt_time(ts) if ts.date() == data.mountain_today() else stamp
+        except (ValueError, TypeError):
+            pass
+    bits = [f"<strong>Data as of {html.escape(keep_together(stamp))}</strong>"]
+    if window and not phone:
         bits.append(html.escape(keep_together(window)))
         early = stops_early(snap, times, ctx.view.programs)
         if early:
@@ -4143,12 +4166,15 @@ def status_chip(st_: readiness.Status | None, conflict: bool = False) -> str:
     return out
 
 
-def card_text(ev, ctx: Context, *, when: str = "", names: bool = False, sep: str = " · ") -> str:
+def card_text(ev, ctx: Context, *, when: str = "", names: bool = False, sep: str = " · ",
+              named: bool = False) -> str:
     """time · program · status · instructor · participants · volunteers · place, plus "⚠ Conflict".
-    `names`: list confirmed volunteers by name where the rules allow it (Day, Agenda, details)."""
+    `names`: list confirmed volunteers by name where the rules allow it (Day, Agenda, details). `named`: the
+    program said in words ("Archery · Morning Group", readiness.named_title), for Home's pictures and rows; the
+    Calendar, the boards and Details keep the booking's own title."""
     st_ = ctx.status(ev)
     bits = readiness.card_bits(ev, who(ev, ctx), st_, vol_names=names and ctx.volunteer_names_ok, when=when,
-                               roster=ctx.roster)
+                               roster=ctx.roster, named=named)
     if ev["event_id"] in ctx.conflict_ids:
         bits.insert(min(len(bits), (2 if when else 1) + int(st_.applies)), "⚠︎ Conflict")
     return sep.join(bits)
@@ -4732,15 +4758,110 @@ def cluster_label(evs: list[dict]) -> str:
     return ", ".join(parts) + (" and more" if len(kinds) > 2 else "")
 
 
+CONFLICT_SIGN = "\u26a0\ufe0e"  # ⚠︎, drawn as text (never the emoji)
+# The marks a bar on Home's pictures may carry, each named once under the chart (MARKS_KEY).
+MARKS_KEY = (f"✕ no instructor · ! needs people · {CONFLICT_SIGN} conflict · ? staffing unknown · ✓ ready")
+# Each status's look on the Timeline (bar_look): no instructor filled red with white words, needs people an orange
+# border 2.5 px wide, the rest as the calendar draws them. A conflict adds a dashed outline in its own color.
+NEEDS_BORDER_PX = 2.5
+
+
+def bar_look(it: dict, cal_swatch: dict[str, str], ink: str) -> dict:
+    """A Timeline bar's colors for its look, in the page's theme (dark and high contrast too, as pal() reads them):
+    {"fill", "stroke", "sw" (stroke width), "ink" (its words inside)}. No instructor: the status's red fill and white
+    words; needs people: the status's orange border, NEEDS_BORDER_PX wide; anything else the calendar's own."""
+    look = it.get("look") or ""
+    out = {"fill": cal_swatch["fill"], "stroke": cal_swatch["bar"], "sw": 1.0, "ink": ink}
+    if look in (readiness.NO_INSTRUCTOR, readiness.NEEDS):
+        c = theme.status_colors(look, is_dark(), settings().contrast)
+        if look == readiness.NO_INSTRUCTOR:
+            out.update(fill=c["fill"], stroke=c["border"], ink=c["text"])
+        else:
+            out.update(stroke=c["border"], sw=NEEDS_BORDER_PX)
+    return out
+
+
+def bar_marks(evs: list[dict], ctx: Context | None) -> tuple[readiness.Status | None, bool]:
+    """(the loudest status, any in a conflict) for a bar's bookings, as the Calendar's chips count them: each
+    booking's status from the session (ctx.status) and the day's conflict ids (ctx.conflict_ids, a hidden twin's
+    conflict on the row that shows it). (None, False) with no context."""
+    if ctx is None or not hasattr(ctx, "status"):
+        return None, False
+    sts = [x for x in (ctx.status(e) for e in evs) if x.applies]
+    worst = min(sts, key=lambda x: readiness.RANK[x.key]) if sts else None
+    conflicts = getattr(ctx, "conflict_ids", set()) or set()
+    return worst, any(e["event_id"] in conflicts for e in evs)
+
+
+def mark_of(st_: readiness.Status | None, conflict: bool) -> str:
+    """The mark a bar leads with: '✕' no instructor, '!' needs people, '?' staffing unknown, '✓' ready, none for
+    cancelled or anything not staffed; '⚠︎' beside it for a conflict ('✕ ⚠︎')."""
+    status = st_.icon if st_ is not None and st_.applies and st_.key != readiness.CANCELLED else ""
+    return " ".join(x for x in (status, CONFLICT_SIGN if conflict else "") if x)
+
+
+def _conflict_words(ids, ctx: Context | None) -> str:
+    """'⚠︎ Conflict: Find cover for …' (rules.headline of the first open conflict on these bookings)."""
+    try:
+        v = active_violations(ctx)
+    except Exception:  # noqa: BLE001 - a stand-in context with no violations
+        v = pd.DataFrame()
+    want = set(ids) | set(ctx.kept_ids(ids) if hasattr(ctx, "kept_ids") else ())
+    if not v.empty:
+        for hit in v.to_dict("records"):
+            if want & set(hit.get("event_ids") or ()):
+                return f"{CONFLICT_SIGN} Conflict: {rules.headline(hit, ctx.snap.events)}"
+    return f"{CONFLICT_SIGN} Conflict"
+
+
+def status_words(evs: list[dict], ctx: Context | None) -> str:
+    """The hover text's first line: the status in words ('✕ No instructor', '! Needs 2 volunteers'), then
+    '⚠︎ Conflict: ' and what to do about it; '' when there is nothing to say."""
+    worst, conflict = bar_marks(evs, ctx)
+    chip = worst.chip if worst is not None and worst.key != readiness.CANCELLED else ""
+    ids = [e["event_id"] for e in evs]
+    return " · ".join(x for x in (chip, _conflict_words(ids, ctx) if conflict else "") if x)
+
+
+def _marked(text: str, mark: str) -> str:
+    return f"{mark} {text}" if mark and text else text
+
+
+def _cluster_words(evs: list[dict], ctx: Context | None) -> str:
+    """What a counted bar holds, then its worst problem and how many have it: '6 ski lessons · ✕ 2 need an
+    instructor', '3 lessons · ! 1 needs people' (cluster_label without a problem)."""
+    what = cluster_label(evs)
+    if ctx is None or not hasattr(ctx, "status"):
+        return what
+    sts = [x for x in (ctx.status(e) for e in evs) if x.applies and x.problem]
+    if not sts:
+        return what
+    worst = min(sts, key=lambda x: readiness.RANK[x.key])
+    n = sum(1 for x in sts if x.key == worst.key)
+    words = (f"{'needs' if n == 1 else 'need'} an instructor" if worst.key == readiness.NO_INSTRUCTOR
+             else f"{'needs' if n == 1 else 'need'} people")
+    return f"{what} · {worst.icon} {n} {words}"
+
+
 def _cluster(cal: str, evs: list[dict], ctx: Context | None = None) -> dict:
-    """One counted bar for a busy time slot. With the session's context, a booking in it a published Roundup plan
-    changed lately puts the mark before its label and counts them in its hover text ("✎ 1 changed in Roundup")."""
+    """One counted bar for a busy time slot: what it holds and its worst problem ('3 lessons · ✕ 1 needs an
+    instructor'), with the worst mark and look of what it holds (bar_marks). With the session's context, a booking
+    in it a published Roundup plan changed lately puts the mark before its label and counts them in its hover text
+    ("✎ 1 changed in Roundup")."""
     s, e = min(x["s"] for x in evs), max(x["e"] for x in evs)
     changed = sum(1 for x in evs if change_lines(ctx, x)) if ctx is not None else 0
-    mark = f"{CHANGED_MARK} " if changed else ""
-    return {"cal": cal, "s": s, "e": e, "ids": [x["event_id"] for x in evs], "label": f"{mark}▦ {cluster_label(evs)}",
-            "short": f"{mark}▦ {len(evs)}", "code": f"▦ {len(evs)}",
-            "status": "confirmed", "tip_title": cluster_label(evs), "tip_when": rules.fmt_range(s, e),
+    ids = [x["event_id"] for x in evs]
+    worst, conflict = bar_marks(evs, ctx)
+    sign = mark_of(worst, conflict)
+    what = _cluster_words(evs, ctx)
+    # Its words say its worst problem already: only a conflict's mark leads it (after ✎ for a change).
+    lead = " ".join(x for x in (CHANGED_MARK if changed else "", CONFLICT_SIGN if conflict else "") if x)
+    lead = f"{lead} " if lead else ""
+    return {"cal": cal, "s": s, "e": e, "ids": ids, "label": f"{lead}▦ {what}",
+            "short": f"{lead}▦ {len(evs)}", "code": f"▦ {len(evs)}",
+            "mark": sign, "look": worst.key if worst is not None else "", "conflict": conflict,
+            "status": "confirmed", "tip_title": what, "tip_when": rules.fmt_range(s, e),
+            "tip_status": status_words(evs, ctx),
             "tip_more": (f"{CHANGED_MARK} {changed} changed in Roundup · " if changed else "") + "Click to list them"}
 
 
@@ -4761,28 +4882,41 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     steps = glance_steps(ev, ctx)
     who = steps[0] if steps else ""
     status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
-    title = f"{status}{ev['title']}"
-    short = f"{_code(ev)} {pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')}".strip()
+    # Home's pictures say what it is in words: "Archery · Morning Group", never "AR - Morning Group" (named_title).
+    named = readiness.named_title(ev)
+    program = readiness.program_name(ev.get("program_code"))
+    start = pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')
+    short = f"{program or _code(ev)} {start}".strip()
     # The title without the initials the masking left in it ("Snowboard lesson" for "Snowboard lesson · N.W."), as
     # the Calendar's boxes call it: still says what it is where the initials don't fit. Only where it says more
-    # than the program code and start ("PB" for "PB - Q.M." doesn't: "PB 9:00" comes next).
-    bare = f"{status}{readiness.program_and_people(ev, {'part': people.participants(ev)})[0]}"
-    names = [title] + ([bare] if bare != title and len(bare) > len(short) else [])
+    # than the program's name ("Pickleball" for "Pickleball · Q.M." doesn't: "Pickleball 9:00" comes next).
+    bare = readiness.program_and_people({**ev, "title": named}, {"part": people.participants(ev)})[0]
+    names = [named] + ([bare] if bare != named and bare.strip() not in (program, _code(ev)) else [])
     # Its labels, longest first: everyone on it, then fewer of them, then the title alone (day_timeline draws
     # the first that fits inside the bar, else the short forms; the hover text and Details keep the whole).
-    fits = [f"{title} · {w}" for w in steps] + names
+    fits = [f"{named} · {w}" for w in steps] + names
+    # Its status and conflict marks (✕, !, ⚠︎, ?, ✓) lead every label but the bare code, as on the Calendar; on hold,
+    # requested and draft keep their words first ("◐ Hold · ✓ Archery · …").
+    worst, conflict = bar_marks([ev], ctx)
+    sign = mark_of(worst, conflict)
+    fits, names = [f"{status}{_marked(t, sign)}" for t in fits], [f"{status}{_marked(t, sign)}" for t in names]
+    short, name = _marked(short, sign), _marked(program, sign)
     # Changed in Roundup lately (a published swap, a van put on it, a new time): its mark leads every label but the
     # bare code, so whichever fits says so; the hover text says what changed and when.
     changed = change_lines(ctx, ev) if ctx is not None else []
     if changed:
         fits, names, short = ([f"{CHANGED_MARK} {t}" for t in fits], [f"{CHANGED_MARK} {t}" for t in names],
                               f"{CHANGED_MARK} {short}")
+        name = f"{CHANGED_MARK} {name}" if name else name
     more = " · ".join(x for x in [ev["location"], who] if x)
     if changed:
         more = f"{CHANGED_LABEL}: {changed[0]}" + (f" · {more}" if more else "")
     return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]],
-            "label": fits[0], "fits": fits, "after": names, "code": _code(ev), "short": short,
-            "status": ev["status"], "tip_title": ev["title"], "tip_what": title,
+            "label": fits[0], "fits": fits, "after": names, "code": _code(ev), "short": short, "name": name,
+            "plain": program,
+            "mark": sign, "look": worst.key if worst is not None else "", "conflict": conflict,
+            "status": ev["status"], "tip_title": ev["title"], "tip_what": f"{status}{ev['title']}",
+            "tip_status": status_words([ev], ctx),
             "tip_when": rules.fmt_range(ev["start"], ev["end"]), "tip_more": more}
 
 
@@ -4940,16 +5074,29 @@ def day_list_entries(events: pd.DataFrame, day: date, ctx: Context | None = None
         for cal in dict.fromkeys(e["cal"] for e in recs):
             mine = [e for e in recs if e["cal"] == cal]
             if len(mine) > 2:
-                out.append({"cal": cal, "when": "All day", "what": cluster_label(mine), "status": "confirmed",
+                out.append({"cal": cal, "when": "All day", "what": _cluster_words(mine, ctx), "status": "confirmed",
                             "more": "", "ids": [e["event_id"] for e in mine]})
                 continue
             for e in mine:
                 out.append({"cal": cal, "when": "All day", "what": e["title"], "status": e["status"],
                             "more": e["location"], "ids": [e["event_id"]]})
     for it in sorted(items, key=lambda r: (r["s"], r["e"], r["cal"])):
+        # A counted block reads as on the timeline: what it holds, then its worst problem and how many have it.
         out.append({"cal": it["cal"], "when": it["tip_when"], "what": it["tip_title"], "status": it["status"],
-                    "more": "" if len(it["ids"]) > 1 else it["tip_more"], "ids": it["ids"]})
+                    "more": "" if len(it["ids"]) > 1 else it["tip_more"], "ids": it["ids"], "s": it["s"]})
     return out
+
+
+def now_row_at(entries: list[dict], now) -> int | None:
+    """Where the day list's "Now" row goes: after the last booking that started before `now` (all-day rows count as
+    started), so before the next one; None when `now` is None."""
+    if now is None:
+        return None
+    at = 0
+    for n, e in enumerate(entries):
+        if e.get("s") is None or pd.Timestamp(e["s"]) <= pd.Timestamp(now):
+            at = n + 1
+    return at
 
 
 def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
@@ -4960,24 +5107,44 @@ def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
     if not entries:
         st.info("Nothing on the calendars that are switched on.")
         return
+    # On today, a "Now, 10:43 AM" row sits where now is (Utah's clock, in sample mode too); never on another day.
+    now = todo_now(ctx, day)
+    at = now_row_at(entries, now)
     for n, e in enumerate(entries):
+        if n == at:
+            _now_row(now)
         booking = "" if e["status"] in ("confirmed", "cancelled") else f"{status_text(e['status'])} · "
         worst, conflict = ctx.worst(e["ids"])
         if len(e["ids"]) == 1 and e["ids"][0] in ctx.by_id:
-            # One event: the card in the order asked for, volunteers named where the rules allow it.
-            text = card_text(ctx.by_id[e["ids"][0]], ctx, names=True)
+            # One event: the card in the order asked for, its program said in words, volunteers named where the
+            # rules allow it.
+            text = card_text(ctx.by_id[e["ids"][0]], ctx, names=True, named=True)
             label = f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(text)}"
         else:
-            probs = ""
-            if worst is not None and worst.problem:
-                n_bad = sum(1 for i in e["ids"] if i in ctx.by_id and ctx.status(ctx.by_id[i]).problem)
-                probs = f" · {worst.icon} {n_bad} to fix"
-            label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(e['what'])}{probs}"
+            # A counted block says its worst problem and how many have it already (_cluster_words).
+            label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(e['what'])}"
                      + (" · \u26a0\ufe0e Conflict" if conflict else ""))
         heading = f"{calendars.label(e['cal'])} · {e['what']} · {e['when']}"
         st.button(label, key=f"evb-{e['cal']}-{card_flag(e['status'])}-{status_flag(worst, conflict)}-"
                             f"{wkey('dl', page, day, n, e['ids'][0])}",
                   on_click=open_details, args=(e["ids"], page, heading), width="stretch")
+    if at is not None and at >= len(entries):
+        _now_row(now)
+
+
+def todo_now(ctx: Context, day: date):
+    """Now on Utah's clock (todo.now_for: in sample mode too) when `day` is today; None on any other day."""
+    from .todo import now_for
+    if day != today(ctx):
+        return None
+    now = now_for(ctx.snap.mode, day)
+    return now if pd.Timestamp(now).date() == day else None
+
+
+def _now_row(now) -> None:
+    """The day list's "Now, 10:43 AM": a navy rule with the time, between what has started and what hasn't."""
+    st.markdown(f"<div class='rb-list-now' role='separator'><span>Now, {html.escape(keep_together(rules.fmt_time(now)))}"
+                "</span></div>", unsafe_allow_html=True)
 
 
 # A bar's label on the day timeline, in pixels: it starts LABEL_IN into the bar (past the color tick at its start)
@@ -4990,12 +5157,14 @@ LABEL_IN, LABEL_END, LABEL_GAP = 9, 10, 6
 def label_steps(it: dict) -> tuple[list[str], list[str]]:
     """(inside, after): the labels a timeline bar may show, in the order tried. Inside the bar: its labels from
     the longest (_single's `fits`: everyone on it, fewer, the title alone, the title without a lesson's initials),
-    then the short form (program code and start) and the code alone. Just after the bar (when nothing fits
-    inside): the title alone (`after`), the short form, the code. Each once, none empty."""
+    then the short form (the program's name and start, "✓ Archery 10:30"), the program's name with its mark ("✓
+    Archery"), the name alone ("Archery": the bar's look and its hover text still say its status) and, only as the
+    last resort, its code ("AR"). Just after the bar (when nothing fits inside): the title alone (`after`), the
+    short form, the program's name. Each once, none empty."""
     fits = it.get("fits") or [it["label"]]
-    short = [it.get("short") or "", it.get("code") or ""]
-    inside = [t for t in dict.fromkeys([*fits, *short]) if t]
-    after = [t for t in dict.fromkeys([*(it.get("after") or fits[-1:]), *short]) if t]
+    short, name, plain = it.get("short") or "", it.get("name") or "", it.get("plain") or ""
+    inside = [t for t in dict.fromkeys([*fits, short, name, plain, it.get("code") or ""]) if t]
+    after = [t for t in dict.fromkeys([*(it.get("after") or fits[-1:]), short, name, plain]) if t]
     return inside, after
 
 
@@ -5047,6 +5216,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     now = data.mountain_now()
     now_shown = now.date() == day and lo <= pd.Timestamp(now) <= hi
     font_px = round(12 * k)
+    text_color = pal()["ink"]
     steps = [label_steps(it) for it in items]
     n_in = max(len(inside) for inside, _ in steps)
     n_after = max(len(after) for _, after in steps)
@@ -5058,7 +5228,10 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
         # Every label it may show and how wide each is (text_px, on the generous side), for the chart to pick from.
         texts = {**{f"t{i}": t for i, t in enumerate(_padded(inside, n_in))},
                  **{f"a{i}": t for i, t in enumerate(_padded(after, n_after))}}
+        looks = bar_look(it, swatch(it["cal"]), text_color)
         rows.append({"key": key, "row": row,
+                     "fillc": looks["fill"], "strokec": looks["stroke"], "sw": looks["sw"], "inkc": looks["ink"],
+                     "conflict": bool(it.get("conflict")), "Status": it.get("tip_status") or " ",
                      "cal": it["cal"], "s": it["s"].isoformat(), "e": it["e"].isoformat(),
                      "n": next_start(items, it, hi, pd.Timestamp(now) if now_shown else None).isoformat(),
                      **texts, **{f"w{f}": text_px(t, font_px, readable) for f, t in texts.items()},
@@ -5070,9 +5243,7 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     row_order = sorted(df["row"].unique())
     cals = [c for c in C.CALENDARS if c in set(df["cal"])]
     sw = {c: swatch(c) for c in cals}
-    fill = alt.Scale(domain=cals, range=[sw[c]["fill"] for c in cals])
     stroke = alt.Scale(domain=cals, range=[sw[c]["bar"] for c in cals])
-    text_color = pal()["ink"]
     x = alt.X("s:T", title=None, scale=alt.Scale(domain=[lo.isoformat(), hi.isoformat()]),
               axis=alt.Axis(format="%-I %p", tickCount="hour", labelAngle=0,
                             grid=True, gridDash=[2, 3], orient="top", domain=False, ticks=False, labelPadding=6))
@@ -5082,15 +5253,18 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
                             ticks=False, domain=False,
                             labelPadding=10, grid=False))
     pick = alt.selection_point(name="pick", fields=["key"], on="click", empty=False)
-    tooltip = ["What:N", "When:N", "Calendar:N", alt.Tooltip("More:N", title=" ")]
+    # The hover text's first line says its status in words ("✕ No instructor", "⚠︎ Conflict: …"), then the rest.
+    tooltip = [alt.Tooltip("Status:N", title=" "), "What:N", "When:N", "Calendar:N", alt.Tooltip("More:N", title=" ")]
     bar_px = round(height_step * 0.78)
+    # Each bar's look (bar_look): the calendar's colors, a missing instructor filled red, needs people an orange
+    # border; on hold and requested stay dashed in the calendar's color and a draft dotted.
     bars = alt.Chart(df).mark_bar(cornerRadius=4, height=bar_px, cursor="pointer").encode(
         x=x, x2="e:T", y=y,
-        fill=alt.Fill("cal:N", scale=fill, legend=None),
-        stroke=alt.Stroke("cal:N", scale=stroke, legend=None),
+        fill=alt.Fill("fillc:N", scale=None, legend=None),
+        stroke=alt.Stroke("strokec:N", scale=None, legend=None),
         strokeDash=alt.StrokeDash("dash:N", scale=alt.Scale(domain=["solid", "dashed", "dotted"],
                                                             range=[[1, 0], [5, 3], [2, 2]]), legend=None),
-        strokeWidth=alt.condition(pick, alt.value(2.5), alt.value(1)),
+        strokeWidth=alt.condition(pick, alt.value(2.5), alt.StrokeWidth("sw:Q", scale=None, legend=None)),
         tooltip=tooltip,
     ).add_params(pick)
     accent = alt.Chart(df).mark_tick(thickness=4, size=bar_px, xOffset=2, cornerRadius=2).encode(
@@ -5107,16 +5281,25 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
     # Details say it all.
     room = f"(scale('x', toDate(datum.e)) - scale('x', toDate(datum.s)) - {LABEL_IN + LABEL_END})"
     room_after = f"(scale('x', toDate(datum.n)) - scale('x', toDate(datum.e)) - {LABEL_GAP + LABEL_END})"
-    look = {"align": "left", "baseline": "middle", "fontSize": font_px, "color": text_color, "cursor": "pointer"}
-    labels = alt.Chart(df).mark_text(
+    look = {"align": "left", "baseline": "middle", "fontSize": font_px, "cursor": "pointer"}
+    labels = alt.Chart(df).mark_text(  # inside its bar: white on a red bar, else the page's ink
         dx=LABEL_IN, text=alt.ExprRef(fit_expr(room, n_in, "t", "wt")),
         limit=alt.ExprRef(f"max(1, {room} + {LABEL_END - 2})"), **look,
-    ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
+    ).encode(x="s:T", y=alt.Y("row:N", sort=row_order), color=alt.Color("inkc:N", scale=None, legend=None),
+             tooltip=tooltip)
     after = alt.Chart(df).mark_text(
-        dx=LABEL_GAP, limit=alt.ExprRef(f"max(1, {room_after} + {LABEL_END - 2})"), **look,
+        dx=LABEL_GAP, limit=alt.ExprRef(f"max(1, {room_after} + {LABEL_END - 2})"), color=text_color, **look,
         text=alt.ExprRef(f"{room} >= datum.wmin ? '' : {fit_expr(room_after, n_after, 'a', 'wa')}"),
     ).encode(x="e:T", y=alt.Y("row:N", sort=row_order), tooltip=tooltip)
     layers = [bars, accent]
+    if df["conflict"].any():
+        # A conflict: a dashed outline in the conflict color just outside its bar (theme.CONFLICT), drawn under it,
+        # so the bar's own edge (dashed on hold, dotted as a draft) still shows.
+        ring = theme.conflict_colors(is_dark(), settings().contrast)["border"]
+        outline = alt.Chart(df).transform_filter("datum.conflict").mark_bar(
+            cornerRadius=5, height=bar_px + 6, fillOpacity=0, stroke=ring, strokeWidth=2, strokeDash=[5, 3],
+            cursor="pointer").encode(x=x, x2="e:T", y=y, tooltip=tooltip)
+        layers = [outline, *layers]
     if now_shown:  # over the bars, under their words; navy (light blue in dark mode): orange means "needs people"
         now_df = pd.DataFrame({"t": [pd.Timestamp(now).isoformat()], "tag": [f"Now {rules.fmt_time(now)}"]})
         layers.append(alt.Chart(now_df).mark_rule(color=pal()["heading"], strokeWidth=2).encode(
@@ -5139,5 +5322,6 @@ def day_timeline(events: pd.DataFrame, day: date, ctx: Context, page: str, max_l
 
     with st.container(key=f"rb_hold_tl_{page}"):  # keeps its room while the chart is drawn anew (_theme_marker)
         st.altair_chart(chart, width="stretch", on_select=clicked, selection_mode="pick", alt=alt_text, key=widget)
+        st.caption(f"Marks: {MARKS_KEY}.")  # each mark named once, so none is a color or a sign alone
 
 
