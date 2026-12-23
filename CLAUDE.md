@@ -563,7 +563,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   double-booking rule (`clashing`; the booking itself, its twin and an optional gathering never do);
   `week_line` says "32 of 41 hours this week · days off Sat, Sun" from the numbers My schedule and Staff & hours
   show (My schedule's `week_hours` is `assistant.week_hours`). `day_panel.person_panel` and `team_panel` draw
-  them as HTML grids of 15-minute columns that fill their box at any width (the hours thin out as it narrows),
+  them as HTML grids of 15-minute columns that fill their box at any width (the hours thin out as it narrows, to
+  none in a box too narrow for one, `day_panel.FIRST_ONLY`),
   the proposed time dotted, each booking opening Details, for a role that plans only; Home's Team day draws
   `team_panel` with `ids=` (exactly those people, in that order) and `volunteers=` (counted). The
   Calendar's time grid fits its hours with the same `assistant.fit_hours`. Tests: `tests/test_assistant.py`,

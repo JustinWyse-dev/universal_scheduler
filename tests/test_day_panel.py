@@ -162,7 +162,14 @@ def test_the_hours_across_the_top_never_run_into_each_other():
         assert all(int(c) < int(e) <= 9 * 4 + 2 for e in re.findall(r":(\d+)", ends))
     css = day_panel._cols_css(36)
     assert "repeat(36, minmax(0, 1fr))" in css  # the grid fills its box: nothing hides off its side
-    assert css.count("@container rb-dp (min-width:") == len([k for k in day_panel.EVERY if k <= 9])
+    assert css.count("@container rb-dp (min-width:") == len([k for k in day_panel.EVERY if k <= 9]) + 1
+    # The first hour's label too only where it has its room (a phone with extra-large text, the box under a name in
+    # a pop-up): narrower, it would run past the grid and the box would scroll sideways.
+    first = f"@container rb-dp (min-width: {day_panel.FIRST_ONLY}rem) {{ .rb-dp-grid.rb-dp-n36 .rb-dp-k0 {{"
+    assert first in css and css.count(".rb-dp-k0 {") == 1
+    assert day_panel.FIRST_ONLY == day_panel.LAB_REM + day_panel.LABEL_REM
+    assert all(day_panel.FIRST_ONLY <= day_panel.room_for(h, k) for h in range(1, 25) for k in day_panel.EVERY
+               if k <= h)
 
 
 def test_links_to_their_day_and_week_on_my_schedule():

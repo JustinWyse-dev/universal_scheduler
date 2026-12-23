@@ -103,7 +103,8 @@ button.rb-dp-chip:hover { text-decoration:underline; }
 """
 
 # The hours across the top thin out as the box narrows, so a label never spills into the next: every hour where
-# there is room, else every 2, 3, 4, 6 or 12 hours, else only the first (sparsest first). A label needs LABEL_REM
+# there is room, else every 2, 3, 4, 6 or 12 hours, else only the first (sparsest first), and none in a box too narrow
+# for even that one (FIRST_ONLY: a phone with extra-large text, the box under a name in a pop-up). A label needs LABEL_REM
 # ("10 AM" and its padding at any text size: rem follow the Accessibility & display setting). The names column is
 # 22% of the box, from 8rem to 13rem; LAB_REM is what the widths below allow it (its longest word can take more).
 EVERY = (12, 6, 4, 3, 2, 1)
@@ -123,6 +124,9 @@ def room_for(hours: int, every: int) -> float:
     return math.ceil(w * 10) / 10
 
 
+FIRST_ONLY = room_for(1, 1)  # the narrowest box (rem) with room for one label: narrower, the hours show none
+
+
 def _cols_css(n: int) -> str:
     """The grid's columns for `n` quarter hours: the names and titles (never narrower than their longest word, so
     none spills), then one column per 15 minutes, filling the box at any width. Then which hours are labeled at
@@ -130,7 +134,8 @@ def _cols_css(n: int) -> str:
     hours = n // 4
     grid = f".rb-dp-grid.rb-dp-n{n}"
     out = [f"{grid} {{ grid-template-columns: var(--rb-dp-lab) repeat({n}, minmax(0, 1fr)); }}",
-           f"{grid} .rb-dp-k0 {{ display:block; grid-column: var(--c) / -1; }}"]
+           f"@container rb-dp (min-width: {FIRST_ONLY}rem) {{ "
+           f"{grid} .rb-dp-k0 {{ display:block; grid-column: var(--c) / -1; }} }}"]
     # Every width that fits a spacing also fits the sparser ones, so their rules all apply: each one first hides
     # every label (as specific as the labels it shows, so a later, denser one wins whole), then shows its own.
     for k in (k for k in EVERY if k <= hours):
