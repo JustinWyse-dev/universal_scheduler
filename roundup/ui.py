@@ -3230,8 +3230,10 @@ def _best_fit(ctx: Context, ev, key: str) -> bool:
 def _volunteer_hand(ctx: Context, ev, key: str) -> None:
     """A volunteer's "I can help" in Details (views/callout.hand_up), on a booking with a volunteer spot still
     open that hasn't started, when they are free then, not on it, haven't said they can't make it and haven't
-    been asked to pick it up already (that is on their Home). The volunteer team sees the hand, counted, never
-    named (todo._hands, Open needs' "Offer it to the volunteers who said they can help")."""
+    been asked to pick it up already (that is on their Home). Only on a spot the volunteer team has offered to
+    volunteers (an offer still open that didn't ask this one): volunteers see only the spots the team sends out
+    (owner answer 1, Dec 22, 2026). The volunteer team sees the hand, counted, never named (todo._hands, Open
+    needs' "Offer it to the volunteers who said they can help")."""
     from . import offers
     from .todo import now_for
     from .views import callout as callout_view
@@ -3244,6 +3246,10 @@ def _volunteer_hand(ctx: Context, ev, key: str) -> None:
         return  # under way or over: too late to say
     if sid in set(offers.asked(ctx.plans, str(ev["event_id"]), "volunteers")):
         return
+    eid = str(ev["event_id"])
+    if not any(b["event_id"] == eid and b["kind"] == "volunteers" and b["state"] in ("open", "part")
+               and sid not in b["asked"] for b in offers.batches(ctx.plans)):
+        return  # not sent out to volunteers: nothing for a volunteer to answer
     free = offers.free_volunteers(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"], ctx.plans,
                                   skip=offers.decliners(ev, ctx.plans))
     if sid in set(free):
@@ -3319,7 +3325,7 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more {role} needed"
                     + (f" (the entry says: {html.escape(helpers)})" if helpers else "")
                     + ". The volunteer team fills spots in HandsOn Connect (Roundup counts those once they're back "
-                      "in the source), or offers them on Open needs for a volunteer free then to pick up.",
+                      "in the source), or offers the urgent ones to volunteers free then, who pick them up on Home.",
                     unsafe_allow_html=True)
     elif planner and st_.rule_id == "need_horse":
         st.markdown(f"<strong>How to fix:</strong> {st_.count} more horse{'s' if st_.count != 1 else ''} needed. "
@@ -3436,8 +3442,10 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     from . import offers
     can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
     if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
-        # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up).
-        st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
+        # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up). A volunteer
+        # spot from a program manager or Leadership is asked of the volunteer team, whose yes sends it out.
+        st.page_link(PAGES["needs"], label=rstore.ASK_TEAM if rstore.needs_sign_off(ctx.view.role, can_offer[0])
+                     else "Offer this shift to volunteers" if can_offer[0] == "volunteers"
                      else "Offer this shift to people", icon=":material/campaign:",
                      query_params={"offer": str(ev["event_id"])})
     _mark_out_links(ctx, ev, key)

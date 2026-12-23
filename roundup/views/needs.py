@@ -6,7 +6,8 @@ it: people already at work and free first, then people who'd be adding hours, ea
 have just before and after. A program manager assigns someone from there with the Assign button beside
 their name: it goes into Roundup's own plans (Assignments page), never into the calendar or system that owns
 the booking. Or offers it: it goes to the top of each person's Home with one button to pick it up, and
-the first to confirm gets it (views/offer.py). Volunteer spots can be offered to the volunteers free then.
+the first to confirm gets it (views/offer.py). Volunteer spots go out to the volunteers free then only with the
+volunteer team's yes: a program manager or Leadership asks the team to offer one (store.Store.ask_to_offer).
 A lesson on the ski sheet lists its own Who could cover (views/ski_cover.py: Same resort, Resort change and
 Call list, only people checked off for it), and ?cover=<booking key> (the ski Audit's link for a Salesforce ski
 booking that isn't on the ski sheet) opens the same lists for that booking, with how to put it on the sheet.
@@ -68,7 +69,8 @@ def _offer_section(ctx: ui.Context, need: dict) -> None:
     kind = need.get("kind") or "staff"
     if ev is None or not rstore.can_offer(ctx.view.role, kind):
         return
-    ui.section("Offer it to people")
+    # A program manager's or Leadership's volunteer spot goes out only with the volunteer team's yes: they ask.
+    ui.section("Ask the volunteer team" if rstore.needs_sign_off(ctx.view.role, kind) else "Offer it to people")
     offer.offer_form(ctx, ev, kind, int(need.get("count") or 1), key=f"offer-{ui.wkey(need['event_id'], kind)}")
 
 
@@ -165,8 +167,12 @@ def _volunteer_dialog(ctx: ui.Context, need: dict) -> None:
     start, end = pd.Timestamp(need["start"]), pd.Timestamp(need["end"])
     n = int(need.get("count") or 1)
     ui.subsection(ui.keep_together(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}"))
-    st.caption(f"{ui.plural(n, 'more volunteer')} needed. Volunteers free then (nothing else on, no time off) can "
-               "be asked here; HandsOn Connect stays the place volunteers sign up for everything else.")
+    if rstore.needs_sign_off(ctx.view.role, "volunteers"):  # the volunteer team decides what goes out (offer.py)
+        st.caption(f"{ui.plural(n, 'more volunteer')} needed. The volunteer team decides which spots go out to "
+                   "volunteers; ask them here. HandsOn Connect stays the place volunteers sign up for everything else.")
+    else:
+        st.caption(f"{ui.plural(n, 'more volunteer')} needed. Volunteers free then (nothing else on, no time off) "
+                   "can be asked here; HandsOn Connect stays the place volunteers sign up for everything else.")
     _helpers_offer(ctx, need, n)
     _offer_section(ctx, need)
 
@@ -186,11 +192,12 @@ def helpers_up(ctx: ui.Context, ev) -> list[str]:
 
 
 def _offer_helpers(ctx: ui.Context, event_id: str, ids: list[str], spots: int, words: str) -> None:
-    """Offer the spot to the volunteers who said they can help: it's at the top of their Home, to pick up."""
+    """The volunteer team offers the spot to the volunteers who said they can help (its yes, store.sign_off): it's
+    at the top of their Home, to pick up."""
     from . import answer
     try:
-        batch = ctx.store.offer_shift(ctx.view.role, event_id, "volunteers", ids, spots=spots,
-                                      summary=f"Offered {words} to {ui.plural(len(ids), 'volunteer')} who can help")
+        batch = ctx.store.sign_off(ctx.view.role, event_id, ids, kind="volunteers", spots=spots,
+                                   summary=f"Offered {words} to {ui.plural(len(ids), 'volunteer')} who can help")
     except rstore.NotAllowed as e:
         answer.say(False, str(e))
         return
@@ -200,8 +207,10 @@ def _offer_helpers(ctx: ui.Context, event_id: str, ids: list[str], spots: int, w
 
 
 def _helpers_offer(ctx: ui.Context, need: dict, n: int) -> None:
-    """How many volunteers said they can help with this spot, and one button to offer it to them (counted,
-    never named)."""
+    """How many volunteers said they can help with this spot (counted, never named) and, for the volunteer team,
+    one button to offer it to them. A role whose volunteer offer waits for the team (rstore.needs_sign_off) gets
+    the count only: its one button, "Ask the volunteer team to offer it", is under it (offer.offer_form), and the
+    team sees who can help when it decides."""
     ev = ctx.by_id.get(need["event_id"])
     if ev is None or not rstore.can_offer(ctx.view.role, "volunteers") or offers.is_draft(ev):
         return
@@ -213,6 +222,8 @@ def _helpers_offer(ctx: ui.Context, need: dict, n: int) -> None:
     st.markdown(f"<div class='rb-note'>{icons.icon('volunteer')}<span>"
                 f"{html.escape(ui.plural(len(up), 'volunteer') + (' says' if len(up) == 1 else ' say'))} they can "
                 "help, and nothing else is on for them then.</span></div>", unsafe_allow_html=True)
+    if not ctx.can("sign_off"):
+        return
     k = f"helpers-{ui.wkey(need['event_id'])}"
     words = f"{ev['title']}, {pd.Timestamp(ev['start']):%a %b} {pd.Timestamp(ev['start']).day}"
     st.button(f"Offer it to {them}", key=k, type="primary", icon=":material/campaign:", on_click=_offer_helpers,
@@ -699,14 +710,18 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     if rstore.can_offer(ctx.view.role, "volunteers") and not mine.empty:
         rows = mine.drop_duplicates("event_id").to_dict("records")
         labels = {r["event_id"]: f"{r['what']} · {r['date']:%a %b} {r['date'].day}, {r['when']}" for r in rows}
+        # A program manager or Leadership asks the volunteer team, whose yes sends a spot out (views/offer.py).
+        ask = rstore.needs_sign_off(ctx.view.role, "volunteers")
         with st.container(horizontal=True, gap="small", vertical_alignment="bottom", key="needs_vol_offer"):
-            pick = st.selectbox("Offer a spot to volunteers", list(labels), format_func=labels.get, key="needs_vol_pick",
+            pick = st.selectbox("Ask the volunteer team to offer a spot" if ask else "Offer a spot to volunteers",
+                                list(labels), format_func=labels.get, key="needs_vol_pick",
                                 width=round(420 * ui.text_scale()))
             r = next((x for x in rows if x["event_id"] == pick), None)
             need = _spot_need(ctx, r) if r else None
-            st.button("Offer this shift", key="needs_vol_go", icon=":material/campaign:", disabled=need is None,
-                      on_click=_cover, args=(need,) if need else ())
-        ui.name_button("needs_vol_go", "Offer the spot picked to volunteers")
+            st.button("Ask the volunteer team" if ask else "Offer this shift", key="needs_vol_go",
+                      icon=":material/campaign:", disabled=need is None, on_click=_cover, args=(need,) if need else ())
+        ui.name_button("needs_vol_go", "Ask the volunteer team to offer the spot picked" if ask
+                       else "Offer the spot picked to volunteers")
     if n_ski and ui.PAGES.get("programs") is not None:
         # Named as where it lands: Ski & Snowboard's Volunteer shifts tab (Program schedules keeps its tab in the
         # address; the old front-of-house address still opens it).

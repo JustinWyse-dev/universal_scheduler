@@ -57,7 +57,7 @@ KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle
                "equipment": "equipment"}
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
           "horse_unavailable", "change_requests", "overrides", "staff_levels", "availability_requests",
-          "availability_responses", "reviews", "rule_settings", "confirmations", "shift_offers")
+          "availability_responses", "reviews", "rule_settings", "confirmations", "shift_offers", "offer_asks")
 
 
 @dataclass
@@ -78,6 +78,7 @@ class Plans:
     rule_settings: pd.DataFrame = field(default_factory=pd.DataFrame)   # rules changed on Conflicts > Rules
     confirmations: pd.DataFrame = field(default_factory=pd.DataFrame)   # shift answers (Home, My schedule)
     shift_offers: pd.DataFrame = field(default_factory=pd.DataFrame)    # open shifts offered to people
+    offer_asks: pd.DataFrame = field(default_factory=pd.DataFrame)      # volunteer spots waiting for the team's yes
 
     @classmethod
     def from_store(cls, store) -> "Plans":
