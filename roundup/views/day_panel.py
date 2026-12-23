@@ -211,8 +211,10 @@ def _ruler(lo: int, hi: int, rows: int) -> str:
     return "".join(out)
 
 
-def _grid(n: int, rows: int, label: str, body: str) -> str:
-    return (f'<div class="rb-dp-box" role="region" aria-label="{html.escape(label, quote=True)}">'
+def _grid(n: int, rows: int, label: str, body: str, cls: str = "") -> str:
+    """The grid's box (`cls`: more classes on it, as the Team day's views/team_day.py adds its own)."""
+    box = f"rb-dp-box {cls}".strip()
+    return (f'<div class="{box}" role="region" aria-label="{html.escape(label, quote=True)}">'
             f'<div class="rb-dp-grid rb-dp-n{n}" style="grid-template-rows:repeat({rows}, auto)">{body}</div></div>')
 
 
