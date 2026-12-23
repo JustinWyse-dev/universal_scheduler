@@ -1283,7 +1283,8 @@ def check_two_departments(events: pd.DataFrame, staff: pd.DataFrame) -> list[Vio
             "two_departments", RULE_NAMES["two_departments"], d, (), p["name"],
             f"“{p['name']}” ({p['department']}) may be {m['name']} ({m['department']}). If so, their hours are "
             "split across two departments, and the weekly hour and days-off checks see each half.",
-            "If it's the same person, list them once in staff_overrides.csv (or ask for full names on the sheet).",
+            "If it's the same person, ask the Roundup administrator to link them (or ask for full names on the "
+            "sheet).",
             severity="check"))
     return out
 

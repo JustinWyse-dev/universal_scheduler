@@ -305,6 +305,35 @@ def test_reading_a_week_or_a_weekend(typed, words, first, last, span):
     assert (q.words, q.day, q.last, q.span) == (words, first, last, span)
 
 
+@pytest.mark.parametrize("typed, expected", [
+    ("who's free saturday?", Query((), date(2026, 12, 19), free=True)),
+    ("free", Query((), free=True)),
+    ("who can cover pickleball tomorrow?", Query(("pickleball",), date(2026, 12, 15), free=True)),
+    ("available next week", Query((), date(2026, 12, 21), date(2026, 12, 27), "next week", True)),
+    ("pat", Query(("pat",))),
+])
+def test_reading_a_question_about_who_is_free(typed, expected):
+    """"free", "available" or "cover" asks who is free: never a word to look for."""
+    assert search.parse(typed, TODAY) == expected
+
+
+def test_who_is_free_comes_first_on_the_day_and_program_asked_about():
+    pm = Viewer(PM, programs=("Recreation",))
+    free, *rest = find_as("who's free saturday?", pm)
+    assert (free.kind, free.title, free.day, free.program) == (
+        "free", "Who's free on Sat Dec 19 in Recreation", date(2026, 12, 19), "Recreation")
+    assert free.what == "Open needs" and rest and rest[0].kind == "date"  # then the day itself, as before
+    free = find_as("who can cover pickleball tomorrow?", pm)[0]
+    assert (free.title, free.program) == ("Who's free tomorrow in Pickleball (PB)", "PB")
+    free = find_as("available equestrian", Viewer(LEAD))[0]
+    assert (free.title, free.day) == ("Who's free today in Equestrian", TODAY)  # no day: today
+    assert find_as("free", Viewer(LEAD))[0].title == "Who's free today"  # Leadership: any program
+    # This week asked about: from today, never a day gone by.
+    assert find_as("free this week", pm)[0].day == TODAY
+    # A volunteer's menu has no Open needs: never this result.
+    assert all(r.kind != "free" for r in find_as("free saturday", Viewer(VOL, "wren-vale")))
+
+
 def test_examples_come_from_the_schedule_and_each_finds_something():
     lead = search.examples(week(), team(), things(), TODAY, Viewer(LEAD), now=NOW)
     assert lead == ["When is Sky Larch teaching?", "Where's Sample Rehab Partners?", "What's Pepper doing Saturday?"]
@@ -441,6 +470,23 @@ def test_what_a_click_opens(monkeypatch):
     assert went == [] and state[ui.DAY_KEY] == date(2026, 12, 19)
 
 
+def test_who_is_free_opens_open_needs_on_that_day_and_program(monkeypatch):
+    import streamlit as st
+    state: dict = {}
+    went: list = []
+    monkeypatch.setattr(st, "session_state", state)
+    monkeypatch.setattr(st, "switch_page", lambda page, **kw: went.append((page, kw)))
+    monkeypatch.setattr(ui, "PAGES", {"needs": "Open needs page"})
+    pm = Viewer(PM, programs=("Recreation",))
+    find_page._pick(find_as("free saturday", pm)[0], pm, TODAY)
+    assert went == [("Open needs page", {"query_params": {"tab": "free", "day": "2026-12-19"}})]
+    # Who's free's Program list opens on what the search named (here My programs' first), and keeps it.
+    assert (state[ui.DAY_KEY], state["free_code"], state["_rb_free_programs"]) == (
+        date(2026, 12, 19), "Recreation", ["Recreation"])
+    assert find_page._opens(find_as("free saturday", pm)[0], pm)
+    assert find_page._hint(find_as("free saturday", pm)[0], pm) == "Open Who's free on Open needs"
+
+
 def test_the_tips_say_yourself_only_when_there_is_someone_to_find():
     assert "yourself" in find_page._personal_tip(Viewer(STAFF, "pat-ember"))
     assert "yourself" in find_page._personal_tip(Viewer(VOL, "wren-vale"))
@@ -519,6 +565,13 @@ def test_a_program_manager_finds_a_person_and_a_group_in_one_step(monkeypatch, p
     assert errors(at) == [] and _rows(at) == []
     assert "Nothing matches" in _words(at) and "Check the spelling" in _words(at)
     assert len(_examples(at)) == 3
+    # ... and points to Who's free, for someone looking for cover.
+    assert "Looking for who could cover? Type “free” and a day" in _words(at)
+    [free] = [p for p in at.get("page_link") if p.proto.label == "See who's free"]
+    assert free.proto.query_string == "tab=free"
+    # "free saturday": Who's free that Saturday comes first.
+    at.text_input(key="find_q").input("free saturday").run()
+    assert errors(at) == [] and _rows(at)[0].label.startswith("**Who's free on Sat Dec 19 in ")
 
 
 def test_a_staff_member_finds_themselves_and_any_horse_but_no_colleague(monkeypatch, pinned, sample_snapshot):

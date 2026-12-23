@@ -22,7 +22,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import catalog, fixes, icons, skicover, skidays, ui
+from .. import catalog, fixes, icons, rules, skicover, skidays, ui
 from ..sources.ski import resort_code
 from . import assign
 
@@ -94,6 +94,54 @@ def problems(ctx: ui.Context, ev) -> list:
     eid = _eid(ev)
     return _memo(ctx, "must", (eid,), lambda: skicover.must_problems(
         {"event_id": eid}, ctx.snap.events, ctx.snap.staff, _inputs(ctx)))
+
+
+# What the Assign form's check says to do about a pick that breaks a must-rule (pick_problems).
+PICK_FIX = {
+    "ski_aud_08": "Pick someone checked off for it: with “Show everyone” off, the Person list has only them.",
+    "ski_aud_09": "Pick someone on that day's grid and free then, or add them to the grid on the ski sheet first.",
+}
+
+
+def _staff_with(on, staff_id: str, instead: str) -> list:
+    """A lesson's staff with `staff_id` on it, in place of `instead` when that is given."""
+    kept = [s for s in (list(on) if isinstance(on, (list, tuple)) else []) if str(s) not in (staff_id, instead)]
+    return [*kept, staff_id]
+
+
+def pick_problems(ctx: ui.Context, ev, staff_id: str, instead: str = "",
+                  beside: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The must-rules putting `staff_id` on one sheet lesson (in place of `instead`) would break there, AUD-08 (not
+    checked off for it) and AUD-09 (can't teach it then), as rules.violations_frame rows for the Assign form's
+    check and the best fit's (assign._with_ski_rules, _best_fit): skicover.must_problems on that day with them on
+    it, less what is broken there already. No rule in rules.run_all_checks runs them, so planning.preview can't
+    say them. What Roundup can't check isn't one (Details says so), and their time off isn't when `beside`
+    (planning.preview's hits) says it already."""
+    if not staff_id or not is_sheet_lesson(ctx, ev):
+        return rules.violations_frame([])
+    eid, day, ski = _eid(ev), pd.Timestamp(ev["start"]).date(), _inputs(ctx)
+    base = _memo(ctx, "day", (day,), lambda: ui.on_day(ctx.snap.events, day))
+    seen = {(p.rule, p.words) for p in _memo(ctx, "must-day", (eid,), lambda: skicover.must_problems(
+        {"event_id": eid}, base, ctx.snap.staff, ski))}
+    then = base.copy()
+    then["staff"] = [_staff_with(on, staff_id, instead) if str(i) == eid else on
+                     for i, on in zip(then["event_id"], then["staff"])]
+    said = beside is not None and not beside.empty and any(  # Roundup's time off, or the schedule's
+        r["rule_id"] == "on_time_off"
+        or any(ctx.by_id.get(i, {}).get("event_type") == "time off" for i in r["event_ids"])
+        for r in beside.to_dict("records"))
+    name = ctx.staff_name(staff_id)
+    out = []
+    for p in skicover.must_problems({"event_id": eid}, then, ctx.snap.staff, ski):
+        if p.cant_check or p.severity not in ("conflict", "check") or (p.rule, p.words) in seen:
+            continue
+        if said and p.rule == "ski_aud_09" and "time off" in p.words:
+            continue  # the staff rules' own time-off hit says it
+        words = f"{name} has an approved cover request then." if p.words == skicover.SUB_WORDS else p.words
+        rule = getattr(catalog.rule(p.rule), "name", "") or p.label
+        out.append(rules.Violation(p.rule, rule, day, (eid,), name, words, PICK_FIX.get(p.rule, ""),
+                                   severity=p.severity))
+    return rules.violations_frame(out)
 
 
 def checks(ctx: ui.Context, ev) -> list:
@@ -325,6 +373,7 @@ def panel(ctx: ui.Context, spec: dict | None, ev=None, *, key: str = "cover", he
         st.caption(INTRO + (ASSIGN_WORDS if assign_here is not None else ""))
         up = _hands(ctx, _eid(ev)) if sheet and can else set()
         title = str(ev["title"]) if sheet else ""
+        best = everyone[0]["staff_id"]  # the first of the lists, as fixes.rank_people has them: "Best fit"
         for name in skicover.LISTS:
             found = getattr(cover, name)
             st.markdown(_head(LIST_WORDS[name], len(found))
@@ -332,8 +381,8 @@ def panel(ctx: ui.Context, spec: dict | None, ev=None, *, key: str = "cover", he
             if not found:
                 st.markdown("<div class='rb-muted'>No one.</div>", unsafe_allow_html=True)
             for p in found:
-                needs_view._person_row({**p, "hand": p["staff_id"] in up}, key, ctx.levels, assign_here, title,
-                                       brief=not can)
+                needs_view._person_row({**p, "hand": p["staff_id"] in up, "best": p["staff_id"] == best}, key,
+                                       ctx.levels, assign_here, title, brief=not can)
     if sheet and form and can and st.session_state.get(f"{form}-open"):
         assign.assign_form(ctx, _eid(ev), "staff", key=form, replaces=replaces, heading=False)
     _same_half(ctx, spec)
@@ -394,10 +443,14 @@ def _best_fit(ctx: ui.Context, ev, key: str) -> bool:
                 f"for this lesson and free for all of it. {html.escape(ui.keep_counts(fixes.about(person)))}.",
                 unsafe_allow_html=True)  # "has 1 equipment lesson · 7 lessons": each count with its noun
     first = fixes.first_name(name)
+    # As the Assign form checks the same pick: the ski must-rules too (a Call list name isn't on the day's grid).
+    more = pick_problems(ctx, ev, str(person["staff_id"]), beside=new)
+    new = new if more.empty else more if new.empty else pd.concat([new, more], ignore_index=True)
     st.markdown(assign.problems_html(new, f"Adding {first} breaks no rule Roundup checks."), unsafe_allow_html=True)
     asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": ""}
     summary = f"{name} on {ev['title']} ({assign.when(ev)})"
-    assign.save_buttons(ctx, asg, summary, name, str(ev["title"]), ui._fit_key(key, ev), int(f.breaks_conflict))
+    conflicts = int(f.breaks_conflict) + (int((more["severity"] == "conflict").sum()) if not more.empty else 0)
+    assign.save_buttons(ctx, asg, summary, name, str(ev["title"]), ui._fit_key(key, ev), conflicts)
     return True
 
 

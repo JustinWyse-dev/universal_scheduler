@@ -19,6 +19,9 @@ room, a vehicle, a piece of shared equipment and a day. Each one says in words w
   names first); bookings on or coming up that match by name (the soonest day first, and on one day the better
   match first); people and things that match by something else; bookings on or coming up that match by
   something else; cancelled bookings; what's past (the most recent first). At most LIMIT results.
+- "free", "available" or "cover" asks who is free ("who's free Saturday?", "who can cover Pickleball
+  tomorrow?"): the first result is "Who's free Saturday in Recreation", Open needs' Who's free on that day, on
+  the program the words name, else the first of My programs (Finder.free_result). Not for a volunteer.
 - A person is a member of staff. Volunteers are never results and no booking is found by a volunteer's name
   (CLAUDE.md allows their first name and initial only in Day, Agenda and Details), except that a volunteer
   finds themselves, by first name and last initial ("Sam R."), never by surname.
@@ -57,19 +60,23 @@ PERSONAL = ("Staff member", "Volunteer")  # roles that find only their own booki
 class Viewer:
     """Who is searching: the "View as" role, and the person viewing as themselves (a staff member or a
     volunteer). Find names no volunteer but a volunteer themselves, so it never asks whether volunteers may be
-    named elsewhere (ui.Context.volunteer_names_ok)."""
+    named elsewhere (ui.Context.volunteer_names_ok). `programs`: My programs (departments), which a "who's free"
+    search opens on when it names none."""
     role: str = "Leadership"
     staff_id: str = ""
+    programs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Query:
     """What was typed: the words to look for, and the day asked about (None: no day). A week or a weekend runs
-    from `day` to `last`, and `span` says which in words ("next week")."""
+    from `day` to `last`, and `span` says which in words ("next week"). `free`: it asks who is free ("free",
+    "available", "cover": FREE_WORDS), which Find answers first with Who's free for that day."""
     words: tuple[str, ...] = ()
     day: date | None = None
     last: date | None = None
     span: str = ""
+    free: bool = False
 
     @property
     def days(self) -> tuple[date, date] | None:
@@ -79,7 +86,8 @@ class Query:
 
 @dataclass(frozen=True)
 class Result:
-    kind: str                         # "person", "booking", "horse", "room", "vehicle", "equipment" or "date"
+    kind: str                         # "person", "booking", "horse", "room", "vehicle", "equipment", "date" or
+                                      # "free" (Who's free that day, on Open needs)
     key: str                          # staff_id, event_id, resource_id, or the day as YYYY-MM-DD
     title: str                        # its name, as shown ("Pat Example", "IC - Sample Scout Troop", "Pepper")
     what: str                         # what it is, in words ("Instructor · Recreation", "Horse · The Ranch")
@@ -89,6 +97,7 @@ class Result:
     day: date | None = None           # the day asked about (a week's or a weekend's first day), if any
     exact: bool = False               # the whole name was typed
     volunteer: bool = False           # a volunteer (found only where volunteers may be named)
+    program: str = ""                 # "free": the program or department Who's free opens on ("": any program)
 
     @property
     def text(self) -> str:
@@ -114,6 +123,8 @@ _WEEKDAYS = {"monday": 0, "mon": 0, "tuesday": 1, "tue": 1, "tues": 1, "wednesda
 _MONTHS = {"jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3, "apr": 4, "april": 4, "may": 5,
            "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9,
            "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12}
+# Asking who is free ("who's free Saturday?", "who can cover Pickleball tomorrow?"): Who's free comes first.
+FREE_WORDS = frozenset("free available availability cover covers covering".split())
 _RELATIVE = {"today": 0, "tonight": 0, "now": 0, "tomorrow": 1, "tmrw": 1, "yesterday": -1}
 _WEEKS = {"this": 0, "next": 1, "last": -1}  # before "week" or "weekend"
 _WEEK_WORDS = {shift: word for word, shift in _WEEKS.items()}
@@ -232,7 +243,8 @@ def parse(query: str, today: date, dates: bool = True, names: frozenset[str] = f
     word like "tomorrow" ("Sat 12/26" is Dec 26), and either beats a week or a weekend; a weekday with a week is
     that week's day ("Saturday next week"). Of each, the first named counts. dates=False reads every word as a
     word ("sun valley" is a place, not Sunday); `names` are read as words even so (a horse called Friday).
-    Initials are never searched ("Pat E." looks for Pat; "M.R." for nothing)."""
+    Initials are never searched ("Pat E." looks for Pat; "M.R." for nothing). "free", "available" or "cover"
+    (FREE_WORDS) asks who is free: `free`, and not a word to look for."""
     typed = _TYPED_INITIALS.sub(" ", _POSSESSIVE.sub("", _text(query)))
     pieces = [_fold(p.strip(_EDGE)) for p in typed.split()]
     pieces = [p for p in pieces if p]
@@ -260,10 +272,11 @@ def parse(query: str, today: date, dates: bool = True, names: frozenset[str] = f
     elif day is None and week is not None:
         day, last, label = week
     tokens = [t for p in rest for t in _TOKEN.findall(p)]
-    words = [t for t in tokens if t not in _STOP]
-    if not words and day is None:
+    free = any(t in FREE_WORDS for t in tokens)
+    words = [t for t in tokens if t not in _STOP and t not in FREE_WORDS]
+    if not words and day is None and not free:
         words = tokens  # nothing but little words ("the hub" is not): look for them as typed
-    return Query(tuple(dict.fromkeys(words)), day, last, label)
+    return Query(tuple(dict.fromkeys(words)), day, last, label, free)
 
 
 def has_initials(query: str) -> bool:
@@ -508,12 +521,36 @@ def _covered_text(covered) -> str:
 # Who may find what
 # ---------------------------------------------------------------------------
 def _viewer(role_view) -> Viewer:
-    """A Viewer, from a Viewer or anything with .role and .staff_id (ui.View)."""
+    """A Viewer, from a Viewer or anything with .role and .staff_id (and .programs: ui.View)."""
     if isinstance(role_view, Viewer):
         return role_view
     if role_view is None:
         return Viewer()
-    return Viewer(_text(getattr(role_view, "role", "")) or "Leadership", _text(getattr(role_view, "staff_id", "")))
+    return Viewer(_text(getattr(role_view, "role", "")) or "Leadership", _text(getattr(role_view, "staff_id", "")),
+                  tuple(str(p) for p in (getattr(role_view, "programs", None) or ())))
+
+
+def free_choice(words: tuple[str, ...], programs=()) -> str:
+    """The program or department a "who's free" search is about, as Who's free's Program list has them
+    (needs.program_choices): one a word names (a code, "pb", or a word of its name: "pickleball", "equestrian",
+    "ski"), else the first of `programs` (My programs) that runs programs, else "" (any program)."""
+    from . import needs as needs_mod
+    choices, first = needs_mod.program_choices(list(programs))
+    for w in words:
+        for c in choices[1:]:
+            if c in C.PROGRAMS:
+                found = w == c.lower() or w in words_of(C.PROGRAMS[c]["name"])
+            else:
+                found = w in words_of(c) or w in {k.lower() for k, d in C.PROGRAM_DEPARTMENTS.items() if d == c}
+            if found:
+                return c
+    return choices[first] if first else ""
+
+
+def _choice_words(choice: str) -> str:
+    """'Recreation', or a program in full with its code: 'Pickleball (PB)' (needs.program_label)."""
+    from . import needs as needs_mod
+    return needs_mod.program_label(choice)
 
 
 def _own(events: pd.DataFrame, viewer: Viewer) -> pd.DataFrame:
@@ -854,8 +891,9 @@ class Finder:
         now: the time "next" and "past" count from (default: the start of today). covered: the first and last day
         the data covers, so a day outside them says so instead of "nothing on"."""
         q = parse(query, today)
+        free = [self.free_result(q, today, covered)] if q.free and self.viewer.role != "Volunteer" else []
         if not q.words and q.day is None:
-            return []
+            return free[:max(0, limit)]
         now_ts = _now(today, now)
         hits = self._hits(q, today, now_ts, covered)
         if not hits and q.day is not None and q.words:
@@ -869,7 +907,24 @@ class Finder:
                 more = [h for h in self._named(named, today, now_ts, covered)
                         if h.strong and (h.result.kind, h.result.key) not in seen]
                 hits = sorted(hits + more, key=_rank)
-        return [h.result for h in hits[:max(0, limit)]]
+        return [*free, *(h.result for h in hits)][:max(0, limit)]
+
+    def free_result(self, q: Query, today: date, covered=None) -> Result:
+        """"Who's free tomorrow in Recreation" for a search that asks who is free (Query.free): Open needs' Who's
+        free on that day (a week's: its first day from today on; no day: today), on the program the search names
+        (free_choice), else the first of My programs, else any program. Not for a volunteer, whose menu has no
+        Open needs."""
+        day = q.day or today
+        if q.last is not None and day < today <= q.last:
+            day = today
+        choice = free_choice(q.words, self.viewer.programs)
+        where = f" in {_choice_words(choice)}" if choice else ""
+        if _outside(day, day, covered):
+            detail = f"Outside the data, which covers {_covered_text(covered)}"
+        else:
+            detail = "Who could take something then, within their hours and days off"
+        return Result("free", day.isoformat(), f"Who's free {_on_day(day, today)}{where}", "Open needs", detail,
+                      day=day, exact=True, program=choice)
 
     def _named(self, q: Query, today: date, now: pd.Timestamp, covered) -> list[_Hit]:
         """The people and the things that match."""

@@ -1201,6 +1201,28 @@ def _chosen(ctx: ui.Context) -> tuple[date, date, list[str], list[str]]:
     return first, last, picked, show
 
 
+def _from_address(ctx: ui.Context) -> None:
+    """?mine=1&from=<date>&to=<date> (To do's "Decide 12 conflicts this week", todo._conflicts): the page opens on
+    those dates (inside the ones loaded), to review, every rule, once; its bottom line then counts the conflicts
+    yours to decide in them, as To do did. The address is cleared, so a later change of dates stays."""
+    if st.query_params.get("mine") != "1":
+        return
+    try:
+        first = date.fromisoformat(str(st.query_params.get("from") or ""))
+        last = date.fromisoformat(str(st.query_params.get("to") or ""))
+    except ValueError:
+        first = last = None
+    for k in ("mine", "from", "to"):
+        if k in st.query_params:
+            del st.query_params[k]
+    lo, hi = ui.covered_dates(ctx)
+    if first is not None and last is not None and max(first, lo) <= min(last, hi):
+        st.session_state["conf_dates"] = (max(first, lo), min(last, hi))
+    st.session_state["conf_show"] = ["To review"]
+    st.session_state["conf_rules"] = []
+    st.session_state.pop("conf_limit", None)
+
+
 def _bluf_for(items: list[dict], chosen: tuple, ctx: ui.Context) -> None:
     """The bottom line for these choices: every rule counted (as the menu's badge), Fix first from the cards the
     filters show."""
@@ -1220,6 +1242,7 @@ def render(ctx: ui.Context) -> None:
     assign.show_done()
     if "conf_dates" not in st.session_state:  # the page opened afresh: what was decided here before is old news
         st.session_state.pop(JUST, None)
+    _from_address(ctx)
     bluf = st.container(key="rb_bluf")  # the bottom line, above the filters it follows
     all_v = ctx.scoped_violations
     rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []

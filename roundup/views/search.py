@@ -2,7 +2,8 @@
 
 Type and the answer is there, in words ("Teaches 3 lessons in the next 7 days · next: Thu 2:15 PM"). Picking
 a booking opens its details; a person opens their schedule (My schedule, from the day asked about); a horse,
-room, vehicle or piece of equipment opens its bookings; a day opens on Home. The search itself is
+room, vehicle or piece of equipment opens its bookings; a day opens on Home; "Who's free Saturday in Recreation"
+(a search with "free", "available" or "cover") opens Open needs' Who's free on that day. The search itself is
 roundup/search.py (pure); this page only draws it. The box and its results rerun on their own while you type
 (a fragment), so the rest of the page stays still. A pick is one run: a booking's details open inside the box's
 own run, and a person or a day switches page from the click itself.
@@ -27,7 +28,8 @@ LABEL = "Find a person, a group, a horse, a room or vehicle, or a day"
 PLACEHOLDER = "A name, a group, a horse, a room, a van, or a day like Saturday"
 # Each kind of result -> its icon (keys of icons.ICONS, whose names are checked in tests/test_icons.py).
 ICONS = {"person": "person", "volunteer": "volunteer", "booking": "date", "horse": "horse", "room": "room",
-         "vehicle": "vehicle", "equipment": "equipment", "date": "day"}
+         "vehicle": "vehicle", "equipment": "equipment", "date": "day", "free": "needs"}
+FREE_CODE, FREE_SEEN = "free_code", "_rb_free_programs"  # Who's free's Program list (views/needs._free_tab)
 SEARCH_ICON = icons.md("search")
 
 # Result rows: one full-width button each, at least 2.75rem tall, the name on its own line above what it is
@@ -85,8 +87,10 @@ def render(ctx: ui.Context) -> None:
 
 def _viewer(ctx: ui.Context) -> search.Viewer:
     """Who is searching. Volunteers are never found by name here (only a volunteer finds themselves), so
-    whether names may be shown elsewhere (ctx.volunteer_names_ok) doesn't come into it."""
-    return search.Viewer(ctx.view.role, str(ctx.view.staff_id or ""))
+    whether names may be shown elsewhere (ctx.volunteer_names_ok) doesn't come into it. My programs: what a
+    "who's free" search opens Who's free on when it names no program."""
+    return search.Viewer(ctx.view.role, str(ctx.view.staff_id or ""),
+                         tuple(getattr(ctx.view, "programs", None) or ()))
 
 
 def _finder(ctx: ui.Context, viewer: search.Viewer) -> search.Finder:
@@ -152,8 +156,8 @@ def _icon(r: search.Result) -> str:
 
 
 def _opens(r: search.Result, viewer: search.Viewer) -> bool:
-    """Whether picking it opens something: a booking, a person's schedule, a day, or some bookings."""
-    if r.kind in ("booking", "date"):
+    """Whether picking it opens something: a booking, a person's schedule, a day, Who's free, or some bookings."""
+    if r.kind in ("booking", "date", "free"):
         return True
     if r.kind == "person" and not r.volunteer:
         return True
@@ -178,6 +182,8 @@ def _hint(r: search.Result, viewer: search.Viewer) -> str:
         return "Open its details"
     if r.kind == "date":
         return "Open this day on Home"
+    if r.kind == "free":
+        return "Open Who's free on Open needs"
     if r.kind == "person" and (not r.volunteer or r.key == viewer.staff_id):
         return "Open their schedule" if r.key != viewer.staff_id else "Open your schedule"
     return "Open these bookings"
@@ -192,6 +198,12 @@ def _pick(r: search.Result, viewer: search.Viewer, today) -> None:
     elif r.kind == "date":
         ui.set_day(r.day)
         _go("home")
+    elif r.kind == "free":  # Who's free on that day, on the program it named (its Program list keeps it)
+        from .. import needs as needs_mod
+        ui.set_day(r.day)
+        st.session_state[FREE_CODE] = r.program or needs_mod.ANY_PROGRAM
+        st.session_state[FREE_SEEN] = list(viewer.programs)
+        _go("needs", {"tab": "free", "day": r.day.isoformat()})
     elif r.kind == "person" and (not r.volunteer or r.key == viewer.staff_id):
         if viewer.role not in search.PERSONAL:
             st.session_state["my_person"] = r.key  # My schedule's "Whose schedule"
@@ -201,9 +213,9 @@ def _pick(r: search.Result, viewer: search.Viewer, today) -> None:
         ui.open_details(r.event_ids, PAGE, r.heading or r.title)
 
 
-def _go(page: str) -> None:
+def _go(page: str, params: dict | None = None) -> None:
     if ui.PAGES.get(page) is not None:  # (a page the menu doesn't have stays put)
-        st.switch_page(ui.PAGES[page])
+        st.switch_page(ui.PAGES[page], **({"query_params": params} if params else {}))
 
 
 # ---------------------------------------------------------------------------
@@ -257,5 +269,11 @@ def _nothing(query: str, viewer: search.Viewer, examples: list[str], hint: str) 
                 f"A day works too: \"tomorrow\", \"Saturday\" or {hint}.")
     if viewer.role in search.PERSONAL:
         tips += " " + _personal_tip(viewer)
+    free = viewer.role != "Volunteer" and ui.PAGES.get("needs") is not None  # a volunteer's menu has no Open needs
+    if free:
+        tips += " Looking for who could cover? Type “free” and a day: “free Saturday”."
     st.caption(tips)
+    if free:  # Who's free on the day shown, the first of My programs
+        st.page_link(ui.PAGES["needs"], label="See who's free", icon=":material/person_search:",
+                     query_params={"tab": "free"})
     _examples(examples, "Or try one of these")

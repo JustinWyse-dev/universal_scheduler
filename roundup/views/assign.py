@@ -212,23 +212,55 @@ def problems_html(found: pd.DataFrame, none_text: str) -> str:
     return "".join(items)
 
 
-def _staff_options(ctx: ui.Context, ev, show_all: bool) -> tuple[list[str], dict[str, str]]:
-    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
-    free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, ev.get("program_code") or "", ctx.plans)
-    # Never who said they can't make it, as in Who could cover: put back on, they'd come straight off again
-    # (planning._apply_declines) until they confirm it themselves.
-    out = set(ev["staff"]) | offers.decliners(ev, ctx.plans)
-    free = free[~free["staff_id"].isin(out)]
-    labels = {r["staff_id"]: " · ".join(x for x in (r["name"], ctx.levels.get(r["staff_id"], ""), r["status"],
-                                                    r["usual"]) if x)
-              for r in free.to_dict("records")}
+BUSY_THEN = "busy then, or over a staff rule"  # "Show everyone": someone who could do it, but not then
+
+
+def _pick_label(ctx: ui.Context, p: dict, best: bool) -> str:
+    """One person in the Person picker, in Who could cover's row words and order (views/needs.person_html): name
+    and level, "Best fit" on the first, where they are then, role and department, and their week (hours this week,
+    or a ski lesson's week of lessons, with "resort change" when taking it means one). Where they are comes before
+    the rest, so a box too narrow for the whole label still shows it."""
+    from .. import fixes
+    who = ", ".join(x for x in (str(p.get("role") or "").capitalize(), str(p.get("department") or "")) if x)
+    if p.get("list") in fixes.SKI_LIST_ABOUT:
+        week = " · ".join(x for x in (str(p.get("words") or ""),
+                                      "resort change" if p.get("list") == "resort_change" else "") if x)
+    else:
+        week = f"{float(p.get('hours_this_week') or 0):g} h this week"
+    return " · ".join(x for x in (str(p["name"]), ctx.levels.get(str(p["staff_id"]), ""),
+                                  fixes.BEST_FIT if best else "", str(p.get("status") or ""), who, week) if x)
+
+
+def _staff_options(ctx: ui.Context, ev, show_all: bool, instead: str = "") -> tuple[list[str], dict[str, str]]:
+    """The Person picker: who could do the booking, in the one order every list of them uses (fixes.rank_people:
+    qualified, free for the whole booking, already at work, within their usual hours, the fewest hours this week,
+    My programs), the first marked "Best fit"; on a ski sheet lesson only people checked off for it (its Who could
+    cover lists). `instead`: whom the pick takes the place of (a booking with no program draws on their department
+    too). Never anyone on it, nor who said they can't make it, as in Who could cover: put back on, they'd come
+    straight off again (planning._apply_declines) until they confirm it themselves. "Show everyone" adds the rest
+    of the staff by name, each with why they aren't listed (fixes.left_out's words, or not in the booking's pool)."""
+    from .. import fixes, skicover
+    evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+    ski = skicover.inputs(ctx.snap)
+    ranked = fixes.rank_people(evd, ctx.snap.events, ctx.snap.staff, ctx.plans, instead_of=instead or "",
+                               mine=ctx.view.programs, ski=ski)
+    labels = {str(p["staff_id"]): _pick_label(ctx, p, p.get("best") is True) for p in ranked}
     ids = list(labels)
     if show_all:
-        rest = ctx.snap.staff[(ctx.snap.staff["role"] != "volunteer") & ~ctx.snap.staff["staff_id"].isin(ids)
-                              & ~ctx.snap.staff["staff_id"].isin(out)].sort_values("name")
+        out = set(evd.get("staff") or []) | offers.decliners(evd, ctx.plans)
+        staff = ctx.snap.staff
+        rest = staff[(staff["role"] != "volunteer") & ~staff["staff_id"].isin(ids)
+                     & ~staff["staff_id"].isin(list(out))].sort_values("name")
+        why = {str(p["staff_id"]): w for p, w in fixes.left_out(evd, ctx.snap.events, staff, ctx.plans, set(ids),
+                                                               instead_of=instead or None, ski=ski)}
+        then = (staff[staff["staff_id"] == instead].to_dict("records") or [None])[0] if instead else None
+        pool = fixes.pool_words(evd, then)
+        could = set(why) | fixes.qualified_ids(evd, staff, instead_of=instead or "", ski=ski)
         for r in rest.to_dict("records"):
-            labels[r["staff_id"]] = f"{ctx.with_level(r['staff_id'])} · busy then, or over a staff rule"
-            ids.append(r["staff_id"])
+            sid = str(r["staff_id"])
+            reason = why.get(sid) or (BUSY_THEN if sid in could or not pool else f"not {pool}")
+            labels[sid] = f"{ctx.with_level(sid)} · {reason}"
+            ids.append(sid)
     return ids, labels
 
 
@@ -239,24 +271,70 @@ def _busy(ctx: ui.Context, ev, column: str) -> set[str]:
     return {x for xs in hit[column] for x in xs}
 
 
-def _resource_options(ctx: ui.Context, ev, kind: str) -> tuple[list[str], dict[str, str]]:
+TRAILER = C.VEHICLE_KINDS.get("TR", "Trailer")  # a vehicle that carries no one: never a trip's only vehicle
+
+
+def _kind_word(name) -> str:
+    """'Van' of 'Van 03': a vehicle's kind, the first word of its name on the resource list ("" for one word)."""
+    parts = str(name or "").split()
+    return parts[0] if len(parts) > 1 else ""
+
+
+def _horse_lessons(ctx: ui.Context, day: date, names: set[str]) -> dict[str, int]:
+    """Each horse's lessons on `day`, as the horse_work_limit rule counts them (rules._horse_rows: the timed
+    bookings on that day that name it, Roundup's published plans in)."""
+    act = rules.active(ui.on_day(ctx.snap.events, day))
+    act = act[~act["all_day"].astype(bool) & (act["start"].dt.date == day)] if not act.empty else act
+    counts: dict[str, int] = {}
+    for eq in act["equipment"] if not act.empty else []:
+        for h in dict.fromkeys(eq):
+            if h in names:
+                counts[h] = counts.get(h, 0) + 1
+    return counts
+
+
+def _resource_options(ctx: ui.Context, ev, kind: str, instead: str = "") -> tuple[list[str], dict[str, str]]:
+    """The picker for a horse, a room or a vehicle, free ones first. A horse says that day's lessons against its
+    daily limit ("Bramble · 2 lessons that day, at most 4"), the ones under it first, then the fewest lessons. A
+    vehicle of the kind it replaces (`instead`), or of the kind already on the trip, comes first, with its seats
+    where the resource list has them; a trailer only in place of a trailer or beside a vehicle that carries the
+    people: never a trip's only vehicle."""
     day = pd.Timestamp(ev["start"]).date()
     res = ctx.snap.resources
     if kind == "horse":
         roster = planning.roster(ctx.plans, res)
         busy = _busy(ctx, ev, "equipment")
-        labels = {}
+        lessons = _horse_lessons(ctx, day, set(roster["name"]))
+        labels, keys = {}, {}
         for r in roster.to_dict("records"):
-            if r["name"] in ev["equipment"]:
+            h = r["name"]
+            if h in ev["equipment"]:
                 continue
-            out = planning.horse_out(ctx.plans, r["name"], day)
-            note = f"out: {out.lower()}" if out else ("booked then" if r["name"] in busy else "free")
-            labels[r["name"]] = f"{r['name']} · {note}"
-        order = sorted(labels, key=lambda n: (labels[n].endswith("free") is False, n))
-        return order, labels
+            out = planning.horse_out(ctx.plans, h, day)
+            n, most = lessons.get(h, 0), r.get("daily_limit")
+            most = int(most) if most is not None and pd.notna(most) and int(most) > 0 else None
+            load = ui.plural(n, "lesson") + " that day" + (f", at most {most}" if most else "")
+            labels[h] = " · ".join(x for x in (h, f"out: {out.lower()}" if out else load,
+                                              "booked then" if h in busy and not out else "") if x)
+            keys[h] = (bool(out), h in busy, bool(most) and n + 1 > most, n, h)
+        return sorted(labels, key=keys.get), labels
     column, types = {"room": ("rooms", ("room", "lodge room", "area")), "vehicle": ("vehicles", ("vehicle",))}[kind]
     busy = _busy(ctx, ev, column)
     pool = res[res["resource_type"].isin(types) & ~res["resource_id"].isin(ev[column])]
+    if kind == "vehicle":
+        movers = [w for w in (_kind_word(ctx.resource_name(v)) for v in ev[column]) if w and w != TRAILER]
+        want = _kind_word(ctx.resource_name(instead)) if instead else (movers[0] if movers else "")
+        trailers = want == TRAILER or (not instead and bool(movers))
+        labels, keys = {}, {}
+        for r in pool.to_dict("records"):
+            rid, word = r["resource_id"], _kind_word(r["name"])
+            if word == TRAILER and not trailers:
+                continue
+            seats = r.get("seats")
+            seats = f"{int(seats)} seats" if seats is not None and pd.notna(seats) and int(seats) > 0 else ""
+            labels[rid] = " · ".join(x for x in (str(r["name"]), seats, "booked then" if rid in busy else "free") if x)
+            keys[rid] = (rid in busy, bool(want) and word != want, str(r["name"]))
+        return sorted(labels, key=keys.get), labels
     labels = {r["resource_id"]: f"{r['name']} · {'booked then' if r['resource_id'] in busy else 'free'}"
               for r in pool.to_dict("records")}
     order = sorted(labels, key=lambda n: (n in busy, labels[n]))
@@ -289,6 +367,18 @@ def on_it_now(ctx: ui.Context, ev) -> list[str]:
             f"Vehicles: {', '.join(ev['vehicles'])}" if ev["vehicles"] else "",
             f"Horses and equipment: {', '.join(ev['equipment'])}" if ev["equipment"] else ""]
     return [x for x in have if x]
+
+
+def _with_ski_rules(ctx: ui.Context, ev, asg: dict, found: pd.DataFrame) -> pd.DataFrame:
+    """planning.preview's hits, and on a ski sheet lesson the must-rules the person picked would break there
+    (AUD-08 not checked off, AUD-09 can't teach it then: views/ski_cover.pick_problems), which no check in
+    rules.run_all_checks runs. A broken one is a conflict like any other: the pick then saves as a draft only
+    (save_buttons)."""
+    if asg.get("kind") != "staff":
+        return found
+    from . import ski_cover  # it imports this module
+    more = ski_cover.pick_problems(ctx, ev, str(asg["value"]), str(asg.get("replaces") or ""), beside=found)
+    return found if more.empty else more if found.empty else pd.concat([found, more], ignore_index=True)
 
 
 def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "",
@@ -330,7 +420,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     if kind == "staff":
         show_all = st.toggle("Show everyone, not only who's free", key=f"{key}-all",
                              help="Free = no other booking then, and within the hours and days-off rules.")
-        ids, labels = _staff_options(ctx, ev, show_all)
+        ids, labels = _staff_options(ctx, ev, show_all, instead)
         if not ids:
             st.markdown("<div class='rb-attn'>No one on staff is free then without breaking a staff rule. Switch on "
                         "“Show everyone” to see the rest.</div>", unsafe_allow_html=True)
@@ -343,7 +433,7 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         value = st.text_input("Equipment", key=f"{key}-eq", max_chars=60,
                               placeholder="For example: Bi-ski 3, Adaptive bike 2").strip() or None
     else:
-        ids, labels = _resource_options(ctx, ev, kind)
+        ids, labels = _resource_options(ctx, ev, kind, instead)
         if not ids:
             st.info(f"No {kind}s known yet. They appear here once a booking or the roster names them.")
         else:
@@ -359,7 +449,8 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
         base = ctx.snap.events[ctx.snap.events["event_id"] != ev["event_id"]]
         found = planning.preview(base, ctx.snap.staff, ctx.snap.resources, others, duty={**row, "staff_id": value})
     else:
-        found = planning.preview(ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, assignment=asg)
+        found = _with_ski_rules(ctx, ev, asg, planning.preview(ctx.snap.events, ctx.snap.staff, ctx.snap.resources,
+                                                               ctx.plans, assignment=asg))
     st.markdown(problems_html(found, "No conflicts with the rules Roundup checks."), unsafe_allow_html=True)
     conflicts = int((found["severity"] == "conflict").sum()) if not found.empty else 0
     what = ctx.staff_name(value) if kind == "staff" else ctx.resource_name(value)
@@ -500,6 +591,21 @@ def _behind_pop_up(ctx: ui.Context):
     return ctx.by_id.get(eid) if eid else None
 
 
+FROM_TODO = "ids"  # ?ids=<event ids, comma between>: the bookings a To do row counted (todo._no_instructor)
+NEED_KINDS = ["instructor", "staff", "horse"]  # what Needs someone lists (volunteer spots are Open needs')
+
+
+def from_todo() -> list[str]:
+    """The bookings To do sent here (?ids=), in its order; [] without them."""
+    return [i for i in dict.fromkeys(str(st.query_params.get(FROM_TODO) or "").split(",")) if i]
+
+
+def _show_all_needs() -> None:
+    """"Show all" beside the bookings from To do: the tab lists what its own filters pick again."""
+    if FROM_TODO in st.query_params:
+        del st.query_params[FROM_TODO]
+
+
 def _needs_tab(ctx: ui.Context, day: date) -> None:
     behind = _behind_pop_up(ctx)
     if behind is not None:  # the page behind the pop-up names its booking, never "nothing needs a person"
@@ -514,8 +620,26 @@ def _needs_tab(ctx: ui.Context, day: date) -> None:
     events = ctx.fold_ski(ui.in_range(ctx.snap.events, day, last))
     if shown is not None:
         events = events[events["department"].isin(shown)]
-    found = needs_mod.open_needs(events, day, last)
-    found = found[found["kind"].isin(["instructor", "staff", "horse"])]
+    # A hidden Salesforce twin's needs on the row that shows it (ctx.needs_of), as Open needs and To do count them.
+    found = needs_mod.open_needs(events, day, last, needs_for=ctx.needs_of)
+    found = found[found["kind"].isin(NEED_KINDS)]
+    picked = from_todo()
+    if picked:  # To do's "Find an instructor for 12 lessons": those 12, whatever the filters, until Show all
+        mine = ctx.fold_ski(ctx.snap.events[ctx.snap.events["event_id"].isin(picked)])
+        sent = needs_mod.open_needs(mine, needs_for=ctx.needs_of)
+        sent = sent[sent["kind"].isin(NEED_KINDS)] if not sent.empty else sent
+        n = int(sent["event_id"].nunique()) if not sent.empty else 0
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key="asg_from_todo"):
+            words = f"The {n} from To do" if n else "Nothing from To do needs anyone now"
+            st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>{html.escape(words)}</span></div>",
+                        unsafe_allow_html=True)
+            # As the Calendar's and the ski Audit's "Show all" beside what a list is narrowed to.
+            st.button(f"Show all {int(found['event_id'].nunique()) if not found.empty else 0}", key="asg_show_all",
+                      type="tertiary", icon=":material/close:", on_click=_show_all_needs,
+                      help="Every booking the filters above pick that still needs someone.")
+        found = sent
+        if found.empty:
+            return
     if found.empty:
         st.markdown(f"<div class='rb-ok'>✔︎ Nothing {'else ' if behind is not None else ''}needs a person or a "
                     f"horse {day:%b} {day.day} – {last:%b} {last.day}.</div>", unsafe_allow_html=True)

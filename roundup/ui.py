@@ -2744,7 +2744,12 @@ def _strip(ctx: "Context", page: str) -> bool:
     day = current_day(ctx)
     if ctx.view.role == "Lodge & operations":
         return _lodge_strip(ctx, page, day)
-    found = day_needs(ctx, day)
+    # What Open needs lists for the day when its link below opens it there: each ski lesson once, a hidden twin's
+    # needs on the row that shows it (ctx.needs_of), a program manager's own programs (as ui.program_choice opens).
+    mine = [d for d in ctx.view.programs if d in C.DEPARTMENTS and d != C.UNASSIGNED]
+    shown = on_day(ctx.snap.events, day) if mine else on_day(ctx.events, day)
+    shown = shown[shown["department"].isin(mine)] if mine else shown
+    found = needs_mod.open_needs(ctx.fold_ski(shown), day, day, needs_for=ctx.needs_of)
     counts = needs_mod.counts(found)
     v = active_violations(ctx)
     n_conf = int((v["date"] == day).sum()) if not v.empty else 0
@@ -2794,13 +2799,21 @@ def _strip(ctx: "Context", page: str) -> bool:
                       help="Open the list: each one says what's missing and who could fill it.")
     links = []
     if any(counts.values()) and PAGES.get("needs") is not None and page != "needs":
-        links.append((PAGES["needs"], "See open needs and who's free", ":material/person_search:"))
+        # Open needs on this day; with one booking short, its Who could cover (?offer=) open on it too.
+        go = {"day": day.isoformat()}
+        one = list(dict.fromkeys(found["event_id"]))
+        ev = ctx.by_id.get(one[0]) if len(one) == 1 else None
+        if ev is not None:
+            from . import offers
+            if any(rstore.can_offer(ctx.view.role, k) for k, _ in offers.offerable(ev)):
+                go["offer"] = str(one[0])
+        links.append((PAGES["needs"], "See open needs and who's free", ":material/person_search:", go))
     if n_conf and PAGES.get("conflicts") is not None and page != "conflicts":
-        links.append((PAGES["conflicts"], "See conflicts", ":material/report:"))
+        links.append((PAGES["conflicts"], "See conflicts", ":material/report:", {}))
     if links:
         with st.container(key="rb_strip_links", horizontal=True, gap="small"):
-            for target, text, icon in links:
-                st.page_link(target, label=text, icon=icon)
+            for target, text, icon, go in links:
+                st.page_link(target, label=text, icon=icon, **({"query_params": go} if go else {}))
     return bool(links)
 
 
@@ -3269,11 +3282,11 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         _volunteer_hand(ctx, ev, key)
     if planner and not ski and st_.rule_id in ("need_instructor", "need_staff"):
         from . import needs as needs_mod
-        free = needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, ev["start"], ev["end"],
-                                     str(ev.get("program_code") or "").split("/")[0], ctx.plans)
-        from . import offers
-        no = offers.decliners(ev, ctx.plans)  # who said they can't make it isn't asked again
-        free = free[~free["staff_id"].isin(no)] if not free.empty and no else free
+        # The one order (fixes.rank_people), as the best fit above, Who could cover and the Assign form's picker
+        # have it, so the first row is the same person, marked "Best fit". Never who said they can't make it.
+        ranked = fixes.rank_people(ev.to_dict() if hasattr(ev, "to_dict") else dict(ev), ctx.snap.events,
+                                   ctx.snap.staff, ctx.plans)
+        free = pd.DataFrame(ranked, columns=[*needs_mod.FREE_COLUMNS, "best"])
         if free.empty:
             st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
                        "(double-booking, weekly hours, days off). Ask a flex or on-call instructor, or move the lesson.")
@@ -3287,7 +3300,10 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
             table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(columns={
                 "name": "Who", "status": "Where they are", "usual": "Weekly hours", "hours_this_week": "Hours this week",
                 "before": "Just before", "after": "Just after"})
-            st.markdown(table_html(table, f"Free for {ev['title']}", "rb-free"), unsafe_allow_html=True)
+            drawn = table_html(table, f"Free for {ev['title']}", "rb-free")
+            first = f"data-label='Who'>{html.escape(keep_together(str(table.iloc[0]['Who'])))}"
+            drawn = drawn.replace(first, f"{first}<span class='rb-muted'>{NBSP}· Best{NBSP}fit</span>", 1)
+            st.markdown(drawn, unsafe_allow_html=True)
     elif planner and st_.rule_id == "need_volunteers":
         helpers = people.helpers_line(ev.get("notes") or "", ctx.volunteer_names_ok)
         role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
