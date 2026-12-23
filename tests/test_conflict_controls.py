@@ -674,6 +674,12 @@ def test_reviews_of_peoples_time_keep_no_note_and_reopen_and_withdraw_check_righ
     assert db.rows("overrides").iloc[-1]["status"] == "withdrawn"
 
 
+def _ways(at) -> list[str]:
+    """Each ready-made fix's name as its row says it ("Move to Van 14"), in order."""
+    return [html.unescape(w).replace("\u00a0", " ") for m in at.markdown
+            for w in re.findall(r"<div class='rb-way[^']*'><strong>(.*?)</strong>", m.value)]
+
+
 def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     # The sample's planted vehicle clash (Sat Dec 12, 2026) is still ahead in its own week.
     _pin_to_the_sample_week(monkeypatch)
@@ -682,8 +688,12 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     at.session_state[f"ways-{h}"] = True
     at.run()
     assert errors(at) == []
+    assert _ways(at) and _ways(at)[0].startswith("Move to ")
+    # A program manager's two buttons, as the Assign form has them: Assign and publish, then Save as a draft.
+    go = at.button(key=f"pub-{h}-0")
+    assert (go.label, go.proto.type, go.proto.icon) == ("Assign and publish", "primary", ":material/publish:")
     buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-{h}-")]
-    assert buttons and buttons[0].label.startswith("Move to ")
+    assert buttons and buttons[0].label == "Save as a draft"
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
     buttons[0].click().run()
@@ -692,6 +702,29 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     assert len(added) == before + 1 and added.iloc[-1]["status"] == "draft" and added.iloc[-1]["replaces"]
     assert h not in [x for x, _ in _cards(at)]
     assert any("Saved as a draft" in line for line in _said(at)) and not at.toast
+
+
+def test_a_program_manager_can_assign_and_publish_a_ready_made_fix(monkeypatch):
+    """Conflicts' fixes were only drafts while Details published: a program manager's Assign and publish puts the
+    fix in place now, published under their role, as the Assign form's does."""
+    _pin_to_the_sample_week(monkeypatch)
+    at = run_page(monkeypatch, "conflicts", PM)
+    assert errors(at) == []
+    assert any(c.value.startswith("Fixes you pick here are published when you choose Assign and publish")
+               for c in at.caption)
+    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
+    at.session_state[f"ways-{h}"] = True
+    at.run()
+    db = at.session_state["_rb_store_sample"]
+    before = len(db.rows("assignments"))
+    at.button(key=f"pub-{h}-0").click().run()
+    assert errors(at) == []
+    added = db.rows("assignments")
+    assert len(added) == before + 1
+    row = added.iloc[-1]
+    assert (row["status"], row["created_by_role"]) == ("published", PM) and row["replaces"]
+    assert h not in [x for x, _ in _cards(at)]
+    assert any("Published: it's on Home and the Calendar now." in line for line in _said(at)) and not at.toast
 
 
 def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
@@ -706,8 +739,10 @@ def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
     at.run()
     assert errors(at) == []
     buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-{h}-")]
-    assert buttons and buttons[0].label.startswith("Move to ") and not buttons[0].disabled
+    assert _ways(at) and _ways(at)[0].startswith("Move to ")
+    assert buttons and buttons[0].label == "Assign and publish" and not buttons[0].disabled
     assert buttons[0].help.startswith("Puts this in place now")
+    assert not [b for b in at.button if b.key and b.key.startswith(f"pub-{h}-")]  # one click: its yes is final
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
     buttons[0].click().run()

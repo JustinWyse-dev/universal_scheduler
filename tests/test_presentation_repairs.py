@@ -16,7 +16,7 @@ import pytest
 
 from roundup import config as C
 from roundup import data, fixes, planning, skicover, store, ui
-from roundup.views import assign, home
+from roundup.views import assign, fill, home
 
 from .test_pages import errors, open_as, run_page
 
@@ -180,8 +180,16 @@ def test_best_add_is_the_first_free_person_who_breaks_nothing_with_what_preview_
     assert fixes.pool_words({"program_code": None, "title": "Open the building", "department": C.UNASSIGNED}) == ""
 
 
+def _away_from(ctx: ui.Context, ev: dict) -> str:
+    """Whom the best fit takes the place of: someone on it who is on time off then (fixes.need_of), else ""."""
+    need = next((n for n in fill.needs_here(ctx, ev) if n["kind"] in ("instructor", "staff")), None)
+    return ctx.staff_name(need["replaces"]) if need is not None and need["replaces"] else ""
+
+
 def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch, reruns):
-    ev = _need_with_a_fit(_planned())
+    ctx = _planned()
+    ev = _need_with_a_fit(ctx)
+    away = _away_from(ctx, ev)
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()},
                  _rb_dialog={"ids": [ev["event_id"]], "page": "home", "heading": ""})
     assert errors(at) == []
@@ -190,17 +198,20 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     name = re.search(r"How to fix: (.+?) is the best fit: on this program's team and free for the whole block\.",
                      said).group(1)
     assert "breaks no rule Roundup checks" in said and "Free then:" in said
-    # Free then is a table that wraps (a canvas table cut "Just after" at the pop-up's edge).
+    # Free then is a row per person that wraps (a canvas table cut "Just after" at the pop-up's edge), each with
+    # Assign (the Assign pop-up on them, views/fill.py); the first is the best fit.
     assert not box.dataframe
-    [free] = [m.value for m in box.markdown if "rb-free" in m.value]
-    assert ">Just after<" in free and f">{html.escape(name)}<" in free
+    free = [m.value for m in box.get_by_key(f"rb_free_rows_{ui.wkey('dlg', ev['event_id'])}").markdown]
+    assert free and f">{html.escape(name)}" in free[0] and "Best fit" in _text(free[0])
+    assert len([b for b in box.button if b.label == "Assign"]) == len(free)
     # The Assign form's buttons: Assign and publish (primary, the publish icon, as every Publish), then a draft.
     [go] = [b for b in box.button if b.label == "Assign and publish"]
     assert (go.proto.type, go.proto.icon) == ("primary", ":material/publish:")
     assert [b.label for b in box.button if b.key and b.key.startswith(go.key.removesuffix("-publish"))] == [
         "Assign and publish", "Save as a draft"]
-    links = [p.proto.label for p in at.get("page_link")]
-    assert "Assign someone or something to this" in links  # the other way stays, under it
+    # The other ways stay under it: a button worded by each thing the booking needs (the Assign pop-up).
+    wanted = [fill.button_words(ctx, n) for n in fill.needs_here(ctx, ev)]
+    assert wanted and set(wanted) <= {b.label for b in box.button}
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
     go.click().run()
@@ -210,13 +221,15 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     assert (added["event_id"], added["status"], added["kind"]) == (ev["event_id"], store.PUBLISHED, "staff")
     [box] = at.get("dialog")  # still open on the booking, saying what it did, with Undo beside it
     said = _text(" ".join(m.value for m in box.markdown))
-    assert f"Assigned: {name} on {assign.full_stop(ev['title'])} It's on" in said and "is the best fit" not in said
+    what = name + (f" instead of {away}" if away else "")  # in the place of someone on time off then
+    assert f"Assigned: {what} on {assign.full_stop(ev['title'])} It's on" in said and "is the best fit" not in said
     [undo] = [b for b in box.button if b.label == "Undo"]
     assert (undo.proto.type, undo.proto.icon) == ("tertiary", ":material/undo:")
     undo.click().run()
     assert errors(at) == [] and len(db.rows("assignments")) == before
     [box] = at.get("dialog")
-    assert f"Undone: {name} is off {ev['title']} again." in _text(" ".join(m.value for m in box.markdown))
+    back = f", and {away} is back on it." if away else "."
+    assert f"Undone: {name} is off {ev['title']} again{back}" in _text(" ".join(m.value for m in box.markdown))
 
 
 def test_a_title_that_ends_in_initials_ends_the_sentence_once(monkeypatch):
@@ -255,7 +268,8 @@ def test_leadership_assigns_the_best_fit_from_details_and_it_counts_at_once(monk
     sections, _ = ui.menu_for(LEAD)
     mine = {k for _, keys in sections for k in keys}
     assert {"conflicts", "needs", "assign", "team"} <= mine
-    ev = _need_with_a_fit(_planned(LEAD))
+    ctx = _planned(LEAD)
+    ev = _need_with_a_fit(ctx)
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()},
                  _rb_dialog={"ids": [ev["event_id"]], "page": "home", "heading": ""})
     assert errors(at) == []
@@ -264,7 +278,8 @@ def test_leadership_assigns_the_best_fit_from_details_and_it_counts_at_once(monk
     assert "is the best fit" in said and "Who needs to know:" in said
     [go] = [b for b in box.button if b.label == "Assign and publish"]
     assert (go.proto.type, go.proto.icon) == ("primary", ":material/publish:")
-    assert "Assign someone or something to this" in [p.proto.label for p in at.get("page_link")]
+    wanted = [fill.button_words(ctx, n) for n in fill.needs_here(ctx, ev)]  # the Assign pop-up, worded by the need
+    assert wanted and set(wanted) <= {b.label for b in box.button}
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
     go.click().run()

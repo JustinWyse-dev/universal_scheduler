@@ -3204,26 +3204,35 @@ def _fit_said(ctx: Context, ev, key: str) -> None:
 
 def _best_fit(ctx: Context, ev, key: str) -> bool:
     """How to fix, first: the best fit for a booking that needs an instructor or more staff (fixes.best_add), why,
-    what adding them would break (planning.preview's hits, in the Assign form's words), and one click to put them on
-    it right here: Assign and publish, with Save as a draft beside it (a draft only when it would break a
-    conflict). The Assign form and Offer this shift stay below as the other ways. False when nobody is free."""
+    what putting them on it would break (planning.preview's hits, in the Assign form's words), and one click to put
+    them on it right here: Assign and publish, with Save as a draft beside it (a draft only when it would break a
+    conflict). When the need comes from someone on it who is on time off then (fixes.need_of), the best fit takes
+    their place (a swap), so the time-off conflict settles too. The buttons under it stay as the other ways. False
+    when nobody is free."""
     from .views import assign as assign_view
+    from .views import fill
     evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+    need = next((n for n in fill.needs_here(ctx, evd) if n["kind"] in ("instructor", "staff")), None)
+    instead = str(need["replaces"]) if need is not None and need["replaces"] else ""
     found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans,
-                           mine=ctx.view.programs)  # My programs break a tie, as in the table below
+                           mine=ctx.view.programs, instead_of=instead)  # My programs break a tie, as below
     if found is None:
         return False
     f, new, person = found
     name = ctx.staff_name(person["staff_id"])
     why = " and ".join(w for w in (fixes.pool_words(evd), "free for the whole block") if w)
-    st.markdown(f"<strong>How to fix:</strong> {html.escape(keep_together(name))} is the best fit: {html.escape(why)}. "
-                f"{html.escape(keep_together(fixes.about(person)))}.", unsafe_allow_html=True)
     first = fixes.first_name(name)
-    st.markdown(assign_view.problems_html(new, f"Adding {first} breaks no rule Roundup checks."),
+    who = people.short_name(name_or_someone(ctx, instead, short=False)) if instead else ""
+    swap = f" {first} takes {who}'s place: {need['why']}" if instead else ""
+    st.markdown(f"<strong>How to fix:</strong> {html.escape(keep_together(name))} is the best fit: {html.escape(why)}. "
+                f"{html.escape(keep_together(fixes.about(person)))}.{html.escape(keep_together(swap))}",
                 unsafe_allow_html=True)
-    asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": ""}
-    summary = f"{name} on {ev['title']} ({assign_view.when(ev)})"
-    assign_view.save_buttons(ctx, asg, summary, name, str(ev["title"]), _fit_key(key, ev), int(f.breaks_conflict))
+    st.markdown(assign_view.problems_html(new, (f"Putting {first} in {who}'s place" if instead else f"Adding {first}")
+                                          + " breaks no rule Roundup checks."), unsafe_allow_html=True)
+    asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": instead}
+    what = name + (f" instead of {name_or_someone(ctx, instead, short=False)}" if instead else "")
+    summary = f"{what} on {ev['title']} ({assign_view.when(ev)})"
+    assign_view.save_buttons(ctx, asg, summary, what, str(ev["title"]), _fit_key(key, ev), int(f.breaks_conflict))
     return True
 
 
@@ -3248,6 +3257,25 @@ def _volunteer_hand(ctx: Context, ev, key: str) -> None:
                                   skip=offers.decliners(ev, ctx.plans))
     if sid in set(free):
         callout_view.hand_up(ctx, ev, "volunteers", f"det-{key}")
+
+
+def _free_rows(ctx: Context, ev, ranked: list[dict], key: str) -> None:
+    """Details' Free then, for a role that assigns on a booking still to come: one row per person (as Open needs'
+    Who could cover has them, views/needs._person_row), Assign beside each opening the Assign pop-up on them with
+    their day beside it, the need's "Instead of" set (views/fill.py)."""
+    from .views import assign as assign_view
+    from .views import fill
+    from .views import needs as needs_view
+    evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+    eid = str(evd["event_id"])
+    need = next((n for n in fill.needs_here(ctx, evd) if n["kind"] in ("instructor", "staff")), None)
+    repl, why = (need["replaces"], need["why"]) if need is not None else ("", "")
+
+    def on_assign(staff_id: str) -> None:
+        assign_view._open_assign(eid, "staff", repl, why, pick=staff_id)
+    with st.container(key=f"rb_free_rows_{wkey(key, eid)}"):
+        for p in ranked:
+            needs_view._person_row(p, wkey("free", key, eid), ctx.levels, on_assign, str(evd["title"]))
 
 
 def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
@@ -3290,10 +3318,14 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         _volunteer_hand(ctx, ev, key)
     if planner and not ski and st_.rule_id in ("need_instructor", "need_staff"):
         from . import needs as needs_mod
+        from .views import fill
         # The one order (fixes.rank_people), as the best fit above, Who could cover and the Assign form's picker
-        # have it, so the first row is the same person, marked "Best fit". Never who said they can't make it.
-        ranked = fixes.rank_people(ev.to_dict() if hasattr(ev, "to_dict") else dict(ev), ctx.snap.events,
-                                   ctx.snap.staff, ctx.plans, mine=ctx.view.programs)
+        # have it, so the first row is the same person, marked "Best fit". Never who said they can't make it. In
+        # the place of someone on it on time off then, as the best fit takes it (fixes.need_of).
+        evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+        need = next((n for n in fill.needs_here(ctx, evd) if n["kind"] in ("instructor", "staff")), None)
+        ranked = fixes.rank_people(evd, ctx.snap.events, ctx.snap.staff, ctx.plans, mine=ctx.view.programs,
+                                   instead_of=str(need["replaces"]) if need is not None else "")
         free = pd.DataFrame(ranked, columns=[*needs_mod.FREE_COLUMNS, "best"])
         if free.empty:
             st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "
@@ -3305,13 +3337,16 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
                    f"the first 6 of the {len(free)} people free")  # the table shows 6 at most
             st.markdown(f"<strong>{'Free then' if best else 'How to fix'}:</strong> {who} for the whole block, "
                         "with no conflict (the same checks as Find a time):", unsafe_allow_html=True)
-            table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(columns={
-                "name": "Who", "status": "Where they are", "usual": "Weekly hours", "hours_this_week": "Hours this week",
-                "before": "Just before", "after": "Just after"})
-            drawn = table_html(table, f"Free for {ev['title']}", "rb-free")
-            first = f"data-label='Who'>{html.escape(keep_together(str(table.iloc[0]['Who'])))}"
-            drawn = drawn.replace(first, f"{first}<span class='rb-muted'>{NBSP}· Best{NBSP}fit</span>", 1)
-            st.markdown(drawn, unsafe_allow_html=True)
+            if best:  # each with Assign: the Assign pop-up on them (views/fill.py), their day beside it
+                _free_rows(ctx, ev, ranked[:6], key)
+            else:
+                table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(
+                    columns={"name": "Who", "status": "Where they are", "usual": "Weekly hours",
+                             "hours_this_week": "Hours this week", "before": "Just before", "after": "Just after"})
+                drawn = table_html(table, f"Free for {ev['title']}", "rb-free")
+                first = f"data-label='Who'>{html.escape(keep_together(str(table.iloc[0]['Who'])))}"
+                drawn = drawn.replace(first, f"{first}<span class='rb-muted'>{NBSP}· Best{NBSP}fit</span>", 1)
+                st.markdown(drawn, unsafe_allow_html=True)
     elif planner and st_.rule_id == "need_volunteers":
         helpers = people.helpers_line(ev.get("notes") or "", ctx.volunteer_names_ok)
         role = "intern or volunteer" if "intern" in str(ev.get("notes") or "").lower() else "volunteer"
@@ -3377,6 +3412,42 @@ def _mark_out_links(ctx: Context, ev, key: str) -> None:
                          query_params={"person": sid, "day": day})
 
 
+def _booking_actions(ev, ctx: Context, key: str) -> None:
+    """Details' ways to act on a booking: for a role that assigns, a button per need a pick fills, worded by it
+    ("Find an instructor", "Find someone to take Wren G.'s place", "Find another room", "Find a horse"), each
+    opening the Assign pop-up on it (views/fill.py); "Assign someone or something" when nothing is missing ("Assign
+    a room" on a lodge stay). Never on time off, a closure, a banner, a meeting, an estimate or a booking over
+    before today (fill.fillable). Then Offer this shift, and Mark … out. Each a callback: one run."""
+    from .views import assign as assign_view
+    from .views import fill
+    if fill.fillable(ctx, ev):
+        found = fill.needs_here(ctx, ev)
+        eid = str(ev["event_id"])
+        with st.container(horizontal=True, gap="small", vertical_alignment="center",
+                          key=f"rb_fill_btns_{wkey(key, eid)}"):
+            for i, n in enumerate(found):
+                k = wkey("fill", key, eid, i)
+                st.button(fill.button_words(ctx, n), key=k, icon=fill.BUTTON_ICONS[n["kind"]],
+                          on_click=assign_view._open_assign,
+                          args=(eid, fixes.FORM_KIND[n["kind"]], n["replaces"], n["why"]))
+                name_button(k, f"{fill.button_words(ctx, n)}: {ev['title']}")
+            if not found:
+                lodge = str(ev.get("event_type") or "") == "lodge stay"
+                k = wkey("fill", key, eid, "any")
+                st.button("Assign a room" if lodge else "Assign someone or something", key=k,
+                          icon=":material/meeting_room:" if lodge else ":material/person_add:",
+                          on_click=assign_view._open_assign, args=(eid, "room" if lodge else "staff"))
+                name_button(k, f"Assign: {ev['title']}")
+    from . import offers
+    can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
+    if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
+        # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up).
+        st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
+                     else "Offer this shift to people", icon=":material/campaign:",
+                     query_params={"offer": str(ev["event_id"])})
+    _mark_out_links(ctx, ev, key)
+
+
 def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     """Full details for one event: what, when, where, who, any problems with a fix, and links. `fit`: shown on its
     own, so a booking that needs someone gets its best fit first (status_panel)."""
@@ -3430,17 +3501,7 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         items = "".join(f"<li>{status_badge(s) if s != 'published' else ''}{html.escape(t)}</li>" for s, t in planned)
         st.markdown(f"<div class='rb-plans'><strong>Planned in Roundup</strong><ul>{items}</ul></div>",
                     unsafe_allow_html=True)
-    if ctx.can("assignments") and PAGES.get("assign") is not None and ev["source"] != planning.SOURCE:
-        st.page_link(PAGES["assign"], label="Assign someone or something to this", icon=":material/person_add:",
-                     query_params={"event": str(ev["event_id"])})
-    from . import offers
-    can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
-    if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
-        # To the people who could take it, at the top of their Home (Open needs opens the offer pop-up).
-        st.page_link(PAGES["needs"], label="Offer this shift to volunteers" if can_offer[0] == "volunteers"
-                     else "Offer this shift to people", icon=":material/campaign:",
-                     query_params={"offer": str(ev["event_id"])})
-    _mark_out_links(ctx, ev, key)
+    _booking_actions(ev, ctx, key)
     # The Salesforce offerings this row shows (each booking once: their sign-ups are on this row).
     sold = [ctx.by_id[h] for h in ctx.twin_pairs.get(ev["event_id"], ()) if h in ctx.by_id]
     if ctx.can("change_requests") and PAGES.get("prepare") is not None:
@@ -3692,7 +3753,8 @@ ACTIONS = {
 # The first words of each decision's label and the kind it is drawn as (tests/test_actions.py holds every page
 # to it): an Approve looks like every other Approve.
 ACTION_WORDS = {"Approve": "approve", "Publish": "publish", "Assign and publish": "publish", "Confirm": "confirm",
-                "Pick it up": "pick_up", "Decline": "decline", "No thanks": "decline", "Discard": "discard",
+                "Pick it up": "pick_up", "Pick": "pick_up", "Decline": "decline", "No thanks": "decline",
+                "Discard": "discard",
                 "Withdraw": "undo", "Reopen": "undo", "Undo": "undo", "I can make it after all": "undo",
                 "Decide later": "later", "Not now": "later"}
 
@@ -4162,8 +4224,17 @@ def bump(name: str) -> None:
     st.session_state[f"_rb_nonce_{name}"] = nonce(name) + 1
 
 
+ASSIGN = "_rb_assign"  # the Assign pop-up (views/fill.py, views/assign._open_assign), routed by show_details
+
+
 def open_details(ids, page: str, heading: str = "") -> None:
+    st.session_state.pop(ASSIGN, None)  # one pop-up at a time: a booking clicked in the Assign pop-up opens here
     st.session_state["_rb_dialog"] = {"ids": list(ids), "page": page, "heading": heading}
+
+
+def pop_up_open() -> bool:
+    """Is Details or the Assign pop-up open? A page's own pop-up waits for them (Streamlit draws one at a time)."""
+    return bool(st.session_state.get("_rb_dialog") or st.session_state.get(ASSIGN))
 
 
 def _close_details() -> None:
@@ -4172,6 +4243,10 @@ def _close_details() -> None:
 
 @st.dialog("Details", width="large", on_dismiss=_close_details)
 def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
+    if st.session_state.get(ASSIGN):
+        # A button here opened the Assign pop-up (views/fill.py): a click in a pop-up runs only the pop-up, and
+        # Streamlit draws one at a time, so the page runs again and show_details draws it in Details' place.
+        st.rerun()
     ctx = fresh(ctx)  # after a best fit saved here, the pop-up shows the schedule with it in
     # Each booking once: a hidden Salesforce twin opens the row that shows it, with the twin's sign-ups.
     ids = ctx.kept_ids(ids)
@@ -4276,7 +4351,21 @@ def event_table(table: pd.DataFrame, event_ids, key: str, page: str, headings=No
 
 
 def show_details(ctx: Context, page: str) -> None:
-    """Open the pop-up if a click on this page asked for it. Call once, at the end of the page."""
+    """The one pop-up router: open the pop-up a click on this page asked for. Call once, at the end of the page.
+    Details (open_details) or the Assign pop-up (views/fill.py, opened by assign._open_assign), never both on one
+    run (Streamlit refuses two at once): Assign comes first. One opened on another page closes here; an Assign
+    pop-up opened with no page takes this one."""
+    a = st.session_state.get(ASSIGN)
+    if a:
+        if not a.get("page"):
+            a["page"] = page
+        if a.get("page") == page:
+            _close_details()
+            from .views import fill
+            fill.dialog(ctx, a)
+            return
+        st.session_state.pop(ASSIGN, None)
+        st.session_state.pop("_rb_fill_done", None)
     d = st.session_state.get("_rb_dialog")
     if d and d.get("page") == page:
         _details_dialog(ctx, d["ids"], d.get("heading", ""))

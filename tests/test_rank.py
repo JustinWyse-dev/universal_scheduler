@@ -211,9 +211,12 @@ def test_details_best_fit_and_its_free_then_table_start_with_the_same_person(nee
     shown = " ".join(m.value for m in at.markdown)
     fit = re.search(r"How to fix:</strong> (.+?) is the best fit", shown)
     assert fit, "Details names a best fit"
-    who = re.findall(r"data-label='Who'>(.*?)</th>", shown)  # each row's first cell names the row
-    assert who and _plain(who[0]).startswith(_plain(fit.group(1)))
-    assert "Best fit" in _plain(who[0]) and not [w for w in who[1:] if "Best fit" in _plain(w)]
+    # Free then: a row per person, each with Assign (ui._free_rows, as Who could cover has them).
+    [box] = at.get("dialog")
+    rows = [m.value for m in box.markdown if "rb-todo-title" in m.value]
+    who = [_plain(re.search(r"<div class='rb-todo-title'>(.*?)</div>", r).group(1)) for r in rows]
+    assert who and who[0].startswith(_plain(fit.group(1)))
+    assert needs_view.BEST_FIT in rows[0] and not [r for r in rows[1:] if needs_view.BEST_FIT in r]
 
 
 def test_who_could_cover_marks_the_first_row_best_fit_and_only_it(needs_page):  # noqa: F811

@@ -56,11 +56,22 @@ BEST_FIT = f"Best{ui.NBSP}fit"  # the first row of every list of who could do a 
 def _cover(need: dict) -> None:
     ui._close_details()  # one pop-up at a time
     st.session_state.pop(ASK, None)
+    _start_over()
     st.session_state["needs_cover"] = need
 
 
 def _close_cover() -> None:
     st.session_state.pop("needs_cover", None)
+    _start_over()
+
+
+def _start_over() -> None:
+    """Who could cover opens and closes with nothing of the last one in it: no Assign pop-up open, no name's check
+    open (views/fill.py), no "Filled" from before."""
+    from . import assign, fill
+    st.session_state.pop(ui.ASSIGN, None)
+    st.session_state.pop(assign.FILLED, None)
+    st.session_state.pop(fill.UNDER, None)
 
 
 def _offer_section(ctx: ui.Context, need: dict) -> None:
@@ -103,10 +114,13 @@ RANKED = [*needs_mod.FREE_COLUMNS, "why", "rank", "best"]  # fixes.rank_people's
 def ranked_free(ctx: ui.Context, ev, need: str = "staff") -> pd.DataFrame:
     """Who could cover one booking, in the one order every list of them uses (fixes.rank_people: qualified, free
     for the whole booking, at work then, usual hours, fewest hours, My programs), the first marked as the best fit.
-    Never who said they can't make it, nor anyone on time off, nor a volunteer."""
+    Never who said they can't make it, nor anyone on time off, nor a volunteer. In the place of someone on it who
+    is on time off then (fixes.need_of), as Details' Free then and the Assign pop-up rank them."""
     from .. import fixes
+    from . import fill
+    swap = next((n["replaces"] for n in fill.needs_here(ctx, ev) if n["kind"] in STAFFING and n["replaces"]), "")
     found = fixes.rank_people(dict(ev), ctx.snap.events, ctx.snap.staff, ctx.plans, need=need,
-                              mine=ctx.view.programs)
+                              mine=ctx.view.programs, instead_of=swap)
     return pd.DataFrame(found, columns=RANKED) if found else pd.DataFrame(columns=RANKED)
 
 
@@ -127,15 +141,19 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
         needs_mod.who_is_free(ctx.snap.events, ctx.snap.staff, start, end, code, ctx.plans)
     can = ctx.can("assignments")
     form = f"cover-asg-{need['event_id']}"
+    if can and _filled_here(ctx, ev):  # filled here: "Filled" and what was done, never "N people are free then"
+        _offer_section(ctx, need)
+        return
     if can and not free.empty:  # who said "I can take this", marked so (callout.hand_up), never moved up the list
         from . import callout
         up = callout.hands(ctx.store, need["event_id"])
         up = set(up.loc[up["kind"].isin(STAFFING), "staff_id"]) if not up.empty else set()
         free = free.assign(hand=free["staff_id"].isin(up))
-    # Assign beside a name opens the Assign form under the list on that person.
+    # Assign beside a name opens the check under that name, with their day and the Assign form's buttons.
+    on_assign, under = _assign_under(ctx, ev, f"cover-{need['event_id']}") if can else (None, None)
     _free_table(free, f"cover-{need['event_id']}", code, can, ctx.levels, target=need["title"],
-                on_assign=(lambda sid: _open_form_on(ctx, form, need["event_id"], sid)) if can else None,
-                me=ctx.view.staff_id, me_then=lambda: _hand(ctx, ev, need.get("kind") or "staff", "cover"))
+                on_assign=on_assign, me=ctx.view.staff_id,
+                me_then=lambda: _hand(ctx, ev, need.get("kind") or "staff", "cover"), under=under)
     if can:
         from . import assign
         ui.section("Assign someone")
@@ -143,14 +161,47 @@ def _cover_dialog(ctx: ui.Context, need: dict) -> None:
     _offer_section(ctx, need)
 
 
+def _assign_under(ctx: ui.Context, ev, list_key: str):
+    """(Assign beside a name, what is drawn under each name) for a list of who could cover `ev`: Assign opens the
+    check under that name (views/fill.confirm_under: their day with this booking dotted in, what putting them on it
+    breaks, Assign and publish and Save as a draft), taking the place of someone on it on time off then
+    (fixes.need_of). (None, None) without the booking."""
+    from . import fill
+    if ev is None:
+        return None, None
+    need = next((n for n in fill.needs_here(ctx, ev) if n["kind"] in STAFFING), None)
+    repl = need["replaces"] if need is not None else ""
+
+    def under(staff_id: str) -> None:
+        if fill.under_for(list_key) == staff_id:
+            fill.confirm_under(ctx, ev, staff_id, list_key, replaces=repl)
+    return (lambda sid: fill.open_under(list_key, sid)), under
+
+
+def _filled_here(ctx: ui.Context, ev) -> bool:
+    """What a save under a name in this pop-up did (views/fill.filled_block: the done line and Undo, or Undo's own
+    line). True when the booking needs no one now: "Filled" then stands in the list's place."""
+    from . import fill
+    if ev is None:
+        return False
+    still = any(k in STAFFING for k, _, _ in ctx.needs_of(ctx.by_id.get(ev["event_id"], ev)))
+    # Undo only: a link to another page would leave this pop-up open behind it, to come back to.
+    return fill.filled_block(ctx, ev, PAGE, heading=not still, links=False) and not still
+
+
 def _ski_cover(ctx: ui.Context, need: dict, ev: dict) -> None:
     """Who could cover a lesson on the ski sheet: its three lists (views/ski_cover.panel), Assign beside each name
-    opening the Assign form under them on that person, then the offer, to the same people."""
+    opening the check under that name (views/fill.confirm_under), then the Assign form and the offer, to the same
+    people."""
     eid = str(need["event_id"])
     can = ctx.can("assignments")
     form = f"cover-asg-{eid}"
+    if can and _filled_here(ctx, ev):  # filled here: "Filled" and what was done, never the lists again
+        _offer_section(ctx, need)
+        return
+    on_assign, under = _assign_under(ctx, ev, f"cover-{eid}") if can else (None, None)
     ski_cover.panel(ctx, ski_cover.spec_of(ctx, ev), ev, key=f"cover-{eid}", heading=False,
-                    on_assign=(lambda sid: _open_form_on(ctx, form, eid, sid)) if can else None,
+                    on_assign=on_assign, under=under,
                     me=ctx.view.staff_id, me_then=lambda: _hand(ctx, ev, need.get("kind") or "staff", "cover"))
     if can:
         from . import assign
@@ -252,6 +303,7 @@ def _cover_from_address(ctx: ui.Context) -> None:
 def _ask_assign(staff_id: str, start, end, choice: str) -> None:
     """An Assign button beside a name in Who's free: the Assign pop-up opens on that person."""
     ui._close_details()  # one pop-up at a time
+    st.session_state.pop(ui.ASSIGN, None)
     st.session_state.pop("needs_cover", None)
     for k in [k for k in st.session_state if isinstance(k, str) and (k.startswith(ASG + "-") or k == PRESET)]:
         del st.session_state[k]  # an earlier pick in the pop-up would override this one
@@ -392,8 +444,10 @@ def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str
             + "</div></div>")
 
 
-def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str, brief: bool = False) -> None:
-    """One person (person_html), with Assign beside them when `on_assign` is given."""
+def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str, brief: bool = False,
+                under=None) -> None:
+    """One person (person_html), with Assign beside them when `on_assign` is given, and `under(staff_id)` drawn
+    right under them (views/fill.confirm_under, when their Assign is open)."""
     text = person_html(p, levels, brief)
     if on_assign is None:
         st.markdown(text, unsafe_allow_html=True)
@@ -403,6 +457,8 @@ def _person_row(p: dict, key: str, levels: dict | None, on_assign, target: str, 
     k = ui.wkey(key, "assign", p["staff_id"])
     c2.button("Assign", key=k, icon=":material/person_add:", on_click=on_assign, args=(p["staff_id"],))
     ui.name_button(k, f"Assign {p['name']}" + (f" to {target}" if target else ""))
+    if under is not None:
+        under(str(p["staff_id"]))
 
 
 def free_words(n: int, who: str, at_work: int) -> str:
@@ -418,7 +474,8 @@ def free_words(n: int, who: str, at_work: int) -> str:
 
 
 def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool = False,
-                levels: dict | None = None, on_assign=None, target: str = "", me: str = "", me_then=None) -> None:
+                levels: dict | None = None, on_assign=None, target: str = "", me: str = "", me_then=None,
+                under=None) -> None:
     """Who's free, one row per person (people already at work first), in words that fit any screen. With
     `on_assign`, each row has an Assign button (it gets the person's staff_id). A role that doesn't assign sees
     names only (person_html's `brief`), and `me`, the person viewing, is told first when they're free then, with
@@ -439,19 +496,20 @@ def _free_table(free: pd.DataFrame, key: str, code: str = "", can_assign: bool =
             else f"{ui.plural(n, 'person', 'people')} {who} {'is' if n == 1 else 'are'} free then.")
     st.caption(head + " Volunteers aren't listed: the volunteer team finds volunteer "
                "cover in HandsOn Connect. "
-               + ("Assign beside a name opens the Assign form on them: Assign and publish puts them on everyone's "
-                  "Home and the TV board at once, or save it as a draft to publish later. Neither changes Outlook "
-                  "or Salesforce."
+               + (("Assign beside a name shows their day and what putting them on it breaks, right under them: "
+                   if under is not None else "Assign beside a name opens the Assign form on them: ")
+                  + "Assign and publish puts them on everyone's Home and the TV board at once, or save it as a draft "
+                    "to publish later. Neither changes Outlook or Salesforce."
                   if on_assign else "" if can_assign else "Program managers and Leadership can assign someone in "
                                                           "Roundup; Outlook and Salesforce change only in those "
                                                           "systems."))
     rows = free.to_dict("records")
     for p in rows[:FREE_SHOWN]:
-        _person_row(p, key, levels, on_assign, target, brief=not can_assign)
+        _person_row(p, key, levels, on_assign, target, brief=not can_assign, under=under)
     if len(rows) > FREE_SHOWN:
         with st.expander(ui.plural(len(rows) - FREE_SHOWN, "more person", "more people")):
             for p in rows[FREE_SHOWN:]:
-                _person_row(p, key, levels, on_assign, target, brief=not can_assign)
+                _person_row(p, key, levels, on_assign, target, brief=not can_assign, under=under)
 
 
 def _span(first: date, last: date) -> str:
@@ -499,6 +557,12 @@ def _need_row(ctx: ui.Context, need: dict, i: int) -> None:
         c3.button("Who could cover", key=key, type="tertiary", icon=":material/person_search:",
                   on_click=_cover, args=args)
         ui.name_button(key, f"Who could cover: {need['title']}")
+    elif need["kind"] == "horse" and ctx.can("assignments") and cal is not None:
+        from . import assign
+        key = ui.wkey("need-h", need["event_id"], i)
+        c3.button("Assign", key=key, type="tertiary", icon=":material/pets:", on_click=assign._open_assign,
+                  args=(need["event_id"], "horse"), kwargs={"page": PAGE})
+        ui.name_button(key, f"Assign a horse: {need['title']}")
     elif need["kind"] == "volunteers" and rstore.can_offer(ctx.view.role, "volunteers"):
         key = ui.wkey("need-o", need["event_id"], i)
         c3.button("Offer this shift", key=key, type="tertiary", icon=":material/campaign:", on_click=_cover, args=args)
@@ -768,9 +832,12 @@ def render(ctx: ui.Context) -> None:
     with vol_tab:
         _volunteers_tab(ctx, day, focus)
     ui.keep_day_in_address(day)
-    # One pop-up at a time: Streamlit refuses a second in one run.
+    # One pop-up at a time: Streamlit refuses a second in one run. The Assign pop-up (views/fill.py: Details'
+    # buttons, a horse row's Assign) goes through ui.show_details, the one router.
     asked = st.session_state.get(ASK)
-    if asked:
+    if st.session_state.get(ui.ASSIGN):
+        ui.show_details(ctx, PAGE)
+    elif asked:
         _assign_dialog(ctx, asked)
     elif focus:
         (_volunteer_dialog if focus.get("kind") == "volunteers" else _cover_dialog)(ctx, focus)

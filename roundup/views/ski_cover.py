@@ -22,7 +22,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import catalog, fixes, icons, rules, skicover, skidays, ui
+from .. import catalog, fixes, icons, people, rules, skicover, skidays, ui
 from ..sources.ski import resort_code
 from . import assign
 
@@ -38,7 +38,8 @@ SAME_HALF = "Other lessons this half-day"
 NOBODY = "No one checked off for this lesson is free for all of it without breaking a ski or staff rule."
 CANT_TAIL = " Roundup lists people only when it can check their check-offs."
 INTRO = "Checked off for this lesson and free for all of it, within the staff rules. Volunteers aren't listed."
-ASSIGN_WORDS = " Assign beside a name opens the Assign form on them; nothing changes until you press its button."
+ASSIGN_WORDS = " Assign beside a name shows their day and what putting them on it breaks; nothing changes until you " \
+               "press Assign and publish or Save as a draft."
 OFFER_WORDS = "Roundup offers a ski lesson only to people checked off for it."
 # Details' "How to fix:" when no best fit is shown (how_to_fix): what Who could cover under it leaves to do.
 FIX_PEOPLE = "put one of the people under Who could cover on it, or move the lesson."
@@ -322,11 +323,10 @@ def _hands(ctx: ui.Context, event_id: str) -> set[str]:
     return set(up.loc[up["kind"].isin(("instructor", "staff")), "staff_id"]) if not up.empty else set()
 
 
-def _open_form(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> None:
-    """Assign beside a name in Details: the Assign form opens under the lists on that person."""
-    from . import needs as needs_view
-    st.session_state[f"{form}-open"] = True
-    needs_view._open_form_on(ctx, form, event_id, staff_id)
+def _pick_in_pop_up(event_id: str, replaces: str, why: str, staff_id: str) -> None:
+    """Assign beside a name in Details (a callback): the Assign pop-up on that person (views/fill.py), their day
+    beside the lesson, "Instead of" set to whom they'd replace; Details closes (one pop-up at a time)."""
+    assign._open_assign(event_id, "staff", replaces, why, pick=staff_id)
 
 
 def _to_come(ctx: ui.Context, ev) -> bool:
@@ -334,15 +334,16 @@ def _to_come(ctx: ui.Context, ev) -> bool:
 
 
 def panel(ctx: ui.Context, spec: dict | None, ev=None, *, key: str = "cover", heading: bool = True,
-          on_assign=None, form: str = "", replaces: str = "", me: str = "", me_then=None) -> None:
+          on_assign=None, form: str = "", replaces: str = "", me: str = "", me_then=None, under=None) -> None:
     """Who could cover one lesson: a sheet lesson (`ev`, its event) or a Salesforce booking that isn't on the ski
     sheet (`ev` None: no buttons, only how to put it on the sheet). Under "Who could cover" (ui.subsection, unless
     `heading` is False: a pop-up named so): the Deer Valley line when it applies; "Can't check: …" in place of the
     lists when a check-off can't be checked; else the three lists, each with its count, each person with their
     week's lessons. `on_assign(staff_id)`: what Assign beside a name does (only for a sheet lesson still to come,
     for someone who may assign); `form`: the Assign form opened under the lists (Details), with "Instead of" on
-    `replaces`. A role that doesn't assign sees names only, and `me`, the person viewing, is told first when they're
-    on the lists, with `me_then` under it. Then the other lessons that half-day, as facts."""
+    `replaces`; `under(staff_id)`: drawn right under each name (Open needs: the check under the name whose Assign
+    is open, views/fill.confirm_under). A role that doesn't assign sees names only, and `me`, the person viewing, is
+    told first when they're on the lists, with `me_then` under it. Then the other lessons that half-day, as facts."""
     from . import needs as needs_view
     if heading:
         ui.subsection(HEAD)
@@ -382,7 +383,8 @@ def panel(ctx: ui.Context, spec: dict | None, ev=None, *, key: str = "cover", he
                 st.markdown("<div class='rb-muted'>No one.</div>", unsafe_allow_html=True)
             for p in found:
                 needs_view._person_row({**p, "hand": p["staff_id"] in up, "best": p["staff_id"] == best}, key,
-                                       ctx.levels, assign_here, title, brief=not can)
+                                       ctx.levels, assign_here, title, brief=not can,
+                                       under=under if assign_here is not None else None)
     if sheet and form and can and st.session_state.get(f"{form}-open"):
         assign.assign_form(ctx, _eid(ev), "staff", key=form, replaces=replaces, heading=False)
     _same_half(ctx, spec)
@@ -429,28 +431,44 @@ def _swap_out(ctx: ui.Context, ev, spec: dict) -> str:
     return ""
 
 
+def _instead(ctx: ui.Context, ev) -> tuple[str, str]:
+    """(whom a pick takes the place of, why) for a lesson whose need comes from someone on it who is on time off
+    then (fixes.need_of, views/fill.needs_here); ("", "") when the pick is an add."""
+    from . import fill
+    need = next((n for n in fill.needs_here(ctx, ev) if n["kind"] in ("instructor", "staff")), None)
+    return (str(need["replaces"]), str(need["why"])) if need is not None and need["replaces"] else ("", "")
+
+
 def _best_fit(ctx: ui.Context, ev, key: str) -> bool:
     """How to fix, first, as Details has it for every booking (ui._best_fit), from the ski lists: the first of
     them whose adding breaks nothing (else the fewest rules), why, what adding them breaks, and the Assign form's
-    own buttons. False when nobody is on the lists."""
+    own buttons. When the lesson needs an instructor because the one on it is on time off then, the best fit takes
+    their place (a swap), so that conflict settles too. False when nobody is on the lists."""
     evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
-    found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, ski=_inputs(ctx))
+    instead, why = _instead(ctx, evd)
+    found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, ski=_inputs(ctx),
+                           instead_of=instead)
     if found is None:
         return False
     f, new, person = found
     name = ctx.staff_name(person["staff_id"])
-    st.markdown(f"<strong>How to fix:</strong> {html.escape(ui.keep_together(name))} is the best fit: checked off "
-                f"for this lesson and free for all of it. {html.escape(ui.keep_counts(fixes.about(person)))}.",
-                unsafe_allow_html=True)  # "has 1 equipment lesson · 7 lessons": each count with its noun
     first = fixes.first_name(name)
+    who = people.short_name(ui.name_or_someone(ctx, instead, short=False)) if instead else ""
+    swap = f" {first} takes {who}'s place: {why}" if instead else ""
+    st.markdown(f"<strong>How to fix:</strong> {html.escape(ui.keep_together(name))} is the best fit: checked off "
+                f"for this lesson and free for all of it. {html.escape(ui.keep_counts(fixes.about(person)))}."
+                f"{html.escape(ui.keep_together(swap))}",
+                unsafe_allow_html=True)  # "has 1 equipment lesson · 7 lessons": each count with its noun
     # As the Assign form checks the same pick: the ski must-rules too (a Call list name isn't on the day's grid).
-    more = pick_problems(ctx, ev, str(person["staff_id"]), beside=new)
+    more = pick_problems(ctx, ev, str(person["staff_id"]), instead=instead, beside=new)
     new = new if more.empty else more if new.empty else pd.concat([new, more], ignore_index=True)
-    st.markdown(assign.problems_html(new, f"Adding {first} breaks no rule Roundup checks."), unsafe_allow_html=True)
-    asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": ""}
-    summary = f"{name} on {ev['title']} ({assign.when(ev)})"
+    st.markdown(assign.problems_html(new, (f"Putting {first} in {who}'s place" if instead else f"Adding {first}")
+                                     + " breaks no rule Roundup checks."), unsafe_allow_html=True)
+    asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": instead}
+    what = name + (f" instead of {ui.name_or_someone(ctx, instead, short=False)}" if instead else "")
+    summary = f"{what} on {ev['title']} ({assign.when(ev)})"
     conflicts = int(f.breaks_conflict) + (int((more["severity"] == "conflict").sum()) if not more.empty else 0)
-    assign.save_buttons(ctx, asg, summary, name, str(ev["title"]), ui._fit_key(key, ev), conflicts)
+    assign.save_buttons(ctx, asg, summary, what, str(ev["title"]), ui._fit_key(key, ev), conflicts)
     return True
 
 
@@ -489,9 +507,9 @@ def details(ctx: ui.Context, ev, key: str = "", fit: bool = False, *, link: bool
         if need and not best:
             st.markdown(f"<strong>How to fix:</strong> {html.escape(how_to_fix(ctx, spec))}", unsafe_allow_html=True)
         form = form_key(key, ev)
-        panel(ctx, spec, ev, key=ui.wkey("ski-cover", key, _eid(ev)), form=form,
-              replaces="" if need else _swap_out(ctx, ev, spec),
-              on_assign=(lambda sid: _open_form(ctx, form, _eid(ev), sid)) if can else None)
+        repl, why = _instead(ctx, ev) if need else (_swap_out(ctx, ev, spec), "")
+        panel(ctx, spec, ev, key=ui.wkey("ski-cover", key, _eid(ev)), form=form, replaces=repl,
+              on_assign=(lambda sid: _pick_in_pop_up(_eid(ev), repl, why, sid)) if can else None)
     if link is None:
         link = not (status.applies or _eid(ev) in ctx.conflict_ids)
     label, url = ui.sheet_link(ev)

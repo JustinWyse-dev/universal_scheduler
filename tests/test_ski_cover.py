@@ -20,7 +20,7 @@ from streamlit.testing.v1 import AppTest
 from roundup import catalog, data, fixes, needs, offers, people, planning, skiaudit, skicover, store, ui
 from roundup import config as C
 from roundup.sample_data import SKI_SEED, SKI_UNMAPPED
-from roundup.views import assign, callout
+from roundup.views import assign, callout, fill
 from roundup.views import needs as needs_view
 from roundup.views import ski_cover
 from tests.test_needs import needs_page  # noqa: F401 (a fixture: Open needs, or another page, as a role)
@@ -316,9 +316,12 @@ def test_the_conflicts_page_passes_the_ski_sheet_to_ways_to_fix_it(w, needs_page
     at.session_state[f"ways-{card}"] = True  # its Ways to fix it, opened
     at.run()
     assert errors(at) == []
-    shown = [b.label for b in at.button if str(b.key).startswith(f"fix-{card}-")]
+    # Each fix's name on its row (its buttons are the Assign form's: Assign and publish, Save as a draft).
+    shown = [_plain(x) for m in at.markdown for x in re.findall(r"<div class='rb-way[^']*'><strong>(.*?)</strong>",
+                                                                m.value)]
     found, _ = fixes.options(hit, w.events, w.staff, w.ctx.snap.resources, w.ctx.plans, today=TODAY, ski=w.ski)
     assert shown and shown == [f.label for f in found]
+    assert len([b for b in at.button if str(b.key).startswith(f"fix-{card}-")]) == len(found)
 
 
 def test_fixes_best_fit_for_a_ski_lesson_is_checked_off_and_has_every_free_column(w):
@@ -448,9 +451,12 @@ def test_open_needs_who_could_cover_lists_the_ski_lists_and_writes_nothing(w, ne
     fresh = [p for p in found if p["staff_id"] not in asked]
     offer_go = [b.label for b in at.button if str(b.key).endswith("-go") and b.label.startswith("Offer it to")]
     assert offer_go == [f"Offer it to {ui.plural(len(fresh), 'person', 'people')}"]
-    picks[-1].click().run()  # Assign beside the last name: the Assign form opens on them, nothing is saved
+    picks[-1].click().run()  # Assign beside the last name: the check opens under it, nothing is saved
     assert errors(at) == []
-    assert at.selectbox(key=f"cover-asg-{eid}-who").value == found[-1]["staff_id"]
+    last = found[-1]["staff_id"]
+    assert at.session_state[fill.UNDER][f"cover-{eid}"] == last
+    under = f"{fill.form_key(eid)}-u-{ui.wkey(f'cover-{eid}', last)}"
+    assert [b for b in at.button if b.key in (f"{under}-publish", f"{under}-add")]  # the Assign form's buttons
     assert db.version() == version and len(db.rows("audit_log")) == logged
 
 
@@ -536,46 +542,50 @@ def test_details_says_how_to_fix_a_lesson_with_no_best_fit_shown(w, ski_app):
     assert len(re.findall("How to fix:", _texts(at, main=True))) == 1  # the best fit's, said once
 
 
-def test_details_assign_beside_a_name_opens_the_form_and_publishing_says_so(w, ski_app):
+def test_details_assign_beside_a_name_opens_the_pop_up_on_them_and_publishing_says_so(w, ski_app):
     ev = _callout(w)
-    at = ski_app("details", ev["event_id"])
+    at = ski_app("open_details", ev["event_id"])
     db = _db(at)
     version = db.version()
     first = [b for b in at.button if b.label == "Assign"][0]  # the best fit: on that day's grid, at its resort
     first.click().run()
-    assert errors(at) == [] and db.version() == version  # the form opened, nothing saved
-    form = ski_cover.form_key("runner", ev)
-    person = at.selectbox(key=f"{form}-who").value
-    assert person and person not in _not_checked_off(w, ev)
-    [publish] = [b for b in at.button if b.key == f"{form}-publish"]
+    assert errors(at) == [] and db.version() == version  # the Assign pop-up opened on them, nothing saved
+    asked = at.session_state["_rb_assign"]
+    person = asked["pick"]
+    assert asked["event_id"] == ev["event_id"] and person and person not in _not_checked_off(w, ev)
+    [box] = at.get("dialog")  # in Details' place: one pop-up at a time
+    assert box.proto.dialog.title == "Assign"
+    key = fill.form_key(ev["event_id"])
+    [publish] = [b for b in box.button if b.key == f"{key}-publish"]
     publish.click().run()
     assert errors(at) == []
     rows = db.rows("assignments")
     assert rows.iloc[-1]["value"] == person and rows.iloc[-1]["status"] == store.PUBLISHED
-    assert "Assigned:" in _texts(at, main=True)
+    assert "Assigned:" in _texts(at)
 
 
 def test_a_call_list_pick_says_they_arent_on_the_grid_and_saves_as_a_draft(w, ski_app):
-    """Someone on the Call list isn't on that day's grid: the Assign form's check says so as the must-rule it breaks
-    (AUD-09, which planning.preview doesn't run), with what to do, and a broken must-rule is a conflict like any
-    other, so the pick saves as a draft only until the ski sheet puts them on the grid."""
+    """Someone on the Call list isn't on that day's grid: the Assign pop-up's check says so as the must-rule it
+    breaks (AUD-09, which planning.preview doesn't run), with what to do, and a broken must-rule is a conflict like
+    any other, so the pick saves as a draft only until the ski sheet puts them on the grid."""
     ev = _callout(w)
     found = skicover.cover_lists(ski_cover.spec_of(w.ctx, ev), w.events, w.staff, w.ctx.plans, w.ski)
     assert found.call_list
-    at = ski_app("details", ev["event_id"])
+    at = ski_app("open_details", ev["event_id"])
     db = _db(at)
     version = db.version()
     [b for b in at.button if b.label == "Assign"][-1].click().run()  # the last of the Call list
     assert errors(at) == [] and db.version() == version
-    form = ski_cover.form_key("runner", ev)
-    person = at.selectbox(key=f"{form}-who").value
+    person = at.session_state["_rb_assign"]["pick"]
     assert person == found.call_list[-1]["staff_id"]
-    text = _plain(_texts(at, main=True))
+    [box] = at.get("dialog")
+    text = _plain(" ".join(m.value for m in box.markdown))
     name = w.ctx.staff_name(person)
     assert f"{people.short_name(name)} isn't on that day's grid." in text
     assert ski_cover.PICK_FIX["ski_aud_09"] in text
-    assert not [b for b in at.button if b.key == f"{form}-publish"]
-    assert [b for b in at.button if b.key == f"{form}-add"]  # Save as a draft
+    key = fill.form_key(ev["event_id"])
+    assert not [b for b in box.button if b.key == f"{key}-publish"]
+    assert [b for b in box.button if b.key == f"{key}-add"]  # a draft only
 
 
 def test_details_opened_on_a_ski_lesson_shows_its_problems_and_who_could_cover(w, ski_app):

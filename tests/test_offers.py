@@ -761,16 +761,24 @@ def _the_sample_decline():
 
 
 def test_find_someone_on_home_starts_from_what_is_open_now(monkeypatch):
-    """"Find someone else" for a shift someone can't make opens Open needs on that shift, worked out afresh,
-    with who is free now (never the person who can't make it), rather than a list made earlier."""
-    from urllib.parse import parse_qs
+    """"Find someone" for a shift someone can't make opens the Assign pop-up over Home on that shift
+    (views/fill.py), worked out afresh; Open needs' ?offer= still lists who is free now (never the person who
+    can't make it), rather than a list made earlier."""
     eid, sid, kind, ev = _the_sample_decline()
     at = run_page(monkeypatch, "home", PM, {"programs": C.DEPARTMENT_CALENDARS[ev["department"]]})
     if _button(at, "home_todo_more") is not None:
         _button(at, "home_todo_more").click().run()
     assert errors(at) == []
-    links = [pl.proto for pl in at.get("page_link") if parse_qs(pl.proto.query_string).get("offer") == [eid]]
-    assert links and (links[0].page, links[0].label) == ("needs", "Find someone")
+    finds = [b for b in at.button if str(b.key).endswith("-find") and b.label == "Find someone"]
+    assert finds
+    for b in finds:
+        b.click().run()
+        assert errors(at) == []
+        if (at.session_state["_rb_assign"] or {}).get("event_id") == eid:
+            break
+    asked = at.session_state["_rb_assign"]
+    assert (asked["event_id"], asked["page"]) == (eid, "home")
+    assert [str(d.proto.dialog.title) for d in at.get("dialog")] == ["Assign"]
     needs_page = run_page(monkeypatch, "needs", PM, {"offer": eid})
     assert errors(needs_page) == []
     need = needs_page.session_state["needs_cover"]

@@ -174,6 +174,20 @@ def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
                                   for k, _ in offers.offerable(ev))
 
 
+def _hand_of(ctx: ui.Context, t: todo.Todo) -> str:
+    """The one person who said "I can take this" on a To do's booking ("Assign Sky L. to …", todo._hands), picked
+    when the Assign pop-up opens; "" for any other row, or with several."""
+    if not t.key.startswith("hands-") or ctx.store is None:
+        return ""
+    from . import callout
+    up = callout.hands(ctx.store, t.event_ids[0])
+    ev = ctx.by_id.get(t.event_ids[0])
+    ids = [] if up.empty or ev is None else [
+        s for s in dict.fromkeys(up.loc[up["kind"].isin(STAFFING), "staff_id"].astype(str))
+        if s not in planning.declined_by(ev) and not planning.on_it(ev, s)]
+    return ids[0] if len(ids) == 1 else ""
+
+
 def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
     """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it.
     What an answer did then shows in this row's place (`spot`: the list, the row and its to-do)."""
@@ -191,12 +205,15 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
         st.button(label, key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(list(t.event_ids), PAGE, heading))
         ui.name_button(f"{k}-see", f"{label}: {t.title}")
-    if t.action == "assign" and len(t.event_ids) == 1 and ui.PAGES.get("needs") is not None \
-            and can_offer_now(ctx, t.event_ids[0]):
-        # Find someone from what's open now: Open needs works out the need afresh and lists who is free
-        # now (never someone who said they can't make it), to offer it to or assign.
-        st.page_link(ui.PAGES["needs"], label=t.label or "Find someone", icon=_PAGE_ICONS["needs"],
-                     query_params={"offer": t.event_ids[0]})
+    if t.action == "assign" and len(t.event_ids) == 1 and ctx.can("assignments") and t.event_ids[0] in ctx.by_id:
+        # One booking: the Assign pop-up over Home (views/fill.py), on what it needs now, worked out afresh, the
+        # best people first (never someone who said they can't make it); one who said they can take it picked.
+        # Several bookings keep their link to Assignments' Needs someone (?ids=).
+        from . import assign
+        label = t.label or "Find someone"
+        st.button(label, key=f"{k}-find", icon=_PAGE_ICONS["needs"], on_click=assign._open_assign,
+                  args=(str(t.event_ids[0]),), kwargs={"page": PAGE, "pick": _hand_of(ctx, t)})
+        ui.name_button(f"{k}-find", f"{label}: {t.title}")
     elif t.page and ui.PAGES.get(t.page) is not None and t.action not in ("details", "offer"):
         st.page_link(ui.PAGES[t.page], label=t.label or "Open", icon=_PAGE_ICONS.get(t.page, ":material/arrow_forward:"),
                      query_params=t.params or None)
@@ -601,7 +618,7 @@ def _show_conflicts(ctx: ui.Context, open_conf: pd.DataFrame) -> None:
     want = st.session_state.get(CONFLICTS)
     if not want:
         return
-    if st.session_state.get("_rb_dialog") or st.session_state.get(MORE):
+    if ui.pop_up_open() or st.session_state.get(MORE):  # Details or the Assign pop-up: one at a time
         _close_conflicts()
         return
     try:
@@ -631,7 +648,7 @@ def _show_more(items: list[dict], day: date) -> None:
     want = st.session_state.get(MORE)
     if want is None:
         return
-    if want != day.isoformat() or len(items) <= RAIL_SHOWN or st.session_state.get("_rb_dialog"):
+    if want != day.isoformat() or len(items) <= RAIL_SHOWN or ui.pop_up_open():
         _close_more()
         return
     _more_dialog(items[RAIL_SHOWN:], day)
