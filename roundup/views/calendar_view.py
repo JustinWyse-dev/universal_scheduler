@@ -243,6 +243,9 @@ def _css(p: dict[str, str]) -> str:
 /* A day opens on a click only in Month (its dateClick); a week's all-day row and a day's slots open nothing, so
    they keep the plain arrow. */
 .fc .fc-dayGridMonth-view .fc-daygrid-day {{ cursor: pointer; }}
+/* A card a planner may drag to a new time (Change this booking opens with it filled in; nothing saves on the drop). */
+.fc-event.rb-drag {{ cursor: grab; }}
+.fc-event.rb-drag.fc-event-dragging, .fc-event.rb-drag.fc-event-resizing {{ cursor: grabbing; }}
 .fc .fc-timegrid-slot {{ height: 1.75em; }}
 .fc .fc-timegrid-slot-minor {{ border-top-style: dotted; }}
 .fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion {{ color: {p['muted']}; font-size: .74rem; }}
@@ -1300,6 +1303,9 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
         "businessHours": {"daysOfWeek": [1, 2, 3, 4, 5], "startTime": f"{WORK_HOURS[0]:02d}:00",
                           "endTime": f"{WORK_HOURS[1]:02d}:00"},
         "eventDisplay": "block", "dayMaxEvents": 4 if month else 3,
+        # Nothing moves by default: a planner's own cards say they can (drag_events), and a drop only opens
+        # Change this booking with the new time filled in. On the quarter hour, as the pop-up's From and To.
+        "editable": False, "snapDuration": "00:15:00",
         # Problems first wherever events stack or share a day (rank: red, orange, then the rest).
         "eventOrder": "rank,start,-duration,title",
         # Day has room for several events side by side, a week for two. Past that, the rest are behind a
@@ -1338,10 +1344,44 @@ def calendar_key(view: str, anchor: date, dark: bool, phone: bool, content: str)
     return f"fc-{view}-{where}-{int(dark)}-{ui.nonce('cal')}" if where else f"fc-{view}-{int(dark)}-{ui.nonce('cal')}"
 
 
+def can_drag(ctx: ui.Context, view: str) -> bool:
+    """Do cards move on this calendar? Only for a role that assigns, on a computer, in Day, Work week or Week."""
+    return (view in TIME_GRID and not ui.is_phone() and ctx.store is not None and ctx.can("assignments")
+            and ui.plans_here(ctx))
+
+
+def drag_events(fc_events: list[dict], ctx: ui.Context, view: str) -> list[dict]:
+    """The cards a planner may drag to a new time or stretch (editable), on a booking whose time Roundup can change
+    (edit.changeable, edit.fields_for: not a Salesforce offering, a lodge stay, an all-day entry, time off, a
+    closure, a banner, or a booking cancelled or over). Counted blocks and day chips never move."""
+    if not can_drag(ctx, view):
+        return fc_events
+    from . import edit
+    from ..todo import now_for
+    now = pd.Timestamp(now_for(ctx.snap.mode, ui.today(ctx)))
+    out = []
+    for fc in fc_events:
+        ev = ctx.by_id.get(str(fc.get("id")))
+        if ev is not None and edit.changeable(ev, now) and edit.fields_for(ev)["when"] == edit.EDITS:
+            fc = {**fc, "editable": True, "classNames": [*fc.get("classNames", []), "rb-drag"]}
+        out.append(fc)
+    return out
+
+
 def _handle_click(state, blocks: dict[str, dict]) -> None:
-    """A card, a counted block or a day's chip opens Details; a day in Month opens that day. Bumping the key
-    gives the calendar a fresh state, so the same card can be clicked again."""
+    """A card, a counted block or a day's chip opens Details; a day in Month opens that day. A card dropped at a new time (eventChange) opens Change this booking with that time filled in: nothing is saved
+    on the drop, and Cancel puts the card back (edit.close_edit bumps the calendar). Bumping the key gives the
+    calendar a fresh state, so the same card can be clicked again."""
     if not isinstance(state, dict):
+        return
+    if state.get("callback") == "eventChange":
+        moved = state.get("eventChange", {}).get("event", {}) or {}
+        eid = moved.get("id")
+        if eid and eid not in blocks and moved.get("start") and moved.get("end"):
+            from . import edit
+            edit.open_edit(str(eid), field="when", start=moved["start"], end=moved["end"], page=PAGE)
+        else:
+            ui.bump("cal")
         return
     if state.get("callback") == "eventClick":
         eid = state.get("eventClick", {}).get("event", {}).get("id")
@@ -1463,7 +1503,9 @@ def render(ctx: ui.Context) -> None:
         chips, day_blocks = fix_chips(view, shown.to_dict("records"), ctx, dark, p)
         fc_events += chips
         clickable.update(day_blocks)
+        fc_events = drag_events(fc_events, ctx, view)
         callbacks = ["eventClick", "dateClick"] if view == "Month" else ["eventClick"]
+        callbacks += ["eventChange"] if can_drag(ctx, view) else []
         digest = hashlib.md5("|".join(sorted(shown["event_id"])).encode()).hexdigest()[:8]
         # frame_css first: it may start with an @import
         look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit, ui.text_scale()))

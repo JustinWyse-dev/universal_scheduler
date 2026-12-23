@@ -63,6 +63,49 @@ SOURCE = "roundup"
 MOVE = "move"  # an assignment kind: the event at a new time (value "start/end")
 KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
                "equipment": "equipment"}
+# Change this booking (views/edit.py) adds two kinds of its own, values of assignments.kind (no new column):
+# "<kind>_off" takes a person, room, vehicle, horse or equipment off a booking (value: who or what; nobody takes
+# their place), and "volunteers_needed" says how many volunteers it asks for now (value: the number; replaces: how
+# many it asked before), written into its "Interns/Volunteer:" note line, which needs.py counts from.
+OFF = "_off"
+VOLUNTEERS_NEEDED = "volunteers_needed"
+EDIT_KINDS = (MOVE, *(f"{k}{OFF}" for k in KIND_COLUMN), VOLUNTEERS_NEEDED)
+
+
+def off_kind(kind: str) -> str:
+    """The kind that takes a `kind` ("staff", "room" ...) off a booking: "staff_off"."""
+    return f"{kind}{OFF}"
+
+
+def taken_off(kind) -> str:
+    """The kind a "<kind>_off" assignment takes off ("staff"), or "" for any other kind."""
+    kind = str(kind or "")
+    base = kind[:-len(OFF)] if kind.endswith(OFF) else ""
+    return base if base in KIND_COLUMN else ""
+
+
+def with_volunteers_needed(notes: str, n: int) -> str:
+    """The note lines with the "Interns/Volunteer:" line asking for `n` volunteers: its "N needed" changed, or the
+    line added when it has none (n > 0). The rest of the line (who is listed) stays as it is."""
+    parts = [p for p in str(notes or "").split(" | ") if p.strip()] if str(notes or "").strip() else []
+    for i, part in enumerate(parts):
+        head, sep, value = part.partition(":")
+        if sep and people._HELPERS_HEAD_RE.match(head.strip()):
+            v = value.strip()
+            found = people._NEEDED_RE.search(v)
+            if found:
+                v = (v[:found.start(1)] + str(n) + v[found.end(1):]) if n else \
+                    (v[:found.start()] + v[found.end():]).strip(" ,;")
+            elif n:
+                v = f"{v}, {n} needed" if v else f"{n} volunteer{'s' if n != 1 else ''} needed"
+            if v:
+                parts[i] = f"{head.strip()}: {v}"
+            else:
+                del parts[i]
+            return " | ".join(parts)
+    if n:
+        parts.append(f"Interns/Volunteer: {n} volunteer{'s' if n != 1 else ''} needed")
+    return " | ".join(parts)
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
           "horse_unavailable", "change_requests", "overrides", "staff_levels", "availability_requests",
           "availability_responses", "reviews", "rule_settings", "confirmations", "shift_offers")
@@ -220,7 +263,9 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
     An assignment with `replaces` takes that person's or resource's place (a swap: the old one comes off
     the event); kind "move" gives the event the new time in `value`, unless the booking's time changed in
     its source after the move was planned (`moved_in_source`): then the source's time stands. Duties go in
-    first, so an assignment on a duty shows on it too.
+    first, so an assignment on a duty shows on it too. A "<kind>_off" assignment takes that person or resource off
+    with nobody in their place, and "volunteers_needed" changes how many volunteers its note line asks for
+    (Change this booking, views/edit.py).
 
     A volunteer's assignment (kind "volunteer"; an older "staff" one naming a volunteer reads the same) fills
     one volunteer spot ("vol-added:<id>") and never goes in `staff`: a volunteer is never listed as an
@@ -271,6 +316,26 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
                     if people.on_helpers_line(str(out.at[pos, "notes"] or ""), names.get(a["value"], "")):
                         out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{VOL_LISTED_TAG}:{a['value']}"]
                 what = str(a["value"])
+            elif taken_off(a["kind"]):
+                # Taken off (Change this booking): nobody takes their place. Gone already (the source dropped
+                # them, or another change did): nothing to do.
+                base = taken_off(a["kind"])
+                col = KIND_COLUMN[base]
+                items = list(out.at[pos, col])
+                if a["value"] not in items:
+                    continue
+                out.at[pos, col] = [x for x in items if x != a["value"]]
+                if base == "staff" and pd.notna(out.at[pos, "staff_assigned"]) and out.at[pos, "staff_assigned"] > 0:
+                    out.at[pos, "staff_assigned"] = out.at[pos, "staff_assigned"] - 1
+                what = str(a["value"])
+            elif a["kind"] == VOLUNTEERS_NEEDED:
+                try:
+                    n = max(0, int(float(str(a["value"]))))
+                except (TypeError, ValueError):
+                    continue
+                notes = out.at[pos, "notes"]
+                out.at[pos, "notes"] = with_volunteers_needed("" if blank(notes) else str(notes), n)
+                what = str(n)
             else:
                 col = KIND_COLUMN.get(a["kind"])
                 if col is None:
@@ -549,12 +614,17 @@ def change_words(a: dict, names: dict | None = None, volunteers=(), moved: tuple
         return f"Moved from {fmt_time(was[0]) if same_day else f'{was[0]:%a %b} {was[0].day}, {fmt_time(was[0])}'}"
     if kind == VOLUNTEER or value in volunteers:
         return "A volunteer picked up a spot"
+    if kind == VOLUNTEERS_NEEDED:
+        return f"{value} volunteer{'' if value == '1' else 's'} needed now" + (f" (was {old})" if old else "")
 
     def name(x: str) -> str:
         if x in volunteers:
             return "a volunteer"
         full = names.get(x, x)
-        return people.short_name(full) if kind == "staff" else str(full)
+        return people.short_name(full) if "staff" in (kind, taken_off(kind)) else str(full)
+    if taken_off(kind):
+        gone = name(value)
+        return f"{gone[:1].upper()}{gone[1:]} taken off"
     new = name(value)
     new = new[:1].upper() + new[1:]
     return f"{new} in place of {name(old)}" if old else f"{new} added"

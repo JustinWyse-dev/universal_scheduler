@@ -3105,7 +3105,7 @@ def _problems_html(v: pd.DataFrame, a: pd.DataFrame, steps: bool = True) -> str:
 
 
 def _kv(rows: list[tuple[str, str]]) -> str:
-    return "<dl class='rb-kv'>" + "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>"
+    return "<dl class='rb-kv'>" + "".join(f"<dt>{html.escape(k)}</dt><dd>{keep_times(html.escape(str(v)))}</dd>"
                                          for k, v in rows if v) + "</dl>"
 
 
@@ -3486,6 +3486,12 @@ def _booking_actions(ev, ctx: Context, key: str) -> None:
                           icon=":material/meeting_room:" if lodge else ":material/person_add:",
                           on_click=assign_view._open_assign, args=(eid, "room" if lodge else "staff"))
                 name_button(k, f"Assign: {ev['title']}")
+    from .views import edit
+    if edit.can_change(ctx, ev):  # every field at once, with everyone's day beside it
+        k = wkey("edit", key, ev["event_id"])
+        st.button("Change this booking", key=k, icon=":material/edit_calendar:", on_click=edit.open_edit,
+                  args=(str(ev["event_id"]),))
+        name_button(k, f"Change this booking: {ev['title']}")
     from . import offers
     can_offer = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)]
     if can_offer and PAGES.get("needs") is not None and pd.Timestamp(ev["start"]) >= pd.Timestamp(today(ctx)):
@@ -3533,7 +3539,9 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     if ev["parse_confidence"] != "high":
         rows.append(("Please check", "Some details were read from the entry's wording, so check the original if "
                                      "anything looks off."))
-    st.markdown(_kv(rows), unsafe_allow_html=True)
+    from .views import edit
+    if not edit.detail_rows(ctx, ev, rows, key):  # a role that assigns: each field's row opens its control in place
+        st.markdown(_kv(rows), unsafe_allow_html=True)
     planner = plans_here(ctx)
     v, a = problems_for(ctx, ev["event_id"])
     if not planner:
@@ -3623,6 +3631,16 @@ def plan_items(ev, ctx: Context) -> list[dict]:
                 else:
                     add(a["status"], f"Moved to {new} in Roundup" + tail, a)
                 continue
+            if a["kind"] == planning.VOLUNTEERS_NEEDED:  # Change this booking: how many volunteers it asks for
+                n = str(a["value"])
+                add(a["status"], f"{n} volunteer{'' if n == '1' else 's'} needed (was {old or 'none'}), changed in "
+                                 "Roundup" + tail, a)
+                continue
+            if planning.taken_off(a["kind"]):  # Change this booking: taken off, nobody in their place
+                base = planning.taken_off(a["kind"])
+                gone = person_words(ctx, a["value"]) if base == "staff" else ctx.resource_name(a["value"])
+                add(a["status"], f"{gone[:1].upper()}{gone[1:]} taken off in Roundup" + tail, a)
+                continue
             if a["kind"] == planning.VOLUNTEER:  # a volunteer who picked up a spot: counted, named only where allowed
                 sid = str(a["value"])
                 who_ = (people.short_name(ctx.staff_name(sid)) if ctx.volunteer_names_ok and sid in ctx._names
@@ -3677,6 +3695,12 @@ def undo_words(ctx: Context, row: dict, title: str) -> str:
         was = planning.span_of(old)
         back = f" is back at {rules.fmt_range(was[0], was[1])}" if was else " is back at its own time"
         return f"Undone: {title}{back}."
+    if kind == planning.VOLUNTEERS_NEEDED:
+        return f"Undone: {title} asks for {old or 'no'} volunteer{'' if old == '1' else 's'} again."
+    if planning.taken_off(kind):
+        base = planning.taken_off(kind)
+        gone = person_words(ctx, value) if base == "staff" else ctx.resource_name(value)
+        return f"Undone: {gone} is back on {title}."
     if row.get("status") == rstore.DRAFT:
         return f"Undone: the draft of {name(value)} on {title} is gone."
     if old:
@@ -3901,6 +3925,12 @@ def keep_together(text: str) -> str:
     for pattern, repl in _KEEP:
         out = pattern.sub(repl, out)
     return out
+
+
+def keep_times(text: str) -> str:
+    """keep_together, but a range of times may wrap after its dash ("12:45 PM–" then "2:00 PM"), each time whole:
+    for a narrow column (Details' rows on a phone with large text), where a whole range is wider than the line."""
+    return keep_together(text).replace("–" + WJ, "–" + ZWSP)
 
 
 _COUNTS = tuple((re.compile(p), r) for p, r in (
@@ -4444,14 +4474,18 @@ def bump(name: str) -> None:
 ASSIGN = "_rb_assign"  # the Assign pop-up (views/fill.py, views/assign._open_assign), routed by show_details
 
 
+EDIT = "_rb_edit"  # Change this booking (views/edit.py, edit.open_edit), routed by show_details too
+
+
 def open_details(ids, page: str, heading: str = "") -> None:
     st.session_state.pop(ASSIGN, None)  # one pop-up at a time: a booking clicked in the Assign pop-up opens here
+    st.session_state.pop(EDIT, None)
     st.session_state["_rb_dialog"] = {"ids": list(ids), "page": page, "heading": heading}
 
 
 def pop_up_open() -> bool:
     """Is Details or the Assign pop-up open? A page's own pop-up waits for them (Streamlit draws one at a time)."""
-    return bool(st.session_state.get("_rb_dialog") or st.session_state.get(ASSIGN))
+    return bool(st.session_state.get("_rb_dialog") or st.session_state.get(ASSIGN) or st.session_state.get(EDIT))
 
 
 def _close_details() -> None:
@@ -4462,8 +4496,8 @@ def _close_details() -> None:
 
 @st.dialog("Details", width="large", on_dismiss=_close_details)
 def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
-    if st.session_state.get(ASSIGN):
-        # A button here opened the Assign pop-up (views/fill.py): a click in a pop-up runs only the pop-up, and
+    if st.session_state.get(ASSIGN) or st.session_state.get(EDIT):
+        # A button here opened the Assign pop-up (or Change this booking) (views/fill.py): a click in a pop-up runs only the pop-up, and
         # Streamlit draws one at a time, so the page runs again and show_details draws it in Details' place.
         st.rerun()
     ctx = fresh(ctx)  # after a best fit saved here, the pop-up shows the schedule with it in
@@ -4573,7 +4607,18 @@ def show_details(ctx: Context, page: str) -> None:
     """The one pop-up router: open the pop-up a click on this page asked for. Call once, at the end of the page.
     Details (open_details) or the Assign pop-up (views/fill.py, opened by assign._open_assign), never both on one
     run (Streamlit refuses two at once): Assign comes first. One opened on another page closes here; an Assign
-    pop-up opened with no page takes this one."""
+    pop-up opened with no page takes this one. Change this booking (views/edit.py) routes the same way, first."""
+    ed = st.session_state.get(EDIT)
+    if ed:
+        if not ed.get("page"):
+            ed["page"] = page
+        if ed.get("page") == page:
+            if st.session_state.get("_rb_dialog"):
+                _close_details()
+            from .views import edit
+            edit.dialog(ctx, ed)
+            return
+        st.session_state.pop(EDIT, None)
     a = st.session_state.get(ASSIGN)
     if a:
         if not a.get("page"):

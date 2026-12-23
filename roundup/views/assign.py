@@ -29,7 +29,8 @@ PAGE = "assign"
 KIND_WORDS = {"staff": "A person", "horse": "A horse", "room": "A room", "vehicle": "A vehicle",
               "equipment": "Equipment"}
 NOUNS = {"staff": "Person", "horse": "Horse", "room": "Room", "vehicle": "Vehicle", "equipment": "Equipment",
-         planning.MOVE: "New time"}
+         planning.MOVE: "New time", planning.VOLUNTEERS_NEEDED: "Volunteers needed",
+         **{planning.off_kind(k): "Taken off" for k in planning.KIND_COLUMN}}
 NOBODY = ""  # "Instead of": nobody, so the choice is an addition
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 # What each of the store's tables holds, in words (Your changes says what each line changed): every table but the
@@ -876,6 +877,10 @@ def duty_actions(ctx: ui.Context, picked: list[int]) -> None:
                              disabled=not ctx.can("publish"), on_click=_publish_duties, args=(ctx, drafts, changes))
         st.button("Open", key="duty_open", icon=":material/open_in_new:", on_click=ui.open_details,
                   args=([f"duty-{i}" for i in picked], PAGE, "Duties"))
+        if len(picked) == 1 and ctx.can("assignments"):  # its title, kind, day, times, place and person
+            from . import edit
+            st.button("Change", key="duty_change", icon=":material/edit_calendar:", on_click=edit.open_edit,
+                      args=(f"duty-{picked[0]}",), kwargs={"page": PAGE})
         st.button(f"Remove {len(picked)}", key="duty_rm", icon=":material/delete:", on_click=_remove_duties,
                   args=(ctx, picked))
 
@@ -1479,8 +1484,14 @@ def _horse_save(ctx: ui.Context, pick: str, drawn: tuple) -> None:
 def draft_text(ctx: ui.Context, r: dict, ev) -> str:
     """'Sam Example on AR - Morning', 'Sam Example instead of Pat Example on …', '… moves to Thu Dec 17, …'."""
     def name(value) -> str:
-        return ctx.staff_name(value) if r["kind"] == "staff" else ctx.resource_name(value)
+        return ctx.staff_name(value) if "staff" in (r["kind"], planning.taken_off(r["kind"])) \
+            else ctx.resource_name(value)
     old = "" if planning.blank(r.get("replaces")) else str(r["replaces"])
+    if r["kind"] == planning.VOLUNTEERS_NEEDED:  # Change this booking (views/edit.py)
+        n = str(r["value"])
+        return f"{ev['title']} asks for {n} volunteer{'' if n == '1' else 's'}" + (f" (was {old})" if old else "")
+    if planning.taken_off(r["kind"]):
+        return f"{name(r['value'])} taken off {ev['title']}"
     if r["kind"] == planning.MOVE:
         span, was = planning.span_of(r["value"]), planning.span_of(old) if old else None
         new = when({"start": span[0], "end": span[1]}) if span else str(r["value"])
