@@ -167,28 +167,35 @@ keeps working as it does today.
 
 ## Waiting for the owner's yes: Wave 11's defaults
 
-Five questions went to the owner during Wave 11 and aren't answered yet. So the work could go on, Wave 11 is
-built on the defaults below; each holds until the owner answers. None of them is the owner's answer: when one
-comes, write the date and the role under it, move it to [Decided](#decided), and change the code if the answer
-differs.
+Five questions went to the owner during Wave 11; four aren't answered yet, and the fifth (13) is past. So the
+work could go on, Wave 11 is built on the defaults below, with one more its last part added (18); each holds
+until the owner answers. None of them is the owner's answer: when one comes, write the date and the role under
+it, move it to [Decided](#decided), and change the code if the answer differs.
 
 ### 9. A program manager's ready-made fix: publish at once, or a draft?
 
 - **Default:** a program manager's ready-made fix on Conflicts offers both **Assign and publish** and **Save as
   a draft**, as the Assign form does. Leadership's is still published at once, and a fix that would break a
   conflict itself still stays a draft.
+- **Default, Change this booking** (Wave 11's last part): a program manager and Leadership both get **Publish**
+  and **Save as a draft**; a change that would break a conflict gets only **Save as a draft anyway**, as the
+  Assign form keeps one.
 - **Who:** the owner.
 
 ### 10. Cancelling or confirming a booking in Roundup, and dragging on the Calendar
 
-- **Default:** Roundup never marks a booking cancelled or confirmed in its own copy. Dragging a card on the
-  Calendar only opens **Change this booking** with the new time filled in; nothing is saved on the drop.
+- **Default:** Roundup never marks a booking cancelled or confirmed in its own copy (Roundup's store refuses
+  it). Dragging a card on the Calendar only opens **Change this booking** with the new time filled in; nothing
+  is saved on the drop.
+- **Default:** a click on an empty part of Week or Work week does nothing; a day opens on a click only in Month,
+  as before. "Add a duty this day" from the Calendar isn't built: should a click there open the day, with it?
 - **Who:** the owner.
 
 ### 11. Someone on time off: take their place, or add beside them?
 
 - **Default:** when someone on a booking is on time off, a fix takes their place (it replaces them) rather than
-  adding someone beside them.
+  adding someone beside them. Details' best fit, its Free then, Who could cover and the Assign pop-up all rank
+  and save it that way, so "Scheduled on time off" settles with "No instructor".
 - **Who:** the owner.
 
 ### 12. Recording who made a change
@@ -198,10 +205,15 @@ differs.
   never a name or an email.
 - **Who:** the owner.
 
-### 13. The quick fixes before the presentation
+### 18. "Changed in Roundup": how long it shows, and its mark
 
-- **Default:** nothing is pushed to the live copy before the owner's presentation.
+- **Default:** a booking a published Roundup plan changed says "✎ Changed in Roundup" for 7 days after the
+  change (`CHANGED_MARK_DAYS` in `roundup/config.py`, TO CONFIRM), on the Calendar, Home's timeline, My schedule
+  and the program boards. It shares the ✎ icon with a draft ("✎ Draft"): the words and the look tell them apart
+  (navy for a change, dotted for a draft). `ui.CHANGED_MARK` is the one place to give changes another icon.
 - **Who:** the owner.
+
+(13, the quick fixes before the presentation, is past: see [Decided](#the-quick-fixes-before-the-presentation).)
 
 ## Waiting for the owner's yes: Wave 12's defaults
 
@@ -273,6 +285,16 @@ answers, then moves to Decided with its date. **Who:** the owner (14 and 15 with
 - Check-in: none.
 
 ## Decided
+
+### The quick fixes before the presentation
+
+- **Was:** Wave 11's question 13, whose default was that nothing went to the live copy before the owner's
+  presentation.
+- **Decided:** Dec 22, 2026. The question is past: the presentation was on Dec 22, 2026, and the quick fixes
+  (Wave 11's first part: no "not allowed" cursor, no highlight that opens nothing, To do and the approvals count
+  clearing once a shift is covered, Someone called out saying what is true, "Review the draft" opening Drafts, no
+  move into the past) went live that night, after it, under the owner's standing rule to push tested work as it
+  lands.
 
 ### Each role's Home: the owner's five answers
 

@@ -165,10 +165,10 @@ STAFFING = ("instructor", "staff")
 
 
 def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
-    """Open needs can open this shift's Who could cover (?offer=) for "Find someone": it's published and still
-    needs an instructor or someone on it, and this role may offer that. Volunteer spots don't count: they'd
-    open "Offer to volunteers", with nobody to assign. Otherwise (a draft; a shift still covered by someone
-    else, short only of volunteers) "Find someone" stays the Assignments page."""
+    """Whether Open needs could open this shift's Who could cover (?offer=): it's published and still needs an
+    instructor or someone on it, and this role may offer that. Volunteer spots don't count: they'd open the
+    volunteer pop-up, with nobody to assign. To do's "Find someone" no longer asks it: for one booking it opens
+    the Assign pop-up over Home (views/fill.py), for several Assignments' Needs someone."""
     ev = ctx.by_id.get(event_id)
     return ev is not None and any(k in STAFFING and rstore.can_offer(ctx.view.role, k)
                                   for k, _ in offers.offerable(ev))

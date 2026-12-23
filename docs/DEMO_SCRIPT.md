@@ -96,15 +96,25 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 - Switch **Show the day as** to **List**. Each line says its status in words, with an icon: ✓ Ready,
   ⚠︎ Conflict or ? Staffing unknown. Color is never the only signal. The 2:15 PM pickleball lesson reads
   ✕ No instructor · ⚠︎ Conflict · 1 instructor on time off: its only instructor is away, so it needs someone,
-  and Roundup never says why. Its **Details** offers the best fit with **Assign and publish**; the lesson is
-  then ✓ Ready, and the time-off conflict stays until someone checks the time off.
+  and Roundup never says why. Its **Details** offers the best fit, who takes the away instructor's place
+  ("Emery takes Wren G.'s place"), with **Assign and publish**; the lesson is then ✓ Ready, and the time-off
+  conflict settles with it. **Find someone to take Wren G.'s place** in the same **Details** opens that choice as
+  a pop-up: the best three, each with what it settles and breaks, and the one picked's day beside them.
 - Open the **Next day** tab under the schedule (on today it reads **Tomorrow**): Thursday counted as the
   numbers count (1 no instructor, 0 need people, 0 conflicts, 0 staffing unknown), then Recreation: 5
   lessons · ✕ 1 needs an instructor · ✓ 4 ready. Click **Open Thursday**: ✕ 1 lesson has no instructor. It's the 2:15 PM cycling
   club, whose instructor said they can't make it. The other four say ✓ Ready.
 - Click the cycling club. **Details** opens on **How to fix**: the best fit, why, and that adding them
   breaks no rule. Click **Assign and publish**: they're on the lesson at once and it says ✓ Ready, with
-  **Undo** beside what it did. Click **Undo** to leave the lesson as it was, and close the pop-up.
+  **Undo** beside what it did and links to where it shows: **See it on the Calendar (Thu Dec 31)**, where the
+  lesson's card now says **✎ Changed in Roundup** (a chip above the calendar counts them), and the instructor's
+  week. Click **Undo** to leave the lesson as it was, and close the pop-up.
+- If there's time, change a booking. In the same **Details**, click **When**: the day and times open right there,
+  on the quarter hour. Move it 30 minutes: Roundup says what it would fix and **What it would break**. **Publish**
+  says "Changed: … Change it in Outlook too.", since Roundup never changes Outlook. **Change this booking** opens
+  every field at once beside the scheduling assistant (everyone on it, on a quarter-hour grid, and up to three
+  times when they're all free); on a computer, dragging a card on the Calendar's Day, Work week or Week opens it
+  with the new time filled in, and nothing is saved until you click. **Cancel** leaves it as it was.
 
 Say: Today's answer, tomorrow's gap and what to fix first, in one place, without opening Outlook or a
 spreadsheet.
@@ -132,7 +142,8 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
    Cirque and this Saturday, and click **Mark Harper C. out of 3 shifts** (nobody is asked why): "Marked Harper
    C. out of 3 shifts. 1 needs someone: find cover below. 2 still have someone on them." The two groups are
    covered by their second instructor; the 5:15 PM Indoor Climbing lesson lists the 11 people free then, the best
-   fit first, and why the others can't. **Assign** beside a name, then **Assign and publish**. Home's To do asks
+   fit first, and why the others can't. **Assign** beside a name shows, right under it, their day with the lesson
+   dotted in and what putting them on it breaks; then **Assign and publish**. Home's To do asks
    only for that lesson (**Find someone else for IC - O.Y.**), and drops it once someone is on it.
    This changes the shared sample until it starts over (step 0). The same page opens from any of their bookings
    still to come: its **Details** has **Mark Harper C. out**, which opens Someone called out on Harper and that
@@ -263,14 +274,19 @@ fills says "↻ Just updated" on its own row instead.
    things to do are shifts to confirm: two this weekend (**Confirm both**) and four next week.
 4. **The board again.** Within 15 seconds: "✓ Just filled: Private lesson, Tomorrow 3:00 PM", never by whom,
    and the band says 19 shifts.
-5. **The ski board.** Open https://nac-roundup-demo.streamlit.app/?board=ski-tv in the TV tab: Ski &
-   Snowboard's 12 lessons on 2 pages, "9 shifts in the next 7 days", "Can you help? Ask a program manager."
-   As Leadership, open **Assignments** (https://nac-roundup-demo.streamlit.app/assign?as=leadership), on
-   **Needs someone** ("28 bookings still need someone"). Under **Friday, December 25**, click **Assign** beside
-   "Ski lesson · B.H.", pick **Person** Isle Sitzmark ("At work and free", second in the list; the first, Alpine
-   Powder, is marked "Best fit") and click **Assign and publish**: "Assigned: Isle Sitzmark on Ski lesson · B.H.
-   It's on Home and the Calendar now, and on the TV board within 15 seconds." Leadership's yes is final: nothing
-   waits for approval. The ski board says "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM" and 8 shifts.
+5. **The ski board.** Open https://nac-roundup-demo.streamlit.app/?board=ski-tv in a second TV tab: Ski &
+   Snowboard's lessons today on 2 pages, under a red band of the days that need an instructor (**Fri Dec 25 · 2
+   lessons need an instructor · AM 1, PM 1**). As Leadership, open **Assignments**
+   (https://nac-roundup-demo.streamlit.app/assign?as=leadership): it opens on **Your changes**, so click **Needs
+   someone** ("28 bookings still need someone"). Under **Friday, December 25**, click **Assign** beside
+   "Ski lesson · B.H.": the **Assign** pop-up lists the best three, each with what it settles and breaks (the
+   first, Alpine Powder, is marked "Best fit"), with the picked one's day beside them. Click **Pick** beside Isle
+   Sitzmark (at work and free), then **Assign and publish**: "✓ Filled",
+   "Assigned: Isle S. on Ski lesson · B.H., Fri Dec 25, 9:00 AM.", with **See it on the Calendar (Fri Dec 25)**,
+   **Isle S.'s week** and **Undo**. Leadership's yes is final: nothing waits for approval. Within 15 seconds the
+   ski board's Fri Dec 25 line says 1 lesson (PM 1) and "Last change in Roundup", and the lobby board says
+   "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM". Close the pop-up: **Your changes** lists it,
+   "Published: Isle Sitzmark on Ski lesson · B.H.", with **Undo**.
 6. If there's time, a staff member's Home: https://nac-roundup-demo.streamlit.app/?as=staff opens on Alpine
    Powder. On a day they work it opens on **Now and next** (what they're on now and next, and who's with them),
    then To do: "You have 5 things to do. First: confirm Ski & Snowboard shift · supervisor AM/PM, tomorrow.",

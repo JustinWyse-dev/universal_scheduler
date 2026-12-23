@@ -507,10 +507,13 @@ def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeyp
     page = run_page(monkeypatch, "assign", LEAD, {"ids": ",".join(ids)})
     assert errors(page) == []
     assert f"The {len(ids)} from To do" in _plain_text(page)
+    # On Needs someone, though Your changes comes first for a role that plans, and still there after Show all.
+    assert "Needs someone" in _opens_on(page)
     [show] = [b for b in page.button if b.key == "asg_show_all"]
     assert re.fullmatch(r"Show all \d+", show.label) and int(show.label.split()[-1]) >= len(ids)
     show.click().run()
     assert errors(page) == [] and "from To do" not in _plain_text(page)
+    assert "Needs someone" in _opens_on(page)
 
     home = run_page(monkeypatch, "home", PM)
     assert errors(home) == []
@@ -843,6 +846,7 @@ def _opens_on(at) -> list[str]:
 def test_to_do_links_open_the_right_tab(monkeypatch):
     # ... and Home's On duty link to Who's free (home.duty_links, ?tab=free).
     for page, tab, word in (("team", "To approve", "approve"), ("assign", "Drafts", "drafts"),
+                            ("assign", "Needs someone", "needs"),
                             ("needs", "Volunteers", "volunteers"), ("needs", "Who's free", "free")):
         at = run_page(monkeypatch, page, PM, {"tab": word})
         assert errors(at) == []

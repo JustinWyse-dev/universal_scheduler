@@ -48,6 +48,10 @@ How they were picked (and what `tests/test_branding.py` checks):
 - Dark mode has its own steps, checked against the dark page and card colors, not a flipped copy.
 - Status never relies on color: holds and requests are striped and dashed, estimates dotted, cancelled
   struck through, and each carries a word or icon.
+- **"✎ Changed in Roundup"** marks a booking a published Roundup plan changed (`theme.CHANGED`, `ui.CHANGED_LABEL`):
+  navy words (the heading color, `--rb-heading`) on a navy tint, always the icon plus the words, never orange. On
+  a red, orange or cancelled card it takes the card's own text color. A draft keeps its own look, dotted and
+  "✎ Draft". `tests/test_branding.py` checks its contrast in light, dark and both high-contrast themes.
 
 To add a calendar, give it an existing family. A new family needs a color that passes those tests in
 both modes; past seven, fold into the nearest family instead.

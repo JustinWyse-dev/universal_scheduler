@@ -115,6 +115,23 @@ def test_your_changes_are_this_roles_own_newest_first_today_or_this_week(monkeyp
     assert home.changes_today(ctx) == 2 and home.changes_today(context(db, STAFF)) == 0
 
 
+def test_assign_and_publish_is_one_change_said_once(monkeypatch):
+    """"Assign and publish" adds a draft and publishes it in the same click (assign.save_assignment): Your changes
+    says it once, "Published: …", with Undo, and Home's rail counts one. A draft published later keeps its line."""
+    db = fresh()
+    at_time(monkeypatch, NOW - timedelta(seconds=2))
+    a = db.add("assignments", PM, "Draft: Bay Cedar on TB - Open Lesson", event_id="open", kind="staff",
+               value="bay-cedar", status="draft", created_by_role=PM)
+    at_time(monkeypatch, NOW - timedelta(seconds=1))
+    db.publish(PM, "assignments", [a], "Published: Bay Cedar on TB - Open Lesson")
+    at_time(monkeypatch, NOW)
+    ctx = context(db)
+    [line] = assign.your_changes(ctx, "Today", NOW)
+    assert line["summary"] == "Published: Bay Cedar on TB - Open Lesson" and line["undo"]["id"] == a
+    monkeypatch.setitem(ui.PAGES, "assign", object())
+    assert home.changes_today(ctx) == 1
+
+
 def test_undo_is_on_the_newest_line_about_an_assignment_and_a_line_opens_its_booking(monkeypatch):
     db = fresh()
     at_time(monkeypatch, NOW - timedelta(hours=2))

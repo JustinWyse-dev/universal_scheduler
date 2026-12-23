@@ -665,9 +665,11 @@ def from_todo() -> list[str]:
 
 
 def _show_all_needs() -> None:
-    """"Show all" beside the bookings from To do: the tab lists what its own filters pick again."""
+    """"Show all" beside the bookings from To do: the tab lists what its own filters pick again, and stays open
+    (?tab=needs: Your changes comes first for a role that plans)."""
     if FROM_TODO in st.query_params:
         del st.query_params[FROM_TODO]
+        st.query_params["tab"] = "needs"
 
 
 def _needs_tab(ctx: ui.Context, day: date) -> None:
@@ -1731,6 +1733,7 @@ def planning_right(table: str) -> str:
 # ---------------------------------------------------------------------------
 CHANGES = "Your changes"
 CHANGE_SPANS = ("Today", "This week")
+SAME_CLICK = timedelta(seconds=60)  # a draft published this soon after it was added was one click: Assign and publish
 CHANGES_SHOWN = 30  # rows before "Show more"
 MORE_CHANGES = "_rb_changes_shown"
 # Under Your changes: only what holds (the log keeps the role, the words saved with each change; volunteers are
@@ -1747,7 +1750,9 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     after now (the sample's seed plants some ahead of its clock). Each is an audit-log line (at, action, table_name,
     record_id, summary, by_admin) with "event_id", the booking it is about while Roundup still has it (the row opens
     it in Details; "" otherwise), and "undo", the assignment Undo takes back (ui._undoable), on the newest line about
-    it only. The words are the log's own: volunteers are never named there and no reason for time off is kept."""
+    it only. The words are the log's own: volunteers are never named there and no reason for time off is kept.
+    "Assign and publish" adds a draft and publishes it in one click: that is one change, said once ("Published:
+    …"), so the draft's own line is left out when its publish follows within SAME_CLICK."""
     if ctx.store is None:
         return []
     now = now or data.mountain_now()
@@ -1760,6 +1765,9 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     if log.empty:
         return []
     log = log.sort_values(["at", "id"], ascending=False)
+    published = {int(r["record_id"]): r["at"] for r in log.to_dict("records")
+                 if r["action"] == "published" and str(r["table_name"]) == "assignments"
+                 and not planning.blank(r.get("record_id"))}
     tables = set(log["table_name"].astype(str))
     about: dict[str, dict[int, str]] = {}
     live: dict[int, dict] = {}
@@ -1772,6 +1780,9 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     for r in log.to_dict("records"):
         rid = None if planning.blank(r.get("record_id")) else int(r["record_id"])
         table = str(r["table_name"])
+        if (table == "assignments" and r["action"] == "added" and rid in published
+                and timedelta(0) <= published[rid] - r["at"] <= SAME_CLICK):
+            continue  # its publish, a moment later, says it
         eid = "" if rid is None else f"duty-{rid}" if table == "duties" else about.get(table, {}).get(rid, "")
         undo = None
         if table == "assignments" and rid is not None and rid not in seen:
@@ -1885,8 +1896,11 @@ def render(ctx: ui.Context) -> None:
     if ctx.can("publish"):
         tabs.append("Drafts")
     tabs = [CHANGES, *tabs] if ui.role_plans(ctx.view.role) else [*tabs, CHANGES]
-    # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts), its rail's "Your changes today" on Your changes.
-    asked = {"drafts": "Drafts", "changes": CHANGES}.get(str(st.query_params.get("tab") or ""))
+    # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts), its rail's "Your changes today" on Your changes,
+    # and "Find an instructor for N lessons" (?ids=, from_todo) on Needs someone, on those N.
+    asked = {"drafts": "Drafts", "changes": CHANGES, "needs": "Needs someone"}.get(str(st.query_params.get("tab") or ""))
+    if asked is None and from_todo():
+        asked = "Needs someone"
     first = asked if asked in tabs else None
     shown = dict(zip(tabs, st.tabs(tabs, key="asg_tabs", default=first)))
     with shown[CHANGES]:
