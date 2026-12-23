@@ -469,14 +469,15 @@ def test_a_shift_leads_with_what_it_needs_so_the_mark_is_never_cut_off():
 
 
 def test_offered_shifts_say_so_never_to_whom_and_leave_the_band_once_taken():
-    """What a program manager offers in Roundup (roundup/offers.py) shows on the wall as "Offered on Home";
-    once someone picks it up it's filled, so the next reload (every C.TV_REFRESH_SECONDS) drops it."""
+    """What is offered in Roundup (roundup/offers.py: a program manager's shift, a volunteer spot the volunteer team
+    sends out) shows on the wall as "Offered on Home"; once someone picks it up it's filled, so the next reload
+    (every C.TV_REFRESH_SECONDS) drops it."""
     from roundup import offers, planning
     from roundup.store import Store
     now = datetime.fromisoformat(f"{SAT} 10:00")
     db = Store.open("sample", seed=C.ROOT / "does-not-exist.json")
     db.offer_shift("Program manager", "duty-1", "staff", ["flo"])
-    db.offer_shift("Program manager", "grp", "volunteers", ["vic"])
+    db.offer_shift("Volunteer team", "grp", "volunteers", ["vic"])
 
     def wall():
         # What views/tv.py _live_board reads: the published plans and the offers still open.

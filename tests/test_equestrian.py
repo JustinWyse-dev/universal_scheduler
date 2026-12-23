@@ -411,7 +411,7 @@ def test_a_spot_picked_up_in_roundup_shows_on_the_day_sheet_and_in_volunteer_spo
     lesson = next(k for k, v in before.items() if k in set(day["event_id"]) and filled(v)[0] < filled(v)[1])
     volunteer = snap.staff.loc[snap.staff["role"] == "volunteer", "staff_id"].iloc[0]
     db = _store(at)
-    db.offer_shift("Program manager", lesson, "volunteers", [volunteer])
+    db.offer_shift("Volunteer team", lesson, "volunteers", [volunteer])  # only the team sends a spot out
     offers = db.rows("shift_offers")
     offer = int(offers[(offers["staff_id"] == volunteer) & (offers["event_id"] == lesson)].iloc[-1]["id"])
     assert db.take_offer("Volunteer", volunteer, offer) == store.TAKE_OK
