@@ -64,9 +64,9 @@ HELP: dict[str, Help] = {
         "What is on, when and where, on every calendar you pick.",
         ("Pick the calendars and the view: Day, Work week, Week, Month or Agenda.",
          "Click an event for who is on it and what it still needs.",
-         "Program managers and Leadership change a booking from its details: click When, Where or Teaching, "
-         "or Change this booking for several at once. On a computer, drag it to a new time in Day, Work week "
-         "or Week."),
+         "Program managers and Leadership fill and change a booking from its details: Find an instructor (or a "
+         "room, or a horse) opens Assign right there, the best picks first; click When, Where or Teaching, or "
+         "Change this booking for several at once. On a computer, drag it to a new time in Day, Work week or Week."),
         "The shared Outlook calendars and Salesforce bookings, as of the time in the header, plus changes made in "
         "Roundup. A change made in Roundup is saved in Roundup only: someone changes Outlook or Salesforce too."),
     "programs": Help(
@@ -87,7 +87,8 @@ HELP: dict[str, Help] = {
     "needs": Help(
         "Which lessons still need an instructor, staff, volunteers or a horse.",
         ("Start with No instructor: those lessons can't run.",
-         "Use Who could cover to find someone who is free.",
+         "Use Who could cover to find someone who is free: Assign beside a name shows their day and what putting "
+         "them on it breaks, right under them.",
          "Offer an open shift: the first person to confirm gets it. A volunteer spot goes through the volunteer "
          "team, who decide what goes out."),
         "Worked out from the schedule: what each lesson needs against who is on it."),
@@ -115,12 +116,14 @@ HELP: dict[str, Help] = {
         "Who can work when, and who hasn't answered yet.",
         ("Ask your team for their availability on some dates.",
          "See who has answered and remind the rest.",
-         "Approve answers and check that every shift is covered."),
+         "Approve answers and check that every shift is covered: after you approve time off, Find cover opens "
+         "each booking it leaves without an instructor or staff."),
         "Answers people give on My availability, kept in Roundup."),
     "assign": Help(
         "Who is on each lesson and duty, and what a change would break.",
-        ("Pick a lesson or duty and put someone on it.",
-         "Read the warnings before you save.",
+        ("Your changes comes first: what you changed today or this week, newest first, each opening its booking, "
+         "with Undo on an assignment.",
+         "Pick a lesson or duty and put someone on it, and read the warnings before you save.",
          "Publish drafts so they reach Home and the TV board."),
         "The schedule, plus plans saved in Roundup. Nothing is written to Outlook or Salesforce."),
     "prepare": Help(
@@ -147,7 +150,8 @@ HELP: dict[str, Help] = {
     "conflicts": Help(
         "What breaks a scheduling rule, what to do about each one, and by when.",
         ("Start with Fix first at the top: what is yours to decide. The rest wait on others, folded below it.",
-         "Open a card for the ways to fix it.",
+         "Open a card for the ways to fix it: Assign and publish puts a fix in place now, Save as a draft keeps it "
+         "for Assignments.",
          "Say I'm on it, or Not a problem if it's fine as it is and the call is yours."),
         "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them).",
         question="What must be fixed, and how?"),

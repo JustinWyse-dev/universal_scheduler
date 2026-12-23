@@ -618,3 +618,53 @@ def test_the_assign_form_s_people_and_its_check_say_no_code_or_setting(monkeypat
         assert [w for w in shown if codes_in(w, data_words)] == [], e["title"]
         assert [w for w in shown if settings_in(w)] == [], e["title"]
         assert [w for w in shown if DEMO.search(w)] == [], e["title"]
+
+
+def test_the_assign_pop_up_and_change_this_booking_say_no_code_or_setting(monkeypatch, data_words):
+    """The Assign pop-up (views/fill.py: the need and why, the best picks with what each settles and breaks, the pick's
+    day beside them, the save buttons and the whole Assign form under "Someone or something else") and Change this
+    booking (views/edit.py: every field beside the scheduling assistant), as a program manager on the Calendar, on a
+    lesson whose instructor is on time off: plain words, no code on its own, no setting's name, never "demo"."""
+    from datetime import date, datetime
+
+    import pandas as pd
+
+    from roundup import fixes, skicover, store
+    from roundup.views import fill
+
+    from .test_pages import open_as
+    day = date(2026, 12, 16)
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 7, 0))
+    monkeypatch.setattr(data, "mountain_today", lambda: day)
+    pm = "Program manager"
+    db = store.Store.open("sample")
+    snap, violations, attention, plans = ui.load_planned("sample", pm, db)
+    ctx = ui.Context(snap, violations, attention, ui.View(role=pm), day, db, plans, db.version())
+    ski = skicover.inputs(snap)
+    found = None
+    for e in snap.events.sort_values(["start", "title"]).to_dict("records"):
+        if pd.Timestamp(e["start"]).date() < day or not fill.fillable(ctx, e) or (
+                ski is not None and skicover.is_sheet_lesson(e, ski)):
+            continue
+        need = next((n for n in fill.needs_here(ctx, e) if n["kind"] == "instructor" and n["replaces"]), None)
+        if need is not None:
+            found = e, need
+            break
+    assert found, "the sample plants a lesson whose instructor is on time off (the seed's Wednesday)"
+    e, need = found
+    query = {"day": pd.Timestamp(e["start"]).date().isoformat()}
+    asked = {"event_id": e["event_id"], "kind": fixes.FORM_KIND[need["kind"]], "replaces": need["replaces"],
+             "why": need["why"], "page": "calendar", "pick": "", "hit": ""}
+    editing = {"event_id": e["event_id"], "page": "calendar", "field": "", "start": "", "end": ""}
+    for title, state, drawn in (("Assign", {ui.ASSIGN: asked}, ("Settles:", "Assign and publish")),
+                                ("Change this booking", {ui.EDIT: editing}, ("When", "Cancel"))):
+        at = open_as(monkeypatch, "calendar", pm, query, **state)
+        assert errors(at) == [], title
+        [box] = at.get("dialog")
+        assert str(box.proto.dialog.title) == title
+        shown = list(dict.fromkeys(page_words(at)))
+        assert all(any(x in w for w in shown) for x in drawn), title  # the pop-up's own words are read
+        assert [w for w in shown if codes_in(w, data_words)] == [], title
+        assert [w for w in shown if settings_in(w)] == [], title
+        assert [w for w in shown if DEMO.search(w)] == [], title
+    store.reset_demo_store()  # the store every visitor shares in sample mode: as the next test expects it
