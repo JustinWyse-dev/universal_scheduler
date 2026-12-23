@@ -77,6 +77,9 @@ _PLANNER_TABS = ("Calendar", "Sheet and Outlook", "Sheet and GoMeddo")
 # Salesforce agree with the ski sheet?) and the lesson coverage requests.
 MANAGERS = ("Program manager", "Leadership")
 _MANAGER_TABS = ("Audit", "Lesson coverage")
+# Tabs a volunteer doesn't get: lists of the spots still open, which the volunteer team hasn't offered them (owner,
+# Dec 22, 2026: a volunteer sees only what the volunteer team pushes). Staff members keep both.
+_VOLUNTEER_HIDDEN = ("Volunteer spots", "Volunteer shifts")
 
 
 def _plans(ctx: ui.Context) -> bool:
@@ -88,9 +91,11 @@ def _manages(ctx: ui.Context) -> bool:
 
 
 def _role_tabs(ctx: ui.Context, labels: list[str]) -> list[str]:
-    """A view's tabs for this role: a staff member or volunteer doesn't get the planners' own, and only a program
-    manager or Leadership gets the managers' own. An address naming a tab the role lacks opens its first (_tabs)."""
-    return [t for t in labels if (t not in _PLANNER_TABS or _plans(ctx)) and (t not in _MANAGER_TABS or _manages(ctx))]
+    """A view's tabs for this role: a staff member or volunteer doesn't get the planners' own, only a program
+    manager or Leadership gets the managers' own, and a volunteer doesn't get the volunteer-spot lists
+    (_VOLUNTEER_HIDDEN). An address naming a tab the role lacks opens its first (_tabs)."""
+    return [t for t in labels if (t not in _PLANNER_TABS or _plans(ctx)) and (t not in _MANAGER_TABS or _manages(ctx))
+            and (t not in _VOLUNTEER_HIDDEN or ctx.view.role != "Volunteer")]
 
 
 def _role_cal(ctx: ui.Context) -> str | None:
@@ -611,7 +616,14 @@ def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> 
     return _cell(ev["title"], "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]], ctx=ctx)
 
 
-def _ski_day(ctx: ui.Context, day: date) -> None:
+def _after_ski(key: str) -> str:
+    """What a ski board's widget keys carry right after their "ski_": nothing on Program schedules, "home_" for
+    Home's copy (ski_day_board's `key`), so the two never share a key and SHORT_STRIP_CSS styles both."""
+    return f"{key}_" if key else ""
+
+
+def _ski_day(ctx: ui.Context, day: date, *, key: str = "") -> None:
+    """The day's instructors by half day. `key` goes in its widgets' keys (_after_ski)."""
     evs = ui.on_day(_ski_events(ctx, day, day), day)
     if evs.empty:
         _ski_day_bookings(ctx, day)
@@ -678,7 +690,8 @@ def _ski_day(ctx: ui.Context, day: date) -> None:
     missing = sum(max(int(h["gap"]), 0) for h in halves if h and pd.notna(h["gap"]))
     if unstaffed["AM"] or unstaffed["PM"]:
         rows.append(("✕ No instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
-    who = st.selectbox("Show", ["Everyone", *sorted({ctx.staff_name(s) for s in cells})], key=f"ski_who_{day}",
+    who = st.selectbox("Show", ["Everyone", *sorted({ctx.staff_name(s) for s in cells})],
+                       key=f"ski_{_after_ski(key)}who_{day}",
                        help="Everyone on the sheet, or one instructor's day.", width=320)
     if who != "Everyone":
         cells = {s: v for s, v in cells.items() if ctx.staff_name(s) == who}
@@ -1257,21 +1270,23 @@ def offsite_text(x: dict) -> str:
     return f"{total}: " + ", ".join(f"{len(ids)} at {where}" for where, ids in places)
 
 
-def _ski_flex_line(ctx: ui.Context, day: date) -> None:
+def _ski_flex_line(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "") -> None:
     """One line: the day's flex instructors and its lessons away from the mountain. Each count opens what it
-    counts (never a dead end); a day the sheet doesn't reach has nothing to say."""
+    counts (never a dead end), in `page`'s Details; a day the sheet doesn't reach has nothing to say. `key` goes in
+    its widgets' keys (_after_ski)."""
     x = ski_flex_offsite(ctx, day)
     if not x["sheet"]:
         return
     when = f"{day:%a %b} {day.day}"
     away = [i for ids in x["offsite"].values() for i in ids]
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"ski_flexline_{day}"):
+    k = _after_ski(key)
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"ski_{k}flexline_{day}"):
         st.markdown(f"**{html.escape(f'Flex and offsite · {when}')}:**")
         for kind, text, ids, heading in (
                 ("flex", flex_text(x), x["flex_ids"] if x["flex"] else [], f"Flex instructors · {when}"),
                 ("offsite", offsite_text(x), away, f"Offsite lessons · {when}")):
             if ids:
-                st.button(text, key=f"ski_{kind}_{day}", on_click=ui.open_details, args=(ids, PAGE, heading))
+                st.button(text, key=f"ski_{k}{kind}_{day}", on_click=ui.open_details, args=(ids, page, heading))
             else:
                 st.markdown(f"<span class='rb-muted'>{html.escape(text)}</span>", unsafe_allow_html=True)
 
@@ -1287,13 +1302,15 @@ SHORT_STRIP_CSS = """<style>
 </style>"""
 
 
-def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
-    """One line: what a day is short of. Every count opens its list (never a dead end)."""
+def _ski_short_strip(ctx: ui.Context, day: date, label: str, *, page: str = PAGE, key: str = "") -> None:
+    """One line: what a day is short of. Every count opens its list (never a dead end), in `page`'s Details. `key`
+    goes in its widgets' keys (_after_ski: rb_strip_ski_home_<day> for Home's)."""
     s = ski_shortfalls(ctx, day)
     n_vol = int(s["vol_short"]["short"].sum()) if not s["vol_short"].empty else 0
     head = f"{label} · {day:%a %b} {day.day}"
+    k = _after_ski(key)
     st.html(SHORT_STRIP_CSS)
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_strip_ski_{day}"):
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_strip_ski_{k}{day}"):
         # The date holds together ("Sat Dec 19"): a narrow window breaks the line after its dot.
         st.markdown(f"**{html.escape(label)} · {html.escape(f'{day:%a %b} {day.day}'.replace(' ', NBSP))}:**")
         if not (s["no_instructor"] or s["gaps"] or n_vol):
@@ -1303,11 +1320,11 @@ def _ski_short_strip(ctx: ui.Context, day: date, label: str) -> None:
             n = len(s["no_instructor"])
             drafts = f" ({s['drafts']} with a draft)" if s.get("drafts") else ""
             st.button(f"✕ {n} {'lesson has' if n == 1 else 'lessons have'} no instructor{drafts}",
-                      key=f"rb_strip_r_ski_{day}", on_click=ui.open_details,
-                      args=(s["no_instructor"], PAGE, f"No instructor · {head}"))
+                      key=f"rb_strip_r_ski_{k}{day}", on_click=ui.open_details,
+                      args=(s["no_instructor"], page, f"No instructor · {head}"))
         for h, gap, ids in s["gaps"]:
-            st.button(f"! {h}: {gap} booked in Salesforce, not on the sheet", key=f"rb_strip_o_ski_{day}_{h}",
-                      on_click=ui.open_details, args=(ids, PAGE, f"Salesforce bookings, {h} · {head}"),
+            st.button(f"! {h}: {gap} booked in Salesforce, not on the sheet", key=f"rb_strip_o_ski_{k}{day}_{h}",
+                      on_click=ui.open_details, args=(ids, page, f"Salesforce bookings, {h} · {head}"),
                       disabled=not ids)
         if n_vol:
             with st.popover(f"! {n_vol} volunteer spot{'s' if n_vol != 1 else ''} short"):
@@ -1356,6 +1373,18 @@ def _sheet_link() -> None:
                             "only reads it.")
 
 
+def ski_day_board(ctx: ui.Context, day: date, *, page: str = PAGE, key: str = "") -> None:
+    """What the ski Day tab draws under its day bar, in its order: what the day and the day after are short of, the
+    day's flex and offsite line, then its board. Home draws it too: its counts open `page`'s Details (a lesson on the
+    board reaches whichever page calls ui.board_clicks), and `key` goes in its widgets' keys right after their "ski_"
+    (rb_strip_ski_home_<day>, ski_home_who_<day>), so Home's copy never shares a key with Program schedules'. With
+    the defaults its keys, words and clicks are the Day tab's."""
+    _ski_short_strip(ctx, day, "Short", page=page, key=key)
+    _ski_short_strip(ctx, day + timedelta(days=1), "Short the day after", page=page, key=key)
+    _ski_flex_line(ctx, day, page=page, key=key)
+    _ski_day(ctx, day, key=key)
+
+
 def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     shared = ui.current_day(ctx)
     day = shared if days[0] <= shared <= days[-1] else days[0]
@@ -1385,10 +1414,7 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
             _tv_link()
             _sheet_link()
         picked = st.session_state.get("ski_day") or day
-        _ski_short_strip(ctx, picked, "Short")
-        _ski_short_strip(ctx, picked + timedelta(days=1), "Short the day after")
-        _ski_flex_line(ctx, picked)
-        _ski_day(ctx, picked)
+        ski_day_board(ctx, picked)
     with tabs["Week"]:
         _ski_week(ctx, days, today)
         if _manages(ctx):
@@ -1397,8 +1423,9 @@ def view_ski(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
         _ski_season(ctx, days, today)
         if _manages(ctx):
             _ski_consistency(ctx, today)
-    with tabs["Volunteer shifts"]:
-        _ski_volunteers(ctx, days, today, _ski_area())
+    if "Volunteer shifts" in tabs:  # never a volunteer's (_VOLUNTEER_HIDDEN)
+        with tabs["Volunteer shifts"]:
+            _ski_volunteers(ctx, days, today, _ski_area())
     with tabs["CE trainings"]:
         _ski_ce(ctx, today)
     if "Calendar" in tabs:
@@ -1804,6 +1831,20 @@ def _past_sheet(ctx: ui.Context, day: date) -> bool:
     return end is not None and day > end
 
 
+def eq_day_sheet(ctx: ui.Context, day: date) -> None:
+    """The Day sheet tab's body for one day, which Home draws too: the session sheet's day (_eq_day), "No sheet yet
+    for this day." past its last day, and one line when no sheet is imported (no command: Home shows it too). Its
+    lessons are open_attr buttons, which reach whichever page calls ui.board_clicks, and it has no widget of its own,
+    so it needs no page or key."""
+    if ctx.snap.eq_rows is None or ctx.snap.eq_rows.empty:
+        st.info("The Equestrian session sheet isn't imported yet.")
+        return
+    if _past_sheet(ctx, day):
+        st.info("No sheet yet for this day.")  # Program schedules' own line says where the sheet ends
+        return
+    _eq_day(ctx, day)
+
+
 def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
     if ctx.snap.eq_rows is None or ctx.snap.eq_rows.empty:
         view_week(ctx, cal, days, today)
@@ -1825,16 +1866,14 @@ def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) ->
         st.segmented_control("Day", days, key="eq_day", required=True, label_visibility="collapsed",
                              on_change=_picked_eq_day, format_func=lambda d: _day_pick(d, today))
         picked = st.session_state.get("eq_day") or day
-        if _past_sheet(ctx, picked):
-            st.info("No sheet yet for this day.")  # the page's own line says where the sheet ends
-        else:
-            _eq_day(ctx, picked)
+        eq_day_sheet(ctx, picked)
     with tabs["Week"]:
         view_week(ctx, cal, days, today)
     with tabs["Horses"]:
         _eq_horses(ctx, days, today)
-    with tabs["Volunteer spots"]:
-        _eq_volunteers(ctx, days, today)
+    if "Volunteer spots" in tabs:  # never a volunteer's (_VOLUNTEER_HIDDEN)
+        with tabs["Volunteer spots"]:
+            _eq_volunteers(ctx, days, today)
     if "Sheet and Outlook" in tabs:
         with tabs["Sheet and Outlook"]:
             _eq_outlook(ctx)
