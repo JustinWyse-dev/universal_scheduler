@@ -306,3 +306,60 @@ def test_sample_data_lines_add_up(sample_snapshot):
         assert r["lessons"] == sum(r[k] for k in overview.STATUS_KEYS.values())
         assert not set(r["ids"]["lessons"]) & twins.hidden(evs)  # each booking once
         assert overview.words(r).startswith(f"{r['program']} today: ")
+
+
+# ---------------------------------------------------------------------------
+# A week, one entry a day (Home's week strip, overview.week)
+# ---------------------------------------------------------------------------
+def test_a_weeks_days_are_the_program_lines_summed(sample_snapshot):
+    evs = sample_snapshot.events
+    vols = set(sample_snapshot.staff.loc[sample_snapshot.staff["role"] == "volunteer", "staff_id"])
+    statuses = readiness.statuses(evs, vols)
+    monday = date(2026, 12, 14)
+    for programs in (None, ["Recreation"], ["Equestrian"]):
+        week = overview.week(evs, statuses, None, monday, programs=programs, volunteer_ids=vols)
+        assert [w["day"] for w in week] == [date(2026, 12, d) for d in range(14, 21)]
+        for w in week:
+            lines = overview.program_lines(evs, statuses, None, w["day"], programs, volunteer_ids=vols)
+            for key in overview.WEEK_KEYS:
+                if key != "conflicts":
+                    assert w[key] == sum(r[key] for r in lines), (programs, w["day"], key)
+            assert w["conflicts"] == len({k for r in lines for k in r["conflict_keys"]})
+        assert any(w["lessons"] for w in week), programs
+    # A day with nothing on it is all zeros, for a program and for every program.
+    for programs in (None, ["Recreation"]):
+        [empty] = overview.week(evs, statuses, None, date(2031, 1, 6), days=1, programs=programs)
+        assert {k: empty[k] for k in overview.WEEK_KEYS} == dict.fromkeys(overview.WEEK_KEYS, 0)
+
+
+def test_a_weeks_conflicts_are_the_program_lines_own():
+    rows = events(*rec_rows())
+    hit = pd.DataFrame([{"key": "k1", "rule_id": "double_booked", "severity": "conflict", "subject": "",
+                         "date": DAY, "event_ids": ("ar", "ss")}])
+    [w] = overview.week(rows, None, hit, DAY, days=1, programs=["Recreation"])
+    assert w["conflicts"] == 1 and w["lessons"] >= 3
+    [w] = overview.week(rows, None, hit, DAY, days=1, programs=["Equestrian"])
+    assert w["conflicts"] == 0 and w["lessons"] == 1
+    # A conflict between two programs: once in the week (as in Home's tile), though each program's line counts it.
+    both = pd.concat([hit, hit.assign(key="k2", event_ids=[("ar", "eq")])], ignore_index=True)
+    lines = overview.program_lines(rows, None, both, DAY, ["Recreation", "Equestrian"])
+    assert [r["conflicts"] for r in lines] == [2, 1]
+    [w] = overview.week(rows, None, both, DAY, days=1, programs=["Recreation", "Equestrian"])
+    assert w["conflicts"] == 2
+
+
+def test_a_days_words_in_the_week_strip():
+    day = date(2026, 12, 24)
+    row = dict(day=day, lessons=5, no_instructor=1, need_people=0, ready=3, conflicts=2)
+    assert overview.week_day_words(row) == ("Thu 24 · ✕ 1 · \u26a0\ufe0e 2",
+                                            "Thursday 24: 1 needs an instructor, 2 conflicts")
+    row.update(no_instructor=2, need_people=1, conflicts=1)
+    assert overview.week_day_words(row) == ("Thu 24 · ✕ 2 · ! 1 · \u26a0\ufe0e 1",
+                                            "Thursday 24: 2 need an instructor, 1 needs people, 1 conflict")
+    assert overview.week_day_words(dict(day=day, lessons=4, no_instructor=0, need_people=0, ready=4,
+                                        conflicts=0))[0] == "Thu 24 · ✓ All ready"
+    # Some with staffing unknown: never "All ready".
+    assert overview.week_day_words(dict(day=day, lessons=3, no_instructor=0, need_people=0, ready=2,
+                                        conflicts=0)) == ("Thu 24 · 3 lessons", "Thursday 24: 3 lessons")
+    assert overview.week_day_words(dict(day=day, lessons=0, no_instructor=0, need_people=0, ready=0,
+                                        conflicts=0)) == ("Thu 24 · No lessons", "Thursday 24: no lessons")
