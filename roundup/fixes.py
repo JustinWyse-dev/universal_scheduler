@@ -432,7 +432,7 @@ def add_options(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, n: i
 
 
 def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
-             n: int = LIMIT, *, ski=None, mine=()) -> tuple[Fix, pd.DataFrame, dict] | None:
+             n: int = LIMIT, *, ski=None, mine=(), instead_of: str = "") -> tuple[Fix, pd.DataFrame, dict] | None:
     """The best fit for a booking that still needs an instructor or more staff (Details' How to fix): of the people
     free for the whole booking who can do it, in rank_people's one order (already at work, usually works then, the
     fewest hours this week, `mine`: My programs; never by seniority), the first whose adding breaks nothing (the
@@ -440,14 +440,17 @@ def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.
     conflict last. Returns (the fix, what adding them would break: the new hits planning.preview gives, the rules
     over the booking's week with them in, so it is said before anyone presses the button, and the person as
     rank_people has them). None when nobody qualified is free then. A ski sheet lesson, given `ski`: of its Who
-    could cover lists, in their order (never anyone not checked off for it)."""
-    people = rank_people(ev, events, staff, plans, mine=mine, ski=ski)[:n]
+    could cover lists, in their order (never anyone not checked off for it). `instead_of`: someone on it the pick
+    takes the place of (a swap, `replaces`: the one on time off then, as need_of gives it), so the hit about
+    them settles too; "" adds the pick beside whoever is on it."""
+    people = rank_people(ev, events, staff, plans, mine=mine, ski=ski, instead_of=instead_of)[:n]
     if not people:
         return None
     trial = planning.Trial(events, staff, resources, plans, pd.Timestamp(ev["start"]).date())
+    who = str((_person(staff, instead_of) or {}).get("name") or instead_of) if instead_of else ""
     best = None
     for i, p in enumerate(people):
-        f = _add(ev, p)
+        f = _swap(ev, p, instead_of, who) if instead_of else _add(ev, p)
         new, _ = trial.after(list(f.rows))
         new = new[~new["severity"].isin(rules.QUIET)].reset_index(drop=True) if not new.empty else new
         conflict = bool(not new.empty and (new["severity"] == "conflict").any())
@@ -458,6 +461,148 @@ def best_add(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.
     (conflict, _, _), f, new, p = best
     return replace(f, breaks=tuple(dict.fromkeys(new["rule"])) if not new.empty else (),
                    breaks_conflict=conflict), new, p
+
+
+# ---------------------------------------------------------------------------
+# What one booking needs: the Assign pop-up's header (views/fill.py), Details' buttons, Conflicts' Fix it
+# ---------------------------------------------------------------------------
+NEED_KINDS = ("instructor", "staff", "room", "vehicle", "horse", "volunteers")  # the order a planner fills them
+# The Assign form's kind for each need (store.ASSIGN_KINDS); volunteers have none: offered, never a person picked.
+FORM_KIND = {"instructor": "staff", "staff": "staff", "room": "room", "vehicle": "vehicle", "horse": "horse"}
+# The hits a pick settles: a person, a vehicle, a room or a horse in another's place. An hours rule, a days-off
+# rule or a time block is settled some other way (Conflicts' Ways to fix it).
+PICK_RULES = (*PERSON_RULES, *RESOURCE_RULES, *HORSE_RULES)
+# Never filled: time off, a closure (it closes a room; the booking in it moves), a day's banner, a meeting.
+NEVER_FILLED = ("time off", rules.CLOSURE, "banner", "meeting")
+# Why, in words that never give a reason for time off or for not making a shift: only that it is so.
+HIT_WHY = {"staff_double_booked": "{who} is double-booked then.", "on_time_off": "{who} is on time off then.",
+           "outside_availability": "{who} isn't working then.", "vehicle_double_booked": "{who} is double-booked then.",
+           "room_double_booked": "{who} is double-booked then.", "room_closed": "{who} is closed then.",
+           "horse_double_booked": "{who} is double-booked then.", "horse_unavailable": "{who} is out then.",
+           "horse_work_limit": "{who} is over its lessons for the day."}
+
+
+def fix_kind(rule_id: str) -> str:
+    """Which kind of pick a hit's fix is (the Assign pop-up's kind, Conflicts' Fix it): "staff", "vehicle", "room",
+    "horse", or "" when no pick settles it."""
+    if rule_id in rules.STAFF_RULES:
+        return "staff"
+    if rule_id == "vehicle_double_booked":
+        return "vehicle"
+    if rule_id in ("room_double_booked", "room_closed"):
+        return "room"
+    return "horse" if rule_id.startswith("horse_") else ""
+
+
+def replaces_of(v, ev: dict, kind: str, staff: pd.DataFrame, resources: pd.DataFrame) -> str:
+    """The person or resource in a hit, as the booking lists it (the Assign pop-up's "Instead of"), or ""."""
+    subject = str(v.get("subject") or "")
+    if kind == "staff":
+        sid = person_id(subject, ev, staff) if staff is not None else None
+        return sid if sid and sid in (ev.get("staff") or []) else ""
+    if kind == "horse":
+        return subject if subject in (ev.get("equipment") or []) else ""
+    column = planning.KIND_COLUMN.get(kind)
+    if not column:
+        return ""
+    lookup = rules.resource_lookup(resources) if resources is not None else {}
+    rid = lookup.get(subject, subject)
+    return next((t for t in ev.get(column) or [] if lookup.get(t, t) == rid), "")
+
+
+def _hits_on(hits, event_id: str) -> list[dict]:
+    """The conflicts and checks on one booking whose fix is a pick (PICK_RULES), as records."""
+    if hits is None:
+        return []
+    rows = hits.to_dict("records") if isinstance(hits, pd.DataFrame) else [dict(h) for h in hits]
+    return [h for h in rows if h.get("severity") in ("conflict", "check") and h.get("rule_id") in PICK_RULES
+            and event_id in [str(i) for i in (h.get("event_ids") or ())]]
+
+
+def _short_name(staff: pd.DataFrame | None, staff_id: str) -> str:
+    """'Wren G.' for a staff id ("Someone" for one the staff list doesn't have: never an id)."""
+    from .people import short_name
+    p = _person(staff, staff_id) if staff is not None and not staff.empty else None
+    return short_name(p["name"]) if p is not None and p.get("name") else "Someone"
+
+
+def why_of(h, kind: str, what: str, staff: pd.DataFrame | None = None) -> str:
+    """Why a hit's fix is a pick in `what`'s place, in plain words ("Wren G. is double-booked then.", "Van 12 is
+    double-booked then."; a rule with no words of its own, "Wren G.: Over weekly hours."), never a reason."""
+    who = _short_name(staff, what) if kind == "staff" else str(h.get("subject") or what)
+    words = HIT_WHY.get(str(h.get("rule_id") or ""), "{who}: " + str(h.get("rule") or "").rstrip(".") + ".")
+    return words.replace("{who}", who)
+
+
+def need_of(ev: dict, hits=None, *, staff: pd.DataFrame | None = None,
+            resources: pd.DataFrame | None = None) -> list[dict]:
+    """What one booking needs, in the order a planner fills it (NEED_KINDS): each {"kind", "count", "replaces",
+    "why", "settles"}.
+
+    - kind: "instructor", "staff", "room", "vehicle", "horse" or "volunteers";
+    - replaces: whom or what a pick takes the place of (a swap), "" to add one beside them;
+    - why: plain words ("Wren G. is on time off then."), never a reason for time off or for not making a shift;
+    - settles: the keys of the hits on it a pick in that place would settle.
+
+    From needs.needs_of with time off in (away.py's mark): someone on it on time off then is a swap, so the
+    time-off conflict settles with it; someone who said they can't make it is off it already, so the need is an
+    add. Then the booking's own hits (`hits`: rules.run_all_checks' frame or its records) whose fix is a pick: the
+    person, room, vehicle or horse in it is replaced. Volunteers are a count only: offered, never a person picked.
+    `staff` names people; `resources` matches a room or a vehicle on a hit to the booking's own."""
+    from . import away
+    ev = dict(ev)
+    if ev.get("event_type") in NEVER_FILLED or ev.get("status") == "cancelled":
+        return []
+    eid = str(ev.get("event_id"))
+    on = [str(s) for s in (ev.get("staff") or [])]
+    found = _hits_on(hits, eid)
+    out: list[dict] = []
+
+    def settles(rule_ids, replaces: str, kind: str) -> list[str]:
+        return [h["key"] for h in found if h["rule_id"] in rule_ids and fix_kind(h["rule_id"]) == FORM_KIND[kind]
+                and replaces_of(h, ev, FORM_KIND[kind], staff, resources) == replaces]
+
+    gone = [s for s in away.who(ev) if s in on]
+    for kind, n, detail in needs.needs_of(ev):
+        if kind in ("instructor", "staff"):
+            swaps = gone[:n]
+            for sid in swaps:
+                out.append({"kind": kind, "count": 1, "replaces": sid,
+                            "why": f"{_short_name(staff, sid)} is on time off then.",
+                            "settles": settles(("on_time_off",), sid, kind)})
+            left = n - len(swaps)
+            if left > 0:
+                tags = [str(t) for t in (ev.get("tags") or [])]
+                said = [t.split(":", 1)[1] for t in tags if t.startswith(planning.DECLINED_TAG + ":")]
+                if swaps and "time off" in detail:  # said once, by the swap above
+                    detail = detail.split(". ")[0]
+                words = (f"{' and '.join(dict.fromkeys(_short_name(staff, s) for s in said))} can't make it."
+                         if said and planning.UNCOVERED_TAG in tags else
+                         detail if detail.endswith(".") else f"{detail}.")
+                out.append({"kind": kind, "count": left, "replaces": "", "why": words, "settles": []})
+        else:
+            out.append({"kind": kind, "count": int(n), "replaces": "",
+                        "why": detail if detail.endswith(".") else f"{detail}.", "settles": []})
+    # The booking's own hits whose fix is a pick: the one in it is replaced (once each).
+    taken = {(FORM_KIND[x["kind"]], x["replaces"]) for x in out if x["kind"] in FORM_KIND and x["replaces"]}
+    for h in found:
+        form = fix_kind(h["rule_id"])
+        what = replaces_of(h, ev, form, staff, resources)
+        if not what:
+            continue
+        if (form, what) in taken:
+            for x in out:  # its hit settles with the need already there (time off, said above)
+                if x["kind"] in FORM_KIND and FORM_KIND[x["kind"]] == form and x["replaces"] == what \
+                        and h["key"] not in x["settles"]:
+                    x["settles"].append(h["key"])
+            continue
+        taken.add((form, what))
+        kind = form if form != "staff" else ("instructor" if ev.get("event_type") in C.PROGRAM_EVENT_TYPES
+                                             and len(on) == 1 else "staff")
+        out.append({"kind": kind, "count": 1, "replaces": what, "why": why_of(h, form, what, staff),
+                    "settles": [h["key"]]})
+    order = {k: i for i, k in enumerate(NEED_KINDS)}
+    return sorted(out, key=lambda x: order.get(x["kind"], len(order)))
 
 
 def _person_fixes(v, evs, events, staff, plans, ski=None) -> list[Fix]:

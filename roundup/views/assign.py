@@ -382,12 +382,13 @@ def _with_ski_rules(ctx: ui.Context, ev, asg: dict, found: pd.DataFrame) -> pd.D
 
 
 def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = "asg", replaces: str = "",
-                heading: bool = True) -> None:
+                heading: bool = True, on_save=None) -> None:
     """Pick a person, horse, room, vehicle or equipment for one event, see what it would break, add a draft.
     "Instead of" makes it a swap: the choice takes that person's or resource's place (`replaces`); from
     Conflicts it comes preset with the one in the conflict. What a save did is said here, at the top of the form
     (in the pop-up it's in), and the form starts over. `heading=False`: the booking's title and time are already
-    the heading above it (a card on the Someone called out page)."""
+    the heading above it (a card on the Someone called out page). `on_save`: save_buttons' own, for the Assign
+    pop-up (views/fill.py), which says what a save did in its own line."""
     ev = ctx.event(event_id)
     if ev is None:
         st.info("This event isn't in the current snapshot any more.")
@@ -457,27 +458,30 @@ def assign_form(ctx: ui.Context, event_id: str, kind: str = "staff", key: str = 
     if instead:
         what += f" instead of {dict(current).get(instead, instead)}"
     summary = f"{what} on {ev['title']} ({when(ev)})"
-    save_buttons(ctx, asg, summary, what, str(ev["title"]), key, conflicts)
+    save_buttons(ctx, asg, summary, what, str(ev["title"]), key, conflicts, on_save=on_save)
 
 
-def save_buttons(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str, conflicts: int) -> None:
+def save_buttons(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str, conflicts: int,
+                 on_save=None) -> None:
     """Assign and publish, then Save as a draft: the Assign form's and a best fit's (Details) buttons, the same
     everywhere. Covering a booking is often urgent (someone called out this morning): one click puts it
     everywhere, so Home, the Calendar and the TV board show it at once. A draft is for planning ahead; it reaches
     no one until it's published on Assignments → Drafts. With a conflict, only a draft (fix it or publish later).
-    Side by side, the yes first (ui.action_button); each a callback (save_assignment), so a click is one run."""
+    Side by side, the yes first (ui.action_button); each a callback (save_assignment, or `on_save`, called with the
+    same arguments), so a click is one run."""
     args = (ctx, asg, summary, what, title, key)
+    save = on_save or save_assignment
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"{key}-acts"):
         if ctx.can("publish") and not conflicts:
             ui.action_button("publish", "Assign and publish", f"{key}-publish", f"Assign and publish: {summary}",
                              help="Puts it on everyone's Home and the Calendar now, and on the TV board within "
-                                  f"{C.TV_REFRESH_SECONDS} seconds.", on_click=save_assignment, args=(*args, True))
-            st.button("Save as a draft", key=f"{key}-add", icon=":material/edit_note:", on_click=save_assignment,
+                                  f"{C.TV_REFRESH_SECONDS} seconds.", on_click=save, args=(*args, True))
+            st.button("Save as a draft", key=f"{key}-add", icon=":material/edit_note:", on_click=save,
                       args=(*args, False),
                       help="Only people who plan see a draft until it's published on Assignments → Drafts.")
         else:
             st.button("Add as a draft anyway" if conflicts else "Add as a draft", key=f"{key}-add",
-                      type="secondary" if conflicts else "primary", icon=":material/add:", on_click=save_assignment,
+                      type="secondary" if conflicts else "primary", icon=":material/add:", on_click=save,
                       args=(*args, False),
                       help="Drafts show only to people who plan; publish them on Assignments → Drafts.")
 
@@ -503,7 +507,8 @@ def undo_assignment(ctx: ui.Context, row_id: int, what: str, title: str, where: 
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
-    note(f"Undone: {what} is off {title} again.", where)
+    who, _, back = what.partition(" instead of ")  # a swap: the one it replaced is back on it
+    note(f"Undone: {who} is off {title} again" + (f", and {back} is back on it." if back else "."), where)
 
 
 def duty_row(store, event_id) -> dict | None:
@@ -513,13 +518,15 @@ def duty_row(store, event_id) -> dict | None:
 
 
 def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str,
-                    publish_now: bool) -> None:
+                    publish_now: bool) -> dict:
     """Save a choice from the Assign form or a best fit in Details (a callback, so a click is one run): published
     at once (the store checks the right again), or as a draft. A Roundup duty gets the person itself
     (_duty_change). Said at the top of the form (`key`-said), and the form starts over with nothing picked, so
-    a second click can't add it twice."""
+    a second click can't add it twice. Returns what it did, for a caller that says it in its own words (the
+    Assign pop-up, views/fill.py): {"ok", "row_id" (the assignment, None for a duty), "closed" (offers it closed),
+    "duty", "after" (the words said after "It's on Home…")}."""
     where = f"{key}-said"
-    duty, closed = False, 0
+    duty, closed, new_id = False, 0, None
     try:
         row = duty_row(ctx.store, asg["event_id"])
         duty = row is not None
@@ -534,9 +541,10 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
                     st.session_state.setdefault(UNDO, {})[where] = (new_id, what, title)
     except NotAllowed as e:
         note(str(e), where, ok=False)
-        return
+        return {"ok": False}
     for k in (f"{key}-who", f"{key}-eq", f"{key}-{asg['kind']}", f"{key}-instead-{asg['kind']}"):
         st.session_state.pop(k, None)  # nothing picked: nothing to add twice
+    after = ""
     if publish_now:
         after = (" To change it, use Assignments → Duties." if duty else
                  " The person asked to pick it up sees it's filled." if closed == 1 else
@@ -545,39 +553,43 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
              f"{C.TV_REFRESH_SECONDS} seconds.{after}", where)
     else:
         note(f"Draft added: {what} on {full_stop(title)} Publish it on Assignments → Drafts.", where)
+    return {"ok": True, "row_id": new_id, "closed": closed, "duty": duty, "after": after.strip()}
 
 
-def _open_assign(event_id: str, kind: str, replaces: str = "") -> None:
-    """Open the Assign pop-up for one event on the kind given, with "Instead of" preset (Conflicts' Fix it)."""
-    ui._close_details()  # one pop-up at a time: Details' "Assign someone" link may come back to this page
-    st.session_state["_rb_assign"] = {"event_id": event_id, "kind": kind, "replaces": replaces or ""}
-    prefix = f"dlg-{event_id}-"
-    for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(prefix)]:
+ASSIGN = "_rb_assign"  # the Assign pop-up that is open (views/fill.py), routed by ui.show_details
+FILLED = "_rb_fill_done"  # what a save in it did, said there until it closes (views/fill.py)
+
+
+def _open_assign(event_id: str, kind: str = "staff", replaces: str = "", why: str = "", *, page: str = "",
+                 pick: str = "", hit: str = "") -> None:
+    """Open the Assign pop-up (views/fill.py) for one event on the kind given ("staff", "room", "vehicle",
+    "horse"), with "Instead of" preset (`replaces`, Conflicts' Fix it, a need from time off) and why in words
+    (`why`). `page`: the page it opens over (by default the page Details was open on, else the next page to ask
+    ui.show_details); `pick`: someone already picked (an Assign beside a name in Details); `hit`: the conflict it
+    came from. Details closes: one pop-up at a time."""
+    page = page or (st.session_state.get("_rb_dialog") or {}).get("page", "")
+    ui._close_details()
+    st.session_state[ASSIGN] = {"event_id": str(event_id), "kind": kind or "staff", "replaces": replaces or "",
+                                "why": why or "", "page": page, "pick": pick or "", "hit": hit or ""}
+    st.session_state.pop(FILLED, None)
+    prefixes = (f"dlg-{event_id}-", f"fill-{ui.wkey(event_id)}-")
+    for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(prefixes)]:
         del st.session_state[k]  # earlier choices in this pop-up would override the preset
 
 
 def _close_assign() -> None:
-    st.session_state.pop("_rb_assign", None)
+    st.session_state.pop(ASSIGN, None)
+    st.session_state.pop(FILLED, None)
 
 
-@st.dialog("Assign", width="large", on_dismiss=_close_assign)
-def _assign_dialog(ctx: ui.Context, asked: dict) -> None:
-    ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
-    assign_form(ctx, asked["event_id"], asked.get("kind", "staff"), key=f"dlg-{asked['event_id']}",
-                replaces=asked.get("replaces", ""))
-
-
-def assign_dialog_if_asked(ctx: ui.Context) -> None:
-    """Open the Assign pop-up if a button on this run asked for it (or the address names an event). The
-    address's ?event= is used once: it comes out of the address, so a reload or a later visit doesn't open
-    the pop-up again, and the same link followed again does."""
+def from_address() -> None:
+    """Open the Assign pop-up for the event the address names (?event=: an older link, To do's "Find someone"
+    for several bookings keeps ?ids=). Used once: it comes out of the address, so a reload or a later visit
+    doesn't open the pop-up again, and the same link followed again does. ui.show_details draws it."""
     asked = st.query_params.get("event")
     if asked:
         del st.query_params["event"]
-        _open_assign(asked, "staff")
-    a = st.session_state.get("_rb_assign")
-    if a:
-        _assign_dialog(ctx, a)
+        _open_assign(asked, "staff", page=PAGE)
 
 
 # ---------------------------------------------------------------------------
@@ -1594,6 +1606,7 @@ def _log_tab(ctx: ui.Context) -> None:
 # The page
 # ---------------------------------------------------------------------------
 def render(ctx: ui.Context) -> None:
+    from_address()  # before the tabs: Needs someone names the booking behind the pop-up
     show_done()
     day = ui.current_day(ctx)
     page_help.title(PAGE, "Assignments")
@@ -1647,5 +1660,4 @@ def render(ctx: ui.Context) -> None:
             _drafts_tab(ctx, items, counted)
     with shown["Change log"]:
         _log_tab(ctx)
-    assign_dialog_if_asked(ctx)
-    ui.show_details(ctx, PAGE)
+    ui.show_details(ctx, PAGE)  # the one pop-up: Details or Assign (views/fill.py)

@@ -630,7 +630,13 @@ def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sam
         pytest.fail("No staffing need in the sample's next two weeks lists anyone free to assign")
     picks[0].click().run()
     assert errors(at) == []
-    assert at.selectbox(key=f"cover-asg-{need['event_id']}-who").value == mine[picks[0].key]
+    # The check opens right under that name (views/fill.confirm_under): their day, then the Assign form's buttons.
+    from roundup.views import fill
+    list_key, sid = f"cover-{need['event_id']}", mine[picks[0].key]
+    assert at.session_state[fill.UNDER][list_key] == sid
+    under = f"{fill.form_key(need['event_id'])}-u-{ui.wkey(list_key, sid)}"
+    labels = {b.label for b in at.button if str(b.key).startswith(f"{under}-")}
+    assert labels & {"Assign and publish", "Add as a draft", "Add as a draft anyway"}
 
 
 def test_a_duty_can_be_assigned_once_the_plans_lookups_are_worked_out():
