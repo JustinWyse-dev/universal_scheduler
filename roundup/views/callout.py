@@ -4,8 +4,8 @@ A program manager (or Leadership) picks who called out and the days they'll miss
 they're on then and haven't finished (assign.booked_in: what they're listed on, and a spot picked up in Roundup;
 cancelled bookings, time off and day banners left out). "Mark them out" says "can't make it" for each at once
 (store.decline_shifts: one transaction, no reason and no note), with time off for those days if asked (approved at
-once, as a manager's is). Each shift they're off then shows who could cover it (fixes.cover: the same people as
-Details' best fit and Open needs' Who could cover, the viewer's own programs first) and why everyone else who
+once, as a manager's is). Each shift they're off then shows who could cover it (fixes.cover: rank_people's one
+order, the same first person as Details' best fit and Open needs' Who could cover) and why everyone else who
 could do it can't (fixes.left_out, from the checks rules.free_staff runs). Assign beside a name opens the Assign
 form on them (assign.assign_form, a key per shift): Assign and publish puts them on it everywhere at once. A lesson
 on the ski sheet lists only people checked off for it, in the ski lists' order (fixes' ski=, skicover.cover_lists),
@@ -306,12 +306,11 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
         from . import needs as needs_view
         from . import ski_cover
         on_assign = (lambda sid: _open_form(ctx, form, eid, sid))
-        if free:
-            mine = " Your programs first." if ctx.view.programs else ""
+        if free:  # in the one order (fixes.rank_people), where My programs only break a tie
             who_can = CHECKED_OFF if ski_cover.is_sheet_lesson(ctx, ev) else "who could do it"
             st.caption(f"{ui.plural(len(free), 'person', 'people')} {who_can} "
                        f"{'is' if len(free) == 1 else 'are'} free then, with no other booking and within their hours "
-                       f"and days off.{mine} Assign beside a name opens the Assign form on them.")
+                       "and days off. Assign beside a name opens the Assign form on them.")
             for p in free[:FREE_SHOWN]:
                 needs_view._person_row(p, form, ctx.levels, on_assign, str(ev["title"]))
             if len(free) > FREE_SHOWN:

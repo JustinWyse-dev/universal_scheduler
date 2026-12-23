@@ -2018,6 +2018,13 @@ button.rb-who:hover {{ text-decoration-thickness:2px; }}
 .st-key-home_links [data-testid="stPageLink"] p {{ white-space:normal; }}
 /* A pop-up's links ("Assign someone or something to this") wrap on a phone and at large text, never cut off. */
 [data-testid="stDialog"] [data-testid="stPageLink"] p {{ white-space:normal; }}
+/* A select box's choices wrap between words, never cut off ("Emery Pinyon · Best fit · At work and free · …"):
+   each grows to its words. Only a plain list: one of more than 25 choices is drawn a screen at a time, each row a
+   fixed 40px placed by the list itself, so its rows (not the listbox's own children) keep Streamlit's one line. */
+[data-testid="stSelectboxVirtualDropdown"] [role="listbox"] > [role="option"],
+[data-testid="stSelectboxVirtualDropdown"] [role="listbox"] > [role="option"] * {{ white-space:normal !important;
+  height:auto !important; overflow:visible !important; text-overflow:clip !important; }}
+[data-testid="stSelectboxVirtualDropdown"] [role="listbox"] > [role="option"] {{ min-height:40px; }}
 /* A pop-up opens below the top bar, never over its logo: Streamlit leaves only 48px above it, and the bar
    (--rb-bar) is taller. Its backdrop still covers the whole window, the bar too. */
 [data-testid="stDialog"] {{ padding-top:var(--rb-bar, 68px) !important; }}
@@ -3202,7 +3209,8 @@ def _best_fit(ctx: Context, ev, key: str) -> bool:
     conflict). The Assign form and Offer this shift stay below as the other ways. False when nobody is free."""
     from .views import assign as assign_view
     evd = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
-    found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans)
+    found = fixes.best_add(evd, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans,
+                           mine=ctx.view.programs)  # My programs break a tie, as in the table below
     if found is None:
         return False
     f, new, person = found
@@ -3285,7 +3293,7 @@ def status_panel(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
         # The one order (fixes.rank_people), as the best fit above, Who could cover and the Assign form's picker
         # have it, so the first row is the same person, marked "Best fit". Never who said they can't make it.
         ranked = fixes.rank_people(ev.to_dict() if hasattr(ev, "to_dict") else dict(ev), ctx.snap.events,
-                                   ctx.snap.staff, ctx.plans)
+                                   ctx.snap.staff, ctx.plans, mine=ctx.view.programs)
         free = pd.DataFrame(ranked, columns=[*needs_mod.FREE_COLUMNS, "best"])
         if free.empty:
             st.caption("How to fix: nobody qualified is free for that whole block without breaking a staff rule "

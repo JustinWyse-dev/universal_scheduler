@@ -164,13 +164,15 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `reviews`; approvals `overrides`. The Rules tab writes store table `rule_settings`
   (`roundup/rulesettings.py`), laid over the catalog with `catalog.using` / `catalog.activate`, and lists
   the catalog's standing exceptions. "Ways to fix it" (`roundup/fixes.py`) works out swaps, moves and
-  adds from Roundup's own data (never with someone who said they can't make that booking,
-  `fixes.free_people`) and saves one as a draft (Leadership's is published at once, below): an assignment
-  with `replaces` takes that person's or resource's place; kind `move` gives a new time and keeps the old one
-  in `replaces`, and `planning.merge` drops a move whose booking changed in its source since (Assignments
-  says so). Rights stay narrow (`rulesettings.py`, which every write goes through): the catalog's exception
-  approver decides a rule's hits (a program manager on its own programs) and Leadership may also say any
-  hit isn't a problem; nobody clears another team's hit. Others may say "I'm on it" on a check, never on
+  adds from Roundup's own data (people in `fixes.rank_people`'s order, never someone who said they can't make
+  that booking; a move only to a block still to come, `fixes.options(now=)` on Utah's clock, so the fixes are
+  worked out again each quarter hour) and saves one as a draft (Leadership's is published at once, below):
+  an assignment with `replaces` takes that person's or resource's place; kind `move` gives a new time and keeps
+  the old one in `replaces`, and `planning.merge` drops a move whose booking changed in its source since
+  (Assignments says so; "Review the draft on Assignments" opens its Drafts tab). Rights stay narrow
+  (`rulesettings.py`, which every write goes through): the catalog's exception approver decides a rule's hits
+  (a program manager on its own programs) and Leadership may also say any hit isn't a problem; nobody clears
+  another team's hit. Others may say "I'm on it" on a check, never on
   a hit about people's time, and those hits take no free-text note (no reason for time off is ever
   kept). Ready-made fixes show only to roles that assign (program managers and Leadership). The owner decided
   (Dec 16, 2026) that Leadership, Lodge & operations and the Volunteer team review and edit (hits, rule
@@ -276,7 +278,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `ui.volunteering_words` in Details and `tv._volunteers` on the TV board),
   `roundup/overlay.py` (Home's time-block grid), `roundup/reconcile.py` (Recreation classes in Salesforce
   against the Adventure Schedule, both ways). The "Needs attention" strip under the header (planning roles,
-  on `ui.STRIP_PAGES`) is `ui.attention_strip`; each source's "as of" is `data.source_times`. Tests:
+  on `ui.STRIP_PAGES`) is `ui.attention_strip`: it counts what Open needs lists for the day, and its link
+  carries `?day=` and, with one booking short, `?offer=`. Each source's "as of" is `data.source_times`. Tests:
   `tests/test_needs.py`.
 - **Time off on every page**: `roundup/away.py` (pure) marks each lesson, session, group, camp, offering and
   training with who on it is on time off as it loads (`data.load_snapshot`: Outlook and ski-sheet time off;
@@ -518,7 +521,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Can't make it. A planner's picker starts empty ("Pick a person", title "Someone's schedule"), My programs
   first (`pool`); Find fills it in (`my_person`). My availability's picker does the same. The side column's
   Weekly hours and Time off are lists that wrap (`ui._kv`, `off_words`), never canvas tables, and on a phone or
-  with extra-large text the column goes under the days. Tests: `tests/test_my_schedule.py`.
+  with extra-large text the column goes under the days. "Show" picks a day, its week or two weeks (`SPANS`), and
+  the arrows step by it. A link opens someone's schedule for a role that plans, `/my?person=<staff id>&day=&span=
+  day|week`: the address follows the page (a staff id, never a name) and only a new address counts; a staff member
+  or volunteer always sees their own. Tests: `tests/test_my_schedule.py`.
+- **Their day, everyone that day** (`roundup/assistant.py`, pure; `views/day_panel.py`): one row per staff member
+  for a day (`day_rows`), never a volunteer (counted only): their bookings, usual hours, time off as "Time off"
+  (never its words or a reason), what they said they can't make, and whether a proposed time clashes by the
+  double-booking rule (`clashing`; the booking itself, its twin and an optional gathering never do);
+  `week_line` says "32 of 41 hours this week · days off Sat, Sun" from the numbers My schedule and Staff & hours
+  show (My schedule's `week_hours` is `assistant.week_hours`). `day_panel.person_panel` and `team_panel` draw
+  them as HTML grids of 15-minute columns that fill their box at any width (the hours thin out as it narrows),
+  the proposed time dotted, each booking opening Details, for a role that plans only; no page uses them yet. The
+  Calendar's time grid fits its hours with the same `assistant.fit_hours`. Tests: `tests/test_assistant.py`,
+  `tests/test_day_panel.py`.
 - **Planning depth**: banners (an all-day entry of 3+ days on the camps or intern calendars, e.g.
   "Winter Internship Week 2", is `event_type="banner"`: a container shown above the day, never on a
   timeline); the Big Picture plan (`roundup/sources/bigpicture.py`, imported with
@@ -657,7 +673,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   (`store.ANSWER_NOTES`; free text is never kept, so no health or personal reason can be), shown to
   planners only and never written to the audit log. A sub (a published assignment whose `replaces` names
   the person they stand in for) is asked to confirm "Cover … for Pat E.". Someone no longer on the staff
-  list is "Someone" there and in "can't make it" (`todo._who`, as `ui.name_or_someone`), never an id.
+  list is "Someone" there and in "can't make it" (`todo._who`, as `ui.name_or_someone`), never an id. A staff
+  member's "can't make it" asks for cover only while the merged booking still needs an instructor or staff
+  (`avail.cover`, `COVER_NEEDS` on `needs.needs_of`; a draft cover counts for planners): a group someone else
+  still teaches, or a shift covered since, drops out of To do and the approvals count (`avail.waiting`).
   Items due today and late ones are ordered by kind (`todo.KIND_ORDER`: a shift someone can't make, a
   lesson with no instructor, approvals, drafts, conflicts, holds, follow-ups, volunteer spots); a due date
   with no time counts as the end of that day. A program manager's volunteer spots are for information only
@@ -669,8 +688,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   program (approvals, drafts, a shift someone can't make, and "Find an instructor" with the Assign pop-up for
   lessons with nobody today and tomorrow), then its exceptions and this week's conflicts (`todo._leadership`).
   A program manager, Leadership and Lodge & operations get only this week's conflicts that are theirs to
-  decide, "Decide 2 conflicts this week" (`todo._yours`, as Conflicts counts them); Group reservations gets
-  none. Tests: `tests/test_todo.py`.
+  decide, "Decide 2 conflicts this week" (`todo._yours`, as Conflicts counts them, never one in hand or
+  waiting); Group reservations gets none. A row keeps its path: "Find an instructor for N lessons" opens
+  Assignments' Needs someone on those N (`?ids=`, "The N from To do", `assign.from_todo`), and Review opens
+  Conflicts on this week, yours to decide (`?mine=1&from=&to=`, `conflicts._from_address`), with the same count.
+  Tests: `tests/test_todo.py`.
 - **Offered shifts**: `roundup/offers.py` (pure: who could take it, where each offer stands, the `clash`
   re-check) and `views/offer.py`; store table `shift_offers` (`offer_shift`, `take_offer`, `pass_offer`,
   `withdraw_offer`; right `offers`, and the volunteer team may offer volunteer spots). A program manager (or
@@ -708,16 +730,20 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   Leadership; `app.NEEDS_RIGHT` keeps it closed to roles without the `assignments` right): pick a staff member
   (never a volunteer; My programs first) and the days. "Mark them out" is one "can't make it" per shift, in one
   transaction (`Store.decline_shifts`, as `confirm_shift`: no note, no reason), with "Also add time off for
-  these days" (all day, approved at once, a day already off skipped). Each shift then lists who could cover
-  (`fixes.cover`: `free_people`, My programs first; a ski sheet lesson only people checked off for it, "N people
-  checked off for it are free then", in the ski lists' order) with Assign (the Assign form) and everyone left
-  out with a plain reason (`fixes.left_out` on `rules.why_not`, the checks `rules.free_staff` runs, `_left_out`). Open
-  needs links to it from Who's free and from a need someone can't make. Hands up, store table `help_offers`
+  these days" (all day, approved at once, a day already off skipped and said under the pickers, `off_already`).
+  What it did is counted from the schedule with the answers in it, as the cards say it (`callout.marked_words`:
+  "Marked Pat E. out of 4 shifts. 2 need someone: find cover below. 2 still have someone on them."). Each shift
+  then lists who could cover (`fixes.cover`, in `fixes.rank_people`'s one order; a ski sheet lesson only people
+  checked off for it, "N people checked off for it are free then", in the ski lists' order) with Assign (the
+  Assign form) and everyone left out with a plain reason (`fixes.left_out` on `rules.why_not`, the checks
+  `rules.free_staff` runs, `_left_out`).
+  Open needs links to it from Who's free and from a need someone can't make. Hands up, store table `help_offers`
   (`Store.offer_help` / `withdraw_help`: your own only, no note and no reason), drawn by `callout.hand_up`: a staff
   member free for an open need says "I can take this" in Open needs, a volunteer "I can help" in Details
   (`ui._volunteer_hand`). A program manager's and Leadership's To do gets "Assign Sky L. to …" (`todo._hands`,
-  one row with a shift someone can't make) and Who could cover lists them first; the volunteer team's To do and
-  the spot's pop-up offer it to the volunteers who said they can help, counted, never named. Details offers "Mark
+  one row with a shift someone can't make) and Who could cover marks them ("Said they can take it"), never moving
+  them up; the volunteer team's To do and the spot's pop-up offer it to the volunteers who said they can help,
+  counted, never named. Details offers "Mark
   Pat E. out" for each person on staff on a booking still to come (`ui.mark_out_ids`: a role that assigns; never a
   volunteer, time off, a banner, a meeting, or a cancelled or ended booking), opening `/callout?person=&day=` (never
   a day before today). Tests: `tests/test_callout.py`, `tests/test_mark_out.py`.
@@ -730,9 +756,11 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   "Offer a spot to volunteers" lists only My programs' bookings (every program's for the volunteer team and
   Leadership). Who's free opens on the first of My programs with that program's time blocks
   and staff pool (`program_choices`, `time_blocks`, `pool_code`), on the next block to start by Utah's clock
-  (`todo.now_for`, in sample mode too), one row per person; a program manager's
+  (`todo.now_for`, in sample mode too), one row per person ("11 people on the Recreation and Adventure teams are
+  free then", `needs.who_words`); a program manager's
   (or Leadership's) Assign beside a name opens `assign.assign_form` on that person for what's booked then
-  (`bookings_at`). To a role that doesn't plan it names people only (`needs.person_html(brief=True)`:
+  (`bookings_at`) that still needs someone, or says "Nothing then needs anyone" (`NOTHING_THEN`) and links that
+  day's next need in the program. To a role that doesn't plan it names people only (`needs.person_html(brief=True)`:
   "Already at work" or "Free then", never a colleague's hours, level or other bookings) and tells a staff
   member who is on it `needs.FREE_ME`. `?tab=volunteers` (To do) opens on Volunteers, `?tab=free` (Home's
   On duty) on Who's free.
@@ -758,9 +786,19 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   this half-day". Assign beside a name opens the Assign form, and the offer below goes to the same people.
   `?cover=<booking key>` (the ski Audit's AUD-01 link) opens the lists for a Salesforce ski booking that isn't
   on the sheet, with no buttons. `fixes` and `offers.who_could_take` take `ski=skicover.inputs(snap)` (Someone
-  called out, Conflicts' ways to fix it and Offer this shift pass it; `ski=None` changes nothing). The Assign
-  form's own Person picker still lists everyone: AUD-08 checks a manager's own pick.
-  Tests: `tests/test_needs.py`, `tests/test_presentation_repairs.py`, `tests/test_ski_cover.py`.
+  called out, Conflicts' ways to fix it and Offer this shift pass it; `ski=None` changes nothing).
+  One order for every list of who could do a booking, `fixes.rank_people`: qualified (on a ski sheet lesson,
+  checked off for it), free for the whole booking with its setup and takedown, already at work, within their usual
+  hours, the fewest hours this week, My programs, the booking's own department, name (`needs.rank_key`; the ski
+  lists keep their three groups, each in `skicover.rank_key`'s order); never anyone on it, who said they can't
+  make it, on time off, or a volunteer. Details' best fit and Free then, Who could cover, Someone called out,
+  Conflicts' person fixes and the Assign form's Person picker all take it, so the first, marked "Best fit", is the
+  same person everywhere, each with a plain why (`fixes.why_line`). The Person picker uses Who could cover's rows;
+  on a ski sheet lesson it lists only people checked off for it until "Show everyone" (which says why the rest
+  aren't listed), and a pick that breaks a must-rule (`ski_cover.pick_problems`) is a conflict, so it saves as a
+  draft only. Vehicles: the same kind first, then seats, never a trailer alone; horses: that day's lessons
+  against the limit ("Bramble · 2 lessons that day, at most 4").
+  Tests: `tests/test_needs.py`, `tests/test_rank.py`, `tests/test_presentation_repairs.py`, `tests/test_ski_cover.py`.
 - **Availability**: `roundup/avail.py` (pure: grids, summaries, request status, coverage), store tables
   `availability_requests` and `availability_responses` (`store.submit_availability`,
   `store.decide_submission`). A volunteer's availability needs no approval: the weeks they send and the
@@ -803,7 +841,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   never results and no booking is found by a volunteer's name; a volunteer finds only themselves, as "Sam
   R.". Whom a lesson or a ski-sheet session ("SOAR · J.S.") is for, initials, notes and tags are never
   searched, and time off is never a result. Picking a booking opens Details, a person My schedule, a
-  horse, room or vehicle its bookings, and a day Home. Tests: `tests/test_search.py`.
+  horse, room or vehicle its bookings, and a day Home. "free", "available" or "cover" (`search.FREE_WORDS`) asks
+  who is free: the first result is "Who's free Saturday in Recreation", Open needs' Who's free on that day and the
+  program the words name, else the first of My programs (`Finder.free_result`); never for a volunteer.
+  Tests: `tests/test_search.py`.
 - **Icons, never emoji**: `roundup/icons.py` gives Material Symbols (the font Streamlit loads) as HTML
   (`icons.icon`) or `:material/name:` (`icons.md`). A new name goes in `tests/test_icons.py`'s `CHECKED`
   only after checking it shows in a browser. `tests/test_icons.py` fails on any emoji in the app.
@@ -849,7 +890,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   cell or button, at any width or setting; no word breaks mid-word; no label sits on content; cards grow
   to fit their text and tiles in a row line up. Hovering never shows the red "not allowed" cursor (owner, Dec 22):
   a greyed-out button, anything marked data-disabled and a widget whose input is greyed out (`ui.GREYED_WIDGETS`)
-  show the plain arrow (`ui._frame_css`). A line of names or times wraps after a slash between
+  show the plain arrow (`ui._frame_css`). A highlight or a hand only where a click opens something: a program
+  board's row lights up only with a button, link or `data-rb-open` in it (`tr:has(...)`), and the Calendar shows
+  the hand on a day only in Month. A select box's choices wrap between words (a list of more than 25, drawn a
+  screen at a time in fixed rows, keeps Streamlit's one line). A line of names or times wraps after a slash between
   names and never inside "8:30 AM": `ui.soft_breaks` (`<wbr>`, or `ui.ZWSP` in a plain label). A click is
   one run: its work is done in a callback (`on_click`, `on_select`; `ui.event_table`), not before an
   `st.rerun` (only a pop-up that closes on Save needs one), and what it did is one quiet line where it was
@@ -864,7 +908,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   there too, and a placeholder as tall as a link holds its links' row while they load. A page link in a
   pop-up wraps between words (`[data-testid="stDialog"] [data-testid="stPageLink"] p`). Tests:
   `tests/test_polish_*.py`; `tests/layout_check.py` (below) opens every page as every role at 375, 768,
-  1366 and 1920 px with each Accessibility & display setting.
+  1366 and 1920 px with each Accessibility & display setting, and its pointer step (`--no-cursor` skips it) fails
+  on the red sign and lists a highlight or hand over something that opens nothing (`tests/test_polish_cursor.py`).
 - **Words on screen**: plain ones. "Salesforce", not "Portal"; a vehicle or room with two bookings at
   once is "double-booked", not a "collision"; a lesson "needs an instructor". Write real plurals
   ("1 day off", "2 days off"), never "day(s)". A time, a date or a name never splits across two lines and
@@ -893,7 +938,8 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   reads only files; it hides when no reading is under three hours old. Under 1100px only the time and
   temperature show; on a phone, none. Under 400px both logos and the word get smaller in two steps
   (`ui.LOCKUP_NARROW`, `html:root`); NAC's logo is never left out. While a page loads, the barn cat
-  (`brand.BARN_CAT_SVG`: a black cat in a tan cowboy hat, four pixel-art steps) runs along the orange line behind
+  (`brand.BARN_CAT_SVG`: a black cat in a tan cowboy hat, four pixel-art steps, 51 x 27 px at `BARN_CAT_PX` 1.5,
+  its steps and bob whole screen pixels) runs along the orange line behind
   the logos, drawing it out from the window's left edge (`ui._frame_css`, the bar's own pseudo-elements only); with
   less motion (the device's own, or the Less motion setting, whose styles and the TV board's carry `ui.CALM`) and on
   paper it is the thin still line.

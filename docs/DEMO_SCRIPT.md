@@ -71,9 +71,9 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 - **To do** comes first: what's waiting for you, most urgent first, such as a lesson whose instructor
   can't make it, availability answers to approve, and this week's conflicts that are yours to decide
   (**Decide 12 conflicts this week**: a double-booked room waits on Lodge & operations, so it isn't
-  counted here). It counts from today, not from the day on screen, so its list changes from one day to
-  the next: point it out and move on. The number beside **Conflicts** in the menu counts only what is
-  yours to decide, too.
+  counted here; its **Review** opens Conflicts on this week, with the same 12). It counts from today, not
+  from the day on screen, so its list changes from one day to the next: point it out and move on. The number
+  beside **Conflicts** in the menu counts only what is yours to decide, too.
 - Under To do, one line sums up your program for the day: **Recreation: 8 lessons · ✕ 1 needs an instructor ·
   ✓ 6 ready · ? 1 staffing unknown · 1 instructor on time off · ⚠︎ 8 conflicts**. Each count opens what it
   counts: the lessons in **Details**, the conflicts in a pop-up.
@@ -117,14 +117,16 @@ https://nac-roundup-demo.streamlit.app/?as=manager&programs=rec
 2. Close it. Under **On duty** beside the schedule, click **Who's free**: Open needs opens on its **Who's free**
    tab, on this Saturday (or, in the sidebar menu under **Fix**, open **Open needs**, then **Who's free**).
 3. Pick **Program** Indoor Climbing (IC), the lesson with nobody else on it, and **Time block** 5:15–6:30 PM:
-   11 people who can teach it are free then. Each row says whether asking them adds hours, their hours this
-   week, what they have just before and after, and their level.
+   11 people on the Recreation and Adventure teams are free then. Each row says whether asking them adds hours,
+   their hours this week, what they have just before and after, and their level.
 4. Pick Fat Tire Biking (FTB) and 12:45–2:00 PM: 9 people are free, and the first is already at work and
    free then, so asking them adds no hours.
 5. If there's time: under **Fix**, open **Someone called out** (Who's free and On duty link to it too), pick Harper
-   Cirque and this Saturday, and click **Mark Harper C. out of 3 shifts** (nobody is asked why). The two
-   groups are covered by their second instructor; the 5:15 PM Indoor Climbing lesson lists the 11 people free
-   then, your programs first, and why the others can't. **Assign** beside a name, then **Assign and publish**.
+   Cirque and this Saturday, and click **Mark Harper C. out of 3 shifts** (nobody is asked why): "Marked Harper
+   C. out of 3 shifts. 1 needs someone: find cover below. 2 still have someone on them." The two groups are
+   covered by their second instructor; the 5:15 PM Indoor Climbing lesson lists the 11 people free then, the best
+   fit first, and why the others can't. **Assign** beside a name, then **Assign and publish**. Home's To do asks
+   only for that lesson (**Find someone else for IC - O.Y.**), and drops it once someone is on it.
    This changes the shared sample until it starts over (step 0). The same page opens from any of their bookings
    still to come: its **Details** has **Mark Harper C. out**, which opens Someone called out on Harper and that
    day.
@@ -246,10 +248,10 @@ fills says "↻ Just updated" on its own row instead.
    Snowboard's 12 lessons on 2 pages, "9 shifts in the next 7 days", "Can you help? Ask a program manager."
    As Leadership, open **Assignments** (https://nac-roundup-demo.streamlit.app/assign?as=leadership), on
    **Needs someone** ("28 bookings still need someone"). Under **Friday, December 25**, click **Assign** beside
-   "Ski lesson · B.H.", pick **Person** "Isle Sitzmark · At work and free · Usually works then" and click
-   **Assign and publish**: "Assigned: Isle Sitzmark on Ski lesson · B.H. It's on Home and the Calendar now, and
-   on the TV board within 15 seconds." Leadership's yes is final: nothing waits for approval. The ski board
-   says "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM" and 8 shifts.
+   "Ski lesson · B.H.", pick **Person** Isle Sitzmark ("At work and free", second in the list; the first, Alpine
+   Powder, is marked "Best fit") and click **Assign and publish**: "Assigned: Isle Sitzmark on Ski lesson · B.H.
+   It's on Home and the Calendar now, and on the TV board within 15 seconds." Leadership's yes is final: nothing
+   waits for approval. The ski board says "✓ Just filled: Ski lesson, Fri Dec 25 9:00 AM" and 8 shifts.
 6. If there's time, a staff member's Home: https://nac-roundup-demo.streamlit.app/?as=staff opens on Alpine
    Powder: "You have 5 things to do. First: confirm Ski & Snowboard shift · supervisor AM/PM, tomorrow.", each
    with **Confirm**, and their availability for Jan 18 – Feb 14 to send.

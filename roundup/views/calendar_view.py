@@ -61,7 +61,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
 
-from .. import access, calendars, readiness, theme
+from .. import access, assistant, calendars, readiness, theme
 from .. import config as C
 from .. import help as page_help
 from .. import rules, ui
@@ -84,7 +84,7 @@ MARKS = {**readiness.ICONS, CONFLICT: CONFLICT_MARK}
 # Each row of the time grid stands for this much time (in full words, as everywhere on screen).
 SCALES = {"15 minutes": "00:15:00", "30 minutes": "00:30:00", "1 hour": "01:00:00"}
 SCALE = "30 minutes"  # to start with
-WORK_HOURS = (8, 17)  # always shown; the grid stretches past them to fit the events on screen
+WORK_HOURS = assistant.WORK_HOURS  # always shown; the grid stretches past them to fit the events on screen
 CARD_LINE_REM = 0.78 * 1.3  # one line of card text (.78rem at a line height of 1.3)
 AGENDA_HINT = ("<p class='rb-sr'>Using a screen reader? Agenda, in the view menu, lists the same events "
                "in order, easier to follow than the grid.</p>")
@@ -735,29 +735,10 @@ def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contras
 # ---------------------------------------------------------------------------
 # Hours of the time grid
 # ---------------------------------------------------------------------------
-def fit_hours(records: list[dict], first: date, last: date) -> tuple[int, int]:
-    """(first hour, last hour) of the time grid: the working day, stretched to every timed event on
-    screen between first and last. One that runs past midnight stretches it only to the hour it starts in
-    and the hour it ends in, where those days are on screen: the grid clips the night between, so one
-    overnight trip doesn't turn the whole week into midnight to midnight."""
-    lo, hi = WORK_HOURS
-    start0, end0 = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
-    for ev in records:
-        if ev.get("all_day"):
-            continue
-        start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
-        if end <= start0 or start >= end0:
-            continue
-        if end <= start.normalize() + pd.Timedelta(days=1):  # one day (perhaps up to midnight)
-            lo = min(lo, start.hour)
-            hi = max(hi, 24 if end.normalize() > start.normalize() else end.hour + (1 if end.minute or end.second else 0))
-            continue
-        if start >= start0:  # it starts on screen: the hour it starts in
-            lo, hi = min(lo, start.hour), max(hi, start.hour + 1)
-        if end <= end0:  # it ends on screen: the hour it ends in
-            ends = end - pd.Timedelta(microseconds=1)
-            lo, hi = min(lo, ends.hour), max(hi, ends.hour + 1)
-    return lo, hi
+# (first hour, last hour) of the time grid: the working day, stretched to every timed event on screen between first
+# and last; one that runs past midnight stretches it only to the hours it starts and ends in, where those days are
+# on screen, so one overnight trip doesn't turn the whole week into midnight to midnight. The day panel's too.
+fit_hours = assistant.fit_hours
 
 
 def now_label(now) -> str:

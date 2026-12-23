@@ -165,6 +165,44 @@ keeps working as it does today.
 - **Before it can start:** the write-back pilot (5), since Roundup's plans live in one file on one PC
   today and the record of who teaches needs a lasting home; and the ski team's agreement.
 
+## Waiting for the owner's yes: Wave 11's defaults
+
+Five questions went to the owner during Wave 11 and aren't answered yet. So the work could go on, Wave 11 is
+built on the defaults below; each holds until the owner answers. None of them is the owner's answer: when one
+comes, write the date and the role under it, move it to [Decided](#decided), and change the code if the answer
+differs.
+
+### 9. A program manager's ready-made fix: publish at once, or a draft?
+
+- **Default:** a program manager's ready-made fix on Conflicts offers both **Assign and publish** and **Save as
+  a draft**, as the Assign form does. Leadership's is still published at once, and a fix that would break a
+  conflict itself still stays a draft.
+- **Who:** the owner.
+
+### 10. Cancelling or confirming a booking in Roundup, and dragging on the Calendar
+
+- **Default:** Roundup never marks a booking cancelled or confirmed in its own copy. Dragging a card on the
+  Calendar only opens **Change this booking** with the new time filled in; nothing is saved on the drop.
+- **Who:** the owner.
+
+### 11. Someone on time off: take their place, or add beside them?
+
+- **Default:** when someone on a booking is on time off, a fix takes their place (it replaces them) rather than
+  adding someone beside them.
+- **Who:** the owner.
+
+### 12. Recording who made a change
+
+- **Default:** "Your changes" and the audit log record the role, and whether an admin made the change
+  (`by_admin`), as they do today; there is no column for the person yet. The Azure wave may add a staff id,
+  never a name or an email.
+- **Who:** the owner.
+
+### 13. The quick fixes before the presentation
+
+- **Default:** nothing is pushed to the live copy before the owner's presentation.
+- **Who:** the owner.
+
 ## Decided
 
 ### Who may act on Conflicts

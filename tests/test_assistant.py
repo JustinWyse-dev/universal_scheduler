@@ -81,8 +81,8 @@ def test_volunteers_are_never_a_row_and_are_only_counted():
     assert [r.staff_id for r in rows] == ["kim"]
     assert assistant.working(_day(), _staff(), WED) == ["kim", "pat"]  # by department, then name; Lee is off
     assert assistant.volunteers_working(_day(), _staff(), WED) == 1
-    assert assistant.volunteers_line(1) == "Volunteers aren't shown here. 1 has time on the shared calendars this day."
-    assert assistant.volunteers_line(3) == "Volunteers aren't shown here. 3 have time on the shared calendars this day."
+    assert assistant.volunteers_line(1) == "Volunteers aren't listed here. 1 has time on the shared calendars this day."
+    assert assistant.volunteers_line(3) == "Volunteers aren't listed here. 3 have time on the shared calendars this day."
     assert assistant.volunteers_line(0) == ""
 
 

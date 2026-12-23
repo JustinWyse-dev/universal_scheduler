@@ -90,7 +90,9 @@ HELP: dict[str, Help] = {
     "my": Help(
         "Your shifts and lessons, today and ahead.",
         ("Answer each shift with Confirm or Can't make it.",
-         "Check where and when, and who you're working with."),
+         "Check where and when, and who you're working with.",
+         "Pick Day, Week or Two weeks beside the dates: the arrows move by that much. A link to someone's day or "
+         "week opens on it."),
         "The shared calendars and program sheets, plus shifts you were given in Roundup."),
     "my-availability": Help(
         "When you can work, so the people who plan ask you first.",

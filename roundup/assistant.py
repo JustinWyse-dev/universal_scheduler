@@ -32,7 +32,7 @@ import pandas as pd
 from . import config as C
 from . import planning, rules
 
-WORK_HOURS = (8, 17)  # always shown, as on the Calendar's time grid (views/calendar_view.WORK_HOURS)
+WORK_HOURS = (8, 17)  # always shown, on the Calendar's time grid too (views/calendar_view.WORK_HOURS)
 NOT_BOOKINGS = ("time off", "banner", "closure")  # never a block of someone's time
 THIS = "This booking"  # what a proposed time is called when it has no title of its own
 OFF = "Time off"
@@ -492,7 +492,7 @@ def volunteers_working(events: pd.DataFrame, staff: pd.DataFrame, day: date) -> 
 
 def volunteers_line(n: int) -> str:
     """The one line about volunteers under everyone's day, or "" with none (as on Home and Staff & hours)."""
-    return (f"Volunteers aren't shown here. {n} {'has' if n == 1 else 'have'} time on the shared calendars "
+    return (f"Volunteers aren't listed here. {n} {'has' if n == 1 else 'have'} time on the shared calendars "
             "this day.") if n else ""
 
 
@@ -501,8 +501,8 @@ def volunteers_line(n: int) -> str:
 # ---------------------------------------------------------------------------
 def fit_hours(records: list[dict], first: date, last: date) -> tuple[int, int]:
     """(first hour, last hour) of a time grid: the working day, stretched to every timed event between first and
-    last. The same as the Calendar's (views/calendar_view.fit_hours, which imports Streamlit): one that runs past
-    midnight stretches it only to the hour it starts in and the hour it ends in, where those days are shown."""
+    last. The Calendar's time grid uses it too (views/calendar_view.fit_hours): one that runs past midnight
+    stretches it only to the hour it starts in and the hour it ends in, where those days are shown."""
     lo, hi = WORK_HOURS
     start0, end0 = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
     for ev in records:
