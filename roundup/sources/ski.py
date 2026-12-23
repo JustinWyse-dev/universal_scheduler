@@ -35,7 +35,11 @@ above), for the Audit, the ski TV board and Who could cover:
 - lesson_type: a lesson's section-level type (config.SKI_LESSON_TYPES; every
   equipment lesson is "Equipment"), never more;
 - fill: what its cell's fill marks (config.SKI_FILLS, "other" for any fill
-  they don't name, "" for none);
+  they don't name, "" for none). The fill the front desk highlights arrivals
+  with (config.SKI_DESK_FILLS) reads as none: Roundup never reads a highlight
+  as a check-in (check-in is Roundup's own, roundup/checkin.py), and the
+  desk's colour must never read as no_instructor, needs_volunteer, offered
+  (AUD-03) or session;
 - below_grid: "1" for a row under the day's grid (BELOW_GRID_WORDS heads it):
   the sheet's record of a cancellation. Such a row is "cancelled", is never a
   lesson that needs an instructor and makes no event;
@@ -394,7 +398,10 @@ def section_of(text) -> str:
 
 def fill_of(cell) -> str:
     """What a cell's fill marks: config.SKI_FILLS by its ARGB as openpyxl reads it (fgColor.rgb; the same color
-    with another alpha counts too), "" for no fill or white, "other" for any fill the settings don't name."""
+    with another alpha counts too), "" for no fill or white, "other" for any fill the settings don't name.
+    A fill the front desk highlights arrivals with (config.SKI_DESK_FILLS, matched the same way) is "" before
+    SKI_FILLS is looked at: Roundup never reads a highlight as a check-in, and the desk's colour must never read
+    as no_instructor, needs_volunteer, offered (AUD-03) or session."""
     fill = getattr(cell, "fill", None)
     if fill is None or getattr(fill, "patternType", None) in (None, "none"):
         return ""
@@ -403,6 +410,9 @@ def fill_of(cell) -> str:
     if not isinstance(rgb, str) or not re.fullmatch(r"[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", rgb):
         return "other"  # a theme or indexed color: a fill the settings can't name
     rgb = rgb.upper()
+    desk = {str(k).upper() for k in C.SKI_DESK_FILLS}
+    if rgb in desk or rgb[-6:] in {k[-6:] for k in desk}:
+        return ""
     if rgb in C.SKI_FILLS:
         return C.SKI_FILLS[rgb]
     if rgb[-6:] == "FFFFFF":

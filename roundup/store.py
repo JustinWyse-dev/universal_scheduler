@@ -6,7 +6,8 @@ event (or one in place of another, or a new time), the horse roster and when a h
 volunteer needs, change requests, export batches, exceptions approved and conflicts reviewed on the
 Conflicts page, rules changed there from the catalog's defaults, shift answers ("I'll be there" or "I
 can't make it"), open shifts offered to people, volunteer spots waiting for the volunteer team's yes before they
-go out (asks), hands up for an open one ("I can take this", "I can help"), and the audit log.
+go out (asks), hands up for an open one ("I can take this", "I can help"), front-desk check-ins on the ski Day board
+(kept two days, roundup/checkin.py), and the audit log.
 
 - **Real data:** SQLite at `data/raw/roundup.db` (git-ignored, stays on this machine).
 - **Sample data:** an in-memory copy seeded from `data/sample/store_seed.json`. With
@@ -37,11 +38,12 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pandas as pd
 
+from . import checkin
 from . import config as C
 from . import privacy
 from .signoffs import (DECLINED as ASK_DECLINED, FILLED as ASK_FILLED, OFFERED as ASK_OFFERED, OPEN as ASK_OPEN,
@@ -252,6 +254,20 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("changed_by_role", "TEXT", "Changed_By_Role__c"),     # a role, never a person; no note, no reason
         ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | replaced
     ]),
+    # A front-desk mark on the ski Day board (roundup/checkin.py): no name, initials, note or reason. day is the
+    # lesson's day (ISO); slot an instructor's staff id or a participant's place on the lesson ("1", "2"); at is Utah
+    # time. Kept checkin.KEEP_DAYS, then deleted (prune_check_ins).
+    "check_ins": ("Roundup_Check_In__c", [
+        ("day", "TEXT NOT NULL", "Day__c"),
+        ("program", "TEXT NOT NULL", "Program__c"),
+        ("lesson_key", "TEXT NOT NULL DEFAULT ''", "Lesson_Key__c"),  # checkin.lesson_keys; "" for an instructor
+        ("kind", "TEXT NOT NULL", "Kind__c"),                  # instructor | participant (checkin.KINDS)
+        ("slot", "TEXT NOT NULL", "Slot__c"),
+        ("state", "TEXT NOT NULL", "State__c"),                # in | out (the newest row decides)
+        ("at", "TEXT NOT NULL", "At__c"),
+        ("by_role", "TEXT NOT NULL", "By_Role__c"),            # a role, never a person
+        ("by_admin", "INTEGER NOT NULL DEFAULT 0", "By_Admin__c"),  # 1: an admin made it (Store.BY_ADMIN)
+    ]),
 }
 
 DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing", "schooling": "Horse schooling",
@@ -291,6 +307,12 @@ HELP_OPEN, HELP_WITHDRAWN = "open", "withdrawn"
 # program manager's or Leadership's offer of one is an ask (ask_to_offer) that waits for the team (sign_off,
 # set_aside, decline_ask). Where an ask stands: signoffs.STATES. offer_shift refuses their offer with this.
 ASK_TEAM = "Ask the volunteer team to offer it"
+# What check_in says: marked (or taken back), or nothing to do because it already stood that way (a double tap, or
+# two desks marking the same person: the first "here" and its time stand).
+CHECK_IN_DONE, CHECK_IN_SAME = "done", "same"
+# Tables whose writes are no change a person reviews: last_change (the TV board's "Last change in Roundup") and Your
+# changes (assign.your_changes) leave them out.
+QUIET_TABLES = ("check_ins",)
 
 # What each "View as" role may change (section 7 of the build brief). Everything else is view only.
 # The Conflicts page needs three more: "review" (I'm on it, Not a problem), "rules" (Conflicts > Rules) and
@@ -313,13 +335,15 @@ ASK_TEAM = "Ask the volunteer team to offer it"
 # owner answer 1, Dec 22, 2026): what goes out to volunteers. Anyone else's offer of a volunteer spot is an ask
 # that waits for the team's yes (needs_sign_off, ask_to_offer, sign_off). "privacy" (program managers and Leadership,
 # owner answer 3, Dec 22, 2026): whether staff see their co-workers' names on Home, per program (set_privacy).
+# "check_in" (owner, Dec 23, 2026): front-desk check-in on the ski Day board; a staff member only in Ski & Snowboard
+# and a program manager only with it in My programs (checkin.may_check_in).
 RIGHTS: dict[str, set[str]] = {
     "Leadership": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs", "publish",
-                   "confirmations", "offers", "review", "rules", "overrides", "privacy"},
+                   "confirmations", "offers", "review", "rules", "overrides", "privacy", "check_in"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
                         "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels",
-                        "requests", "review", "rules", "confirmations", "offers", "privacy"},
-    "Staff member": {"own_availability", "confirm"},
+                        "requests", "review", "rules", "confirmations", "offers", "privacy", "check_in"},
+    "Staff member": {"own_availability", "confirm", "check_in"},
     "Volunteer": {"own_availability", "confirm"},
     "Volunteer team": {"volunteer_needs", "exports", "requests", "review", "rules", "overrides", "sign_off"},
     "Lodge & operations": {"review", "rules", "overrides"},
@@ -334,7 +358,7 @@ TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions
                "staff_levels": "levels", "availability_requests": "requests",
                "availability_responses": "availability", "reviews": "review", "rule_settings": "rules",
                "confirmations": "confirmations", "shift_offers": "offers", "offer_asks": "volunteer_needs",
-               "privacy_settings": "privacy"}
+               "privacy_settings": "privacy", "check_ins": "check_in"}
 # Roles whose own availability needs no approval: a volunteer's is an offer, not working hours.
 SELF_APPROVED = {"Volunteer"}
 # Roles whose yes is the last word (the owner, Dec 21, 2026: "an immediate approval, does not need to go anywhere"):
@@ -440,6 +464,20 @@ def columns(table: str) -> list[str]:
     return cols if table == "audit_log" else cols + ["created_at"]
 
 
+def _as_day(value) -> date:
+    """A check-in's day: a date (a datetime's date) or ISO date text; ValueError for anything else."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value.strip())
+        except ValueError:
+            pass
+    raise ValueError(f"Not a day: {value!r}")
+
+
 def _now() -> str:
     from .data import mountain_now
     return mountain_now().replace(microsecond=0).isoformat()
@@ -496,6 +534,7 @@ class Store:
             self.conn.execute("INSERT OR IGNORE INTO meta VALUES ('version', '0')")
             if self._move_fingerprints():
                 self._bump()
+            self._prune_check_ins()  # a store left untouched for weeks still forgets them
             self.conn.commit()
 
     def _add_new_columns(self) -> None:
@@ -568,9 +607,13 @@ class Store:
         """When anything was last written here (the audit log's newest line, Utah time, ISO), or "". The TV
         board says it ("Last change in Roundup 6:10 PM"), so a change made in Roundup is seen to land. Lines
         dated after now are left out: the sample's seed plants some in the coming days (moved with the sample
-        to follow today), and those must never hide a change made today."""
+        to follow today), and those must never hide a change made today. So are lines about QUIET_TABLES: a
+        check-in at the front desk is no change to the schedule, and the TV board must not move on one (owner
+        answer 2, Dec 23, 2026)."""
+        quiet = ", ".join("?" * len(QUIET_TABLES))
         with self._lock:
-            row = self.conn.execute("SELECT MAX(at) FROM audit_log WHERE at <= ?", (_now(),)).fetchone()
+            row = self.conn.execute(f"SELECT MAX(at) FROM audit_log WHERE at <= ? AND table_name NOT IN ({quiet})",
+                                    (_now(), *QUIET_TABLES)).fetchone()
         return str(row[0]) if row and row[0] else ""
 
     def fingerprint(self) -> str:
@@ -578,6 +621,8 @@ class Store:
 
         Of the shift answers only the ones that aren't a plain "confirmed" count: a confirmation changes
         nothing in the schedule (so it doesn't redo every check), a "can't make it" takes the person off.
+        Check-ins are left out altogether: a check-in changes nothing in the schedule, so it never redoes the merge
+        or the rules.
 
         Worked out again only after a write: every write moves version() on (and this connection's count of
         changed rows, so even a write that skipped the version counts), so a page view that changed nothing
@@ -616,12 +661,18 @@ class Store:
 
     # -- writing (every write checks the role and lands in the audit log) -------
     def _bump(self) -> None:
+        # Not on a check-in (check_in, prune_check_ins): version() is the cache key of Conflicts' ways to fix it,
+        # Change this booking, the Assign pop-up and ui.fresh, and nothing cached reads check_ins.
         self.conn.execute("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'")
 
-    def _audit(self, role: str, action: str, table: str, record_id: int | None, summary: str) -> None:
+    def _audit(self, role: str, action: str, table: str, record_id: int | None, summary: str,
+               by_admin: bool | None = None) -> None:
+        """One audit line. by_admin None: the class's BY_ADMIN (an admin's store marks its lines); False for Roundup's
+        own housekeeping (_prune_check_ins), which no admin made even when an admin's write set it off."""
+        admin = type(self).BY_ADMIN if by_admin is None else by_admin
         self.conn.execute("INSERT INTO audit_log (at, role, action, table_name, record_id, summary, by_admin) "
                           "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                          (_now(), role, action, table, record_id, summary, int(bool(type(self).BY_ADMIN))))
+                          (_now(), role, action, table, record_id, summary, int(bool(admin))))
 
     def _check(self, role: str, table: str) -> None:
         right = TABLE_RIGHT.get(table)
@@ -1111,6 +1162,93 @@ class Store:
                 self.conn.rollback()
                 raise
         return row_id
+
+    # -- front-desk check-in on the ski Day board (roundup/checkin.py) ------------------
+    def check_in(self, role: str, *, day, program: str, kind: str, lesson_key: str, slot: str, state: str, mine=(),
+                 own_department: str = "") -> str:
+        """Mark someone here (state checkin.IN) or take it back (checkin.OUT) at the front desk: an instructor (slot
+        their staff id, lesson_key "") or a participant (slot their place on the lesson, "1", "2"). Only a role
+        checkin.may_check_in allows (`mine`: My programs; `own_department`: the staff-list department of the person
+        viewing, checkin.own_department). One transaction: check-ins older than checkin.KEEP_DAYS go; when the newest
+        row for the same person already says `state` (no row counts as out), nothing is written and CHECK_IN_SAME
+        comes back (a double tap, or two desks marking the same person: the first "here" and its time stand); else
+        the row and one audit line that names nobody, and CHECK_IN_DONE. No version bump: nothing cached reads
+        check_ins, so a check-in moves neither version() nor fingerprint()."""
+        if program not in checkin.PROGRAMS:
+            raise ValueError(f"Not a program with check-in: {program}")
+        if kind not in checkin.KINDS:
+            raise ValueError(f"kind must be one of {checkin.KINDS}")
+        if state not in (checkin.IN, checkin.OUT):
+            raise ValueError(f"state must be {checkin.IN!r} or {checkin.OUT!r}")
+        on = _as_day(day)
+        slot = str(slot or "").strip()
+        if not slot:
+            raise ValueError("A check-in needs a slot")
+        key = str(lesson_key or "")
+        if not can(role, "check_in") or not checkin.may_check_in(role, program, mine=mine,
+                                                                 own_department=own_department):
+            raise NotAllowed(checkin.NOT_ALLOWED)
+        with self._lock:
+            try:
+                self._prune_check_ins()
+                last = self.conn.execute(
+                    "SELECT state FROM check_ins WHERE day = ? AND program = ? AND kind = ? AND lesson_key = ? "
+                    "AND slot = ? ORDER BY id DESC LIMIT 1", (on.isoformat(), program, kind, key, slot)).fetchone()
+                if (last[0] if last else checkin.OUT) == state:
+                    self.conn.commit()  # the prune, if it cleared anything
+                    return CHECK_IN_SAME
+                now = _now()
+                cur = self.conn.execute(
+                    "INSERT INTO check_ins (day, program, lesson_key, kind, slot, state, at, by_role, by_admin, "
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (on.isoformat(), program, key, kind, slot, state, now, role, int(bool(type(self).BY_ADMIN)), now))
+                when = f"{on:%a %b} {on.day}"
+                if kind == checkin.INSTRUCTOR:
+                    words = (f"Checked in an instructor, {when}" if state == checkin.IN
+                             else f"Took back an instructor's check-in, {when}")
+                else:
+                    words = (f"Checked in participant {slot} of a lesson, {when}" if state == checkin.IN
+                             else f"Took back participant {slot}'s check-in on a lesson, {when}")
+                self._audit(role, "checked in" if state == checkin.IN else "took back", "check_ins",
+                            int(cur.lastrowid), words)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return CHECK_IN_DONE
+
+    def check_ins_on(self, day, program: str) -> pd.DataFrame:
+        """That day's and program's check-in rows, oldest first (checkin.marks reads them)."""
+        with self._lock:
+            df = pd.read_sql_query("SELECT * FROM check_ins WHERE day = ? AND program = ? ORDER BY id", self.conn,
+                                   params=[_as_day(day).isoformat(), program])
+        return df if not df.empty else pd.DataFrame(columns=columns("check_ins"))
+
+    def prune_check_ins(self) -> int:
+        """Delete check-ins made before Utah midnight checkin.KEEP_DAYS - 1 days ago (2 keeps today's and
+        yesterday's), with one audit line when any went. No version bump. Returns how many went."""
+        with self._lock:
+            try:
+                gone = self._prune_check_ins()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return gone
+
+    def _prune_check_ins(self) -> int:
+        """prune_check_ins inside the caller's transaction (the caller holds the lock and commits). By created_at,
+        when the row was written, so a store's age is what counts."""
+        keep = max(1, int(checkin.KEEP_DAYS))
+        today = datetime.fromisoformat(_now()).date()
+        cutoff = datetime.combine(today - timedelta(days=keep - 1), time(0, 0)).isoformat()
+        gone = self.conn.execute("DELETE FROM check_ins WHERE created_at < ?", (cutoff,)).rowcount or 0
+        if gone:
+            days = "1 day" if keep == 1 else f"{keep} days"
+            # Store's own _audit, not an admin store's: the clearing is Roundup's, never marked "(admin)".
+            Store._audit(self, "Roundup", "removed", "check_ins", None,
+                         f"Cleared {gone} check-in{'' if gone == 1 else 's'} older than {days}", by_admin=False)
+        return int(gone)
 
     def take_offer(self, role: str, own_staff_id: str, offer_id: int, what: str = "", who: str = "",
                    busy: Callable[[str, str], str] | None = None,
