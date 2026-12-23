@@ -701,7 +701,10 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   or only "Save as a draft anyway" when it breaks a conflict (`edit.save_choices`), and Cancel. "Change this
   booking" has every field beside the scheduling assistant (everyone on it on a quarter-hour grid; a click on
   its top row moves the time; three suggested times). Assignments → Duties' Change opens it for a duty; the
-  Calendar's drag opens it with the new time. Tests: `tests/test_edit.py`, `tests/test_edit_page.py`.
+  Calendar's drag opens it with the new time. Its Undo puts the pop-up's fields back as the booking now is
+  (`edit.undo`). A list that picks people, rooms or days never offers "Select all" (`select_all=False`: here, My
+  availability's days, Prepare files' Resources and Blackout days); Offer's "Who to ask" keeps it. Tests:
+  `tests/test_edit.py`, `tests/test_edit_page.py`, `tests/test_cp2_rights_undo.py`.
 - **Help on every page**: `roundup/help.py`. `HELP` holds each page's help (what it answers, two or three
   things to do, where the data comes from; a new page needs an entry, `tests/test_help.py` checks) and the
   color key, built from `readiness` and `config.STATUSES`. A page draws its h1 with Help beside it with
