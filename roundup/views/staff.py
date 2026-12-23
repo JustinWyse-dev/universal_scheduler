@@ -11,7 +11,10 @@ import pandas as pd
 import streamlit as st
 
 from .. import help as page_help
-from .. import rules, theme, ui
+from .. import config as C
+from .. import privacy, rules, theme, ui
+from .. import store as rstore
+from . import assign
 
 PAGE = "staff"
 
@@ -88,6 +91,61 @@ def _open_person(key: str, ids: list[str]) -> None:
 
 
 def render(ctx: ui.Context) -> None:
+    _hours_page(ctx)
+    _privacy_section(ctx)
+
+
+# What staff see of their co-workers on Home (owner answer 3, Dec 22, 2026: every name for now, with settings program
+# managers can use for privacy). Only for a role with the "privacy" right: program managers and Leadership.
+PRIVACY_PROGRAM = "privacy_program"
+PRIVACY_DONE = "privacy"
+NEVER_SHOWN = ("Hours, availability, levels and time off are never shown to staff; volunteers' names follow their "
+               "own rule.")
+
+
+def _privacy_key(program: str, setting: str) -> str:
+    return f"privacy_{program}_{setting}"
+
+
+def _set_privacy(db, role: str, program: str, setting: str, mine: list[str]) -> None:
+    """A toggle's callback: save what it now says for this program, and say so in place (one run, no toast)."""
+    on = bool(st.session_state.get(_privacy_key(program, setting)))
+    try:
+        db.set_privacy(role, program, setting, on, mine=mine)
+    except (rstore.NotAllowed, ValueError) as e:
+        assign.note(str(e), PRIVACY_DONE, ok=False)
+        return
+    assign.note(f"{privacy.SETTINGS[setting]}: {'on' if on else 'off'} for {program}.", PRIVACY_DONE)
+
+
+def _privacy_section(ctx: ui.Context) -> None:
+    """'What your staff see': for one program, a toggle per privacy setting (both on unless a program manager or
+    Leadership turned one off). Each change is saved at once, for everyone, in Roundup's own store."""
+    if not ctx.can("privacy") or ctx.store is None:
+        return
+    depts = [d for d in C.DEPARTMENTS if d != C.UNASSIGNED]
+    mine = [d for d in ctx.view.programs if d in depts]
+    # A program manager changes My programs (every program when none are picked); Leadership any program.
+    options = mine or depts
+    ui.section("What your staff see")
+    if st.session_state.get(PRIVACY_PROGRAM) not in options:
+        st.session_state.pop(PRIVACY_PROGRAM, None)
+    program = st.selectbox("Program", options, key=PRIVACY_PROGRAM,
+                           help="Whose settings to change: My programs first.")
+    now = privacy.settings_of(ctx.plans, program)
+    for setting, words in privacy.SETTINGS.items():
+        key = _privacy_key(program, setting)
+        st.session_state[key] = now[setting]  # what the store says, also after someone else changed it
+        st.toggle(words, key=key, on_change=_set_privacy,
+                  args=(ctx.store, ctx.view.role, program, setting, list(ctx.view.programs)),
+                  help=f"On: names show. Off: counted instead, as in 3 others working in {program} today.")
+    assign.show_done(PRIVACY_DONE)
+    st.caption(privacy.REACH)
+    st.caption(assign.mode_note(ctx))
+    st.caption(NEVER_SHOWN)
+
+
+def _hours_page(ctx: ui.Context) -> None:
     page_help.title(PAGE, "Staff & hours")
     answer = st.container()  # filled once the week is known, so the answer sits under the question
     st.markdown("<div class='rb-banner' role='note'><strong>ⓘ Hours scheduled on shared calendars.</strong> "

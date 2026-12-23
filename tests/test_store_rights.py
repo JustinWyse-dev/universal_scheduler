@@ -317,6 +317,25 @@ def test_an_older_store_file_keeps_working(tmp_path):
     assert again.version() == version and list(again.rows("reviews")["violation_key"]) == [hit["key"], other["key"]]
 
 
+def test_an_older_store_file_opens_with_the_privacy_table(tmp_path):
+    """privacy_settings (w12-privacy) is new: a file from before it gets it when it opens, and its settings read
+    back through the plans as privacy.settings_of reads them."""
+    from roundup import privacy
+    conn = sqlite3.connect(tmp_path / store.DB_FILE)
+    for sql in OLD_TABLES:
+        conn.execute(sql)
+    conn.execute("INSERT INTO meta VALUES ('version', '7')")
+    conn.commit()
+    conn.close()
+    db = Store.open("real", tmp_path)
+    assert db.rows("privacy_settings").empty
+    assert set(store.columns("privacy_settings")) == {"id", *privacy.COLUMNS}
+    assert privacy.settings_of(planning.Plans.from_store(db), "Equestrian") == privacy.DEFAULTS
+    db.set_privacy(LEAD, "Equestrian", "coworkers", False)
+    again = Store.open("real", tmp_path)  # another worker, the next start
+    assert privacy.settings_of(planning.Plans.from_store(again), "Equestrian")["coworkers"] is False
+
+
 class _Behind:
     """A worker's connection that read the table list just before another worker added the new column."""
 
