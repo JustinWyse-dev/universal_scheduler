@@ -1,0 +1,466 @@
+"""Home for a program manager and Leadership, one program at a time (views/manager_home.py; owner answers 4a and
+4c, Dec 22, 2026): the Program switcher, the program's scope, its Team day, and Whole center as before.
+
+Invented people and bookings only, or the sample (its invented names are never written here: the sample is searched
+for what a test needs). The pages run in sample mode with data/raw/ pointed at an empty folder and the clock pinned."""
+from __future__ import annotations
+
+import html
+import re
+from datetime import date
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from roundup import config as C
+from roundup import planning, rules, ui
+from roundup.store import Store
+from roundup.views import day_panel, home, manager_home, team_home
+
+from .conftest import ev, events, person, staff_df
+from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
+from .test_pages import again, errors, h1s, open_as
+
+WHOLE = manager_home.WHOLE
+
+
+# ---------------------------------------------------------------------------
+# Invented data: a week with lessons in three programs
+# ---------------------------------------------------------------------------
+def _staff() -> pd.DataFrame:
+    return staff_df(person("pat", name="Pat Example"), person("kim", name="Kim Invented", department="Equestrian"),
+                    person("lee", name="Lee Sample", department="Adventure"),
+                    person("val", role="volunteer", name="Val Helper", hourly=False, department="Volunteers"))
+
+
+def _week(*extra: dict) -> pd.DataFrame:
+    """Mon Dec 14 to Sun Dec 20, 2026: Equestrian three lessons, Adventure two, Recreation one. A cancelled lesson,
+    an all-day entry and next week's lessons never count. Adventure's lesson on Friday Dec 18 has nobody on it."""
+    def lesson(day: int, dept: str, cal: str, **kw) -> dict:
+        return ev(f"Sample {dept} lesson {day}", start=f"2026-12-{day:02d} 09:00", end=f"2026-12-{day:02d} 11:00",
+                  department=dept, cal=cal, **kw)
+    return events(
+        lesson(14, "Equestrian", "equestrian", staff=["kim"]), lesson(15, "Equestrian", "equestrian", staff=["kim"]),
+        lesson(16, "Equestrian", "equestrian", staff=["kim", "val"], event_id="eq16"),
+        lesson(16, "Adventure", "adventure", staff=["lee"]),
+        lesson(18, "Adventure", "adventure", event_id="adv18", notes="NOT STAFFED"),  # the calendar's red category
+        lesson(16, "Recreation", "rec", staff=["pat"], event_id="rec16"),
+        lesson(17, "Recreation", "rec", status="cancelled"), lesson(17, "Recreation", "rec", status="cancelled"),
+        ev("Sample Recreation session", start="2026-12-14 00:00", end="2026-12-21 00:00", all_day=True,
+           department="Recreation", event_type="banner"),
+        *[lesson(22, "Recreation", "rec") for _ in range(5)],  # the week after
+        *extra)
+
+
+def _off(sid: str, day: int, dept: str) -> dict:
+    """An invented day off on the shared calendars (never a reason)."""
+    return ev("Time off", start=f"2026-12-{day:02d} 00:00", end=f"2026-12-{day + 1:02d} 00:00", all_day=True,
+              event_type="time off", staff=[sid], department=dept, cal="timeoff")
+
+
+def _ctx(role: str, programs=(), extra=()) -> ui.Context:
+    db = Store.open("sample", seed=C.ROOT / "does-not-exist.json")
+    plans = planning.Plans.from_store(db)
+    staff = _staff()
+    snap = SimpleNamespace(events=planning.merge(_week(*extra), plans, staff), staff=staff, mode="sample",
+                           window=(None, None), ski_sync=pd.DataFrame())
+    return ui.Context(snap=snap, violations=pd.DataFrame(columns=rules.VIOLATION_COLUMNS), attention=pd.DataFrame(),
+                      view=ui.View(role=role, departments=list(programs)), default_day=TODAY, store=db, plans=plans)
+
+
+@pytest.fixture
+def state(monkeypatch):
+    """A stand-in for Streamlit's session and address, for the pure parts that read them."""
+    fake = SimpleNamespace(session_state={}, query_params={})
+    monkeypatch.setattr(manager_home, "st", fake)
+    return fake
+
+
+# ---------------------------------------------------------------------------
+# (a) The switcher's choices
+# ---------------------------------------------------------------------------
+def test_a_program_manager_picks_from_my_programs_and_leadership_from_the_weeks_busiest():
+    assert manager_home.programs_for(_ctx(PM, ["Recreation", "Equestrian"]), TODAY) == [
+        "Recreation", "Equestrian", WHOLE]
+    # Every program with lessons that week (Monday to Sunday), busiest first; a cancelled lesson, an all-day entry
+    # and the next week's lessons don't count.
+    assert manager_home.programs_for(_ctx(LEAD), TODAY) == ["Equestrian", "Adventure", "Recreation", WHOLE]
+    assert manager_home.programs_for(_ctx(PM), date(2026, 12, 20)) == ["Equestrian", "Adventure", "Recreation", WHOLE]
+    assert manager_home.programs_for(_ctx(LEAD), date(2026, 12, 22)) == ["Recreation", WHOLE]
+    assert manager_home.programs_for(_ctx(LEAD), date(2027, 3, 1)) == [WHOLE]
+
+
+def test_each_choice_says_its_worst_count_as_a_mark_a_number_and_words():
+    lines = [{"program": "Equestrian", "no_instructor": 1, "need_people": 3, "conflicts": 2},
+             {"program": "Recreation", "no_instructor": 0, "need_people": 2, "conflicts": 1},
+             {"program": "Adventure", "no_instructor": 0, "need_people": 0, "conflicts": 1},
+             {"program": "Competition", "no_instructor": 2, "need_people": 0, "conflicts": 0},
+             {"program": "Lodge", "no_instructor": 0, "need_people": 1, "conflicts": 0},
+             {"program": "Moab Rafting", "no_instructor": 0, "need_people": 0, "conflicts": 2},
+             {"program": "Groups & Military", "no_instructor": 0, "need_people": 0, "conflicts": 0}]
+    said = {p: manager_home.label_for(p, lines).replace(ui.NBSP, " ")
+            for p in ("Equestrian", "Recreation", "Adventure", "Competition", "Lodge", "Moab Rafting",
+                      "Groups & Military", "Ski & Snowboard", WHOLE)}
+    assert said == {"Equestrian": "Equestrian · ✕ 1 needs an instructor",
+                    "Recreation": "Recreation · ! 2 need people",
+                    "Adventure": "Adventure · \u26a0\ufe0e 1 conflict",
+                    "Competition": "Competition · ✕ 2 need an instructor",
+                    "Lodge": "Lodge · ! 1 needs people",
+                    "Moab Rafting": "Moab Rafting · \u26a0\ufe0e 2 conflicts",
+                    "Groups & Military": "Groups & Military", "Ski & Snowboard": "Ski & Snowboard", WHOLE: WHOLE}
+    # The "·" never starts a line, and the mark keeps its number.
+    assert manager_home.label_for("Equestrian", lines).startswith(f"Equestrian{ui.NBSP}· ✕{ui.NBSP}1 ")
+    # A phone's select box shows its choice on one line, which can't wrap: the mark and the number only.
+    short = {p: manager_home.label_for(p, lines, short=True).replace(ui.NBSP, " ")
+             for p in ("Equestrian", "Recreation", "Adventure", "Groups & Military", WHOLE)}
+    assert short == {"Equestrian": "Equestrian · ✕ 1", "Recreation": "Recreation · ! 2",
+                     "Adventure": "Adventure · \u26a0\ufe0e 1", "Groups & Military": "Groups & Military", WHOLE: WHOLE}
+
+
+def test_more_choices_than_a_row_or_two_holds_and_a_phone_pick_in_a_select_box():
+    assert manager_home.MOST_SEGMENTS == 7
+    assert not manager_home.as_select_box(["Recreation", "Equestrian", WHOLE], phone=False)
+    assert not manager_home.as_select_box([*"abcdef", WHOLE], phone=False)
+    assert manager_home.as_select_box([*"abcdefg", WHOLE], phone=False)
+    assert manager_home.as_select_box(["Recreation", WHOLE], phone=True)
+
+
+# ---------------------------------------------------------------------------
+# (b) Which program Home opens on, and what a pick changes
+# ---------------------------------------------------------------------------
+def test_leadership_opens_on_the_whole_center_and_a_program_manager_on_the_first_of_my_programs(state):
+    options = ["Recreation", "Equestrian", WHOLE]
+    assert manager_home.default_program(_ctx(LEAD), options) == WHOLE
+    assert manager_home.default_program(_ctx(PM), options) == WHOLE  # none picked: every program, as Leadership
+    mine = _ctx(PM, ["Recreation", "Equestrian"])
+    assert manager_home.default_program(mine, options) == "Recreation"
+    # Program schedules' last program opens here for a program manager, never for Leadership (Program schedules
+    # opens on Ski & Snowboard for a role with no program of its own).
+    state.session_state["prog_cal"] = "equestrian"
+    assert manager_home.default_program(mine, options) == "Equestrian"
+    assert manager_home.default_program(_ctx(LEAD), options) == WHOLE
+    state.session_state["prog_cal"] = "moab"  # not a choice
+    assert manager_home.default_program(mine, options) == "Recreation"
+    # The address names a program: it opens there, for anyone.
+    state.query_params["cal"] = "equestrian"
+    assert manager_home.default_program(mine, options) == "Equestrian"
+    assert manager_home.default_program(_ctx(LEAD), options) == "Equestrian"
+    # What was picked here comes first, while it is still a choice.
+    state.session_state[manager_home.KEY] = WHOLE
+    assert manager_home.default_program(mine, options) == WHOLE
+    state.session_state[manager_home.KEY] = "Ski & Snowboard"
+    assert manager_home.default_program(mine, options) == "Equestrian"
+
+
+def test_picking_a_program_opens_program_schedules_on_it_and_its_own_picture(state):
+    state.session_state[manager_home.KEY] = "Equestrian"
+    manager_home._picked("Program manager · Recreation and Equestrian||Recreation,Equestrian", PM, False)
+    assert state.session_state["prog_cal"] == "equestrian"
+    assert state.session_state["_prog_role"] == "Program manager · Recreation and Equestrian||Recreation,Equestrian"
+    assert state.session_state[manager_home.VIEW_KEY] == manager_home.FIRST_PICTURE == "Team day"
+    # Whole center has no calendar of its own: Program schedules stays where it was; the day opens as before.
+    state.session_state[manager_home.KEY] = WHOLE
+    manager_home._picked("who", LEAD, False)
+    assert state.session_state["prog_cal"] == "equestrian"
+    assert state.session_state[manager_home.VIEW_KEY] == "Time blocks"
+    manager_home._picked("who", PM, False)
+    assert state.session_state[manager_home.VIEW_KEY] == "Timeline"
+    manager_home._picked("who", PM, True)  # a phone, or "Show schedules as: Lists"
+    assert state.session_state[manager_home.VIEW_KEY] == "List"
+
+
+def test_the_one_place_to_change_a_programs_first_picture(monkeypatch):
+    """TO CONFIRM with the program managers (answer 4a): two constants decide it."""
+    assert manager_home.default_picture("Recreation", PM) == "Team day"
+    monkeypatch.setitem(manager_home.DEFAULT_PICTURE, "Equestrian", "Timeline")
+    assert manager_home.default_picture("Equestrian", LEAD) == "Timeline"
+    assert manager_home.default_picture("Recreation", LEAD) == "Team day"
+    assert manager_home.pictures_for("Recreation") == ["Team day", "Timeline", "Time blocks", "List"]
+    assert manager_home.pictures_for(WHOLE) == home.VIEWS
+
+
+def test_the_title_names_the_program_and_the_day():
+    assert manager_home.heading("Recreation", TODAY, TODAY) == "Recreation today · Wednesday, December 16"
+    assert manager_home.heading(WHOLE, TODAY, TODAY) == "Whole center today · Wednesday, December 16"
+    assert manager_home.heading("Equestrian", date(2026, 12, 17), TODAY) == \
+        "Equestrian · Tomorrow · Thursday, December 17"
+    assert manager_home.heading(WHOLE, date(2026, 12, 18), TODAY) == "Whole center · Friday, December 18"
+    # A name with slashes may wrap after one, never inside a word.
+    assert manager_home.heading("Camps/Community/Education", TODAY, TODAY).startswith(
+        f"Camps/{ui.ZWSP}Community/{ui.ZWSP}Education today")
+
+
+# ---------------------------------------------------------------------------
+# The scope: one program's bookings and its people
+# ---------------------------------------------------------------------------
+def test_one_program_reads_its_bookings_and_its_staffs():
+    ctx = _ctx(LEAD)
+    shown = manager_home.scoped(ctx, "Equestrian")
+    assert set(shown["department"]) == {"Equestrian"} and len(shown) == 3
+    assert len(manager_home.scoped(ctx, WHOLE)) == len(ctx.snap.events)
+    # Its staff, as lanes: only the program's own people working that day, never a volunteer.
+    assert manager_home.team_people(ctx, TODAY, "Equestrian") == ["kim"]
+    assert manager_home.team_people(ctx, TODAY, "Recreation") == ["pat"]
+    assert manager_home.team_people(ctx, date(2026, 12, 18), "Adventure") == []
+    # Volunteers on the program's bookings that day are counted, never named.
+    assert manager_home.program_volunteers(ctx, TODAY, "Equestrian") == 1
+    assert manager_home.program_volunteers(ctx, TODAY, "Recreation") == 0
+
+
+def test_a_programs_conflicts_are_the_ones_about_it(monkeypatch):
+    ctx = _ctx(LEAD)
+    hits = pd.DataFrame([
+        {"key": "a", "rule_id": "double_booked", "severity": "conflict", "event_ids": ("eq16",), "subject": "",
+         "date": TODAY, "message": "", "recommendation": "", "rule": ""},
+        {"key": "b", "rule_id": "double_booked", "severity": "conflict", "event_ids": ("rec16",), "subject": "",
+         "date": TODAY, "message": "", "recommendation": "", "rule": ""},
+        {"key": "c", "rule_id": "double_booked", "severity": "check", "event_ids": ("rec16",), "subject": "",
+         "date": TODAY, "message": "", "recommendation": "", "rule": ""}])
+    ctx = manager_home.dataclasses.replace(ctx, violations=hits)
+    monkeypatch.setattr(ui, "dismissed", lambda: set())
+    assert list(manager_home.program_conflicts(ctx, "Equestrian")["key"]) == ["a"]
+    assert list(manager_home.program_conflicts(ctx, "Recreation")["key"]) == ["b"]
+    assert list(manager_home.program_conflicts(ctx, WHOLE)["key"]) == ["a", "b"]
+
+
+# ---------------------------------------------------------------------------
+# (f) What the Team day's rows can't show: a lesson with nobody on it, and anyone off all day
+# ---------------------------------------------------------------------------
+def _day_live(ctx: ui.Context, program: str, day: date) -> pd.DataFrame:
+    return rules.active(ctx.fold_ski(ui.on_day(manager_home.scoped(ctx, program), day)))
+
+
+def test_the_team_day_finds_the_lessons_with_no_instructor_and_counts_who_is_off():
+    friday = date(2026, 12, 18)
+    ctx = _ctx(LEAD, extra=[_off("lee", 18, "Adventure")])
+    # The lesson with nobody on it (it has no row), as the program lines count lessons.
+    assert [e["event_id"] for e in manager_home.no_instructor(ctx, _day_live(ctx, "Adventure", friday))] == ["adv18"]
+    assert manager_home.no_instructor(ctx, _day_live(ctx, "Equestrian", TODAY)) == []  # someone on each
+    assert manager_home.no_instructor(ctx, _day_live(ctx, "Recreation", date(2026, 12, 17))) == []  # cancelled
+    # Its people off that day, counted as the rail counts them, never named.
+    assert manager_home.off_count(ctx, friday, "Adventure", manager_home.scoped(ctx, "Adventure")) == 1
+    assert manager_home.off_count(ctx, friday, "Equestrian", manager_home.scoped(ctx, "Equestrian")) == 0
+    assert [manager_home.off_words(n) for n in (0, 1, 2)] == ["", "1 on time off", "2 on time off"]
+
+
+def test_with_nobody_working_the_team_day_says_so_for_the_program_and_both_lines_still_show(monkeypatch):
+    """Friday Dec 18: Adventure's only lesson has nobody on it, and its one instructor is off all day."""
+    drawn: list[str] = []
+
+    class Box:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake = SimpleNamespace(container=lambda **kw: Box(), markdown=lambda text, **kw: drawn.append(str(text)),
+                           button=lambda label, **kw: drawn.append(f"[{label}] {kw['key']}"))
+    monkeypatch.setattr(manager_home, "st", fake)
+    monkeypatch.setattr(ui, "name_button", lambda key, name: None)
+    monkeypatch.setattr(day_panel, "team_panel", lambda *a, **kw: drawn.append("lanes"))
+    friday = date(2026, 12, 18)
+    ctx = _ctx(LEAD, extra=[_off("lee", 18, "Adventure")])
+    scoped = manager_home.scoped(ctx, "Adventure")
+    manager_home._team_day(ctx, friday, "Adventure", _day_live(ctx, "Adventure", friday), scoped)
+    words = [html.unescape(re.sub(r"<[^>]+>", "", d)).replace(ui.NBSP, " ") for d in drawn]
+    assert "lanes" not in words
+    assert words[0] == manager_home.NEEDS_HEAD == "✕ Needs an instructor:"
+    assert words[1] == f"[9:00 AM Sample Adventure lesson 18] {manager_home.NEED_KEY}adv18"
+    assert "Nobody on the Adventure staff" in words[2] and "Fri Dec 18" in words[2]
+    assert words[3].endswith("1 on time off") and len(words) == 4
+    assert "Lee" not in " ".join(words)
+    # With people working: their lanes, and no line for a day with nobody off and every lesson taught.
+    drawn.clear()
+    manager_home._team_day(ctx, TODAY, "Equestrian", _day_live(ctx, "Equestrian", TODAY),
+                           manager_home.scoped(ctx, "Equestrian"))
+    assert drawn == ["lanes"]
+
+
+def test_the_team_day_opens_a_sample_lesson_with_no_instructor_in_details(monkeypatch):
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    counts = {p: int(m.group(1)) for p, text in _lines(at).items()
+              if (m := re.search(r"(\d+) needs? an instructor", text))}
+    assert counts, "the sample has a lesson with no instructor today"
+    program, n = next(iter(counts.items()))
+    assert not [b for b in at.button if str(b.key or "").startswith(manager_home.NEED_KEY)]  # Whole center: none
+    at.segmented_control(key=manager_home.KEY).set_value(program).run()
+    assert errors(at) == [] and at.session_state["home_view"] == "Team day"
+    assert any(manager_home.NEEDS_HEAD in html.unescape(str(m.value)) for m in at.markdown)
+    found = [b for b in at.button if str(b.key or "").startswith(manager_home.NEED_KEY)]
+    assert len(found) == n  # as many as its choice in the switcher says
+    assert all(re.match(r"\d{1,2}:\d\d [AP]M \S", b.label.replace(ui.NBSP, " ")) for b in found)
+    eid = found[0].key.removeprefix(manager_home.NEED_KEY)
+    found[0].click().run()
+    assert errors(at) == []
+    assert at.session_state["_rb_dialog"]["ids"] == [eid] and at.session_state["_rb_dialog"]["page"] == home.PAGE
+
+
+# ---------------------------------------------------------------------------
+# (e) The day panel lists exactly the people asked for; the volunteer team's part of Home
+# ---------------------------------------------------------------------------
+def test_the_team_panel_lists_exactly_the_people_asked_for():
+    ctx = _ctx(PM, ["Recreation"])
+    assert day_panel.team_ids(ctx, TODAY, ids=["kim", "val", "pat"]) == ["kim", "pat"]  # in that order, no volunteer
+    assert day_panel.team_ids(ctx, TODAY, highlight="pat", ids=["kim", "pat"]) == ["pat", "kim"]
+    assert day_panel.team_ids(ctx, TODAY, ids=[]) == []
+    team, n = day_panel.team_html(ctx, TODAY, ids=["kim"])
+    words = html.unescape(re.sub(r"<[^>]+>", " ", team))
+    assert n and "Kim Invented" in words and "Pat Example" not in words and "Lee Sample" not in words
+    assert "Val" not in words
+    assert day_panel.team_html(ctx, TODAY, ids=[]) == ("", 0)
+    # Without `ids`, everyone working that day, as before.
+    every, _ = day_panel.team_html(ctx, TODAY)
+    assert all(name in html.unescape(every) for name in ("Kim Invented", "Pat Example", "Lee Sample"))
+
+
+def test_the_volunteer_teams_part_of_home_runs_for_the_volunteer_team_only(monkeypatch):
+    seen: list[str] = []
+    monkeypatch.setattr(team_home, "_draw", lambda ctx, day: seen.append(ctx.view.role))
+    for role in (VT, "Lodge & operations", PM, LEAD):
+        at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()})
+        assert errors(at) == [], role
+    assert seen and set(seen) == {VT}
+
+
+# ---------------------------------------------------------------------------
+# (c) and (d) The page, with the sample
+# ---------------------------------------------------------------------------
+def _grid_names(at) -> list[str]:
+    """The names on the Team day's lanes (the team panel's name buttons)."""
+    grids = [str(m.value) for m in at.markdown if "rb-dp-grid" in str(m.value)]
+    return [html.unescape(n) for g in grids for n in re.findall(r"class=\"rb-who\"[^>]*>([^<]+)</button>", g)]
+
+
+def _lines(at) -> dict[str, str]:
+    """Each program's line for today under To do (Whole center), by program: what it says. (The next day's tab has
+    lines of its own, with no "today".)"""
+    found = {}
+    for m in at.markdown:
+        for li in re.findall(r"<li>(.*?)</li>", str(m.value), flags=re.S):
+            text = html.unescape(re.sub(r"<[^>]+>", "", li)).replace(ui.NBSP, " ")
+            head = text.split(":", 1)[0]
+            if head.endswith(" today"):
+                found[head.removesuffix(" today").strip()] = text
+    return found
+
+
+def test_a_recreation_manager_opens_on_recreations_team_day(monkeypatch, sample_snapshot):
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    assert "Recreation today" in html.unescape(h1s(at)[0])
+    assert h1s(at)[0].startswith("Home")  # the page's name first, for screen readers
+    switch = at.segmented_control(key=manager_home.KEY)
+    assert switch.label == "Program" and switch.value == "Recreation"
+    assert at.session_state["home_view"] == "Team day"
+    names = _grid_names(at)
+    depts = dict(zip(sample_snapshot.staff["name"], sample_snapshot.staff["department"]))
+    roles = dict(zip(sample_snapshot.staff["name"], sample_snapshot.staff["role"]))
+    assert names and {depts[n] for n in names} == {"Recreation"} and "volunteer" not in {roles[n] for n in names}
+    # The Team day's key says nothing of a booking being considered (there is none on Home).
+    foot = " ".join(str(m.value) for m in at.markdown if "rb-dp-foot" in str(m.value))
+    assert "Light band: usual hours." in foot and "this booking" not in foot
+    # No program lines for one program: the tiles say its day.
+    assert not _lines(at)
+    # Whole center: every program's line under To do, and the day as before (the Timeline for a program manager).
+    at.segmented_control(key=manager_home.KEY).set_value(WHOLE).run()
+    assert errors(at) == []
+    assert "Whole center today" in html.unescape(h1s(at)[0])
+    assert at.session_state["home_view"] == "Timeline"
+    assert len(_lines(at)) > 1 and "Recreation" in _lines(at)
+    assert not _grid_names(at)
+
+
+def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    assert "Whole center today" in html.unescape(h1s(at)[0])
+    assert at.session_state["home_view"] == "Time blocks"
+    assert at.segmented_control(key=manager_home.KEY).value == WHOLE
+    assert sum("rb-todo-title" in str(m.value) for m in at.markdown) == home.LEAD_TODO_ROWS
+    # (d) Beside each program its worst count, as the program lines count them: ✕ for a lesson with no instructor.
+    lines = _lines(at)
+    options = [o.replace(ui.NBSP, " ") for o in at.segmented_control(key=manager_home.KEY).options]  # on screen
+    marked = 0
+    for program, text in lines.items():
+        [label] = [o for o in options if o == program or o.startswith(f"{program} · ")]
+        found = re.search(r"(\d+) (needs?) an instructor", text)
+        if found:
+            marked += 1
+            assert label == f"{program} · ✕ {found.group(1)} {found.group(2)} an instructor", label
+    assert marked, "the sample has a lesson with no instructor today"
+    assert options[-1] == WHOLE
+    # One program: its Team day, its title.
+    program = next(iter(lines))
+    at.segmented_control(key=manager_home.KEY).set_value(program).run()
+    assert errors(at) == []
+    assert f"{program} today" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "")
+    assert at.session_state["home_view"] == "Team day"
+    assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
+
+
+def test_program_schedules_opens_on_the_program_picked_on_home(monkeypatch):
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation", "Equestrian"])
+    assert errors(at) == [] and at.segmented_control(key=manager_home.KEY).value == "Recreation"
+    at.segmented_control(key=manager_home.KEY).set_value("Equestrian").run()
+    assert errors(at) == [] and at.session_state["prog_cal"] == "equestrian"
+    again(monkeypatch, at, "programs")
+    assert errors(at) == []
+    assert html.unescape(h1s(at)[0]).startswith(f"Program schedules · {C.CALENDARS['equestrian']['label']}")
+    # Back on Home, the program picked is still picked.
+    again(monkeypatch, at, "home")
+    assert errors(at) == [] and at.segmented_control(key=manager_home.KEY).value == "Equestrian"
+    assert "Equestrian today" in html.unescape(h1s(at)[0])
+
+
+def test_another_view_as_opens_on_its_own_program(monkeypatch):
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    other = next(p for p in _lines(at) if p != "Recreation")
+    at.segmented_control(key=manager_home.KEY).set_value(other).run()
+    assert errors(at) == [] and at.segmented_control(key=manager_home.KEY).value == other
+    at.session_state[ui.MY_PROGRAMS_KEY] = ["Recreation"]
+    at.selectbox(key="view_role").set_value(PM).run()
+    assert errors(at) == []
+    assert at.segmented_control(key=manager_home.KEY).value == "Recreation"
+    assert at.session_state["home_view"] == "Team day"
+
+
+def test_a_phone_picks_the_program_in_a_select_box(monkeypatch):
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation", "Equestrian"])
+    assert errors(at) == []
+    [box] = [s for s in at.selectbox if s.key == manager_home.KEY]
+    assert box.label == "Program" and box.value == "Recreation"
+    assert not [s for s in at.segmented_control if s.key == manager_home.KEY]
+    # Each choice's count as a mark and a number, never words a one-line box would cut off.
+    assert box.options[-1] == WHOLE
+    assert all(re.fullmatch(r"(Recreation|Equestrian)( · [✕!\u26a0\ufe0e]+ \d+)?", o.replace(ui.NBSP, " "))
+               for o in box.options[:-1]), box.options
+
+
+def test_a_week_with_more_programs_than_seven_picks_in_a_select_box(monkeypatch):
+    """The sample's week of Dec 7 has lessons in more programs than the week of Dec 14: Leadership picks from a select
+    box there (one segmented control of eight long choices would take rows), and the pick still opens the program."""
+    at = open_as(monkeypatch, "home", LEAD, {"day": "2026-12-09"})
+    assert errors(at) == []
+    [box] = [s for s in at.selectbox if s.key == manager_home.KEY]
+    assert box.label == "Program" and box.value == WHOLE and len(box.options) > manager_home.MOST_SEGMENTS
+    assert not [s for s in at.segmented_control if s.key == manager_home.KEY]
+    assert at.session_state["home_view"] == "Time blocks"
+    # A computer's select box is wide enough for the words.
+    counted = [o.replace(ui.NBSP, " ") for o in box.options if " · " in o.replace(ui.NBSP, " ")]
+    assert counted and all(re.search(r" \d+ [a-z]", o) for o in counted), counted
+    program = box.options[0].split(ui.NBSP)[0]  # the busiest, its name before its count
+    box.set_value(program).run()
+    assert errors(at) == []
+    assert f"{program} · Wednesday, December 9" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
+    assert at.session_state["home_view"] == "Team day"
+    assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
+    # Back to the week of Dec 14 (fewer programs): the same program stays picked, now in a segmented control.
+    at.query_params["day"] = "2026-12-16"
+    at.run()
+    assert errors(at) == []
+    assert at.segmented_control(key=manager_home.KEY).value == program
