@@ -291,6 +291,85 @@ def test_an_address_naming_a_hidden_tab_opens_the_first(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# 3b. On duty & time off is the planners' own: a staff member or volunteer never reads a colleague's time off
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("role", ["Staff member", "Volunteer"])
+def test_on_duty_and_time_off_is_closed_to_staff_and_volunteers(monkeypatch, role):
+    """The cp2 review: /programs?as=volunteer&cal=staff listed every colleague's OFF and Time off cards. The program
+    isn't in their list, and an address naming it opens their own program."""
+    at = _open(monkeypatch, role, query={"cal": "staff", "day": "2026-12-15"})
+    assert errors(at) == []
+    assert at.session_state["prog_cal"] != "staff" and _qp(at, "cal") == at.session_state["prog_cal"]
+    keys = {b.key for b in at.button}
+    assert "prognav_staff" not in keys and "prognav_rec" in keys
+    assert C.CALENDARS["staff"]["label"] not in " ".join(h1s(at))
+
+
+@pytest.mark.parametrize("role", ["Program manager", "Leadership", "Lodge & operations"])
+def test_the_roles_that_plan_keep_on_duty_and_time_off(monkeypatch, role):
+    at = _open(monkeypatch, role, query={"cal": "staff", "day": "2026-12-15"})
+    assert errors(at) == [] and at.session_state["prog_cal"] == "staff" and _qp(at, "cal") == "staff"
+    assert "prognav_staff" in {b.key for b in at.button}
+
+
+def test_switching_to_a_staff_member_leaves_on_duty_and_time_off(monkeypatch, sample_snapshot):
+    at = _open(monkeypatch, "Leadership", query={"day": "2026-12-15"})
+    at.button(key="prognav_staff").click().run()
+    assert errors(at) == [] and at.session_state["prog_cal"] == "staff"
+    at.selectbox(key="view_role").set_value("Volunteer").run()
+    assert errors(at) == [] and at.session_state["prog_cal"] != "staff" and _qp(at, "cal") != "staff"
+
+
+def _time_off_week() -> list[dict]:
+    """A Recreation week with two people's time off on its calendar, and a ski week with the same."""
+    off = dict(event_type="time off", all_day=False)
+    return [_booking(16, "rec", staff=["sky-larch"]),
+            _booking(16, "rec", staff=["sky-larch"], event_id="off-sky", **off),
+            _booking(17, "rec", staff=["ash-cedar"], event_id="off-ash", **off),
+            ev("BI SKI · A.B.", "2026-12-16 09:00", "2026-12-16 12:00", event_id="ski-1", source="ski_schedule",
+               event_type="individual lesson", department="Ski & Snowboard", code="", cal="ski", staff=["sky-larch"]),
+            ev("Ash Cedar OFF", "2026-12-17 09:00", "2026-12-17 16:00", event_id="ski-off-ash", source="ski_schedule",
+               event_type="time off", department="Ski & Snowboard", code="", cal="ski", staff=["ash-cedar"]),
+            ev("Sky Larch OFF", "2026-12-18 09:00", "2026-12-18 16:00", event_id="ski-off-sky", source="ski_schedule",
+               event_type="time off", department="Ski & Snowboard", code="", cal="ski", staff=["sky-larch"])]
+
+
+@pytest.mark.parametrize("role", ["Staff member", "Volunteer"])
+def test_a_board_shows_a_staff_member_their_own_time_off_and_no_colleagues(role):
+    sid = "sky-larch" if role == "Staff member" else "wren-vale"
+    ctx = _personal(role, sid, _time_off_week())
+    kept = set(programs._own_time_off_only(ctx, ctx.snap.events)["event_id"])
+    assert "off-ash" not in kept and "ski-off-ash" not in kept  # a colleague's, never
+    assert ("off-sky" in kept) is (role == "Staff member")  # their own, as on My schedule
+    assert {"ski-1"} <= kept
+    assert "ski-off-ash" not in set(programs._ski_events(ctx, WEEK[0], WEEK[-1])["event_id"])
+    # Someone Roundup can't match sees nobody's.
+    blank = _personal("Staff member", "", _time_off_week())
+    assert not (programs._own_time_off_only(blank, blank.snap.events)["event_type"] == "time off").any()
+    # The roles that plan see every row.
+    lead = _ctx("sample", _time_off_week(), staff=ctx.snap.staff)
+    assert programs._own_time_off_only(lead, lead.snap.events).equals(lead.snap.events)
+
+
+def test_a_week_board_leaves_a_colleagues_time_off_out_for_a_staff_member(monkeypatch):
+    def cards(ctx) -> list[str]:
+        got: list[str] = []
+        original = programs.st.button
+        with monkeypatch.context() as m:
+            m.setattr(programs.st, "button", lambda label, *a, **k: (got.append(str(label)),
+                                                                     original(label, *a, **k))[1])
+            m.setattr(ui, "downloads", lambda *a, **k: None)
+            programs._week_board(ctx, "rec", WEEK, date(2026, 12, 15), ())
+        return got
+
+    mine = cards(_personal("Staff member", "sky-larch", _time_off_week()))
+    lead = cards(_ctx("sample", _time_off_week(), staff=_personal("Staff member", "", []).snap.staff))
+    assert sum("Sample booking rec 17" in c for c in lead) == 1  # Ash's time off, on the planners' board
+    assert not any("Sample booking rec 17" in c for c in mine)
+    assert sum("Sample booking rec 16" in c for c in mine) == 2  # their own booking and their own time off
+
+
+# ---------------------------------------------------------------------------
 # 4. Plain words, never a setup step
 # ---------------------------------------------------------------------------
 def test_the_ski_calendar_tab_says_it_isnt_connected_in_plain_words(monkeypatch):
