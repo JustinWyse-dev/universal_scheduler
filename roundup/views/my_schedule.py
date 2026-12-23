@@ -326,6 +326,8 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
             dropped = ev["event_id"] in gone_ids
             status = ("Can't make it · " if dropped else "✎ Draft · " if draft else
                       ("" if ev["status"] == "confirmed" else f"{ui.status_text(ev['status'])} · "))
+            if not dropped and ui.changes(ctx, ev):  # a published Roundup plan changed it lately (never a draft's)
+                status += f"{ui.CHANGED_LABEL} · "
             where = ", ".join(x for x in [ev["location"], *ev["rooms"]] if x)
             label = (f"**{ui._md(when)}** · {status}{ui._md(ev['title'])}"
                      + (f" · {ui._md(where)}" if where else "") + f" · {ui._md(ui.type_label(ev))}")

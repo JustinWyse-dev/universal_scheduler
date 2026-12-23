@@ -192,17 +192,18 @@ def _mark_out(ctx: ui.Context, staff_id: str, event_ids: list[str], days: list[d
         return
     answers = ctx.store.rows("confirmations")
     marked = [str(e) for e in answers.loc[answers["id"].isin(done), "event_id"]]
-    st.session_state[MARKED] = (who, marked, off)
+    st.session_state[MARKED] = (who, marked, off, str(staff_id))
 
 
 def _say_marked(ctx: ui.Context) -> None:
     """What Mark them out just did (_mark_out), counted from the schedule as this run has it (the answers in it),
-    said where the click was (assign.note, drawn by show_done)."""
+    said where the click was (assign.note, drawn by show_done), with links to where it shows: the Calendar on the
+    first shift's day, the person's week, and Open needs while a shift needs someone (ui.where_it_shows)."""
     found = st.session_state.pop(MARKED, None)
     if found:
-        who, marked, off = found
+        who, marked, off, *rest = found
         need, covered, spare = marked_counts(ctx, marked)
-        assign.note(marked_words(who, need, covered, off, spare), SAID)
+        assign.note(marked_words(who, need, covered, off, spare), SAID, shows=(marked, rest[:1], False))
 
 
 def add_time_off(ctx: ui.Context, staff_id: str, days: list[date]) -> int:
@@ -372,7 +373,7 @@ def render(ctx: ui.Context) -> None:
         st.button(f"Mark {who} out of {ui.plural(len(ids), 'shift')}", key="callout_mark", type="primary",
                   icon=":material/event_busy:", on_click=_mark_out, args=(ctx, sid, ids, days),
                   help="Says they can't make each one, as they would on Home. Nobody is asked why.")
-    assign.show_done(SAID)
+    assign.show_done(SAID, ctx)
     if off.empty:
         return
     ui.section("Find cover")

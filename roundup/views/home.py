@@ -43,7 +43,7 @@ from .. import help as page_help
 from .. import avail, away, icons, offers, overlay, overview, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from .. import store as rstore
-from . import answer, offer
+from . import answer, assign, offer
 from .my_schedule import UNMATCHED, given_up
 from .programs import _cell
 
@@ -1281,6 +1281,23 @@ def _rail_availability(ctx: ui.Context) -> None:
         st.page_link(ui.PAGES["team"], label="Team availability", icon=":material/arrow_forward:")
 
 
+def changes_today(ctx: ui.Context) -> int:
+    """How many changes were made in Roundup as this role today (Assignments' Your changes, assign.your_changes): 0
+    for a role that doesn't plan, with no store, or when the Assignments page isn't there."""
+    if not ui.role_plans(ctx.view.role) or ctx.store is None or ui.PAGES.get("assign") is None:
+        return 0
+    return len(assign.your_changes(ctx, assign.CHANGE_SPANS[0]))
+
+
+def _rail_changes(ctx: ui.Context) -> None:
+    """A role that plans, once it changed something today: "Your changes today (3)", opening Assignments' Your
+    changes (?tab=changes), where each opens its booking and an assignment has Undo. Nothing otherwise."""
+    n = changes_today(ctx)
+    if n:
+        st.page_link(ui.PAGES["assign"], label=f"Your changes today ({n})", icon=":material/history:",
+                     query_params={"tab": "changes"})
+
+
 # ---------------------------------------------------------------------------
 # Filters
 # ---------------------------------------------------------------------------
@@ -1523,6 +1540,7 @@ def render(ctx: ui.Context) -> None:
                 _rail_duty(ctx, day, events, whole)
             with avail_col:
                 _rail_availability(ctx)
+                _rail_changes(ctx)
         more = st.tabs(["Tomorrow" if day == ui.today(ctx) else "Next day", "Who's working", "Vehicles & rooms"],
                        key="home_more")
         with more[0]:
@@ -1537,6 +1555,7 @@ def render(ctx: ui.Context) -> None:
                 _rail_attention(ctx, items, day)
             _rail_duty(ctx, day, events, whole)
             _rail_availability(ctx)
+            _rail_changes(ctx)
     st.session_state[CONF_SETS] = sets
     ui.keep_day_in_address(day)
     _show_more(items, day)

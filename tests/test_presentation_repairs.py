@@ -228,7 +228,7 @@ def test_a_title_that_ends_in_initials_ends_the_sentence_once(monkeypatch):
     ctx = SimpleNamespace(store=SimpleNamespace(get=lambda *a: None, add=lambda *a, **k: 7),
                           view=SimpleNamespace(role=LEAD))
     monkeypatch.setattr(assign, "publish_drafts", lambda *a, **k: 1)
-    monkeypatch.setattr(assign, "note", lambda message, where="", ok=True: said.update({where: message}))
+    monkeypatch.setattr(assign, "note", lambda message, where="", ok=True, **_: said.update({where: message}))
     asg = {"event_id": "ski:x", "kind": "staff", "value": "s1"}
     assign.save_assignment(ctx, asg, "Pat on Ski lesson · G.S.", "Pat", "Ski lesson · G.S.", "k", True)
     assign.save_assignment(ctx, asg, "Pat on Ski lesson · G.S.", "Pat", "Ski lesson · G.S.", "d", False)
@@ -374,9 +374,10 @@ def test_the_duties_tab_says_what_its_buttons_did_inside_the_tab(monkeypatch):
     at = open_as(monkeypatch, "assign", PM, None,
                  **{assign.NOTES: {assign.DUTIES: (True, "Published 1 draft: everyone in Roundup sees it now.")}})
     assert errors(at) == []
-    duties = at.tabs[1]
+    tabs = {t.label: t for t in at.tabs}
+    duties = tabs["Duties"]
     assert any("Published 1 draft" in m.value and "rb-done" in m.value for m in duties.markdown)
-    assert not any("Published 1 draft" in m.value for t in (at.tabs[0], at.tabs[2]) for m in t.markdown)
+    assert not any("Published 1 draft" in m.value for t in at.tabs if t.label != "Duties" for m in t.markdown)
 
 
 # ---------------------------------------------------------------------------

@@ -61,7 +61,7 @@ import pandas as pd
 import streamlit as st
 from streamlit_calendar import calendar
 
-from .. import access, assistant, calendars, readiness, theme
+from .. import access, assistant, calendars, planning, readiness, theme
 from .. import config as C
 from .. import help as page_help
 from .. import rules, ui
@@ -77,10 +77,15 @@ GROUP_AT = {"Day": 6, "Work week": 3, "Week": 3, "Month": 3}
 LINE_BREAK = chr(10)  # who goes on its own line under an event's title
 CONFLICT = "conflict"
 CONFLICT_MARK = "\u26a0\ufe0e"
-# The chips above the calendar, in the order they show: what needs fixing first.
+# A booking a published Roundup plan changed lately (ui.changes, for C.CHANGED_MARK_DAYS): its card ends with
+# "✎ Changed in Roundup" in navy (_changed_css), its hover text says what changed and when, and a chip counts them.
+CHANGED = "changed"
+DRAFT = "draft"  # a booking a Roundup draft changes: dotted, with "✎ Draft" (seen only by roles that publish)
+DRAFT_FLAG = f"{C.STATUSES['draft']['icon']} {C.STATUSES['draft']['label']}"
+# The chips above the calendar, in the order they show: what needs fixing first, what changed last.
 CHIPS = (readiness.NO_INSTRUCTOR, readiness.NEEDS, CONFLICT, readiness.READY, readiness.UNKNOWN,
-         readiness.CANCELLED)
-MARKS = {**readiness.ICONS, CONFLICT: CONFLICT_MARK}
+         readiness.CANCELLED, CHANGED)
+MARKS = {**readiness.ICONS, CONFLICT: CONFLICT_MARK, CHANGED: ui.CHANGED_MARK}
 # Each row of the time grid stands for this much time (in full words, as everywhere on screen).
 SCALES = {"15 minutes": "00:15:00", "30 minutes": "00:30:00", "1 hour": "01:00:00"}
 SCALE = "30 minutes"  # to start with
@@ -339,27 +344,53 @@ def _bar_css(dark: bool, high_contrast: bool, p: dict) -> str:
     return "\n".join(css)
 
 
+def change_mark(ev: dict, ctx) -> str:
+    """DRAFT for a booking a Roundup draft changes (only a role that publishes sees one: dotted, "✎ Draft"), CHANGED
+    for one a published Roundup plan changed lately (ui.changes: "✎ Changed in Roundup"), else "". A draft wins: it
+    is nobody's schedule yet."""
+    if planning.is_draft(ev):
+        return DRAFT
+    return CHANGED if ui.changes(ctx, ev) else ""
+
+
+def _rooms(ev: dict, title: str) -> list[str]:
+    """The rooms on a booking that its place and title don't name already (a room put on it in Roundup, say)."""
+    found = ev.get("rooms")
+    if not isinstance(found, (list, tuple)):
+        return []
+    where = str(ev.get("location") or "")
+    return [str(r) for r in dict.fromkeys(found) if str(r).strip() and str(r) not in where and str(r) not in title]
+
+
 def _card_parts(ev: dict, ctx: ui.Context, names: bool) -> tuple[str, str, list[str]]:
     """(status line, program, the rest) of a card. The status line is the status in an icon and words
-    ("✓ Ready", "! Needs 1 volunteer"), a conflict and a booking that isn't confirmed yet."""
+    ("✓ Ready", "! Needs 1 volunteer"), a conflict and a booking that isn't confirmed yet, or that a Roundup draft
+    changes ("✎ Draft"). The rest ends with the place and any room on it."""
     status = ev["status"]
     st_ = ctx.status(ev)
     conflict = ev["event_id"] in ctx.conflict_ids
     info = C.STATUSES.get(status, {"icon": "•", "label": status})
     booking = "" if status in ("confirmed", "cancelled") else f"{info['icon']} {info['label']}"
+    if not booking and change_mark(ev, ctx) == DRAFT:
+        booking = DRAFT_FLAG
     bits = readiness.card_bits(ev, ui.who(ev, ctx), st_, vol_names=names, roster=ctx.roster)
     title, rest = bits[0], bits[1:]
     chip = rest.pop(0) if st_.applies and rest else ("– Cancelled" if status == "cancelled" else "")
     flags = " · ".join(x for x in (chip, f"{CONFLICT_MARK} Conflict" if conflict else "", booking) if x)
-    return flags, title, rest
+    rooms = _rooms(ev, title)
+    return flags, title, rest + ([", ".join(rooms)] if rooms else [])
 
 
 def peek_text(ev: dict, ctx: ui.Context) -> str:
     """Everything a week card says, with room to say it (its hover text): calendar and time, status,
-    program, who and place. Volunteers are named only where the rules allow it, else counted."""
+    program, who and place, then what Roundup changed on it lately and when ("✎ Changed in Roundup: Emery P. in
+    place of Wren G. · 10:45 AM"). Volunteers are named only where the rules allow it, else counted; one who
+    picked up a spot is never named in a change."""
     flags, title, rest = _card_parts(ev, ctx, names=ctx.volunteer_names_ok)
     when = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
-    lines = (f"{calendars.label(ev.get('cal', 'other'))} · {when}", flags, title, " · ".join(rest))
+    changed = ui.change_lines(ctx, ev) if change_mark(ev, ctx) == CHANGED else []
+    lines = (f"{calendars.label(ev.get('cal', 'other'))} · {when}", flags, title, " · ".join(rest),
+             *[f"{ui.CHANGED_LABEL}: {c}" for c in changed[:2]])
     return LINE_BREAK.join(x for x in lines if x)
 
 
@@ -414,8 +445,11 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
     conflict = ev["event_id"] in ctx.conflict_ids
     names = view in ("Day", "Agenda") and ctx.volunteer_names_ok
     flags, title, rest = _card_parts(ev, ctx, names)
-    if view == "Agenda":
-        text = " · ".join(x for x in (calendars.label(cal), flags, title, *rest) if x)
+    mark = change_mark(ev, ctx)
+    if view == "Agenda":  # a list: the mark in its words (elsewhere the card's last line, _changed_css)
+        # No line starts with "·" (ui.keep_together keeps it with the word before it, and a time whole).
+        text = ui.keep_together(" · ".join(x for x in (calendars.label(cal), flags, title, *rest,
+                                                       ui.CHANGED_LABEL if mark == CHANGED else "") if x))
     elif view == "Month":
         text = (f"{st_.icon} " if st_.applies else "") + (f"{CONFLICT_MARK} " if conflict else "") + title
     else:
@@ -424,6 +458,10 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
     classes = [f"rb-{status}", f"rb-cal-{cal}", f"rb-st-{st_.key}" if st_.applies else "rb-st-none"]
     if conflict:
         classes.append("rb-conflict")
+    if mark == DRAFT and status != DRAFT:
+        classes.append("rb-draft")  # dotted, as a draft booking is; never "Changed in Roundup"
+    elif mark == CHANGED:
+        classes.append("rb-changed")
     if _has_peek(ev, view):
         classes.append(_peek_class(ev["event_id"]))
         if _opens_up(ev, view, hours, month):
@@ -432,6 +470,28 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
             "allDay": bool(ev["all_day"]), **_look(st_, cal, dark, p), "classNames": classes,
             # Problems first wherever events stack or share a day.
             "rank": readiness.RANK[st_.key] - (0.5 if conflict else 0) if st_.applies else 2.5 - (0.5 if conflict else 0)}
+
+
+CHANGED_MARK_EM = 12  # a Month card narrower than this (in its own text's ems) leaves the mark out
+
+
+def _changed_css(p: dict[str, str]) -> str:
+    """"✎ Changed in Roundup" on a changed card (rb-changed), in navy (the heading color: news, never orange), after
+    everything else it says, so a card too short for it drops it first (its hover text and Details say it). Its words
+    stay together (no-break spaces): in the time grid a line of its own, the last, ending in "…" in a card narrower
+    than it, as a long word does; in Month after the title, a whole line's piece or none (an inline block within its
+    three lines), left out of a card narrower than it. The all-day row's one line has no room for it. On a red,
+    orange or cancelled card it takes the card's own text color, which has the contrast there."""
+    mark = css_text(ui.NBSP.join(f"{ui.CHANGED_MARK} {ui.CHANGED_WORDS}".split(" ")))
+    filled = ".rb-st-no_instructor, .rb-st-needs, .rb-st-cancelled"
+    month = ".fc-dayGridMonth-view .fc-daygrid-event.rb-changed .fc-event-title::after"
+    return "\n".join([
+        f'.fc-timegrid-event.rb-changed .fc-event-title::after {{ content: "\\A {mark}"; white-space: pre-line; '
+        f"color: {p['heading']}; font-weight: 700; }}",
+        f'{month} {{ content: "{mark}"; display: inline-block; white-space: nowrap; margin-left: .3em; '
+        f"color: {p['heading']}; font-weight: 700; }}",
+        f"@container (max-width: {CHANGED_MARK_EM}em) {{ {month} {{ content: none; }} }}",
+        f".fc-event.rb-changed:is({filled}) .fc-event-title::after {{ color: inherit; }}"])
 
 
 def _on_days(ev: dict, first: date, last: date) -> bool:
@@ -493,28 +553,35 @@ def _peeks_css(singles: list[dict], ctx: ui.Context, view: str, p: dict, first: 
 # What is on screen: the chips above the calendar and the line under each day
 # ---------------------------------------------------------------------------
 def chip_phrase(kind: str, n: int, icon: bool = True) -> str:
-    """'✕ 2 need an instructor', '! 1 needs people', '⚠︎ 2 with a conflict', '✓ 9 ready' (a lesson "needs
-    an instructor", as Home's overview says it)."""
+    """'✕ 2 need an instructor', '! 1 needs people', '⚠︎ 2 with a conflict', '✓ 9 ready', '✎ 3 changed in Roundup'
+    (a lesson "needs an instructor", as Home's overview says it)."""
     words = {readiness.NO_INSTRUCTOR: f"{n} {'needs' if n == 1 else 'need'} an instructor",
              readiness.NEEDS: f"{n} {'needs' if n == 1 else 'need'} people",
              CONFLICT: f"{n} with a conflict",
              readiness.READY: f"{n} ready",
              readiness.UNKNOWN: f"{n} staffing unknown",
-             readiness.CANCELLED: f"{n} cancelled"}[kind]
+             readiness.CANCELLED: f"{n} cancelled",
+             CHANGED: f"{n} changed in Roundup"}[kind]
     return f"{MARKS[kind]} {words}" if icon else words
 
 
-def chip_kinds(st_: readiness.Status, conflict: bool) -> set[str]:
-    """The chips an event counts under: its status (if it is a staffed program), and a conflict."""
+def chip_kinds(st_: readiness.Status, conflict: bool, changed: bool = False) -> set[str]:
+    """The chips an event counts under: its status (if it is a staffed program), a conflict, and a change a
+    published Roundup plan made lately (change_mark)."""
     kinds = {st_.key} if st_.applies else set()
-    return kinds | {CONFLICT} if conflict else kinds
+    kinds = kinds | {CONFLICT} if conflict else kinds
+    return kinds | {CHANGED} if changed else kinds
+
+
+def _kinds_of(ev: dict, ctx) -> set[str]:
+    return chip_kinds(ctx.status(ev), ev["event_id"] in ctx.conflict_ids, change_mark(ev, ctx) == CHANGED)
 
 
 def chip_counts(records: list[dict], ctx: ui.Context) -> dict[str, int]:
     """How many of the events on screen fall under each chip."""
     out = dict.fromkeys(CHIPS, 0)
     for ev in records:
-        for kind in chip_kinds(ctx.status(ev), ev["event_id"] in ctx.conflict_ids):
+        for kind in _kinds_of(ev, ctx):
             out[kind] += 1
     return out
 
@@ -523,19 +590,20 @@ def only(events: pd.DataFrame, picked: set[str], ctx: ui.Context) -> pd.DataFram
     """The events under any of the picked chips (all of them when none is picked)."""
     if not picked or events.empty:
         return events
-    keep = [bool(chip_kinds(ctx.status(e), e["event_id"] in ctx.conflict_ids) & picked)
-            for e in events.to_dict("records")]
+    keep = [bool(_kinds_of(e, ctx) & picked) for e in events.to_dict("records")]
     return events[pd.Series(keep, index=events.index, dtype=bool)]
 
 
 # Each chip looks like the cards it counts (the page's --st-* colors, roundup/theme.py): red and orange
-# filled, conflicts and unknown staffing dashed, ready quiet with its green edge, cancelled grey.
+# filled, conflicts and unknown staffing dashed, ready quiet with its green edge, cancelled grey, changed in Roundup
+# navy (theme.CHANGED).
 CHIP_LOOK = {readiness.NO_INSTRUCTOR: ("no_instructor", "border", "solid"),
              readiness.NEEDS: ("needs", "border", "solid"),
              CONFLICT: ("conflict", "border", "dashed"),
              readiness.READY: ("ready", "border", "solid"),
              readiness.UNKNOWN: ("unknown", "border", "dashed"),
-             readiness.CANCELLED: ("cancelled", "mark", "solid")}
+             readiness.CANCELLED: ("cancelled", "mark", "solid"),
+             CHANGED: ("changed", "border", "solid")}
 
 
 def chip_colors(kind: str, dark: bool, high_contrast: bool, card: str, ink: str) -> dict[str, str]:
@@ -543,6 +611,8 @@ def chip_colors(kind: str, dark: bool, high_contrast: bool, card: str, ink: str)
     name, edge, _ = CHIP_LOOK[kind]
     if kind == CONFLICT:
         c = theme.conflict_colors(dark, high_contrast)
+    elif kind == CHANGED:
+        c = theme.changed_colors(dark, high_contrast)
     else:
         c = theme.status_colors(kind, dark, high_contrast, card, ink)
     return {"fill": c["fill"], "text": c["text"], "border": c[edge]}
@@ -846,8 +916,12 @@ def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: 
     worst, counts, conflict = _block_status(block, ctx)
     pending = sum(1 for e in block["events"] if e["status"] in C.PENDING_STATUSES)
     problems = [chip_phrase(k, counts[k]) for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if counts[k]]
+    # A booking in it a published Roundup plan changed lately: counted in words, last (its own card, once the chip
+    # picks it out, says what changed).
+    changed = sum(1 for e in block["events"] if change_mark(e, ctx) == CHANGED)
     title = " · ".join(x for x in [f"▦ {_block_label(block)}", *problems, f"{CONFLICT_MARK} Conflict" if conflict else "",
-                                   f"{pending} not confirmed" if pending else ""] if x)
+                                   f"{pending} not confirmed" if pending else "",
+                                   chip_phrase(CHANGED, changed) if changed else ""] if x)
     if name_calendar:
         title = f"{calendars.label(block['cal'])} · {title}"
     fmt = "%Y-%m-%d" if block.get("all_day") else "%Y-%m-%dT%H:%M:%S"
@@ -1394,7 +1468,7 @@ def render(ctx: ui.Context) -> None:
         # frame_css first: it may start with an @import
         look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit, ui.text_scale()))
                 + _tag_css() + "\n" + _daygrid_css(view) + ("\n" + _agenda_css(ui.text_scale()) if view == "Agenda" else "")
-                + "\n" + _bar_css(dark, hc, p)
+                + "\n" + _bar_css(dark, hc, p) + "\n" + _changed_css(p)
                 + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc) if grid else "")
                 + "\n" + _peeks_css(singles, ctx, view, p, first, last) + access.FRAME_PHONE_CSS + FILL_CSS)
         key = calendar_key(view, anchor, dark, phone, digest + ui.wkey(look))

@@ -417,12 +417,13 @@ def _title(v: dict) -> str:
     return v["head"]
 
 
-def _remember(v: dict, h: str, pos: int, kind: str, msg: str) -> None:
-    """Keep what a click just did to a hit, for its card or its stand-in, while the dates and filters stay."""
+def _remember(v: dict, h: str, pos: int, kind: str, msg: str, shows: tuple | None = None) -> None:
+    """Keep what a click just did to a hit, for its card or its stand-in, while the dates and filters stay. `shows`:
+    (event ids, staff ids, draft) of a ready-made fix, for the links under its line (_shows)."""
     just = st.session_state.setdefault(JUST, {})
     just.pop(v["key"], None)  # the newest last
     just[v["key"]] = {"h": h, "pos": pos, "kind": kind, "msg": msg, "title": _title(v),
-                      "view": st.session_state.get(VIEW)}
+                      "view": st.session_state.get(VIEW), "shows": shows}
     while len(just) > JUST_MAX:
         just.pop(next(iter(just)))
 
@@ -452,10 +453,14 @@ def _apply(ctx: ui.Context, f: fixes.Fix, titles: tuple[str, ...], why: str, hit
         assign.note(str(e), where or f"cc-{h}", ok=False)
         return
     done = f.done.replace(fixes.SAVED, fixes.PUBLISHED) if now else f.done
+    # Where it shows, as links under the line (ui.where_it_shows): the Calendar on its day, the person's week, Open
+    # needs while a need is left; a draft: the Calendar and Review the draft (Assignments → Drafts).
+    shows = ([str(r["event_id"]) for r in f.rows], [str(r["value"]) for r in f.rows if r.get("kind") == "staff"],
+             not now)
     if hit is not None:
-        _remember(hit, h, pos, "fix", done)
+        _remember(hit, h, pos, "fix", done, shows)
     else:
-        assign.note(done, where)
+        assign.note(done, where, shows=shows)
 
 
 def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: str, hit: dict | None = None,
@@ -710,10 +715,21 @@ def _holds(j: dict, r: dict | None) -> bool:
     return j["kind"] not in _AFTER or r["bucket"] in _AFTER[j["kind"]]
 
 
-def _said(j: dict | None) -> None:
-    """What a click just did, on the card it was made on (between its buttons and "Rule from")."""
+def _said(j: dict | None, ctx: ui.Context | None = None, draft: bool = False) -> None:
+    """What a click just did, on the card it was made on (between its buttons and "Rule from"), with the links to
+    where a ready-made fix shows (_shows). `draft`: the card links to its draft already."""
     if j is not None:
         st.markdown(assign.done_html(j["msg"]), unsafe_allow_html=True)
+        _shows(j, ctx, skip=("assign",) if draft else ())
+
+
+def _shows(j: dict, ctx: ui.Context | None, skip=()) -> None:
+    """Under what a ready-made fix did: where it shows now (ui.where_it_shows, from the schedule with it in): "See it
+    on the Calendar (Thu Dec 31)", the person's week, Open needs while a need is left, or for a draft "Review the
+    draft". Links to the pages in `skip` are left out."""
+    if ctx is not None and j.get("shows"):
+        links = [x for x in ui.where_it_shows(ctx, *j["shows"]) if x[1] not in skip]
+        ui.draw_links(links, f"cc-{j['h']}")
 
 
 def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
@@ -723,6 +739,7 @@ def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
     with st.container(border=True, key=f"ccjust-{j['h']}"):
         st.markdown(f"<div class='rb-ok rb-done'>{icons.icon('ok')}<span><strong>{_t(j['title'])}"
                     f"</strong> · {_t(j['msg'])}</span></div>", unsafe_allow_html=True)
+        _shows(j, ctx)  # a ready-made fix: where it shows now
         if r is not None and ctx.store is not None and j["kind"] in ("in_hand", "not_a_problem", "approved"):
             with st.container(horizontal=True, gap="small", key=f"ccjustact-{j['h']}"):
                 scope = _scope(r, ctx)
@@ -777,7 +794,7 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
         if sev in ("conflict", "check") and not waiting:
             _ways_to_fix(v, ctx, h, pos)
         _actions(v, ctx, h, pos)
-        _said(j)
+        _said(j, ctx, draft)
         assign.show_done(f"cc-{h}")  # a refusal, said where it was asked
         # Where the rule comes from, only once NAC has confirmed it: a rule still to confirm says so on the Rules
         # tab, not on every card.
@@ -1153,7 +1170,7 @@ def _needs_person(ev: dict | None, ctx: ui.Context) -> bool:
 
 def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
     ui.section("Needs attention")  # the h2 its "Ways to fix it" h3s sit under
-    assign.show_done("attn")  # what a ready-made fix below just added (its booking may have left the list)
+    assign.show_done("attn", ctx)  # what a ready-made fix below just added (its booking may have left the list)
     if attention.empty:
         st.info("Nothing is flagged as not staffed, overbooked or missing from the ski sheet in this range.")
         return
