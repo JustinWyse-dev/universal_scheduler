@@ -22,6 +22,7 @@ from datetime import date
 
 import streamlit as st
 
+from . import barncat
 from . import config as C
 from . import icons, readiness, ui
 
@@ -292,9 +293,11 @@ def dates(first: date, last: date) -> str:
     return a if first == last else f"{a} to {b}"
 
 
-def empty(what: str, todo: str = "") -> None:
+def empty(what: str, todo: str = "", cat: str = "") -> None:
+    """An empty list in words. `cat` names a barn cat spot (barncat.SPOTS) whose cat sits under the words."""
     body = f"<strong>{html.escape(what)}</strong>" + (f"<br>{html.escape(todo)}" if todo else "")
-    st.markdown(f"<div class='rb-empty-state' role='note'>{icons.icon('info')}{body}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='rb-empty-state' role='note'>{icons.icon('info')}{body}{barncat.spot(cat)}</div>",
+                unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -342,6 +345,7 @@ def broke(ex: BaseException, here: str = "") -> None:
             st.page_link(home, label="Go to Home", icon=":material/home:")
         st.button("Try again", icon=":material/refresh:", key="rb_try_again",
                   help="Load this page again. Nothing you saved is lost.")
+    barncat.draw("broke")
     if _details_shown() and not deployed():
         with st.expander("Details for whoever looks after Roundup"):
             st.exception(ex)

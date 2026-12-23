@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from .. import catalog
+from .. import barncat, catalog
 from .. import config as C
 from .. import data
 from .. import help as page_help
@@ -222,6 +222,7 @@ def render(ctx: ui.Context) -> None:
         "is loaded."))
     if _admin_words(ctx):
         _for_admin(ctx)
+    barncat.draw("about_end")
     ui.show_details(ctx, PAGE)
 
 
@@ -284,6 +285,9 @@ def _for_admin(ctx: ui.Context) -> None:
         lines.insert(-1, f"**Ski & Snowboard calendar:** {c('nac.skiboard@')} isn't shared with the account that runs "
                          f"{c('/refresh-data')} yet. Its settings, in {config}: "
                          + names("OUTLOOK_CALENDARS", "SKI_CALENDAR_SHARED"))
+    # The barn cat easter eggs (roundup/barncat.py): on or off, then the setting's name, as the ski switches.
+    lines.append(f"**Barn cat easter eggs:** {on_off(C.BARN_CAT_EGGS)}{ui.NBSP}· {c('ROUNDUP_BARN_CAT_EGGS')}, set "
+                 f"to {c('0')} where Roundup runs to turn them off")
     if ctx.snap.mode == "real":
         lines.insert(0, f"**A new copy of the schedule:** run {c('/refresh-data')} in Claude Code. Real data stays in "
                         "its own folder, never in the code: git-ignored on a computer, a private file share on Azure.")

@@ -121,3 +121,21 @@ geometric font close to Futura.
   phone none of it, as the phone's own status bar has the time.
 - The browser tab uses the icon (`page_icon`). If a logo file is missing, the page header shows
   "National Ability Center" in navy text instead.
+
+## Barn cat easter eggs
+
+- While a page loads, the barn cat (a black pixel-art cat in a tan cowboy hat, `brand.BARN_CAT_SVG`) runs along
+  the orange line under the top bar. With less motion, and on paper, the line stays still and the cat stays away.
+- It also sits still in five places (`roundup/barncat.py`). Each place always shows the same pose:
+  - Home's To do with nothing left in it: napping, its hat slid over its eyes.
+  - Find when nothing matches: nose to the ground, paw prints ahead.
+  - A page closed to the role: sitting up, tipping its hat.
+  - A page that couldn't load: standing, with its lasso.
+  - The end of About the data: curled up asleep.
+- At most one a page, on a line of its own, centered under the words, at most 48 x 27 pixels. Its colors are
+  the running cat's own, inside the drawing; the page's styles add none, and no orange. It never moves, can't be
+  clicked or selected, and says nothing to a screen reader (`alt=""`, `aria-hidden`).
+- Never on the TV boards, the sign-in refusals, Prepare files, exports, import files or a printed page.
+- On for every role in both modes. `ROUNDUP_BARN_CAT_EGGS=0` where Roundup runs turns them off; About the data's
+  "For the Roundup administrator" box says whether they're on.
+- The barn cat's name is never written: in every file, comment, commit and test it is "the barn cat".

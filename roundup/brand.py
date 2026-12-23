@@ -14,6 +14,7 @@ Streamlit's own open and close buttons, which stay in the page out of sight.
 
 The barn cat (`BARN_CAT_SVG`, `barn_cat_uri`): while a page loads, a black barn cat in a cowboy hat runs along
 the orange line under the bar, drawing the line out behind it (ui._frame_css moves it). An original pixel drawing.
+Its five still poses, each in one fixed spot, are roundup/barncat.py's.
 """
 from __future__ import annotations
 
@@ -159,10 +160,15 @@ def _pixel_sprite(frames, colors: dict[str, str], px: float) -> str:
 BARN_CAT_SVG = _pixel_sprite(BARN_CAT_FRAMES, BARN_CAT_COLORS, BARN_CAT_PX)
 
 
+def svg_data_uri(svg: str) -> str:
+    """An SVG as a data URI, for a CSS url("") or an <img>'s src: percent-encoded, so it holds no "#", quote, brace,
+    semicolon or space that could end the rule or the attribute it sits in, or the URI itself."""
+    return "data:image/svg+xml," + quote(svg, safe="/:=,")
+
+
 def barn_cat_uri() -> str:
-    """The barn cat's sprite as a data URI for a CSS url(""): percent-encoded, so it holds no "#", quote, brace,
-    semicolon or space that could end the rule it sits in or the URI itself."""
-    return "data:image/svg+xml," + quote(BARN_CAT_SVG, safe="/:=,")
+    """The barn cat's running sprite as a data URI (svg_data_uri). Its still poses are in roundup/barncat.py."""
+    return svg_data_uri(BARN_CAT_SVG)
 
 
 # A sidebar glyph (a window with its left pane), as on a Mac or an iPad: the pane fills in while the menu is open.

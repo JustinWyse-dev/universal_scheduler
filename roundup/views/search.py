@@ -17,7 +17,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import help as page_help
-from .. import icons, search, todo, ui
+from .. import barncat, icons, search, todo, ui
 
 PAGE = "find"
 KEY = "find_q"            # the box
@@ -261,7 +261,7 @@ def _what_you_find(viewer: search.Viewer, hint: str) -> None:
 
 def _nothing(query: str, viewer: search.Viewer, examples: list[str], hint: str) -> None:
     st.markdown(f"<div class='rb-empty-state'>{icons.icon('info')}<span>Nothing matches "
-                f"“{html.escape(query)}”.</span></div>", unsafe_allow_html=True)
+                f"“{html.escape(query)}”.</span>{barncat.spot('find_nothing')}</div>", unsafe_allow_html=True)
     if search.has_initials(query):
         tips = "Riders and participants are never searched. Try the instructor, the horse or the program instead."
     else:
