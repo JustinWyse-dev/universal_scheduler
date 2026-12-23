@@ -6,8 +6,10 @@ cancelled bookings, time off and day banners left out). "Mark them out" says "ca
 (store.decline_shifts: one transaction, no reason and no note), with time off for those days if asked (approved at
 once, as a manager's is). Each shift they're off then shows who could cover it (fixes.cover: rank_people's one
 order, the same first person as Details' best fit and Open needs' Who could cover) and why everyone else who
-could do it can't (fixes.left_out, from the checks rules.free_staff runs). Assign beside a name opens the Assign
-form on them (assign.assign_form, a key per shift): Assign and publish puts them on it everywhere at once. A lesson
+could do it can't (fixes.left_out, from the checks rules.free_staff runs). Assign beside a name opens the check
+under that name (views/fill.confirm_under: their day with the shift dotted in, what putting them on it breaks, the
+Assign form's buttons), and "Someone else" the whole Assign form (assign.assign_form, a key per shift): Assign and
+publish puts them on it everywhere at once, said on the card with the Calendar, their week and Undo. A lesson
 on the ski sheet lists only people checked off for it, in the ski lists' order (fixes' ski=, skicover.cover_lists),
 and when Roundup can't check its check-offs it says so ("Can't check: no mapping.").
 
@@ -192,17 +194,18 @@ def _mark_out(ctx: ui.Context, staff_id: str, event_ids: list[str], days: list[d
         return
     answers = ctx.store.rows("confirmations")
     marked = [str(e) for e in answers.loc[answers["id"].isin(done), "event_id"]]
-    st.session_state[MARKED] = (who, marked, off)
+    st.session_state[MARKED] = (who, marked, off, str(staff_id))
 
 
 def _say_marked(ctx: ui.Context) -> None:
     """What Mark them out just did (_mark_out), counted from the schedule as this run has it (the answers in it),
-    said where the click was (assign.note, drawn by show_done)."""
+    said where the click was (assign.note, drawn by show_done), with links to where it shows: the Calendar on the
+    first shift's day, the person's week, and Open needs while a shift needs someone (ui.where_it_shows)."""
     found = st.session_state.pop(MARKED, None)
     if found:
-        who, marked, off = found
+        who, marked, off, *rest = found
         need, covered, spare = marked_counts(ctx, marked)
-        assign.note(marked_words(who, need, covered, off, spare), SAID)
+        assign.note(marked_words(who, need, covered, off, spare), SAID, shows=(marked, rest[:1], False))
 
 
 def add_time_off(ctx: ui.Context, staff_id: str, days: list[date]) -> int:
@@ -284,8 +287,10 @@ def _left_html(left: list[tuple[dict, str]]) -> str:
 
 
 def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
-    """One shift they're off: who could cover it, why the others can't, and the Assign form on the one picked.
-    Covered, it says who is on it now, and what Assign and publish did (with Undo) stays in its place."""
+    """One shift they're off: who could cover it, why the others can't, the check under the name whose Assign was
+    pressed (views/fill.confirm_under) and the Assign form for anyone else. Covered, it says who is on it now, and
+    what Assign and publish did (with the Calendar, their week and Undo) stays in its place."""
+    from . import fill
     eid = str(ev["event_id"])
     form = f"callout-asg-{ui.wkey(eid)}"
     with st.container(border=True, key=f"callout_card_{ui.wkey(eid)}"):
@@ -295,6 +300,7 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
             names = ui.who(ev, ctx, short=True)["teach"]
             st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}{html.escape(ui.keep_together(covered_words(names)))}"
                         "</div>", unsafe_allow_html=True)
+            fill.filled_block(ctx, ev, PAGE, heading=False)  # what a check under a name did, with Undo
             assign.show_said(ctx, form)
             return
         who = ui.name_or_someone(ctx, staff_id)
@@ -305,18 +311,26 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
                                  instead_of=staff_id, ski=skicover.inputs(ctx.snap))
         from . import needs as needs_view
         from . import ski_cover
-        on_assign = (lambda sid: _open_form(ctx, form, eid, sid))
+        fill.filled_block(ctx, ev, PAGE, heading=False)  # one of two filled: what was done, the other still open
+
+        def on_assign(sid: str) -> None:
+            fill.open_under(form, sid)
+
+        def under(sid: str) -> None:  # the check under the name whose Assign is open: they are off it, so an add
+            if fill.under_for(form) == sid:
+                fill.confirm_under(ctx, ev, sid, form)
         if free:  # in the one order (fixes.rank_people), where My programs only break a tie
             who_can = CHECKED_OFF if ski_cover.is_sheet_lesson(ctx, ev) else "who could do it"
             st.caption(f"{ui.plural(len(free), 'person', 'people')} {who_can} "
                        f"{'is' if len(free) == 1 else 'are'} free then, with no other booking and within their hours "
-                       "and days off. Assign beside a name opens the Assign form on them.")
+                       "and days off. Assign beside a name shows their day and what putting them on it breaks, right "
+                       "under them.")
             for p in free[:FREE_SHOWN]:
-                needs_view._person_row(p, form, ctx.levels, on_assign, str(ev["title"]))
+                needs_view._person_row(p, form, ctx.levels, on_assign, str(ev["title"]), under=under)
             if len(free) > FREE_SHOWN:
                 with st.expander(ui.plural(len(free) - FREE_SHOWN, "more person free", "more people free")):
                     for p in free[FREE_SHOWN:]:
-                        needs_view._person_row(p, form, ctx.levels, on_assign, str(ev["title"]))
+                        needs_view._person_row(p, form, ctx.levels, on_assign, str(ev["title"]), under=under)
         else:
             cant = ski_cover.cant_words(ctx, ev)  # a ski lesson whose check-offs Roundup can't check: not "no one"
             st.markdown(f"<div class='rb-note'>{ski_cover.UNKNOWN_CHIP}<span>{html.escape(cant + ski_cover.CANT_TAIL)}"
@@ -372,7 +386,7 @@ def render(ctx: ui.Context) -> None:
         st.button(f"Mark {who} out of {ui.plural(len(ids), 'shift')}", key="callout_mark", type="primary",
                   icon=":material/event_busy:", on_click=_mark_out, args=(ctx, sid, ids, days),
                   help="Says they can't make each one, as they would on Home. Nobody is asked why.")
-    assign.show_done(SAID)
+    assign.show_done(SAID, ctx)
     if off.empty:
         return
     ui.section("Find cover")

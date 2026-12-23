@@ -606,11 +606,13 @@ def render(ctx: ui.Context) -> None:
                 home._rail_duty(lens, day, events, whole and _widen(ctx))
             with avail_col:
                 home._rail_availability(ctx)
+                home._rail_changes(ctx)  # "Your changes today (N)", once this role changed something today
     if rail is not None:
         with rail:
             home._rail_attention(ctx, items, day)
             home._rail_duty(lens, day, events, whole and _widen(ctx))
             home._rail_availability(ctx)
+            home._rail_changes(ctx)
     # Under the day: To do, the shifts offered, Whole center's program lines, then the rest of the rail on a phone.
     home._todo_panel(ctx, rows=home.LEAD_TODO_ROWS if ctx.view.role == "Leadership" and not phone
                      else todo.SHOWN)
@@ -622,6 +624,7 @@ def render(ctx: ui.Context) -> None:
     if phone:
         home._rail_duty(lens, day, events, whole and _widen(ctx))
         home._rail_availability(ctx)
+        home._rail_changes(ctx)
     more = st.tabs(["Tomorrow" if day == today else "Next day", "Who's working", "Vehicles & rooms"],
                    key="home_more")
     with more[0]:

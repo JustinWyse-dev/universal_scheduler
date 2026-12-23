@@ -335,6 +335,34 @@ def test_the_seed_file_is_what_build_seed_makes(sample_snapshot, tmp_path):
     assert "@" not in text and "reason" not in json.dumps(committed["availability_exceptions"])
 
 
+def test_the_seeds_answers_and_published_plans_are_dated_before_the_sample_clock(sample_snapshot):
+    """Nobody answers or publishes after the sample's clock. A world plants in the week after today's
+    (sampleshift.seed_file) and is "as of" midnight today, so a "can't make it" stamped in the planted week was a
+    shift answer from the future: every answer, and every published plan (its "Changed in Roundup" mark says when),
+    is stamped before that week's Monday, the earliest a world's "as of" can be. Each assignment's line names it."""
+    from datetime import datetime, time, timedelta
+    s = sample_snapshot
+    for week in (sample_store.WEEK - timedelta(days=7), sample_store.WEEK):  # the sample's two template weeks
+        seed = sample_store.build_seed(s.events, s.staff, s.window, week=week)
+        clock = datetime.combine(week - timedelta(days=7), time(0, 0)).isoformat()
+        answers = seed["confirmations"]
+        assert {a["state"] for a in answers} == {"confirmed", "declined"}
+        assert all(a["created_at"] < clock for a in answers), week
+        lines = [r for r in seed["audit_log"] if r["table_name"] == "confirmations"
+                 or (r["table_name"] == "assignments" and r["action"] == "published")]
+        assert len(lines) == len(answers) + sum(a["status"] == "published" for a in seed["assignments"])
+        assert all(r["at"] < clock for r in lines), [(r["at"], r["summary"]) for r in lines if r["at"] >= clock]
+        assert sample_store.said_on(week) == week - timedelta(days=8)
+        # The store numbers the seed's rows from 1 in order: an assignment's line names the one it is about.
+        for r in (r for r in seed["audit_log"] if r["table_name"] == "assignments"):
+            a = seed["assignments"][r["record_id"] - 1]
+            assert (a["status"] == "published") == (r["action"] == "published"), r["summary"]
+    db = Store.open("sample", seed=C.SAMPLE_DIR / store.SEED_FILE)
+    published = db.rows("audit_log", table_name="assignments", action="published")
+    rows = db.rows("assignments")
+    assert set(published["record_id"].astype(int)) == set(rows.loc[rows["status"] == "published", "id"].astype(int))
+
+
 def test_exception_approvals_follow_the_catalog_and_levels_are_program_manager_rights():
     # The rules catalog names a role to approve each rule's exceptions, so each role it names may write an
     # approval (rulesettings.may_approve keeps it to that role's own rules). Levels stay with program

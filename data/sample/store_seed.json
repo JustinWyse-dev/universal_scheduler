@@ -2056,6 +2056,43 @@
    "summary": "Entered weekly hours for 38 people"
   },
   {
+   "at": "2026-12-06T15:00:00",
+   "role": "Program manager",
+   "action": "published",
+   "table_name": "assignments",
+   "record_id": 1,
+   "summary": "Put Tatum Summit on TB - Sample Rehab Partners"
+  },
+  {
+   "at": "2026-12-06T15:30:00",
+   "role": "Program manager",
+   "action": "published",
+   "table_name": "assignments",
+   "record_id": 3,
+   "summary": "Put Isle Sitzmark on Ski lesson \u00b7 B.B."
+  },
+  {
+   "at": "2026-12-06T17:15:00",
+   "role": "Staff member",
+   "action": "added",
+   "table_name": "confirmations",
+   "summary": "Banks Corduroy can't make it: Snowboard lesson \u00b7 A.R. (Wed Dec 16)"
+  },
+  {
+   "at": "2026-12-06T18:00:00",
+   "role": "Staff member",
+   "action": "added",
+   "table_name": "confirmations",
+   "summary": "Hollis Granite can't make it: CY - Sample Community Club (Thu Dec 17)"
+  },
+  {
+   "at": "2026-12-06T19:40:00",
+   "role": "Staff member",
+   "action": "added",
+   "table_name": "confirmations",
+   "summary": "Confirmed: Ski & Snowboard shift \u00b7 supervisor AM/PM (Sun Dec 20)"
+  },
+  {
    "at": "2026-12-10T10:00:00",
    "role": "Program manager",
    "action": "added",
@@ -2112,27 +2149,6 @@
    "summary": "Asked Ski & Snowboard instructors for their January availability"
   },
   {
-   "at": "2026-12-13T15:00:00",
-   "role": "Program manager",
-   "action": "published",
-   "table_name": "assignments",
-   "summary": "Put Tatum Summit on TB - Sample Rehab Partners"
-  },
-  {
-   "at": "2026-12-13T15:30:00",
-   "role": "Program manager",
-   "action": "published",
-   "table_name": "assignments",
-   "summary": "Put Isle Sitzmark on Ski lesson \u00b7 B.B."
-  },
-  {
-   "at": "2026-12-14T07:40:00",
-   "role": "Staff member",
-   "action": "added",
-   "table_name": "confirmations",
-   "summary": "Confirmed: Ski & Snowboard shift \u00b7 supervisor AM/PM (Sun Dec 20)"
-  },
-  {
    "at": "2026-12-14T08:05:00",
    "role": "Staff member",
    "action": "proposed",
@@ -2151,6 +2167,7 @@
    "role": "Program manager",
    "action": "added",
    "table_name": "assignments",
+   "record_id": 2,
    "summary": "Draft: V12 on SS - Sample Transition Program"
   },
   {
@@ -2158,6 +2175,7 @@
    "role": "Program manager",
    "action": "added",
    "table_name": "assignments",
+   "record_id": 4,
    "summary": "Draft: Haven Telemark on Ski lesson \u00b7 B.A."
   },
   {
@@ -2166,20 +2184,6 @@
    "action": "added",
    "table_name": "horse_unavailable",
    "summary": "Pepper out on Tue Dec 15 (vet or farrier)"
-  },
-  {
-   "at": "2026-12-15T17:15:00",
-   "role": "Staff member",
-   "action": "added",
-   "table_name": "confirmations",
-   "summary": "Banks Corduroy can't make it: Snowboard lesson \u00b7 A.R. (Wed Dec 16)"
-  },
-  {
-   "at": "2026-12-15T18:00:00",
-   "role": "Staff member",
-   "action": "added",
-   "table_name": "confirmations",
-   "summary": "Hollis Granite can't make it: CY - Sample Community Club (Thu Dec 17)"
   }
  ],
  "availability_requests": [
@@ -2296,7 +2300,7 @@
    "note": null,
    "by_role": "Staff member",
    "status": "active",
-   "created_at": "2026-12-14T07:40:00"
+   "created_at": "2026-12-06T19:40:00"
   },
   {
    "event_id": "outlook:adventureschedule:10cc20743264ecc3",
@@ -2305,7 +2309,7 @@
    "note": "I could take another shift that week",
    "by_role": "Staff member",
    "status": "active",
-   "created_at": "2026-12-15T18:00:00"
+   "created_at": "2026-12-06T18:00:00"
   },
   {
    "event_id": "ski:a695ba0830630b69",
@@ -2314,7 +2318,7 @@
    "note": null,
    "by_role": "Staff member",
    "status": "active",
-   "created_at": "2026-12-15T17:15:00"
+   "created_at": "2026-12-06T17:15:00"
   }
  ]
 }

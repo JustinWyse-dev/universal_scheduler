@@ -184,7 +184,7 @@ def _duties_in_range(at) -> pd.DataFrame:
 
 def test_assignments_follows_my_programs_duties_kind_and_horses(run):
     at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [REC]})
-    assert [t.label for t in at.tabs][:4] == ["Needs someone", "Duties", "Drafts", "Change log"]  # no Horses
+    assert [t.label for t in at.tabs][:4] == ["Your changes", "Needs someone", "Duties", "Drafts"]  # no Horses
     duties = _tab(at, "Duties")
     [table] = [d.value for d in duties.dataframe]
     assert not table.empty and set(table["Program"]) == {REC}

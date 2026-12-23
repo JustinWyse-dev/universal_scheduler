@@ -10,7 +10,9 @@
   of its volunteer spots ("vol-added:<id>"; "vol-listed:<id>" too when the booking's note line names them
   already); they're never added to its staff, so they never show as its instructor or staff, and `on_it` /
   `on_mask` find their own spots for their own pages. Last, every lesson is marked again with who on it is
-  on time off (`away.mark`), so every page reads the same "No instructor, on time off".
+  on time off (`away.mark`), so every page reads the same "No instructor, on time off". A booking a published
+  assignment changed is tagged "changed:<id>" (a move "moved-from:<start/end>" too): `changes_on()` says what
+  changed, when and as which role, for the "✎ Changed in Roundup" mark (C.CHANGED_MARK_DAYS).
 - Weekly availability: `hours_on()` says when someone works on a day (their approved weekly pattern,
   minus approved time off, plus approved extra days). None means "no pattern on file": nothing is judged.
   `time_off()` and `off_during()`: approved time off (a part day counts only where it overlaps a booking).
@@ -49,12 +51,61 @@ VOL_LISTED_TAG = "vol-listed"
 # unless the note line names them too ("vol-listed"): then the spot the line had them in opens again.
 VOL_LEFT_TAG = "vol-left"
 VOLUNTEER = "volunteer"  # the assignment kind for a volunteer who picked up a spot (store.VOLUNTEER)
+# A published Roundup plan changed this booking: "changed:<assignment id>" (someone swapped in or added, a van, room,
+# horse or equipment put on it, a volunteer who picked up a spot, a new time). A move also says where it came from:
+# "moved-from:<start/end>" (span_text), the time before Roundup's first published move. A draft gets neither: it keeps
+# the "draft" tag. changes_on() says each change in words.
+CHANGED_TAG = "changed"
+MOVED_FROM_TAG = "moved-from"
 # What a person confirms (a shift, lesson, program, duty or training; not a meeting, time off or a booking).
 CONFIRM_TYPES = (*C.PROGRAM_EVENT_TYPES, "training", "duty", *C.SHIFT_LIKE_TYPES, "MOD", "on call")
 SOURCE = "roundup"
 MOVE = "move"  # an assignment kind: the event at a new time (value "start/end")
 KIND_COLUMN = {"staff": "staff", "horse": "equipment", "room": "rooms", "vehicle": "vehicles",
                "equipment": "equipment"}
+# Change this booking (views/edit.py) adds two kinds of its own, values of assignments.kind (no new column):
+# "<kind>_off" takes a person, room, vehicle, horse or equipment off a booking (value: who or what; nobody takes
+# their place), and "volunteers_needed" says how many volunteers it asks for now (value: the number; replaces: how
+# many it asked before), written into its "Interns/Volunteer:" note line, which needs.py counts from.
+OFF = "_off"
+VOLUNTEERS_NEEDED = "volunteers_needed"
+EDIT_KINDS = (MOVE, *(f"{k}{OFF}" for k in KIND_COLUMN), VOLUNTEERS_NEEDED)
+
+
+def off_kind(kind: str) -> str:
+    """The kind that takes a `kind` ("staff", "room" ...) off a booking: "staff_off"."""
+    return f"{kind}{OFF}"
+
+
+def taken_off(kind) -> str:
+    """The kind a "<kind>_off" assignment takes off ("staff"), or "" for any other kind."""
+    kind = str(kind or "")
+    base = kind[:-len(OFF)] if kind.endswith(OFF) else ""
+    return base if base in KIND_COLUMN else ""
+
+
+def with_volunteers_needed(notes: str, n: int) -> str:
+    """The note lines with the "Interns/Volunteer:" line asking for `n` volunteers: its "N needed" changed, or the
+    line added when it has none (n > 0). The rest of the line (who is listed) stays as it is."""
+    parts = [p for p in str(notes or "").split(" | ") if p.strip()] if str(notes or "").strip() else []
+    for i, part in enumerate(parts):
+        head, sep, value = part.partition(":")
+        if sep and people._HELPERS_HEAD_RE.match(head.strip()):
+            v = value.strip()
+            found = people._NEEDED_RE.search(v)
+            if found:
+                v = (v[:found.start(1)] + str(n) + v[found.end(1):]) if n else \
+                    (v[:found.start()] + v[found.end():]).strip(" ,;")
+            elif n:
+                v = f"{v}, {n} needed" if v else f"{n} volunteer{'s' if n != 1 else ''} needed"
+            if v:
+                parts[i] = f"{head.strip()}: {v}"
+            else:
+                del parts[i]
+            return " | ".join(parts)
+    if n:
+        parts.append(f"Interns/Volunteer: {n} volunteer{'s' if n != 1 else ''} needed")
+    return " | ".join(parts)
 FRAMES = ("assignments", "duties", "availability_patterns", "availability_exceptions", "horses",
           "horse_unavailable", "change_requests", "overrides", "staff_levels", "availability_requests",
           "availability_responses", "reviews", "rule_settings", "confirmations", "shift_offers", "offer_asks",
@@ -209,12 +260,15 @@ def stale_moves(events: pd.DataFrame, plans: Plans) -> list[dict]:
 
 def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None) -> pd.DataFrame:
     """The schedule with Roundup's assignments and duties in it. Events changed by a draft carry the
-    "draft" tag; `drafts_on(ev)` says what the drafts on an event are.
+    "draft" tag; `drafts_on(ev)` says what the drafts on an event are. Events a published assignment changed carry
+    "changed:<assignment id>" (a published move "moved-from:<start/end>" too); `changes_on` says what changed.
 
     An assignment with `replaces` takes that person's or resource's place (a swap: the old one comes off
     the event); kind "move" gives the event the new time in `value`, unless the booking's time changed in
     its source after the move was planned (`moved_in_source`): then the source's time stands. Duties go in
-    first, so an assignment on a duty shows on it too.
+    first, so an assignment on a duty shows on it too. A "<kind>_off" assignment takes that person or resource off
+    with nobody in their place, and "volunteers_needed" changes how many volunteers its note line asks for
+    (Change this booking, views/edit.py).
 
     A volunteer's assignment (kind "volunteer"; an older "staff" one naming a volunteer reads the same) fills
     one volunteer spot ("vol-added:<id>") and never goes in `staff`: a volunteer is never listed as an
@@ -248,11 +302,13 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
                 continue
             pos = out.index[i]
             old = "" if blank(a.get("replaces")) else str(a["replaces"])
+            was = None  # a move's time before it
             if a["kind"] == MOVE:
                 span = span_of(a["value"])
                 # The time it has here: the source's, or an earlier move's (moves go in the order made).
                 if span is None or moved_in_source(a, out.at[pos, "start"], out.at[pos, "end"]):
                     continue
+                was = (out.at[pos, "start"], out.at[pos, "end"])
                 out.at[pos, "start"], out.at[pos, "end"] = span
                 moved, what = True, str(a["value"])
             elif a["kind"] == VOLUNTEER or (a["kind"] == "staff" and a["value"] in vols):
@@ -263,6 +319,26 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
                     if people.on_helpers_line(str(out.at[pos, "notes"] or ""), names.get(a["value"], "")):
                         out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{VOL_LISTED_TAG}:{a['value']}"]
                 what = str(a["value"])
+            elif taken_off(a["kind"]):
+                # Taken off (Change this booking): nobody takes their place. Gone already (the source dropped
+                # them, or another change did): nothing to do.
+                base = taken_off(a["kind"])
+                col = KIND_COLUMN[base]
+                items = list(out.at[pos, col])
+                if a["value"] not in items:
+                    continue
+                out.at[pos, col] = [x for x in items if x != a["value"]]
+                if base == "staff" and pd.notna(out.at[pos, "staff_assigned"]) and out.at[pos, "staff_assigned"] > 0:
+                    out.at[pos, "staff_assigned"] = out.at[pos, "staff_assigned"] - 1
+                what = str(a["value"])
+            elif a["kind"] == VOLUNTEERS_NEEDED:
+                try:
+                    n = max(0, int(float(str(a["value"]))))
+                except (TypeError, ValueError):
+                    continue
+                notes = out.at[pos, "notes"]
+                out.at[pos, "notes"] = with_volunteers_needed("" if blank(notes) else str(notes), n)
+                what = str(n)
             else:
                 col = KIND_COLUMN.get(a["kind"])
                 if col is None:
@@ -285,13 +361,24 @@ def merge(events: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None = None)
                 out.at[pos, "tags"] = [*out.at[pos, "tags"], f"{DRAFT_TAG}:{a['kind']}:{what}"]
                 if DRAFT_TAG not in out.at[pos, "tags"]:
                     out.at[pos, "tags"] = [*out.at[pos, "tags"], DRAFT_TAG]
+            else:  # published: Roundup changed this booking (changes_on says what, when and as which role)
+                tags = [*out.at[pos, "tags"], f"{CHANGED_TAG}:{'' if blank(a.get('id')) else int(a['id'])}"]
+                if was is not None and not any(str(t).startswith(MOVED_FROM_TAG + ":") for t in tags):
+                    tags.append(f"{MOVED_FROM_TAG}:{span_text(*was)}")  # where the first move took it from
+                out.at[pos, "tags"] = tags
     out = out.sort_values("start", kind="stable").reset_index(drop=True) if moved else out
     return away.mark(_apply_declines(out, plans, staff), staff, off=_off_test(plans))
 
 
 def _tags_of(ev) -> list:
-    tags = ev.get("tags") if isinstance(ev, dict) else ev["tags"]
-    return list(tags) if isinstance(tags, (list, tuple)) else []
+    """An event's tags (a dict's or a row's: a list, or an array read back from a file); [] for one with none."""
+    tags = ev.get("tags") if hasattr(ev, "get") else ev["tags"]
+    if tags is None or isinstance(tags, (str, bytes, float, int)):
+        return []
+    try:
+        return list(tags)
+    except TypeError:
+        return []
 
 
 def on_it(ev, staff_id: str) -> bool:
@@ -420,7 +507,7 @@ def _apply_declines(out: pd.DataFrame, plans: Plans, staff: pd.DataFrame | None)
 
 
 def is_draft(ev) -> bool:
-    return DRAFT_TAG in (ev.get("tags") if isinstance(ev, dict) else ev["tags"])
+    return DRAFT_TAG in _tags_of(ev)
 
 
 def drafts_on(ev) -> list[tuple[str, str]]:
@@ -439,6 +526,142 @@ def draft_ids(events: pd.DataFrame) -> set[str]:
     if events.empty:
         return set()
     return set(events.loc[events["tags"].apply(lambda t: DRAFT_TAG in t), "event_id"])
+
+
+# ---------------------------------------------------------------------------
+# What published plans changed: "✎ Changed in Roundup" on the Calendar, Home, My schedule and the boards
+# ---------------------------------------------------------------------------
+def changed_ids(ev) -> list[int]:
+    """The published assignments that changed this booking (its "changed:<id>" tags), in the order laid on."""
+    out = []
+    for t in _tags_of(ev):
+        head, sep, tail = str(t).partition(":")
+        if sep and head == CHANGED_TAG and tail.isdigit():
+            out.append(int(tail))
+    return out
+
+
+def is_changed(ev) -> bool:
+    """Did a published Roundup plan change this booking (whenever it was)? changes_on says when."""
+    return any(str(t).startswith(CHANGED_TAG + ":") for t in _tags_of(ev))
+
+
+def moved_from(ev) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+    """The time a published move took this booking from (its source's), or None."""
+    for t in _tags_of(ev):
+        if str(t).startswith(MOVED_FROM_TAG + ":"):
+            return span_of(str(t).split(":", 1)[1])
+    return None
+
+
+def _assignment_index(plans: Plans) -> dict[int, dict]:
+    """assignment id -> its row, worked out once per Plans (kept in its __dict__, as answers are)."""
+    found = plans.__dict__.get("_assignment_index")
+    if found is None:
+        a = plans.assignments
+        found = ({int(r["id"]): r for r in a.to_dict("records") if not blank(r.get("id"))}
+                 if a is not None and not a.empty and "id" in a.columns else {})
+        plans.__dict__["_assignment_index"] = found
+    return found
+
+
+def applied(ev, plans: Plans | None) -> list[dict]:
+    """The published assignments that changed this booking (changed_ids), as rows, in the order laid on."""
+    if plans is None:
+        return []
+    index = _assignment_index(plans)
+    return [index[i] for i in dict.fromkeys(changed_ids(ev)) if i in index]
+
+
+def draft_moves(ev) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """The new times draft moves give this booking ("draft:move:<start/end>" tags), in the order laid on."""
+    found = [span_of(str(t).split(":", 2)[2]) for t in _tags_of(ev) if str(t).startswith(f"{DRAFT_TAG}:{MOVE}:")]
+    return [s for s in found if s is not None]
+
+
+def _stamp(text) -> pd.Timestamp | None:
+    """A stored time (ISO, on Utah's clock, as store._now writes it) as a plain Timestamp; None when blank."""
+    if blank(text):
+        return None
+    try:
+        t = pd.Timestamp(str(text))
+    except (TypeError, ValueError):
+        return None
+    return t.tz_localize(None) if t.tzinfo is not None else t
+
+
+def when_words(at: pd.Timestamp | None, now=None) -> str:
+    """When a change took effect: "10:45 AM" on the day of `now`, else "Mon Dec 21, 4:10 PM"; "" when not known."""
+    if at is None:
+        return ""
+    from .rules import fmt_time
+    if now is not None and at.date() == pd.Timestamp(now).date():
+        return fmt_time(at)
+    return f"{at:%a %b} {at.day}, {fmt_time(at)}"
+
+
+def change_words(a: dict, names: dict | None = None, volunteers=(), moved: tuple | None = None) -> str:
+    """One published assignment in words: "Emery P. in place of Wren G.", "Van 03 added", "Moved from 12:00 PM"
+    (the old day too when it was another: "Moved from Mon Dec 21, 12:00 PM"), "A volunteer picked up a spot". A
+    person is their first name and initial; a volunteer is never named. `moved`: the booking's time now (start,
+    end), for a move."""
+    names = names or {}
+    kind, value = str(a.get("kind") or ""), str(a.get("value") or "")
+    old = "" if blank(a.get("replaces")) else str(a["replaces"])
+    if kind == MOVE:
+        was = span_of(old)
+        if was is None:
+            return "Moved in Roundup"
+        from .rules import fmt_time
+        same_day = moved is not None and pd.Timestamp(moved[0]).date() == was[0].date()
+        return f"Moved from {fmt_time(was[0]) if same_day else f'{was[0]:%a %b} {was[0].day}, {fmt_time(was[0])}'}"
+    if kind == VOLUNTEER or value in volunteers:
+        return "A volunteer picked up a spot"
+    if kind == VOLUNTEERS_NEEDED:
+        return f"{value} volunteer{'' if value == '1' else 's'} needed now" + (f" (was {old})" if old else "")
+
+    def name(x: str) -> str:
+        if x in volunteers:
+            return "a volunteer"
+        full = names.get(x, x)
+        return people.short_name(full) if "staff" in (kind, taken_off(kind)) else str(full)
+    if taken_off(kind):
+        gone = name(value)
+        return f"{gone[:1].upper()}{gone[1:]} taken off"
+    new = name(value)
+    new = new[:1].upper() + new[1:]
+    return f"{new} in place of {name(old)}" if old else f"{new} added"
+
+
+def changes_on(ev, plans: Plans, names: dict | None = None, now=None, days: float | None = None,
+               published: dict | None = None, volunteers=()) -> list[tuple[str, str, str]]:
+    """What published Roundup plans changed on this booking, newest first: [(what, when, role)] in words
+    ("Emery P. in place of Wren G.", "10:45 AM", "Program manager"). When a change took effect is when it was
+    published (`published`: assignment id -> (time, role), from the audit log's "published" lines), else when it
+    was saved. With `now`, only the changes of the last `days` (C.CHANGED_MARK_DAYS) and none dated after `now`:
+    the mark goes after that. A volunteer is never named (`volunteers`: their ids)."""
+    ids = changed_ids(ev)
+    if not ids or plans is None:
+        return []
+    index, published = _assignment_index(plans), published or {}
+    days = C.CHANGED_MARK_DAYS if days is None else days
+    now = pd.Timestamp(now) if now is not None else None
+    found = []
+    for aid in dict.fromkeys(ids):
+        a = index.get(aid)
+        if a is None:
+            continue
+        at, role = published.get(aid, (None, ""))
+        at = _stamp(at)
+        if at is None or (now is not None and at > now):
+            at, role = _stamp(a.get("created_at")), ""
+        role = role or str(a.get("created_by_role") or "")
+        if now is not None and (at is None or at > now or now - at > pd.Timedelta(days=days)):
+            continue
+        moved = (ev.get("start"), ev.get("end")) if isinstance(ev, dict) else (ev["start"], ev["end"])
+        found.append((at, change_words(a, names, set(volunteers), moved), when_words(at, now), role))
+    found.sort(key=lambda x: x[0] or pd.Timestamp.min, reverse=True)
+    return [(what, when, role) for _, what, when, role in found]
 
 
 def draft_violations(violations: pd.DataFrame, events: pd.DataFrame) -> pd.DataFrame:

@@ -4,10 +4,11 @@ Top to bottom: the bottom line (how many conflicts are yours to decide, which to
 another team: rulesettings.yours, the menu's count too), the dates and filters with the counts, then one card
 per rule hit that leads with what to do, by when and who decides. A staff member's own hit about their hours is
 said to them ("outside the hours you gave"); a rule NAC hasn't confirmed yet names no source on its cards.
-Each card shows the bookings involved ("Fix it" opens the Assign pop-up with the person or resource in
-the conflict already picked to be replaced), ready-made fixes worked out from Roundup's own data ("Ways
-to fix it": one click adds the fix as a draft, or for Leadership publishes it at once, store.AT_ONCE;
-roundup/fixes.py), and the review buttons: I'm on it, Not
+Each card shows the bookings involved ("Fix it" opens the Assign pop-up, views/fill.py, with the person or
+resource in the conflict already picked to be replaced and this hit's ready-made fixes first), ready-made fixes
+worked out from Roundup's own data ("Ways to fix it": a program manager's Assign and publish or Save as a draft,
+as the Assign form has them; Leadership's one click publishes it at once, store.AT_ONCE; a fix that breaks a
+conflict itself only as a draft; roundup/fixes.py), and the review buttons: I'm on it, Not
 a problem, Approve as an exception, Reopen. A review that saw the hit otherwise (other bookings, times or
 numbers) no longer stands: the card says "Changed since it was reviewed" and it counts again. A hit left only
 because a published move hasn't reached a copy of the booking in another system, and gone once that copy has
@@ -17,8 +18,8 @@ standing exceptions. Who may press what is narrow, and decided in roundup/rulese
 runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
 
 Every change goes through the store (rights checked, kept in the change log). Nothing here writes to
-Outlook or Salesforce: fixes are Roundup drafts until someone publishes them on Assignments (Leadership's are
-published at once: its yes is the last word).
+Outlook or Salesforce: a fix is a Roundup draft until someone publishes it (Assign and publish here, or on
+Assignments; Leadership's are published at once: its yes is the last word).
 """
 from __future__ import annotations
 
@@ -332,34 +333,19 @@ def _counts_html(counts: dict[str, int]) -> str:
 # One card
 # ---------------------------------------------------------------------------
 def _fix_kind(rule_id: str) -> str:
-    """Which part of the Assign pop-up "Fix it" opens on."""
-    if rule_id in rules.STAFF_RULES:
-        return "staff"
-    if rule_id == "vehicle_double_booked":
-        return "vehicle"
-    if rule_id == "room_double_booked":
-        return "room"
-    return "horse" if rule_id.startswith("horse_") else ""
+    """Which part of the Assign pop-up "Fix it" opens on (fixes.fix_kind)."""
+    return fixes.fix_kind(rule_id)
 
 
 def _replaces(v: dict, ev: dict, kind: str, ctx: ui.Context) -> str:
-    """The person or resource in the conflict, as the event lists it (the pop-up's "Instead of")."""
-    if kind == "staff":
-        sid = fixes.person_id(v["subject"], ev, ctx.snap.staff)
-        return sid if sid and sid in (ev.get("staff") or []) else ""
-    if kind == "horse":
-        return v["subject"] if v["subject"] in (ev.get("equipment") or []) else ""
-    column = planning.KIND_COLUMN.get(kind)
-    if not column:
-        return ""
-    lookup = rules.resource_lookup(ctx.snap.resources)
-    rid = lookup.get(v["subject"], v["subject"])
-    return next((t for t in ev.get(column) or [] if lookup.get(t, t) == rid), "")
+    """The person or resource in the conflict, as the event lists it (the pop-up's "Instead of"; fixes.replaces_of)."""
+    return fixes.replaces_of(v, ev, kind, ctx.snap.staff, ctx.snap.resources)
 
 
-def _fix_it(event_id: str, kind: str, replaces: str) -> None:
-    ui._close_details()  # one pop-up at a time
-    assign._open_assign(event_id, kind, replaces)
+def _fix_it(event_id: str, kind: str, replaces: str, why: str = "", hit: str = "") -> None:
+    """Fix it (a callback): the Assign pop-up over Conflicts (views/fill.py), on the one in the conflict to be
+    replaced, why in words, this hit's ready-made fixes for the booking first among its picks."""
+    assign._open_assign(event_id, kind, replaces, why, page=PAGE, hit=hit)
 
 
 def _evidence(v: dict, ctx: ui.Context, h: str) -> None:
@@ -370,12 +356,16 @@ def _evidence(v: dict, ctx: ui.Context, h: str) -> None:
         c1.markdown(ui.event_line(ev, ctx) + f"<div class='rb-muted' style='font-size:.82rem'>"
                     f"{_t(ui.source_label(ev))}</div>", unsafe_allow_html=True)
         with c2.container(horizontal=True, gap="small"):
-            if kind and ctx.can("assignments") and ev.get("event_type") != "time off":
+            # Never on time off, nor on a closure: the booking in the closed room moves, the closure never does.
+            if kind and ctx.can("assignments") and ev.get("event_type") not in ("time off", rules.CLOSURE):
                 k = ui.wkey("fixit", h, eid)
+                repl = _replaces(v, ev, kind, ctx)
                 st.button("Fix it", key=k, icon=":material/build:", on_click=_fix_it,
-                          args=(eid, kind, _replaces(v, ev, kind, ctx)),
-                          help="Opens Assign with the one in this conflict picked to be replaced: pick who or "
-                               "what takes over, then assign and publish it or save it as a draft.")
+                          args=(eid, kind, repl, fixes.why_of(v, kind, repl, ctx.snap.staff) if repl else "",
+                                str(v["key"])),
+                          help="Opens Assign with the one in this conflict picked to be replaced and the best "
+                               "picks first: pick who or what takes over, then assign and publish it or save it "
+                               "as a draft.")
                 ui.name_button(k, f"Fix it: {ev['title']}")
             k = ui.wkey("det", h, eid)
             st.button("Details", key=k, on_click=ui.open_details, args=([eid], PAGE), icon=":material/open_in_new:",
@@ -417,12 +407,13 @@ def _title(v: dict) -> str:
     return v["head"]
 
 
-def _remember(v: dict, h: str, pos: int, kind: str, msg: str) -> None:
-    """Keep what a click just did to a hit, for its card or its stand-in, while the dates and filters stay."""
+def _remember(v: dict, h: str, pos: int, kind: str, msg: str, shows: tuple | None = None) -> None:
+    """Keep what a click just did to a hit, for its card or its stand-in, while the dates and filters stay. `shows`:
+    (event ids, staff ids, draft) of a ready-made fix, for the links under its line (_shows)."""
     just = st.session_state.setdefault(JUST, {})
     just.pop(v["key"], None)  # the newest last
     just[v["key"]] = {"h": h, "pos": pos, "kind": kind, "msg": msg, "title": _title(v),
-                      "view": st.session_state.get(VIEW)}
+                      "view": st.session_state.get(VIEW), "shows": shows}
     while len(just) > JUST_MAX:
         just.pop(next(iter(just)))
 
@@ -438,11 +429,12 @@ def _at_once(ctx: ui.Context, f: fixes.Fix) -> bool:
 
 
 def _apply(ctx: ui.Context, f: fixes.Fix, titles: tuple[str, ...], why: str, hit: dict | None, h: str,
-           pos: int, where: str) -> None:
+           pos: int, where: str, publish: bool = False) -> None:
     """Add a fix's rows the same way the Assign pop-up does (a callback): as drafts, or published at once
-    (_at_once) through assign.publish_drafts, which closes the offers they fill. On a card, what it did stays
-    with the card, or in its place if the change settles the hit; elsewhere it's said at `where`."""
-    role, now = ctx.view.role, _at_once(ctx, f)
+    (`publish`: Assign and publish, or Leadership's one click, _at_once) through assign.publish_drafts, which
+    closes the offers they fill; never one that breaks a conflict itself. On a card, what it did stays with the
+    card, or in its place if the change settles the hit; elsewhere it's said at `where`."""
+    role, now = ctx.view.role, bool(publish) and ctx.can("publish") and not f.breaks_conflict
     try:
         ids = [ctx.store.add("assignments", role, f"Draft from Conflicts ({why}): {f.label} on {title}",
                              created_by_role=role, status="draft", **row) for row, title in zip(f.rows, titles)]
@@ -452,10 +444,14 @@ def _apply(ctx: ui.Context, f: fixes.Fix, titles: tuple[str, ...], why: str, hit
         assign.note(str(e), where or f"cc-{h}", ok=False)
         return
     done = f.done.replace(fixes.SAVED, fixes.PUBLISHED) if now else f.done
+    # Where it shows, as links under the line (ui.where_it_shows): the Calendar on its day, the person's week, Open
+    # needs while a need is left; a draft: the Calendar and Review the draft (Assignments → Drafts).
+    shows = ([str(r["event_id"]) for r in f.rows], [str(r["value"]) for r in f.rows if r.get("kind") == "staff"],
+             not now)
     if hit is not None:
-        _remember(hit, h, pos, "fix", done)
+        _remember(hit, h, pos, "fix", done, shows)
     else:
-        assign.note(done, where)
+        assign.note(done, where, shows=shows)
 
 
 def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: str, hit: dict | None = None,
@@ -471,7 +467,8 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
                "horses and time blocks. " + (
                    "Each one is published as you pick it, in Roundup only (one that would break a conflict itself "
                    "is saved as a draft)." if publishes_at_once(ctx.view.role) else
-                   "Each one adds a draft in Roundup only; publish it from Assignments."))
+                   "Assign and publish puts one in place now, in Roundup only; Save as a draft keeps it for "
+                   "Assignments → Drafts (one that would break a conflict itself is only a draft)."))
     if not can:
         st.caption(f"Viewing as {ctx.view.role}: a program manager or Leadership puts these in place.")
     for i, f in enumerate(found):
@@ -479,21 +476,46 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
         k = f"fix-{key}-{i}"
         titles = tuple(ctx.by_id[r["event_id"]]["title"] if r["event_id"] in ctx.by_id else r["event_id"]
                        for r in f.rows)
-        st.button(f.label, key=k, type="primary" if best else "secondary", icon=":material/add_task:",
-                  disabled=not can, help=("Puts this in place now: on everyone's Home and the Calendar. Nothing "
-                                          "changes in Outlook or Salesforce." if _at_once(ctx, f) else
-                                          "Adds this as a draft. Nothing changes in Outlook or Salesforce."),
-                  on_click=_apply, args=(ctx, f, titles, why, hit, key, pos, where))
-        ui.name_button(k, f"{f.label}: {why}")
-        if f.breaks:
-            sort = "a conflict" if f.breaks_conflict else "a check"
-            breaks = f"{WARN if f.breaks_conflict else INFO} What it would break: {', '.join(f.breaks)} ({sort})."
-        else:
-            breaks = f"{OK} What it would break: nothing."
-        partial = "" if f.solves else f" {INFO} It helps, but doesn't settle this on its own."
-        st.markdown(f"<div class='rb-way{' rb-way-best' if best else ''}'>{html.escape(f.changes)}"
-                    f"<span class='rb-way-breaks'>{html.escape(breaks + partial)}</span></div>",
-                    unsafe_allow_html=True)
+        args = (ctx, f, titles, why, hit, key, pos, where)
+        # The same buttons as the Assign form (assign.save_buttons): a program manager's Assign and publish and
+        # Save as a draft; Leadership's one click is published at once (store.AT_ONCE); a draft only when the fix
+        # breaks a conflict itself.
+        with ui.decision_row(_way_html(f, best), f"way-{key}-{i}"):
+            if f.breaks_conflict or not ctx.can("publish"):
+                label = "Add as a draft anyway" if f.breaks_conflict else "Add as a draft"
+                st.button(label, key=k, type="secondary", icon=":material/add:", disabled=not can, on_click=_apply,
+                          args=(*args, False), help="Drafts show only to people who plan; publish them on "
+                                                    "Assignments → Drafts. Nothing changes in Outlook or Salesforce.")
+                ui.name_button(k, f"{label}: {f.label}, {why}")
+            elif _at_once(ctx, f):
+                ui.action_button("publish", "Assign and publish", k, f"Assign and publish: {f.label}, {why}",
+                                 disabled=not can, on_click=_apply, args=(*args, True), help=AT_ONCE_HELP)
+            else:
+                ui.action_button("publish", "Assign and publish", f"pub-{key}-{i}",
+                                 f"Assign and publish: {f.label}, {why}", disabled=not can, on_click=_apply,
+                                 args=(*args, True), help=AT_ONCE_HELP)
+                st.button("Save as a draft", key=k, icon=":material/edit_note:", disabled=not can, on_click=_apply,
+                          args=(*args, False), help="Only people who plan see a draft until it's published on "
+                                                    "Assignments → Drafts. Nothing changes in Outlook or Salesforce.")
+                ui.name_button(k, f"Save as a draft: {f.label}, {why}")
+
+
+AT_ONCE_HELP = "Puts this in place now: on everyone's Home and the Calendar. Nothing changes in Outlook or Salesforce."
+
+
+def _way_html(f: fixes.Fix, best: bool) -> str:
+    """One ready-made fix in words: what it is ("Move to Van 14", the first that settles it and breaks nothing
+    marked Best fit), what it changes, then what it would break."""
+    if f.breaks:
+        sort = "a conflict" if f.breaks_conflict else "a check"
+        breaks = f"{WARN if f.breaks_conflict else INFO} What it would break: {', '.join(f.breaks)} ({sort})."
+    else:
+        breaks = f"{OK} What it would break: nothing."
+    partial = "" if f.solves else f" {INFO} It helps, but doesn't settle this on its own."
+    mark = f"<span class='rb-muted'>{ui.NBSP}· Best{ui.NBSP}fit</span>" if best else ""
+    return (f"<div class='rb-way{' rb-way-best' if best else ''}'><strong>{html.escape(ui.keep_together(f.label))}"
+            f"</strong>{mark}<div>{html.escape(f.changes)}</div>"
+            f"<span class='rb-way-breaks'>{html.escape(breaks + partial)}</span></div>")
 
 
 def _sees_fixes(ctx: ui.Context) -> bool:
@@ -710,10 +732,21 @@ def _holds(j: dict, r: dict | None) -> bool:
     return j["kind"] not in _AFTER or r["bucket"] in _AFTER[j["kind"]]
 
 
-def _said(j: dict | None) -> None:
-    """What a click just did, on the card it was made on (between its buttons and "Rule from")."""
+def _said(j: dict | None, ctx: ui.Context | None = None, draft: bool = False) -> None:
+    """What a click just did, on the card it was made on (between its buttons and "Rule from"), with the links to
+    where a ready-made fix shows (_shows). `draft`: the card links to its draft already."""
     if j is not None:
         st.markdown(assign.done_html(j["msg"]), unsafe_allow_html=True)
+        _shows(j, ctx, skip=("assign",) if draft else ())
+
+
+def _shows(j: dict, ctx: ui.Context | None, skip=()) -> None:
+    """Under what a ready-made fix did: where it shows now (ui.where_it_shows, from the schedule with it in): "See it
+    on the Calendar (Thu Dec 31)", the person's week, Open needs while a need is left, or for a draft "Review the
+    draft". Links to the pages in `skip` are left out."""
+    if ctx is not None and j.get("shows"):
+        links = [x for x in ui.where_it_shows(ctx, *j["shows"]) if x[1] not in skip]
+        ui.draw_links(links, f"cc-{j['h']}")
 
 
 def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
@@ -723,6 +756,7 @@ def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
     with st.container(border=True, key=f"ccjust-{j['h']}"):
         st.markdown(f"<div class='rb-ok rb-done'>{icons.icon('ok')}<span><strong>{_t(j['title'])}"
                     f"</strong> · {_t(j['msg'])}</span></div>", unsafe_allow_html=True)
+        _shows(j, ctx)  # a ready-made fix: where it shows now
         if r is not None and ctx.store is not None and j["kind"] in ("in_hand", "not_a_problem", "approved"):
             with st.container(horizontal=True, gap="small", key=f"ccjustact-{j['h']}"):
                 scope = _scope(r, ctx)
@@ -777,7 +811,7 @@ def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None
         if sev in ("conflict", "check") and not waiting:
             _ways_to_fix(v, ctx, h, pos)
         _actions(v, ctx, h, pos)
-        _said(j)
+        _said(j, ctx, draft)
         assign.show_done(f"cc-{h}")  # a refusal, said where it was asked
         # Where the rule comes from, only once NAC has confirmed it: a rule still to confirm says so on the Rules
         # tab, not on every card.
@@ -1153,7 +1187,7 @@ def _needs_person(ev: dict | None, ctx: ui.Context) -> bool:
 
 def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
     ui.section("Needs attention")  # the h2 its "Ways to fix it" h3s sit under
-    assign.show_done("attn")  # what a ready-made fix below just added (its booking may have left the list)
+    assign.show_done("attn", ctx)  # what a ready-made fix below just added (its booking may have left the list)
     if attention.empty:
         st.info("Nothing is flagged as not staffed, overbooked or missing from the ski sheet in this range.")
         return
@@ -1265,8 +1299,8 @@ def render(ctx: ui.Context) -> None:
                                 key="conf_show", help=SHOW_HELP) or ["To review"]
     st.caption("Fixes you pick here are published at once, in Roundup only (one that would break a conflict itself "
                "is saved as a draft). Nothing here changes Outlook or Salesforce." if publishes_at_once(ctx.view.role)
-               else "Fixes made here are drafts in Roundup until someone publishes them on Assignments. Nothing here "
-                    "changes Outlook or Salesforce.")
+               else "Fixes you pick here are published when you choose Assign and publish, or kept as drafts for "
+                    "Assignments, in Roundup only. Nothing here changes Outlook or Salesforce.")
 
     if (first, last) != chosen[:2]:  # never expected: the dates drawn aren't the ones their state said
         items = _items(all_v, ctx, first, last, today, now)
@@ -1335,5 +1369,4 @@ def render(ctx: ui.Context) -> None:
             # On the page the agenda sits under the page's own title, so its headings move down a level.
             shown_md = "\n".join(("#" + line) if line.startswith("#") else line for line in md.splitlines())
             st.markdown(shown_md.replace("$", "\\$"))
-    assign.assign_dialog_if_asked(ctx)
-    ui.show_details(ctx, PAGE)
+    ui.show_details(ctx, PAGE)  # the one pop-up: Details, or Assign from Fix it (views/fill.py)

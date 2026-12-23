@@ -52,6 +52,18 @@ class FakeCtx:
         return readiness.status_of(ev, {"v-robin", "v-kit"})
 
 
+class ChangedCtx(FakeCtx):
+    """FakeCtx where published Roundup plans changed some bookings lately (ui.Context.changes)."""
+
+    def __init__(self, changed=(), **kw):
+        super().__init__(**kw)
+        self.changed = set(changed)
+
+    def changes(self, ev):
+        return [("Wren G. in place of Sawyer T.", "10:45 AM", "Program manager")] if ev["event_id"] in self.changed \
+            else []
+
+
 def ev(event_id="e1", hours=(9, 12), day=TUE, **kw):
     base = {"event_id": event_id, "cal": "ski", "source": "ski_schedule", "event_type": "individual lesson",
             "status": "confirmed", "title": "Ski lesson · J.Q.", "notes": "", "staff": ["s-sawyer"],
@@ -285,11 +297,38 @@ def test_chips_count_what_is_on_screen():
     recs = [ev("a"), ev("a2"), ev("b", **NOBODY), ev("c", notes="Volunteers: 1 more needed"),
             ev("van", event_type="vehicle"), ev("x", status="cancelled")]
     counts = cv.chip_counts(recs, FakeCtx(conflicts={"b", "van"}))
-    assert counts == {NO_INSTRUCTOR: 1, NEEDS: 1, "conflict": 2, READY: 2, UNKNOWN: 0, CANCELLED: 1}
+    assert counts == {NO_INSTRUCTOR: 1, NEEDS: 1, "conflict": 2, READY: 2, UNKNOWN: 0, CANCELLED: 1, cv.CHANGED: 0}
     assert [cv.chip_phrase(k, n) for k, n in counts.items() if n] == [
         "✕ 1 needs an instructor", "! 1 needs people", f"{WARN} 2 with a conflict", "✓ 2 ready", "– 1 cancelled"]
     assert cv.chip_phrase(NEEDS, 3) == "! 3 need people" and cv.chip_phrase(UNKNOWN, 2) == "? 2 staffing unknown"
     assert cv.chip_phrase(NO_INSTRUCTOR, 2) == "✕ 2 need an instructor"
+    # Changed in Roundup lately (ui.changes): its own chip, last, counted besides the card's status.
+    changed = cv.chip_counts(recs, ChangedCtx(changed={"a", "b"}, conflicts={"b", "van"}))
+    assert changed == {**counts, cv.CHANGED: 2}
+    assert cv.chip_phrase(cv.CHANGED, 2) == "✎ 2 changed in Roundup"
+
+
+def test_a_changed_card_is_marked_and_its_hover_text_says_what_changed():
+    ctx = ChangedCtx(changed={"e1"})
+    for view in ("Day", "Work week", "Week", "Month"):
+        card = cv._fc_event(ev(), ctx, False, ui.LIGHT, view)
+        assert "rb-changed" in card["classNames"] and "rb-draft" not in card["classNames"]
+        plain = cv._fc_event(ev("e2"), ctx, False, ui.LIGHT, view)
+        assert "rb-changed" not in plain["classNames"]
+    assert cv._fc_event(ev(), ctx, False, ui.LIGHT, "Agenda")["title"].endswith("· ✎ Changed in Roundup")
+    peek = cv.peek_text(ev(), ctx)
+    assert peek.splitlines()[-1] == "✎ Changed in Roundup: Wren G. in place of Sawyer T. · 10:45 AM"
+    assert "Changed in Roundup" not in cv.peek_text(ev("e2"), ctx)
+    # A draft on it (tagged by planning.merge) is a draft first: dotted, "✎ Draft", never "Changed in Roundup".
+    draft = ev(tags=["draft", "draft:staff:s-sawyer"])
+    card = cv._fc_event(draft, ctx, False, ui.LIGHT, "Week")
+    assert "rb-draft" in card["classNames"] and "rb-changed" not in card["classNames"]
+    assert "✎ Draft" in card["title"] and "Changed in Roundup" not in cv.peek_text(draft, ctx)
+    assert list(cv.only(pd.DataFrame([ev(), ev("e2"), draft]), {cv.CHANGED}, ctx)["event_id"]) == ["e1"]
+    # A room on it that its place doesn't name shows on the card and in its hover text.
+    roomy = ev("e3", rooms=["Board Room"])
+    assert "Board Room" in cv._fc_event(roomy, FakeCtx(), False, ui.LIGHT, "Week")["title"]
+    assert "Board Room" in cv.peek_text(roomy, FakeCtx())
 
 
 def test_an_empty_agenda_says_when_the_chips_hide_everything():
@@ -322,6 +361,10 @@ def test_each_chip_looks_like_the_cards_it_counts():
     assert "2px solid var(--st-cancelled-mark)" in css and "nth-of-type(5)" not in css
     assert "button[data-selected]" in css  # a picked chip gets a ring, not only a color
     assert set(cv.CHIP_LOOK) == set(cv.CHIPS)
+    changed = cv.legend_css([READY, cv.CHANGED])
+    assert ("button:nth-of-type(2) { background: var(--st-changed-fill) !important; color: var(--st-changed-text) "
+            "!important; border: 2px solid var(--st-changed-border)") in changed
+    assert "--st-changed-fill:#E6ECF0;" in theme.css_vars(False, False, ui.LIGHT["card"], ui.LIGHT["ink"])
 
 
 def test_the_chips_replace_the_problems_only_switch_and_the_key():

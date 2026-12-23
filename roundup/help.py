@@ -63,8 +63,12 @@ HELP: dict[str, Help] = {
     "calendar": Help(
         "What is on, when and where, on every calendar you pick.",
         ("Pick the calendars and the view: Day, Work week, Week, Month or Agenda.",
-         "Click an event for who is on it and what it still needs."),
-        "The shared Outlook calendars and Salesforce bookings, as of the time in the header."),
+         "Click an event for who is on it and what it still needs.",
+         "Program managers and Leadership change a booking from its details: click When, Where or Teaching, "
+         "or Change this booking for several at once. On a computer, drag it to a new time in Day, Work week "
+         "or Week."),
+        "The shared Outlook calendars and Salesforce bookings, as of the time in the header, plus changes made in "
+        "Roundup. A change made in Roundup is saved in Roundup only: someone changes Outlook or Salesforce too."),
     "programs": Help(
         "Each program's day and week: lessons, instructors, volunteers and horses.",
         ("Pick a program.",

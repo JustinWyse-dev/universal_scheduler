@@ -264,6 +264,15 @@ def _cell(text: str, cal: str = "", cls: str = "", small: str = "", tip: str = "
                 words.append("Conflict")
             else:
                 small = " · ".join(x for x in ("\u26a0\ufe0e Conflict", small) if x)
+        # Published Roundup plans changed it lately (ui.changes; a draft keeps its own look): a small mark, last,
+        # so it is the first thing a narrow cell can do without.
+        if any(ui.changes(ctx, ctx.by_id[i]) for i in dict.fromkeys([*ids, *ctx.kept_ids(ids)]) if i in ctx.by_id):
+            cls += " rb-changed"
+            if marks_only:
+                marks.append(ui.CHANGED_MARK)
+                words.append(ui.CHANGED_WORDS)
+            else:
+                small = " · ".join(x for x in (small, ui.CHANGED_LABEL) if x)
         if marks:  # the status's mark (and with marks_only the conflict's), never on a line of its own
             text = "\u00a0".join([*marks, text])
     sub = f"<small>{html.escape(ui.keep_counts(small))}</small>" if small else ""
@@ -1467,7 +1476,9 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
         table = pd.DataFrame({
             "Date": visits["start"].dt.date, "Day": visits["start"].dt.strftime("%a"),
             "Time": [rules.fmt_range(s, e) for s, e in zip(visits["start"], visits["end"])],
-            "School": visits["group_name"], "Level": visits["tags"].apply(lambda t: ", ".join(t)),
+            "School": visits["group_name"],
+            # The district's level only: Roundup's own tags (a draft, "changed:<id>") are never words on screen.
+            "Level": visits["tags"].apply(lambda t: ", ".join(x for x in t if x in ("Elementary", "Middle", "High"))),
             "Programs": visits["program"], "Codes": visits["program_code"],
             "Status": visits["status"].map(ui.status_text), "Notes": visits["notes"]})
         key = f"school-term-{ui.nonce('schoolterm')}"

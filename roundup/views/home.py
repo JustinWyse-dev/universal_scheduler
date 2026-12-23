@@ -43,7 +43,7 @@ from .. import help as page_help
 from .. import avail, away, barncat, icons, offers, overlay, overview, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from .. import store as rstore
-from . import answer, offer
+from . import answer, assign, offer
 from .my_schedule import UNMATCHED, given_up
 from .programs import _cell
 
@@ -174,6 +174,20 @@ def can_offer_now(ctx: ui.Context, event_id: str) -> bool:
                                   for k, _ in offers.offerable(ev))
 
 
+def _hand_of(ctx: ui.Context, t: todo.Todo) -> str:
+    """The one person who said "I can take this" on a To do's booking ("Assign Sky L. to …", todo._hands), picked
+    when the Assign pop-up opens; "" for any other row, or with several."""
+    if not t.key.startswith("hands-") or ctx.store is None:
+        return ""
+    from . import callout
+    up = callout.hands(ctx.store, t.event_ids[0])
+    ev = ctx.by_id.get(t.event_ids[0])
+    ids = [] if up.empty or ev is None else [
+        s for s in dict.fromkeys(up.loc[up["kind"].isin(STAFFING), "staff_id"].astype(str))
+        if s not in planning.declined_by(ev) and not planning.on_it(ev, s)]
+    return ids[0] if len(ids) == 1 else ""
+
+
 def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
     """Where to do it: Pick it up, Confirm and Can't make it right here, or a button to the page that does it.
     What an answer did then shows in this row's place (`spot`: the list, the row and its to-do)."""
@@ -191,12 +205,15 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
         st.button(label, key=f"{k}-see", type="tertiary", icon=":material/open_in_new:",
                   on_click=ui.open_details, args=(list(t.event_ids), PAGE, heading))
         ui.name_button(f"{k}-see", f"{label}: {t.title}")
-    if t.action == "assign" and len(t.event_ids) == 1 and ui.PAGES.get("needs") is not None \
-            and can_offer_now(ctx, t.event_ids[0]):
-        # Find someone from what's open now: Open needs works out the need afresh and lists who is free
-        # now (never someone who said they can't make it), to offer it to or assign.
-        st.page_link(ui.PAGES["needs"], label=t.label or "Find someone", icon=_PAGE_ICONS["needs"],
-                     query_params={"offer": t.event_ids[0]})
+    if t.action == "assign" and len(t.event_ids) == 1 and ctx.can("assignments") and t.event_ids[0] in ctx.by_id:
+        # One booking: the Assign pop-up over Home (views/fill.py), on what it needs now, worked out afresh, the
+        # best people first (never someone who said they can't make it); one who said they can take it picked.
+        # Several bookings keep their link to Assignments' Needs someone (?ids=).
+        from . import assign
+        label = t.label or "Find someone"
+        st.button(label, key=f"{k}-find", icon=_PAGE_ICONS["needs"], on_click=assign._open_assign,
+                  args=(str(t.event_ids[0]),), kwargs={"page": PAGE, "pick": _hand_of(ctx, t)})
+        ui.name_button(f"{k}-find", f"{label}: {t.title}")
     elif t.page and ui.PAGES.get(t.page) is not None and t.action not in ("details", "offer"):
         st.page_link(ui.PAGES[t.page], label=t.label or "Open", icon=_PAGE_ICONS.get(t.page, ":material/arrow_forward:"),
                      query_params=t.params or None)
@@ -606,7 +623,7 @@ def _show_conflicts(ctx: ui.Context, open_conf: pd.DataFrame) -> None:
     want = st.session_state.get(CONFLICTS)
     if not want:
         return
-    if st.session_state.get("_rb_dialog") or st.session_state.get(MORE):
+    if ui.pop_up_open() or st.session_state.get(MORE):  # Details or the Assign pop-up: one at a time
         _close_conflicts()
         return
     try:
@@ -636,7 +653,7 @@ def _show_more(items: list[dict], day: date) -> None:
     want = st.session_state.get(MORE)
     if want is None:
         return
-    if want != day.isoformat() or len(items) <= RAIL_SHOWN or st.session_state.get("_rb_dialog"):
+    if want != day.isoformat() or len(items) <= RAIL_SHOWN or ui.pop_up_open():
         _close_more()
         return
     _more_dialog(items[RAIL_SHOWN:], day)
@@ -1286,6 +1303,23 @@ def _rail_availability(ctx: ui.Context) -> None:
         st.page_link(ui.PAGES["team"], label="Team availability", icon=":material/arrow_forward:")
 
 
+def changes_today(ctx: ui.Context) -> int:
+    """How many changes were made in Roundup as this role today (Assignments' Your changes, assign.your_changes): 0
+    for a role that doesn't plan, with no store, or when the Assignments page isn't there."""
+    if not ui.role_plans(ctx.view.role) or ctx.store is None or ui.PAGES.get("assign") is None:
+        return 0
+    return len(assign.your_changes(ctx, assign.CHANGE_SPANS[0]))
+
+
+def _rail_changes(ctx: ui.Context) -> None:
+    """A role that plans, once it changed something today: "Your changes today (3)", opening Assignments' Your
+    changes (?tab=changes), where each opens its booking and an assignment has Undo. Nothing otherwise."""
+    n = changes_today(ctx)
+    if n:
+        st.page_link(ui.PAGES["assign"], label=f"Your changes today ({n})", icon=":material/history:",
+                     query_params={"tab": "changes"})
+
+
 # ---------------------------------------------------------------------------
 # Filters
 # ---------------------------------------------------------------------------
@@ -1566,6 +1600,7 @@ def render(ctx: ui.Context) -> None:
                 _rail_duty(ctx, day, events, whole)
             with avail_col:
                 _rail_availability(ctx)
+                _rail_changes(ctx)
         more = st.tabs(["Tomorrow" if day == ui.today(ctx) else "Next day", "Who's working", "Vehicles & rooms"],
                        key="home_more")
         with more[0]:
@@ -1580,6 +1615,7 @@ def render(ctx: ui.Context) -> None:
                 _rail_attention(ctx, items, day)
             _rail_duty(ctx, day, events, whole)
             _rail_availability(ctx)
+            _rail_changes(ctx)
     st.session_state[CONF_SETS] = sets
     ui.keep_day_in_address(day)
     _show_more(items, day)

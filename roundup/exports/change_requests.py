@@ -55,6 +55,19 @@ def target_of(ev) -> tuple[str, str] | None:
     return None
 
 
+# Change this booking (views/edit.py): the fields of a Salesforce booking a change request can change, by the field's
+# name there, and what a role without the right to send one reads instead.
+FIELD_KINDS = {"staff": "Staff swap", "equipment": "Horse swap", "capacity": "Capacity drop"}
+ASK_WORDS = "A program manager sends this to Salesforce as a change request."
+
+
+def request_kind(ev, field: str) -> str:
+    """The kind of change request (KINDS) that asks Salesforce to change this field of this booking, or "" when
+    none does: the booking has no Salesforce record, or no request changes that field."""
+    kind = FIELD_KINDS.get(field, "")
+    return kind if kind and target_of(ev) is not None else ""
+
+
 def build(requests: pd.DataFrame, sources: dict[str, str]) -> Built:
     built = Built("change_requests", "Change requests (Roundup_Change_Request__c)", pd.DataFrame(), sources)
     if requests is None or requests.empty:

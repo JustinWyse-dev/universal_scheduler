@@ -198,6 +198,10 @@ STATUSES: dict[str, dict[str, str]] = {
     "cancelled": {"label": "Cancelled", "icon": "✖", "border": "solid"},
 }
 PENDING_STATUSES = ("hold", "request", "draft", "estimate")
+# A booking a published Roundup plan changed (someone swapped in or added, a van, a room or a horse put on it, a new
+# time) says "✎ Changed in Roundup" on the Calendar, Home's timeline, My schedule and the program boards for this many
+# days after the change took effect (planning.changes_on). A draft never says it: it keeps its dotted look. TO CONFIRM.
+CHANGED_MARK_DAYS = 7
 
 # ---------------------------------------------------------------------------
 # Places

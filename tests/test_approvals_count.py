@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import re
+from urllib.parse import quote
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -589,3 +590,81 @@ def test_coverage_says_who_isnt_counted_in_real_plurals():
     assert ta.not_on_file(one, ["ash-ridge"], {}) == "1 person has nothing on file and isn't counted."
     assert ta.not_on_file(avail.coverage(planning.Plans.from_store(db), ["bay-cedar"], MON, MON), ["bay-cedar"],
                           short) == ""
+
+def test_a_time_off_request_says_what_the_person_is_on_that_day_never_why(monkeypatch):
+    """Approving time off: each request waiting for a yes says what it would leave ("On: AR - Morning Group, Thu Dec
+    17, 9:00 AM–11:00 AM"), so the approver knows it needs cover; in its hours for part of a day, and never a
+    reason (none is kept)."""
+    from roundup.views import assign
+    db = fresh()
+    ask_time_off(db, "ash-ridge", date(2026, 12, 17))
+    db.propose_availability(STAFF, "ash-ridge", "ash-ridge", "Part day", "availability_exceptions",
+                            day=date(2026, 12, 18), kind="off", start_time="13:00", end_time="15:00")
+    db.propose_availability(STAFF, "cy-dune", "cy-dune", "Part day", "availability_exceptions",
+                            day=date(2026, 12, 18), kind="off", start_time="09:30", end_time="10:30")
+    db.propose_availability(STAFF, "bay-cedar", "bay-cedar", "Tuesdays", "availability_patterns", weekday=1,
+                            start_time="08:00", end_time="12:00", effective_from=MON)
+    ctx = context(db, PM)
+    said = {(r["staff_id"], t, str(r.get("day") or "")[:10]): assign.on_lines(ctx, r, t)
+            for t, r in assign._pending(ctx)}
+    assert said == {
+        ("ash-ridge", "availability_exceptions", "2026-12-17"): ["On: AR - Morning Group, Thu Dec 17, 9:00 AM–11:00 AM"],
+        ("ash-ridge", "availability_exceptions", "2026-12-18"): [],  # nothing booked in those hours
+        ("cy-dune", "availability_exceptions", "2026-12-18"): ["On: HR - Sample Lesson, Fri Dec 18, 10:00 AM–11:00 AM"],
+        ("bay-cedar", "availability_patterns", ""): []}  # weekly hours: no day to be on anything
+    # Team availability's To approve shows it under the request, with its Approve and Decline.
+    at = run_as(monkeypatch, "team", PM, query={"tab": "approve"})
+    assert errors(at) == []
+    sample = page_store(at)
+    staff = data.load_snapshot("sample").staff
+    progs = list(at.session_state[ui.MY_PROGRAMS_KEY])
+    inside, _ = inside_and_outside(staff, progs)
+    evs = rules.active(data.load_snapshot("sample").events)
+    theirs = evs[evs["staff"].apply(lambda s: inside in s) & (evs["start"] > pd.Timestamp(NOW))
+                 & ~evs["all_day"].astype(bool) & ~evs["event_type"].isin(["time off", "banner"])].sort_values("start")
+    first = theirs.iloc[0]
+    ask_time_off(sample, inside, first["start"].date())
+    at.run()
+    assert errors(at) == []
+    shown = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.value)).replace("\u00a0", " "))
+             for m in at.markdown if "rb-fix" in m.value]
+    assert any(f"On: {first['title']}, " in s for s in shown), shown
+    assert not [s for s in shown if "reason" in s.lower()]
+
+
+def test_approving_time_off_offers_find_cover_for_what_it_leaves_short(monkeypatch):
+    """After Approve, the line that says so links to Find cover for each booking the time off leaves with no
+    instructor (Open needs' Who could cover, ?offer=), and to the person's week; Decline says no more than that."""
+    at = run_as(monkeypatch, "team", PM, query={"tab": "approve"})
+    assert errors(at) == []
+    sample = page_store(at)
+    snap = data.load_snapshot("sample")
+    progs = set(at.session_state[ui.MY_PROGRAMS_KEY])
+    team_ids = set(snap.staff.loc[(snap.staff["role"] != "volunteer") & snap.staff["department"].isin(progs),
+                                  "staff_id"])
+    evs = rules.active(snap.events)
+    alone = evs[(evs["start"] > pd.Timestamp(NOW)) & ~evs["all_day"].astype(bool)
+                & evs["event_type"].isin(C.PROGRAM_EVENT_TYPES) & (evs["source"] == "outlook")
+                & evs["staff"].apply(lambda s: len(s) == 1 and s[0] in team_ids)].sort_values(["start", "event_id"])
+    lesson = alone.iloc[0]
+    who = lesson["staff"][0]
+    rid = ask_time_off(sample, who, lesson["start"].date())
+    at.run()
+    keys = {ui.wkey("team-pend", "ok", "availability_exceptions", rid, n) for n in range(80)}
+    [ok] = [b for b in at.button if b.key in keys]
+    ok.click().run()
+    assert errors(at) == []
+    assert sample.get("availability_exceptions", rid)["status"] == "approved"
+    links = [p.proto for p in at.get("page_link")]
+    cover = [p for p in links if str(p.label).replace("\u00a0", " ").startswith("Find cover: ")]
+    assert [str(p.label).replace("\u00a0", " ") for p in cover][:1] == [f"Find cover: {lesson['title']}"], \
+        [p.label for p in links]
+    assert f"offer={quote(str(lesson['event_id']), safe='')}" in cover[0].query_string  # ?offer=<that booking>
+    assert any(str(p.label).endswith("'s week") for p in links)
+    rid2 = ask_time_off(sample, who, lesson["start"].date() + timedelta(days=1))
+    at.run()
+    keys = {ui.wkey("team-pend", "no", "availability_exceptions", rid2, n) for n in range(80)}
+    [no] = [b for b in at.button if b.key in keys]
+    no.click().run()
+    assert errors(at) == []
+    assert not [p for p in at.get("page_link") if str(p.proto.label).startswith("Find cover")]

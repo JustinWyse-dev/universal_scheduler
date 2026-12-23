@@ -25,7 +25,7 @@ from streamlit.testing.v1 import AppTest
 from roundup import config as C
 from roundup import data, fixes, needs, people, planning, rules, store, todo, ui
 from roundup.store import NotAllowed
-from roundup.views import assign, callout
+from roundup.views import assign, callout, fill
 from roundup.views import needs as needs_page
 
 from .conftest import ev, events, person, staff_df
@@ -520,19 +520,29 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     # Out of every shift then: nothing left to mark them out of.
     assert not [b for b in at.button if b.key == "callout_mark"] and not at.checkbox
     assert "Find cover" in said and "Not free then:" in " ".join(e.label for e in at.expander)
-    # Assign beside the first person free for the first shift, then Assign and publish in the form it opens.
+    # Assign beside the first person free for the first shift: the check opens under their name (their day, what
+    # putting them on it breaks, the Assign form's buttons), then Assign and publish there.
     assign_btn = next(b for b in at.button if b.label == "Assign")
     assign_btn.click().run()
     assert errors(at) == []
-    publish = next(b for b in at.button if str(b.key).endswith("-publish"))
+    [(form, who)] = [(k, s) for k, s in at.session_state[fill.UNDER].items() if s]
+    assert assign_btn.key == ui.wkey(form, "assign", who)
+    publish = next(b for b in at.button if str(b.key).endswith(f"-u-{ui.wkey(form, who)}-publish"))
     assert publish.label == "Assign and publish"
     published = len(db.rows("assignments"))
     publish.click().run()
     assert errors(at) == []
     asg = db.rows("assignments")
-    assert len(asg) == published + 1 and asg.iloc[-1]["status"] == store.PUBLISHED
+    assert len(asg) == published + 1 and asg.iloc[-1]["status"] == store.PUBLISHED and asg.iloc[-1]["value"] == who
     said = _texts(at)
     assert "Covered:" in said and "Assigned:" in said
+    # Said on the card, with the Calendar on that day, their week, To do and Undo.
+    links = [p.proto.label for p in at.get("page_link")]
+    name = people.short_name(sample_snapshot.staff.set_index("staff_id").loc[who, "name"])
+    assert f"{name}'s week" in links and "Back to To do" in links
+    # The Calendar is a button: it opens on that day in Day view (views/fill._go), which a page link can't set.
+    assert any(str(b.label).startswith("See it on the Calendar (") for b in at.button)
+    assert [b for b in at.button if b.label == "Undo"]
 
 
 def test_the_page_says_which_days_are_already_off_and_the_box_adds_only_the_others(monkeypatch, sample_snapshot):

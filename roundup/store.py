@@ -110,6 +110,7 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("event_id", "TEXT NOT NULL", "Event_Key__c"),         # the event's id in Roundup (a Salesforce Id once live)
         ("kind", "TEXT NOT NULL", "Type__c"),                  # staff | horse | room | vehicle | equipment | move
                                                                # | volunteer (a volunteer who picked up a spot)
+                                                               # | <kind>_off | volunteers_needed (CHANGE_KINDS)
         ("value", "TEXT NOT NULL", "Assigned__c"),             # staff id, or the resource's name; move: "start/end"
         ("status", "TEXT NOT NULL DEFAULT 'draft'", "Status__c"),  # draft | published | dropped (a move whose
                                                                # booking changed in its source; never applied)
@@ -257,6 +258,10 @@ DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing",
               "mod": "Manager on duty (MOD)", "training": "Training", "admin": "Administrivia", "other": "Other duty"}
 HORSE_REASONS = ("Rest day", "Vet or farrier", "Retiring", "Other")
 ASSIGN_KINDS = ("staff", "horse", "room", "vehicle", "equipment")
+# Change this booking (views/edit.py, planning.EDIT_KINDS): a new time ("move"), someone or something taken off with
+# nobody in their place ("<kind>_off") and how many volunteers a booking asks for ("volunteers_needed"). Values of
+# assignments.kind, never new columns. change_booking saves them, with the Assign form's kinds, as one change.
+CHANGE_KINDS = ("move", *(f"{k}_off" for k in ASSIGN_KINDS), "volunteers_needed")
 # A volunteer who picked up a spot offered to them: an assignment of its own kind, never "staff", so they fill
 # a volunteer spot and are never listed as the event's staff or instructor (planning.merge).
 VOLUNTEER = "volunteer"
@@ -653,6 +658,41 @@ class Store:
             self._audit(role, action, table, int(row_id), summary)
             self._bump()
             self.conn.commit()
+
+    def change_booking(self, role: str, rows: list[dict], summary: str, publish: bool = False) -> list[int]:
+        """Several changes to one booking saved as one (Change this booking, views/edit.py): assignments of the
+        Assign form's kinds and CHANGE_KINDS, each in the audit log, all as drafts or all published, in one
+        transaction, so a refusal leaves nothing half saved. Needs the right "assignments" (and "volunteer_needs"
+        for a volunteer count, "publish" to publish). Returns the new rows' ids."""
+        self._check(role, "assignments")
+        if any(r.get("kind") == "volunteers_needed" for r in rows) and not can(role, "volunteer_needs"):
+            raise NotAllowed(f"{role} can't change how many volunteers a booking needs")
+        if publish and not can(role, "publish"):
+            raise NotAllowed(f"{role} can't publish")
+        for r in rows:
+            if r.get("kind") not in (*ASSIGN_KINDS, *CHANGE_KINDS):
+                raise ValueError(f"kind must be one of {(*ASSIGN_KINDS, *CHANGE_KINDS)}")
+        ids: list[int] = []
+        with self._lock:
+            try:
+                for r in rows:
+                    values = {"event_id": str(r["event_id"]), "kind": r["kind"], "value": str(r["value"]),
+                              "replaces": str(r.get("replaces") or ""), "status": DRAFT, "created_by_role": role,
+                              "created_at": _now()}
+                    cur = self.conn.execute(f"INSERT INTO assignments ({', '.join(values)}) VALUES "
+                                            f"({', '.join('?' * len(values))})", list(values.values()))
+                    new_id = int(cur.lastrowid)
+                    ids.append(new_id)
+                    self._audit(role, "added", "assignments", new_id, f"Draft: {summary}")
+                    if publish:
+                        self.conn.execute("UPDATE assignments SET status = ? WHERE id = ?", (PUBLISHED, new_id))
+                        self._audit(role, "published", "assignments", new_id, f"Published: {summary}")
+                self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return ids
 
     def remove(self, table: str, row_id: int, role: str, summary: str, check: bool = True) -> None:
         if check:
