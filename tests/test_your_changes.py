@@ -250,6 +250,41 @@ def test_the_line_links_to_where_the_change_shows(monkeypatch):
     assert ui.where_it_shows(ctx, ["no-such-booking"]) == []
 
 
+def test_every_line_under_a_save_opens_the_same_view_of_that_day(monkeypatch):
+    """ui.draw_links draws the links under every line that says what a save did the same way (Details, Assignments,
+    Conflicts, Someone called out, and the Assign pop-up's own, views/fill.done_block): "See it on the Calendar" is a
+    button that opens the Calendar's Day view on that day (ui.go_to: a page link can't set the view), the person's
+    week a link to that week, and a link to the page a pop-up is over a button that closes the pop-up and shows it."""
+    from roundup.views import fill
+    for page in ("calendar", "my", "needs", "assign", "home"):
+        monkeypatch.setitem(ui.PAGES, page, object())
+    ctx = context(fresh())
+    drawn: list[tuple] = []
+    monkeypatch.setattr(ui.st, "button", lambda label, **kw: drawn.append(
+        ("button", words(label), kw["key"], kw["on_click"], kw["args"])))
+    monkeypatch.setattr(ui.st, "page_link", lambda page, **kw: drawn.append(
+        ("link", words(kw["label"]), kw["query_params"])))
+    links = ui.where_it_shows(ctx, ["group"], ["bay-cedar"])
+    week = {"person": "bay-cedar", "day": "2026-12-17", "span": "week"}
+    for here in ("home", "calendar", "conflicts", "my", ""):
+        drawn.clear()
+        ui.draw_links(links, "k", here, box=False)
+        assert drawn[0] == ("button", "See it on the Calendar (Thu Dec 17)", "k-cal", ui.go_to,
+                            ("calendar", {"day": "2026-12-17"}, here))
+        if here == "my":  # over that person's page: a button that closes the pop-up and shows their week
+            assert drawn[1] == ("button", "Bay C.'s week", "k-week", ui.go_to, ("my", week, "my"))
+        else:
+            assert drawn[1] == ("link", "Bay C.'s week", week)
+    # The Assign pop-up's line takes the same links, with To do from a page other than Home.
+    seen: list[tuple] = []
+    monkeypatch.setattr(ui, "draw_links", lambda found, key, here=None, box=True: seen.append((found, key, here, box)))
+    done = {"kind": "staff", "value": "bay-cedar", "replaces": "", "published": True}
+    fill.done_block(ctx, ctx.by_id["group"], done, "calendar", "k")
+    fill.done_block(ctx, ctx.by_id["group"], done, "home", "k")
+    back = ("Back to To do", "home", {}, ":material/arrow_back:")
+    assert seen == [([*links, back], "k", "calendar", False), (links, "k", "home", False)]
+
+
 def test_a_publish_names_each_change():
     assert assign.published_words(["Bay C. on AR - Morning Group (Thu Dec 17)"], 1) == \
         "Published: Bay C. on AR - Morning Group (Thu Dec 17)."

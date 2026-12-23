@@ -43,7 +43,8 @@ CSS = """
 .rb-dp-box { overflow-x:auto; border:1px solid var(--rb-border); border-radius:8px; background:var(--rb-card);
   margin:.2rem 0 .4rem 0; container:rb-dp / inline-size;
   --rb-dp-lab:minmax(min-content, clamp(8rem, 22cqi, 13rem)); }
-.rb-dp-grid { display:grid; width:100%; position:relative; color:var(--rb-ink); font-size:.88rem; line-height:1.35; }
+.rb-dp-grid { display:grid; width:100%; position:relative; color:var(--rb-ink); font-size:.88rem; line-height:1.35;
+  overflow-x:clip; }
 .rb-dp-corner, .rb-dp-lab { position:sticky; left:0; z-index:5; background:var(--rb-card);
   border-right:1px solid var(--rb-border); }
 .rb-dp-corner { grid-row:1; grid-column:1; border-bottom:1px solid var(--rb-border); }

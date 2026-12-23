@@ -10,6 +10,7 @@ import hashlib
 import html
 import json
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -1896,9 +1897,15 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-plans ul {{ margin:.2rem 0 0 0; padding-left:1.1rem; }}
 .rb-plans li {{ margin:.15rem 0; }}
 .rb-plans .rb-status {{ margin-right:.4rem; }}
-/* Planned in Roundup with Undo beside each line (plan_block): one dotted edge down the heading and its lines. */
-.rb-plans.rb-plan-head {{ margin:.2rem 0 0 0; padding-bottom:.1rem; }}
-.rb-plans.rb-plan-line {{ margin:0; padding:.15rem .8rem; }}
+/* Planned in Roundup with Undo beside each line (plan_block): the heading and its lines are one box, and its own
+   left edge is the one dotted edge down all of them, unbroken between the lines and beside each Undo. */
+[class*="st-key-rb_planlist_"] {{ border-left:4px dotted var(--rb-heading); padding:.3rem 0 .3rem .8rem;
+  margin:.2rem 0 .3rem 0; gap:.35rem; }}
+.rb-plans.rb-plan-head, .rb-plans.rb-plan-line {{ border-left:0; margin:0; padding:0; }}
+.rb-plans.rb-plan-line {{ padding:.1rem 0; }}
+/* Their lines end in a div, not a paragraph: without Streamlit's 1rem pull-up (below), each keeps its own height, so
+   the last line ends inside the dotted edge and a line never rides up on the one before it. */
+[class*="st-key-rb_planlist_"] [data-testid="stMarkdownContainer"]:has(> .rb-plans) {{ margin-bottom:0 !important; }}
 /* Assignments → Your changes: a change a line, its time first, its words a button that opens the booking, what it
    changed last; the parts wrap between them, and the words between theirs. */
 .rb-yc {{ display:flex; flex-wrap:wrap; align-items:baseline; gap:.1rem .6rem; padding:.3rem 0;
@@ -1907,6 +1914,12 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 .rb-yc-what {{ flex:1 1 14rem; }}
 button.rb-who.rb-yc-what {{ font-weight:400; }}
 .rb-yc-kind {{ color:var(--rb-muted); font-size:.8rem; }}
+/* A line with Undo beside it (ui.decision_row): the rule is the whole row's, under its words and its Undo alike. */
+.st-key-yc_list [data-testid="stHorizontalBlock"]:has(.rb-yc) {{ border-bottom:1px solid var(--rb-border); }}
+.st-key-yc_list [data-testid="stHorizontalBlock"] .rb-yc {{ border-bottom:0; }}
+/* Its words keep their own height there (no 1rem pull-up), so their last line ends above the row's rule. */
+.st-key-yc_list [data-testid="stHorizontalBlock"] [data-testid="stMarkdownContainer"]:has(> .rb-yc) {{
+  margin-bottom:0 !important; }}
 /* Something to act on: a conflict's color (a conflict, something that couldn't be done); a check is dashed grey,
    and only what still needs people (rb-attn-needs) is orange. */
 .rb-attn {{ border-left:5px solid var(--st-conflict-border); background:var(--rb-card); padding:.4rem .8rem;
@@ -3775,21 +3788,24 @@ def plan_block(ev, ctx: Context, key: str = "") -> bool:
         return False
     title = str(ev["title"])
     with st.container(key=f"rb_plans_{wkey(key, ev['event_id'])}"):
-        if items:
-            st.markdown("<div class='rb-plans rb-plan-head'><strong>Planned in Roundup</strong></div>",
-                        unsafe_allow_html=True)
-        for it in items:
-            badge = status_badge(it["status"]) if it["status"] != "published" else ""
-            words = f"<div class='rb-plans rb-plan-line'>{badge}{html.escape(keep_together(it['words']))}</div>"
-            # One Undo per change: one a save just made has its Undo beside the line that says so (show_said).
-            said_undo = {int(u[0]) for u in st.session_state.get(assign_view.UNDO, {}).values()}
-            if not _undoable(ctx, it["row"]) or int(it["row"]["id"]) in said_undo:
-                st.markdown(words, unsafe_allow_html=True)
-                continue
-            aid = int(it["row"]["id"])
-            with decision_row(words, f"plan-{wkey(key, aid)}"):
-                action_button("undo", "Undo", wkey("plan-undo", key, aid), f"Undo: {it['words']}",
-                              on_click=_undo_plan, args=(ctx, it["row"], title, where))
+        # The heading and its lines in one box (rb_planlist_), whose own left edge is the one dotted line down all
+        # of them: an edge on each line would stop between them, and beside a line's Undo.
+        with st.container(key=f"rb_planlist_{wkey(key, ev['event_id'])}") if items else nullcontext():
+            if items:
+                st.markdown("<div class='rb-plans rb-plan-head'><strong>Planned in Roundup</strong></div>",
+                            unsafe_allow_html=True)
+            for it in items:
+                badge = status_badge(it["status"]) if it["status"] != "published" else ""
+                words = f"<div class='rb-plans rb-plan-line'>{badge}{html.escape(keep_together(it['words']))}</div>"
+                # One Undo per change: one a save just made has its Undo beside the line that says so (show_said).
+                said_undo = {int(u[0]) for u in st.session_state.get(assign_view.UNDO, {}).values()}
+                if not _undoable(ctx, it["row"]) or int(it["row"]["id"]) in said_undo:
+                    st.markdown(words, unsafe_allow_html=True)
+                    continue
+                aid = int(it["row"]["id"])
+                with decision_row(words, f"plan-{wkey(key, aid)}"):
+                    action_button("undo", "Undo", wkey("plan-undo", key, aid), f"Undo: {it['words']}",
+                                  on_click=_undo_plan, args=(ctx, it["row"], title, where))
         assign_view.show_done(where)
     return True
 
@@ -3867,14 +3883,71 @@ def where_it_shows(ctx: Context, event_ids, staff_ids=(), draft: bool = False,
     return out
 
 
-def draw_links(links, key: str) -> None:
-    """where_it_shows' links in a row under the line that says what was done, wrapping between links."""
+LINK_VIEW_KEYS = ("view_role", "view_person", "view_volunteer", MY_PROGRAMS_KEY)  # as Home's tiles carry them
+LINK_KEYS = {"calendar": "cal", "my": "week"}  # a link button's key: "<key>-cal", "<key>-week", "<key>-home"
+
+
+def _popup_page() -> str:
+    """The page the open pop-up is over ("" with none): a link in it to that page closes it instead (go_to)."""
+    for k in (EDIT, ASSIGN, "_rb_dialog"):
+        page = (st.session_state.get(k) or {}).get("page")
+        if page:
+            return str(page)
+    return ""
+
+
+def go_to(page: str, query: dict, here: str = "") -> None:
+    """A link that closes the pop-up it is in (a callback): to the page it is over, it shows what the link would; to
+    the Calendar, it opens on the link's day in Day view (a page link can't set the view). The switch happens in the
+    click's own callback: one run."""
+    from .views import assign as assign_view
+    assign_view._close_assign()
+    if st.session_state.get(EDIT):
+        from .views import edit
+        edit.close_edit()
+    if st.session_state.get("_rb_dialog"):
+        _close_details()
+    if page == "calendar" and query.get("day"):
+        set_day(date.fromisoformat(str(query["day"])))
+        st.session_state["cal_view"] = "Day"
+    if page != here and PAGES.get(page) is not None:
+        for k in LINK_VIEW_KEYS:  # a switch carries no widget values: set again, "View as" and My programs carry over
+            if k in st.session_state:
+                st.session_state[k] = st.session_state[k]
+        st.switch_page(PAGES[page], query_params=query or None)
+        return
+    for k, v in query.items():
+        st.query_params[k] = v
+
+
+def link_to(label: str, page: str, query: dict, icon: str, key: str, here: str = "") -> None:
+    """One link under a line that says what was done, the same from every page and pop-up: the Calendar a button
+    that opens it on the link's day in Day view, a link to the page a pop-up is over (`here`) a button that closes
+    the pop-up and shows it (go_to), any other a page link."""
+    if PAGES.get(page) is None:
+        return
+    if page == "calendar" or page == here:
+        st.button(label, key=key, icon=icon, type="tertiary", on_click=go_to, args=(page, dict(query), here))
+    else:
+        st.page_link(PAGES[page], label=label, icon=icon, query_params=query or None)
+
+
+def draw_links(links, key: str, here: str | None = None, box: bool = True) -> None:
+    """where_it_shows' links in a row under the line that says what was done, wrapping between links, each drawn by
+    link_to: "See it on the Calendar" opens the Calendar's Day view on that day and a person's week their week,
+    wherever the line is. `here`: the page the pop-up is over (the open pop-up's own when not given). `box` False:
+    into the row being drawn (the Assign pop-up's, with its Undo)."""
     links = [x for x in links if PAGES.get(x[1]) is not None]
     if not links:
         return
-    with st.container(horizontal=True, gap="small", key=f"rb_shows_{wkey(key)}"):
+    here = _popup_page() if here is None else here
+    seen: dict[str, int] = {}
+    row = st.container(horizontal=True, gap="small", key=f"rb_shows_{wkey(key)}") if box else nullcontext()
+    with row:
         for label, page, query, icon in links:
-            st.page_link(PAGES[page], label=label, icon=icon, query_params=query)
+            name = LINK_KEYS.get(page, page)
+            n = seen[name] = seen.get(name, -1) + 1
+            link_to(label, page, query, icon, f"{key}-{name}" + (f"-{n}" if n else ""), here)
 
 
 def name_or_someone(ctx: Context, staff_id, short: bool = True) -> str:
@@ -4832,14 +4905,17 @@ def _code(ev: dict) -> str:
 
 
 def _merge_overlaps(cal: str, evs: list[dict], ctx: Context | None = None) -> list[dict]:
+    """A busy calendar's bars when one counted bar per time slot still needs too many lanes: overlapping bookings
+    merge into one counted bar, and a lone booking between them keeps its own bar, drawn with the session's context
+    like every other bar (who is on it, and a change made in Roundup lately: its mark and what changed)."""
     out, cur = [], []
     for ev in sorted(evs, key=lambda r: r["s"]):
         if cur and ev["s"] >= max(x["e"] for x in cur):
-            out.append(_cluster(cal, cur, ctx) if len(cur) > 1 else _single(cal, cur[0], None))
+            out.append(_cluster(cal, cur, ctx) if len(cur) > 1 else _single(cal, cur[0], ctx))
             cur = []
         cur.append(ev)
     if cur:
-        out.append(_cluster(cal, cur, ctx) if len(cur) > 1 else _single(cal, cur[0], None))
+        out.append(_cluster(cal, cur, ctx) if len(cur) > 1 else _single(cal, cur[0], ctx))
     return out
 
 

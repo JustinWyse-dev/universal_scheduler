@@ -537,10 +537,10 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     said = _texts(at)
     assert "Covered:" in said and "Assigned:" in said
     # Said on the card, with the Calendar on that day, their week, To do and Undo.
-    links = [p.proto.label for p in at.get("page_link")]
+    links = [p.proto.label.replace(ui.NBSP, " ") for p in at.get("page_link")]
     name = people.short_name(sample_snapshot.staff.set_index("staff_id").loc[who, "name"])
     assert f"{name}'s week" in links and "Back to To do" in links
-    # The Calendar is a button: it opens on that day in Day view (views/fill._go), which a page link can't set.
+    # The Calendar is a button: it opens on that day in Day view (ui.go_to), which a page link can't set.
     assert any(str(b.label).startswith("See it on the Calendar (") for b in at.button)
     assert [b for b in at.button if b.label == "Undo"]
 

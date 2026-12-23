@@ -198,8 +198,8 @@ def test_pick_shows_their_day_and_assign_and_publish_says_what_it_did_with_links
     assert "Filled" in said and "Needs someone in" not in said and "Needs an instructor" not in said
     # The Calendar on that day (a button here: the pop-up is over it), their week and To do (links), Undo.
     cal = box.button(key=f"{key}-cal")
-    assert (cal.label, cal.proto.type) == (f"See it on the Calendar ({start:%a %b} {start.day})", "tertiary")
-    links = {p.proto.label: p.proto for p in box.get("page_link")}
+    assert (_text(cal.label), cal.proto.type) == (f"See it on the Calendar ({start:%a %b} {start.day})", "tertiary")
+    links = {_text(p.proto.label): p.proto for p in box.get("page_link")}
     week = links[f"{short_name(name)}'s week"]
     assert (week.page, week.query_string) == ("my", f"person={chosen}&day={TODAY.isoformat()}&span=week")
     assert links["Back to To do"].page == ""  # Home: the first page, at /
@@ -262,7 +262,7 @@ def test_leadership_assigns_from_the_pop_up_and_its_yes_is_published(monkeypatch
     # The Calendar from Home: a button, so it opens on that day in Day view (a page link can't set the view).
     start = pd.Timestamp(ev["start"])
     cal = box.button(key=f"{key}-cal")
-    assert cal.label == f"See it on the Calendar ({start:%a %b} {start.day})"
+    assert _text(cal.label) == f"See it on the Calendar ({start:%a %b} {start.day})"
     cal.click().run()
     assert errors(at) == []
     assert "_rb_assign" not in at.session_state

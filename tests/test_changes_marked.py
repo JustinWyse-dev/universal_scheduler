@@ -272,6 +272,36 @@ def test_a_counted_timeline_bar_carries_the_mark_of_a_changed_booking_in_it():
     assert ui._cluster("rec", evs)["label"].startswith("▦ ")  # no context: no marks at all
 
 
+def test_a_lone_bar_between_merged_bars_keeps_the_mark_and_says_what_changed():
+    """When even one counted bar per slot needs too many lanes, overlapping bookings merge (ui._merge_overlaps): a
+    lone booking between them, or after them, is drawn as its own bar with the session's context, so a change made
+    in Roundup keeps its mark and its hover text, as on every other bar."""
+    db = fresh()
+    plan(db)
+    ctx = context(db)
+
+    def at(event_id: str, start: str, end: str, new_id: str | None = None) -> dict:
+        e = dict(row(ctx, event_id))
+        e["s"], e["e"] = pd.Timestamp(start), pd.Timestamp(end)
+        e["event_id"] = new_id or event_id
+        return e
+
+    first = [at("draft", "2026-12-17 07:00", "2026-12-17 08:00", "d1"),
+             at("draft", "2026-12-17 07:30", "2026-12-17 08:30", "d2")]
+    lone = at("swap", "2026-12-17 09:00", "2026-12-17 11:00")
+    then = [at("draft", "2026-12-17 12:00", "2026-12-17 13:00", "d3"),
+            at("draft", "2026-12-17 12:15", "2026-12-17 13:00", "d4")]
+    for evs in (first + [lone] + then, first + [lone]):  # between merged bars, and last
+        bars = ui._merge_overlaps("rec", evs, ctx)
+        bar = next(b for b in bars if b["ids"] == ["swap"])
+        assert bar["label"].startswith(f"{ui.CHANGED_MARK} ") and bar["short"].startswith(f"{ui.CHANGED_MARK} ")
+        assert bar["tip_more"].startswith("✎ Changed in Roundup: Bay C. in place of Ash R.")
+        assert bar == ui._single("rec", lone, ctx)  # the same bar as when it stands alone
+        assert all(len(b["ids"]) == 2 for b in bars if b is not bar)
+    plain = next(b for b in ui._merge_overlaps("rec", first + [lone]) if b["ids"] == ["swap"])
+    assert not plain["label"].startswith(ui.CHANGED_MARK)  # no context: no marks at all
+
+
 def test_a_program_board_cell_gets_a_small_mark():
     db = fresh()
     plan(db)
