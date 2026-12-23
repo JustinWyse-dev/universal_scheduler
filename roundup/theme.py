@@ -60,6 +60,13 @@ CONFLICT = {"light": {"fill": "#FFFFFF", "text": "#9B1C1C", "border": "#B42318"}
             "dark": {"fill": "#2A1414", "text": "#FFB4AB", "border": "#FF8A80"},
             "light_hc": {"fill": "#FFFFFF", "text": "#7A0E0E", "border": "#000000"},
             "dark_hc": {"fill": "#000000", "text": "#FFB4AB", "border": "#FFFFFF"}}
+# "✎ Changed in Roundup": a booking a published Roundup plan changed (planning.changes_on). Navy, as today and the
+# page you're on are (ui's palettes' "heading"), on a navy tint: news, not a problem, so never red or orange. A draft
+# keeps its own dotted look and "✎ Draft". Always the icon and the words too.
+CHANGED = {"light": {"fill": "#E6ECF0", "text": "#003C69", "border": "#003C69"},
+           "dark": {"fill": "#17233A", "text": "#9CC3E6", "border": "#9CC3E6"},
+           "light_hc": {"fill": "#FFFFFF", "text": "#002A4A", "border": "#002A4A"},
+           "dark_hc": {"fill": "#000000", "text": "#CDE3F7", "border": "#CDE3F7"}}
 
 
 def theme_name(dark: bool, high_contrast: bool = False) -> str:
@@ -79,12 +86,19 @@ def conflict_colors(dark: bool = False, high_contrast: bool = False) -> dict[str
     return CONFLICT[theme_name(dark, high_contrast)]
 
 
+def changed_colors(dark: bool = False, high_contrast: bool = False) -> dict[str, str]:
+    """The "✎ Changed in Roundup" mark's colors in this theme (CHANGED)."""
+    return CHANGED[theme_name(dark, high_contrast)]
+
+
 def css_vars(dark: bool, high_contrast: bool, card: str, ink: str) -> str:
-    """--st-<key>-fill/-text/-border/-mark and --st-conflict-* for the page's CSS."""
+    """--st-<key>-fill/-text/-border/-mark, --st-conflict-* and --st-changed-* for the page's CSS."""
     out = []
     for key in KEYS:
         c = status_colors(key, dark, high_contrast, card, ink)
         out += [f"--st-{key}-{part}:{c[part]};" for part in ("fill", "text", "border", "mark")]
     cc = conflict_colors(dark, high_contrast)
     out += [f"--st-conflict-{part}:{cc[part]};" for part in ("fill", "text", "border")]
+    ch = changed_colors(dark, high_contrast)
+    out += [f"--st-changed-{part}:{ch[part]};" for part in ("fill", "text", "border")]
     return "".join(out)

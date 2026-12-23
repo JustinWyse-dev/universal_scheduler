@@ -98,23 +98,93 @@ def helpers_line(notes: str, names_ok: bool) -> str:
     return value if names_ok else ", ".join(n for n in _list(value) if _NEEDED_RE.search(n))
 
 
-def shown_notes(ev, roster: Roster, names_ok: bool) -> str:
+def shown_notes(ev, roster: Roster, names_ok: bool, plans=None) -> str:
     """The kept note lines as Details shows them, " · " between them. Like who(), the "Staff:" line leaves out
     anyone who said in Roundup they can't make it, and the "Interns/Volunteer:" line names volunteers only where
-    they may be named (helpers_line). A line left with nothing is dropped; anything else is shown as written."""
+    they may be named (helpers_line). A line left with nothing is dropped; anything else is shown as written.
+
+    Given Roundup's `plans`, the lines tell the truth about what was changed in Roundup since the source wrote
+    them: someone a published swap took off reads "Rowan (replaced by Wren G. in Roundup)", and a moved booking's
+    "Lesson Time:" gives its time now and what its source still says ("1:00 PM–1:30 PM (was 12:00 PM–12:30 PM in
+    Outlook)"; a draft move, seen by planners only: "… in Outlook (a draft moves it to …)")."""
     gone = _gone(ev, roster)
+    swapped = _swapped(ev, roster, names_ok, plans)
     out = []
     for part in str(ev.get("notes") or "").split(" | "):
         head, sep, value = part.partition(":")
-        if sep and head.strip().lower() == "staff" and gone:
-            kept = [n for n in _list(value.strip()) if _first(n) not in gone]
+        if sep and head.strip().lower() == "staff" and (gone or swapped):
+            kept = [f"{n} (replaced by {swapped[_first(n)]} in Roundup)" if _first(n) in swapped else n
+                    for n in _list(value.strip()) if _first(n) in swapped or _first(n) not in gone]
             part = f"{head.strip()}: {', '.join(kept)}" if kept else ""
+        elif sep and head.strip().lower() == "lesson time" and plans is not None:
+            part = f"{head.strip()}: {_lesson_time(ev, value.strip(), plans)}"
         elif sep and _HELPERS_HEAD_RE.match(head.strip()) and not names_ok:
             asks = helpers_line(part, False)
             part = f"{head.strip()}: {asks}" if asks else ""
         if part.strip():
             out.append(part)
     return " · ".join(out)
+
+
+# What a booking's source is called where a note line says what it still has ("was 12:00 PM–12:30 PM in Outlook").
+SOURCE_WORDS = {"outlook": "Outlook", "portal": "Salesforce"}
+
+
+def _swapped(ev, roster: Roster, names_ok: bool, plans) -> dict[str, str]:
+    """First names (lower case) of the people published Roundup swaps took off this booking -> who is on it in
+    their place now ("Wren G."; "a volunteer" where volunteers may not be named, "someone" for an id no longer on
+    the staff list). A swap of a swap ends with the last one. {} without plans."""
+    if plans is None:
+        return {}
+    from . import planning  # imported here, not at the top: planning imports this module
+    took: dict[str, str] = {}
+    for a in planning.applied(ev, plans):
+        if str(a.get("kind") or "") == "staff" and not planning.blank(a.get("replaces")):
+            took[str(a["replaces"])] = str(a.get("value") or "")
+
+    def now_on(sid: str) -> str:
+        seen = {sid}
+        while sid in took and took[sid] not in seen:  # Rowan -> Wren -> Emery: Emery is on it
+            sid = took[sid]
+            seen.add(sid)
+        return sid
+
+    def said(sid: str) -> str:
+        if sid not in roster.names:
+            return "someone"
+        if roster.roles.get(sid) == "volunteer" and not names_ok:
+            return "a volunteer"
+        return short_name(roster.names[sid])
+    return {_first(str(roster.names.get(old, old))): said(now_on(new)) for old, new in took.items()
+            if old not in set(took.values())}
+
+
+def _lesson_time(ev, value: str, plans) -> str:
+    """A "Lesson Time:" note line's words for a booking Roundup moved (planning.moved_from, published; a draft
+    move's new time from its tag): its time now and what its source still says. As written otherwise."""
+    from . import planning  # imported here, not at the top: planning imports this module
+    from .rules import fmt_range
+    where = SOURCE_WORDS.get(str(ev.get("source") or ""), "")
+    where = f" in {where}" if where else ""
+
+    def span(s, e, ref=None) -> str:
+        """"1:00 PM–1:30 PM", with its day first ("Thu Dec 31, …") unless it is `ref`'s."""
+        s, e = pd.Timestamp(s), pd.Timestamp(e)
+        same = ref is not None and s.date() == pd.Timestamp(ref).date()
+        return fmt_range(s, e) if same else f"{s:%a %b} {s.day}, {fmt_range(s, e)}"
+    was = planning.moved_from(ev)
+    moves = [m for m in (planning.span_of(a.get("value")) for a in planning.applied(ev, plans)
+                         if a.get("kind") == planning.MOVE) if m is not None]
+    drafts = planning.draft_moves(ev)
+    if was is not None and moves:
+        new = moves[-1]
+        then = f"was {span(*was, ref=new[0])}{where}"
+        if drafts:
+            then += f"; a draft moves it to {span(*drafts[-1], ref=new[0])}"
+        return f"{span(*new, ref=new[0])} ({then})"
+    if drafts:
+        return f"{value}{where} (a draft moves it to {span(*drafts[-1])})"
+    return value
 
 
 def on_helpers_line(notes: str, name: str) -> bool:

@@ -18,6 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
+from .. import data
 from .. import help as page_help
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
@@ -31,10 +32,15 @@ NOUNS = {"staff": "Person", "horse": "Horse", "room": "Room", "vehicle": "Vehicl
          planning.MOVE: "New time"}
 NOBODY = ""  # "Instead of": nobody, so the choice is an addition
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+# What each of the store's tables holds, in words (Your changes says what each line changed): every table but the
+# audit log itself (tests/test_your_changes.py holds it to store.TABLES).
 TABLE_WORDS = {"assignments": "assignment", "duties": "duty", "availability_patterns": "weekly hours",
                "availability_exceptions": "time off or extra day", "horses": "horse", "horse_unavailable": "horse out",
                "volunteer_needs": "volunteer need", "change_requests": "change request",
-               "export_batches": "import file"}
+               "export_batches": "import file", "availability_requests": "availability request",
+               "availability_responses": "availability sent", "overrides": "approved exception",
+               "staff_levels": "instructor level", "reviews": "conflict review", "rule_settings": "rule setting",
+               "confirmations": "shift answer", "shift_offers": "shift offer", "help_offers": "hand up"}
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +53,9 @@ def when(ev) -> str:
 
 DONE = "_rb_assign_done"  # the page's own line: a message, or (ok, message)
 NOTES = "_rb_assign_notes"  # {where: (ok, message)}: the line for one card or row
+# {where: (event ids, staff ids, draft[, cover])}: where the change a line says shows, as links under it
+# (ui.where_it_shows, worked out when the line is drawn, from the schedule with the change in it).
+LINKS = "_rb_assign_links"
 
 
 def full_stop(title) -> str:
@@ -56,14 +65,29 @@ def full_stop(title) -> str:
     return title if title.endswith((".", "!", "?")) else f"{title}."
 
 
-def note(message: str, where: str = "", ok: bool = True) -> None:
+def note(message: str, where: str = "", ok: bool = True, shows: tuple | None = None) -> None:
     """Say what a button's callback did, for show_done(where) to draw in place on the run the click starts:
     no st.rerun, so a click is one run. `where` names the card or row it belongs to ("" is the page's own
-    line); `ok=False` is a refusal, said in the same place."""
+    line); `ok=False` is a refusal, said in the same place. `shows`: (event ids, staff ids, draft) of the change,
+    for the links under the line to where it shows (ui.where_it_shows); a new line at the same place drops the
+    last one's."""
+    links = st.session_state.setdefault(LINKS, {})
+    links.pop(where, None)
+    if shows is not None and ok:
+        links[where] = shows
     if where:
         st.session_state.setdefault(NOTES, {})[where] = (ok, message)
     else:
         st.session_state[DONE] = (ok, message)
+
+
+def shows_links(ctx: ui.Context, where: str, keep: bool = False) -> None:
+    """The links under a line that says what was done (note's `shows`): where it shows now. Drawn once with the
+    line, or kept with it (`keep`, as show_said keeps a save's line)."""
+    found = st.session_state.get(LINKS, {})
+    shows = found.get(where) if keep else found.pop(where, None)
+    if shows and ctx is not None:
+        ui.draw_links(ui.where_it_shows(ctx, *shows), f"shows-{where}")
 
 
 def done(message: str) -> None:
@@ -163,27 +187,30 @@ def done_html(message: str, ok: bool = True) -> str:
             f"{html.escape(ui.keep_together(message))}</div>")
 
 
-def show_done(where: str = "") -> None:
+def show_done(where: str = "", ctx: ui.Context | None = None) -> None:
     """What the last change did, in place: no toast. With no argument the page's own line (what done() or
-    note(message) left); with `where`, the line note(message, where) left for that card or row. Shown once."""
+    note(message) left); with `where`, the line note(message, where) left for that card or row. Shown once. With
+    `ctx`, the links to where the change shows go under it (note's `shows`)."""
     if where:
         found = st.session_state.get(NOTES, {}).pop(where, None)
     else:
         found = st.session_state.pop(DONE, None)
     if not found:
+        st.session_state.get(LINKS, {}).pop(where, None)
         return
     ok, msg = found if isinstance(found, tuple) else (True, found)
     st.markdown(done_html(msg, ok), unsafe_allow_html=True)
+    shows_links(ctx, where)
 
 
-def show_rest(prefix: str, start: int) -> None:
+def show_rest(prefix: str, start: int, ctx: ui.Context | None = None) -> None:
     """At the end of a list whose rows say what a click did in the row's place (note(message, f"{prefix}-{n}")):
     the lines for rows from `start` on, so one is never left unsaid when the list got shorter meanwhile."""
     left = st.session_state.get(NOTES, {})
     spots = [w for w in left if w.startswith(f"{prefix}-") and w[len(prefix) + 1:].isdigit()
              and int(w[len(prefix) + 1:]) >= start]
     for where in sorted(spots, key=lambda w: int(w[len(prefix) + 1:])):
-        show_done(where)
+        show_done(where, ctx)
 
 
 def mode_note(ctx: ui.Context) -> str:
@@ -487,17 +514,34 @@ def save_buttons(ctx: ui.Context, asg: dict, summary: str, what: str, title: str
 
 
 UNDO = "_rb_assign_undo"  # {where: (assignment id, who, title)}: what a just-published best fit's Undo takes back
+SAID = "-said"  # the end of a save's spot (save_assignment): its line stays until the next save there
 
 
 def show_said(ctx: ui.Context, key: str) -> None:
-    """What save_buttons just did (note at `key`-said), in place, with Undo beside an assignment it published."""
-    where = f"{key}-said"
-    undo = st.session_state.get(UNDO, {}).pop(where, None)
-    show_done(where)
-    if undo is not None and ctx.can("assignments"):
+    """What save_buttons just did (note at `key`-said), in place, with the links to where it shows (the Calendar on
+    its day, the person's week, Open needs while a need is left) and Undo beside an assignment it published. The line
+    stays, Undo too, until the next save in the same place or until the pop-up it's in closes (forget_said)."""
+    where = f"{key}{SAID}"
+    found = st.session_state.get(NOTES, {}).get(where)
+    if not found:
+        return
+    ok, msg = found if isinstance(found, tuple) else (True, found)
+    st.markdown(done_html(msg, ok), unsafe_allow_html=True)
+    shows_links(ctx, where, keep=True)
+    undo = st.session_state.get(UNDO, {}).get(where)
+    if undo is not None and ctx.can("assignments") and ctx.store is not None \
+            and ctx.store.get("assignments", int(undo[0])) is not None:  # nothing to take back once it's gone
         row_id, what, title = undo
         ui.action_button("undo", "Undo", f"{key}-undo", f"Undo: {what} on {title}", on_click=undo_assignment,
                          args=(ctx, row_id, what, title, where))
+
+
+def forget_said() -> None:
+    """A pop-up closed: the lines its saves left (show_said) and their Undo go with it."""
+    for name in (NOTES, UNDO, LINKS):
+        kept = st.session_state.get(name, {})
+        for where in [w for w in kept if str(w).endswith(SAID)]:
+            kept.pop(where, None)
 
 
 def undo_assignment(ctx: ui.Context, row_id: int, what: str, title: str, where: str) -> None:
@@ -507,6 +551,7 @@ def undo_assignment(ctx: ui.Context, row_id: int, what: str, title: str, where: 
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
+    st.session_state.get(UNDO, {}).pop(where, None)
     who, _, back = what.partition(" instead of ")  # a swap: the one it replaced is back on it
     note(f"Undone: {who} is off {title} again" + (f", and {back} is back on it." if back else "."), where)
 
@@ -525,8 +570,9 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
     a second click can't add it twice. Returns what it did, for a caller that says it in its own words (the
     Assign pop-up, views/fill.py): {"ok", "row_id" (the assignment, None for a duty), "closed" (offers it closed),
     "duty", "after" (the words said after "It's on Home…")}."""
-    where = f"{key}-said"
+    where = f"{key}{SAID}"
     duty, closed, new_id = False, 0, None
+    st.session_state.get(UNDO, {}).pop(where, None)  # the last save's Undo here goes with its line
     try:
         row = duty_row(ctx.store, asg["event_id"])
         duty = row is not None
@@ -545,14 +591,17 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
     for k in (f"{key}-who", f"{key}-eq", f"{key}-{asg['kind']}", f"{key}-instead-{asg['kind']}"):
         st.session_state.pop(k, None)  # nothing picked: nothing to add twice
     after = ""
+    # Where it shows, as links under the line: the Calendar on its day, the person's week, Open needs if a need is
+    # left (a draft: the Calendar and Review the draft).
+    shows = ([str(asg["event_id"])], [str(asg["value"])] if asg.get("kind") == "staff" else [], not publish_now)
     if publish_now:
         after = (" To change it, use Assignments → Duties." if duty else
                  " The person asked to pick it up sees it's filled." if closed == 1 else
                  f" The {closed} people asked to pick it up see it's filled." if closed else "")
         note(f"Assigned: {what} on {full_stop(title)} It's on Home and the Calendar now, and on the TV board within "
-             f"{C.TV_REFRESH_SECONDS} seconds.{after}", where)
+             f"{C.TV_REFRESH_SECONDS} seconds.{after}", where, shows=shows)
     else:
-        note(f"Draft added: {what} on {full_stop(title)} Publish it on Assignments → Drafts.", where)
+        note(f"Draft added: {what} on {full_stop(title)} Publish it on Assignments → Drafts.", where, shows=shows)
     return {"ok": True, "row_id": new_id, "closed": closed, "duty": duty, "after": after.strip()}
 
 
@@ -580,6 +629,7 @@ def _open_assign(event_id: str, kind: str = "staff", replaces: str = "", why: st
 def _close_assign() -> None:
     st.session_state.pop(ASSIGN, None)
     st.session_state.pop(FILLED, None)
+    forget_said()  # what its saves said goes with the pop-up
 
 
 def from_address() -> None:
@@ -893,6 +943,30 @@ def proposal_text(ctx: ui.Context, row: dict, table: str) -> str:
     return f"{who}: {what}, {d:%a %b} {d.day}, {span}"
 
 
+def on_lines(ctx: ui.Context, row: dict, table: str) -> list[str]:
+    """Under a time-off request waiting for a yes: the bookings it would leave, "On: Intern Support Shift, Mon Jan 4,
+    12:30 PM–4:30 PM" (booked_in: what the person is on that day, in the request's hours when it has them), soonest
+    first, the first LISTED and "and N more". Only what they're booked on: never a reason."""
+    found = _booked_off(ctx, row, table)
+    lines = [f"On: {r['title']}, {when(r)}" for r in found.head(LISTED).to_dict("records")]
+    return lines + ([f"and {len(found) - LISTED} more"] if len(found) > LISTED else [])
+
+
+def on_ids(ctx: ui.Context, row: dict, table: str) -> tuple[str, ...]:
+    """The bookings a time-off request would leave (on_lines' bookings, every one), soonest first: once it is
+    approved, the line that says so links to them (Find cover)."""
+    return tuple(str(e) for e in _booked_off(ctx, row, table)["event_id"])
+
+
+def _booked_off(ctx: ui.Context, row: dict, table: str) -> pd.DataFrame:
+    """What the person is booked on during a time-off request (booked_in); nothing for any other request."""
+    if table != "availability_exceptions" or str(row.get("kind")) != "off":
+        return pd.DataFrame(columns=["event_id"])
+    day = date.fromisoformat(str(row["day"])[:10])
+    t1, t2 = planning._t(row.get("start_time")), planning._t(row.get("end_time"))
+    return booked_in(ctx, str(row["staff_id"]), [day], *((t1, t2) if t1 and t2 else (None, None)))
+
+
 def _pending(ctx: ui.Context, staff_ids: set[str] | None = None) -> list[tuple[str, dict]]:
     """Hours and time off asked for one at a time and waiting for approval (a sent week is approved as one,
     on Team availability): weekly hours first, then days, oldest first."""
@@ -909,16 +983,21 @@ def outside_note(ctx: ui.Context) -> None:
                 "program manager.</span></div>", unsafe_allow_html=True)
 
 
-def _decide(ctx: ui.Context, table: str, row_id: int, yes: bool, text: str, where: str) -> None:
-    """Approve or Decline (a callback): what it did is said where the row was."""
+def _decide(ctx: ui.Context, table: str, row_id: int, yes: bool, text: str, where: str,
+            on: tuple[str, ...] = ()) -> None:
+    """Approve or Decline (a callback): what it did is said where the row was. Time off approved while the person is
+    on bookings then (`on`, on_ids): links under the line to where it shows and "Find cover" for each booking it
+    leaves short (ui.where_it_shows with cover)."""
     word = "Approved" if yes else "Declined"
+    row = ctx.store.get(table, row_id) if yes and on else None
     try:
         ctx.store.decide(table, row_id, ctx.view.role, yes, f"{word}: {text}",
                          team=avail.team(ctx.snap.staff, ctx.view.programs))  # the store checks My programs too
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
-    note(f"{word}: {text}", where)
+    who = [] if row is None else [str(row.get("staff_id") or "")]
+    note(f"{word}: {text}", where, shows=(list(on), who, False, True) if row is not None else None)
 
 
 def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = "pend", explain: bool = True) -> None:
@@ -927,17 +1006,20 @@ def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = 
     What a click did is said in the row's place (the row leaves the list)."""
     items = _pending(ctx, staff_ids)
     if not items:
-        show_rest(key, 0)
+        show_rest(key, 0, ctx)
         st.caption("Nothing waiting for approval.")
         return
     mine = avail.team(ctx.snap.staff, ctx.view.programs)
     if explain and ctx.can("approve") and any(not avail.may_approve(row["staff_id"], mine) for _, row in items):
         outside_note(ctx)
     for n, (table, row) in enumerate(items):
-        show_done(f"{key}-{n}")
+        show_done(f"{key}-{n}", ctx)  # what Approve did, with Find cover for each booking it leaves short
         text = proposal_text(ctx, row, table)
+        on = "".join(f"<span class='rb-fix'>{html.escape(ui.keep_together(line))}</span>"
+                     for line in on_lines(ctx, row, table))
+        booked = on_ids(ctx, row, table)
         acts = ui.decision_row(f"<div class='rb-attn rb-attn-check'>{ui.status_badge('request')} "
-                               f"{html.escape(text)}</div>", ui.wkey(key, "row", table, row["id"], n))
+                               f"{html.escape(text)}{on}</div>", ui.wkey(key, "row", table, row["id"], n))
         with acts:
             if not ctx.can("approve"):
                 st.caption("Waiting for a program manager")
@@ -946,10 +1028,10 @@ def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = 
                 st.caption(OUTSIDE)
                 continue
             ui.action_button("approve", "Approve", ui.wkey(key, "ok", table, row["id"], n), f"Approve: {text}",
-                             on_click=_decide, args=(ctx, table, int(row["id"]), True, text, f"{key}-{n}"))
+                             on_click=_decide, args=(ctx, table, int(row["id"]), True, text, f"{key}-{n}", booked))
             ui.action_button("decline", "Decline", ui.wkey(key, "no", table, row["id"], n), f"Decline: {text}",
                              on_click=_decide, args=(ctx, table, int(row["id"]), False, text, f"{key}-{n}"))
-    show_rest(key, len(items))
+    show_rest(key, len(items), ctx)
 
 
 def _people(ctx: ui.Context, depts: list[str] | None) -> pd.DataFrame:
@@ -1486,10 +1568,10 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
     """Every draft. `counted` ((table, id)): the ones Home's To do and this page's note count (avail.waiting:
     My programs, from today on) come first, and only they are published all at once; the rest are under
     "Other drafts", each published from its own card."""
-    show_done("drafts")  # what "Publish the N drafts" just did
+    show_done("drafts", ctx)  # what "Publish the N drafts" just did, with links to where they show
     if not items:
-        show_rest("drafts-main", 0)  # the last draft, just published or discarded
-        show_rest("drafts-rest", 0)
+        show_rest("drafts-main", 0, ctx)  # the last draft, just published or discarded
+        show_rest("drafts-rest", 0, ctx)
         st.markdown("<div class='rb-ok'>✔︎ No drafts. Everything planned in Roundup is published.</div>",
                     unsafe_allow_html=True)
         return
@@ -1513,8 +1595,54 @@ def _drafts_tab(ctx: ui.Context, items: list[dict], counted: set[tuple[str, int]
     _draft_cards(ctx, rest, "drafts-rest")
 
 
+NAMED = 3  # changes a publish names before "and N more"
+
+
+def published_parts(ctx: ui.Context, pairs: list[tuple[str, int]]) -> tuple[list[str], list[str], list[str]]:
+    """(each change in words, the bookings, the people put on them) for drafts about to be published: "Bramble on
+    Private lesson · C.K. (Thu Jan 7)", "Barn chores, Thu Dec 17 (Pat Example)", "AR - Morning moves to Thu Dec 17,
+    9:00 AM–10:00 AM". Read before publishing (a published duty change becomes the duty's own)."""
+    words, events, people_ = [], [], []
+    for table, i in pairs:
+        frame = ctx.plans.assignments if table == "assignments" else ctx.plans.duties
+        hit = frame[frame["id"].astype(int) == int(i)] if not frame.empty else frame
+        if hit.empty:
+            continue
+        r = hit.iloc[0].to_dict()
+        eid = str(r["event_id"]) if table == "assignments" else f"duty-{int(i)}"
+        ev = ctx.by_id.get(eid)
+        if ev is None:
+            continue
+        day = ui.keep_together(f"{pd.Timestamp(ev['start']):%a %b} {pd.Timestamp(ev['start']).day}")
+        if table == "duties":
+            who = ctx.staff_name(r["staff_id"]) if not planning.blank(r.get("staff_id")) else "nobody yet"
+            words.append(f"{r['title']}, {day} ({who})")
+            people_ += [str(r["staff_id"])] if not planning.blank(r.get("staff_id")) else []
+        elif r["kind"] == planning.MOVE:
+            words.append(draft_text(ctx, r, ev))
+        else:
+            words.append(f"{draft_text(ctx, r, ev)} ({day})")
+            people_ += [str(r["value"])] if r["kind"] == "staff" else []
+        events.append(eid)
+    return words, events, people_
+
+
+def published_words(words: list[str], n: int) -> str:
+    """"Published: A and B." naming each change, up to NAMED of them ("Published 5 drafts: A, B, C and 2 more.")."""
+    if not words:
+        return f"Published {ui.plural(n, 'draft')}."
+    shown = words[:NAMED]
+    rest = max(n, len(words)) - len(shown)
+    tail = [*shown, f"{rest} more"] if rest else shown
+    said = tail[0] if len(tail) == 1 else ", ".join(tail[:-1]) + " and " + tail[-1]
+    head = "Published: " if n <= NAMED else f"Published {ui.plural(n, 'draft')}: "
+    return head + full_stop(said)
+
+
 def _publish_clean(ctx: ui.Context, clean: list[tuple[str, int]]) -> None:
-    """Publish the N drafts with no conflicts (a callback): said above the drafts."""
+    """Publish the N drafts with no conflicts (a callback): said above the drafts, naming each, with links to where
+    they show."""
+    words, events, people_ = published_parts(ctx, clean)
     try:
         for t in ("assignments", "duties"):
             ids = [i for table, i in clean if table == t]
@@ -1523,19 +1651,21 @@ def _publish_clean(ctx: ui.Context, clean: list[tuple[str, int]]) -> None:
     except NotAllowed as e:
         note(str(e), "drafts", ok=False)
         return
-    note(f"Published {ui.plural(len(clean), 'draft')}.", "drafts")
+    note(published_words(words, len(clean)), "drafts", shows=(events, people_, False))
 
 
 def _publish_one(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, conflicts: int,
                  where: str) -> None:
-    """Publish one draft (a callback): said where its card was."""
+    """Publish one draft (a callback): said where its card was, with links to where it shows."""
+    words, events, people_ = published_parts(ctx, [(table, row_id)])
     try:
         publish_drafts(ctx, table, [row_id], f"Published: {text} ({when_})"
                        + (" despite a conflict" if conflicts else ""))
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
-    note(f"Published: {text}.", where)
+    note(published_words(words, 1) if words else f"Published: {full_stop(text)}", where,
+         shows=(events, people_, False))
 
 
 def _discard(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, where: str) -> None:
@@ -1551,7 +1681,7 @@ def _discard(ctx: ui.Context, table: str, row_id: int, text: str, when_: str, wh
 def _draft_cards(ctx: ui.Context, items: list[dict], spot: str = "drafts-main") -> None:
     """A card per draft. What Publish or Discard did is said in the card's place (the card leaves)."""
     for n, it in enumerate(items):
-        show_done(f"{spot}-{n}")
+        show_done(f"{spot}-{n}", ctx)
         with st.container(border=True, key=f"draft-{it['table']}-{it['id']}"):
             st.markdown(f"{ui.status_badge('draft')} **{ui._md(it['kind'])}:** {ui._md(it['text'])} · "
                         f"{ui._md(it['when'])}", unsafe_allow_html=True)
@@ -1577,7 +1707,7 @@ def _draft_cards(ctx: ui.Context, items: list[dict], spot: str = "drafts-main") 
                 st.button("Details", key=k, icon=":material/open_in_new:", type="tertiary",
                           on_click=ui.open_details, args=([it["event_id"]], PAGE, it["text"]))
                 ui.name_button(k, f"Details: {it['text']}")
-    show_rest(spot, len(items))
+    show_rest(spot, len(items), ctx)
 
 
 def planning_right(table: str) -> str:
@@ -1585,21 +1715,118 @@ def planning_right(table: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Tab: Change log
+# Tab: Your changes
 # ---------------------------------------------------------------------------
-def _log_tab(ctx: ui.Context) -> None:
-    log = ctx.store.rows("audit_log")
+CHANGES = "Your changes"
+CHANGE_SPANS = ("Today", "This week")
+CHANGES_SHOWN = 30  # rows before "Show more"
+MORE_CHANGES = "_rb_changes_shown"
+# Under Your changes: only what holds (the log keeps the role, the words saved with each change; volunteers are
+# "A volunteer" there, and no reason for time off is ever kept).
+CHANGES_NOTE = ("Volunteers are never named here, and no reason for time off is kept. The words are the ones saved "
+                "with each change.")
+# The tables whose rows name the booking they are about (event_id): a line about one opens it in Details.
+EVENT_TABLES = ("assignments", "confirmations", "shift_offers", "help_offers", "volunteer_needs")
+
+
+def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = None) -> list[dict]:
+    """What was changed in Roundup as this role (ctx.view.role; an admin's change made viewing as it too, its words
+    ending "(admin)"), newest first: today's, or this week's from Monday, by Utah's clock. Never a line stamped
+    after now (the sample's seed plants some ahead of its clock). Each is an audit-log line (at, action, table_name,
+    record_id, summary, by_admin) with "event_id", the booking it is about while Roundup still has it (the row opens
+    it in Details; "" otherwise), and "undo", the assignment Undo takes back (ui._undoable), on the newest line about
+    it only. The words are the log's own: volunteers are never named there and no reason for time off is kept."""
+    if ctx.store is None:
+        return []
+    now = now or data.mountain_now()
+    first = datetime.combine(now.date() - timedelta(days=now.weekday() if span == CHANGE_SPANS[1] else 0), time(0, 0))
+    log = ctx.store.rows("audit_log", role=ctx.view.role)
     if log.empty:
-        st.caption("No changes yet.")
+        return []
+    log = log.assign(at=pd.to_datetime(log["at"], errors="coerce"))
+    log = log[(log["at"] >= pd.Timestamp(first)) & (log["at"] <= pd.Timestamp(now))]
+    if log.empty:
+        return []
+    log = log.sort_values(["at", "id"], ascending=False)
+    tables = set(log["table_name"].astype(str))
+    about: dict[str, dict[int, str]] = {}
+    live: dict[int, dict] = {}
+    for t in [t for t in EVENT_TABLES if t in tables]:
+        rows = ctx.store.rows(t)
+        about[t] = {} if rows.empty else dict(zip(rows["id"].astype(int), rows["event_id"].astype(str)))
+        if t == "assignments" and not rows.empty:
+            live = {int(r["id"]): r for r in rows.to_dict("records")}
+    out, seen = [], set()
+    for r in log.to_dict("records"):
+        rid = None if planning.blank(r.get("record_id")) else int(r["record_id"])
+        table = str(r["table_name"])
+        eid = "" if rid is None else f"duty-{rid}" if table == "duties" else about.get(table, {}).get(rid, "")
+        undo = None
+        if table == "assignments" and rid is not None and rid not in seen:
+            seen.add(rid)
+            undo = live.get(rid) if ui._undoable(ctx, live.get(rid)) else None
+        out.append({**r, "event_id": eid if eid in ctx.by_id else "", "undo": undo})
+    return out
+
+
+def change_html(ctx: ui.Context, r: dict, now: datetime) -> str:
+    """One line of Your changes: when ("10:45 AM", or "Mon Dec 21, 4:10 PM" on another day), what it said, and what
+    it changed ("assignment", TABLE_WORDS). Its words are a button that opens the booking in Details (ui.open_attr;
+    ui.board_clicks hands the click on) while Roundup has it. Times and names stay whole (ui.keep_together)."""
+    table = str(r.get("table_name") or "")
+    kind = TABLE_WORDS.get(table, table.replace("_", " "))
+    said = str(r.get("summary") or "").strip() or f"{str(r.get('action') or 'changed').capitalize()}: {kind}"
+    words = html.escape(ui.keep_together(said))
+    if r.get("event_id"):
+        ev = ctx.by_id[r["event_id"]]
+        words = (f"<button type='button' class='rb-who rb-yc-what'{ui.open_attr([r['event_id']], str(ev['title']))}>"
+                 f"{words}</button>")
+    else:
+        words = f"<span class='rb-yc-what'>{words}</span>"
+    when_ = html.escape(ui.keep_together(planning.when_words(r["at"], now)))
+    return (f"<div class='rb-yc'><span class='rb-yc-when'>{when_}</span>{words}"
+            f"<span class='rb-yc-kind'>{html.escape(kind)}</span></div>")
+
+
+def _more_changes(n: int) -> None:
+    st.session_state[MORE_CHANGES] = n
+
+
+def _changes_tab(ctx: ui.Context) -> None:
+    """Your changes: what was changed in Roundup as this role today or this week (your_changes), newest first. Each
+    line opens its booking in Details; Undo beside an assignment takes it back (ui._undo_plan: store.remove, through
+    store.RIGHTS, in the audit log; a swap puts the person back by itself), said under its line. The log keeps the
+    role, not a person, so the tab says whose ("Changes made as Program manager")."""
+    role = ctx.view.role
+    now = data.mountain_now()
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="yc_bar"):
+        span = st.segmented_control("Show", CHANGE_SPANS, default=CHANGE_SPANS[0], key="yc_span", required=True,
+                                    label_visibility="collapsed") or CHANGE_SPANS[0]
+        st.markdown(f"<div class='rb-muted'>Changes made as <strong>{html.escape(role)}</strong>, newest first."
+                    "</div>", unsafe_allow_html=True)
+    rows = your_changes(ctx, span, now)
+    if not rows:
+        page_help.empty(f"No changes made as {role} {'today' if span == CHANGE_SPANS[0] else 'this week'}.",
+                        "What you assign, publish, approve or answer in Roundup shows here, newest first. Undo takes "
+                        "back an assignment.")
         return
-    log = log.sort_values("id", ascending=False).head(300)
-    table = pd.DataFrame({
-        "When": pd.to_datetime(log["at"]).apply(lambda t: f"{t:%a %b} {t.day}, {rules.fmt_time(t)}"),
-        "Role": log["role"], "Did": log["action"].str.capitalize(),
-        "What": log["table_name"].map(lambda t: TABLE_WORDS.get(t, t.replace("_", " "))), "Details": log["summary"]})
-    st.dataframe(table, hide_index=True, key="log_tbl", column_config={"Details": st.column_config.TextColumn(width="large")})
-    st.caption("Every change made in Roundup, newest first, with the role that made it. Volunteers are never named, "
-               "and no reason for time off is kept.")
+    shown = max(CHANGES_SHOWN, int(st.session_state.get(MORE_CHANGES, CHANGES_SHOWN)))
+    with st.container(key="yc_list"):
+        for r in rows[:shown]:
+            aid = int(r["id"])
+            line = change_html(ctx, r, now)
+            if r["undo"] is None:
+                st.markdown(line, unsafe_allow_html=True)
+            else:
+                title = str(ctx.by_id[r["event_id"]]["title"]) if r["event_id"] else "the booking"
+                with ui.decision_row(line, f"yc-{aid}"):
+                    ui.action_button("undo", "Undo", f"yc-undo-{aid}", f"Undo: {r.get('summary') or title}",
+                                     on_click=ui._undo_plan, args=(ctx, r["undo"], title, f"yc-{aid}"))
+            show_done(f"yc-{aid}")  # what its Undo did, under it
+    if len(rows) > shown:
+        st.button(f"Show {min(CHANGES_SHOWN, len(rows) - shown)} more", key="yc_more", type="tertiary",
+                  icon=":material/expand_more:", on_click=_more_changes, args=(shown + CHANGES_SHOWN,))
+    st.caption(CHANGES_NOTE)
 
 
 # ---------------------------------------------------------------------------
@@ -1638,16 +1865,20 @@ def render(ctx: ui.Context) -> None:
                      icon=":material/hourglass_top:", query_params={"tab": "approve"})
     stale_moves_box(ctx)
     # Tab names stay the same whatever the counts, so a change doesn't jump back to the first tab. Horses only
-    # for Equestrian in My programs (or every program, none picked).
+    # for Equestrian in My programs (or every program, none picked). Your changes first for a role that plans: what
+    # it just did, where to see it, and Undo.
     tabs = ["Needs someone", "Duties"]
     if not ctx.view.programs or C.PROGRAM_DEPARTMENTS["EAL"] in ctx.view.programs:
         tabs.append("Horses")
     if ctx.can("publish"):
         tabs.append("Drafts")
-    tabs.append("Change log")
-    # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts).
-    first = "Drafts" if st.query_params.get("tab") == "drafts" and "Drafts" in tabs else None
+    tabs = [CHANGES, *tabs] if ui.role_plans(ctx.view.role) else [*tabs, CHANGES]
+    # Home's To do ("Publish 2 drafts") opens on Drafts (?tab=drafts), its rail's "Your changes today" on Your changes.
+    asked = {"drafts": "Drafts", "changes": CHANGES}.get(str(st.query_params.get("tab") or ""))
+    first = asked if asked in tabs else None
     shown = dict(zip(tabs, st.tabs(tabs, key="asg_tabs", default=first)))
+    with shown[CHANGES]:
+        _changes_tab(ctx)
     with shown["Needs someone"]:
         _needs_tab(ctx, day)
     with shown["Duties"]:
@@ -1658,6 +1889,5 @@ def render(ctx: ui.Context) -> None:
     if "Drafts" in shown:
         with shown["Drafts"]:
             _drafts_tab(ctx, items, counted)
-    with shown["Change log"]:
-        _log_tab(ctx)
+    ui.board_clicks(PAGE)  # once: a line of Your changes opens its booking in Details through it
     ui.show_details(ctx, PAGE)  # the one pop-up: Details or Assign (views/fill.py)

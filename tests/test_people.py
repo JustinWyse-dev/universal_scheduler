@@ -184,3 +184,66 @@ def test_glance_names_volunteers_only_where_names_may_show():
         assert ui.glance(ev, ctx) == seen
         assert ("Remy" in ui.glance(ev, ctx, style="html")) is names_ok
         assert ("Remy" in ui.glance(ev, ctx, style="md")) is names_ok
+
+
+# ---------------------------------------------------------------------------
+# Notes tell the truth about what was changed in Roundup (shown_notes with the plans)
+# ---------------------------------------------------------------------------
+def _plans(*rows: dict):
+    from roundup import planning
+    return planning.Plans(assignments=pd.DataFrame(
+        [{"id": i, "status": "published", "created_by_role": "Program manager", "replaces": "", **r}
+         for i, r in enumerate(rows, start=1)]))
+
+
+def test_a_staff_line_says_who_replaced_someone_in_roundup():
+    from roundup import planning
+    staff = pd.DataFrame([*STAFF.to_dict("records"), {"staff_id": "wren-gale", "name": "Wren Gale", "role": "instructor"},
+                          {"staff_id": "rowan-drift", "name": "Rowan Drift", "role": "instructor"},
+                          {"staff_id": "emery-pike", "name": "Emery Pike", "role": "instructor"}])
+    roster = people.Roster.from_staff(staff)
+    ev = _ev(event_id="g", staff=["wren-gale", "sawyer-tamarack"], notes="Staff: Rowan, Sawyer | Lesson Time: 9:00am",
+             tags=[f"{planning.CHANGED_TAG}:1"], source="outlook")
+    swap = _plans({"event_id": "g", "kind": "staff", "value": "wren-gale", "replaces": "rowan-drift"})
+    assert people.shown_notes(ev, roster, True, plans=swap) == \
+        "Staff: Rowan (replaced by Wren G. in Roundup), Sawyer · Lesson Time: 9:00am"
+    # Without the plans (or with none applied) the line is as written.
+    assert people.shown_notes(ev, roster, True) == "Staff: Rowan, Sawyer · Lesson Time: 9:00am"
+    assert people.shown_notes({**ev, "tags": []}, roster, True, plans=swap).startswith("Staff: Rowan, Sawyer")
+    # A swap of a swap ends with whoever is on it now.
+    twice = _plans({"event_id": "g", "kind": "staff", "value": "wren-gale", "replaces": "rowan-drift"},
+                   {"event_id": "g", "kind": "staff", "value": "emery-pike", "replaces": "wren-gale"})
+    again = {**ev, "staff": ["emery-pike", "sawyer-tamarack"], "tags": [f"{planning.CHANGED_TAG}:1",
+                                                                        f"{planning.CHANGED_TAG}:2"]}
+    assert people.shown_notes(again, roster, True, plans=twice).startswith(
+        "Staff: Rowan (replaced by Emery P. in Roundup), Sawyer")
+    # Someone no longer on the staff list is "someone", never an id.
+    gone = _plans({"event_id": "g", "kind": "staff", "value": "no-such-person", "replaces": "rowan-drift"})
+    assert "(replaced by someone in Roundup)" in people.shown_notes(ev, roster, True, plans=gone)
+
+
+def test_a_moved_lessons_time_line_gives_its_new_time_and_what_outlook_still_says():
+    from roundup import planning
+    old = (pd.Timestamp("2026-12-18 12:00"), pd.Timestamp("2026-12-18 12:30"))
+    new = (pd.Timestamp("2026-12-18 13:00"), pd.Timestamp("2026-12-18 13:30"))
+    move = _plans({"event_id": "m", "kind": planning.MOVE, "value": planning.span_text(*new),
+                   "replaces": planning.span_text(*old)})
+    ev = _ev(event_id="m", source="outlook", start=new[0], end=new[1], notes="Lesson Time: 12:00pm – 12:30pm",
+             tags=[f"{planning.CHANGED_TAG}:1", f"{planning.MOVED_FROM_TAG}:{planning.span_text(*old)}"])
+    assert people.shown_notes(ev, ROSTER, True, plans=move) == \
+        "Lesson Time: 1:00 PM–1:30 PM (was 12:00 PM–12:30 PM in Outlook)"
+    # Moved to another day: the old time says its day.
+    day = (pd.Timestamp("2026-12-19 13:00"), pd.Timestamp("2026-12-19 13:30"))
+    moved = {**ev, "start": day[0], "end": day[1]}
+    other = _plans({"event_id": "m", "kind": planning.MOVE, "value": planning.span_text(*day),
+                    "replaces": planning.span_text(*old)})
+    assert people.shown_notes(moved, ROSTER, True, plans=other) == \
+        "Lesson Time: 1:00 PM–1:30 PM (was Fri Dec 18, 12:00 PM–12:30 PM in Outlook)"
+    # A draft move (seen by planners only) leaves the source's time and says what the draft would do.
+    draft = _ev(event_id="m", source="outlook", notes="Lesson Time: 12:00pm – 12:30pm",
+                tags=["draft", f"draft:{planning.MOVE}:{planning.span_text(*new)}"])
+    assert people.shown_notes(draft, ROSTER, True, plans=_plans()) == \
+        "Lesson Time: 12:00pm – 12:30pm in Outlook (a draft moves it to Fri Dec 18, 1:00 PM–1:30 PM)"
+    # Not moved: as written.
+    assert people.shown_notes(_ev(notes="Lesson Time: 12:00pm – 12:30pm"), ROSTER, True, plans=_plans()) == \
+        "Lesson Time: 12:00pm – 12:30pm"

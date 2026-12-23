@@ -235,6 +235,29 @@ def test_calendar_chips_read_in_every_theme(name):
 
 
 @pytest.mark.parametrize("name", THEMES)
+def test_the_changed_in_roundup_mark_reads_in_every_theme_and_is_never_orange(name):
+    """"✎ Changed in Roundup" is news, not a problem: the heading's navy (on a red, orange or cancelled card the
+    card's own text color, which has its contrast there), and its chip navy too; never Moab Orange, which means
+    "needs people"."""
+    from roundup import theme
+    from roundup.views import calendar_view as cv
+    dark, hc = THEMES[name]
+    p = _palette(dark, hc)
+    need = 7 if hc else 4.5
+    css = cv._changed_css(p)
+    assert f"color: {p['heading']}" in css and "color: inherit" in css
+    assert contrast(p["heading"], p["card"]) >= need, (name, round(contrast(p["heading"], p["card"]), 2))
+    c = theme.changed_colors(dark, hc)
+    assert contrast(c["text"], c["fill"]) >= need, (name, round(contrast(c["text"], c["fill"]), 2))
+    for bg in (PAGE_BACKGROUND[dark], p["card"]):
+        assert contrast(c["border"], bg) >= 3, (name, bg, round(contrast(c["border"], bg), 2))
+    for color in (p["heading"], c["text"], c["fill"], c["border"]):
+        assert difference(color, C.ORANGE) >= 15, (name, color, round(difference(color, C.ORANGE), 1))
+    assert C.ORANGE.lower() not in css.lower()
+    assert cv.CHANGED in cv.CHIPS  # so test_calendar_chips_read_in_every_theme checks its chip as well
+
+
+@pytest.mark.parametrize("name", THEMES)
 def test_calendar_day_lines_read_in_every_theme(name):
     from roundup.views import calendar_view as cv
     dark, hc = THEMES[name]

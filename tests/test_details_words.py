@@ -256,20 +256,16 @@ def test_view_as_says_how_sign_in_sets_the_role_never_draft_or_demo(page):
     assert "draft" not in view_as.help.lower() and "demo" not in view_as.help.lower()
 
 
-def test_the_change_log_says_only_what_is_true_about_names(monkeypatch):
-    """The log's Details name staff ("Pat E. can't make it: …", "Proposed Pat Ember: Tuesdays, …"), so its caption
-    promises only what holds: the role that made each change, volunteers never named, no reason for time off."""
+def test_the_change_log_says_only_what_is_true_about_names():
+    """Your changes (the old Change log) names staff in its lines ("Pat E. can't make it: …"), so its note promises
+    only what holds: volunteers never named, no reason for time off, the words saved with each change; and the tab
+    says whose changes they are ("Changes made as Program manager")."""
     from roundup.views import assign
-    said = []
-    monkeypatch.setattr(assign.st, "caption", lambda text, **_: said.append(text))
-    monkeypatch.setattr(assign.st, "dataframe", lambda *_, **__: None)
-    log = pd.DataFrame([{"id": 1, "at": "2026-12-16T09:00:00", "role": "Program manager", "action": "add",
-                         "table_name": "assignments", "summary": "An invented change"}])
-    assign._log_tab(SimpleNamespace(store=SimpleNamespace(rows=lambda table: log)))
-    assert said == ["Every change made in Roundup, newest first, with the role that made it. Volunteers are never "
-                    "named, and no reason for time off is kept."]
-    assert "never the person's name" not in said[0] and "can't say who" not in said[0]
-    assert not any(w in said[0].lower() for w in ("demo", "draft", "login"))
+    said = assign.CHANGES_NOTE
+    assert said == ("Volunteers are never named here, and no reason for time off is kept. The words are the ones "
+                    "saved with each change.")
+    assert "never the person's name" not in said and "can't say who" not in said
+    assert not any(w in said.lower() for w in ("demo", "draft", "login"))
 
 
 def test_the_change_log_never_names_a_volunteer_who_answers(monkeypatch):

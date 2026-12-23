@@ -15,6 +15,9 @@ Run by `python -m roundup.sample_data`. Everything is invented and fits the samp
 - **Planted on the ski sheet** (sample_data.SKI_SEED, in the planted week): a ski instructor who can't make
   their lesson (Who could cover then has someone in each of its three lists), and a checked-off instructor
   free then put on a lesson with no instructor, published, and another as a draft only.
+- **When:** the shift answers and the published plans are stamped on the Sunday before today's week (`said_on`),
+  before the sample's clock, never in the week ahead; an assignment's audit line names it (`record_id`), so a
+  published one's "Changed in Roundup" mark says when it was published.
 """
 from __future__ import annotations
 
@@ -45,6 +48,15 @@ def _ceil(ts) -> time:
     m = ts.hour * 60 + ts.minute
     m = min(((m + 29) // 30) * 30, 23 * 60 + 30)
     return time(m // 60, m % 60)
+
+
+def said_on(week: date) -> date:
+    """The day the seed's shift answers and published plans are stamped: the Sunday eight days before `week`. A world
+    plants in the week after today's (sampleshift.seed_file), so that Sunday is before its "as of" (midnight today)
+    whatever today is, and a published plan's "Changed in Roundup" mark (C.CHANGED_MARK_DAYS) shows from Monday to
+    Sunday afternoon.
+    Never in the week ahead: nobody answers or publishes after the sample's clock."""
+    return week - timedelta(days=8)
 
 
 def _work(events: pd.DataFrame) -> pd.DataFrame:
@@ -137,8 +149,9 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
         seed["assignments"].append({"event_id": ev["event_id"], "kind": "staff", "value": sid,
                                     "status": "published", "created_by_role": MGR})
         assigned.append({"staff_id": sid, "start": ev["start"], "end": ev["end"]})
-        log.append({"at": at(week - timedelta(days=1), 15), "role": MGR, "action": "published",
-                    "table_name": "assignments", "summary": f"Put {names.get(sid, sid)} on {ev['title']}"})
+        log.append({"at": at(said_on(week), 15), "role": MGR, "action": "published",
+                    "table_name": "assignments", "record_id": len(seed["assignments"]),
+                    "summary": f"Put {names.get(sid, sid)} on {ev['title']}"})
         break
 
     # -- weekly hours: from when each person really works (duties and assignments included) -----
@@ -219,6 +232,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
             seed["assignments"].append({"event_id": target["event_id"], "kind": "vehicle", "value": v["vehicles"][0],
                                         "status": "draft", "created_by_role": MGR})
             log.append({"at": at(week, 11), "role": MGR, "action": "added", "table_name": "assignments",
+                        "record_id": len(seed["assignments"]),
                         "summary": f"Draft: {v['vehicles'][0]} on {target['title']}"})
             break
     # Draft: a horse for a lesson short a horse.
@@ -234,7 +248,7 @@ def build_seed(events: pd.DataFrame, staff: pd.DataFrame, window: tuple[str, str
             seed["assignments"].append({"event_id": ev["event_id"], "kind": "horse", "value": spare[0],
                                         "status": "draft", "created_by_role": MGR})
             log.append({"at": at(week, 11, 30), "role": MGR, "action": "added", "table_name": "assignments",
-                        "summary": f"Draft: {spare[0]} for {ev['title']}"})
+                        "record_id": len(seed["assignments"]), "summary": f"Draft: {spare[0]} for {ev['title']}"})
             break
 
     # -- horses -------------------------------------------------------------------
@@ -316,8 +330,8 @@ def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, wee
             last = mine.sort_values("start").iloc[-1]
             seed["confirmations"].append({"event_id": last["event_id"], "staff_id": sid, "state": "confirmed",
                                           "note": None, "by_role": "Staff member", "status": "active",
-                                          "created_at": at(week, 7, 40)})
-            seed["audit_log"].append({"at": at(week, 7, 40), "role": "Staff member", "action": "added",
+                                          "created_at": at(said_on(week), 19, 40)})
+            seed["audit_log"].append({"at": at(said_on(week), 19, 40), "role": "Staff member", "action": "added",
                                       "table_name": "confirmations",
                                       "summary": f"Confirmed: {last['title']} ({last['start']:%a %b} {last['start'].day})"})
     # Can't make it: a group next week that one Recreation instructor teaches alone, in no room (so it is in no
@@ -333,8 +347,8 @@ def _seed_answers(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, wee
         sid = ev["staff"][0]
         seed["confirmations"].append({"event_id": ev["event_id"], "staff_id": sid, "state": "declined",
                                       "note": "I could take another shift that week", "by_role": "Staff member",
-                                      "status": "active", "created_at": at(week + timedelta(days=1), 18)})
-        seed["audit_log"].append({"at": at(week + timedelta(days=1), 18), "role": "Staff member", "action": "added",
+                                      "status": "active", "created_at": at(said_on(week), 18)})
+        seed["audit_log"].append({"at": at(said_on(week), 18), "role": "Staff member", "action": "added",
                                   "table_name": "confirmations",
                                   "summary": f"{names.get(sid, sid)} can't make it: {ev['title']} "
                                              f"({ev['start']:%a %b} {ev['start'].day})"})
@@ -373,14 +387,14 @@ def _seed_ski(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, week: d
     day, half, sid = when(SKI_SEED["callout"])
     lesson = next((ev for ev in _ski_lessons(events, day, half) if _teacher(ev, vols) == sid), None)
     if lesson is not None:
-        said = at(day - timedelta(days=1), 17, 15)
+        said = at(said_on(week), 17, 15)  # before the sample's clock, never in the week ahead
         seed["confirmations"].append({"event_id": lesson["event_id"], "staff_id": sid, "state": "declined",
                                       "note": None, "by_role": "Staff member", "status": "active",
                                       "created_at": said})
         seed["audit_log"].append({"at": said, "role": "Staff member", "action": "added", "table_name": "confirmations",
                                   "summary": f"{names.get(sid, sid)} can't make it: {lesson['title']} "
                                              f"({lesson['start']:%a %b} {lesson['start'].day})"})
-    for kind, status, said, verb in (("published", "published", at(week - timedelta(days=1), 15, 30), "Put"),
+    for kind, status, said, verb in (("published", "published", at(said_on(week), 15, 30), "Put"),
                                      ("draft", "draft", at(week, 11, 45), "Draft:")):
         day, half, sid = when(SKI_SEED[kind])
         lesson = next((ev for ev in _ski_lessons(events, day, half) if not _teacher(ev, vols)), None)
@@ -388,8 +402,10 @@ def _seed_ski(seed: dict, events: pd.DataFrame, staff: pd.DataFrame, at, week: d
             continue
         seed["assignments"].append({"event_id": lesson["event_id"], "kind": "staff", "value": sid,
                                     "status": status, "created_by_role": MGR})
+        # The store gives the seed's rows ids in order from 1, so the line names its assignment: a published one's
+        # "Changed in Roundup" mark says when it was published (ui.Context.published_at).
         seed["audit_log"].append({"at": said, "role": MGR, "action": status if status == "published" else "added",
-                                  "table_name": "assignments",
+                                  "table_name": "assignments", "record_id": len(seed["assignments"]),
                                   "summary": f"{verb} {names.get(sid, sid)} on {lesson['title']}"})
 
 
