@@ -491,9 +491,16 @@ def _three_shifts(sample_snapshot) -> tuple[str, list[date]]:
     pytest.skip("No one in the sample teaches 3 bookings alone over those 2 days")
 
 
+def _their_program(sample_snapshot, sid: str) -> dict:
+    """My programs holding the person, so a program manager's time off for them is added at once (store.decides_for)."""
+    staff = sample_snapshot.staff
+    return {ui.MY_PROGRAMS_KEY: [staff.loc[staff["staff_id"] == sid, "department"].iloc[0]]}
+
+
 def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample_snapshot):
     sid, days = _three_shifts(sample_snapshot)
-    at = visit(monkeypatch, PM, **{callout.WHO: sid, callout.FROM: days[0], callout.TO: days[1]})
+    at = visit(monkeypatch, PM, **{callout.WHO: sid, callout.FROM: days[0], callout.TO: days[1]},
+               **_their_program(sample_snapshot, sid))
     assert errors(at) == []
     assert h1s(at) == ["Someone called out"]
     db = _store(at)
@@ -547,7 +554,8 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
 
 def test_the_page_says_which_days_are_already_off_and_the_box_adds_only_the_others(monkeypatch, sample_snapshot):
     sid, days = _three_shifts(sample_snapshot)
-    at = visit(monkeypatch, PM, **{callout.WHO: sid, callout.FROM: days[0], callout.TO: days[1]})
+    at = visit(monkeypatch, PM, **{callout.WHO: sid, callout.FROM: days[0], callout.TO: days[1]},
+               **_their_program(sample_snapshot, sid))
     assert errors(at) == []
     db = _store(at)
     already = [d for d in days if planning.time_off(planning.Plans.from_store(db), sid, d)]

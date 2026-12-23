@@ -294,7 +294,7 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
                                     t1, t2, first, last, blackout, int(cap))
     else:
         c1, c2 = st.columns([2, 1])
-        rids = c1.multiselect("Resources", list(labels), format_func=labels.get, key="gm_cres",
+        rids = c1.multiselect("Resources", list(labels), format_func=labels.get, key="gm_cres", select_all=False,
                               default=list(res.loc[res["type"].isin(C.GOMEDDO_EQ_RESOURCE_TYPES), "id"])[:3])
         week = c2.date_input("Copy the week of", value=day - timedelta(days=day.weekday()), key="gm_week",
                              format="MM/DD/YYYY")
@@ -326,6 +326,7 @@ def _gomeddo_tab(ctx: ui.Context, day: date) -> None:
 def _blackout(first: date, last: date, key: str) -> set[date]:
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     picked = st.multiselect("Blackout days (no blocks)", days, key=key, format_func=lambda d: f"{d:%a %b} {d.day}",
+                            select_all=False,
                             help="Holidays, closures, horse rest weeks: nothing is made on these days.")
     return set(picked)
 

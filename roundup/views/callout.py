@@ -82,7 +82,8 @@ def staffing_need(ev) -> str:
     return next((k for k, _, _ in needs_mod.needs_of(ev) if k in STAFFING), "")
 
 
-def marked_words(who: str, need: int, covered: int = 0, off_days: int = 0, spare: int = 0) -> str:
+def marked_words(who: str, need: int, covered: int = 0, off_days: int = 0, spare: int = 0,
+                 outside: bool = False) -> str:
     """What Mark them out says it did, counted as each shift's card below says it (staffing_need, covered_words):
     `need` shifts now need someone, `covered` still have someone on them, `spare` need nobody else (nobody is left
     on them, and none was needed: a meeting). "Marked Pat E. out of 4 shifts. 2 need someone: find cover below. 2
@@ -103,7 +104,7 @@ def marked_words(who: str, need: int, covered: int = 0, off_days: int = 0, spare
         parts.append(say(spare, "Nobody else is needed on it.", "Nobody else is needed on them.",
                          f"{spare} {'needs' if spare == 1 else 'need'} nobody else."))
     said = " ".join([f"Marked {who} out of {ui.plural(n, 'shift')}.", *parts])
-    return said + (f" {assign.time_off_done(True, off_days)}" if off_days else "")
+    return said + (f" {assign.time_off_done(not outside, off_days, outside)}" if off_days else "")
 
 
 def marked_counts(ctx: ui.Context, event_ids) -> tuple[int, int, int]:
@@ -136,16 +137,18 @@ def off_already(ctx: ui.Context, staff_id: str, days: list[date]) -> list[date]:
     return [d for d in days if planning.time_off(ctx.plans, staff_id, d)]
 
 
-def off_label(days: list[date], already: list[date]) -> str:
-    """The time off box's words: the days it would add, leaving out those already off ("" when none is left)."""
+def off_label(days: list[date], already: list[date], asked: bool = False) -> str:
+    """The time off box's words: the days it would add, leaving out those already off ("" when none is left).
+    `asked`: someone outside My programs, whose time off is asked for, not added (assign.for_someone_else)."""
     rest = [d for d in days if d not in already]
+    verb = "ask for" if asked else "add"
     if not already:
-        return "Also add time off for these days"
+        return f"Also {verb} time off for these days"
     if not rest:
         return ""
     if len(rest) == 1:
-        return f"Also add time off for {ui.keep_together(f'{rest[0]:%a %b} {rest[0].day}')}"
-    return f"Also add time off for the other {len(rest)} days"
+        return f"Also {verb} time off for {ui.keep_together(f'{rest[0]:%a %b} {rest[0].day}')}"
+    return f"Also {verb} time off for the other {len(rest)} days"
 
 
 def covered_words(names: list[str]) -> str:
@@ -205,20 +208,27 @@ def _say_marked(ctx: ui.Context) -> None:
     if found:
         who, marked, off, *rest = found
         need, covered, spare = marked_counts(ctx, marked)
-        assign.note(marked_words(who, need, covered, off, spare), SAID, shows=(marked, rest[:1], False))
+        outside = bool(rest) and assign.for_someone_else(ctx, rest[0])  # time off asked for, not added
+        assign.note(marked_words(who, need, covered, off, spare, outside), SAID, shows=(marked, rest[:1], False))
 
 
 def add_time_off(ctx: ui.Context, staff_id: str, days: list[date]) -> int:
-    """Time off for each of these days the person has none yet (all day; approved at once, as a manager's
-    is). It shows as "Time off": no reason is asked for or kept. Returns how many days were added."""
+    """Time off for each of these days the person has none yet, approved or asked for (all day; approved at once, as
+    a manager's is, for someone in My programs; for anyone else asked for, waiting for Leadership or their own program
+    manager: assign.for_someone_else). It shows as "Time off": no reason is asked for or kept. Returns how many days
+    were added."""
     n = 0
+    outside = assign.for_someone_else(ctx, staff_id)
     for d in days:
-        if ctx.plans is not None and planning.time_off(ctx.plans, staff_id, d):
+        if ((ctx.plans is not None and planning.time_off(ctx.plans, staff_id, d))
+                or assign.already_off(ctx, staff_id, d)):
             continue
         ctx.store.propose_availability(ctx.view.role, ctx.view.staff_id, staff_id,
-                                       f"Added {ctx.staff_name(staff_id)}: time off, {d:%a %b} {d.day}, all day",
-                                       "availability_exceptions", day=d.isoformat(), kind="off",
-                                       start_time=None, end_time=None)
+                                       f"{'Asked for' if outside else 'Added'} {ctx.staff_name(staff_id)}: time off, "
+                                       f"{d:%a %b} {d.day}, all day",
+                                       "availability_exceptions", team=assign.team_of(ctx), day=d.isoformat(),
+                                       kind="off", start_time=None, end_time=None,
+                                       **({"status": "proposed"} if outside else {}))
         n += 1
     return n
 
@@ -378,10 +388,13 @@ def render(ctx: ui.Context) -> None:
     st.markdown(_shift_rows(on, off), unsafe_allow_html=True)
     if not on.empty:
         ids = [str(e) for e in on["event_id"]]
-        add_off = off_label(days, already)
+        asked = assign.for_someone_else(ctx, sid)
+        add_off = off_label(days, already, asked)
         if add_off:
             st.checkbox(add_off, key=OFF,
-                        help="All day, approved at once. It shows as “Time off”: no reason is asked for or kept.")
+                        help=("All day, waiting for Leadership or their own program manager to approve it: they're "
+                              "not in My programs." if asked else "All day, approved at once.")
+                        + " It shows as “Time off”: no reason is asked for or kept.")
         who = ui.name_or_someone(ctx, sid)
         st.button(f"Mark {who} out of {ui.plural(len(ids), 'shift')}", key="callout_mark", type="primary",
                   icon=":material/event_busy:", on_click=_mark_out, args=(ctx, sid, ids, days),

@@ -23,6 +23,7 @@ from .. import help as page_help
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
 from ..store import ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, SELF_APPROVED, NotAllowed
+from .. import store as rstore
 from . import offer as offer_view
 
 PAGE = "assign"
@@ -531,11 +532,10 @@ def show_said(ctx: ui.Context, key: str) -> None:
     st.markdown(done_html(msg, ok), unsafe_allow_html=True)
     shows_links(ctx, where, keep=True)
     undo = st.session_state.get(UNDO, {}).get(where)
-    if undo is not None and ctx.can("assignments") and ctx.store is not None \
-            and ctx.store.get("assignments", int(undo[0])) is not None:  # nothing to take back once it's gone
-        row_id, what, title = undo
+    if undo and len(undo) > 3 and ctx.can("assignments") and still_saved(ctx.store, undo[0], undo[3]):
+        row_id, what, title, expect = undo  # nothing to take back once it's gone, or changed since
         ui.action_button("undo", "Undo", f"{key}-undo", f"Undo: {what} on {title}", on_click=undo_assignment,
-                         args=(ctx, row_id, what, title, where))
+                         args=(ctx, row_id, what, title, where, expect))
 
 
 def forget_said() -> None:
@@ -546,14 +546,50 @@ def forget_said() -> None:
             kept.pop(where, None)
 
 
-def undo_assignment(ctx: ui.Context, row_id: int, what: str, title: str, where: str) -> None:
-    """Undo (a callback): take back an assignment just published from a best fit, said in the same place."""
+NOTHING_TO_UNDO = "Nothing left to undo: it was changed or taken back since."
+
+
+def still_saved(store, row_id, expect) -> bool:
+    """Is the assignment an Undo remembers (its id and store.saved_row) still in the store as it saved it? Never
+    without what it saved: an id alone may name a newer row."""
+    if store is None or not expect or row_id is None:
+        return False
+    return rstore.same_row(store.get("assignments", int(row_id)), expect)
+
+
+def forget_undone(ids) -> None:
+    """Rows just taken back: every other line that said it saved one of them goes, with its Undo and links (a save's
+    line here, Change this booking's, the Assign pop-up's), so no Undo stays on screen for a row that's gone."""
+    from . import edit
+    ids = {int(i) for i in ids}
+    for name in (UNDO, edit.UNDO):
+        kept = st.session_state.get(name, {})
+        for where, val in list(kept.items()):
+            saved = (val[0] if isinstance(val[0], (list, tuple)) else [val[0]]) if val else []
+            if ids & {int(i) for i in saved}:
+                kept.pop(where, None)
+                for other in (NOTES, LINKS):
+                    st.session_state.get(other, {}).pop(where, None)
+    filled = st.session_state.get(FILLED) or {}
+    for eid in [e for e, d in filled.items() if d.get("row_id") is not None and int(d["row_id"]) in ids]:
+        filled.pop(eid, None)
+
+
+def undo_assignment(ctx: ui.Context, row_id: int, what: str, title: str, where: str,
+                    expect: dict | None = None) -> None:
+    """Undo (a callback): take back an assignment just published from a best fit, said in the same place. Only the
+    row it saved (`expect`): one changed or taken back since is left alone, and it says there's nothing to undo."""
+    st.session_state.get(UNDO, {}).pop(where, None)
     try:
-        ctx.store.remove("assignments", int(row_id), ctx.view.role, f"Undone: {what} on {title}")
+        gone = bool(expect) and ctx.store.remove("assignments", int(row_id), ctx.view.role,
+                                                 f"Undone: {what} on {title}", expect=expect)
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
-    st.session_state.get(UNDO, {}).pop(where, None)
+    if not gone:
+        note(NOTHING_TO_UNDO, where, ok=False)
+        return
+    forget_undone([row_id])
     who, _, back = what.partition(" instead of ")  # a swap: the one it replaced is back on it
     note(f"Undone: {who} is off {title} again" + (f", and {back} is back on it." if back else "."), where)
 
@@ -586,7 +622,8 @@ def save_assignment(ctx: ui.Context, asg: dict, summary: str, what: str, title: 
             if publish_now:
                 closed = publish_drafts(ctx, "assignments", [new_id], f"Published: {summary}")
                 if not closed:  # Undo couldn't open again the offers this closed: no Undo then
-                    st.session_state.setdefault(UNDO, {})[where] = (new_id, what, title)
+                    st.session_state.setdefault(UNDO, {})[where] = (
+                        new_id, what, title, rstore.saved_row(ctx.store.get("assignments", new_id)))
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return {"ok": False}
@@ -1043,11 +1080,23 @@ def pending_list(ctx: ui.Context, staff_ids: set[str] | None = None, key: str = 
 
 
 def _people(ctx: ui.Context, depts: list[str] | None) -> pd.DataFrame:
-    """Staff (not volunteers) in these programs; None: everyone."""
+    """Staff (not volunteers) in these programs; None: everyone. My programs' people first, then by name."""
     staff = ctx.snap.staff[ctx.snap.staff["role"] != "volunteer"]
     if depts is not None:
         staff = staff[staff["department"].isin(depts)]
-    return staff.sort_values("name")
+    later = ~staff["department"].isin(ctx.view.programs) if ctx.view.programs else False
+    return staff.assign(_later=later).sort_values(["_later", "name"], kind="stable").drop(columns="_later")
+
+
+def team_of(ctx: ui.Context) -> set[str] | None:
+    """Whom this role decides availability for (avail.team on My programs; None: anyone), as the store checks it."""
+    return avail.team(ctx.snap.staff, ctx.view.programs)
+
+
+def decides(ctx: ui.Context, staff_id) -> bool:
+    """May this role approve this person's hours and time off, so what it enters for them counts at once
+    (store.decides_for: a program manager for the people in My programs, Leadership for anyone)?"""
+    return rstore.decides_for(ctx.view.role, str(staff_id), team_of(ctx))
 
 
 def weekly_grid(ctx: ui.Context, people: pd.DataFrame, on: date) -> pd.DataFrame:
@@ -1079,9 +1128,11 @@ def time_off_table(ctx: ui.Context, first: date, last: date, staff_ids: set[str]
 
 
 def hours_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> None:
-    """Weekly hours for someone: a manager's change applies at once; a staff member's own is a proposal."""
+    """Weekly hours for someone: a manager's change applies at once; a staff member's own is a proposal. A program
+    manager's picker lists only My programs' people (the store refuses anyone else's, store.decides_for)."""
     if staff_id is None:
         people = _people(ctx, None)
+        people = people[[decides(ctx, s) for s in people["staff_id"]]] if ctx.can("availability") else people
         staff_id = st.selectbox("Person", list(people["staff_id"]),
                                 format_func=dict(zip(people["staff_id"], people["name"])).get, key=f"{key}-who")
     days = st.pills("Days", WEEKDAYS, selection_mode="multi", default=WEEKDAYS[:5], key=f"{key}-days")
@@ -1108,7 +1159,11 @@ def _save_hours(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple) -
         note("Pick the days first." if not days else "The end time is before the start time.", key, ok=False)
         return
     manager = ctx.can("availability")
+    if manager and not decides(ctx, staff_id):  # before anything is written (the store refuses it too)
+        note(rstore.NOT_IN_PROGRAMS, key, ok=False)
+        return
     who = ctx.staff_name(staff_id)
+    team = team_of(ctx)
     try:
         for wd in days:
             text = f"{who}: {wd}s, {rules.fmt_time(t1)}–{rules.fmt_time(t2)}, from {start:%a %b} {start.day}"
@@ -1118,17 +1173,50 @@ def _save_hours(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple) -
                 end_time=t2.strftime("%H:%M"), effective_from=start.isoformat(),
                 status="proposed")
             if manager:
-                ctx.store.decide("availability_patterns", new_id, ctx.view.role, True, f"Approved: {text}")
+                ctx.store.decide("availability_patterns", new_id, ctx.view.role, True, f"Approved: {text}",
+                                 team=team)
     except NotAllowed as e:
         note(str(e), key, ok=False)
         return
     note("Weekly hours saved." if manager else "Sent: a program manager will approve or decline it.", key)
 
 
-def time_off_at_once(ctx: ui.Context) -> bool:
-    """Is time off entered here saved at once? A program manager's is, and a volunteer's own (nobody's yes
-    needed, as with the weeks they send: store.SELF_APPROVED). A staff member's own waits for a program manager."""
-    return ctx.can("availability") or ctx.view.role in SELF_APPROVED
+def time_off_at_once(ctx: ui.Context, staff_id=None) -> bool:
+    """Is time off entered here saved at once? A program manager's is, for the people in My programs (`staff_id`;
+    store.decides_for), and Leadership's for anyone, and a volunteer's own (nobody's yes needed, as with the weeks
+    they send: store.SELF_APPROVED). A staff member's own waits for a program manager, and so does what a program
+    manager enters for someone outside My programs (it waits for Leadership or their own program manager)."""
+    if ctx.can("availability"):
+        return staff_id is None or decides(ctx, staff_id)
+    return ctx.view.role in SELF_APPROVED
+
+
+def for_someone_else(ctx: ui.Context, staff_id) -> bool:
+    """Time off a program manager enters for someone outside My programs: asked for, never approved at once."""
+    return ctx.can("availability") and not time_off_at_once(ctx, staff_id)
+
+
+def already_off(ctx: ui.Context, staff_id, d: date, t1: time | None = None, t2: time | None = None) -> bool:
+    """Is this day's time off already asked for or approved in Roundup (all day, or the same hours)? Read from the
+    store as it is now, so a second click on Ask for time off adds nothing."""
+    if ctx.store is None:
+        return False
+    rows = ctx.store.rows("availability_exceptions", staff_id=str(staff_id), kind="off")
+    if rows.empty:
+        return False
+    rows = rows[rows["status"].isin(["approved", "proposed"]) & (rows["day"].astype(str).str[:10] == d.isoformat())]
+    want = (t1.strftime("%H:%M"), t2.strftime("%H:%M")) if t1 and t2 else None
+    for r in rows.to_dict("records"):
+        start = planning._t(r.get("start_time"))
+        if start is None or (want is not None and (str(r.get("start_time"))[:5], str(r.get("end_time"))[:5]) == want):
+            return True
+    return False
+
+
+def day_list(days: list[date]) -> str:
+    """'Thu Dec 24', 'Thu Dec 24 and Fri Dec 25', 'Wed Dec 23, Thu Dec 24 and Fri Dec 25': each day kept whole."""
+    said = [ui.keep_together(f"{d:%a %b} {d.day}") for d in days]
+    return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
 
 
 TIME_OFF_DAYS = 31  # the most days one time-off request covers (each day is its own row, approved on its own)
@@ -1219,17 +1307,22 @@ def time_off_form(ctx: ui.Context, staff_id: str | None, key: str, on: date) -> 
         if found:
             st.markdown(found, unsafe_allow_html=True)
     st.caption("No reason is asked for or kept: it shows as “Time off”.")
-    at_once = time_off_at_once(ctx)
+    at_once = time_off_at_once(ctx, staff_id)
     st.button("Add time off" if at_once else "Ask for time off", key=f"{key}-save", type="primary",
               icon=":material/event_busy:", on_click=_save_time_off,
               args=(ctx, staff_id, key, (first, whole, t1, t2, last)))
     show_done(key)
 
 
-def time_off_done(at_once: bool, n: int) -> str:
-    """What saving time off says: added at once, or asked for (each day is approved or declined on its own)."""
+def time_off_done(at_once: bool, n: int, outside: bool = False) -> str:
+    """What saving time off says: added at once, or asked for (each day is approved or declined on its own).
+    `outside`: a program manager's for someone outside My programs, which waits for someone else's yes."""
     if at_once:
         return "Time off added." if n == 1 else f"Time off added for {n} days."
+    if outside:
+        return ("Time off asked for: not in My programs, so Leadership or their own program manager approves it."
+                if n == 1 else f"Time off asked for {n} days: not in My programs, so Leadership or their own program "
+                               "manager approves each day.")
     if n == 1:
         return "Asked: your program manager will approve or decline it."
     return f"Asked for {n} days: your program manager will approve or decline each day."
@@ -1248,9 +1341,12 @@ def _save_time_off(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple
             note("The end time is before the start time.", key, ok=False)
             return
     staff_id = staff_id if staff_id is not None else ss.get(f"{key}-who")
-    at_once = time_off_at_once(ctx)
+    at_once = time_off_at_once(ctx, staff_id)
+    outside = for_someone_else(ctx, staff_id)  # outside My programs: asked for, waiting for someone else's yes
     span = f"{rules.fmt_time(t1)}–{rules.fmt_time(t2)}" if t1 else "all day"
-    days = _days(first, last)
+    asked = _days(first, last)
+    have = [d for d in asked if already_off(ctx, staff_id, d, t1, t2)]  # asked for or approved already: not again
+    days = [d for d in asked if d not in have]
     try:
         for d in days:
             day = f"{d:%a %b} {d.day}, {span}"
@@ -1258,12 +1354,18 @@ def _save_time_off(ctx: ui.Context, staff_id: str | None, key: str, drawn: tuple
                     else f"{ctx.staff_name(staff_id)}: time off, {day}")
             ctx.store.propose_availability(
                 ctx.view.role, ctx.view.staff_id, staff_id, ("Added " if at_once else "Asked for ") + text,
-                "availability_exceptions", day=d.isoformat(), kind="off",
-                start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None)
+                "availability_exceptions", team=team_of(ctx), day=d.isoformat(), kind="off",
+                start_time=t1.strftime("%H:%M") if t1 else None, end_time=t2.strftime("%H:%M") if t2 else None,
+                **({"status": "proposed"} if outside else {}))
     except NotAllowed as e:
         note(str(e), key, ok=False)
         return
-    note(time_off_done(at_once, len(days)), key)
+    again = (f"{day_list(have)} already {'has' if len(have) == 1 else 'have'} time off asked for or approved."
+             if have else "")
+    if not days:
+        note(f"Nothing new to {'add' if at_once else 'ask for'}: {again}", key, ok=False)
+        return
+    note(" ".join(x for x in (time_off_done(at_once, len(days), outside), again) if x), key)
 
 
 def availability_tab(ctx: ui.Context, day: date, people: pd.DataFrame | None = None) -> None:
@@ -1815,15 +1917,21 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
 def _undo_change(ctx: ui.Context, rows: list[dict], title: str, where: str) -> None:
     """Undo beside a line of Your changes that is one change in several parts (Change this booking: a new time and
     a room, say): every part comes off (store.remove each, through store.RIGHTS, in the audit log), as the pop-up's
-    own Undo does (views/edit.undo). A callback."""
+    own Undo does (views/edit.undo). Only the rows as they were saved (store.saved_row): one changed or taken back
+    since is left alone. A callback."""
+    gone = []
     try:
         for row in rows:
-            if ctx.store.get("assignments", int(row["id"])) is not None:
-                ctx.store.remove("assignments", int(row["id"]), ctx.view.role,
-                                 ui.undo_words(ctx, row, title).removesuffix("."))
+            if ctx.store.remove("assignments", int(row["id"]), ctx.view.role,
+                                ui.undo_words(ctx, row, title).removesuffix("."), expect=rstore.saved_row(row)):
+                gone.append(int(row["id"]))
     except NotAllowed as e:
         note(str(e), where, ok=False)
         return
+    if not gone:
+        note(NOTHING_TO_UNDO, where, ok=False)
+        return
+    forget_undone(gone)
     note(f"Undone: {full_stop(title)} It's back as it was.", where)
 
 
