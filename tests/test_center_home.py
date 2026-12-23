@@ -83,7 +83,7 @@ def test_the_scoreboard_lists_each_program_worst_first_and_each_count_opens_its_
     assert asked["page"] == "home" and asked["ids"] and "lesson" in asked["heading"].lower()
     # A program's name opens it (the callback).
     at.button(key=names[0].key).click().run()
-    assert at.session_state["_opened"] == names[0].label
+    assert at.session_state["_opened"] == names[0].label.replace(ui.ZWSP, "")
 
 
 def test_the_conflicts_count_opens_homes_conflicts_pop_up(monkeypatch):

@@ -21,7 +21,8 @@ On a phone: the scoreboard as cards (worst first), each with its counts and "Ope
 Snowboard and Equestrian), then the rail, then "Days ahead that need help" (center.ahead_lines), each day a button
 that opens it. No picture.
 
-It draws no title and no chips, and calls neither ui.board_clicks nor ui.show_details: the page calls each once.
+It draws no title and no chips, and calls neither ui.board_clicks nor ui.show_details: the page that draws it (Home)
+calls ui.board_clicks(PAGE) once and ends with ui.show_details(ctx, PAGE), so every count opens its bookings there.
 Volunteers are counted, never named. Tests: tests/test_center_home.py.
 """
 from __future__ import annotations
@@ -58,10 +59,18 @@ WORDS = {"lessons": ("lesson", "lessons"), "no_instructor": ("needs an instructo
 CSS = """
 [class*="st-key-rb_sb_row_"] { border-bottom:1px solid var(--rb-border); padding:.1rem 0; }
 .st-key-rb_sb_head { border-bottom:2px solid var(--rb-border); }
-p.rb-sb-h { margin:0; font-size:.85rem; font-weight:700; color:var(--rb-muted); line-height:1.3; }
-p.rb-sb-zero { margin:0; color:var(--rb-muted); padding-left:.55rem; }
-p.rb-sb-name { margin:0; font-weight:700; color:var(--rb-ink); }
+/* Each cell keeps Streamlit's own space under it (its markdown box is pulled up by as much), so the words sit
+   inside their row, never on its rule. */
+p.rb-sb-h { margin:0 0 1rem 0; font-size:.85rem; font-weight:700; color:var(--rb-muted); line-height:1.3; }
+p.rb-sb-zero { margin:0 0 1rem 0; color:var(--rb-muted); padding-left:.55rem; }
+p.rb-sb-name { margin:0 0 1rem 0; font-weight:700; color:var(--rb-ink); }
 [class*="st-key-home-sb"] button p { color:inherit !important; }
+[class*="st-key-home-sb-"][class*="-name"] button { padding-left:0 !important; padding-right:0 !important;
+  justify-content:flex-start; text-align:left; }
+[class*="st-key-home-sb-"][class*="-name"] button p { font-weight:700; color:var(--rb-link) !important;
+  text-decoration:underline; text-underline-offset:.15em; white-space:normal; text-align:left; }
+[class*="st-key-home-ahead-"] button { justify-content:flex-start; text-align:left; padding-left:0 !important; }
+[class*="st-key-home-ahead-"] button p { text-align:left; white-space:normal; }
 [class*="st-key-home-sb"][class*="-no_instructor"] button, [class*="st-key-home-sb"][class*="-need_people"] button,
 [class*="st-key-home-sb"][class*="-conflicts"] button, [class*="st-key-home-sb"][class*="-staffing_unknown"] button,
 [class*="st-key-home-sb"][class*="-ready"] button {
@@ -76,7 +85,8 @@ p.rb-sb-name { margin:0; font-weight:700; color:var(--rb-ink); }
   border:1.5px dashed var(--st-unknown-border) !important; }
 [class*="st-key-home-sb"][class*="-ready"] button { color:var(--st-ready-mark) !important;
   border:1.5px solid var(--st-ready-border) !important; font-weight:600; }
-.rb-c14 { overflow-x:auto; max-width:100%; margin:.2rem 0 .3rem 0; }
+.rb-c14 { overflow-x:auto; max-width:100%; margin:.2rem 0 .3rem 0; position:relative; }
+table.rb-c14-t th, table.rb-c14-t td { position:relative; }
 .rb-c14:focus-visible { outline:2px solid var(--rb-heading); outline-offset:2px; }
 table.rb-c14-t { border-collapse:collapse; width:100%; min-width:58rem; font-size:.85rem; }
 table.rb-c14-t th, table.rb-c14-t td { border-bottom:1px solid var(--rb-border); padding:.3rem .2rem;
@@ -206,10 +216,17 @@ def _count(row: dict, kind: str, day: date, where: str = "sb", text: str = "") -
 
 
 def _name(program: str, open_program: Callable[[str], None] | None, key: str, words: str = "") -> None:
+    """A program's name, a button that opens it on Home (or `words`, a phone card's "Open"); words alone without
+    `open_program`. A name with slashes may wrap after one, never inside a word."""
     if open_program is None:
-        st.markdown(f"<p class='rb-sb-name'>{html.escape(program)}</p>", unsafe_allow_html=True)
+        st.markdown(f"<p class='rb-sb-name'>{ui.soft_breaks(html.escape(program))}</p>", unsafe_allow_html=True)
         return
-    st.button(words or program, key=key, type="tertiary", width="content", on_click=open_program, args=(program,))
+    if words:
+        st.button(words, key=key, type="secondary", on_click=open_program, args=(program,),
+                  icon=":material/arrow_forward:")
+    else:
+        st.button(ui.soft_breaks(program, mark=ui.ZWSP), key=key, type="tertiary", width="content",
+                  on_click=open_program, args=(program,))
     ui.name_button(key, f"Open {program} on Home")
 
 
@@ -316,7 +333,7 @@ def _ahead(f: dict) -> None:
             return
         for d, text, _ in lines:
             key = f"home-ahead-{d.isoformat()}"
-            st.button(ui.keep_together(text), key=key, type="tertiary", on_click=ui.set_day, args=(d,),
+            st.button(ui.soft_breaks(ui.keep_together(text), mark=ui.ZWSP), key=key, type="tertiary", on_click=ui.set_day, args=(d,),
                       icon=":material/arrow_forward:")
             ui.name_button(key, f"Open {d:%A, %B} {d.day}: {text}")
 

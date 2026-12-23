@@ -13,11 +13,13 @@ or shift, unfilled first, then soonest: when, what, its seats (a square each, na
 outline while open, "1 of 3") and the next step: "Offer a spot" (the Offer to volunteers pop-up, as on Open needs),
 "Offered", "Asked by a program manager" (its Approve is in Urgent spots to offer above), "✓ Filled", or for a ski
 shift "Change it on the ski sheet". At most BOARD_ROWS rows, then "N more on Open needs". On a phone, a card a row.
-Volunteers are counted, never named. Tests: tests/test_coverage_board.py, tests/test_team_signoff.py.
+Volunteers are counted, never named. A booking's words open it in Details: the page that draws the board (Home)
+ends with ui.show_details(ctx, PAGE). Tests: tests/test_coverage_board.py, tests/test_team_signoff.py.
 """
 from __future__ import annotations
 
 import html
+import re
 from datetime import date
 
 import pandas as pd
@@ -44,12 +46,19 @@ MORE_ICON = ":material/arrow_forward:"  # the board's "N more on Open needs" (Ur
 CSS = """
 .st-key-rb_vt_head { border-bottom:2px solid var(--rb-border); }
 [class*="st-key-rb_vt_row_"] { border-bottom:1px solid var(--rb-border); padding:.1rem 0; }
-p.rb-vt-h { margin:0; font-size:.85rem; font-weight:700; color:var(--rb-muted); }
-p.rb-vt-when { margin:0; font-weight:700; color:var(--rb-ink); }
-p.rb-vt-what, p.rb-vt-step { margin:0; color:var(--rb-ink); }
+/* Each part of a row keeps Streamlit's own space under it (its markdown box is pulled up by as much), so the
+   words sit inside their row, never on its rule. */
+p.rb-vt-h { margin:0 0 1rem 0; font-size:.85rem; font-weight:700; color:var(--rb-muted); }
+p.rb-vt-when { margin:0 0 1rem 0; font-weight:700; color:var(--rb-ink); }
+p.rb-vt-what, p.rb-vt-step { margin:0 0 1rem 0; color:var(--rb-ink); }
+.rb-vt-whole { white-space:nowrap; }
 p.rb-vt-step.rb-muted { color:var(--rb-muted); }
-p.rb-vt-count { margin:.2rem 0 .6rem 0; line-height:1.6; }
-.rb-seats-row { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+p.rb-vt-count { margin:.2rem 0 1.2rem 0; line-height:1.6; }
+.rb-seats-row { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:0 0 1rem 0; }
+[class*="st-key-vt-see-"] button { padding-left:0 !important; padding-right:0 !important; min-height:0;
+  justify-content:flex-start; }
+[class*="st-key-vt-see-"] button p { font-size:1rem; color:var(--rb-link); text-align:left;
+  text-decoration:underline; text-underline-offset:.15em; }
 .rb-seats { display:inline-flex; flex-wrap:wrap; gap:3px; max-width:9rem; }
 .rb-seat { display:inline-block; width:.8rem; height:.8rem; box-sizing:border-box; border-radius:2px;
   border:2px solid var(--st-needs-border); background:transparent; }
@@ -237,8 +246,8 @@ def _what(row: dict, page: str) -> None:
                   args=([row["event_id"]], page, row["title"]))
         ui.name_button(key, f"Details: {row['what']}")
     else:
-        st.markdown(f"<p class='rb-vt-what'>{html.escape(ui.keep_together(row['what']))}</p>",
-                    unsafe_allow_html=True)
+        words = re.sub(r"(\S+-\S+)", r"<span class='rb-vt-whole'>\1</span>", html.escape(ui.keep_together(row["what"])))
+        st.markdown(f"<p class='rb-vt-what'>{words}</p>", unsafe_allow_html=True)
 
 
 def board(ctx: ui.Context) -> None:
