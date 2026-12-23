@@ -254,6 +254,27 @@ def test_only_a_volunteer_loses_the_volunteer_spot_tabs(role, hidden):
     assert set(programs._VOLUNTEER_HIDDEN) == {"Volunteer spots", "Volunteer shifts"}
 
 
+def _types(node) -> list[str]:
+    """Every element and block type under a node (a popover is a block of type "popover")."""
+    own = getattr(node, "type", None)
+    return ([own] if own else []) + [t for child in getattr(node, "children", {}).values() for t in _types(child)]
+
+
+def test_a_volunteer_sees_the_ski_strips_count_of_volunteer_spots_short_never_the_list(monkeypatch):
+    """Owner answer 1 (w12-privacy): the Short strip shows a volunteer how many front- and back-of-house spots are
+    short, as a status, never the list of spots, which the volunteer team decides to offer. Staff keep the list."""
+    at = _board(monkeypatch, "ski", SKI_DAY, page="programs", key="", role="Volunteer")
+    said = [m.value for m in at.main.markdown]
+    assert "<span class='rb-st rb-st-needs'>! 3 volunteer spots short</span>" in said  # Sat Dec 12
+    assert "<span class='rb-st rb-st-needs'>! 1 volunteer spot short</span>" in said   # the day after
+    assert "popover" not in _types(at.main)
+    assert not re.search(r"(Front|Back) of house: .*\(.*\), \d+ short", _text(at))
+    assert "✓ Nothing short" not in _text(at)
+    staff = _board(monkeypatch, "ski", SKI_DAY, page="programs", key="", role="Staff member")
+    assert "popover" in _types(staff.main)
+    assert not [m for m in staff.main.markdown if "volunteer spots short</span>" in m.value]
+
+
 # ---------------------------------------------------------------------------
 # (d) The privacy settings
 # ---------------------------------------------------------------------------

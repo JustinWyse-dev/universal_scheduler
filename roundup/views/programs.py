@@ -1326,7 +1326,12 @@ def _ski_short_strip(ctx: ui.Context, day: date, label: str, *, page: str = PAGE
             st.button(f"! {h}: {gap} booked in Salesforce, not on the sheet", key=f"rb_strip_o_ski_{k}{day}_{h}",
                       on_click=ui.open_details, args=(ids, page, f"Salesforce bookings, {h} · {head}"),
                       disabled=not ids)
-        if n_vol:
+        if n_vol and ctx.view.role == "Volunteer":
+            # A volunteer gets the count (a status, like a booking's), never the list of spots: the volunteer team
+            # decides which spots go out to them (owner answer 1, Dec 22, 2026).
+            st.markdown(f"<span class='rb-st rb-st-needs'>! {n_vol} volunteer spot{'s' if n_vol != 1 else ''} "
+                        "short</span>", unsafe_allow_html=True)
+        elif n_vol:
             with st.popover(f"! {n_vol} volunteer spot{'s' if n_vol != 1 else ''} short"):
                 for r in s["vol_short"].to_dict("records"):
                     st.markdown(f"- {r['area'].capitalize()}: {r['role']} ({r['shift']}), {int(r['short'])} short")

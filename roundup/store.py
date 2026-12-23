@@ -43,6 +43,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config as C
+from . import privacy
 from .signoffs import (DECLINED as ASK_DECLINED, FILLED as ASK_FILLED, OFFERED as ASK_OFFERED, OPEN as ASK_OPEN,
                        SET_ASIDE as ASK_SET_ASIDE, WAITING as ASK_WAITING, WITHDRAWN as ASK_WITHDRAWN)
 
@@ -243,6 +244,13 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("batch", "TEXT", "Offer_Key__c"),                     # offered: the shift_offers batch the yes made
         ("decided_by_role", "TEXT", "Decided_By_Role__c"),     # never a note, a reason or a person
     ]),
+    "privacy_settings": ("Roundup_Privacy_Setting__c", [       # what staff see of co-workers on Home (privacy.py)
+        ("department", "TEXT NOT NULL", "Department__c"),      # the program (its department name)
+        ("setting", "TEXT NOT NULL", "Setting__c"),            # a key of privacy.SETTINGS
+        ("value", "INTEGER NOT NULL", "Value__c"),             # 1: names show; 0: counted
+        ("changed_by_role", "TEXT", "Changed_By_Role__c"),     # a role, never a person; no note, no reason
+        ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | replaced
+    ]),
 }
 
 DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing", "schooling": "Horse schooling",
@@ -298,13 +306,14 @@ ASK_TEAM = "Ask the volunteer team to offer it"
 # offered to you; "confirmations" answers for anyone. "offers": offer an open shift to people (volunteer
 # spots need only "volunteer_needs", so the volunteer team can offer those). "sign_off" (the volunteer team only,
 # owner answer 1, Dec 22, 2026): what goes out to volunteers. Anyone else's offer of a volunteer spot is an ask
-# that waits for the team's yes (needs_sign_off, ask_to_offer, sign_off).
+# that waits for the team's yes (needs_sign_off, ask_to_offer, sign_off). "privacy" (program managers and Leadership,
+# owner answer 3, Dec 22, 2026): whether staff see their co-workers' names on Home, per program (set_privacy).
 RIGHTS: dict[str, set[str]] = {
     "Leadership": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs", "publish",
-                   "confirmations", "offers", "review", "rules", "overrides"},
+                   "confirmations", "offers", "review", "rules", "overrides", "privacy"},
     "Program manager": {"assignments", "duties", "availability", "approve", "horses", "volunteer_needs",
                         "change_requests", "exports", "export_gomeddo", "publish", "overrides", "levels",
-                        "requests", "review", "rules", "confirmations", "offers"},
+                        "requests", "review", "rules", "confirmations", "offers", "privacy"},
     "Staff member": {"own_availability", "confirm"},
     "Volunteer": {"own_availability", "confirm"},
     "Volunteer team": {"volunteer_needs", "exports", "requests", "review", "rules", "overrides", "sign_off"},
@@ -319,7 +328,8 @@ TABLE_RIGHT = {"availability_patterns": "availability", "availability_exceptions
                "change_requests": "change_requests", "export_batches": "exports", "overrides": "overrides",
                "staff_levels": "levels", "availability_requests": "requests",
                "availability_responses": "availability", "reviews": "review", "rule_settings": "rules",
-               "confirmations": "confirmations", "shift_offers": "offers", "offer_asks": "volunteer_needs"}
+               "confirmations": "confirmations", "shift_offers": "offers", "offer_asks": "volunteer_needs",
+               "privacy_settings": "privacy"}
 # Roles whose own availability needs no approval: a volunteer's is an offer, not working hours.
 SELF_APPROVED = {"Volunteer"}
 # Roles whose yes is the last word (the owner, Dec 21, 2026: "an immediate approval, does not need to go anywhere"):
@@ -575,7 +585,7 @@ class Store:
             for table in ("assignments", "duties", "availability_patterns", "availability_exceptions",
                           "horse_unavailable", "horses", "change_requests", "overrides", "staff_levels",
                           "availability_requests", "availability_responses", "reviews", "rule_settings",
-                          "shift_offers", "offer_asks"):
+                          "shift_offers", "offer_asks", "privacy_settings"):
                 h.update(self.rows(table).to_csv(index=False).encode())
             answers = self.rows("confirmations")
             h.update(answers[answers["state"] != CONFIRMED].to_csv(index=False).encode())
@@ -1032,6 +1042,35 @@ class Store:
             if not may_withdraw_ask(role, row.get("asked_by_role")):
                 raise NotAllowed(f"{role} can't take back another role's ask")
             return self._answer_ask(role, ask_id, ASK_WITHDRAWN, "withdrawn", summary)
+
+    # -- what staff see of their co-workers on Home (roundup/privacy.py) ----------------
+    def set_privacy(self, role: str, department: str, setting: str, value, mine=()) -> int:
+        """Turn one of a program's privacy settings on (names show) or off (counted): a program manager for My
+        programs (`mine`; any program when none are picked) or Leadership, any program (privacy.may_change). One
+        transaction: the setting's active row for that program is replaced and the new one added, with one audit
+        line that names the program and the setting, never a person. Returns the new row's id."""
+        if setting not in privacy.SETTINGS:
+            raise ValueError(f"Not a privacy setting: {setting}")
+        dept = str(department or "").strip()
+        if not can(role, "privacy") or not privacy.may_change(role, dept, mine):
+            raise NotAllowed(f"Only a program manager for {dept or 'this program'} or Leadership can change this.")
+        on = 1 if bool(value) else 0
+        with self._lock:
+            try:
+                self.conn.execute("UPDATE privacy_settings SET status = 'replaced' WHERE department = ? AND setting = ? "
+                                  "AND status = 'active'", (dept, setting))
+                cur = self.conn.execute("INSERT INTO privacy_settings (department, setting, value, changed_by_role, "
+                                        "status, created_at) VALUES (?, ?, ?, ?, 'active', ?)",
+                                        (dept, setting, on, role, _now()))
+                row_id = int(cur.lastrowid)
+                self._audit(role, "changed", "privacy_settings", row_id,
+                            f"{privacy.SETTINGS[setting]}, {dept}: {'on' if on else 'off'}")
+                self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return row_id
 
     def take_offer(self, role: str, own_staff_id: str, offer_id: int, what: str = "", who: str = "",
                    busy: Callable[[str, str], str] | None = None,
