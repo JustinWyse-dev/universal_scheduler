@@ -29,6 +29,7 @@ shift: only that it is so.
 from __future__ import annotations
 
 import html
+from datetime import date
 
 import pandas as pd
 import streamlit as st
@@ -314,10 +315,36 @@ def _undo(ctx: ui.Context, event_id: str, row_id: int, who: str, title: str, bac
                 f"{key}-undone")
 
 
-def _link(page: str, here: str, label: str, icon: str, query: dict, key: str) -> None:
-    """A page link, or a button that closes the pop-up and shows the same (ui.link_to, as every line under a save
-    draws its links): to the page it is over, or to the Calendar on that day in Day view."""
-    ui.link_to(label, page, query, icon, key, here)
+VIEW_KEYS = ("view_role", "view_person", "view_volunteer", ui.MY_PROGRAMS_KEY)  # as Home's tiles carry them
+
+
+def _go(page: str, query: dict, calendar_day: str = "", here: str = "") -> None:
+    """A link that closes the pop-up (a callback): to the page it is open over, it shows what the link would; to
+    the Calendar from another page, it opens there on that day in Day view (a page link can't set the view). The
+    switch happens in the click's own callback: one run."""
+    assign._close_assign()
+    if calendar_day:
+        ui.set_day(date.fromisoformat(calendar_day))
+        st.session_state["cal_view"] = "Day"
+    if page != here and ui.PAGES.get(page) is not None:
+        for key in VIEW_KEYS:  # a switch carries no widget values: set again, "View as" and My programs carry over
+            if key in st.session_state:
+                st.session_state[key] = st.session_state[key]
+        st.switch_page(ui.PAGES[page], query_params=query or None)
+        return
+    for k, v in query.items():
+        st.query_params[k] = v
+
+
+def _link(page: str, here: str, label: str, icon: str, query: dict, key: str, calendar_day: str = "") -> None:
+    """A page link, or a button that closes the pop-up and shows the same: to the page it is over, or to the
+    Calendar on that day in Day view (`calendar_day`)."""
+    if ui.PAGES.get(page) is None:
+        return
+    if page != here and not calendar_day:
+        st.page_link(ui.PAGES[page], label=label, icon=icon, query_params=query or None)
+    else:
+        st.button(label, key=key, icon=icon, type="tertiary", on_click=_go, args=(page, query, calendar_day, here))
 
 
 def done_block(ctx: ui.Context, ev, done: dict, here: str, key: str, links: bool = True) -> None:
@@ -325,15 +352,17 @@ def done_block(ctx: ui.Context, ev, done: dict, here: str, key: str, links: bool
     page other than Home) and Undo for what was published here (a duty is changed on Assignments → Duties).
     `links` False: Undo only (inside another page's own pop-up, which a link to another page would leave open)."""
     st.markdown(assign.done_html(done_words(ctx, ev, done), True), unsafe_allow_html=True)
+    day = pd.Timestamp(ev["start"]).date()
+    iso = day.isoformat()
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_after_{key}"):
         if links:
-            # Where it shows, as every line under a save links to it (ui.where_it_shows, ui.draw_links): the Calendar
-            # on that day in Day view and the person's week, then To do from a page other than Home.
-            staff = [done["value"]] if done["kind"] == "staff" else []
-            shown = [x for x in ui.where_it_shows(ctx, [_d(ev)["event_id"]], staff) if x[1] in ("calendar", "my")]
+            _link("calendar", here, f"See it on the Calendar ({day:%a %b} {day.day})", ":material/calendar_month:",
+                  {"day": iso}, f"{key}-cal", calendar_day=iso)
+            if done["kind"] == "staff":
+                _link("my", here, f"{_name(ctx, 'staff', done['value'])}'s week", ":material/date_range:",
+                      {"person": done["value"], "day": iso, "span": "week"}, f"{key}-week")
             if here != "home":
-                shown.append(("Back to To do", "home", {}, ":material/arrow_back:"))
-            ui.draw_links(shown, key, here, box=False)
+                _link("home", here, "Back to To do", ":material/arrow_back:", {}, f"{key}-home")
         if done.get("row_id") and ctx.can("assignments"):
             who = _name(ctx, done["kind"], done["value"])
             back = _name(ctx, done["kind"], done.get("replaces") or "")
@@ -537,7 +566,7 @@ def _nobody_words(kind: str) -> str:
 def dialog(ctx: ui.Context, asked: dict) -> None:
     ctx = ui.fresh(ctx)  # after a save here, the pop-up shows the schedule with it in
     if not st.session_state.get(assign.ASSIGN):
-        st.rerun()  # a link here closed it (ui.go_to): show the page
+        st.rerun()  # a link here closed it (_go): show the page
     draw(ctx, asked)
 
 

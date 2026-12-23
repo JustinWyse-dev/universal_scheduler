@@ -3883,71 +3883,14 @@ def where_it_shows(ctx: Context, event_ids, staff_ids=(), draft: bool = False,
     return out
 
 
-LINK_VIEW_KEYS = ("view_role", "view_person", "view_volunteer", MY_PROGRAMS_KEY)  # as Home's tiles carry them
-LINK_KEYS = {"calendar": "cal", "my": "week"}  # a link button's key: "<key>-cal", "<key>-week", "<key>-home"
-
-
-def _popup_page() -> str:
-    """The page the open pop-up is over ("" with none): a link in it to that page closes it instead (go_to)."""
-    for k in (EDIT, ASSIGN, "_rb_dialog"):
-        page = (st.session_state.get(k) or {}).get("page")
-        if page:
-            return str(page)
-    return ""
-
-
-def go_to(page: str, query: dict, here: str = "") -> None:
-    """A link that closes the pop-up it is in (a callback): to the page it is over, it shows what the link would; to
-    the Calendar, it opens on the link's day in Day view (a page link can't set the view). The switch happens in the
-    click's own callback: one run."""
-    from .views import assign as assign_view
-    assign_view._close_assign()
-    if st.session_state.get(EDIT):
-        from .views import edit
-        edit.close_edit()
-    if st.session_state.get("_rb_dialog"):
-        _close_details()
-    if page == "calendar" and query.get("day"):
-        set_day(date.fromisoformat(str(query["day"])))
-        st.session_state["cal_view"] = "Day"
-    if page != here and PAGES.get(page) is not None:
-        for k in LINK_VIEW_KEYS:  # a switch carries no widget values: set again, "View as" and My programs carry over
-            if k in st.session_state:
-                st.session_state[k] = st.session_state[k]
-        st.switch_page(PAGES[page], query_params=query or None)
-        return
-    for k, v in query.items():
-        st.query_params[k] = v
-
-
-def link_to(label: str, page: str, query: dict, icon: str, key: str, here: str = "") -> None:
-    """One link under a line that says what was done, the same from every page and pop-up: the Calendar a button
-    that opens it on the link's day in Day view, a link to the page a pop-up is over (`here`) a button that closes
-    the pop-up and shows it (go_to), any other a page link."""
-    if PAGES.get(page) is None:
-        return
-    if page == "calendar" or page == here:
-        st.button(label, key=key, icon=icon, type="tertiary", on_click=go_to, args=(page, dict(query), here))
-    else:
-        st.page_link(PAGES[page], label=label, icon=icon, query_params=query or None)
-
-
-def draw_links(links, key: str, here: str | None = None, box: bool = True) -> None:
-    """where_it_shows' links in a row under the line that says what was done, wrapping between links, each drawn by
-    link_to: "See it on the Calendar" opens the Calendar's Day view on that day and a person's week their week,
-    wherever the line is. `here`: the page the pop-up is over (the open pop-up's own when not given). `box` False:
-    into the row being drawn (the Assign pop-up's, with its Undo)."""
+def draw_links(links, key: str) -> None:
+    """where_it_shows' links in a row under the line that says what was done, wrapping between links."""
     links = [x for x in links if PAGES.get(x[1]) is not None]
     if not links:
         return
-    here = _popup_page() if here is None else here
-    seen: dict[str, int] = {}
-    row = st.container(horizontal=True, gap="small", key=f"rb_shows_{wkey(key)}") if box else nullcontext()
-    with row:
+    with st.container(horizontal=True, gap="small", key=f"rb_shows_{wkey(key)}"):
         for label, page, query, icon in links:
-            name = LINK_KEYS.get(page, page)
-            n = seen[name] = seen.get(name, -1) + 1
-            link_to(label, page, query, icon, f"{key}-{name}" + (f"-{n}" if n else ""), here)
+            st.page_link(PAGES[page], label=label, icon=icon, query_params=query)
 
 
 def name_or_someone(ctx: Context, staff_id, short: bool = True) -> str:

@@ -537,10 +537,7 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   `C.CHANGED_MARK_DAYS` (7, TO CONFIRM) it says "✎ Changed in Roundup" (`ui.CHANGED_MARK`, `theme.CHANGED`: navy,
   never orange; a draft stays dotted, "✎ Draft") on Calendar cards and their hover text, Home's timeline, My
   schedule and program board cells. A line saying a change was made links to where it shows (`ui.where_it_shows`,
-  through `assign.note(shows=)`), drawn by `ui.draw_links` everywhere, the Assign pop-up's own line too
-  (`fill.done_block`): "See it on the Calendar" is a button that opens the Calendar's Day view on that day
-  (`ui.go_to`, closing any pop-up), the person's week their week, and a link to the page a pop-up is over a button
-  that closes it (`ui.link_to`); it and its Undo stay until the next save there or the pop-up closes
+  through `assign.note(shows=)`); it and its Undo stay until the next save there or the pop-up closes
   (`assign.forget_said`). Details' Planned in Roundup lines have Undo (`ui.plan_block`), and its Notes say whom a
   swap replaced and a moved booking's old time (`people.shown_notes(plans=)`). Your changes (`assign.your_changes`)
   lists this role's changes today or this week, newest first (an Assign and publish once, `assign.SAME_CLICK`),
