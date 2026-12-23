@@ -202,3 +202,52 @@ def words(row: dict, when: str = "today") -> str:
     head = f"{row['program']} {when}".strip() if when else row["program"]
     text = body(row)
     return f"{head}: {text[:1].lower()}{text[1:]}"
+
+
+# ---------------------------------------------------------------------------
+# A week, one entry a day (Home's week strip)
+# ---------------------------------------------------------------------------
+WEEK_KEYS = ("lessons", "no_instructor", "need_people", "ready", "conflicts")
+
+
+def week(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame | None, first: date, *,
+         days: int = 7, programs: list[str] | None = None, volunteer_ids=frozenset(),
+         staff: pd.DataFrame | None = None) -> list[dict]:
+    """One dict per day for `days` days from `first`: {"day", "lessons", "no_instructor", "need_people", "ready",
+    "conflicts"}. Each day is program_lines for that day, summed over `programs` (None: every program with lessons
+    that day), so its counts are the program lines' own, except that a conflict two programs share counts once
+    (as Home's conflicts tile counts it; each of their lines counts it). A day with nothing on it is all zeros."""
+    first = pd.Timestamp(first).date()
+    out = []
+    for i in range(days):
+        day = first + pd.Timedelta(days=i)
+        rows = program_lines(events, statuses, violations, day, programs, volunteer_ids=volunteer_ids, staff=staff)
+        sums = {k: sum(int(r[k]) for r in rows) for k in WEEK_KEYS}
+        sums["conflicts"] = len({key for r in rows for key in r["conflict_keys"]})
+        out.append({"day": day, **sums})
+    return out
+
+
+# The marks a day of the week strip says its problems with (as on every card), in the order it says them.
+WEEK_MARKS = (("no_instructor", readiness.ICONS[NO_INSTRUCTOR], "needs an instructor", "need an instructor"),
+              ("need_people", readiness.ICONS[NEEDS], "needs people", "need people"),
+              ("conflicts", "\u26a0\ufe0e", "conflict", "conflicts"))
+
+
+def week_day_words(row: dict) -> tuple[str, str]:
+    """What one day of the week strip says, short and spoken: ("Thu 24 · ✕ 1 · ⚠︎ 2", "Thursday 24: 1 needs an
+    instructor, 2 conflicts"). With nothing wrong: "Fri 25 · ✓ All ready" when every lesson is ready, else
+    "Fri 25 · 3 lessons" (some with staffing unknown); "Sat 26 · No lessons" for a day with none."""
+    day = row["day"]
+    short, spoken = f"{day:%a} {day.day}", f"{day:%A} {day.day}"
+    marks = [(mark, row[key], one if row[key] == 1 else many) for key, mark, one, many in WEEK_MARKS if row[key]]
+    if marks:
+        return (" · ".join([short, *(f"{mark} {n}" for mark, n, _ in marks)]),
+                f"{spoken}: " + ", ".join(f"{n} {words_}" for _, n, words_ in marks))
+    n = row["lessons"]
+    if not n:
+        return f"{short} · No lessons", f"{spoken}: no lessons"
+    if row["ready"] == n:
+        return f"{short} · {readiness.ICONS[READY]} All ready", f"{spoken}: all ready"
+    said = _count(n, "lesson", "lessons")
+    return f"{short} · {said}", f"{spoken}: {said}"

@@ -730,7 +730,8 @@ def test_home_starts_with_to_do_for_every_role(monkeypatch, role):
 @pytest.mark.parametrize("role", [PM, LEAD, "Volunteer team", "Lodge & operations", "Group reservations"])
 def test_home_reads_one_line_per_program_under_to_do(monkeypatch, role):
     """A program manager and Leadership read their programs' day in words right under To do (and the shifts they
-    offered), above the day's numbers: "Recreation today: 8 lessons · ✕ 1 needs an instructor · ✓ 6 ready"."""
+    offered): "Recreation today: 8 lessons · ✕ 1 needs an instructor · ✓ 6 ready". Their Home is day first
+    (views/manager_home.py): the day's numbers come before To do."""
     at = run_page(monkeypatch, "home", role)
     assert errors(at) == []
     if role == PM:  # one program at a time (views/manager_home.py): the program lines are Whole center's
@@ -743,7 +744,7 @@ def test_home_reads_one_line_per_program_under_to_do(monkeypatch, role):
         assert at_lines == []
         return
     [n] = at_lines
-    assert keys.index("home_todo_list") < n < keys.index("rb_kpis")
+    assert keys.index("rb_kpis") < keys.index("home_todo_list") < n  # day first: the numbers, To do, the lines
     lines = re.findall(r"<li>(.*?)</li>", str(kids[n].value))
     shown = [unescape(re.sub(r"<[^>]+>", "", li)).replace(ui.NBSP, " ") for li in lines]
     assert shown and all(re.match(r"[A-Z][\w &/]+ today: \S", s) for s in shown), shown

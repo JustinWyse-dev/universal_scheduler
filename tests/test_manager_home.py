@@ -158,7 +158,9 @@ def test_picking_a_program_opens_program_schedules_on_it_and_its_own_picture(sta
     manager_home._picked("Program manager · Recreation and Equestrian||Recreation,Equestrian", PM, False)
     assert state.session_state["prog_cal"] == "equestrian"
     assert state.session_state["_prog_role"] == "Program manager · Recreation and Equestrian||Recreation,Equestrian"
-    assert state.session_state[manager_home.VIEW_KEY] == manager_home.FIRST_PICTURE == "Team day"
+    # Equestrian's own picture is its Day sheet (manager_home.DEFAULT_PICTURE); a program without one, FIRST_PICTURE.
+    assert state.session_state[manager_home.VIEW_KEY] == manager_home.DEFAULT_PICTURE["Equestrian"] == "Day sheet"
+    assert manager_home.FIRST_PICTURE == "Team day"
     # Whole center has no calendar of its own: Program schedules stays where it was; the day opens as before.
     state.session_state[manager_home.KEY] = WHOLE
     manager_home._picked("who", LEAD, False)
@@ -457,7 +459,7 @@ def test_a_week_with_more_programs_than_seven_picks_in_a_select_box(monkeypatch)
     box.set_value(program).run()
     assert errors(at) == []
     assert f"{program} · Wednesday, December 9" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
-    assert at.session_state["home_view"] == "Team day"
+    assert at.session_state["home_view"] == manager_home.default_picture(program, LEAD)  # its board, or Team day
     assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
     # Back to the week of Dec 14 (fewer programs): the same program stays picked, now in a segmented control.
     at.query_params["day"] = "2026-12-16"
