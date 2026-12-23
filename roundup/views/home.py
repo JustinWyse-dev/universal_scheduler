@@ -1,18 +1,18 @@
 """Home: the day at a glance, calm and in order of importance.
 
-Program managers and Leadership open on the day, one program at a time (views/manager_home.py, which draws with
-this module's parts, To do under the day); a staff member on Now and next (views/my_day.py); a volunteer on the
-spots the volunteer team asks them to pick up, then their next shift (views/volunteer_day.py); the volunteer team on
-the urgent spots to offer (views/team_home.py), then "To do"; Lodge & operations and Group reservations on "To do"
-(roundup/todo.py): what's waiting on them, most urgent first, each with where to do it (Confirm and Can't make it
-right here for a shift; "Pick it up" for a shift offered to them, views/offer.py). A manager then sees the shifts
-they offered and who took them.
+Each role opens on its own Home (render routes it): program managers and Leadership on the day, one program at a time
+(views/manager_home.py, which draws with this module's parts, To do under the day); a staff member on Now and next
+(views/my_day.py); a volunteer on the spots the volunteer team asks them to pick up, then their next shift
+(views/volunteer_day.py); Lodge & operations on its resource day, each room, lodge room and vehicle a lane
+(views/lodge_home.py); Group reservations on its groups day (views/groups_home.py); the volunteer team on a short frame
+(_team_frame): the urgent spots to offer and its boards (views/team_home.py), then "To do" (roundup/todo.py: what's
+waiting on them, most urgent first, each with where to do it), the shifts it offered, On duty and Availability.
 
-For the planning roles this module draws itself (the volunteer team, lodge and groups): a row of numbers for the
-day (tiles), filters (calendars, how to show the day, only what needs attention), then the schedule with a narrow
-rail beside it: the few things that need attention first, who is on duty (with Who's free and Someone called out
-for the roles that assign), and availability answers waiting. Everything else (the next day, by the same counts as
-today's tiles; who's working; vehicles and rooms) is one tab away under the schedule.
+The parts every Home draws with live here: the toolbar (the day, its arrows and the one h1 with Help), To do (Confirm
+and Can't make it right here for a shift; "Pick it up" for a shift offered to them, views/offer.py), the shifts a
+manager offered, the program lines and the next day's counts, the conflicts pop-up, the rail's On duty, Availability
+and "Your changes today", Who's working and Vehicles & rooms, and the tiles (day_tiles: each count with what it
+opens).
 
 For a staff member or a volunteer (_personal, with my_day's and volunteer_day's hooks): their own day ("My day")
 and what's coming up, each booking a button that opens its details. One they said they can't make stays listed,
@@ -523,8 +523,8 @@ def _items(ctx: ui.Context, conflicts: pd.DataFrame, attention: pd.DataFrame) ->
         rank = {r: i for i, r in enumerate(rules.RULE_URGENCY)}
         conflicts = conflicts.assign(_u=conflicts["rule_id"].map(rank).fillna(99)).sort_values("_u")
     for v in conflicts.to_dict("records"):
-        out.append({"kind": "conflict", "head": v["rule"], "text": v["message"], "fix": v["recommendation"],
-                    "ids": list(v["event_ids"]), "key": v["key"]})
+        out.append({"kind": "check" if v.get("severity") == "check" else "conflict", "head": v["rule"],
+                    "text": v["message"], "fix": v["recommendation"], "ids": list(v["event_ids"]), "key": v["key"]})
     for a in attention.to_dict("records"):
         ev = ctx.event(a["event_id"])
         when = "" if ev is None else (" · all day" if ev["all_day"] else f" · {rules.fmt_range(ev['start'], ev['end'])}")
@@ -578,11 +578,12 @@ def _close_more() -> None:
 CONFLICTS = "_rb_home_conflicts"
 
 
-def _open_conflicts(day_iso: str, keys: list[str], program: str = "") -> None:
-    """A conflicts count's click: its conflicts in a pop-up (one pop-up at a time)."""
+def _open_conflicts(day_iso: str, keys: list[str], program: str = "", title: str = "") -> None:
+    """A conflicts count's click: its conflicts in a pop-up (one pop-up at a time). `title`: the pop-up's own words
+    over the list, for hits on several days (Lodge's This week); else "N conflicts on <day>"."""
     ui._close_details()
     _close_more()
-    st.session_state[CONFLICTS] = {"day": day_iso, "keys": list(keys), "program": program}
+    st.session_state[CONFLICTS] = {"day": day_iso, "keys": list(keys), "program": program, "title": title}
 
 
 def _close_conflicts() -> None:
@@ -603,8 +604,9 @@ def _conflicts_clicked() -> None:
 
 
 @st.dialog("Conflicts", width="large", on_dismiss=_close_conflicts)
-def _conflicts_dialog(found: list[dict], day: date, program: str) -> None:
-    ui.subsection((f"{program}: " if program else "") + f"{ui.plural(len(found), 'conflict')} on {day:%A, %B} {day.day}")
+def _conflicts_dialog(found: list[dict], day: date, program: str, title: str = "") -> None:
+    ui.subsection(title or (f"{program}: " if program else "")
+                  + f"{ui.plural(len(found), 'conflict')} on {day:%A, %B} {day.day}")
     for it in found:
         if _item(it, day):
             _close_conflicts()  # one pop-up at a time: Details takes its place
@@ -635,7 +637,7 @@ def _show_conflicts(ctx: ui.Context, open_conf: pd.DataFrame) -> None:
     if not found:  # settled since: nothing to show
         _close_conflicts()
         return
-    _conflicts_dialog(found, day, str(want.get("program") or ""))
+    _conflicts_dialog(found, day, str(want.get("program") or ""), str(want.get("title") or ""))
 
 
 @st.dialog("Needs attention", width="large", on_dismiss=_close_more)
@@ -1529,97 +1531,64 @@ def home_conflicts(ctx: ui.Context, whole: bool) -> pd.DataFrame:
 
 
 def render(ctx: ui.Context) -> None:
-    if ctx.view.role == "Staff member":
+    """Each role to its own Home: a staff member to Now and next (my_day), a volunteer to the spots the volunteer team
+    asks them to pick up (volunteer_day), a program manager and Leadership to one program's day (manager_home), Lodge &
+    operations to its resource day (lodge_home), Group reservations to its groups day (groups_home), and the volunteer
+    team, like any other role, to its own short frame (_team_frame)."""
+    role = ctx.view.role
+    if role == "Staff member":
         from . import my_day  # it draws with this module's parts, so it imports this one
         my_day.render(ctx)  # Now and next first, then To do, their day and who else is working
         return
-    if ctx.view.role == "Volunteer":
+    if role == "Volunteer":
         from . import volunteer_day
         volunteer_day.render(ctx)  # the spots the volunteer team asks them to pick up, then their next shift
         return
-    from . import manager_home, team_home  # manager_home draws with this module's parts, so it imports this one
-    if ctx.view.role in manager_home.ROLES:
+    from . import manager_home  # manager_home draws with this module's parts, so it imports this one
+    if role in manager_home.ROLES:
         manager_home.render(ctx)  # one program at a time, with the Program switcher
         return
+    if role == "Lodge & operations":
+        from . import lodge_home
+        lodge_home.render(ctx)  # rooms, lodge rooms and vehicles as lanes, with This week and Tomorrow beside them
+        return
+    if role == "Group reservations":
+        from . import groups_home
+        groups_home.render(ctx)  # each group on site that day, and the holds to follow up
+        return
+    _team_frame(ctx)
+
+
+def _changed(ctx: ui.Context, day: date) -> None:
+    """Where "Changed since you looked" goes on the volunteer team's Home; until then "Your changes today (N)"."""
+    _rail_changes(ctx)
+
+
+def _team_frame(ctx: ui.Context) -> None:
+    """The volunteer team's Home (and any role without one of its own): the title, the urgent spots to offer and its
+    boards (team_home.top), To do open (the team's list is its work), the shifts it offered, then On duty and
+    Availability, side by side on a computer and one after the other on a phone. No tiles."""
+    from . import team_home
     day = ui.current_day(ctx)
     _toolbar(ctx, day)
     team_home.top(ctx, day)
     if not (ctx.first_day <= day <= ctx.last_day):
         st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                    f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
-    whole = _whole_center(ctx)
-    events = ctx.snap.events if whole else ctx.events
-    day_events = ui.on_day(events, day)
-    open_conf = home_conflicts(ctx, whole)
-    conflicts = open_conf[open_conf["date"] == day] if not open_conf.empty else open_conf
-    attention = ctx.attention
-    if not attention.empty:
-        attention = attention[(attention["date"] == day) & attention["event_id"].isin(set(day_events["event_id"]))]
-    # From here on each ski lesson counts once (the sheet's row, not its Salesforce copy).
-    shown = ctx.fold_ski(day_events)
-    day_live = rules.active(shown)
-    found = needs_mod.open_needs(day_live, day, day, needs_for=ctx.needs_of)  # with a hidden twin's needs
-    tiles = day_tiles(ctx, day_live, conflicts, found, day, events)
-    sets: dict = {}  # the conflicts each count of conflicts on the page opens (_conflicts_clicked)
-    _styles(tiles)
-    _todo_panel(ctx, rows=LEAD_TODO_ROWS if ctx.view.role == "Leadership" and not ui.is_phone() else todo.SHOWN)
+    st.html(f"<style>{HOME_CSS}</style>")
+    _todo_panel(ctx)
     _offered(ctx)  # in the place right under To do, offers or none (nothing under it moves)
-    _program_lines(ctx, todo.program_lines(ctx, day, open_conf, whole=whole), day, sets)
-    _tiles(tiles, day)
-    on, view, focus = _filters(ctx, day_live)
-    if focus:
-        ids = set(found["event_id"]) | {i for v in conflicts["event_ids"] for i in v} | set(attention["event_id"])
-        shown = shown[shown["event_id"].isin(ids)]
-    items = _items(ctx, conflicts, attention)
-    # Only where a ski lesson's Salesforce copy was folded: a Recreation session folding its twin says nothing.
-    ski_note = (" Ski lessons come from the ski sheet, each with its instructor; the Salesforce sign-ups for "
-                "the same lessons are on the Ski & Snowboard schedule."
-                if day_events["event_id"].isin(ctx.ski_duplicates).any() else "")
-
-    phone = ui.is_phone()
-    # Leadership's day takes the page's width, so every program's time blocks fit side by side without scrolling
-    # (UX task 8, "the whole day, every program, on one screen"); the rail's parts sit side by side under it.
-    wide = not phone and ctx.view.role == "Leadership"
-    if phone:
-        # One column: what needs attention first, then the day, then who's on duty.
-        with st.container():
-            _rail_attention(ctx, items, day)
-        main, rail = st.container(), st.container()
-    elif wide:
-        main, rail = st.container(), None
+    _changed(ctx, day)
+    if ui.is_phone():
+        _rail_duty(ctx, day)
+        _rail_availability(ctx)
     else:
-        main, rail = st.columns([3.1, 1], gap="large")
-    with main:
-        ui.banner_line(day_events, day, PAGE)
-        _day_view(ctx, view, focus, shown, on, day, ski_note)
-        if wide:
-            attention_col, duty_col, avail_col = st.columns(3, gap="large")
-            with attention_col:
-                _rail_attention(ctx, items, day)
-            with duty_col:
-                _rail_duty(ctx, day, events, whole)
-            with avail_col:
-                _rail_availability(ctx)
-                _rail_changes(ctx)
-        more = st.tabs(["Tomorrow" if day == ui.today(ctx) else "Next day", "Who's working", "Vehicles & rooms"],
-                       key="home_more")
-        with more[0]:
-            _next_day(ctx, events, day, open_conf, whole, sets)
-        with more[1]:
-            _working(ctx, day)
-        with more[2]:
-            _resources(ctx, day_live, day)
-    if rail is not None:
-        with rail:
-            if not phone:
-                _rail_attention(ctx, items, day)
-            _rail_duty(ctx, day, events, whole)
+        duty_col, avail_col = st.columns(2, gap="large")
+        with duty_col:
+            _rail_duty(ctx, day)
+        with avail_col:
             _rail_availability(ctx)
-            _rail_changes(ctx)
-    st.session_state[CONF_SETS] = sets
     ui.keep_day_in_address(day)
-    _show_more(items, day)
-    ui.board_clicks(PAGE)  # once: the Time blocks grid, Who's working and the counts open Details through it
-    _conflicts_clicked()   # ... and a count of conflicts its conflicts
-    _show_conflicts(ctx, open_conf)
+    ui.board_clicks(PAGE)  # once: anything on the boards above opens Details through it
+    _conflicts_clicked()
     ui.show_details(ctx, PAGE)

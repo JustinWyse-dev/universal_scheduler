@@ -292,21 +292,34 @@ def test_the_approvals_tile_opens_team_availability_without_drawing_home_again(m
 # ---------------------------------------------------------------------------
 # Tiles: a number and two or three words, the rest in their help
 # ---------------------------------------------------------------------------
+def _draw_tiles(tiles: list[dict]) -> None:
+    """home._tiles alone, as any Home that has tiles draws them (AppTest.from_function's script)."""
+    from datetime import date as _date
+
+    from roundup.views import home as _home
+    _home._tiles(tiles, _date(2026, 12, 16))
+
+
 @pytest.mark.parametrize("role", ["Leadership", PM, "Volunteer team", "Lodge & operations", "Group reservations"])
-def test_every_tile_is_a_number_and_a_few_words(monkeypatch, role):
-    at = run_page(monkeypatch, "home", role)
+def test_every_tile_is_a_number_and_a_few_words(role):
+    """Each role's tiles (home.day_tiles), drawn by home._tiles: whatever Home draws them, each is a number and a few
+    words, with its help."""
+    from .test_home import _ctx, _day_tiles
+    found = _day_tiles(_ctx(role))
+    at = AppTest.from_function(_draw_tiles, args=(found,), default_timeout=60)
+    at.run()
     assert errors(at) == []
     tiles = [b for b in at.button if str(b.key or "").startswith("rb_kpi_")]
-    assert len(tiles) >= 4
+    assert len(tiles) == len(found) >= 4
     for b in tiles:
-        found = re.fullmatch(r"\*\*(\d+)\*\* (.+)", b.label)
-        assert found, b.label
-        words = found.group(2).split()
+        found_ = re.fullmatch(r"\*\*(\d+)\*\* (.+)", b.label)
+        assert found_, b.label
+        words = found_.group(2).split()
         assert 1 <= len(words) <= 3, b.label
         # One line in the narrowest tile, so no tile's words wrap while the others' don't.
-        assert len(found.group(2)) <= home.TILE_WORDS_MAX, b.label
+        assert len(found_.group(2)) <= home.TILE_WORDS_MAX, b.label
         assert b.help, b.label  # what it counts, in full
-        n = int(found.group(1))
+        n = int(found_.group(1))
         assert not (n == 1 and words[-1] in ("bookings", "conflicts", "groups", "rooms")), b.label  # real plurals
         assert not (n == 1 and words[0] == "need") and not (n != 1 and words[0] == "needs"), b.label
     if role == PM:
@@ -314,11 +327,30 @@ def test_every_tile_is_a_number_and_a_few_words(monkeypatch, role):
         assert approve.help.endswith("Open Team availability.")
 
 
+@pytest.mark.parametrize("role, prefix", [("Lodge & operations", "lodge-count-"), ("Group reservations", "groups-count-")])
+def test_lodge_and_groups_count_lines_say_a_number_and_a_few_words(monkeypatch, role, prefix):
+    """Lodge & operations and Group reservations have count lines in place of tiles: each count a number and its
+    words in a real plural ("1 room booking", "3 holds to follow up")."""
+    at = run_page(monkeypatch, "home", role)
+    assert errors(at) == []
+    counts = [b for b in at.button if str(b.key or "").startswith(prefix)]
+    assert len(counts) >= 2
+    for b in counts:
+        text = b.label.replace(ui.NBSP, " ").removesuffix(" ·")
+        found = re.fullmatch(r"(?:\u26a0\ufe0e )?(\d+) ([a-z ]+?)(?:,.*)?", text)
+        assert found, b.label
+        n, words = int(found.group(1)), found.group(2).split()
+        assert not (n == 1 and words[0].endswith("s") and words[0] not in ("lodge",)), b.label
+        assert not (n == 1 and words[-1] in ("bookings", "conflicts", "groups", "stays", "trips")), b.label
+        assert not (n != 1 and words[-1] in ("booking", "conflict", "group", "stay", "trip")), b.label
+
+
 # ---------------------------------------------------------------------------
 # Vehicles & rooms: cards of one height that wrap rather than squeeze
 # ---------------------------------------------------------------------------
 def test_vehicles_and_rooms_cards_are_one_height_and_wrap(monkeypatch):
-    at = run_page(monkeypatch, "home", "Lodge & operations")
+    # Home's Vehicles & rooms tab (a program manager's and Leadership's; Lodge & operations' Home is its resource day).
+    at = run_page(monkeypatch, "home", "Leadership")
     assert errors(at) == []
     [grid] = [g for g in at.grid if g.key == "home_vr"]
     assert grid.column_count == 3 and grid.wrap is True  # three side by side, fewer where they don't fit
@@ -332,7 +364,7 @@ def test_vehicles_and_rooms_cards_are_one_height_and_wrap(monkeypatch):
 def test_a_card_needs_more_room_with_larger_text(monkeypatch):
     from roundup import ui
     monkeypatch.setattr(ui, "text_scale", lambda: 1.5)
-    at = run_page(monkeypatch, "home", "Lodge & operations")
+    at = run_page(monkeypatch, "home", "Leadership")
     assert errors(at) == []
     [grid] = [g for g in at.grid if g.key == "home_vr"]
     assert grid.min_column_width == round(home.RESOURCE_CARD_PX * 1.5)
