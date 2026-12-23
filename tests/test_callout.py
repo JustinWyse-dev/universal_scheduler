@@ -175,12 +175,56 @@ def test_a_shift_card_says_all_day_for_a_booking_that_takes_the_day():
 
 
 def test_marking_out_says_what_it_did_in_real_plurals():
-    assert callout.marked_words("Pat E.", 3, 0) == ("Marked Pat E. out of 3 shifts. Each now needs someone: find "
-                                                    "cover below.")
-    assert callout.marked_words("Pat E.", 1, 2) == ("Marked Pat E. out of 1 shift. It now needs someone: find cover "
-                                                    "below. Time off added for 2 days.")
+    assert callout.marked_words("Pat E.", 3) == "Marked Pat E. out of 3 shifts. Each now needs someone: find cover below."
+    assert callout.marked_words("Pat E.", 1, off_days=2) == ("Marked Pat E. out of 1 shift. It now needs someone: find "
+                                                             "cover below. Time off added for 2 days.")
+    # Counted from what each shift needs now, as its card says it: some still have someone on them.
+    assert callout.marked_words("Pat E.", 2, 2) == ("Marked Pat E. out of 4 shifts. 2 need someone: find cover below. "
+                                                    "2 still have someone on them.")
+    assert callout.marked_words("Pat E.", 1, 1, spare=1) == (
+        "Marked Pat E. out of 3 shifts. 1 needs someone: find cover below. 1 still has someone on it. "
+        "1 needs nobody else.")
+    assert callout.marked_words("Pat E.", 0, 1) == "Marked Pat E. out of 1 shift. It still has someone on it."
+    assert callout.marked_words("Pat E.", 0, 2, off_days=1) == ("Marked Pat E. out of 2 shifts. Each still has someone "
+                                                                "on it. Time off added.")
+    assert callout.marked_words("Pat E.", 0, spare=2) == "Marked Pat E. out of 2 shifts. Nobody else is needed on them."
     assert callout.covered_words(["Sky L."]) == "Covered: Sky L. is on it."
     assert callout.covered_words(["Sky L.", "Lark P."]) == "Covered: Sky L. and Lark P. are on it."
+
+
+def test_marking_out_counts_what_each_shift_needs_once_they_are_off_it():
+    """Pat is alone on the morning group, teaches the afternoon one with Sky, and is the only one at a meeting.
+    Marked out of all three: the morning group needs someone, the afternoon one still has Sky, and the meeting needs
+    nobody else. The words count each as its card below says it, never "each now needs someone" for all three."""
+    db = fresh()
+    evs = events(ev("AR - Morning Group", start=f"{THU} 09:00", end=f"{THU} 11:00", staff=["pat-ember"], event_id="m"),
+                 ev("AR - Afternoon Group", start=f"{THU} 12:45", end=f"{THU} 14:00", staff=["pat-ember", "sky-larch"],
+                    event_id="a"),
+                 ev("Planning meeting", start=f"{FRI} 08:00", end=f"{FRI} 08:30", staff=["pat-ember"],
+                    event_type="meeting", code="", event_id="meet"))
+    db.decline_shifts(PM, "", "pat-ember", ["m", "a", "meet"])
+    ctx = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
+    assert callout.staffing_need(ctx.by_id["m"]) == "instructor" and callout.staffing_need(ctx.by_id["a"]) == ""
+    assert callout.marked_counts(ctx, ["m", "a", "meet"]) == (1, 1, 1)
+    assert callout.marked_words("Pat E.", *callout.marked_counts(ctx, ["m", "a"])) == (
+        "Marked Pat E. out of 2 shifts. 1 needs someone: find cover below. 1 still has someone on it.")
+
+
+def test_a_day_already_off_is_said_under_the_pickers_and_left_out_of_the_time_off_box():
+    db = fresh()
+    db.propose_availability(PM, "", "pat-ember", "Added Pat Ember: time off", "availability_exceptions",
+                            day=THU.isoformat(), kind="off", start_time=None, end_time=None)
+    ctx = ctx_for(db)
+    plain = (lambda s: s.replace("\u00a0", " "))
+    assert callout.off_already(ctx, "pat-ember", [THU, FRI]) == [THU]
+    assert callout.off_already(ctx, "sky-larch", [THU, FRI]) == []
+    assert plain(callout.days_words([THU])) == "Thu Dec 17"
+    assert plain(callout.days_words([THU, FRI, FRI + timedelta(days=1)])) == "Thu Dec 17, Fri Dec 18 and Sat Dec 19"
+    # The box names only the days it would add: none already off, the one left, the others, or no box at all.
+    assert callout.off_label([THU, FRI], []) == "Also add time off for these days"
+    assert plain(callout.off_label([THU, FRI], [THU])) == "Also add time off for Fri Dec 18"
+    assert callout.off_label([THU, FRI, FRI + timedelta(days=1)], [THU]) == "Also add time off for the other 2 days"
+    assert callout.off_label([THU], [THU]) == ""
 
 
 # ---------------------------------------------------------------------------
@@ -489,6 +533,37 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     assert len(asg) == published + 1 and asg.iloc[-1]["status"] == store.PUBLISHED
     said = _texts(at)
     assert "Covered:" in said and "Assigned:" in said
+
+
+def test_the_page_says_which_days_are_already_off_and_the_box_adds_only_the_others(monkeypatch, sample_snapshot):
+    sid, days = _three_shifts(sample_snapshot)
+    at = visit(monkeypatch, PM, **{callout.WHO: sid, callout.FROM: days[0], callout.TO: days[1]})
+    assert errors(at) == []
+    db = _store(at)
+    already = [d for d in days if planning.time_off(planning.Plans.from_store(db), sid, d)]
+    rest = [d for d in days if d not in already]
+    assert rest  # one of the two days is still to add
+    said = _texts(at)
+    if already:
+        assert f"Already on time off: {callout.days_words(already)}." in said
+    else:
+        assert "Already on time off" not in said
+    assert at.checkbox(key=callout.OFF).label == callout.off_label(days, already)
+    # Time off added for one more of the days (as a manager adds it: approved at once): the line names it too, and
+    # the box adds only the day left, or isn't there when none is.
+    db.propose_availability(PM, "", sid, "Added: time off", "availability_exceptions", day=rest[0].isoformat(),
+                            kind="off", start_time=None, end_time=None)
+    at.run()
+    assert errors(at) == []
+    now_off = sorted([*already, rest[0]])
+    assert f"Already on time off: {callout.days_words(now_off)}." in _texts(at)
+    left = [d for d in days if d not in now_off]
+    if left:
+        label = at.checkbox(key=callout.OFF).label
+        assert label == callout.off_label(days, now_off) and label.startswith("Also add time off for ")
+        assert f"{left[0]:%b}" in label and "these days" not in label
+    else:
+        assert not at.checkbox
 
 
 def test_open_needs_leads_to_the_page_and_a_staff_member_can_say_i_can_take_this(monkeypatch, sample_snapshot):

@@ -37,6 +37,7 @@ from . import answer, assign
 PAGE = "callout"
 WHO, FROM, TO, OFF = "callout_who", "callout_from", "callout_to", "callout_off"
 SAID = "callout-said"   # where "Mark them out" says what it did (assign.note)
+MARKED = "callout-marked"  # what Mark them out just did, said on the run its click starts (_say_marked)
 STAFFING = ("instructor", "staff")
 FREE_SHOWN = 4          # people free for a shift listed before "N more people free"
 CHECKED_OFF = "checked off for it"  # who a ski sheet lesson's list holds ("2 people checked off for it are free then")
@@ -79,12 +80,70 @@ def staffing_need(ev) -> str:
     return next((k for k, _, _ in needs_mod.needs_of(ev) if k in STAFFING), "")
 
 
-def marked_words(who: str, n: int, off_days: int) -> str:
-    """What Mark them out says it did: "Marked Pat E. out of 3 shifts. Each now needs someone: find cover
-    below." and, with time off, how many days of it."""
-    each = "It now needs someone" if n == 1 else "Each now needs someone"
-    said = f"Marked {who} out of {ui.plural(n, 'shift')}. {each}: find cover below."
+def marked_words(who: str, need: int, covered: int = 0, off_days: int = 0, spare: int = 0) -> str:
+    """What Mark them out says it did, counted as each shift's card below says it (staffing_need, covered_words):
+    `need` shifts now need someone, `covered` still have someone on them, `spare` need nobody else (nobody is left
+    on them, and none was needed: a meeting). "Marked Pat E. out of 4 shifts. 2 need someone: find cover below. 2
+    still have someone on them." One shift is "It", every one alike "Each". With time off, how many days of it."""
+    n = need + covered + spare
+
+    def say(k: int, one: str, each: str, some: str) -> str:
+        return one if n == 1 else each if k == n else some
+    parts = []
+    if need:
+        parts.append(say(need, "It now needs", "Each now needs", f"{need} {'needs' if need == 1 else 'need'}")
+                     + " someone: find cover below.")
+    if covered:
+        parts.append(say(covered, "It still has someone on it.", "Each still has someone on it.",
+                         f"{covered} still has someone on it." if covered == 1
+                         else f"{covered} still have someone on them."))
+    if spare:
+        parts.append(say(spare, "Nobody else is needed on it.", "Nobody else is needed on them.",
+                         f"{spare} {'needs' if spare == 1 else 'need'} nobody else."))
+    said = " ".join([f"Marked {who} out of {ui.plural(n, 'shift')}.", *parts])
     return said + (f" {assign.time_off_done(True, off_days)}" if off_days else "")
+
+
+def marked_counts(ctx: ui.Context, event_ids) -> tuple[int, int, int]:
+    """(need, covered, spare) for marked_words: these shifts as the schedule has them now, each as its card says
+    it: needing someone (staffing_need), someone still on it, or nobody needed."""
+    need = covered = spare = 0
+    for eid in event_ids:
+        ev = ctx.by_id.get(str(eid))
+        if ev is None:
+            continue
+        if staffing_need(ev):
+            need += 1
+        elif ui.who(ev, ctx, short=True)["teach"]:
+            covered += 1
+        else:
+            spare += 1
+    return need, covered, spare
+
+
+def days_words(days: list[date]) -> str:
+    """'Wed Dec 30', 'Wed Dec 30 and Thu Dec 31', 'Mon Dec 28, Tue Dec 29 and Wed Dec 30': each day kept whole."""
+    said = [ui.keep_together(f"{d:%a %b} {d.day}") for d in days]
+    return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " and " + said[-1]
+
+
+def off_already(ctx: ui.Context, staff_id: str, days: list[date]) -> list[date]:
+    """The days picked the person already has time off on (approved in Roundup: what add_time_off skips)."""
+    if ctx.plans is None:
+        return []
+    return [d for d in days if planning.time_off(ctx.plans, staff_id, d)]
+
+
+def off_label(days: list[date], already: list[date]) -> str:
+    """The time off box's words: the days it would add, leaving out those already off ("" when none is left)."""
+    rest = [d for d in days if d not in already]
+    if not already:
+        return "Also add time off for these days"
+    if not rest:
+        return ""
+    if len(rest) == 1:
+        return f"Also add time off for {ui.keep_together(f'{rest[0]:%a %b} {rest[0].day}')}"
+    return f"Also add time off for the other {len(rest)} days"
 
 
 def covered_words(names: list[str]) -> str:
@@ -115,7 +174,8 @@ def _span(days: list[date]) -> str:
 # ---------------------------------------------------------------------------
 def _mark_out(ctx: ui.Context, staff_id: str, event_ids: list[str], days: list[date]) -> None:
     """Mark them out: "can't make it" for each shift in one go (store.decline_shifts), then time off for each
-    day if asked. Never a reason. Said under the button."""
+    day if asked. Never a reason. Said under the button, on the run the click starts (_say_marked): what each
+    shift needs then is read from the schedule with the answers in it, as the cards below it read it."""
     who = ui.name_or_someone(ctx, staff_id)
     who = who[:1].upper() + who[1:]
     said = {eid: f"{who} can't make it: {answer.words(ctx.by_id[eid])}" for eid in event_ids if eid in ctx.by_id}
@@ -127,8 +187,22 @@ def _mark_out(ctx: ui.Context, staff_id: str, event_ids: list[str], days: list[d
         assign.note(str(e), SAID, ok=False)
         return
     st.session_state[OFF] = False
-    assign.note(marked_words(who, len(done), off) if done else f"{who} was already marked out of these shifts.",
-                SAID)
+    if not done:
+        assign.note(f"{who} was already marked out of these shifts.", SAID)
+        return
+    answers = ctx.store.rows("confirmations")
+    marked = [str(e) for e in answers.loc[answers["id"].isin(done), "event_id"]]
+    st.session_state[MARKED] = (who, marked, off)
+
+
+def _say_marked(ctx: ui.Context) -> None:
+    """What Mark them out just did (_mark_out), counted from the schedule as this run has it (the answers in it),
+    said where the click was (assign.note, drawn by show_done)."""
+    found = st.session_state.pop(MARKED, None)
+    if found:
+        who, marked, off = found
+        need, covered, spare = marked_counts(ctx, marked)
+        assign.note(marked_words(who, need, covered, off, spare), SAID)
 
 
 def add_time_off(ctx: ui.Context, staff_id: str, days: list[date]) -> int:
@@ -276,10 +350,14 @@ def render(ctx: ui.Context) -> None:
         page_help.empty("Pick who called out.", "Roundup lists every shift they're on in those days, marks them out "
                                                 "of all of them at once, and finds who could cover each.")
         return
+    already = off_already(ctx, sid, days)
+    if already:  # time off there already: the box below adds none on those days (add_time_off skips them)
+        st.caption(f"Already on time off: {days_words(already)}.")
     from ..todo import now_for
     on, off = shifts(ctx, sid, days, now_for(ctx.snap.mode, today))
     name = ctx.staff_name(sid)
     ui.section(f"{name}'s shifts")
+    _say_marked(ctx)
     if on.empty and off.empty:
         page_help.empty(f"{name} isn't on anything from {_span(days)} that's still to come.",
                         "Pick other days, or someone else.")
@@ -287,8 +365,10 @@ def render(ctx: ui.Context) -> None:
     st.markdown(_shift_rows(on, off), unsafe_allow_html=True)
     if not on.empty:
         ids = [str(e) for e in on["event_id"]]
-        st.checkbox("Also add time off for these days", key=OFF,
-                    help="All day, approved at once. It shows as “Time off”: no reason is asked for or kept.")
+        add_off = off_label(days, already)
+        if add_off:
+            st.checkbox(add_off, key=OFF,
+                        help="All day, approved at once. It shows as “Time off”: no reason is asked for or kept.")
         who = ui.name_or_someone(ctx, sid)
         st.button(f"Mark {who} out of {ui.plural(len(ids), 'shift')}", key="callout_mark", type="primary",
                   icon=":material/event_busy:", on_click=_mark_out, args=(ctx, sid, ids, days),

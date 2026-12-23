@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 
 from . import config as C
-from . import planning
+from . import needs, planning
 
 PARTS = list(C.AVAILABILITY_PARTS)
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -428,12 +428,20 @@ def drafts(plans: planning.Plans, events: pd.DataFrame, today: date | None = Non
     return sorted(out, key=lambda x: pd.Timestamp(x[1]["start"]))
 
 
+COVER_NEEDS = ("instructor", "staff")  # what a staff member's "can't make it" can leave a booking needing
+
+
 def cover(plans: planning.Plans, events: pd.DataFrame, now: datetime, *, volunteer_ids=frozenset(),
           volunteers: bool = False, event_ids: set[str] | None = None,
           staff_ids: set[str] | None = None) -> list[tuple[dict, dict]]:
     """Shifts someone said they can't make ("Can't make it") that haven't started and that nobody else has
     been put on since (an assignment, or on a Roundup duty its own row naming someone else now): (the answer,
-    the event) pairs, oldest answer first. `events` is the whole schedule.
+    the event) pairs, oldest answer first. `events` is the whole schedule, with the plans in it (planning.merge).
+
+    A staff member's answer is there only while the booking still needs an instructor or staff (COVER_NEEDS, as
+    needs.needs_of reads the merged booking): one with others still on it (a group two teach) needs nobody, and
+    one covered since needs nobody whenever the store stamped the cover, even before the answer (a clock that was
+    ahead). A draft cover counts where the schedule holds drafts, as a planner's does.
 
     A planner's are the ones on their events (`event_ids`) or about their people (`staff_ids`); None:
     every one. `volunteers` gives the volunteer team's instead: a volunteer who can't make it (never named)."""
@@ -452,6 +460,8 @@ def cover(plans: planning.Plans, events: pd.DataFrame, now: datetime, *, volunte
             continue
         mine = (event_ids is None or eid in event_ids) or (staff_ids is None or sid in staff_ids)
         if not volunteers and not mine:
+            continue
+        if not volunteers and not any(kind in COVER_NEEDS for kind, _, _ in needs.needs_of(ev)):
             continue
         if a is not None and not a.empty:
             later = a[(a["event_id"] == eid) & (a["kind"] == "staff") & (a["value"] != sid)

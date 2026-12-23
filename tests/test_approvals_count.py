@@ -174,6 +174,30 @@ def test_drafts_and_shifts_to_cover_count_from_today_in_my_programs():
     assert found(["Recreation"])["cover"] == []
 
 
+def test_a_draft_cover_clears_a_shift_to_cover_where_the_schedule_holds_drafts(monkeypatch):
+    """Ash's "can't make it" was stamped a week ahead (a clock that was ahead); today a manager's draft puts Bay on
+    the group, so the draft's stamp is the older one. Where the schedule holds drafts (a planner's: a program
+    manager's or Leadership's, the only roles asked to find someone), the group has someone and nothing waits to be
+    covered; where it holds only what's published, it still needs someone until the draft is published."""
+    db, staff = fresh(), team()
+    evs = events(ev("AR - Tomorrow Group", start="2026-12-17 09:00", end="2026-12-17 11:00", staff=["ash-ridge"],
+                    event_id="rec-tomorrow"))
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW + timedelta(days=7))
+    db.confirm_shift(STAFF, "ash-ridge", "ash-ridge", "rec-tomorrow", store.DECLINED)
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)
+    db.add("assignments", PM, "Draft: Bay on tomorrow's group", event_id="rec-tomorrow", kind="staff",
+           value="bay-cedar", status="draft", created_by_role=PM)
+    plans = planning.Plans.from_store(db)
+    published = plans.published_only()
+    assert avail.cover(plans, planning.merge(evs, plans, staff), NOW) == []
+    left = avail.cover(published, planning.merge(evs, published, staff), NOW)
+    assert [(r["event_id"], r["staff_id"]) for r, _ in left] == [("rec-tomorrow", "ash-ridge")]
+    # The count a planner's pages show says the same.
+    for role, programs in ((PM, ["Recreation"]), (LEAD, [])):
+        found = avail.waiting_for(context(db, role, programs, evs=evs), NOW)
+        assert found["cover"] == [] and avail.counts(found)["cover"] == 0, role
+
+
 def test_to_do_says_the_same_count_and_what_it_counts():
     db = fresh()
     send_things(db)

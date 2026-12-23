@@ -817,8 +817,9 @@ def test_find_someone_opens_open_needs_only_for_a_shift_it_can_offer():
 
 def test_find_someone_never_opens_the_volunteer_offer():
     """Two staff on a group that's also short of volunteers, and one can't make it: the other is still on it,
-    so only volunteer spots are open. "Find someone else" is about a person, so it stays the Assignments page
-    (?event=) rather than opening "Offer to volunteers", which has nobody to assign."""
+    so only volunteer spots are open and nobody is to be found for it (avail.cover: no "Find someone else"), and
+    "Offer to volunteers" has nobody to assign. With nobody left on it, "Find someone else" is back, about a
+    person (the Assignments page, ?event=), and the group needs an instructor first: that one opens Open needs."""
     from roundup.views import home
     db = fresh()
     evs = events(ev("AR - Pair Group", start="2026-12-18 09:00", end="2026-12-18 11:00",
@@ -826,14 +827,15 @@ def test_find_someone_never_opens_the_volunteer_offer():
     db.confirm_shift(STAFF, "pat-ember", "pat-ember", "pair", store.DECLINED)
     pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert offers.offerable(pm.by_id["pair"]) == [("volunteers", 2)]
-    [t] = [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
-    assert (t.title, t.action, t.page, t.params) == ("Find someone else for AR - Pair Group", "assign", "assign",
-                                                      {"event": "pair"})
+    assert not [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
     assert not home.can_offer_now(pm, "pair")
     # With nobody left on it, the group needs an instructor first: that one opens Open needs.
     db.confirm_shift(STAFF, "sky-larch", "sky-larch", "pair", store.DECLINED)
     pm = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert offers.offerable(pm.by_id["pair"]) == [("instructor", 1), ("volunteers", 2)]
+    found = [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
+    assert found and {(t.title, t.action, t.page, tuple(t.params.items())) for t in found} == {
+        ("Find someone else for AR - Pair Group", "assign", "assign", (("event", "pair"),))}
     assert home.can_offer_now(pm, "pair")
 
 

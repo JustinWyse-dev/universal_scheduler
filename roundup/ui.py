@@ -1326,7 +1326,8 @@ def _frame_css() -> str:
     The barn cat (brand.BARN_CAT_SVG) runs along the bar's orange line from the window's left edge to its right,
     one lap every CAT_LAP_S seconds while the run lasts, its paws on the line and the line drawn out behind it from
     the left (the bar's own rule goes navy meanwhile); its legs and tail step through the sprite's frames, one
-    stride every CAT_STRIDE_S seconds, and it bobs up one of its pixels for the stride's middle two steps. When
+    stride every CAT_STRIDE_S seconds, and it bobs up one of its pixels for the stride's middle two steps. Its size,
+    steps, bob and the line's end are whole screen pixels (rounded where a pixel of it isn't), so it stays crisp. When
     the run ends the cat and its trail go and the whole orange rule is back. It runs behind the logos (#rb-brand
     sits above the bar), so NAC's logo is never covered; only the bar's own pseudo-elements draw it, so nothing
     moves and a screen reader reads nothing. With less motion (the device's own setting, or the Less motion
@@ -1352,7 +1353,8 @@ def _frame_css() -> str:
     cat = f'html:not(:has(.{CALM})):has({run}) header[data-testid="stHeader"]'
     w, h = brand.BARN_CAT_SIZE
     px, frames = brand.BARN_CAT_PX, len(brand.BARN_CAT_FRAMES)
-    cat_w, cat_h = w * px, h * px
+    cat_w, cat_h = round(w * px), round(h * px)
+    paws, bob = round(brand.BARN_CAT_PAWS * px), max(1, round(px))
     greyed = ", ".join(f'[data-testid="{t}"]' for t in GREYED_WIDGETS)
     grey_input = 'input:disabled, textarea:disabled, [role="slider"][aria-disabled="true"]'
     return f"""
@@ -1407,7 +1409,7 @@ button:disabled, button:disabled:hover, [data-disabled]:not([data-disabled="fals
 :is({greyed}):has({grey_input}) * {{ cursor:default !important; }}
 @media screen and (prefers-reduced-motion: no-preference) {{
   {cat} {{ border-bottom-color:{C.NAVY}; }}
-  {cat}::before {{ content:""; position:absolute; right:calc(100% - {brand.BARN_CAT_PAWS * px}px); bottom:-3px;
+  {cat}::before {{ content:""; position:absolute; right:calc(100% - {paws}px); bottom:-3px;
     width:calc(100vw + {cat_w}px); height:3px; background:{C.ORANGE}; pointer-events:none;
     animation:rb-cat-run {CAT_LAP_S}s linear infinite; }}
   {cat}::after {{ right:auto; bottom:0; width:{cat_w}px; height:{cat_h}px; opacity:1; transition:none;
@@ -1416,7 +1418,7 @@ button:disabled, button:disabled:hover, [data-disabled]:not([data-disabled="fals
       rb-cat-bob {CAT_STRIDE_S}s steps(2, jump-none) -{CAT_STRIDE_S / frames:g}s infinite; }} }}
 @keyframes rb-cat-run {{ from {{ translate:-{cat_w}px 0; }} to {{ translate:100vw 0; }} }}
 @keyframes rb-cat-step {{ to {{ background-position:-{cat_w * frames}px 0; }} }}
-@keyframes rb-cat-bob {{ to {{ transform:translateY(-{px}px); }} }}
+@keyframes rb-cat-bob {{ to {{ transform:translateY(-{bob}px); }} }}
 """
 
 
@@ -1814,7 +1816,10 @@ a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focu
 /* The Equestrian Day sheet's times may wrap after their dash ("10:00 AM–" / "10:50 AM", never inside a time), so
    in a narrow frame the lesson, the people and the horses keep the room. */
 .rb-daysheet .rb-board .rb-name {{ white-space:normal; }}
-.rb-board tbody tr:hover td, .rb-board tbody tr:hover .rb-name {{ background: var(--rb-surface); }}
+/* A row lights up under the pointer only when something in it opens (a booking's button, a link): a row of counts or
+   names that opens nothing stays as it is, so the highlight never promises a click that goes nowhere. */
+.rb-board tbody tr:has(button, [data-rb-open], a):hover td,
+.rb-board tbody tr:has(button, [data-rb-open], a):hover .rb-name {{ background: var(--rb-surface); }}
 .rb-board tr.rb-section td {{ background:var(--rb-surface); color:var(--rb-muted); font-size:.75rem; font-weight:700;
   text-transform:uppercase; letter-spacing:.08em; padding:.35rem .55rem; }}
 .rb-board tr.rb-total td, .rb-board tr.rb-total .rb-name {{ border-top:2px solid var(--rb-border);

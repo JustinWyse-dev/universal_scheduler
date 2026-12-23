@@ -255,23 +255,30 @@ def test_while_a_page_loads_the_barn_cat_runs_along_the_bars_line_and_less_motio
     cat = f'html:not(:has(.{ui.CALM})):has({running}) header[data-testid="stHeader"]'
     moving = "@media screen and (prefers-reduced-motion: no-preference)"
     (w, h), px, frames = brand.BARN_CAT_SIZE, brand.BARN_CAT_PX, len(brand.BARN_CAT_FRAMES)
+    cat_w, cat_h = round(w * px), round(h * px)  # whole screen pixels (test_the_barn_cat_is_a_small_crisp_pixel_drawing)
+    paws, bob = round(brand.BARN_CAT_PAWS * px), max(1, round(px))
     for setting in ({}, {"text": "xlarge"}, {"contrast": True}):
         css = _sent(monkeypatch, **setting)
         # The cat: the sprite's frames side by side, stepped through as it runs a lap across the window ...
         body = _one(css, f"{cat}::after", exact=True, at=moving)
-        assert f'url("{brand.barn_cat_uri()}") 0 0 / {w * px * frames}px {h * px}px no-repeat' in body
-        assert f"width:{w * px}px; height:{h * px}px;" in body and "bottom:0;" in body
+        assert f'url("{brand.barn_cat_uri()}") 0 0 / {cat_w * frames}px {cat_h}px no-repeat' in body
+        assert f"width:{cat_w}px; height:{cat_h}px;" in body and "bottom:0;" in body
         assert f"rb-cat-run {ui.CAT_LAP_S}s linear infinite" in body
         assert f"rb-cat-step {ui.CAT_STRIDE_S}s steps({frames}) infinite" in body and "rb-cat-bob" in body
-        # ... from just off the window's left edge to its right edge.
-        assert f"translate:-{w * px}px 0" in _one(css, "from", exact=True, at="@keyframes rb-cat-run")
+        # ... from just off the window's left edge to its right edge, bobbing up one of its pixels, rounded.
+        assert f"translate:-{cat_w}px 0" in _one(css, "from", exact=True, at="@keyframes rb-cat-run")
         assert "translate:100vw 0" in _one(css, "to", exact=True, at="@keyframes rb-cat-run")
-        assert f"background-position:-{w * px * frames}px 0" in _one(css, "to", exact=True, at="@keyframes rb-cat-step")
+        assert f"background-position:-{cat_w * frames}px 0" in _one(css, "to", exact=True, at="@keyframes rb-cat-step")
+        assert f"transform:translateY(-{bob}px)" in _one(css, "to", exact=True, at="@keyframes rb-cat-bob")
         # The trail: the bar's orange line, from the left edge to the cat's front paws on the same lap; the bar's
         # own rule goes navy meanwhile.
         trail = _one(css, f"{cat}::before", exact=True, at=moving)
         assert f"background:{C.ORANGE};" in trail and "height:3px" in trail and "bottom:-3px" in trail
-        assert f"right:calc(100% - {brand.BARN_CAT_PAWS * px}px)" in trail
+        assert f"right:calc(100% - {paws}px)" in trail
+        # Every length it runs on is a whole number of screen pixels: a half pixel would blur the drawing.
+        lengths = re.findall(r"(-?[\d.]+)px", " ".join(b for s, b, at in _rules(css)
+                                                       if s.startswith(cat) or at.startswith("@keyframes rb-cat-")))
+        assert len(lengths) >= 8 and all(re.fullmatch(r"-?\d+", x) for x in lengths), lengths
         assert f"rb-cat-run {ui.CAT_LAP_S}s linear infinite" in trail
         assert f"border-bottom-color:{C.NAVY}" in _one(css, cat, exact=True, at=moving)
         # Nothing to click, read or make room for: empty pseudo-elements, out of the page's flow.
@@ -291,14 +298,20 @@ def test_while_a_page_loads_the_barn_cat_runs_along_the_bars_line_and_less_motio
 
 
 def test_the_barn_cat_is_a_small_crisp_pixel_drawing():
-    """Four steps of one size, in its own colors only, a whole number of screen pixels to a pixel (crisp edges),
-    in one small picture that the frame's styles carry."""
+    """Four steps of one size, in its own colors only, drawn crisp, each frame (and so each step of its run) a whole
+    number of screen pixels, in one small picture that the frame's styles carry. The owner asked for it a touch
+    smaller (Dec 22): 51 x 27 screen pixels, three quarters of the first one's 68 x 36."""
     from roundup import brand
     w, h = brand.BARN_CAT_SIZE
-    assert len(brand.BARN_CAT_FRAMES) == 4 and isinstance(brand.BARN_CAT_PX, int)
+    px, frames = brand.BARN_CAT_PX, len(brand.BARN_CAT_FRAMES)
+    assert frames == 4 and (w * px, h * px) == (51, 27)
     for frame in brand.BARN_CAT_FRAMES:
         assert len(frame) == h and {len(row) for row in frame} == {w}
         assert set("".join(frame)) <= set(brand.BARN_CAT_COLORS) | {"."}
+    assert f"width='{51 * frames}' height='27'" in brand.BARN_CAT_SVG
+    # The trail's line ends just past the front paws: the right end of any step's bottom row, dust left out.
+    front = max(len(f[-1].replace("d", ".").replace("e", ".").rstrip(".")) for f in brand.BARN_CAT_FRAMES)
+    assert front < brand.BARN_CAT_PAWS
     assert "shape-rendering='crispEdges'" in brand.BARN_CAT_SVG and len(brand.BARN_CAT_SVG) < 3000
     assert re.fullmatch(r"data:image/svg\+xml,[\w%./:=,~-]+", brand.barn_cat_uri())
 

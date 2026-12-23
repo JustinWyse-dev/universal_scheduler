@@ -113,7 +113,9 @@ _BARN_CAT_ART = ((
 ))
 BARN_CAT_FRAMES = tuple(tuple(row.split(" ")[k] for row in block) for block in _BARN_CAT_ART for k in (0, 1))
 BARN_CAT_SIZE = (len(BARN_CAT_FRAMES[0][0]), len(BARN_CAT_FRAMES[0]))  # one frame, in pixels: 34 x 18
-BARN_CAT_PX = 2  # screen pixels to a pixel: a cat 68 x 36 pixels, standing in the bar on its line
+# Screen pixels to a pixel: a cat 51 x 27 pixels, standing in the bar on its line (owner, Dec 22: a touch smaller
+# than 2's 68 x 36). Each frame and each step of the run comes out a whole number of screen pixels.
+BARN_CAT_PX = 1.5
 # Where the line ends under the cat, in pixels from the frame's left edge: just past its front paws in every step
 # (they reach to x 24), so all four paws run on it.
 BARN_CAT_PAWS = 25
@@ -136,9 +138,10 @@ def _strokes(rows) -> dict[str, str]:
     return {ch: "".join(parts) for ch, parts in paths.items()}
 
 
-def _pixel_sprite(frames, colors: dict[str, str], px: int) -> str:
+def _pixel_sprite(frames, colors: dict[str, str], px: float) -> str:
     """The frames side by side in one SVG, drawn crisp, one path per color: what every frame shares is drawn once
-    and placed in each (<use>); what changes from step to step is drawn where it is."""
+    and placed in each (<use>); what changes from step to step is drawn where it is. Its size is in whole screen
+    pixels when px makes them whole ("204", never "204.0")."""
     w, h, n = len(frames[0][0]), len(frames[0]), len(frames)
     same = ["".join(c if all(f[y][x] == c for f in frames) else "." for x, c in enumerate(frames[0][y]))
             for y in range(h)]
@@ -148,8 +151,8 @@ def _pixel_sprite(frames, colors: dict[str, str], px: int) -> str:
     def paths(rows):
         return "".join(f"<path stroke='{colors[ch]}' d='{d}'/>" for ch, d in _strokes(rows).items())
     places = "".join(f"<use href='#c' x='{k * w}'/>" for k in range(n))
-    return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -.5 {w * n} {h}' width='{w * n * px}' "
-            f"height='{h * px}' shape-rendering='crispEdges'><defs><g id='c'>{paths(same)}</g></defs>{places}"
+    return (f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -.5 {w * n} {h}' width='{w * n * px:g}' "
+            f"height='{h * px:g}' shape-rendering='crispEdges'><defs><g id='c'>{paths(same)}</g></defs>{places}"
             f"{paths(steps)}</svg>")
 
 
