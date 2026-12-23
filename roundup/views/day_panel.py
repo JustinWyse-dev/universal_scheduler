@@ -395,9 +395,15 @@ def person_panel(ctx: ui.Context, staff_id: str, day: date, proposed=None, key: 
 # ---------------------------------------------------------------------------
 # Everyone working that day
 # ---------------------------------------------------------------------------
-def team_ids(ctx: ui.Context, day: date, highlight: str | None = None) -> list[str]:
+def team_ids(ctx: ui.Context, day: date, highlight: str | None = None, ids: list[str] | None = None) -> list[str]:
     """Who the team panel lists: the person picked first, then everyone on staff working that day, My programs'
-    people first, each by department and name (as Home's Who's working). Never a volunteer."""
+    people first, each by department and name (as Home's Who's working). `ids`: exactly those people, in that order
+    (Home's Team day: one program's staff), the person picked first when they are among them. Never a volunteer."""
+    if ids is not None:
+        out = [s for s in dict.fromkeys(str(s) for s in ids) if s not in ctx.volunteer_ids]
+        if highlight and str(highlight) in out:
+            out = [str(highlight)] + [s for s in out if s != str(highlight)]
+        return out
     ids = assistant.working(ctx.snap.events, ctx.snap.staff, day)
     mine = set(ctx.view.programs)
     if mine:
@@ -425,12 +431,13 @@ def _lanes(spans: list[tuple[int, int]]) -> tuple[list[int], int]:
     return lane, max(1, len(ends))
 
 
-def team_html(ctx: ui.Context, day: date, highlight: str | None = None, proposed=None) -> tuple[str, int]:
-    """(everyone on staff working that day as HTML, the grid's quarter-hour columns). ("", 0) for a role that
-    doesn't plan, or when nobody is listed."""
+def team_html(ctx: ui.Context, day: date, highlight: str | None = None, proposed=None,
+              ids: list[str] | None = None) -> tuple[str, int]:
+    """(everyone on staff working that day as HTML, the grid's quarter-hour columns; `ids`: exactly those people, as
+    team_ids lists them). ("", 0) for a role that doesn't plan, or when nobody is listed."""
     if not ui.plans_here(ctx):
         return "", 0
-    ids = team_ids(ctx, day, highlight)
+    ids = team_ids(ctx, day, highlight, ids)
     rows = assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, day, ids, proposed=proposed)
     if not rows:
         return "", 0
@@ -523,13 +530,16 @@ def _team_bar(ctx: ui.Context, b: assistant.Block, cant: bool, r: int, at: tuple
             f'{attr} aria-label="{html.escape(words, quote=True)}" title="{html.escape(words, quote=True)}"></button>')
 
 
-def team_panel(ctx: ui.Context, day: date, highlight: str | None = None, proposed=None, key: str = "") -> None:
-    """Draw everyone on staff working that day (team_html), then volunteers counted and what the marks mean.
-    Nothing for a role that doesn't plan. Call ui.board_clicks(PAGE) once on the page, then
-    ui.show_details(ctx, PAGE): every booking and name on it opens in Details."""
+def team_panel(ctx: ui.Context, day: date, highlight: str | None = None, proposed=None, key: str = "",
+               ids: list[str] | None = None, volunteers: int | None = None) -> None:
+    """Draw everyone on staff working that day (team_html; `ids`: exactly those people), then volunteers counted
+    (`volunteers`: that many, in the same words; else everyone's with time on the shared calendars that day) and
+    what the marks mean ("Dotted: this booking" only with a time being considered). Nothing for a role that doesn't
+    plan. Call ui.board_clicks(PAGE) once on the page, then ui.show_details(ctx, PAGE): every booking and name on it
+    opens in Details."""
     if not ui.plans_here(ctx):
         return
-    body, n = team_html(ctx, day, highlight, proposed)
+    body, n = team_html(ctx, day, highlight, proposed, ids)
     box = "t-" + _key(key or "day")
     with st.container(key=f"rb_hold_dp_{box}"):
         if not body:
@@ -538,7 +548,10 @@ def team_panel(ctx: ui.Context, day: date, highlight: str | None = None, propose
             return
         st.html(f"<style>{CSS}{_cols_css(n)}</style>")
         st.markdown(body, unsafe_allow_html=True)
-        foot = [assistant.volunteers_line(assistant.volunteers_working(ctx.snap.events, ctx.snap.staff, day)), KEY_LINE]
+        n_vol = (assistant.volunteers_working(ctx.snap.events, ctx.snap.staff, day) if volunteers is None
+                 else volunteers)
+        key_line = KEY_LINE if assistant.proposal(proposed) is not None else KEY_LINE.replace(" Dotted: this booking.", "")
+        foot = [assistant.volunteers_line(n_vol), key_line]
         st.markdown("".join(f'<p class="rb-dp-foot">{icons.icon("info")}<span>{_e(t)}</span></p>' for t in foot if t),
                     unsafe_allow_html=True)
 

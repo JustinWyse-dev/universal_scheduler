@@ -358,9 +358,13 @@ def test_a_count_of_conflicts_opens_them_in_a_pop_up(monkeypatch):
     assert errors(at) == [] and home.CONFLICTS not in at.session_state and at.session_state["_rb_dialog"]["ids"]
     at.session_state["_rb_dialog"] = None
     at.run()
-    # A program line's count comes back through the board's click (ui.board_clicks) with its token.
+    # A program line's count comes back through the board's click (ui.board_clicks) with its token. The program
+    # lines are Whole center's (one program's Home says its day in its tiles).
+    at.segmented_control(key="home_program").set_value("Whole center").run()
+    assert errors(at) == []
     lines = next(str(m.value) for m in at.markdown if "rb-plines" in str(m.value))  # today's (then the next day's)
-    found = [b for b in _buttons(lines) if b["ids"][0].startswith(home.CONF_MARK)]
+    [rec] = [li for li in re.findall(r"<li>(.*?)</li>", lines, flags=re.S) if "Recreation today:" in li]
+    found = [b for b in _buttons(rec) if b["ids"][0].startswith(home.CONF_MARK)]
     if not found:
         pytest.skip("No Recreation conflict in the sample on this day")
     at.session_state["_rb_dialog"] = {"ids": found[0]["ids"], "page": home.PAGE, "heading": found[0]["heading"]}

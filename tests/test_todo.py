@@ -733,6 +733,9 @@ def test_home_reads_one_line_per_program_under_to_do(monkeypatch, role):
     offered), above the day's numbers: "Recreation today: 8 lessons · ✕ 1 needs an instructor · ✓ 6 ready"."""
     at = run_page(monkeypatch, "home", role)
     assert errors(at) == []
+    if role == PM:  # one program at a time (views/manager_home.py): the program lines are Whole center's
+        at.segmented_control(key="home_program").set_value("Whole center").run()
+        assert errors(at) == []
     kids = [at.main.children[i] for i in sorted(at.main.children)]
     keys = [str(getattr(k, "key", "") or "") for k in kids]
     at_lines = [n for n, k in enumerate(kids) if "rb-pline" in str(getattr(k, "value", ""))]
@@ -744,8 +747,8 @@ def test_home_reads_one_line_per_program_under_to_do(monkeypatch, role):
     lines = re.findall(r"<li>(.*?)</li>", str(kids[n].value))
     shown = [unescape(re.sub(r"<[^>]+>", "", li)).replace(ui.NBSP, " ") for li in lines]
     assert shown and all(re.match(r"[A-Z][\w &/]+ today: \S", s) for s in shown), shown
-    if role == PM:  # My programs: the sample's program manager starts on Recreation
-        assert [s.split(" today:")[0] for s in shown] == at.session_state["view_depts"]
+    if role == PM:  # Whole center: every program's line, My programs' among them
+        assert set(at.session_state["view_depts"]) <= {s.split(" today:")[0] for s in shown}
 
 
 def _store(at):
