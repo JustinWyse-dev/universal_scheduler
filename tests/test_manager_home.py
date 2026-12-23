@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import planning, rules, ui
+from roundup import planning, rules, todo, ui
 from roundup.store import Store
 from roundup.views import day_panel, home, manager_home, team_home
 
@@ -161,13 +161,14 @@ def test_picking_a_program_opens_program_schedules_on_it_and_its_own_picture(sta
     # Equestrian's own picture is its Day sheet (manager_home.DEFAULT_PICTURE); a program without one, FIRST_PICTURE.
     assert state.session_state[manager_home.VIEW_KEY] == manager_home.DEFAULT_PICTURE["Equestrian"] == "Day sheet"
     assert manager_home.FIRST_PICTURE == "Team day"
-    # Whole center has no calendar of its own: Program schedules stays where it was; the day opens as before.
+    # Whole center has no calendar of its own: Program schedules stays where it was; the day opens By program, for
+    # both roles (Home, round 2).
     state.session_state[manager_home.KEY] = WHOLE
     manager_home._picked("who", LEAD, False)
     assert state.session_state["prog_cal"] == "equestrian"
-    assert state.session_state[manager_home.VIEW_KEY] == "Time blocks"
+    assert state.session_state[manager_home.VIEW_KEY] == manager_home.BY_PROGRAM == "By program"
     manager_home._picked("who", PM, False)
-    assert state.session_state[manager_home.VIEW_KEY] == "Timeline"
+    assert state.session_state[manager_home.VIEW_KEY] == "By program"
     manager_home._picked("who", PM, True)  # a phone, or "Show schedules as: Lists"
     assert state.session_state[manager_home.VIEW_KEY] == "List"
 
@@ -179,7 +180,7 @@ def test_the_one_place_to_change_a_programs_first_picture(monkeypatch):
     assert manager_home.default_picture("Equestrian", LEAD) == "Timeline"
     assert manager_home.default_picture("Recreation", LEAD) == "Team day"
     assert manager_home.pictures_for("Recreation") == ["Team day", "Timeline", "Time blocks", "List"]
-    assert manager_home.pictures_for(WHOLE) == home.VIEWS
+    assert manager_home.pictures_for(WHOLE) == manager_home.CENTER_PICTURES == ["By program", "Time blocks", "List"]
 
 
 def test_the_title_names_the_program_and_the_day():
@@ -364,13 +365,13 @@ def test_a_recreation_manager_opens_on_recreations_team_day(monkeypatch, sample_
     # The Team day's key says nothing of a booking being considered (there is none on Home).
     foot = " ".join(str(m.value) for m in at.markdown if "rb-dp-foot" in str(m.value))
     assert "Light band: usual hours." in foot and "this booking" not in foot
-    # No program lines for one program: the tiles say its day.
+    # No program lines for one program: the chips say its day.
     assert not _lines(at)
-    # Whole center: every program's line under To do, and the day as before (the Timeline for a program manager).
+    # Whole center: every program's line, and the day By program.
     at.segmented_control(key=manager_home.KEY).set_value(WHOLE).run()
     assert errors(at) == []
     assert "Whole center today" in html.unescape(h1s(at)[0])
-    assert at.session_state["home_view"] == "Timeline"
+    assert at.session_state["home_view"] == "By program"
     assert len(_lines(at)) > 1 and "Recreation" in _lines(at)
     assert not _grid_names(at)
 
@@ -379,9 +380,12 @@ def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     assert "Whole center today" in html.unescape(h1s(at)[0])
-    assert at.session_state["home_view"] == "Time blocks"
+    assert at.session_state["home_view"] == "By program"
     assert at.segmented_control(key=manager_home.KEY).value == WHOLE
-    assert sum("rb-todo-title" in str(m.value) for m in at.markdown) == home.LEAD_TODO_ROWS
+    # To do is one click away: its short form in the fold "All of To do (N)" (Home, round 2).
+    [fold] = [e for e in at.expander if e.label.startswith("All of To do (")]
+    shown = sum("rb-todo-title" in str(m.value) for m in fold.markdown)
+    assert 0 < shown <= todo.SHOWN
     # (d) Beside each program its worst count, as the program lines count them: ✕ for a lesson with no instructor.
     lines = _lines(at)
     options = [o.replace(ui.NBSP, " ") for o in at.segmented_control(key=manager_home.KEY).options]  # on screen
@@ -451,7 +455,7 @@ def test_a_week_with_more_programs_than_seven_picks_in_a_select_box(monkeypatch)
     [box] = [s for s in at.selectbox if s.key == manager_home.KEY]
     assert box.label == "Program" and box.value == WHOLE and len(box.options) > manager_home.MOST_SEGMENTS
     assert not [s for s in at.segmented_control if s.key == manager_home.KEY]
-    assert at.session_state["home_view"] == "Time blocks"
+    assert at.session_state["home_view"] == "By program"
     # A computer's select box is wide enough for the words.
     counted = [o.replace(ui.NBSP, " ") for o in box.options if " · " in o.replace(ui.NBSP, " ")]
     assert counted and all(re.search(r" \d+ [a-z]", o) for o in counted), counted
