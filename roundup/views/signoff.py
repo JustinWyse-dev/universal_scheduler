@@ -14,6 +14,10 @@ soonest first under day headings. Each row is a ui.decision_row:
 
 No reason is asked for or kept. Volunteers are counted, never named, and the asker is a role, never a person. What
 a click did shows in its row's place (answer.say, answer.take_done), and nothing under it moves. Nothing sends.
+On Home it shows the soonest HOME_SHOWN rows and links to the Volunteers tab for the rest.
+
+Each row's Details opens the booking: the page that draws the panel ends with ui.show_details(ctx, PAGE) (Home and
+Open needs do).
 """
 from __future__ import annotations
 
@@ -29,6 +33,7 @@ from .. import offers, rules, signoffs, ui
 from .. import store as rstore
 from . import answer
 
+HOME_SHOWN = 5  # rows on Home; the Volunteers tab on Open needs lists them all
 WINDOW_DAYS = 14  # the spots looked at, as Open needs' Volunteers tab looks at them (asks reach no further)
 ASKERS = {"Program manager": "Asked by a program manager", "Leadership": "Asked by Leadership"}
 SEEN = "_rb_signoff_seen"  # each row's place (its time) from the last run, so an answered row keeps it
@@ -96,14 +101,16 @@ def asker_words(row: dict, soon: int) -> str:
 def row_html(ctx: ui.Context, row: dict, ev, n_free: int, soon: int) -> str:
     """One spot's words: '! Urgent', the title, then its time, program, spots, how many volunteers are free then and
     who asked. HTML; it wraps between words (ui.keep_together keeps a time whole)."""
-    meta = [html.escape(ui.keep_together(_time(ev))), ui.soft_breaks(html.escape(str(ev.get("department") or ""))),
-            html.escape(ui.plural(int(row["spots"]), "spot")), html.escape(free_words(n_free))]
-    meta = [m for m in meta if m]
-    meta.append(f"<span class='rb-todo-when'>{html.escape(asker_words(row, soon))}</span>")
+    parts = [_time(ev), str(ev.get("department") or ""), ui.plural(int(row["spots"]), "spot"), free_words(n_free)]
+    # One line run through ui.keep_together, so a time stays whole and no line starts with "·".
+    who = html.escape(ui.keep_together(asker_words(row, soon)))
+    meta = ui.soft_breaks(html.escape(ui.keep_together(" · ".join([p for p in parts if p] + [asker_words(row, soon)]))))
+    if meta.endswith(who):  # who asked stands out
+        meta = f"{meta[:-len(who)]}<span class='rb-todo-when'>{who}</span>"
     return (f"<div class='rb-todo'><div class='rb-todo-text'><div class='rb-todo-title'>"
             f"<span class='rb-st rb-st-needs'><span aria-hidden='true'>!</span>Urgent</span> "
             f"{ui.soft_breaks(html.escape(str(ev['title'])))}</div>"
-            f"<div class='rb-todo-meta'>{' · '.join(meta)}</div></div></div>")
+            f"<div class='rb-todo-meta'>{meta}</div></div></div>")
 
 
 # ---------------------------------------------------------------------------
@@ -187,8 +194,10 @@ def panel(ctx: ui.Context, key: str, page: str = "") -> None:
                             f"Spots short within {ui.plural(soon, 'day')}, and spots a program manager asks you to "
                             "offer, show here.")
             return
+        order = sorted(places, key=lambda x: (places[x][1], x))
+        more = len(order) - HOME_SHOWN if key == "home" else 0
         heading = None
-        for k in sorted(places, key=lambda x: (places[x][1], x)):
+        for k in order[:HOME_SHOWN] if more > 0 else order:
             d = places[k][0]
             if d != heading:
                 heading = d
@@ -199,6 +208,9 @@ def panel(ctx: ui.Context, key: str, page: str = "") -> None:
                     continue
                 r, ev = here[k]
                 _row(ctx, r, ev, k, key, page, today, soon, kept.get(k))
+        if more > 0 and ui.PAGES.get("needs") is not None:
+            st.page_link(ui.PAGES["needs"], label=f"{more} more on Open needs", icon=":material/volunteer_activism:",
+                         query_params={"tab": "volunteers"})
 
 
 def _row(ctx: ui.Context, r: dict, ev, k: str, key: str, page: str, today: date, soon: int, d) -> None:

@@ -131,6 +131,7 @@ def test_with_a_store_a_waiting_ask_and_a_suggestion_are_both_listed():
     assert "rb-st rb-st-needs" in html and "Urgent" in html and "rb-st-no_instructor" not in html
     assert "1 spot" in html and "2 volunteers are free then" in html and "Asked by a program manager" in html
     assert "Wren" not in html and "Rue" not in html
+    assert " ·" not in html and "\u00a0·" in html  # no line starts with "·" (ui.keep_together)
     assert signoff.free_words(1) == "1 volunteer is free then" and signoff.free_words(0) == "No volunteers are free then."
 
 
@@ -234,6 +235,12 @@ def test_the_volunteer_teams_home_opens_on_the_urgent_spots_and_approve_sends_on
     if go is None:
         pytest.skip("No sample spot with a volunteer free then")
     assert [b.label for b in at.button if b.key == go.key.replace("-ok", "-later")] == ["Not now"]
+    # Home shows the soonest few and sends the rest to the Volunteers tab, which lists them all.
+    n = int(next(h for h in heads if "Urgent spots to offer (" in h).split("(")[1].split(")")[0])
+    shown_rows = [b for b in at.button if str(b.key or "").endswith("-home-ok")]
+    assert len(shown_rows) == min(n, signoff.HOME_SHOWN)
+    more = [pl.proto.label for pl in at.get("page_link") if pl.proto.label.endswith("more on Open needs")]
+    assert more == ([f"{n - signoff.HOME_SHOWN} more on Open needs"] if n > signoff.HOME_SHOWN else [])
     go.click().run()
     assert errors(at) == []
     shown = " ".join(m.value for m in at.markdown)
@@ -275,6 +282,8 @@ def test_only_the_volunteer_team_sees_the_panel_on_home_and_the_volunteers_tab(m
     heads = _headings(team)
     urgent = next(i for i, h in enumerate(heads) if "Urgent spots to offer (" in h)
     assert urgent < next(i for i, h in enumerate(heads) if "Volunteer spots to fill" in h)
+    n = int(heads[urgent].split("(")[1].split(")")[0])
+    assert len([b for b in team.button if str(b.key or "").endswith("-needs-ok")]) == n  # every one here
     for role in (PM, LEAD):
         at = run_page(monkeypatch, "needs", role, {"tab": "volunteers"})
         assert errors(at) == [] and "Urgent spots to offer" not in " ".join(m.value for m in at.markdown), role
