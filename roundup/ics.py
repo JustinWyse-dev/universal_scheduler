@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import pandas as pd
 
 from . import config as C
+from . import people
 
 _VTIMEZONE = """BEGIN:VTIMEZONE
 TZID:America/Denver
@@ -44,7 +45,13 @@ def _fold(line: str) -> str:
     return "\r\n".join(out)
 
 
-def to_ics(events: pd.DataFrame, cal_name: str = C.APP_NAME) -> str:
+def to_ics(events: pd.DataFrame, cal_name: str = C.APP_NAME, roster: people.Roster | None = None,
+           plans=None) -> str:
+    """The events as an .ics file. Each DESCRIPTION holds the note lines Details shows with volunteer names off
+    (people.shown_notes), never the raw notes: a file never names a volunteer, in any mode, and, given the staff
+    list's `roster`, never names back on someone who said in Roundup they can't make it. `plans` (Roundup's) let a
+    moved booking's "Lesson Time:" say so, as Details does."""
+    roster = roster if roster is not None else people.Roster()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", f"PRODID:-//{C.ORG_NAME}//{C.APP_NAME}//EN",
              "CALSCALE:GREGORIAN", f"X-WR-CALNAME:{_escape(cal_name)}", "X-WR-TIMEZONE:America/Denver",
@@ -66,8 +73,9 @@ def to_ics(events: pd.DataFrame, cal_name: str = C.APP_NAME) -> str:
             if items:
                 desc.append(f"{label if ev['source'] != 'equestrian_schedule' or key != 'equipment' else 'Horses'}: "
                             + ", ".join(items))
-        if ev["notes"]:
-            desc.append(ev["notes"])
+        notes = people.shown_notes(ev, roster, False, plans=plans)
+        if notes:
+            desc.append(notes)
         if ev["web_link"]:
             desc.append(f"Source: {ev['web_link']}")
         lines += [f"SUMMARY:{_escape(summary)}", f"LOCATION:{_escape(', '.join([ev['location'], *ev['rooms']]).strip(', '))}",

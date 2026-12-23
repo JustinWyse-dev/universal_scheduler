@@ -90,6 +90,29 @@ def _manages(ctx: ui.Context) -> bool:
     return ctx.view.role in MANAGERS
 
 
+# Programs a staff member or volunteer doesn't get: On duty & time off lists every colleague's time off and who is
+# on call (privacy.py: a staff member is never shown a co-worker's time off). An address naming it opens their own.
+_PLANNER_CALS = ("staff",)
+
+
+def _may_open(ctx: ui.Context, cal: str) -> bool:
+    """May this role open this program on Program schedules? Every one but _PLANNER_CALS for a staff member or
+    volunteer; every one for the roles that plan."""
+    return cal not in _PLANNER_CALS or _plans(ctx)
+
+
+def _own_time_off_only(ctx: ui.Context, evs: pd.DataFrame) -> pd.DataFrame:
+    """A board's bookings as a staff member or volunteer may see them: their own time off, never a colleague's
+    (privacy.py). The roles that plan see every row (and a bare context with no "View as", as a board's helpers get
+    in tests)."""
+    view = getattr(ctx, "view", None)
+    if view is None or view.role not in PERSONAL or evs.empty:
+        return evs
+    off = (evs["event_type"] == "time off").astype(bool)
+    mine = planning.on_mask(evs, view.staff_id) if view.staff_id else False
+    return evs[~off | mine]
+
+
 def _role_tabs(ctx: ui.Context, labels: list[str]) -> list[str]:
     """A view's tabs for this role: a staff member or volunteer doesn't get the planners' own, only a program
     manager or Leadership gets the managers' own, and a volunteer doesn't get the volunteer-spot lists
@@ -144,9 +167,11 @@ def _current_cal(ctx: ui.Context) -> str:
         if mine:
             st.session_state["prog_cal"] = mine
     asked = st.query_params.get("cal")
-    if asked in C.CALENDARS and asked != st.session_state.get("_prog_qp"):
+    if asked in C.CALENDARS and asked != st.session_state.get("_prog_qp") and _may_open(ctx, asked):
         st.session_state["prog_cal"] = asked
     cal = st.session_state.setdefault("prog_cal", mine or "ski")
+    if not _may_open(ctx, cal):  # left open by a role that plans, or named in the address: their own program
+        cal = st.session_state["prog_cal"] = _role_cal(ctx) or "ski"
     # The address always names the program on screen, so a link to a program (from Home or Details),
     # Back, refresh and a shared link all open the program they say.
     st.session_state["_prog_qp"] = cal
@@ -168,7 +193,7 @@ def _selector(ctx: ui.Context, cal: str) -> None:
     if st.session_state.get("prog_pick") != cal:
         st.session_state["prog_pick"] = cal
     counts = ui.calendar_counts(ctx.snap.events)
-    keys = [k for k in C.CALENDARS if k not in ("other",)]
+    keys = [k for k in C.CALENDARS if k not in ("other",) and _may_open(ctx, k)]
     st.selectbox("Program", keys, key="prog_pick", on_change=_picked_cal,
                  format_func=lambda k: _program_label(k, counts))
 
@@ -180,7 +205,7 @@ def _side_list(ctx: ui.Context, cal: str) -> None:
     st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
     st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
     for group, keys in calendars.groups().items():
-        keys = [k for k in keys if k != "other"]
+        keys = [k for k in keys if k != "other" and _may_open(ctx, k)]
         if not keys:
             continue
         st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
@@ -423,7 +448,7 @@ def _tailor_note(cal: str) -> None:
 # ---------------------------------------------------------------------------
 def _ski_events(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
     ev = ui.in_range(ctx.snap.events, first, last)
-    return ev[ev["source"] == "ski_schedule"]
+    return _own_time_off_only(ctx, ev[ev["source"] == "ski_schedule"])
 
 
 def _ski_offers(ctx: ui.Context, first: date, last: date) -> pd.DataFrame:
@@ -614,9 +639,11 @@ def _ski_cell(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "", cover: b
 
 def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> str:
     helpers = [s for s in ev["staff"] if s in vols]
+    # The note lines as Details shows them: nobody who said they can't make it, volunteers named only where allowed.
+    notes = people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
     bits = []
     if ev["event_type"] == "individual lesson":
-        bits += [_with_volunteers(helpers, ctx), *_short_notes(ev["notes"])]
+        bits += [_with_volunteers(helpers, ctx), *_short_notes(notes)]
     else:
         if pd.notna(ev.get("booked")):
             bits.append(f"{int(ev['booked'])} on the roster")
@@ -628,7 +655,7 @@ def _ski_cell_only(ev: dict, ctx: ui.Context, vols: set[str], cls: str = "") -> 
     if ev["status"] == "cancelled":
         cls += " rb-cancelled"
         bits.insert(0, "cancelled")
-    tip = " · ".join(x for x in [ev["title"], ev["notes"]] if x)
+    tip = " · ".join(x for x in [ev["title"], notes] if x)
     return _cell(ev["title"], "ski", cls, " · ".join(b for b in bits if b), tip, ids=[ev["event_id"]], ctx=ctx)
 
 
@@ -2202,7 +2229,7 @@ def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> No
         banners = week[(week["event_type"] == "banner") & week["cals"].apply(lambda cs: "interns" in cs).astype(bool)]
         if not banners.empty:
             ui.banner_line(banners, max(days[0], min(banners["start"]).date()), PAGE)
-        evs = rules.active(week)
+        evs = _own_time_off_only(ctx, rules.active(week))  # a staff member or volunteer: their own time off only
         evs = evs[evs["event_type"] != "banner"]
         interns = _intern_ids(ctx, evs)
         if not interns:
@@ -2409,6 +2436,7 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
     evs = evs[evs["cals"].apply(lambda cs: cal in cs).astype(bool)]
     if sources:
         evs = evs[evs["source"].isin(sources)]
+    evs = _own_time_off_only(ctx, evs)  # a staff member or volunteer: their own time off only
     # A row that wraps: each switch keeps its whole label, side by side when they fit.
     with st.container(key="rb_week_toggles", horizontal=True, gap="medium", vertical_alignment="center"):
         show_shifts = st.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
@@ -2449,9 +2477,12 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
                 st.markdown("<div class='rb-muted rb-empty'>Nothing</div>", unsafe_allow_html=True)
             for ev in day.head(40).to_dict("records"):
                 home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
+                # The note lines as Details shows them (people.shown_notes): nobody who said they can't make it is
+                # named back on, and volunteers only where they may be named.
+                notes = people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
                 st.button(_card_label(ev, ctx), key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey(d, ev['event_id'])}",
                           on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch",
-                          help=" · ".join(x for x in [ev["title"], ev["location"], ev["notes"]] if x))
+                          help=" · ".join(x for x in [ev["title"], ev["location"], notes] if x))
             if len(day) > 40:
                 st.caption(f"+{len(day) - 40} more: see Calendar.")
     st.caption(f"Click a card for details. Who: {people.LEGEND_MD}. Striped with a dashed outline = on hold or "

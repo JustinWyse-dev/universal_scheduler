@@ -178,7 +178,11 @@ class View:
             team = set(staff.loc[staff["department"].isin(self.programs), "staff_id"])
             mask = events["department"].isin(self.programs) | events["staff"].apply(lambda s: bool(team & set(s)))
             return events[mask]
-        if self.role == "Staff member" and self.staff_id:
+        if self.role == "Staff member":
+            # Someone Roundup can't match (signed in, address not on the shared calendars) sees nothing, as a
+            # volunteer does: never the whole center (my_schedule.UNMATCHED says what happens next).
+            if not self.staff_id or events.empty:
+                return events.iloc[0:0]
             return events[planning.on_mask(events, self.staff_id) | (events["event_type"] == "MOD")]
         if self.role == "Volunteer":
             if not self.staff_id or events.empty:
@@ -4319,20 +4323,41 @@ def date_range_input(label: str, ctx: Context, default_days: int = 7, key: str =
 # Downloads
 # ---------------------------------------------------------------------------
 EXPORT_COLUMNS = ["title", "status", "department", "event_type", "program", "program_code", "start", "end",
-                  "all_day", "location", "rooms", "vehicles", "equipment", "staff", "group_name", "capacity",
-                  "booked", "spots_remaining", "waitlisted", "notes", "calendar", "source", "web_link", "event_id"]
+                  "all_day", "location", "rooms", "vehicles", "equipment", "staff", "volunteers", "group_name",
+                  "capacity", "booked", "spots_remaining", "waitlisted", "notes", "calendar", "source", "web_link",
+                  "event_id"]
+
+
+def export_frame(events: pd.DataFrame, ctx: Context) -> pd.DataFrame:
+    """The events as a download holds them: a volunteer is never named, in any mode (counted in `volunteers`, the
+    staff column names staff only), and the notes are the lines Details shows with volunteer names off
+    (people.shown_notes), so nobody who said they can't make it is named back on. List columns stay lists."""
+    out = events.copy()
+    if out.empty:
+        out["volunteers"] = pd.Series(dtype=int)
+        return out
+    vols, roster, plans = ctx.volunteer_ids, ctx.roster, ctx.plans
+    recs = out.to_dict("records")
+    out["volunteers"] = [len(readiness.volunteers_on(people.who(ev, roster))) + len(planning.volunteers_added(ev))
+                         for ev in recs]
+    out["notes"] = [people.shown_notes(ev, roster, False, plans=plans) for ev in recs]
+    out["staff"] = [[s for s in (ids if isinstance(ids, (list, tuple)) else []) if s not in vols]
+                    for ids in out["staff"]]
+    return out
 
 
 def downloads(events: pd.DataFrame, ctx: Context, name: str, key: str) -> None:
-    """CSV and .ics of exactly what the page is showing."""
-    out = events_for_csv(events)
-    out["staff"] = events["staff"].apply(lambda ids: "; ".join(ctx.staff_name(s) for s in ids))
+    """CSV and .ics of exactly what the page is showing, never naming a volunteer (export_frame)."""
+    shown = export_frame(events, ctx)
+    out = events_for_csv(shown)
+    out["staff"] = shown["staff"].apply(lambda ids: "; ".join(ctx.staff_name(s) for s in ids))
     stamp = datetime.now().strftime("%Y%m%d")
     c1, c2, c3 = st.columns([1, 1, 3])
     c1.download_button("Download CSV", out[EXPORT_COLUMNS].to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-{name}-{stamp}.csv", mime="text/csv", key=f"csv-{key}", on_click="ignore",
                        help="The events in the current view and filters, as a spreadsheet.")
-    c2.download_button("Download .ics", to_ics(events, f"{C.APP_NAME} – {name}").encode("utf-8"),
+    c2.download_button("Download .ics", to_ics(events, f"{C.APP_NAME} – {name}", roster=ctx.roster,
+                                               plans=ctx.plans).encode("utf-8"),
                        file_name=f"roundup-{name}-{stamp}.ics", mime="text/calendar", key=f"ics-{key}",
                        on_click="ignore", help="Import into Outlook or Google Calendar (a copy; it won't sync).")
     c3.caption(f"{plural(len(events), 'event')} in this view.")
