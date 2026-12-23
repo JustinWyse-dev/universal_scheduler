@@ -465,7 +465,10 @@ def _picked() -> None:
         ui.set_day(st.session_state["home_pick"])
 
 
-def _toolbar(ctx: ui.Context, day: date, title: str = "Home") -> None:
+def _toolbar(ctx: ui.Context, day: date, title: str = "Home", shown: str = "") -> None:
+    """Today, the arrows, the title with Help beside it, and the day picker. The title is the day ("Today · Tuesday,
+    December 22"), or `shown` when given (a program manager's and Leadership's program and day, manager_home); the
+    page's name (`title`) is in front of it for screen readers."""
     today = ui.today(ctx)
     if st.session_state.get("home_pick") != day:
         st.session_state["home_pick"] = day
@@ -480,7 +483,7 @@ def _toolbar(ctx: ui.Context, day: date, title: str = "Home") -> None:
         st.button("", key="home_next", on_click=ui.shift_day, args=(1,), icon=":material/chevron_right:",
                   help="Next day")
         with page_help.title_row("home_title"):
-            page_help.title_beside(PAGE, title, f"{label}{day:%A, %B} {day.day}")
+            page_help.title_beside(PAGE, title, shown or f"{label}{day:%A, %B} {day.day}")
         st.date_input("Go to a day", value=None, key="home_pick", on_change=_picked, format="MM/DD/YYYY",
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
 
@@ -1465,8 +1468,13 @@ def render(ctx: ui.Context) -> None:
     if ctx.view.role in ("Staff member", "Volunteer"):
         _personal(ctx)
         return
+    from . import manager_home, team_home  # manager_home draws with this module's parts, so it imports this one
+    if ctx.view.role in manager_home.ROLES:
+        manager_home.render(ctx)  # one program at a time, with the Program switcher
+        return
     day = ui.current_day(ctx)
     _toolbar(ctx, day)
+    team_home.top(ctx, day)
     if not (ctx.first_day <= day <= ctx.last_day):
         st.warning(f"The snapshot covers {ctx.first_day:%b} {ctx.first_day.day} – {ctx.last_day:%b} "
                    f"{ctx.last_day.day}, {ctx.last_day.year}; this day may be incomplete.")
