@@ -35,8 +35,9 @@ PICK = "Pick a person to see their availability."  # a planner's empty picker, s
 
 def _choices(ctx: ui.Context) -> pd.DataFrame:
     """Whose availability a planner may open, in the picker's order: a program manager's own programs' staff
-    first, then volunteers (anyone else: all staff, then volunteers), each group by name. The volunteer team
-    picks among volunteers only."""
+    first, then volunteers, My programs' first (anyone else: all staff, then volunteers), each group by name. What
+    a program manager saves counts at once, so only for the people in My programs (store.decides_for: the form shows
+    only for them). The volunteer team picks among volunteers only."""
     staff = ctx.snap.staff
     volunteers = staff[staff["role"] == "volunteer"].sort_values("name")
     if ctx.view.role == "Volunteer team":
@@ -44,6 +45,8 @@ def _choices(ctx: ui.Context) -> pd.DataFrame:
     workers = staff[staff["role"] != "volunteer"]
     if ctx.view.programs:
         workers = workers[workers["department"].isin(ctx.view.programs)]
+        volunteers = volunteers.assign(_later=~volunteers["department"].isin(ctx.view.programs)).sort_values(
+            ["_later", "name"], kind="stable").drop(columns="_later")
     return pd.concat([workers.sort_values("name"), volunteers])
 
 
@@ -69,8 +72,9 @@ def _person(ctx: ui.Context) -> dict | None:
 
 
 def _may_send(ctx: ui.Context, person: dict) -> bool:
+    """Their own, or a planner's for someone whose availability it decides (assign.decides: My programs)."""
     own = ctx.view.role in OWN_ROLES and ctx.view.staff_id == person["staff_id"]
-    return own or ctx.can("availability")
+    return own or (ctx.can("availability") and assign.decides(ctx, person["staff_id"]))
 
 
 def _status_chip(status: str) -> str:
@@ -185,7 +189,7 @@ def _form(ctx: ui.Context, person: dict, reqs: list[dict], today: date) -> None:
     lo, hi = start, end or (start + timedelta(days=90))
     days = [lo + timedelta(days=i) for i in range((hi - lo).days + 1)]
     off = st.multiselect("Dates you can't make it (optional)", days, format_func=lambda d: f"{d:%a %b} {d.day}",
-                         key=f"ma_off_{tag}",
+                         key=f"ma_off_{tag}", select_all=False,
                          help="No reason is asked for or kept: it shows as “Time off”.")
     # Only what changed is sent: untouched days keep their exact hours (avail.merge_spans).
     spans = avail.merge_spans(on_file, before, after)
@@ -275,7 +279,7 @@ def _send(ctx: ui.Context, person: dict, req: dict | None, start: date, end: dat
         ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=spans,
                                       off_days=off, effective_from=start, effective_to=end,
                                       request_id=int(req["id"]) if req else None,
-                                      summary=avail.week_summary(spans, off))
+                                      summary=avail.week_summary(spans, off), team=assign.team_of(ctx))
     except NotAllowed as e:
         assign.note(str(e), f"ma-{sid}", ok=False)
         return
@@ -292,7 +296,7 @@ def _none(ctx: ui.Context, person: dict, req: dict, start: date, end: date | Non
     try:
         ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=[], off_days=[],
                                       effective_from=start, effective_to=end, request_id=int(req["id"]),
-                                      summary=avail.week_summary([]))
+                                      summary=avail.week_summary([]), team=assign.team_of(ctx))
     except NotAllowed as e:
         assign.note(str(e), f"ma-{sid}", ok=False)
         return
@@ -310,7 +314,7 @@ def _same(ctx: ui.Context, sid: str, req: dict | None, start: date, end: date | 
     try:
         ctx.store.submit_availability(ctx.view.role, ctx.view.staff_id, sid, spans=[], off_days=[],
                                       effective_from=start, effective_to=end, request_id=int(req["id"]),
-                                      kind="no_change", summary="No change")
+                                      kind="no_change", summary="No change", team=assign.team_of(ctx))
     except NotAllowed as e:
         assign.note(str(e), f"ma-{sid}", ok=False)
         return
@@ -372,6 +376,10 @@ def render(ctx: ui.Context) -> None:
         reqs = _requests(ctx, person, today)
         if _may_send(ctx, person):
             _form(ctx, person, reqs, today)
+        elif ctx.can("availability"):  # outside My programs: the store refuses it too (store.decides_for)
+            st.markdown(f"<div class='rb-attn rb-attn-check'>{icons.icon('info')}<span>Not in My programs: they send "
+                        "their own, or Leadership or their own program manager fills it in.</span></div>",
+                        unsafe_allow_html=True)
         else:
             st.markdown(f"<div class='rb-attn rb-attn-check'>Viewing as <strong>{html.escape(ctx.view.role)}"
                         "</strong>: instructors and volunteers send their own; program managers can fill it in for "

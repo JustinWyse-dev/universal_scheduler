@@ -450,7 +450,7 @@ def may_withdraw_ask(role: str, asked_by_role) -> bool:
 def schema_sql() -> str:
     out = []
     for table, (sf_object, cols) in TABLES.items():
-        lines = ["  id INTEGER PRIMARY KEY"]
+        lines = ["  id INTEGER PRIMARY KEY AUTOINCREMENT"]  # an id is never given again (Store._never_reuse_ids)
         lines += [f"  {name} {kind}" for name, kind, _ in cols]
         if table != "audit_log":
             lines.append("  created_at TEXT NOT NULL")
@@ -476,6 +476,28 @@ def _as_day(value) -> date:
         except ValueError:
             pass
     raise ValueError(f"Not a day: {value!r}")
+
+
+# What an Undo checks before it takes a row back (Store.remove's `expect`): the row with that id is still the one it
+# saved, by its booking, kind, value and when it was saved. Ids are never given again (AUTOINCREMENT), but a store file
+# from before that, or another worker's, could hold a newer row under an id an Undo still on screen remembers.
+UNDO_COLUMNS = ("event_id", "kind", "value", "created_at")
+# A table made before ids were kept from being given again: its "id INTEGER PRIMARY KEY" without AUTOINCREMENT.
+_REUSED_IDS = re.compile(r"\bid\s+INTEGER\s+PRIMARY\s+KEY\b(?!\s+AUTOINCREMENT)", re.IGNORECASE)
+
+
+def _text(value) -> str | None:
+    return None if value is None or (isinstance(value, float) and pd.isna(value)) else str(value)
+
+
+def saved_row(row: dict | None) -> dict:
+    """What an Undo keeps of the row it may take back (UNDO_COLUMNS, as text), for Store.remove's `expect`."""
+    return {k: _text(row.get(k)) for k in UNDO_COLUMNS if k in row} if row else {}
+
+
+def same_row(row: dict | None, expect: dict | None) -> bool:
+    """Is this row (store.get's, or None) still the one an Undo saved (saved_row)? Never for an empty `expect`."""
+    return bool(row) and bool(expect) and all(_text(row.get(k)) == _text(v) for k, v in expect.items())
 
 
 def _now() -> str:
@@ -531,6 +553,7 @@ class Store:
         with self._lock:
             self.conn.executescript(schema_sql())
             self._add_new_columns()
+            self._never_reuse_ids()
             self.conn.execute("INSERT OR IGNORE INTO meta VALUES ('version', '0')")
             if self._move_fingerprints():
                 self._bump()
@@ -551,6 +574,50 @@ class Store:
                     except sqlite3.OperationalError as e:
                         if "duplicate column" not in str(e).lower():
                             raise
+
+    def _reused_id_tables(self) -> list[tuple[str, str]]:
+        """(name, CREATE statement) of each of Roundup's tables made before ids were never given again."""
+        return [(name, sql) for name, sql in
+                self.conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'").fetchall()
+                if name in TABLES and sql and _REUSED_IDS.search(sql)]
+
+    def _never_reuse_ids(self) -> int:
+        """A store file made before AUTOINCREMENT: each such table is made again with it, every row and column kept
+        (its own CREATE statement, which holds the columns added since, with AUTOINCREMENT added), so an id a row was
+        removed from is never given to a new row. One write for all of them: a failure leaves the file as it was. A
+        second worker opening the file at the same time waits for it and then finds nothing left to do; one that
+        can't get the file in time leaves it to the next opening (an Undo checks its row anyway, saved_row).
+        Returns how many tables were made again."""
+        if not self._reused_id_tables():
+            return 0
+        if self.conn.in_transaction:
+            self.conn.commit()
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as e:  # another worker holds the file: the next opening does it
+            if "locked" not in str(e).lower():
+                raise
+            return 0
+        done = 0
+        try:
+            for name, sql in self._reused_id_tables():  # again, inside the write
+                cols = ", ".join(r[1] for r in self.conn.execute(f"PRAGMA table_info({name})"))
+                old = f"{name}__ids_before"
+                self.conn.execute(f"ALTER TABLE {name} RENAME TO {old}")
+                self.conn.execute(_REUSED_IDS.sub(lambda m: f"{m.group(0)} AUTOINCREMENT", sql, count=1))
+                self.conn.execute(f"INSERT INTO {name} ({cols}) SELECT {cols} FROM {old}")
+                self.conn.execute(f"DROP TABLE {old}")
+                done += 1
+            self.conn.commit()
+        except sqlite3.OperationalError as e:
+            self.conn.rollback()  # nothing changed
+            if "locked" not in str(e).lower():
+                raise
+            return 0  # another worker held the file too long: the next opening tries again
+        except BaseException:
+            self.conn.rollback()
+            raise
+        return done
 
     def _move_fingerprints(self) -> int:
         """Reviews saved before the column for what the reviewer saw (it rode after the key, _FP_MARK) are put in
@@ -745,23 +812,43 @@ class Store:
                 raise
         return ids
 
-    def remove(self, table: str, row_id: int, role: str, summary: str, check: bool = True) -> None:
+    def remove(self, table: str, row_id: int, role: str, summary: str, check: bool = True,
+               expect: dict | None = None) -> bool:
+        """Remove a row (in the audit log). `expect` (saved_row: an Undo's): only while the row with this id is still
+        the one it saved, checked in the same statement that removes it; otherwise nothing is removed or logged.
+        Returns whether a row was removed."""
         if check:
             self._check(role, table)
+        sql, args = f"DELETE FROM {table} WHERE id = ?", [int(row_id)]
+        for k, v in (expect or {}).items():
+            if k not in columns(table):
+                raise ValueError(f"{table} has no column {k}")
+            sql += f" AND CAST({k} AS TEXT) IS ?"
+            args.append(_text(v))
         with self._lock:
-            self.conn.execute(f"DELETE FROM {table} WHERE id = ?", (int(row_id),))
+            gone = self.conn.execute(sql, args).rowcount
+            if expect is not None and not gone:
+                self.conn.rollback()
+                return False
             self._audit(role, "removed", table, int(row_id), summary)
             self._bump()
             self.conn.commit()
+        return bool(gone)
 
     # -- the few things with rules of their own --------------------------------
     def propose_availability(self, role: str, own_staff_id: str, staff_id: str, summary: str, table: str,
-                             **values) -> int:
+                             team=None, **values) -> int:
         """A staff member proposes their own availability (a manager approves); a manager's change is
         approved at once. So is a volunteer's own (SELF_APPROVED, as with the weeks they send): nobody is ever
-        asked to approve it, so it would otherwise never count."""
+        asked to approve it, so it would otherwise never count.
+
+        `team` as for decide: a program manager's change approved at once is only for the people in My programs; for
+        anyone else it is refused (NOT_IN_PROGRAMS) before anything is written. One saved as "proposed" waits for
+        Leadership or that person's own program manager."""
         status = values.pop("status", "approved")
         if can(role, "availability"):
+            if status == "approved" and not decides_for(role, staff_id, team):
+                raise NotAllowed(NOT_IN_PROGRAMS)
             return self.add(table, role, summary, staff_id=staff_id, status=status, proposed_by_role=role, **values)
         if can(role, "own_availability") and staff_id == own_staff_id:
             row_id = self.add(table, role, summary, check=False, staff_id=staff_id, status="proposed",
@@ -804,16 +891,22 @@ class Store:
 
     def submit_availability(self, role: str, own_staff_id: str, staff_id: str, *, spans: list[tuple[int, str, str]],
                             off_days: list[date], effective_from: date, effective_to: date | None = None,
-                            request_id: int | None = None, kind: str = "week", summary: str = "") -> int:
+                            request_id: int | None = None, kind: str = "week", summary: str = "", team=None) -> int:
         """One person's availability sent at once: their whole week from `effective_from` (to `effective_to`
         when it's for a set period), and the days in it they can't make. Returns the response row's id.
 
         A manager's entry, and a volunteer's own, take effect at once; a staff member's own waits for a
-        program manager (decide_submission). kind "no_change" just confirms what's on file."""
+        program manager (decide_submission), in place of one of theirs still waiting for the same request (or the
+        same regular week), which is marked replaced. kind "no_change" just confirms what's on file. `team` as for
+        decide: a program manager's entry is only for the people in My programs (NOT_IN_PROGRAMS, nothing written)."""
         own = staff_id == own_staff_id and can(role, "own_availability")
         if not (can(role, "availability") or own):
             raise NotAllowed(f"{role} can only send their own availability")
         at_once = can(role, "availability") or role in SELF_APPROVED or kind == "no_change"
+        if can(role, "availability") and not decides_for(role, staff_id, team):
+            raise NotAllowed(NOT_IN_PROGRAMS)
+        if not at_once:
+            self._replace_waiting(role, staff_id, request_id, effective_from)
         import uuid
         sub = uuid.uuid4().hex[:12]
         values = dict(submission_id=sub, staff_id=staff_id, request_id=request_id, kind=kind,
@@ -835,6 +928,26 @@ class Store:
             self.decide_submission(rid, role, True, "Saved availability" + (f": {summary}" if summary else ""),
                                    check=False)
         return rid
+
+    def _replace_waiting(self, role: str, staff_id: str, request_id: int | None, effective_from: date) -> int:
+        """A person's answers still waiting for the same request (no request: the same regular week, from the same
+        day) are replaced by the one being sent, so a program manager is asked once. Returns how many."""
+        waiting = self.rows("availability_responses", staff_id=staff_id, status="proposed")
+        if waiting.empty:
+            return 0
+        asked = pd.to_numeric(waiting["request_id"], errors="coerce")
+        same = (asked == int(request_id)) if request_id is not None else (
+            asked.isna() & (waiting["effective_from"].astype(str).str[:10] == str(effective_from)[:10]))
+        n = 0
+        for old in waiting[same].to_dict("records"):
+            with self._lock:
+                for table in ("availability_patterns", "availability_exceptions"):
+                    self.conn.execute(f"UPDATE {table} SET status = 'replaced' WHERE submission_id = ? AND "
+                                      "status = 'proposed'", (old["submission_id"],))
+            self.update("availability_responses", int(old["id"]), role, "Replaced by a newer answer",
+                        action="replaced", check=False, status="replaced")
+            n += 1
+        return n
 
     def decide_submission(self, response_id: int, role: str, approve: bool, summary: str,
                           check: bool = True, team=None) -> None:

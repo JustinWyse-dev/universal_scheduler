@@ -3792,14 +3792,21 @@ def undo_words(ctx: Context, row: dict, title: str) -> str:
 def _undo_plan(ctx: Context, row: dict, title: str, where: str) -> None:
     """Undo beside a "Planned in Roundup" line (a callback): the assignment comes off (store.remove, through
     store.RIGHTS, in the audit log). A swap puts the person it replaced back by itself (planning.merge has nothing
-    to lay over the booking any more), a move puts the booking back at its own time."""
+    to lay over the booking any more), a move puts the booking back at its own time. Only the row as it was drawn
+    (store.saved_row): one changed or taken back since is left alone, and it says there's nothing to undo; the line
+    that said a save made it, and its Undo, go with it (assign.forget_undone)."""
     from .views import assign as assign_view
     words = undo_words(ctx, row, title)
     try:
-        ctx.store.remove("assignments", int(row["id"]), ctx.view.role, words.removesuffix("."))
+        gone = ctx.store.remove("assignments", int(row["id"]), ctx.view.role, words.removesuffix("."),
+                                expect=rstore.saved_row(row))
     except rstore.NotAllowed as e:
         assign_view.note(str(e), where, ok=False)
         return
+    if not gone:
+        assign_view.note(assign_view.NOTHING_TO_UNDO, where, ok=False)
+        return
+    assign_view.forget_undone([int(row["id"])])
     assign_view.note(words, where)
 
 
@@ -3824,8 +3831,11 @@ def plan_block(ev, ctx: Context, key: str = "") -> bool:
             for it in items:
                 badge = status_badge(it["status"]) if it["status"] != "published" else ""
                 words = f"<div class='rb-plans rb-plan-line'>{badge}{html.escape(keep_together(it['words']))}</div>"
-                # One Undo per change: one a save just made has its Undo beside the line that says so (show_said).
-                said_undo = {int(u[0]) for u in st.session_state.get(assign_view.UNDO, {}).values()}
+                # One Undo per change: one a save just made has its Undo beside the line that says so (show_said,
+                # Change this booking's edit.show_said).
+                from .views import edit as edit_view
+                said_undo = {int(u[0]) for u in st.session_state.get(assign_view.UNDO, {}).values() if u}
+                said_undo |= {int(i) for u in st.session_state.get(edit_view.UNDO, {}).values() if u for i in u[0]}
                 if not _undoable(ctx, it["row"]) or int(it["row"]["id"]) in said_undo:
                     st.markdown(words, unsafe_allow_html=True)
                     continue

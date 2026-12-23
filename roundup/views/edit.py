@@ -383,7 +383,9 @@ def save(ctx: ui.Context, event_id: str, rows: list[dict], title: str, where: st
     else:
         msg = f"Draft saved: {assign.full_stop(f'{title}: {words}')} Publish it on Assignments → Drafts."
     assign.note(msg, where, shows=([str(event_id)], _staff_in(rows), not publish))
-    st.session_state.setdefault(UNDO, {})[where] = (ids, title, words) if not closed else None
+    # Undo keeps each row as it saved it (store.saved_row): it takes back only those rows, never newer ones.
+    saved = [rstore.saved_row(ctx.store.get("assignments", int(i))) for i in ids]
+    st.session_state.setdefault(UNDO, {})[where] = (ids, title, words, saved, str(event_id)) if not closed else None
     if close:
         st.session_state.get(ROW, {}).pop(close, None)
     _forget_widgets(str(event_id))
@@ -418,25 +420,49 @@ def save_duty(ctx: ui.Context, event_id: str, values: dict, person: str | None, 
     _forget_widgets(str(event_id))
 
 
+def _still_saved(ctx: ui.Context, kept) -> bool:
+    """Is every row a save's Undo would take back still in the store as it saved it?"""
+    if not kept or len(kept) < 4 or ctx.store is None:
+        return False
+    ids, saved = kept[0], kept[3]
+    return bool(ids) and len(saved) == len(ids) and all(assign.still_saved(ctx.store, i, s)
+                                                         for i, s in zip(ids, saved))
+
+
 def undo(ctx: ui.Context, where: str) -> None:
-    """Undo (a callback): take the saved rows back off (store.remove, each in the audit log), said in place."""
+    """Undo (a callback): take the saved rows back off (store.remove, each in the audit log), said in place. Only
+    the rows as it saved them (store.saved_row): one changed or taken back since is left alone, and with none left it
+    says there's nothing to undo. The booking's controls start again from the booking as it is now."""
     kept = st.session_state.get(UNDO, {}).pop(where, None)
     if not kept:
         return
-    ids, title, words = kept
+    ids, title, words, *rest = kept
+    saved = rest[0] if rest else []
+    gone = []
     try:
-        for i in ids:
-            if ctx.store.get("assignments", int(i)) is not None:
-                ctx.store.remove("assignments", int(i), ctx.view.role, f"Undone: {title}: {words}")
+        for i, expect in zip(ids, saved):
+            if expect and ctx.store.remove("assignments", int(i), ctx.view.role, f"Undone: {title}: {words}",
+                                           expect=expect):
+                gone.append(int(i))
     except rstore.NotAllowed as e:
         assign.note(str(e), where, ok=False)
         return
+    if len(rest) > 1:
+        _forget_widgets(rest[1])  # From, To and the lists read the booking again, so nothing reads as pending
+        asked = st.session_state.get(EDIT)
+        if asked and asked.get("event_id") == rest[1]:
+            asked.pop("start", None)  # a Calendar drop's time is undone too
+            asked.pop("end", None)
+    if not gone:
+        assign.note(assign.NOTHING_TO_UNDO, where, ok=False)
+        return
+    assign.forget_undone(gone)
     assign.note(f"Undone: {assign.full_stop(title)} It's back as it was.", where)
 
 
 def show_said(ctx: ui.Context, where: str) -> None:
-    """What a save at `where` did, in place, with the links to where it shows and Undo. It stays until the next
-    save there or until the pop-up closes (assign.forget_said)."""
+    """What a save at `where` did, in place, with the links to where it shows and Undo while every row it saved is
+    still as it saved it. It stays until the next save there or until the pop-up closes (assign.forget_said)."""
     found = st.session_state.get(assign.NOTES, {}).get(where)
     if not found:
         return
@@ -444,8 +470,8 @@ def show_said(ctx: ui.Context, where: str) -> None:
     st.markdown(assign.done_html(msg, ok), unsafe_allow_html=True)
     assign.shows_links(ctx, where, keep=True)
     kept = st.session_state.get(UNDO, {}).get(where)
-    if kept and ctx.can("assignments"):
-        ids, title, words = kept
+    if kept and ctx.can("assignments") and _still_saved(ctx, kept):
+        ids, title, words, *_ = kept
         ui.action_button("undo", "Undo", f"{ui.wkey(where)}-undo", f"Undo: {title}: {words}", on_click=undo,
                          args=(ctx, where))
 
@@ -560,7 +586,8 @@ def list_control(ctx: ui.Context, ev, field: str, key_event: str, where: str = "
         label = {"room": "Rooms", "vehicle": "Vehicles", "horse": "Horses"}.get(kind, "Equipment")
     if k not in st.session_state:
         st.session_state[k] = on
-    return [str(x) for x in st.multiselect(label, opts, key=k, format_func=fmt,
+    # Never "Select all": it would put every staff member, or every free room, on one booking.
+    return [str(x) for x in st.multiselect(label, opts, key=k, format_func=fmt, select_all=False,
                                            placeholder="Nobody yet" if field == "staff" else "None")]
 
 

@@ -283,7 +283,7 @@ def _save(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: 
     st.session_state.setdefault(assign.FILLED, {})[str(asg["event_id"])] = {
         "kind": asg["kind"], "value": str(asg["value"]), "replaces": str(asg.get("replaces") or ""),
         "published": bool(publish_now), "row_id": undo[0] if undo else None, "after": got.get("after", ""),
-        "duty": bool(got.get("duty"))}
+        "duty": bool(got.get("duty")), "saved": undo[3] if undo and len(undo) > 3 else None}
 
 
 def filled(event_id) -> dict | None:
@@ -301,16 +301,23 @@ def done_words(ctx: ui.Context, ev, done: dict) -> str:
     return f"{head}: {who}{place} on {ev['title']}, {_when_short(ev)}.{tail}"
 
 
-def _undo(ctx: ui.Context, event_id: str, row_id: int, who: str, title: str, back: str = "") -> None:
+def _undo(ctx: ui.Context, event_id: str, row_id: int, who: str, title: str, back: str = "",
+          saved: dict | None = None) -> None:
     """Undo (a callback): take back what the pop-up just published, said in its place (`back`: whom a swap had
-    taken the place of, on it again)."""
+    taken the place of, on it again). Only the row as it saved it (`saved`, store.saved_row): one changed or taken
+    back since is left alone, and it says there's nothing to undo."""
     key = form_key(event_id)
     try:
-        ctx.store.remove("assignments", int(row_id), ctx.view.role, f"Undone: {who} on {title}")
+        gone = bool(saved) and ctx.store.remove("assignments", int(row_id), ctx.view.role,
+                                                f"Undone: {who} on {title}", expect=saved)
     except rstore.NotAllowed as e:
         assign.note(str(e), f"{key}-undone", ok=False)
         return
     (st.session_state.get(assign.FILLED) or {}).pop(str(event_id), None)
+    if not gone:
+        assign.note(assign.NOTHING_TO_UNDO, f"{key}-undone", ok=False)
+        return
+    assign.forget_undone([row_id])
     assign.note(f"Undone: {who} is off {title} again" + (f", and {back} is back on it." if back else "."),
                 f"{key}-undone")
 
@@ -363,11 +370,13 @@ def done_block(ctx: ui.Context, ev, done: dict, here: str, key: str, links: bool
                       {"person": done["value"], "day": iso, "span": "week"}, f"{key}-week")
             if here != "home":
                 _link("home", here, "Back to To do", ":material/arrow_back:", {}, f"{key}-home")
-        if done.get("row_id") and ctx.can("assignments"):
+        if (done.get("row_id") and ctx.can("assignments")
+                and assign.still_saved(ctx.store, done["row_id"], done.get("saved"))):  # gone or changed: no Undo
             who = _name(ctx, done["kind"], done["value"])
             back = _name(ctx, done["kind"], done.get("replaces") or "")
             ui.action_button("undo", "Undo", f"{key}-undo", f"Undo: {who} on {ev['title']}", on_click=_undo,
-                             args=(ctx, str(ev["event_id"]), done["row_id"], who, str(ev["title"]), back))
+                             args=(ctx, str(ev["event_id"]), done["row_id"], who, str(ev["title"]), back,
+                                   done.get("saved")))
 
 
 # ---------------------------------------------------------------------------

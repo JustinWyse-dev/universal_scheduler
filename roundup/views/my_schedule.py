@@ -174,12 +174,14 @@ def given_up(ctx: ui.Context, staff_id: str, first: date, last: date) -> pd.Data
 
 
 def _time_off_days(ctx: ui.Context, staff_id: str, first: date, last: date) -> dict[date, str]:
-    """Days with time off (approved, or asked for and waiting), in words. Never a reason."""
+    """Days with time off (approved, or asked for and waiting), in words. Never a reason. A day with both says the
+    approved one: a copy still waiting never hides it."""
     out: dict[date, str] = {}
     exc = ctx.plans.availability_exceptions
     if exc.empty:
         return out
     exc = exc[(exc["staff_id"] == staff_id) & (exc["kind"] == "off") & exc["status"].isin(["approved", "proposed"])]
+    exc = exc.assign(_ok=exc["status"] == "approved").sort_values("_ok", kind="stable")  # approved last: wins
     for r in exc.to_dict("records"):
         d = date.fromisoformat(str(r["day"])[:10])
         if first <= d <= last:
@@ -459,9 +461,11 @@ def render(ctx: ui.Context) -> None:
         own = ctx.view.role in PERSONAL and ctx.view.staff_id == staff_id
         if own and ui.PAGES.get("my-availability") is not None:
             st.page_link(ui.PAGES["my-availability"], label="Send my availability", icon=":material/event_available:")
-        elif ctx.can("availability"):
+        elif ctx.can("availability") and assign.decides(ctx, staff_id):
             with st.expander("Change weekly hours", icon=":material/schedule:"):
                 assign.hours_form(ctx, staff_id, "my-h", first)
+        elif ctx.can("availability"):  # the store refuses it too (store.decides_for)
+            st.caption("Not in My programs: Leadership or their own program manager changes their weekly hours.")
         ui.section("Time off")
         off = time_off_list(ctx, staff_id, first, first + timedelta(days=60))
         if off.empty:
@@ -470,7 +474,7 @@ def render(ctx: ui.Context) -> None:
             st.markdown(ui._kv([(r["Day"], ui.keep_together(off_words(r))) for r in off.to_dict("records")]),
                         unsafe_allow_html=True)
         if ctx.can("availability") or own:
-            with st.expander("Add time off" if assign.time_off_at_once(ctx) else "Ask for time off",
+            with st.expander("Add time off" if assign.time_off_at_once(ctx, staff_id) else "Ask for time off",
                              icon=":material/event_busy:"):
                 assign.time_off_form(ctx, staff_id, "my-o", first)
         ui.section("Waiting for approval")
