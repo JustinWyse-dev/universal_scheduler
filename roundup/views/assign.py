@@ -22,7 +22,8 @@ from .. import data
 from .. import help as page_help
 from .. import needs as needs_mod
 from .. import avail, icons, offers, planning, rules, todo, ui
-from ..store import ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, SELF_APPROVED, NotAllowed
+from ..store import (ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, QUIET_TABLES, SELF_APPROVED,
+                     NotAllowed)
 from . import offer as offer_view
 
 PAGE = "assign"
@@ -42,7 +43,8 @@ TABLE_WORDS = {"assignments": "assignment", "duties": "duty", "availability_patt
                "availability_responses": "availability sent", "overrides": "approved exception",
                "staff_levels": "instructor level", "reviews": "conflict review", "rule_settings": "rule setting",
                "confirmations": "shift answer", "shift_offers": "shift offer", "help_offers": "hand up",
-               "offer_asks": "ask to the volunteer team", "privacy_settings": "privacy setting"}
+               "offer_asks": "ask to the volunteer team", "privacy_settings": "privacy setting",
+               "check_ins": "check-in"}
 
 
 # ---------------------------------------------------------------------------
@@ -1754,12 +1756,14 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     "Assign and publish" adds a draft and publishes it in one click: that is one change, said once ("Published:
     …"), so the draft's own line is left out when its publish follows within SAME_CLICK. Change this booking saves
     several parts as one (Store.change_booking: a line per part, each with the whole change's words): said once, its
-    "undo" the first part and "also" the rest, so one Undo takes back all of it (_undo_change)."""
+    "undo" the first part and "also" the rest, so one Undo takes back all of it (_undo_change). Writes to
+    store.QUIET_TABLES (check-ins at the front desk) are no change a person reviews and are left out."""
     if ctx.store is None:
         return []
     now = now or data.mountain_now()
     first = datetime.combine(now.date() - timedelta(days=now.weekday() if span == CHANGE_SPANS[1] else 0), time(0, 0))
     log = ctx.store.rows("audit_log", role=ctx.view.role)
+    log = log[~log["table_name"].astype(str).isin(QUIET_TABLES)]  # a tap at the front desk is no change to review
     if log.empty:
         return []
     log = log.assign(at=pd.to_datetime(log["at"], errors="coerce"))

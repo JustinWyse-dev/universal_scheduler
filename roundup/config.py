@@ -375,6 +375,12 @@ SKI_FILLS = {"FFFF0000": "no_instructor", "FFFFFF00": "needs_volunteer", "FFF4CC
              "FFCFE2F3": "session"}
 # Fills that mark a request approved on the lesson coverage sheet (exact ARGB). TO CONFIRM.
 SKI_COVERAGE_APPROVED_FILLS = ("FFD9EAD3", "FFB6D7A8", "FF00FF00")
+# Front-desk check-in on the ski Day board (roundup/checkin.py). The check-ins are for the day's work, not an attendance
+# record.
+CHECKIN_KEEP_DAYS = 2  # TO CONFIRM: today and yesterday; older rows are deleted
+CHECKIN_REFRESH_SECONDS = 30  # TO CONFIRM: how often a board with check-in reads the other desks' taps
+# TO CONFIRM: the fill(s) (ARGB, as SKI_FILLS) the front desk highlights arrivals with on the sheet; read as no fill.
+SKI_DESK_FILLS: tuple[str, ...] = ()
 # The check-offs, the lesson coverage sheet and Salesforce's ski bookings (the daily log report), imported with
 #   python -m roundup.import_schedule ski-checkoffs "<file>"   ... ski-coverage "<file>"   ... ski-bookings "<file>"
 SKI_CHECKOFFS_FILE = "ski_checkoffs.csv"
