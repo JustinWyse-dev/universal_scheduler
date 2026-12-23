@@ -202,11 +202,12 @@ def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
                      query_params=t.params or None)
 
 
-def _todo_row(ctx: ui.Context, t: todo.Todo, k: str, note: str = "") -> None:
+def _todo_row(ctx: ui.Context, t: todo.Todo, k: str, note: str = "", where: str = "todo") -> None:
     """One thing to do, at least 2.5rem tall: the words, then the buttons (beside them on a wide screen,
     under them on a phone). `k` is the row's own key, from the to-do itself and never its place in the list, so
-    it is the same row from one run to the next. `note` (HTML) goes under its words."""
-    spot = ("todo", k, t)
+    it is the same row from one run to the next. `note` (HTML) goes under its words. `where` is the list it is on
+    ("todo", or a list of its own such as a volunteer's Spots that need you): an answer given on it shows there."""
+    spot = (where, k, t)
     # Today's and late ones get the accent edge (rb_todo_u0); something for information never does.
     edge = 2 if t.info else t.urgency
     with st.container(key=f"rb_todo_u{edge}{'i' if t.info else ''}_{k}", border=True):
@@ -1399,7 +1400,27 @@ def _nothing_booked(ctx: ui.Context, day: date) -> None:
                      icon=_PAGE_ICONS["my-availability"])
 
 
-def _personal(ctx: ui.Context) -> None:
+def _todo_answer_waiting() -> bool:
+    """An answer given on To do (or nowhere in particular) that To do has yet to show: To do is then drawn, so the
+    answer shows in its row's place even when nothing is left on the list."""
+    found = st.session_state.get(answer.DONE)
+    if not found:
+        return False
+    rest = found[2:]
+    spot = rest[0] if rest else None
+    return (spot[0] if spot else "todo") == "todo"
+
+
+def _personal(ctx: ui.Context, *, top=None, keep=None, after_day=None, details: bool = True) -> None:
+    """A staff member's or volunteer's own Home: To do, their day, what's coming up. Three hooks (views/my_day.py,
+    views/volunteer_day.py), each None by default, when this is drawn exactly as before:
+    - top(ctx, day, found) -> bool: drawn after the title (and the check that the person is matched), before To
+      do; `found` is the To do list worked out here. True when it drew something.
+    - keep(todo) -> bool: which of `found` To do lists (the rest are top's to show).
+    - after_day(ctx, day): drawn after the day's rows, before Coming up.
+    With hooks, the one "nothing booked" empty state needs nothing kept and nothing drawn by top; when top drew
+    something and To do has nothing left to list, To do isn't drawn. With `details` False the caller shows Details
+    itself (ui.show_details), after this."""
     day = ui.current_day(ctx)
     today = ui.today(ctx)
     person = ctx.snap.staff[ctx.snap.staff["staff_id"] == ctx.view.staff_id]
@@ -1422,23 +1443,30 @@ def _personal(ctx: ui.Context) -> None:
     found = todo.items(ctx, dismissed=ui.dismissed())
     # What "I can make it after all" just did: under the row it was given on, never at the top of To do.
     done = answer.take_done(MINE)
-    if not found and mine.empty and soon.empty and gone.empty:
+    drew = bool(top(ctx, day, found)) if top is not None else False
+    listing = [t for t in found if keep(t)] if keep is not None else found
+    if not listing and not drew and mine.empty and soon.empty and gone.empty:
         # Nothing to do and nothing booked: one empty state with the next step, not three in a row.
-        _todo_panel(ctx, found, empty_day=day)
+        _todo_panel(ctx, listing, empty_day=day)
     else:
         later = _with_given_up(soon, gone_soon)
         # What's waiting on them comes first: availability they've been asked for, shifts to confirm. What's
         # next on their schedule is said there only when the page doesn't list it below (under the day, later
-        # today, or under Coming up).
+        # today, or under Coming up), nor on a card top drew.
         nxt = todo.next_event(ctx)
         listed = set(mine["event_id"]) | set(later.head(SOON_SHOWN)["event_id"])
-        _todo_panel(ctx, found, next_up=nxt is None or nxt["event_id"] not in listed)
+        if listing or not drew or _todo_answer_waiting():
+            _todo_panel(ctx, listing, next_up=not drew and (nxt is None or nxt["event_id"] not in listed))
+        else:
+            st.empty()  # To do's place, with nothing to list under top's card
         ui.section(f"{'Today' if day == today else f'{day:%A}'}" + (f", {first}" if first and day == today else ""))
         if mine.empty and gone_day.empty:
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('date')}<span>Nothing on your schedule this day."
                         "</span></div>", unsafe_allow_html=True)
         else:
             _my_items(ctx, _with_given_up(mine, gone_day), day, gone=set(gone_day["event_id"]), done=done)
+        if after_day is not None:
+            after_day(ctx, day)
         ui.section("Coming up")
         if later.empty:
             st.caption("Nothing on your schedule in the next 7 days.")
@@ -1449,7 +1477,8 @@ def _personal(ctx: ui.Context) -> None:
     if ui.PAGES.get("my") is not None:
         st.page_link(ui.PAGES["my"], label="My schedule", icon=":material/arrow_forward:")
     ui.keep_day_in_address(day)
-    ui.show_details(ctx, PAGE)
+    if details:
+        ui.show_details(ctx, PAGE)
 
 
 # ---------------------------------------------------------------------------
@@ -1465,8 +1494,13 @@ def home_conflicts(ctx: ui.Context, whole: bool) -> pd.DataFrame:
 
 
 def render(ctx: ui.Context) -> None:
-    if ctx.view.role in ("Staff member", "Volunteer"):
-        _personal(ctx)
+    if ctx.view.role == "Staff member":
+        from . import my_day  # it draws with this module's parts, so it imports this one
+        my_day.render(ctx)  # Now and next first, then To do, their day and who else is working
+        return
+    if ctx.view.role == "Volunteer":
+        from . import volunteer_day
+        volunteer_day.render(ctx)  # the spots the volunteer team asks them to pick up, then their next shift
         return
     from . import manager_home, team_home  # manager_home draws with this module's parts, so it imports this one
     if ctx.view.role in manager_home.ROLES:

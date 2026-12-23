@@ -627,7 +627,8 @@ def test_whats_next_is_said_once_when_the_day_lists_it(monkeypatch, sample_snaps
     at = open_as(monkeypatch, "home", STAFF, {"day": day.isoformat()}, view_person=sid)
     assert errors(at) == []
     assert "Coming up" in _h2s(at) and "Nothing on your schedule in the next 7 days." in _words(at)
-    assert "Nothing to do. You're all set." in _words(at)
+    # Today, Now and next (views/my_day.py) comes first and says what's next; with nothing to do, To do isn't drawn.
+    assert "Next, " in _words(at).replace(ui.NBSP, " ") and "To do" not in _h2s(at)
     assert "Next on your schedule" not in _words(at)  # it's the row under Today
 
 
