@@ -17,6 +17,8 @@ that day (`team_panel`).
 - Volunteers are never a row: `volunteers_working` counts them.
 - `hours` fits the day's hours as the Calendar's time grid does (views/calendar_view.fit_hours: the working day,
   stretched to what is on screen). `all_free` asks whether everyone in some rows is free at a time.
+- `shifts`, `on_call` and `open_shift` read a Row for the Team day's lanes (views/team_day.py): their shifts, when
+  they're on call (all day, or a timed entry), and whether a shift has no lesson, program or training in it.
 - `week_line` sums the person's week as My schedule and Staff & hours do ("32 of 41 hours this week · days off
   Sat, Sun"), with the proposed booking added when there is one.
 
@@ -494,6 +496,34 @@ def volunteers_line(n: int) -> str:
     """The one line about volunteers under everyone's day, or "" with none (as on Home and Staff & hours)."""
     return (f"Volunteers aren't listed here. {n} {'has' if n == 1 else 'have'} time on the shared calendars "
             "this day.") if n else ""
+
+
+# ---------------------------------------------------------------------------
+# A person's shifts and on call (the Team day's lanes, views/team_day.py)
+# ---------------------------------------------------------------------------
+ON_CALL = "on call"
+ASSIGNED_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")  # what counts as work handed to someone inside a shift
+
+
+def shifts(row: Row) -> list[Block]:
+    """The person's shifts that day (a staff shift or a GF shift: the window they work), by start."""
+    return [b for b in row.blocks if b.shift]
+
+
+def on_call(row: Row) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """When the person is on call that day, each (start, end) clipped to the day and by start: an all-day "on call"
+    entry is the whole day, a timed one its own hours."""
+    spans = [_clip(pd.Timestamp(row.day), pd.Timestamp(row.day) + pd.Timedelta(days=1), row.day)
+             for b in row.all_day if b.event_type == ON_CALL]
+    spans += [_clip(b.start, b.end, row.day) for b in row.blocks if b.event_type == ON_CALL]
+    return sorted(s for s in spans if s[1] > s[0])
+
+
+def open_shift(row: Row) -> bool:
+    """Is one of the person's shifts open: no lesson, program or training of theirs (ASSIGNED_TYPES) falls inside it?
+    Someone on shift with nothing assigned is free to take a lesson that needs an instructor."""
+    work = [b for b in row.blocks if b.event_type in ASSIGNED_TYPES and not b.optional]
+    return any(not any(_overlaps(w.start, w.end, s.start, s.end) for w in work) for s in shifts(row))
 
 
 # ---------------------------------------------------------------------------

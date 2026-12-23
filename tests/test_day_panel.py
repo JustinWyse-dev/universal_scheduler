@@ -239,3 +239,12 @@ def test_every_page_that_opens_details_hands_on_a_click_in_a_persons_day():
                and not calls("board_clicks", text)]
     assert missing == []
     assert calls("show_details", (views / "callout.py").read_text(encoding="utf-8"))
+
+
+def test_the_grid_box_takes_more_classes_and_keeps_its_own():
+    """The Team day (views/team_day.py) draws on the same grid with classes of its own on the box; every other panel's
+    box is as before."""
+    plain = day_panel._grid(36, 2, "Pat's day", "<i></i>")
+    assert plain.startswith('<div class="rb-dp-box" role="region" aria-label="Pat&#x27;s day">')
+    extra = day_panel._grid(36, 2, "Team", "", "rb-td-box rb-td-scroll")
+    assert extra.startswith('<div class="rb-dp-box rb-td-box rb-td-scroll" role="region"')
