@@ -30,6 +30,7 @@ _NEEDED_RE = re.compile(r"(\d+)\s*(?:more\s+)?(?:volunteers?|interns?|people)?\s
 _COUNT_NEEDED_RE = re.compile(r"\d+ needed")  # what who() makes of a note line asking for people
 _COUNTED_RE = re.compile(r"\d+ volunteers?\b")  # counted(): says what it counts, so no "Vol: " before it
 _HELPERS_HEAD_RE = re.compile(r"^(?:interns?\s*/\s*volunteers?|volunteers?|interns?)$", re.I)
+_HEAD_COUNT_RE = re.compile(r"(?:about )?(?P<n>\d+) (?:booked|people)")  # participants' counts
 _SPLIT_RE = re.compile(r"\s*(?:,|&|\band\b|;)\s*")
 # A person as short_name writes them ("Glen G."), with the " (intern)" who() may put after it.
 _SHORT_NAME_RE = re.compile(r"(?P<first>[^\W\d_][\w'’.-]*)\s+(?P<initial>[^\W\d_])\.(?:\s+\(intern\))?")
@@ -213,7 +214,8 @@ def participants(ev) -> list[str]:
             text += f" +{int(wait)} waitlist"
         out.append(text)
     elif pd.notna(booked) and booked:
-        out.append(f"{'about ' if ev.get('status') == 'estimate' else ''}{int(booked)}")
+        # A count says what it counts: "8 booked", or for a group estimate "about 8 people".
+        out.append(f"about {int(booked)} people" if ev.get("status") == "estimate" else f"{int(booked)} booked")
     return out
 
 
@@ -299,6 +301,8 @@ def named_in(who: str, title: str) -> bool:
     who, title = str(who or "").strip(), str(title or "")
     if not who:
         return False
+    counted = _HEAD_COUNT_RE.fullmatch(who)  # participants' "8 booked" or "about 8 people": the number is the count
+    who = counted["n"] if counted else who
     if re.search(rf"(?<!\w){re.escape(who)}(?!\w)", title, re.I):
         return True
     short = _SHORT_NAME_RE.fullmatch(who)
