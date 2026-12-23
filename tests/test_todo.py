@@ -724,6 +724,9 @@ def test_home_starts_with_to_do_for_every_role(monkeypatch, role):
     assert errors(at) == []
     assert len(h1s(at)) == 1
     h2s = [m.value for m in at.markdown if "<h2" in m.value]
+    if role == "Volunteer team":  # it opens on the urgent spots to sign off (views/signoff.py), then To do
+        assert h2s and "Urgent spots to offer (" in h2s[0]
+        h2s = h2s[1:]
     assert h2s and "To do" in h2s[0]
 
 

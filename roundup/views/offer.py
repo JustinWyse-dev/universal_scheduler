@@ -316,17 +316,25 @@ def close_filled(store: rstore.Store | None, role: str, mode: str, event_ids=Non
     """Close the offers still open for needs filled another way since (someone put on it with a published
     assignment, or back on it), so nobody asked keeps a "Pick it up" for them: each says "Filled another
     way". A draft closes nothing. `event_ids` limits it to those shifts. Returns how many people's offers
-    closed."""
+    closed. An ask still waiting for the volunteer team (or set aside) for a need filled since is marked filled
+    too (store.close_filled_offers), so it leaves the team's list and the asker reads "Filled another way"."""
     if store is None:
         return 0
     df = store.rows("shift_offers", status=rstore.OFFER_OPEN)
-    if event_ids is not None and not df.empty:
-        df = df[df["event_id"].astype(str).isin({str(e) for e in event_ids})]
-    if df.empty:
+    pairs = [] if df.empty else [(str(e), str(k)) for e, k in df[["event_id", "kind"]].itertuples(index=False)]
+    asks = store.rows("offer_asks")
+    if not asks.empty:
+        waiting = asks[asks["state"].isin(signoffs.OPEN)]
+        pairs += [(str(e), str(k)) for e, k in waiting[["event_id", "kind"]].itertuples(index=False)]
+    if event_ids is not None:
+        wanted = {str(e) for e in event_ids}
+        pairs = [p for p in pairs if p[0] in wanted]
+    pairs = list(dict.fromkeys(pairs))
+    if not pairs:
         return 0
-    now = _fresh(store, mode, set(df["event_id"]))
+    now = _fresh(store, mode, {e for e, _ in pairs})
     closed = 0
-    for eid, kind in df[["event_id", "kind"]].drop_duplicates().itertuples(index=False):
+    for eid, kind in pairs:
         ev = now.get(str(eid))
         if ev is not None and not offers.still_needed(ev, kind):
             closed += store.close_filled_offers(role, str(eid), kind,
@@ -487,6 +495,8 @@ def withdraw_button(ctx: ui.Context, b: dict, ev, key: str, spot: tuple | None =
     shown to the program manager who asked for it)."""
     words = f"{ev['title']}, {_when(ev)}"
     if _is_ask(b):
+        if not rstore.may_withdraw_ask(ctx.view.role, b.get("offered_by_role") or ""):
+            return  # never a button the store would refuse
         ui.action_button("undo", "Withdraw", key, f"Withdraw the ask: {ev['title']}", on_click=_withdraw_ask,
                          args=(ctx.store, ctx.view.role, int(b["ask"]), words, spot))
         return
