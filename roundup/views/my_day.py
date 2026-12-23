@@ -23,7 +23,10 @@ you take one?, To do, then who's working and Coming up (render).
   off), then the manager on duty. The Equestrian session sheet's manager on duty is a line of its own, labeled, and
   only an Equestrian staff member sees it. Never a colleague's hours, time off, availability or level.
 
-No check-in, nothing sends, and "Can't make it" asks no reason (To do's own buttons, views/answer.py).
+Checking yourself in isn't built yet, and nothing sends (owner answers 2 and 5); "Can't make it" asks no reason (To
+do's own buttons, views/answer.py). A Ski & Snowboard staff member's Home has My day and Front desk
+(views/front_desk.py, the switch right under the toolbar): the whole day's ski board, where the front desk checks
+people in.
 """
 from __future__ import annotations
 
@@ -35,7 +38,7 @@ import streamlit as st
 
 from .. import assistant, icons, myday, offers, people, planning, privacy, readiness, rules, skicover, todo, ui
 from ..sources import equestrian
-from . import answer, home, my_schedule
+from . import answer, front_desk, home, my_schedule
 
 PAGE = home.PAGE
 SKIP_TYPES = ("time off", "banner", "closure")  # never "now" or "next": not something a person is on
@@ -629,12 +632,19 @@ def render(ctx: ui.Context) -> None:
     """A staff member's Home, their working day. On a phone, top to bottom: Now and next (Confirm under Next),
     Changed for you, Today (the shift, bookings with Confirm, free gaps, the now line), This week, Could you take
     one?, To do, who else is working and the manager on duty, Coming up. On a computer two columns: the day on the
-    left (Today, who's working, Coming up), the rest on the right."""
+    left (Today, who's working, Coming up), the rest on the right. A Ski & Snowboard staff member gets "My day |
+    Front desk" right under the toolbar, and on Front desk the whole day's ski board (views/front_desk.py)."""
+    desk = front_desk.offered(ctx)
+    if desk and front_desk.chosen(ctx) == front_desk.FRONT_DESK:
+        front_desk.render(ctx)
+        return
     day = ui.current_day(ctx)
     home._toolbar(ctx, day, title="My day")
     if not ctx.view.staff_id:
         st.info(home.UNMATCHED, icon=":material/link_off:")
         return
+    if desk:
+        front_desk.switch(ctx)  # in the same place as on Front desk: right under the toolbar
     st.html(f"<style>{DAY_CSS}</style>")
     d = Day(ctx, day)
     done = answer.take_done(home.MINE)  # what an answer under one of their rows did: shown under that row

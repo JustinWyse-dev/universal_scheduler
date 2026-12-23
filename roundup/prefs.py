@@ -8,8 +8,13 @@ opens as it was left; the address still wins (a shared link opens as it says), a
 is never remembered (a planner who looked at it once would land on the board). With sign-in on
 (ROUNDUP_AUTH=azure) the role comes from Microsoft Entra (CLAUDE.md rule 6), so only My programs is remembered.
 
+The Home view of a Ski & Snowboard staff member, My day or Front desk (views/front_desk.py), is kept in a cookie of
+its own (`rb_desk`), so rb_view, which is written whole on every change of role or My programs, never carries it. It
+holds "1" (Front desk) or "0" (My day) and nothing else, never a name or a staff id. It is kept with sign-in on too,
+because it is a view of the same person's Home, not a role: the front desk's computer stays on Front desk.
+
 Pure (no Streamlit): ui.py reads the cookie (st.context.cookies) and saves it with a script, once, on the run
-after a change. Tests: tests/test_my_programs.py.
+after a change. Tests: tests/test_my_programs.py, tests/test_front_desk.py.
 """
 from __future__ import annotations
 
@@ -75,3 +80,22 @@ def cookie_js(value: str) -> str:
 
 def cookie_script(value: str) -> str:
     return f"<script>{cookie_js(value)}</script>"
+
+
+DESK_COOKIE = "rb_desk"  # a Ski & Snowboard staff member's Home view: "1" Front desk, "0" My day
+
+
+def desk_parse(raw: str | None) -> bool | None:
+    """What rb_desk remembers: True for Front desk, False for My day, None when nothing (or nothing readable) is."""
+    value = str(raw or "").strip()
+    return True if value == "1" else (False if value == "0" else None)
+
+
+def desk_cookie_js(on: bool) -> str:
+    """The JavaScript statement that saves the Home view in this browser: '1' or '0', nothing else can get in."""
+    value = "1" if on else "0"
+    return f"document.cookie = '{DESK_COOKIE}={value}; max-age={COOKIE_DAYS * 86400}; path=/; SameSite=Lax';"
+
+
+def desk_cookie_script(on: bool) -> str:
+    return f"<script>{desk_cookie_js(on)}</script>"
