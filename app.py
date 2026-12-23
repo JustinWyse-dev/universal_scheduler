@@ -12,7 +12,7 @@ from roundup import code_reload
 # even when nobody had the app open as it changed (roundup/code_reload.py says why that matters).
 code_reload.drop_stale_modules()
 
-from roundup import auth, avail  # noqa: E402
+from roundup import auth, avail, barncat  # noqa: E402
 from roundup import config as C  # noqa: E402
 from roundup import help as page_help  # noqa: E402  (the alias keeps Python's own help() in reach)
 from roundup import ui  # noqa: E402
@@ -130,7 +130,8 @@ def page_closed(key: str) -> None:
     else:
         who = words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
     st.title(name, anchor=False)
-    page_help.empty(f"This page is for {who}.", "Your shifts, and any shift offered to you, are on Home.")
+    page_help.empty(f"This page is for {who}.", "Your shifts, and any shift offered to you, are on Home.",
+                    cat="page_closed")
     st.page_link(pages["home"], label="Go to Home", icon=":material/home:")
 
 
@@ -228,6 +229,8 @@ ui.page_menu(menu_box, ctx, {k: p for k, p in pages.items() if k not in shut}, n
 # Each browser tab says which page it shows ("Conflicts (7) · NAC Roundup"), not only the app's name.
 st.set_page_config(page_title=f"{nav.title} · {C.APP_NAME}")
 ui.header(ctx)
+# A new run: one barn cat at most, never on Prepare files (roundup/barncat.py). It takes the page's key in pages.
+barncat.start(next((k for k, p in pages.items() if p.url_path == nav.url_path), ""))
 hidden = ui.MENU_HIDE.get(ctx.view.role, set()) | shut
 closed = next((k for k in hidden if k in pages and pages[k].url_path == nav.url_path), "")
 if closed:

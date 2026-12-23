@@ -76,6 +76,9 @@ SHOW_VOLUNTEER_NAMES = os.environ.get("ROUNDUP_SHOW_VOLUNTEER_NAMES", "").strip(
 # The demo's own data (sample mode): "shared" = one copy for everyone testing on this server, so a
 # change one tester makes is there for the next (and on the TV board); "private" = a copy per browser.
 DEMO_STORE = "private" if os.environ.get("ROUNDUP_DEMO_STORE", "").strip().lower() == "private" else "shared"
+# The barn cat easter eggs (roundup/barncat.py): five still drawings of the barn cat, one in each of five places.
+# On for every role, in both modes; ROUNDUP_BARN_CAT_EGGS=0 turns them off.
+BARN_CAT_EGGS = os.environ.get("ROUNDUP_BARN_CAT_EGGS", "").strip().lower() not in ("0", "false", "no", "off")
 
 # Salesforce Lightning base URL for "open in Salesforce" links, e.g.
 # "https://<your-domain>.lightning.force.com". Blank = no link (always blank in sample mode).
