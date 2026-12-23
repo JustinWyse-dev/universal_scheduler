@@ -102,7 +102,7 @@ def test_a_recreation_managers_volunteers_tab_shows_recreation_and_offers_nothin
     table = _spot_table(at)
     assert set(table["Program"]) == {EQU, SKI}
     assert not [s for s in at.selectbox if s.key == "needs_vol_pick"]
-    assert "Spots in My programs (Recreation) can be offered here; the volunteer team offers the rest." in _text(
+    assert "Spots in My programs (Recreation) can be asked for here; the volunteer team decides on the rest." in _text(
         _tab(at, "Volunteers"))
 
 

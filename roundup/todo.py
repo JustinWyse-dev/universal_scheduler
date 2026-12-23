@@ -673,7 +673,8 @@ def _volunteer_spots(ctx, events: pd.DataFrame, now: datetime, *, team: bool) ->
     # One booking: its day is already in `when`, so the detail is its title alone (each fact once).
     what = evs[0]["title"] if n == 1 else _first_titles(evs, today)
     return Todo(key="vol-spots", title=title, detail=what
-                + ("" if team else " · the volunteer team fills them in HandsOn Connect"),
+                + ("" if team else " · the volunteer team fills them in HandsOn Connect or offers the urgent ones "
+                   "on Home"),
                 due=first, when=_first(n, day_words(first, today)),
                 urgency=urgency(first, today), count=spots,
                 icon="volunteer", page="needs", params={"tab": "volunteers", "day": today.isoformat()},

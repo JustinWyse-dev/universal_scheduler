@@ -203,7 +203,99 @@ differs.
 - **Default:** nothing is pushed to the live copy before the owner's presentation.
 - **Who:** the owner.
 
+## Waiting for the owner's yes: Wave 12's defaults
+
+Wave 12 (each role's Home, Dec 22-23, 2026) is built on the owner's five answers ([Decided](#each-roles-home-the-owners-five-answers))
+and, where they don't say, on the defaults below. None of them is the owner's answer: each holds until the owner
+answers, then moves to Decided with its date. **Who:** the owner (14 and 15 with the program managers).
+
+### 14. Volunteer offers and the volunteer team's sign-off
+
+- Leadership's offers of volunteer spots wait for the volunteer team's sign-off, like a program manager's (one
+  path is safer than two). Instructor and staff offers are unchanged.
+- A spot the volunteer team pushes reads "! Urgent" in the needs-people orange, never red ("red" means No
+  instructor only, and the catalog's red days are closed days). Is "Urgent" the right word?
+- The team is asked to sign off every program manager's or Leadership's ask, plus spots short within 3 days
+  (`needs.soon_days()`, the catalog's unfilled-volunteer days, TO CONFIRM; the team can change it on Conflicts >
+  Rules). The ski team's front- and back-of-house shifts are counted, never offered.
+- "Not now" sets a spot aside until tomorrow (Utah's day), with no reason kept.
+- Volunteer offers made before Wave 12 stay open and count as signed off.
+- A volunteer offer or ask is withdrawn by the role that made it or by the volunteer team; once the team has
+  offered it, only the team can, and nobody else sees a Withdraw.
+- "I can help" shows a volunteer only on spots the volunteer team offered.
+- Volunteers lose Program schedules' Volunteer spots and Volunteer shifts tabs; on the ski Day board they see the
+  count of volunteer spots short, never the list. A booking's status and the Volunteers board's counts (which
+  name nobody) stay: should those be hidden from volunteers too?
+- The TV board's "Shifts to pick up" band still counts every short shift and tags only the team's offers
+  "Offered on Home". Should it show only the offered ones?
+- No sample plants: the team's list shows Roundup's own suggestions from the sample, and asks are made live.
+- The team's To do row "Fill N volunteer spots within 3 days" stays beside the new list (it also counts the ski
+  team's shifts and spots filled in HandsOn Connect).
+
+### 15. Home for program managers and Leadership
+
+- Day first: the switcher, the week strip, the tiles and the day's picture on the first screen, To do under the
+  day. Should To do split into "Fix first" and "To approve" in the next wave?
+- One program opens on Team day (its staff as rows, "✕ Needs an instructor:" above, time off counted under);
+  Ski & Snowboard on its ski board and Equestrian on its Day sheet; Whole center as before (Time blocks for
+  Leadership, the Timeline for a program manager); the List on phones. `FIRST_PICTURE` and `DEFAULT_PICTURE` in
+  `roundup/views/manager_home.py`, TO CONFIRM with the program managers.
+- Leadership opens on Whole center, a program manager on the first of My programs (or the program `?cal=` or
+  Program schedules last showed). The pick isn't remembered across visits: should it be?
+- The switcher is a segmented control labeled "Program" on a computer (up to 7 choices) and a select box on a
+  phone or with more; each program shows its worst count as an icon, a number and words (on a phone, the icon and
+  the number).
+- The week strip isn't drawn on a phone (it would wrap to four rows above the tiles).
+- A day on the week strip reads "✓ All ready" only when every lesson is ready; a day with a lesson whose
+  staffing is unknown reads "N lessons".
+- `manager_home.render` stays a copy of `home.render`'s planner part tonight, with a guard test; one shared body
+  comes after Wave 11's rounds 2 and 3.
+
+### 16. Staff and volunteers' Home, and privacy
+
+- A staff member opens on Now and next on a day they work, then To do; a volunteer on Spots that need you (when
+  the team offered any), then Your next shift, then To do. Confirm stays in To do, one place to answer. When the
+  Now and next card shows and To do has nothing, To do isn't drawn.
+- A staff member sees co-workers by first name and last initial, staff only; volunteers are counted. The
+  Equestrian session sheet's manager on duty is shown, labeled, to Equestrian staff only.
+- Two privacy settings per program, both on: whether staff see who else in the program is working today, and who
+  is with them on their bookings. The manager on duty is always named; hours, availability, levels and time-off
+  reasons are never shown to staff. This wave they cover only what Home adds for a staff member; booking cards,
+  Program schedules, the Calendar and Ski lessons still say who teaches. Are those the right two, and should they
+  reach those pages too?
+
+### 17. Barn cat easter eggs, reminders and check-in
+
+- Five still barn cat spots, on for every role in both modes and on the public sample, with one switch
+  (`ROUNDUP_BARN_CAT_EGGS`) to turn them off. Keep all five?
+- Email reminders: nothing is built and nothing sends. Once they're built, should they come from the Azure copy
+  through NAC's mail, or from HandsOn Connect for volunteers?
+- Check-in: none.
+
 ## Decided
+
+### Each role's Home: the owner's five answers
+
+- **Decided:** Dec 22, 2026, by the owner, answering the questions from the role-by-role research:
+  1. **What volunteers see.** Volunteers see only the urgent spots the volunteer team pushes, plus their own
+     shifts. The volunteer manager's Home shows "what should be pushed out to everyone ... but still needs a
+     final sign off from them". On whether a program manager's offer waits for that sign-off: "Yes, sign-off
+     first."
+  2. **Reminders.** Email reminders are optional and off by default.
+  3. **Names.** "show everything, all the names for now, with settings program managers can use for privacy".
+  4. **Program managers' Home.** (a) The first picture: "lets start with your rec then confirm with them later".
+     (b) The Ski & Snowboard and Equestrian managers land on their own boards: "yes". (c) "one at a time with a
+     very, very clear switcher".
+  5. **Check-in** is an in-person, physical process: Roundup has none.
+- **What Roundup does:** Wave 12 builds on them. The volunteer team signs off every volunteer offer
+  (`roundup/signoffs.py`, `roundup/views/signoff.py`); volunteers see only what the team offered and their own
+  shifts; staff names show, with two settings per program (`roundup/privacy.py`, Staff & hours' "What your staff
+  see"); program managers and Leadership see one program at a time with a "Program" switcher, the day first, and
+  the ski and Equestrian boards (`roundup/views/manager_home.py`). Nothing sends, and there is no check-in. The
+  defaults the answers left open are above (14 to 17).
+- **Where:** CLAUDE.md, the Home, Offered shifts and Privacy settings bullets. Tests: `tests/test_signoff.py`,
+  `tests/test_team_signoff.py`, `tests/test_manager_home.py`, `tests/test_manager_boards.py`,
+  `tests/test_my_day.py`, `tests/test_privacy.py`, `tests/test_boards.py`.
 
 ### Who may act on Conflicts
 
@@ -251,15 +343,16 @@ differs.
 
 - **Decided:** Dec 21, 2026, by the owner: "everyone goes here - staff, managers, leadership, volunteers -
   this is the one stop shop for all." Each person signs in and Roundup opens on their own list: staff,
-  program managers and Leadership with their NAC Microsoft account (Entra ID), volunteers with a guest
-  account of their own (their email and a one-time code).
+  program managers and Leadership with their NAC Microsoft account (Entra ID); volunteers' sign-in comes with
+  the Azure wave, matched by their HandsOn Connect ID, with no email one-time passcodes (decided Dec 22, 2026).
 - **What Roundup does:** the role comes from the person's Entra app role (`roundup/auth.py`), including
   `Roundup.Volunteer`; a volunteer's Home, My schedule and My availability already show only their own
   shifts and the spots offered to them (see them today under "View as" in the sample). A signed-in volunteer
   Roundup can't match to a schedule yet sees `my_schedule.UNMATCHED`, never anyone else's.
-- **Still needed:** guest sign-in for volunteers from NAC IT (ask 3 in [ASKS.md](ASKS.md), after the staff
-  pilot), and HandsOn Connect's shifts by volunteer ID (ask 6), so each guest is matched by that ID and
-  Roundup never reads contact details. This replaces the earlier ask to keep volunteers out of sign-in.
+- **Still needed:** volunteers' sign-in, designed in the Azure wave (no passcodes; ask 3 in [ASKS.md](ASKS.md)
+  still describes guest accounts with a one-time code and is out of date), and HandsOn Connect's shifts by
+  volunteer ID (ask 6), so each volunteer is matched by that ID and Roundup never reads contact details. This
+  replaces the earlier ask to keep volunteers out of sign-in.
 
 ### Automatic read-only feeds and nightly backups
 

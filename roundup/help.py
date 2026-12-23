@@ -42,10 +42,15 @@ class Help:
 
 HELP: dict[str, Help] = {
     "home": Help(
-        "What needs you today: your to-do list first, then the day's schedule and what still needs people.",
-        ("Work down To do: the most urgent is at the top.",
-         "Answer each shift with Confirm or Can't make it.",
-         "Click any lesson for who is on it and what it still needs."),
+        "What needs you today. Program managers and Leadership open on the day: pick a program under Program "
+        "(beside each, ✕ needs an instructor, ! needs people, ⚠︎ conflicts) or Whole center, and To do is under the "
+        "day. The volunteer team opens on the urgent spots to offer to volunteers. Staff open on what they're on now "
+        "and next; volunteers on the spots the volunteer team asks them to pick up, then their next shift.",
+        ("Look at the day first: each bar or cell opens its booking. Ski & Snowboard and Equestrian open on their "
+         "own boards, and the week strip opens another day.",
+         "Work down To do under the day: the most urgent is at the top.",
+         "Answer each shift with Confirm or Can't make it. A spot the volunteer team offers you comes first, with "
+         "Pick it up."),
         "The shared Outlook calendars, the program sheets and Salesforce, as of the time in the header, plus "
         "changes made in Roundup."),
     "find": Help(
@@ -79,7 +84,8 @@ HELP: dict[str, Help] = {
         "Which lessons still need an instructor, staff, volunteers or a horse.",
         ("Start with No instructor: those lessons can't run.",
          "Use Who could cover to find someone who is free.",
-         "Offer an open shift: the first person to confirm gets it."),
+         "Offer an open shift: the first person to confirm gets it. A volunteer spot goes through the volunteer "
+         "team, who decide what goes out."),
         "Worked out from the schedule: what each lesson needs against who is on it."),
     "callout": Help(
         "Which shifts someone who called out leaves, and who could cover each.",

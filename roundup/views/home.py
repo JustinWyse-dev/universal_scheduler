@@ -1,23 +1,23 @@
 """Home: the day at a glance, calm and in order of importance.
 
-Every role starts with "To do" (roundup/todo.py): what's waiting on them, most urgent first, each with
-where to do it (Confirm and Can't make it right here for a shift; "Pick it up" for a shift a manager
-offered them, views/offer.py). A manager then sees the shifts they offered and who took them.
+Program managers and Leadership open on the day, one program at a time (views/manager_home.py, which draws with
+this module's parts, To do under the day); a staff member on Now and next (views/my_day.py); a volunteer on the
+spots the volunteer team asks them to pick up, then their next shift (views/volunteer_day.py); the volunteer team on
+the urgent spots to offer (views/team_home.py), then "To do"; Lodge & operations and Group reservations on "To do"
+(roundup/todo.py): what's waiting on them, most urgent first, each with where to do it (Confirm and Can't make it
+right here for a shift; "Pick it up" for a shift offered to them, views/offer.py). A manager then sees the shifts
+they offered and who took them.
 
-For the people who plan (Leadership, program managers, the volunteer team, lodge and groups): a program
-manager and Leadership then read one line per program, under To do and the shifts offered ("Recreation today: 8
-lessons · 1 needs an instructor · 6 ready", todo.program_lines: My programs, or every program), each count opening
-what it counts.
-Then a row of numbers for the day (tiles), filters (calendars, how to show the day, only what needs attention,
-and for a program manager their own program or the whole center), then the schedule with a narrow rail beside
-it: the few things that need attention first, who is on duty (with Who's free and Someone called out for the
-roles that assign), and availability answers waiting. Leadership's schedule takes the page's width, with the
-rail's parts side by side under it, so its whole day reads on one screen. Everything else (the next day, by
-the same counts as today's tiles; who's working; vehicles and rooms) is one tab away under the schedule.
+For the planning roles this module draws itself (the volunteer team, lodge and groups): a row of numbers for the
+day (tiles), filters (calendars, how to show the day, only what needs attention), then the schedule with a narrow
+rail beside it: the few things that need attention first, who is on duty (with Who's free and Someone called out
+for the roles that assign), and availability answers waiting. Everything else (the next day, by the same counts as
+today's tiles; who's working; vehicles and rooms) is one tab away under the schedule.
 
-For a staff member or a volunteer: then their own day ("My day") and what's coming up, each booking a button
-that opens its details. One they said they can't make stays listed, muted, with "I can make it after all".
-With nothing to do and nothing booked, one empty state with the next step ("Tell us when you're free").
+For a staff member or a volunteer (_personal, with my_day's and volunteer_day's hooks): their own day ("My day")
+and what's coming up, each booking a button that opens its details. One they said they can't make stays listed,
+muted, with "I can make it after all". With nothing to do and nothing booked, one empty state with the next step
+("Tell us when you're free").
 
 Every count on Home opens as many as it counts: red is a lesson or program with no instructor ("N on time off"
 under it, never a tile of its own); a duty or shift with nobody on it needs people (orange); staffing unknown is a
@@ -40,7 +40,7 @@ import streamlit as st
 from .. import calendars
 from .. import config as C
 from .. import help as page_help
-from .. import avail, away, icons, offers, overlay, overview, people, planning, readiness, rules, todo, ui
+from .. import avail, away, barncat, icons, offers, overlay, overview, people, planning, readiness, rules, todo, ui
 from .. import needs as needs_mod
 from .. import store as rstore
 from . import answer, offer
@@ -51,7 +51,7 @@ PAGE = "home"
 
 
 # ---------------------------------------------------------------------------
-# To do: the first thing on Home for every role (roundup/todo.py says what's on it)
+# To do (roundup/todo.py says what's on it; where it comes on each role's Home, the docstring above)
 # ---------------------------------------------------------------------------
 TODO_ALL = "home_todo_all"
 # Leadership's To do on a computer: its first two rows, then "Show all", so the program lines, the day's numbers
@@ -291,7 +291,8 @@ def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: 
         else:
             nxt = todo.next_up(ctx) if next_up else ""
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing to do. You're all set."
-                        + (f"<br><span class='rb-muted'>{html.escape(nxt)}</span>" if nxt else "") + "</span></div>",
+                        + (f"<br><span class='rb-muted'>{html.escape(nxt)}</span>" if nxt else "") + "</span>"
+                        + barncat.spot("todo_clear") + "</div>",
                         unsafe_allow_html=True)
         # An answer given somewhere else (no row of its own here) shows above the rows; with none, the place
         # stays, empty.

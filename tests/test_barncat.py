@@ -243,6 +243,21 @@ def test_find_with_nothing_found_shows_the_tracking_cat(page, monkeypatch):
     assert "Nothing matches “zzqx”.</span>" + barncat.img("track") + "</div>" in box
 
 
+def test_home_to_do_with_nothing_left_shows_the_napping_cat(page, monkeypatch):
+    """The lead's hook in views/home.py: To do's all-clear carries the napping cat, inside its box, under the words."""
+    from roundup.views import home
+    said = _said(monkeypatch, home)
+    monkeypatch.setattr(home.st, "container", lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(home.st, "empty", lambda *a, **k: None)
+    monkeypatch.setattr(home.ui, "section", lambda *a, **k: None)
+    monkeypatch.setattr(home.answer, "take_done", lambda *a, **k: None)
+    page("home")
+    home._todo_panel(SimpleNamespace(), found=[], next_up=False)
+    [box] = [s for s in said if "You're all set." in s]
+    assert box.startswith("<div class='rb-empty-state'") and box.endswith(barncat.img("nap") + "</div>")
+    assert box.index("You're all set.") < box.index(CAT)
+
+
 @pytest.mark.parametrize("on", [True, False])
 def test_the_administrators_box_says_whether_the_cats_are_on(monkeypatch, on):
     from roundup.views import health

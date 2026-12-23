@@ -168,8 +168,9 @@ def _volunteer_dialog(ctx: ui.Context, need: dict) -> None:
     n = int(need.get("count") or 1)
     ui.subsection(ui.keep_together(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}"))
     if rstore.needs_sign_off(ctx.view.role, "volunteers"):  # the volunteer team decides what goes out (offer.py)
-        st.caption(f"{ui.plural(n, 'more volunteer')} needed. The volunteer team decides which spots go out to "
-                   "volunteers; ask them here. HandsOn Connect stays the place volunteers sign up for everything else.")
+        # The ask under it says who decides (offer._ask_form), so this says it once, not twice.
+        st.caption(f"{ui.plural(n, 'more volunteer')} needed. Ask the volunteer team here; HandsOn Connect stays the "
+                   "place volunteers sign up for everything else.")
     else:
         st.caption(f"{ui.plural(n, 'more volunteer')} needed. Volunteers free then (nothing else on, no time off) "
                    "can be asked here; HandsOn Connect stays the place volunteers sign up for everything else.")
@@ -708,8 +709,8 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     # bookings in My programs (every program for the volunteer team and Leadership, who have none of their own).
     mine = booked[booked["program"].isin(ctx.view.programs)] if ctx.view.programs else booked
     if rstore.can_offer(ctx.view.role, "volunteers") and not booked.empty and mine.empty:
-        st.caption(f"Spots in My programs ({ui.programs_phrase(ctx.view.programs)}) can be offered here; the "
-                   "volunteer team offers the rest.")
+        st.caption(f"Spots in My programs ({ui.programs_phrase(ctx.view.programs)}) can be asked for here; the "
+                   "volunteer team decides on the rest.")
     if rstore.can_offer(ctx.view.role, "volunteers") and not mine.empty:
         rows = mine.drop_duplicates("event_id").to_dict("records")
         labels = {r["event_id"]: f"{r['what']} · {r['date']:%a %b} {r['date'].day}, {r['when']}" for r in rows}
