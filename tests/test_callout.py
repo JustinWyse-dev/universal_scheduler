@@ -609,8 +609,8 @@ def test_open_needs_leads_to_the_page_and_a_staff_member_can_say_i_can_take_this
 
 
 def test_a_volunteer_says_i_can_help_in_details_and_a_planner_never_sees_it(monkeypatch, sample_snapshot):
-    # A sample booking still short of volunteers that hasn't started, and a volunteer free then who isn't on it
-    # and hasn't been asked (the schedule as a volunteer's Details has it: published plans only).
+    # A sample booking still short of volunteers that hasn't started, and two volunteers free then who aren't on it
+    # and haven't been asked (the schedule as a volunteer's Details has it: published plans only).
     from roundup import offers
     snap = sample_snapshot
     plans = planning.Plans.from_store(store.Store.open("sample")).published_only()
@@ -622,14 +622,21 @@ def test_a_volunteer_says_i_can_help_in_details_and_a_planner_never_sees_it(monk
         free = [v for v in offers.free_volunteers(merged, snap.staff, evx["start"], evx["end"], plans,
                                                   skip=offers.decliners(evx, plans))
                 if not planning.on_it(evx, v) and v not in offers.asked(plans, evx["event_id"], "volunteers")]
-        if free:
-            pick = evx, free[0]
+        if len(free) >= 2:
+            pick = evx, free[0], free[1]
             break
     if pick is None:
-        pytest.skip("No booking short of volunteers with a volunteer free then in the sample")
-    evx, me = pick
+        pytest.skip("No booking short of volunteers with two volunteers free then in the sample")
+    evx, me, other = pick
     opened = {"_rb_dialog": {"ids": [evx["event_id"]], "page": "home", "heading": ""}}
     at = visit(monkeypatch, VOL, page="home", view_volunteer=me, **opened)
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    # Not sent out to volunteers yet: volunteers see only the spots the volunteer team offers, so no hand to put up.
+    assert not [b for b in box.button if b.label == "I can help"]
+    # The volunteer team offers the spot to another volunteer free then: this one may say they can help.
+    _store(at).offer_shift(VT, evx["event_id"], "volunteers", [other])
+    at.run()
     assert errors(at) == []
     [box] = at.get("dialog")
     hand = [b for b in box.button if b.label == "I can help"]
