@@ -19,6 +19,7 @@ import pytest
 from roundup import checkin
 from roundup import config as C
 from roundup import data, ui
+from roundup import store as rstore
 from roundup.views import checkin_view as cv
 
 from .test_pages import errors, run_page
@@ -46,6 +47,10 @@ class FakeStore:
         return pd.DataFrame([r for r in self.kept if r["day"] == str(day) and r["program"] == program], columns=COLS)
 
     def check_in(self, role, *, day, program, kind, lesson_key, slot, state, mine=(), own_department=""):
+        # The store's own rights check (Store.check_in): checkin.write leaves it to the store.
+        if not rstore.can(role, "check_in") or not checkin.may_check_in(role, program, mine=mine,
+                                                                        own_department=own_department):
+            raise rstore.NotAllowed(checkin.NOT_ALLOWED)
         now = checkin.marks(self.check_ins_on(day, program))
         key = (kind, lesson_key if kind == checkin.PARTICIPANT else "", str(slot))
         if (key in now) == (state == checkin.IN):
@@ -487,6 +492,26 @@ def test_a_check_in_shows_on_the_board_and_yesterday_keeps_it_without_buttons(mo
     assert "data-rb-checkin" not in page and "<span class='rb-ci rb-ci-kept'" in page
     assert "Checked in that day: 1 instructor, 1 participant." in _texts(at)
     assert not [t for t in at.toggle if t.label == cv.NOT_HERE]
+
+
+def test_a_check_in_in_roundups_own_store_shows_on_the_board(monkeypatch, sample_snapshot):
+    """No FakeStore: Store.check_in and Store.check_ins_on themselves, as the board reads them, and the tap moves
+    no Store.version() (nothing cached reads check-ins)."""
+    db = rstore.Store.open("sample")
+    monkeypatch.setattr(ui, "open_store", lambda mode: db)
+    events = sample_snapshot.events
+    lesson = events[(events["source"] == "ski_schedule") & (events["start"].dt.date == DAY)
+                    & (events["title"] == "Ski lesson · K.A.")].iloc[0]
+    lk = checkin.lesson_keys(sample_snapshot.ski_rows)[lesson["event_id"]]
+    version = db.version()
+    assert checkin.write(db, "Leadership", day=DAY, kind=checkin.PARTICIPANT, lesson_key=lk, slot="1",
+                         to=checkin.IN) == rstore.CHECK_IN_DONE
+    with pytest.raises(rstore.NotAllowed):
+        checkin.write(db, "Lodge & operations", day=DAY, kind=checkin.PARTICIPANT, lesson_key=lk, slot="2",
+                      to=checkin.IN)
+    at = _open(monkeypatch, "Leadership", _ski_day())
+    assert "K.A. ✓ Here 9:15 AM" in _plain(_page(at)) and "Participants here 1 of" in _page(at)
+    assert db.version() == version
 
 
 def test_the_ski_tv_board_never_shows_check_in(monkeypatch, fake, sample_snapshot):
