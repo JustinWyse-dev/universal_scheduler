@@ -2,7 +2,10 @@
 
 - `offer_form`: on Open needs (Who could cover, and Offer to volunteers), a program manager offers the
   shift to everyone qualified and free, or to people they pick. A lesson on the ski sheet goes only to the people
-  on its Who could cover lists (checked off for it; offers.who_could_take's ski=).
+  on its Who could cover lists (checked off for it; offers.who_could_take's ski=). A volunteer spot goes out only
+  with the volunteer team's yes (owner answer 1, Dec 22, 2026): the team's "Offer it to N volunteers" is its yes
+  (store.Store.sign_off), and a program manager or Leadership asks the team to offer it instead (an ask,
+  store.Store.ask_to_offer, which they can withdraw while it waits; roundup/signoffs.py).
 - `pick_up`: on Home, the person asked sees "Pick it up" and "No thanks". Pick it up asks "Take this
   shift?" with Confirm and Decide later. Confirm checks it still needs someone (`still_needed_now`) and
   they're still free (`still_free`), then puts them on it (store.Store.take_offer). No thanks takes it off
@@ -12,7 +15,8 @@
   someone who said they can't make it saying they can after all (views/answer.py), and drafts published on
   Assignments (views/assign.publish_drafts). Filled means with published plans only, as the people asked
   see it: a draft fills nothing until it's published.
-- `mine`, `offer_line`, `withdraw_button`: what a manager offered and who took it (Home draws the list).
+- `mine`, `offer_line`, `withdraw_button`: what a manager offered and who took it (Home draws the list), and the
+  volunteer spots they asked the volunteer team to offer, with where each ask stands.
 
 Words stay plain: "Pick it up", "No thanks", "Taken", "Filled". No reason is asked for saying no.
 """
@@ -23,12 +27,18 @@ import html
 import pandas as pd
 import streamlit as st
 
-from .. import away, icons, offers, planning, rules, skicover, ui
+from .. import away, icons, offers, planning, rules, signoffs, skicover, ui
 from .. import store as rstore
 from . import answer
 
 PICK = "_rb_pick_offer"      # the offer whose "Take this shift?" is showing
 EVERYONE, CHOSEN = "Everyone free then", "People I pick"
+# A program manager's or Leadership's offer of a volunteer spot waits for the volunteer team (rstore.needs_sign_off).
+ASKED = "Asked the volunteer team to offer it. It's on their Home now; they decide whether it goes out."
+# An ask's line on Home ("Shifts you offered", mine): its state there, and where it stands in signoffs' words.
+ASK_STATES = {signoffs.WAITING: "asked", signoffs.SET_ASIDE: "set_aside", signoffs.DECLINED: "declined",
+              signoffs.FILLED: "filled"}
+ASK_PREFIX = "ask-"  # an ask's key among the offers on Home ("ask-<id>"), never an offer's
 
 
 def _name(ctx: ui.Context, staff_id: str) -> str:
@@ -60,9 +70,12 @@ def _offer(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, ev
     if not ids:
         _say(False, "Pick at least one person to offer it to.")
         return
+    said = f"Offered {words} to {ui.plural(len(ids), 'person', 'people')}"
     try:
-        batch = store.offer_shift(role, ev_id, kind, ids, spots=spots,
-                                  summary=f"Offered {words} to {ui.plural(len(ids), 'person', 'people')}")
+        if kind == "volunteers" and rstore.can(role, "sign_off"):  # the volunteer team's offer is its yes
+            batch = store.sign_off(role, ev_id, ids, kind=kind, spots=spots, summary=said)
+        else:
+            batch = store.offer_shift(role, ev_id, kind, ids, spots=spots, summary=said)
     except rstore.NotAllowed as e:
         _say(False, str(e))
         return
@@ -83,9 +96,69 @@ def _withdraw(store: rstore.Store, role: str, batch: str, words: str, spot: tupl
     _say(True, f"Withdrew the offer for {words} ({ui.plural(n, 'person', 'people')} still asked).", spot)
 
 
+def _ask_team(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, words: str) -> None:
+    """A program manager or Leadership asks the volunteer team to offer a volunteer spot: it waits for their yes."""
+    try:
+        store.ask_to_offer(role, ev_id, kind, spots=spots, summary=f"Asked the volunteer team to offer {words}")
+    except rstore.NotAllowed as e:
+        _say(False, str(e))
+        return
+    _say(True, ASKED)
+
+
+def _withdraw_ask(store: rstore.Store, role: str, ask_id: int, words: str, spot: tuple | None = None) -> None:
+    try:
+        done = store.withdraw_ask(role, int(ask_id), summary=f"Withdrew the ask: {words}")
+    except rstore.NotAllowed as e:
+        _say(False, str(e), spot)
+        return
+    if not done:
+        _say(False, "The volunteer team has already answered this ask, so there's nothing to withdraw.", spot)
+        return
+    _say(True, f"Withdrew the ask: {words}.", spot)
+
+
+def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, fresh: list[str],
+              out: bool) -> None:
+    """For a role whose volunteer offer waits for the volunteer team (rstore.needs_sign_off): where its ask stands,
+    with Withdraw the ask while it waits, or one button that asks the team. Nothing to ask while the spot is out to
+    volunteers already (`out`: its offer is said above)."""
+    role, eid = ctx.view.role, str(ev["event_id"])
+    found = signoffs.rows(ctx.plans)
+    found = found[(found["event_id"].astype(str) == eid) & (found["kind"] == kind)] if not found.empty else found
+    today = ui.today(ctx)
+    # An ask still waiting, or a suggestion the volunteer team set aside today (one set aside before today asked
+    # nobody and waits for no one: asking makes it this role's ask).
+    waiting = [r for r in found.to_dict("records") if r["state"] in signoffs.OPEN
+               and (signoffs.asker(r) or signoffs.state(r, today) == signoffs.SET_ASIDE)]
+    if waiting:
+        r = waiting[-1]
+        st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span>"
+                    f"{html.escape(signoffs.words({**r, 'state': signoffs.state(r, today)}))}</span></div>",
+                    unsafe_allow_html=True)
+        if rstore.may_withdraw_ask(role, signoffs.asker(r)):
+            ui.action_button("undo", "Withdraw the ask", f"{key}-ask-wd", f"Withdraw the ask: {words}",
+                             on_click=_withdraw_ask, args=(ctx.store, role, int(r["id"]), words))
+        return
+    if out:
+        return
+    last = found.iloc[-1].to_dict() if not found.empty else None
+    if last is not None and last["state"] == signoffs.DECLINED and signoffs.asker(last) == role:
+        st.markdown(f"<div class='rb-note'>{icons.icon('block')}<span>{html.escape(signoffs.words(last))}"
+                    "</span></div>", unsafe_allow_html=True)
+    n = len(fresh)
+    free = "No volunteers are" if not n else f"{ui.plural(n, 'volunteer')} {'is' if n == 1 else 'are'}"
+    st.caption(f"{free} free then. The volunteer team decides which spots go out to volunteers.")
+    k = f"{key}-ask"
+    st.button(rstore.ASK_TEAM, key=k, type="primary", icon=":material/campaign:", on_click=_ask_team,
+              args=(ctx.store, role, eid, kind, max(1, int(count or 1)), words))
+    ui.name_button(k, f"{rstore.ASK_TEAM}: {words}")
+
+
 def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     """Offer this open shift to everyone qualified and free then (the "Who could cover" checks), or to
-    people the manager picks. Shows who has already been asked."""
+    people the manager picks. Shows who has already been asked. A volunteer spot from a role that needs the
+    volunteer team's yes is asked for instead (_ask_form)."""
     if ctx.store is None or not rstore.can_offer(ctx.view.role, kind):
         return
     if offers.is_draft(ev):
@@ -93,21 +166,30 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                    "first, then offer it.")
         return
     answer.show_done()
+    role = ctx.view.role
     words = f"{ev['title']}, {_when(ev)}"
     volunteers = kind == "volunteers"
+    ask = rstore.needs_sign_off(role, kind)
     pool = offers.who_could_take(ctx.snap.events, ctx.snap.staff, ev, kind, ctx.plans, ski=skicover.inputs(ctx.snap))
     already = set(offers.asked(ctx.plans, ev["event_id"], kind))
     fresh = [s for s in pool["staff_id"] if s not in already]
     names = dict(zip(pool["staff_id"], pool["name"]))
+    out = False
     for b in offers.batches(ctx.plans):
         if b["event_id"] == str(ev["event_id"]) and b["kind"] == kind and b["state"] in ("open", "part"):
-            st.markdown(f"<div class='rb-note'>{icons.icon('promote')}<span>"
-                        f"{html.escape(offers.status_words(b, lambda s: _name(ctx, s)))}</span></div>",
+            out = True
+            team = ask and b["state"] == "open" and b["offered_by_role"] != role  # the volunteer team's yes
+            said = (signoffs.words({"state": signoffs.OFFERED}, len(b["asked"])) if team
+                    else offers.status_words(b, lambda s: _name(ctx, s)))
+            st.markdown(f"<div class='rb-note'>{icons.icon('promote')}<span>{html.escape(said)}</span></div>",
                         unsafe_allow_html=True)
-            if b["open"]:
+            if b["open"] and rstore.may_withdraw_offer(role, kind, b["offered_by_role"]):
                 ui.action_button("undo", "Withdraw the offer", ui.wkey("offer-wd", b["batch"]),
                                  f"Withdraw the offer: {words}", on_click=_withdraw,
-                                 args=(ctx.store, ctx.view.role, b["batch"], words))
+                                 args=(ctx.store, role, b["batch"], words))
+    if ask:
+        _ask_form(ctx, ev, kind, count, key, words, fresh, out)
+        return
     who = "volunteers" if volunteers else "people"
     if not fresh and not volunteers:
         from . import ski_cover
@@ -341,30 +423,100 @@ def mine(ctx: ui.Context) -> list[tuple[dict, dict]]:
                 or (scoped is not None and b["event_id"] not in scoped)):
             continue
         found.append((b, ev))
+    asked = _asks(ctx, now, scoped)
+    if asked:  # newest first, the asks among the offers (a sort that keeps the offers' own order among them)
+        found = sorted(found + asked, key=lambda x: str(x[0].get("created_at") or ""), reverse=True)
     # The manager sees drafts; the people asked don't. A shift with no draft on it reads the same for both,
     # so the published copy is worked out only for the shifts a draft changes.
-    drafted = {b["event_id"] for b, ev in found if b["state"] in ("open", "part") and planning.is_draft(ev)}
+    waits = ("open", "part", "asked", "set_aside")
+    drafted = {b["event_id"] for b, ev in found if b["state"] in waits and planning.is_draft(ev)}
     published = _fresh(ctx.store, ctx.snap.mode, drafted) if drafted else {}
     out = []
     for b, ev in found:
         seen = published.get(b["event_id"]) if b["event_id"] in drafted else ev
-        if b["state"] in ("open", "part") and seen is not None and not offers.still_needed(seen, b["kind"]):
+        if b["state"] in waits and seen is not None and not offers.still_needed(seen, b["kind"]):
             b = {**b, "state": "filled", "open": []}
         out.append((b, ev))
     return out
 
 
+def _asks(ctx: ui.Context, now: pd.Timestamp, scoped: set | None) -> list[tuple[dict, dict]]:
+    """(entry, event) for the volunteer spots this role asked the volunteer team to offer (roundup/signoffs.py),
+    for bookings that haven't ended; withdrawn ones left out. Once the team said yes, the entry is the team's
+    offer (offers.batches) with "ask" added: where it stands, and no Withdraw (the team owns what went out).
+    Otherwise an entry of its own, keyed "ask-<id>", in the state signoffs gives it today ("asked", "set_aside",
+    "declined", "filled"), with Withdraw ("open") while it waits."""
+    role = ctx.view.role
+    mine_ = signoffs.asks_by(ctx.plans, role)
+    if mine_.empty:
+        return []
+    today = pd.Timestamp(now).date()
+    by_batch = {b["batch"]: b for b in offers.batches(ctx.plans)}
+    out, seen = [], set()
+    for r in sorted(mine_.to_dict("records"), key=lambda r: int(r["id"]), reverse=True):  # newest first
+        eid = str(r["event_id"])
+        ev = ctx.by_id.get(eid)
+        if (r["state"] == signoffs.WITHDRAWN or ev is None or pd.Timestamp(ev["end"]) <= now
+                or (scoped is not None and eid not in scoped)):
+            continue
+        state = signoffs.state(r, today)
+        if state == signoffs.OFFERED:
+            b = by_batch.get(str(r.get("batch") or ""))
+            if b is None or b["batch"] in seen:
+                continue
+            seen.add(b["batch"])
+            keep = b["open"] if rstore.may_withdraw_offer(role, b["kind"], b["offered_by_role"]) else []
+            out.append(({**b, "ask": int(r["id"]), "open": keep}, ev))
+            continue
+        out.append(({"ask": int(r["id"]), "batch": f"{ASK_PREFIX}{int(r['id'])}", "event_id": eid,
+                     "kind": str(r["kind"]), "state": ASK_STATES.get(state, "asked"),
+                     "open": [int(r["id"])] if state in signoffs.OPEN else [], "offered_by_role": role,
+                     "spots": int(r.get("spots") or 1), "asked": [], "taken": [], "passed": [],
+                     "created_at": str(r.get("created_at") or "")}, ev))
+    return out
+
+
+def _is_ask(b: dict) -> bool:
+    """An ask that hasn't gone out (mine's own entry), never an offer."""
+    return str(b.get("batch") or "").startswith(ASK_PREFIX) and b.get("ask") is not None
+
+
 def withdraw_button(ctx: ui.Context, b: dict, ev, key: str, spot: tuple | None = None) -> None:
-    """"Withdraw": take back an offer for the people still asked. What it did shows in the row's place."""
+    """"Withdraw": take back an offer for the people still asked, or an ask the volunteer team hasn't answered.
+    What it did shows in the row's place. Nothing on an offer this role can't take back (the volunteer team's,
+    shown to the program manager who asked for it)."""
+    words = f"{ev['title']}, {_when(ev)}"
+    if _is_ask(b):
+        ui.action_button("undo", "Withdraw", key, f"Withdraw the ask: {ev['title']}", on_click=_withdraw_ask,
+                         args=(ctx.store, ctx.view.role, int(b["ask"]), words, spot))
+        return
+    if not rstore.may_withdraw_offer(ctx.view.role, b["kind"], b.get("offered_by_role") or ""):
+        return
     ui.action_button("undo", "Withdraw", key, f"Withdraw the offer: {ev['title']}", on_click=_withdraw,
-                     args=(ctx.store, ctx.view.role, b["batch"], f"{ev['title']}, {_when(ev)}", spot))
+                     args=(ctx.store, ctx.view.role, b["batch"], words, spot))
+
+
+def _state_words(ctx: ui.Context, b: dict) -> str:
+    """Where an offer or an ask stands, in words (offers.status_words; signoffs.words for an ask). An ask the
+    volunteer team said yes to reads as their offer: "Offered to 4 volunteers by the volunteer team · waiting"."""
+    if _is_ask(b):
+        back = {v: k for k, v in ASK_STATES.items()}
+        return signoffs.words({"state": back.get(b["state"], signoffs.WAITING)})
+    said = offers.status_words(b, lambda s: _name(ctx, s))
+    if b.get("ask") is not None and b["state"] == "open":  # out to volunteers, with what's happened since
+        return " · ".join([signoffs.words({"state": signoffs.OFFERED}, len(b.get("asked") or [])),
+                           *said.split(" · ")[1:]])
+    if b.get("ask") is not None and b["state"] == "withdrawn":
+        return "Withdrawn by the volunteer team"
+    return said
 
 
 def offer_line(ctx: ui.Context, b: dict, ev, note: str = "") -> str:
-    """The row's HTML: the shift, when, what it needs and where the offer stands. `note` (HTML) is a line under
-    them: why a Withdraw didn't go through. Lines wrap where they read well (ui.soft_breaks)."""
-    state = offers.status_words(b, lambda s: _name(ctx, s))
-    icon = {"taken": "ok", "filled": "ok", "open": "waiting", "part": "waiting"}.get(b["state"], "warning")
+    """The row's HTML: the shift, when, what it needs and where the offer (or the ask) stands. `note` (HTML) is a
+    line under them: why a Withdraw didn't go through. Lines wrap where they read well (ui.soft_breaks)."""
+    state = _state_words(ctx, b)
+    icon = {"taken": "ok", "filled": "ok", "open": "waiting", "part": "waiting", "asked": "waiting",
+            "set_aside": "waiting", "declined": "block", "withdrawn": "block"}.get(b["state"], "warning")
     return (f"<div class='rb-todo'>{icons.icon(icon)}<div class='rb-todo-text'>"
             f"<div class='rb-todo-title'>{ui.soft_breaks(html.escape(ev['title']))}</div>"
             f"<div class='rb-todo-meta'>{ui.soft_breaks(html.escape(_when(ev)))} · "
