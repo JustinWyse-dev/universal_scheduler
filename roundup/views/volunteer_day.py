@@ -1,27 +1,30 @@
 """A volunteer's Home (views/home.py routes them here): the spots the volunteer team asks them to pick up first, then
-their next shift, then To do, their day and what's coming up.
+their next shift (on a shift day, that shift first), then To do and their shifts for the next two weeks.
 
 - Spots that need you (_spots): the open offers made to this volunteer (todo._offers' rows, keys "offer-…"), which
   only the volunteer team makes (w12 sign-off: a program manager's or Leadership's offer of volunteer spots waits
   for the team). Each is To do's own row (Pick it up, No thanks) with "! Urgent · The volunteer team asks for help
   with this one." under it; "Taken: …" and "Filled: …" follow, muted. An answer shows in its row's place, as To
   do's do, and To do doesn't list them again. Nothing here lists or counts a spot the team hasn't offered.
-- Your next shift (_next_card): when it is, what it is and where, who leads it (staff, first name and initial),
-  how many other volunteers are on it (counted, never named), whether it's confirmed, and Details. Confirm stays in
-  To do: one place to answer.
+- Your next shift (_card): when it is, what it is and where, who leads it (staff, first name and initial), how many
+  other volunteers are on it (counted, never named), whether it's confirmed; Confirm and Can't make it on the card
+  while it waits for an answer, Add to my calendar (that one shift as a calendar file: no notes, nobody's name) and
+  Details. On a day with a shift of theirs today that isn't over, that shift's card comes first, before the spots.
+- Then To do (without the spots or a Confirm the page already has), Your shifts (the next two weeks, dated, with
+  Confirm all for two or more), and whom to ask on the day.
 
 No check-in, nothing sends, and "Can't make it" asks no reason.
 """
 from __future__ import annotations
 
 import html
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
 
 from .. import icons, people, planning, readiness, rules, todo, ui
-from . import answer, home
+from . import answer, home, my_schedule
 from .my_day import _and, place_words
 
 PAGE = home.PAGE
@@ -121,9 +124,9 @@ def crew_words(names: list[str], others: int) -> str:
     return f"With {vol}" if vol else ""
 
 
-def next_html(ctx: ui.Context, ev: dict, me: str) -> str:
-    """The card's words. HTML."""
-    head = f"Your next shift{ui.NBSP}· {when_words(ev['start'], ui.today(ctx), bool(ev.get('all_day')))}"
+def next_html(ctx: ui.Context, ev: dict, me: str, lead: str = "Your next shift") -> str:
+    """The card's words. HTML. `lead` names it ("Your next shift", or "Your shift now" while it's under way)."""
+    head = f"{lead}{ui.NBSP}· {when_words(ev['start'], ui.today(ctx), bool(ev.get('all_day')))}"
     where = f"{ui.NBSP}· ".join(home._words(x) for x in (program_of(ev), place_words(ev)) if x)
     names, others = crew(ctx, ev, me)
     with_ = crew_words(names, others)
@@ -132,10 +135,76 @@ def next_html(ctx: ui.Context, ev: dict, me: str) -> str:
             else f"<span class='rb-todo-meta'>{html.escape(readiness.ICONS[readiness.UNKNOWN])} Not confirmed yet</span>")
     return (f"<div class='rb-todo'>{icons.icon('date')}<div class='rb-todo-text'>"
             f"<div class='rb-todo-meta'><strong>{home._words(head)}</strong></div>"
-            f"<div class='rb-todo-title'>{home._words(str(ev['title']))}</div>"
+            f"<div class='rb-todo-title'>{home._words(named(ev))}</div>"
             + (f"<div>{where}</div>" if where else "")
             + (f"<div class='rb-todo-meta'>{home._words(with_)}</div>" if with_ else "")
             + f"<div style='margin-top:.3rem'>{said}</div></div></div>")
+
+
+def named(ev) -> str:
+    """The booking's title in words (readiness.named_title, when this Roundup has it)."""
+    from .my_day import named as _named
+    return _named(ev)
+
+
+CARD_LIST = "vol"          # the list an answer given on the card belongs to (answer.take_done)
+ALL_LIST = "volall"        # ... and Your shifts' Confirm all
+ICS_KEY = "vol-ics"
+ICS_FILE = "roundup-shift.ics"
+SHIFTS_DAYS = 14           # Your shifts lists this many days from the day shown
+SHIFTS_BOX = "rb_vol_shifts"
+ASK_TEAM = "Questions on the day? Ask the volunteer team."
+SKIP_TYPES = ("time off", "banner", "closure")
+
+
+def shift_ics(ev: dict) -> bytes:
+    """That one shift as a calendar file (ics.to_ics): its time, title, place, program and type, never its notes,
+    a link or anyone on it (no other volunteer's name)."""
+    from .. import ics
+    from .. import config as C
+    row = dict(ev)
+    row.update(notes="", web_link="", staff=[], tags=[])
+    for k in ("vehicles", "equipment", "rooms"):
+        row[k] = list(row.get(k)) if isinstance(row.get(k), (list, tuple)) else []
+    row["location"] = "" if pd.isna(row.get("location")) else str(row.get("location") or "")
+    row["department"] = "" if pd.isna(row.get("department")) else str(row.get("department") or "")
+    return ics.to_ics(pd.DataFrame([row]), cal_name=C.APP_NAME).encode("utf-8")
+
+
+def todays_shift(ctx: ui.Context, day: date) -> dict | None:
+    """On today, the person's first shift today that isn't over (one under way too), or None."""
+    if day != ui.today(ctx) or not ctx.view.staff_id:
+        return None
+    now = pd.Timestamp(answer.now(ctx))
+    mine = rules.active(ui.on_day(ctx.events, day))
+    mine = mine[planning.on_mask(mine, ctx.view.staff_id) & ~mine["event_type"].isin(SKIP_TYPES)
+                & (mine["end"] > now)].sort_values(["start", "title"])
+    return None if mine.empty else mine.iloc[0].to_dict()
+
+
+def _card(ctx: ui.Context, ev: dict, lead: str = "Your next shift") -> bool:
+    """The shift's card: when, the program, the title, where, who leads it, other volunteers counted, whether it's
+    confirmed; then Confirm and Can't make it while it waits for an answer, Add to my calendar and Details. What an
+    answer did is a line in the card."""
+    me = ctx.view.staff_id
+    done = answer.take_done(CARD_LIST)
+    d = pd.Timestamp(ev["start"]).date()
+    waiting = my_schedule.unanswered(ctx, pd.DataFrame([ev]), me, d, d, answer.now(ctx))
+    with st.container(key=NEXT_BOX, border=True):
+        st.markdown(next_html(ctx, ev, me, lead), unsafe_allow_html=True)
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key="rb_next_actions"):
+            if waiting:
+                answer.buttons(ctx, ev, me, "vol-next", spot=(CARD_LIST, "next"))
+            st.download_button("Add to my calendar", shift_ics(ev), file_name=ICS_FILE, mime="text/calendar",
+                               key=ICS_KEY, on_click="ignore", icon=":material/event:",
+                               help="A calendar file of this shift for Outlook, Google Calendar or a phone.")
+            ui.name_button(ICS_KEY, f"Add to my calendar: {ev['title']}")
+            st.button("Details", key=NEXT_KEY, type="tertiary", icon=":material/open_in_new:",
+                      on_click=ui.open_details, args=([ev["event_id"]], PAGE, str(ev["title"])))
+            ui.name_button(NEXT_KEY, f"Details: {ev['title']}")
+        if done is not None:
+            st.markdown(answer.done_html(done.ok, done.words), unsafe_allow_html=True)
+    return True
 
 
 def _next_card(ctx: ui.Context) -> bool:
@@ -143,20 +212,93 @@ def _next_card(ctx: ui.Context) -> bool:
     ev = todo.next_event(ctx)
     if ev is None or not ctx.view.staff_id:
         return False
-    with st.container(key=NEXT_BOX, border=True):
-        st.markdown(next_html(ctx, ev, ctx.view.staff_id), unsafe_allow_html=True)
-        st.button("Details", key=NEXT_KEY, type="tertiary", icon=":material/open_in_new:",
-                  on_click=ui.open_details, args=([ev["event_id"]], PAGE, str(ev["title"])))
-        ui.name_button(NEXT_KEY, f"Details: {ev['title']}")
-    return True
+    return _card(ctx, ev)
 
 
-def _top(ctx: ui.Context, day: date, found: list[todo.Todo]) -> bool:
-    """top hook: Spots that need you, then Your next shift."""
-    drew = _spots(ctx, found)
-    return _next_card(ctx) or drew
+def waiting_ids(ctx: ui.Context, day: date, mine: pd.DataFrame) -> list[str]:
+    """Your shifts' bookings that still show Confirm (my_schedule.unanswered), soonest first."""
+    return [i for i in my_schedule.unanswered(ctx, mine, ctx.view.staff_id, day, day + timedelta(days=SHIFTS_DAYS - 1),
+                                              answer.now(ctx)) if i in ctx.by_id]
+
+
+def _shifts(ctx: ui.Context, day: date, mine: pd.DataFrame, gone: pd.DataFrame, done, ids: list[str]) -> None:
+    """Your shifts: the next SHIFTS_DAYS days', dated, one they gave up muted; Confirm all for two or more still
+    waiting for an answer (`ids`)."""
+    with st.container(key=SHIFTS_BOX):
+        ui.section("Your shifts")
+        listed = home._with_given_up(mine, gone)
+        if listed.empty:
+            last = day + timedelta(days=SHIFTS_DAYS - 1)
+            st.caption(f"Nothing on your schedule through {last:%a %b} {last.day}.")
+            return
+        sid = ctx.view.staff_id
+        said = answer.take_done(ALL_LIST)
+        if len(ids) >= 2:
+            answer.confirm_all(ctx, ids, sid, "vol-all", spot=(ALL_LIST, "all"))
+            ui.name_button("vol-all", f"{answer.confirm_all_label(len(ids))}: your shifts not confirmed yet")
+        if said is not None:
+            st.markdown(answer.done_html(said.ok, said.words), unsafe_allow_html=True)
+        gone_ids = set(gone["event_id"]) if not gone.empty else set()
+        home._my_items(ctx, listed, day, dated=True, gone=gone_ids, done=done)
 
 
 def render(ctx: ui.Context) -> None:
-    home._personal(ctx, top=_top, keep=keep, details=False)
+    """A volunteer's Home: Spots that need you, then Your next shift, then To do (without the spots); on a day with a
+    shift of theirs today that isn't over, that shift's card comes first. Then Your shifts (the next two weeks) and
+    whom to ask."""
+    day = ui.current_day(ctx)
+    home._toolbar(ctx, day, title="My day")
+    if not ctx.view.staff_id:
+        st.info(home.UNMATCHED, icon=":material/link_off:")
+        return
+    sid = ctx.view.staff_id
+    last = day + timedelta(days=SHIFTS_DAYS - 1)
+    mine = rules.active(ui.in_range(ctx.events, day, last))
+    mine = mine[planning.on_mask(mine, sid) & (mine["event_type"] != "time off")
+                & (mine["start"].dt.date >= day)].sort_values(["start", "title"])
+    gone = home.given_up(ctx, sid, day, last)
+    found = todo.items(ctx, dismissed=ui.dismissed())
+    done = answer.take_done(home.MINE)  # "I can make it after all" under one of their rows
+    listing = [t for t in found if keep(t)]
+    spots = [t for t in found if is_spot(t)]
+    if not listing and not spots and mine.empty and gone.empty and todo.next_event(ctx) is None \
+            and not home._todo_answer_waiting():
+        home._todo_panel(ctx, listing, empty_day=day)  # nothing to do, nothing booked: one empty state
+    else:
+        today_ev = todays_shift(ctx, day)
+        card = None
+        if today_ev is not None:
+            started = pd.Timestamp(today_ev["start"]) <= pd.Timestamp(answer.now(ctx))
+            card = today_ev
+            _card(ctx, today_ev, "Your shift now" if started else "Your next shift")
+            _spots(ctx, found)
+        else:
+            _spots(ctx, found)
+            if mine[mine["start"].dt.date == day].empty if not mine.empty else True:
+                words = "Nothing booked today." if day == ui.today(ctx) else "Nothing booked this day."
+                st.markdown(f"<p class='rb-muted' style='margin:.2rem 0'>{html.escape(words)}</p>",
+                            unsafe_allow_html=True)
+            card = todo.next_event(ctx)
+            if card is not None:
+                _card(ctx, card)
+        # To do without the spots (listed first), the card's own Confirm, or a Confirm all that Your shifts' covers.
+        ids = waiting_ids(ctx, day, mine)
+        covered = set(ids) if len(ids) >= 2 else set()
+
+        def here(t: todo.Todo) -> bool:
+            if t.action == "confirm" and card is not None and t.event_ids:
+                return str(t.event_ids[0]) == str(card["event_id"])
+            return t.action == "confirm_all" and bool(t.event_ids) and set(map(str, t.event_ids)) <= covered
+        rest = [t for t in listing if not here(t)]
+        if rest or home._todo_answer_waiting():
+            home._todo_panel(ctx, rest, next_up=False)
+        else:
+            st.empty()
+        _shifts(ctx, day, mine, gone, done, ids)
+        st.markdown(f"<p class='rb-muted' style='margin:.6rem 0 .2rem 0'>{html.escape(ASK_TEAM)}</p>",
+                    unsafe_allow_html=True)
+    if ui.PAGES.get("my") is not None:
+        st.page_link(ui.PAGES["my"], label="My schedule", icon=":material/arrow_forward:")
+    ui.keep_day_in_address(day)
+    ui.board_clicks(PAGE)
     ui.show_details(ctx, PAGE)  # each booking's words and Details open it here

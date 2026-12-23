@@ -730,6 +730,12 @@ def test_home_starts_with_to_do_for_every_role(monkeypatch, role):
     if role == "Volunteer team":  # it opens on the urgent spots to sign off (views/signoff.py), then To do
         assert h2s and "Urgent spots to offer (" in h2s[0]
         h2s = h2s[1:]
+    if role == STAFF:  # their working day (views/my_day.py): the day on the left, To do in the right column
+        assert h2s and ">Today<" in h2s[0]
+        return
+    if role == VOL:  # Spots that need you, the shift card, then To do (views/volunteer_day.py), when there is any
+        assert h2s and any(w in h2s[0] for w in ("Spots that need you", "To do", "Your shifts"))
+        return
     assert h2s and "To do" in h2s[0]
 
 
