@@ -401,12 +401,17 @@ def test_department_chips_say_the_full_name_to_screen_readers():
     assert 'aria-hidden="true"' in chip  # the short tag isn't read out as well
 
 
+# Parts of a page in a module of their own, and the page that draws them (Home, round 2: the chip line).
+DRAWN_BY = {"chips.py": "manager_home.py"}
+
+
 def test_every_page_that_opens_details_shows_them():
     # A click that asks for the pop-up on a page that never draws it would do nothing.
     for path in VIEWS.glob("*.py"):
         src = path.read_text(encoding="utf-8")
         if any(hook in src for hook in ("open_details", "event_table(", "board_clicks(", "day_list(")):
-            assert "ui.show_details(ctx, PAGE)" in src, path.name
+            page = VIEWS / DRAWN_BY.get(path.name, path.name)
+            assert "ui.show_details(ctx, PAGE)" in page.read_text(encoding="utf-8"), path.name
 
 
 class _Ticked:

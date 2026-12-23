@@ -577,14 +577,15 @@ def _to_do_approve(db, programs: list[str]):
 
 
 def _approve_tile(at: AppTest) -> tuple[int, str]:
-    """Home's approvals tile: its number ("**3** to approve") and, from its help, what that is by kind ("1
-    time-off request to approve.", or for several kinds "3 to approve: 1 availability answer and 2 time-off
-    requests.")."""
-    for b in at.button:
-        found = re.fullmatch(r"\*\*(\d+)\*\* to approve", b.label)
-        if found:
-            return int(found.group(1)), b.help or ""
-    raise AssertionError("no approvals tile on Home")
+    """Home's To approve (the rail beside a program manager's day, Home round 2): its number ("To approve (3)", none
+    when nothing waits) and the line under it, what that is by kind ("1 time-off request · 2 availability
+    answers")."""
+    texts = [" ".join(re.sub(r"<[^>]+>", " ", str(m.value)).replace(ui.NBSP, " ").split()) for m in at.markdown]
+    for i, text in enumerate(texts):
+        found = re.search(r"To approve(?: \((\d+)\))?$", text)
+        if found and "rb-rail-head" in str(at.markdown[i].value):
+            return int(found.group(1) or 0), texts[i + 1] if i + 1 < len(texts) else ""
+    raise AssertionError("no To approve on Home")
 
 
 def test_run_d_time_off_asked_for_counts_on_the_managers_home(monkeypatch, pinned):

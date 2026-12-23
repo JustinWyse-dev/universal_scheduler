@@ -63,13 +63,33 @@ def test_a_tile_keeps_its_key_whatever_its_tone_so_the_row_never_falls_apart(mon
     """A key with the tone in it ("rb_kpi_g_4", then "rb_kpi_k_4" on a day with a conflict) made a new tile:
     Streamlit kept the old one beside it while the page ran, six tiles matched none of the row's layouts, and the
     row fell to two columns, pushing everything under it down 163 px for a moment."""
-    at = run_page(monkeypatch, "home", PM)
+    # The tiles stay on the Homes that keep them (the volunteer team's, Lodge's, Group reservations').
+    at = run_page(monkeypatch, "home", "Volunteer team")
     assert errors(at) == []
     keys = [str(b.key) for b in at.button if str(b.key or "").startswith("rb_kpi")]
-    assert keys == [f"rb_kpi_{i}" for i in range(len(keys))] and len(keys) == 5
+    assert keys == [f"rb_kpi_{i}" for i in range(len(keys))] and len(keys) >= 4
     at.button(key="home_next").click().run()
     assert errors(at) == []
     assert [str(b.key) for b in at.button if str(b.key or "").startswith("rb_kpi")] == keys
+
+
+def test_a_program_managers_chips_are_one_box_whatever_the_day_counts(monkeypatch):
+    """A program manager's and Leadership's Home counts the day in one chip line (views/chips.py, Home round 2) in
+    place of the tiles: its box and its pills keep their keys while the day is paged, so the line is redrawn in
+    place, and a new day clears the pick (a pick of yesterday's problems would hide today's)."""
+    at = run_page(monkeypatch, "home", PM)
+    assert errors(at) == []
+    assert not [b for b in at.button if str(b.key or "").startswith("rb_kpi")]
+    from roundup.views import chips
+
+    [pills] = [p for p in at.button_group if p.key == "home_chips_pick"]
+    first = next(k for k in chips.KINDS if pills.options[0].startswith(chips.MARKS[k]))  # the options read as words
+    pills.set_value([first]).run()
+    assert errors(at) == [] and at.session_state["home_chips_pick"] == [first]
+    at.button(key="home_next").click().run()
+    assert errors(at) == []
+    assert [p.key for p in at.button_group if p.key == "home_chips_pick"] == ["home_chips_pick"]
+    assert not at.session_state["home_chips_pick"]
 
 
 def test_each_tiles_tone_is_a_rule_for_its_place_in_the_row():
@@ -85,7 +105,20 @@ def test_each_tiles_tone_is_a_rule_for_its_place_in_the_row():
     source = (C.ROOT / "roundup" / "ui.py").read_text(encoding="utf-8") + \
         (C.ROOT / "roundup" / "access.py").read_text(encoding="utf-8")
     assert not re.search(r"st-key-rb_kpi_[rokgn]_", source)
-    assert 'key=f"rb_kpi_{i}"' in (C.ROOT / "roundup" / "views" / "home.py").read_text(encoding="utf-8")
+    # A tile is keyed by its place alone: home._tiles draws rb_kpi_0, rb_kpi_1, ... whatever their tones.
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        from datetime import date
+
+        from roundup.views import home
+        home._tiles([{"n": 2, "label": "need people", "icon": "people", "ids": ["a", "b"], "tone": "o"},
+                     {"n": 1, "label": "conflict", "icon": "warning", "keys": ["k"], "tone": "k"}],
+                    date(2026, 12, 16))
+
+    tiles = AppTest.from_function(draw).run()
+    assert not tiles.exception
+    assert [str(b.key) for b in tiles.button] == ["rb_kpi_0", "rb_kpi_1"]
 
 
 # ---------------------------------------------------------------------------

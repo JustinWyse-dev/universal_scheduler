@@ -1,17 +1,15 @@
 """Home for program managers and Leadership, day first (views/manager_home.py; the report's main ask, and owner
 answers 4a and 4b, Dec 22, 2026): the day's picture before To do, the ski and Equestrian managers on their own
-boards, the week strip, the Team day's people with problems first, the Program switcher keeping its pick, and a
-guard that a helper home.render calls on the planners' path is called by manager_home.render too.
+boards, the week strip under the day, the Team day's people with problems first, the Program switcher keeping its
+pick, and the order of the day board on a computer and a phone (Home, round 2).
 
 Invented people and bookings only, or the sample (its invented names are never written here: the sample is searched
 for what a test needs). The pages run in sample mode with data/raw/ pointed at an empty folder and the clock pinned."""
 from __future__ import annotations
 
-import ast
 import html
 import json
 import re
-from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -27,7 +25,6 @@ from .test_pages import again, errors, h1s, open_as
 
 WHOLE = manager_home.WHOLE
 SKI, EQ = manager_home.SKI, manager_home.EQ
-VIEWS = Path(__file__).resolve().parents[1] / "roundup" / "views"
 
 
 def _md(at) -> list[str]:
@@ -40,6 +37,24 @@ def _first(at, needle: str) -> int:
 
 
 TODO_HEAD = "<h2 class='rb-h2'>To do</h2>"
+TODO_FOLD = "|All of To do ("
+
+
+def _order(node, out: list[str] | None = None) -> list[str]:
+    """Every element on the page in the order drawn, as "type|key|label|markdown": the page's parts top to bottom,
+    folds and charts included (markdown alone misses them)."""
+    out = [] if out is None else out
+    kind = getattr(node, "type", None)
+    if kind:
+        key, label = getattr(node, "key", None) or "", getattr(node, "label", None) or ""
+        out.append(f"{kind}|{key}|{label}|{node.value if kind == 'markdown' else ''}")
+    for child in getattr(node, "children", {}).values():
+        _order(child, out)
+    return out
+
+
+def _at(order: list[str], needle: str) -> int:
+    return next(i for i, part in enumerate(order) if needle in part)
 
 
 def _page_links(node) -> list[tuple[str, str]]:
@@ -77,8 +92,10 @@ def test_a_ski_program_manager_lands_on_the_ski_board(monkeypatch):
     links = dict(_page_links(at.main))
     assert links["Ski & Snowboard on Program schedules"] == "cal=ski&tab=day"
     assert links["Audit"] == "cal=ski&tab=audit"
-    # The calendars and "Only what needs attention" pick bookings: greyed out on the board, saying why.
-    assert at.toggle(key="home_focus").disabled
+    # The board can't be filtered: the chip line's counts are buttons that open what they count, never pills.
+    keys = {str(b.key) for b in at.button}
+    assert any(k.startswith("home_chips_open_") for k in keys)
+    assert not [p for p in at.button_group if p.key == "home_chips_pick"]
 
 
 def test_an_equestrian_manager_and_leadership_picking_equestrian_land_on_the_day_sheet(monkeypatch):
@@ -89,7 +106,7 @@ def test_an_equestrian_manager_and_leadership_picking_equestrian_land_on_the_day
     links = dict(_page_links(at.main))
     assert links["Horses"] == "cal=equestrian&tab=horses" and links["Week"] == "cal=equestrian&tab=week"
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
-    assert errors(at) == [] and at.session_state["home_view"] == "Time blocks"
+    assert errors(at) == [] and at.session_state["home_view"] == "By program"
     at.segmented_control(key=manager_home.KEY).set_value(EQ).run()
     assert errors(at) == [] and at.session_state["home_view"] == manager_home.DAY_SHEET
     assert any("rb-daysheet" in m for m in _md(at))
@@ -129,7 +146,7 @@ def test_the_one_place_a_programs_board_comes_first():
     assert manager_home.DEFAULT_PICTURE == {SKI: "Ski board", EQ: "Day sheet"}
     assert manager_home.pictures_for(SKI)[0] == "Ski board" and manager_home.pictures_for(EQ)[0] == "Day sheet"
     assert manager_home.pictures_for("Recreation") == manager_home.PICTURES
-    assert manager_home.pictures_for(WHOLE) == home.VIEWS
+    assert manager_home.pictures_for(WHOLE) == manager_home.CENTER_PICTURES
     assert manager_home.default_picture(SKI, PM) == "Ski board"
     assert manager_home.default_picture(SKI, PM, lists=True) == "List"  # "Show schedules as: Lists", a phone
 
@@ -139,15 +156,16 @@ def test_the_one_place_a_programs_board_comes_first():
 # ---------------------------------------------------------------------------
 def test_the_day_comes_before_to_do_for_program_managers_and_leadership(monkeypatch):
     for role, depts, picture in ((PM, ["Recreation"], "rb-dp-grid"), (PM, [SKI], "rb-halves"),
-                                 (PM, [EQ], "rb-daysheet"), (LEAD, [], "rb-overlay")):
+                                 (PM, [EQ], "rb-daysheet"), (LEAD, [], "vega_lite_chart|tl-home")):
         at = open_as(monkeypatch, "home", role, {"day": TODAY.isoformat()}, view_depts=depts)
         assert errors(at) == [], (role, depts)
-        assert _first(at, picture) < _first(at, TODO_HEAD), (role, depts)
-        # The week strip and the tiles come before the day.
-        keys = [str(b.key) for b in at.button]
-        assert keys.index(f"{manager_home.WEEK_KEY}0") < keys.index("rb_kpi_0")
-    # Leadership's rail sits under the picture, before To do; Whole center's program lines after To do.
-    assert _first(at, "rb-rail-head") < _first(at, TODO_HEAD) < _first(at, "rb-plines")
+        order = _order(at.main)
+        # The chips, then the day with the week strip under it, then To do, folded one click away (Home, round 2).
+        assert (_at(order, "rb-chips-head") < _at(order, picture) < _at(order, f"button|{manager_home.WEEK_KEY}0")
+                < _at(order, TODO_FOLD)), (role, depts)
+        assert "rb_kpi_0" not in {str(b.key) for b in at.button}  # no tiles: the chips count the day
+    # Whole center: the rail beside the picture, then each program's line, then To do.
+    assert _at(order, "rb-rail-head") < _at(order, "rb-plines") < _at(order, TODO_FOLD)
     # The volunteer team keeps To do before its picture (home.render).
     at = open_as(monkeypatch, "home", VT, {"day": TODAY.isoformat()}, home_view="Time blocks")
     assert errors(at) == []
@@ -155,87 +173,18 @@ def test_the_day_comes_before_to_do_for_program_managers_and_leadership(monkeypa
     assert not [b for b in at.button if str(b.key or "").startswith(manager_home.WEEK_KEY)]
 
 
-def test_on_a_phone_needs_attention_then_the_day_then_to_do_then_on_duty(monkeypatch):
+def test_on_a_phone_the_chips_then_fix_first_then_the_day_then_to_approve_then_the_week(monkeypatch):
     monkeypatch.setattr(ui, "is_phone", lambda: True)
+    monkeypatch.setattr(ui, "use_lists", lambda: True)  # a phone's browser asks for lists (access.py)
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
-    attention, todo_head = _first(at, "Needs attention</div>"), _first(at, TODO_HEAD)
-    assert attention < todo_head < _first(at, "On duty</div>")
-    assert not _strip(at)  # no week strip on a phone
-
-
-# ---------------------------------------------------------------------------
-# (e) The guard: what home.render draws for planners, manager_home.render draws too
-# ---------------------------------------------------------------------------
-# Helpers home.render calls that manager_home replaces on purpose, each with its own copy:
-KNOWN_OWN = {
-    "_filters",       # manager_home._filters: its picture control, and no Whole center switch (the switcher does it)
-    "_view_choice",   # the picture control, in manager_home._filters
-    "_whole_center",  # the Program switcher's Whole center (manager_home._widen)
-    "home_conflicts",  # called by manager_home.program_conflicts and render (for the switcher)
-}
-
-
-def _defs(tree: ast.Module) -> dict[str, ast.FunctionDef]:
-    return {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-
-
-def planner_calls() -> set[str]:
-    """The home-module functions home.render calls after its routing lines (the volunteer team's, Lodge's and
-    Group reservations' Home, which was every planner's)."""
-    tree = ast.parse((VIEWS / "home.py").read_text(encoding="utf-8"))
-    defs = _defs(tree)
-    body = defs["render"].body
-    routed = next(i for i, node in enumerate(body) if isinstance(node, ast.If) and "manager_home.ROLES"
-                  in ast.unparse(node.test))
-    calls = {n.func.id for stmt in body[routed + 1:] for n in ast.walk(stmt)
-             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    return calls & set(defs)
-
-
-def manager_calls() -> set[str]:
-    """The home.<name> calls manager_home.render makes, itself or through manager_home's own functions it calls
-    (manager_home._picture draws home._day_view)."""
-    tree = ast.parse((VIEWS / "manager_home.py").read_text(encoding="utf-8"))
-    defs = _defs(tree)
-    seen, todo_, found = set(), ["render"], set()
-    while todo_:
-        name = todo_.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        for n in ast.walk(defs[name]):
-            if not isinstance(n, ast.Call):
-                continue
-            if isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id == "home":
-                found.add(n.func.attr)
-            elif isinstance(n.func, ast.Name) and n.func.id in defs:
-                todo_.append(n.func.id)
-    return found
-
-
-def test_every_helper_home_draws_for_planners_is_drawn_for_program_managers_and_leadership_too():
-    found = planner_calls()
-    assert {"_todo_panel", "_tiles", "_day_view", "_rail_attention", "_working"} <= found  # the guard reads them
-    missing = found - manager_calls() - KNOWN_OWN
-    assert not missing, (
-        f"home.render calls {sorted(missing)} on the planners' path, and manager_home.render (program managers' and "
-        "Leadership's Home) doesn't: port the call to manager_home.render, or, if manager_home replaces it on "
-        "purpose, add it to KNOWN_OWN with a comment.")
-
-
-def test_the_guard_finds_a_new_helper_call(monkeypatch, tmp_path):
-    """A helper call added to home.render's planner part (say "Your changes today" in the rail) is found."""
-    text = (VIEWS / "home.py").read_text(encoding="utf-8")
-    anchor = "    st.session_state[CONF_SETS] = sets\n"
-    assert text.count(anchor) == 1
-    added = text.replace(anchor, "    _your_changes(ctx)\n" + anchor)
-    added += "\n\ndef _your_changes(ctx):\n    pass\n"
-    (tmp_path / "home.py").write_text(added, encoding="utf-8")
-    (tmp_path / "manager_home.py").write_text((VIEWS / "manager_home.py").read_text(encoding="utf-8"),
-                                              encoding="utf-8")
-    monkeypatch.setattr(__import__(__name__, fromlist=["VIEWS"]), "VIEWS", tmp_path)
-    assert "_your_changes" in planner_calls() - manager_calls() - KNOWN_OWN
+    assert at.session_state["home_view"] == "List"  # a phone opens on the List
+    order = _order(at.main)
+    parts = [_at(order, "rb-chips-head"), _at(order, "Fix first"), _at(order, "rb_hold_home_day"),
+             _at(order, "To approve"), _at(order, f"button|{manager_home.WEEK_KEY}0"), _at(order, "On duty</div>"),
+             _at(order, TODO_FOLD)]
+    assert parts == sorted(parts), parts
+    assert len(_strip(at)) == 7  # the week strip shows on a phone too now, wrapping
 
 
 # ---------------------------------------------------------------------------

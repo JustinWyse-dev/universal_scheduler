@@ -175,32 +175,44 @@ def test_the_headers_role_line_keeps_its_dot_with_the_role(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Leadership's Home on a computer: To do's first two rows, then "Show all", so the day comes up sooner
+# Leadership's Home on a computer: To do one click away (Home, round 2), so the day comes up first. Its fold shows
+# the short form (todo.SHOWN rows, then "Show all"); the urgent rows are in Fix first, To approve and Only Leadership
+# decides beside the day.
 # ---------------------------------------------------------------------------
-def _todo_rows(at) -> int:
-    return sum("rb-todo-title" in str(m.value) for m in at.markdown)
+def _fold(at):
+    [fold] = [e for e in at.expander if e.label.startswith("All of To do (")]
+    return fold
 
 
-def _todo_total(at) -> int:
-    [line] = [str(m.value) for m in at.markdown if "rb-todo-sum" in str(m.value)]
+def _todo_rows(node) -> int:
+    return sum("rb-todo-title" in str(m.value) for m in node.markdown)
+
+
+def _todo_total(node) -> int:
+    [line] = [str(m.value) for m in node.markdown if "rb-todo-sum" in str(m.value)]
     return int(re.search(r"You have (\d+) things", line).group(1))
 
 
-def test_leaderships_to_do_shows_two_rows_on_a_computer_and_the_rest_on_show_all(monkeypatch):
+def test_leaderships_to_do_is_folded_one_click_away_with_its_short_form_and_the_rest_on_show_all(monkeypatch):
+    from roundup import todo
+
     at = open_as(monkeypatch, "home", LEAD)
     assert errors(at) == []
-    total = _todo_total(at)
-    assert total > home.LEAD_TODO_ROWS + 1  # the sample gives Leadership more than that to do
-    assert _todo_rows(at) == home.LEAD_TODO_ROWS
+    fold = _fold(at)
+    total = _todo_total(fold)
+    assert fold.label == f"All of To do ({total})"
+    assert total > todo.SHOWN + 1  # the sample gives Leadership more than that to do
+    assert _todo_rows(fold) == todo.SHOWN
     [more] = [b for b in at.button if b.key == "home_todo_more"]
     assert more.label == f"Show all {total}"
     more.click().run()
-    assert errors(at) == [] and _todo_rows(at) == total
-    # A program manager keeps five (or all six) before "Show all".
+    assert errors(at) == [] and _todo_rows(_fold(at)) == total
+    # A program manager's fold keeps five (or all six) before "Show all".
     at = open_as(monkeypatch, "home", "Program manager")
     assert errors(at) == []
-    total = _todo_total(at)
-    assert _todo_rows(at) == (total if total <= 6 else 5)
+    fold = _fold(at)
+    total = _todo_total(fold)
+    assert _todo_rows(fold) == (total if total <= 6 else 5)
 
 
 # ---------------------------------------------------------------------------

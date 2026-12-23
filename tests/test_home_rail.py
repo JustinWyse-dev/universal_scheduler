@@ -1,0 +1,212 @@
+"""The rail beside a program manager's and Leadership's day (views/home_rail.py) and the order of their Home
+(views/manager_home.py; Home, round 2): Fix first with the best fit approved in place, To approve with the menu's
+number, Only Leadership decides, and the day board top to bottom on a computer and on a phone.
+
+The sample's invented people and bookings only (searched for, never named here); the clock pinned to 7 AM on
+Wed Dec 16, 2026, before the day's first lesson."""
+from __future__ import annotations
+
+import html
+import re
+from datetime import datetime
+
+import pytest
+
+from roundup import avail, data, fixfirst, store, ui
+from roundup import config as C
+from roundup.views import home, home_rail, manager_home
+
+from .test_manager_boards import TODO_FOLD, _at, _order
+from .test_pages import errors, h1s, open_as
+from .test_todo import LEAD, PM, TODAY
+
+NOW = datetime(2026, 12, 16, 7, 0)
+
+
+@pytest.fixture(autouse=True)
+def pinned(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: NOW)
+    monkeypatch.setattr(data, "mountain_today", lambda: TODAY)
+    yield
+    store.reset_demo_store()  # the shared store every visitor uses: as the next test expects it
+
+
+def _text(value: str) -> str:
+    words = html.unescape(re.sub(r"<[^>]+>", " ", value)).replace(ui.NBSP, " ").replace(ui.WJ, "")
+    return re.sub(r"\s+", " ", words).strip()
+
+
+def _rail(at) -> str:
+    return _text(" ".join(str(m.value) for m in at.markdown
+                          if "rb-ff" in str(m.value) or "rb-rail-head" in str(m.value)))
+
+
+def _planned(role: str, programs=()) -> ui.Context:
+    db = store.Store.open("sample")
+    snap, violations, attention, plans = ui.load_planned("sample", role, db)
+    return ui.Context(snap, violations, attention, ui.View(role=role, departments=list(programs)), TODAY, db, plans,
+                      db.version())
+
+
+# ---------------------------------------------------------------------------
+# Fix first
+# ---------------------------------------------------------------------------
+def test_fix_first_numbers_the_days_problems_and_approves_the_best_fit_in_place(monkeypatch):
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    [first] = [str(m.value) for m in at.markdown if "rb-ff-n" in str(m.value) and ">1</span>" in str(m.value)]
+    assert "rb-st-no_instructor" in first and "✕" in first and "No instructor." in _text(first)
+    assert "data-rb-open" in first  # the booking opens Details
+    rail = _rail(at)
+    assert "Fix first (" in rail and "Best fit: " in rail
+    [go] = [b for b in at.button if str(b.key or "").endswith("-fit-publish")]
+    assert go.label == "Assign and publish"
+    eid = re.search(r"&quot;ids&quot;: \[&quot;([^&]+)&quot;", first) or re.search(r'"ids": \["([^"]+)"', first)
+    db = at.session_state["_rb_store_sample"]
+    before = len(db.rows("assignments"))
+    go.click().run()
+    assert errors(at) == []
+    rows = db.rows("assignments")
+    assert len(rows) == before + 1
+    row = rows.iloc[-1]
+    assert (row["kind"], row["status"]) == ("staff", store.PUBLISHED)
+    if eid:
+        assert row["event_id"] == html.unescape(eid.group(1))
+    # Said in place, at the top of Fix first; the lesson has its instructor now, so it left the list.
+    rail = _rail(at)
+    assert "Assigned" in _text(" ".join(str(m.value) for m in at.markdown)) and "No instructor." not in rail
+
+
+def test_a_role_without_the_assignments_right_gets_no_assign_buttons(monkeypatch):
+    """The best fit and its buttons are for the roles that assign; the list itself is the same."""
+    from streamlit.testing.v1 import AppTest
+
+    def draw():
+        import dataclasses
+
+        import streamlit as st
+
+        from roundup import fixfirst, ui
+        from roundup.views import home_rail
+        from tests.test_home_rail import NOW, TODAY, _planned
+        ctx = _planned("Program manager", ["Recreation"])
+        found = fixfirst.items(ctx, TODAY, program="Recreation", now=NOW)
+        ctx = dataclasses.replace(ctx, view=ui.View(role=st.session_state["as"]))
+        home_rail.fix_first(ctx, TODAY, found, key="home", program="Recreation")
+        st.session_state["n"] = len(found)
+
+    for role, buttons in (("Program manager", True), ("Volunteer team", False)):
+        at = AppTest.from_function(draw, default_timeout=120)
+        at.session_state["as"] = role
+        at.run()
+        assert not at.exception, at.exception
+        assert at.session_state["n"] >= 1
+        fit = [b for b in at.button if str(b.key or "").endswith(("-fit-publish", "-fit-add", "-other"))]
+        assert bool(fit) is buttons, role
+
+
+def test_nothing_to_fix_says_so_with_the_next_days_line():
+    assert home_rail.nothing_words(TODAY, TODAY, True) == "Nothing to fix today or tomorrow."
+    assert home_rail.nothing_words(TODAY, TODAY, False) == "Nothing to fix today."
+    assert home_rail.nothing_words(TODAY.replace(day=23), TODAY, True) == "Nothing to fix on Wed Dec 23."
+    row = {"no_instructor": 1, "need_people": 0, "conflicts": 6, "staffing_unknown": 2}
+    assert home_rail.tomorrow_words(row).replace(ui.NBSP, " ") == (
+        "✕ 1 needs an instructor · \u26a0\ufe0e 6 conflicts · ? 2 staffing unknown")
+    assert home_rail.tomorrow_words({"ready": 3}) == ""
+
+
+# ---------------------------------------------------------------------------
+# To approve and Only Leadership decides
+# ---------------------------------------------------------------------------
+def test_to_approve_counts_what_the_menu_counts_and_review_opens_team_availability(monkeypatch):
+    switched = []
+    monkeypatch.setattr(home.st, "switch_page", lambda page, query_params=None: switched.append(query_params))
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    n = avail.to_approve(avail.waiting_for(_planned(LEAD), NOW))
+    assert n > 0  # the sample has time off and availability waiting
+    assert f"To approve ({n})" in _rail(at)
+    at.button(key="home_appr_review").click().run()
+    assert switched == [{"tab": "approve"}]
+
+
+def test_only_leadership_decides_is_leaderships_alone(monkeypatch):
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    order = _order(at.main)
+    heads = [_text(p) for p in order if "rb-rail-head" in p]
+    assert heads[0].endswith(("Only Leadership decides", ")")) and "Only Leadership decides" in heads[0]
+    ctx = _planned(LEAD)
+    lead = home_rail.lead_items(ctx)
+    if lead:
+        assert f"Only Leadership decides ({sum(int(t.count or 1) for t in lead)})" in heads[0]
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    assert "Only Leadership decides" not in _rail(at)
+    assert home_rail.lead_items(_planned(PM)) == []
+
+
+# ---------------------------------------------------------------------------
+# The day board's order
+# ---------------------------------------------------------------------------
+def test_a_program_managers_day_board_top_to_bottom_on_a_computer(monkeypatch):
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    assert len(h1s(at)) == 1
+    order = _order(at.main)
+    parts = [_at(order, "rb-chips-head"), _at(order, "rb-dp-grid"), _at(order, f"|{manager_home.WEEK_KEY}0|"),
+             _at(order, "Fix first ("), _at(order, "To approve"), _at(order, "On duty</div>"), _at(order, TODO_FOLD),
+             _at(order, "|Who's working|"), _at(order, "|Vehicles & rooms|"), _at(order, "|Availability|")]
+    assert parts == sorted(parts), parts
+    assert "rb_kpi_0" not in {str(b.key) for b in at.button}
+    assert [t.label for t in at.tabs] == ["Who's working", "Vehicles & rooms", "Availability"]
+
+
+def test_leadership_opens_on_whole_center_by_program_with_its_rail(monkeypatch):
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    assert at.session_state[manager_home.KEY] == manager_home.WHOLE
+    assert at.session_state["home_view"] == "By program"
+    assert any("Center today: " in str(m.value) for m in at.markdown)
+    order = _order(at.main)
+    heads = [_text(p.split("|", 3)[-1]) for p in order if "rb-rail-head" in p]
+    assert "Only Leadership decides" in heads[0] and "To approve" in heads[1]
+    assert "On duty" in " ".join(heads[2:4])  # after the Changed slot, when it has anything
+
+
+def test_on_a_phone_the_problems_come_first(monkeypatch):
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    monkeypatch.setattr(ui, "use_lists", lambda: True)
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    order = _order(at.main)
+    parts = [_at(order, "rb-chips-head"), _at(order, "Fix first ("), _at(order, "rb_hold_home_day"),
+             _at(order, "To approve"), _at(order, f"|{manager_home.WEEK_KEY}0|")]
+    assert parts == sorted(parts), parts
+    # Leadership's Whole center on a phone: the chips, the rail, then the List.
+    at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
+    assert errors(at) == []
+    order = _order(at.main)
+    assert _at(order, "rb-chips-head") < _at(order, "Only Leadership decides") < _at(order, "rb_hold_home_day")
+
+
+def test_fix_first_and_the_picture_number_the_same_bookings():
+    ctx = _planned(PM, ["Recreation"])
+    items = fixfirst.items(ctx, TODAY, program="Recreation", now=NOW)
+    assert items and [it.n for it in items] == list(range(1, len(items) + 1))
+    assert fixfirst.pins(items) == {it.event_id: it.n for it in items}
+
+
+def test_an_items_number_and_mark_sit_side_by_side_with_the_booking_beside_them():
+    """The mark sat alone on its line above a booking whose name wrapped; now the number and the mark are their own
+    columns and the booking's words wrap beside them."""
+    it = fixfirst.Item(2, fixfirst.CONFLICT, ("e1",), "Sample room clash, 9:30 AM", "Move one booking.",
+                       fixfirst.MARKS[fixfirst.CONFLICT])
+    found = home_rail.item_html(it)
+    assert re.search(r"<div class='rb-ff'><span class='rb-ff-n'[^>]*>2</span><span class='rb-st rb-st-conflict'>",
+                     found)
+    text = found[found.index("rb-ff-text"):]
+    assert "rb-st" not in text and "data-rb-open" in text and "Move one booking." in text
