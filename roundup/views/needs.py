@@ -646,8 +646,11 @@ def _spot_need(ctx: ui.Context, r: dict) -> dict:
 
 def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     """Every volunteer spot still to fill, once, soonest first: bookings that ask for volunteers and the ski
-    team's front- and back-of-house shifts. Bookings and shifts already over are left out."""
+    team's front- and back-of-house shifts. Bookings and shifts already over are left out. The volunteer team's
+    urgent spots to sign off come first (views/signoff.py; nobody else's)."""
     today = ui.today(ctx)
+    from . import signoff
+    signoff.panel(ctx, key="needs")
     span = st.segmented_control("Show", list(needs_mod.RANGES), default="Next 14 days", key="vol_span",
                                 help=RANGE_HELP + " Bookings and shifts already over are left out.",
                                 required=True) or "Next 14 days"

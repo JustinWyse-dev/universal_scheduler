@@ -11,12 +11,16 @@ a row too, asked by nobody. Instructor and staff offers don't change, and offers
 - `rows(plans)`: the asks (Plans.offer_asks); `state(row, today)`: where one stands today (a set-aside counts only
   on its own day, then it waits again); `asks_by(plans, role)`: a role's own asks.
 - `words(row, n)`: where an ask stands, in the words Home's "Shifts you offered" and the offer pop-up show.
+- `to_sign_off(...)`: the volunteer team's list (views/signoff.py, on its Home and Open needs' Volunteers tab):
+  every ask still waiting, and Roundup's own suggestions, the spots short within needs.soon_days() days that nobody
+  has offered, asked for or answered yet. It reads roundup/offers.py (imported inside it: offers imports the store,
+  which imports this module's states).
 
 No note, no reason and no person anywhere: the asker is a role, and volunteers are only ever counted.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 
@@ -96,3 +100,68 @@ def words(row, n: int = 0) -> str:
     if found == WITHDRAWN:
         return "Withdrawn"
     return "Asked · waiting for the volunteer team"
+
+
+def _start(v) -> pd.Timestamp | None:
+    try:
+        t = pd.Timestamp(v)
+    except (TypeError, ValueError):
+        return None
+    return None if pd.isna(t) else t
+
+
+def to_sign_off(spots: pd.DataFrame, plans, events_by_id: dict, today: date, now, soon_days: int) -> list[dict]:
+    """What waits for the volunteer team's yes before it goes out to volunteers, soonest first (pure):
+
+    - every ask still waiting today (state(); a set-aside one counts again from the next day) whose booking is still
+      short of volunteers (offers.still_needed on `events_by_id`'s copy) and hasn't started, on any day;
+    - Roundup's own suggestions: `spots` rows (needs.volunteer_spots) for a booking (an event_id: the ski team's
+      front- and back-of-house shifts have none, and are counted elsewhere, never offered), dated within
+      `soon_days` days of `today`, not started, not a draft, with no volunteer offer still open
+      (offers.open_event_ids) and no ask that was offered, declined or set aside today.
+
+    Each is a dict: event_id, ask_id (None for a suggestion), asked_by_role ('' for a suggestion), spots, date,
+    start and end. One per booking. `now`: the time on Utah's clock (todo.now_for)."""
+    from . import offers  # offers imports the store, which imports this module
+    asks = rows(plans)
+    asks = asks[asks["kind"].astype(str) == KIND] if not asks.empty else asks
+    now = pd.Timestamp(now)
+    out: dict[str, dict] = {}
+
+    def to_come(ev) -> bool:
+        start = _start(ev.get("start")) if ev is not None else None
+        return start is not None and start > now
+
+    answered: set[str] = set()  # bookings the team has answered (offered, declined, or set aside today)
+    for r in sorted(asks.to_dict("records"), key=lambda r: int(r.get("id") or 0)):
+        eid, found = str(r["event_id"]), state(r, today)
+        if found in (OFFERED, DECLINED, SET_ASIDE):
+            answered.add(eid)
+            continue
+        if found != WAITING or not asker(r) or eid in out:
+            continue
+        ev = events_by_id.get(eid)
+        if not to_come(ev):
+            continue
+        short = offers.still_needed(ev, KIND)
+        if short <= 0:
+            continue
+        out[eid] = {"event_id": eid, "ask_id": int(r["id"]), "asked_by_role": asker(r),
+                    "spots": max(1, min(int(r.get("spots") or 1), short)), "date": _start(ev["start"]).date(),
+                    "start": _start(ev["start"]), "end": _start(ev.get("end"))}
+    # An ask answered before it was asked again: the later ask is the one that stands.
+    answered -= set(out)
+    sent = offers.open_event_ids(plans) if plans is not None else set()
+    last = today + timedelta(days=int(soon_days))
+    if spots is not None and not spots.empty:
+        for r in spots.to_dict("records"):
+            eid = str(r.get("event_id") or "")
+            if not eid or eid in out or eid in sent or eid in answered:
+                continue
+            day = _day(r.get("date"))
+            ev = events_by_id.get(eid)
+            if day is None or not (today <= day <= last) or not to_come(ev) or offers.is_draft(ev):
+                continue
+            out[eid] = {"event_id": eid, "ask_id": None, "asked_by_role": "", "spots": max(1, int(r.get("spots") or 1)),
+                        "date": day, "start": _start(ev["start"]), "end": _start(ev.get("end"))}
+    return sorted(out.values(), key=lambda d: (d["start"], d["event_id"]))
