@@ -1752,7 +1752,9 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     it in Details; "" otherwise), and "undo", the assignment Undo takes back (ui._undoable), on the newest line about
     it only. The words are the log's own: volunteers are never named there and no reason for time off is kept.
     "Assign and publish" adds a draft and publishes it in one click: that is one change, said once ("Published:
-    …"), so the draft's own line is left out when its publish follows within SAME_CLICK."""
+    …"), so the draft's own line is left out when its publish follows within SAME_CLICK. Change this booking saves
+    several parts as one (Store.change_booking: a line per part, each with the whole change's words): said once, its
+    "undo" the first part and "also" the rest, so one Undo takes back all of it (_undo_change)."""
     if ctx.store is None:
         return []
     now = now or data.mountain_now()
@@ -1776,7 +1778,7 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
         about[t] = {} if rows.empty else dict(zip(rows["id"].astype(int), rows["event_id"].astype(str)))
         if t == "assignments" and not rows.empty:
             live = {int(r["id"]): r for r in rows.to_dict("records")}
-    out, seen = [], set()
+    lines: list[dict] = []
     for r in log.to_dict("records"):
         rid = None if planning.blank(r.get("record_id")) else int(r["record_id"])
         table = str(r["table_name"])
@@ -1784,12 +1786,45 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
                 and timedelta(0) <= published[rid] - r["at"] <= SAME_CLICK):
             continue  # its publish, a moment later, says it
         eid = "" if rid is None else f"duty-{rid}" if table == "duties" else about.get(table, {}).get(rid, "")
-        undo = None
-        if table == "assignments" and rid is not None and rid not in seen:
-            seen.add(rid)
-            undo = live.get(rid) if ui._undoable(ctx, live.get(rid)) else None
-        out.append({**r, "event_id": eid if eid in ctx.by_id else "", "undo": undo})
+        # Change this booking saves its parts as one (Store.change_booking): a line per part, all with the change's
+        # words. They are one change, said once, with one Undo for all of it.
+        same = ((table, str(r["action"]), str(r.get("summary") or ""), str(r.get("by_admin")), eid)
+                if table == "assignments" and rid is not None and r["action"] in ("added", "published") else None)
+        last = lines[-1] if lines else None
+        if (same is not None and last is not None and last["_same"] == same
+                and timedelta(0) <= last["at"] - r["at"] <= SAME_CLICK):
+            last["_rids"].append(rid)
+            continue
+        lines.append({**r, "event_id": eid, "_same": same,
+                      "_rids": [rid] if table == "assignments" and rid is not None else []})
+    out, seen = [], set()
+    for line in lines:
+        rids = line.pop("_rids")
+        line.pop("_same")
+        undo, also = None, []
+        if rids and not seen & set(rids):  # Undo on the newest line about it only
+            rows = [live[i] for i in rids if i in live]
+            if rows and all(ui._undoable(ctx, x) for x in rows):
+                undo, also = rows[0], rows[1:]
+        seen.update(rids)
+        eid = line["event_id"]
+        out.append({**line, "event_id": eid if eid in ctx.by_id else "", "undo": undo, "also": also})
     return out
+
+
+def _undo_change(ctx: ui.Context, rows: list[dict], title: str, where: str) -> None:
+    """Undo beside a line of Your changes that is one change in several parts (Change this booking: a new time and
+    a room, say): every part comes off (store.remove each, through store.RIGHTS, in the audit log), as the pop-up's
+    own Undo does (views/edit.undo). A callback."""
+    try:
+        for row in rows:
+            if ctx.store.get("assignments", int(row["id"])) is not None:
+                ctx.store.remove("assignments", int(row["id"]), ctx.view.role,
+                                 ui.undo_words(ctx, row, title).removesuffix("."))
+    except NotAllowed as e:
+        note(str(e), where, ok=False)
+        return
+    note(f"Undone: {full_stop(title)} It's back as it was.", where)
 
 
 def change_html(ctx: ui.Context, r: dict, now: datetime) -> str:
@@ -1842,9 +1877,11 @@ def _changes_tab(ctx: ui.Context) -> None:
                 st.markdown(line, unsafe_allow_html=True)
             else:
                 title = str(ctx.by_id[r["event_id"]]["title"]) if r["event_id"] else "the booking"
+                many = r.get("also")
                 with ui.decision_row(line, f"yc-{aid}"):
                     ui.action_button("undo", "Undo", f"yc-undo-{aid}", f"Undo: {r.get('summary') or title}",
-                                     on_click=ui._undo_plan, args=(ctx, r["undo"], title, f"yc-{aid}"))
+                                     on_click=_undo_change if many else ui._undo_plan,
+                                     args=(ctx, [r["undo"], *many] if many else r["undo"], title, f"yc-{aid}"))
             show_done(f"yc-{aid}")  # what its Undo did, under it
     if len(rows) > shown:
         st.button(f"Show {min(CHANGES_SHOWN, len(rows) - shown)} more", key="yc_more", type="tertiary",

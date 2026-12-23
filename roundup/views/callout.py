@@ -392,6 +392,8 @@ def render(ctx: ui.Context) -> None:
     ui.section("Find cover")
     for ev in off.to_dict("records"):
         _cover_card(ctx, ev, sid)
+    ui.board_clicks(PAGE)  # once: a booking in the person's day under a name (fill.confirm_under) opens Details
+    ui.show_details(ctx, PAGE)
 
 
 # ---------------------------------------------------------------------------

@@ -478,4 +478,5 @@ def render(ctx: ui.Context) -> None:
         if not (ctx.can("availability") or own):
             st.caption(f"Viewing as {ctx.view.role}: staff send their own availability and ask for time off; "
                        "program managers approve them on Team availability.")
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)

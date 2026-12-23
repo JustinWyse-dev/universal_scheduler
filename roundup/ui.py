@@ -404,6 +404,28 @@ class Context:
         return set(offers_.loc[offers_["status"] == rstore.OFFER_FILLED, "event_id"].astype(str))
 
     @cached_property
+    def volunteer_offers_filled(self) -> set[str]:
+        """The bookings whose volunteer offer (or the ask for one, waiting on the volunteer team) was closed as
+        filled: the volunteers asked were told "Filled" and the team reads "Filled another way". Lowering a
+        booking's volunteer count (Change this booking) closes them so, and Undo couldn't open them again, so that
+        change has no Undo (_undoable). Empty with no store."""
+        if self.store is None:
+            return set()
+        out: set[str] = set()
+        try:
+            offers_ = self.store.rows("shift_offers")
+            asks = self.store.rows("offer_asks")
+        except Exception:  # a store too old or too new for this read: nothing is held back
+            return out
+        if not offers_.empty:
+            hit = offers_[(offers_["status"] == rstore.OFFER_FILLED) & (offers_["kind"] == "volunteers")]
+            out |= set(hit["event_id"].astype(str))
+        if not asks.empty:
+            hit = asks[(asks["state"] == rstore.ASK_FILLED) & (asks["kind"] == "volunteers")]
+            out |= set(hit["event_id"].astype(str))
+        return out
+
+    @cached_property
     def published_at(self) -> dict[int, tuple[str, str]]:
         """assignment id -> (when, role) of its newest "published" line in the audit log (store.publish): a draft
         published later took effect then, not when it was saved. {} with no store."""
@@ -3682,12 +3704,23 @@ def _undoable(ctx: Context, row: dict | None) -> bool:
     """May this role take back this assignment from Details (Undo)? A change a planner made (a person, a horse, a
     room, a vehicle or equipment put on it, a new time): never someone's own pick-up of an offered shift, which is
     theirs to give back, nor a volunteer's spot, nor a person put on a booking whose offers were then closed as
-    filled (the people asked were told "Filled", and Undo couldn't open their offers again)."""
+    filled (the people asked were told "Filled", and Undo couldn't open their offers again), nor a lower volunteer
+    count on a booking whose volunteer offer or ask was then closed as filled, for the same reason."""
     return (row is not None and ctx.store is not None and ctx.can("assignments")
             and row.get("kind") != planning.VOLUNTEER
             and rstore.can(str(row.get("created_by_role") or ""), "assignments")
             and not (row.get("kind") == "staff"
-                     and str(row.get("event_id")) in getattr(ctx, "filled_offer_events", set())))
+                     and str(row.get("event_id")) in getattr(ctx, "filled_offer_events", set()))
+            and not (row.get("kind") == planning.VOLUNTEERS_NEEDED and _lowered(row)
+                     and str(row.get("event_id")) in getattr(ctx, "volunteer_offers_filled", set())))
+
+
+def _lowered(row: dict) -> bool:
+    """Did this volunteer count go down (value below the count it replaced)? True when either can't be read."""
+    try:
+        return int(float(str(row.get("value")))) < int(float(str(row.get("replaces"))))
+    except (TypeError, ValueError):
+        return True
 
 
 def undo_words(ctx: Context, row: dict, title: str) -> str:
@@ -4558,24 +4591,26 @@ def open_attr(ids, heading: str = "") -> str:
     return f' data-rb-open="{html.escape(payload, quote=True)}"'
 
 
-def board_clicks(page: str) -> None:
-    """Call once on a page with clickable boards (before show_details)."""
+def board_clicks(page: str) -> bool:
+    """Call once on a page with clickable boards (before show_details). True when a click on this run asked for
+    Details (open_details), so a page with a pop-up of its own open can make way for it."""
     if _board_component is None:
-        return
+        return False
     try:
         result = _board_component(key=f"rb_board_clicks_{page}", on_open_change=lambda: None)
     except Exception:  # noqa: BLE001 - no browser (tests)
-        return
+        return False
     raw = getattr(result, "open", None)
     if not raw:
-        return
+        return False
     try:
         asked = json.loads(raw) if isinstance(raw, str) else dict(raw)
         ids = [str(i) for i in asked.get("ids", [])][:200]
     except (ValueError, TypeError, AttributeError):
-        return
+        return False
     if ids:
         open_details(ids, page, str(asked.get("heading", ""))[:120])
+    return bool(ids)
 
 
 def _picked(state, field: str) -> list:

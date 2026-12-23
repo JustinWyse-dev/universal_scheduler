@@ -1369,4 +1369,5 @@ def render(ctx: ui.Context) -> None:
             # On the page the agenda sits under the page's own title, so its headings move down a level.
             shown_md = "\n".join(("#" + line) if line.startswith("#") else line for line in md.splitlines())
             st.markdown(shown_md.replace("$", "\\$"))
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)  # the one pop-up: Details, or Assign from Fix it (views/fill.py)

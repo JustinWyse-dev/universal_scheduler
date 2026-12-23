@@ -387,4 +387,5 @@ def render(ctx: ui.Context) -> None:
             st.markdown(f"<div class='rb-summary'>{icons.icon('schedule')}<span>{html.escape(text)}"
                         "</span></div>", unsafe_allow_html=True)
         _history(ctx, person)
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)

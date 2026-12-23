@@ -295,4 +295,5 @@ def _hours_page(ctx: ui.Context) -> None:
     st.download_button("Download hours table (CSV)", table.to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-hours-{wk:%Y%m%d}.csv", mime="text/csv", key="hours_csv",
                        on_click="ignore")
-    ui.show_details(ctx, "staff")  # the Needs attention strip opens its lists here too
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
+    ui.show_details(ctx, PAGE)  # the Needs attention strip opens its lists here too

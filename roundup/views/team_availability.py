@@ -440,6 +440,7 @@ def render(ctx: ui.Context) -> None:
             assign.availability_tab(ctx, ui.current_day(ctx), people)
         else:
             _volunteer_weeks(ctx, people, max(today, ui.current_day(ctx)))
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
 
 

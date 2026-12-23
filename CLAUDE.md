@@ -1013,7 +1013,9 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   calendars" a master row per group (`ui._master_row`) says in words how many are on. Nothing about
   an event is a dead end: bookings on the HTML boards in `programs.py` are buttons (pass `ids=` to
   `_cell`; `ui.board_clicks(PAGE)` hands the click on, once per page), a table of events is `ui.event_table`
-  (tick a row to open it), and a page that opens Details ends with `ui.show_details(ctx, PAGE)`. A short table
+  (tick a row to open it), and a page that opens Details ends with `ui.board_clicks(PAGE)` then
+  `ui.show_details(ctx, PAGE)` (a person's day in the Assign pop-up opens Details through it;
+  `tests/test_day_panel.py` checks every page but a staff member's and a volunteer's own Home). A short table
   whose words must all show is HTML (`ui.table_html`), never a canvas table that cuts them. The "Skip to
   the page" link is added in `ui._theme_marker`. Tests: `tests/test_access.py`.
 - **Polish (owner, Dec 18, 2026)**: no text spills past, overlaps or is cut off by its card, tile, chip,

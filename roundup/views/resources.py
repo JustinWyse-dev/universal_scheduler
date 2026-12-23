@@ -205,6 +205,7 @@ def render(ctx: ui.Context) -> None:
 
     with st.expander("Every vehicle and room Roundup knows about"):
         st.dataframe(known_table(ctx.snap.resources), hide_index=True)
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
 
 

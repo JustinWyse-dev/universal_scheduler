@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import json
+import pathlib
 import re
 from datetime import date
 from types import SimpleNamespace
@@ -222,3 +223,19 @@ def test_both_panels_draw_in_a_page(monkeypatch):
     assert "2 of 41 hours this week" in shown or "2 of 41 hours in the week of" in shown
     assert "Everyone shown" in shown and "1 of 2 busy then" in shown
     assert "Light band: usual hours." in shown
+
+
+def test_every_page_that_opens_details_hands_on_a_click_in_a_persons_day():
+    """A person's day (person_panel, team_panel) is drawn in the Assign pop-up, which Details opens on any page, and
+    under a name in Open needs and Someone called out: its bookings and names are buttons that open Details only
+    through ui.board_clicks, so every page that opens Details calls it once, before ui.show_details. A staff
+    member's and a volunteer's own Home open no one else's day and no Assign pop-up."""
+    views = pathlib.Path(day_panel.__file__).parent
+    own_homes = {"my_day.py", "volunteer_day.py"}
+    def calls(name: str, text: str) -> bool:  # a call in the code, not a word in a docstring
+        return re.search(rf"^\s+(?:\w+ = )?ui\.{name}\(", text, re.M) is not None
+    missing = [f.name for f in sorted(views.glob("*.py")) if f.name not in own_homes
+               and calls("show_details", text := f.read_text(encoding="utf-8")) and "\ndef render(" in text
+               and not calls("board_clicks", text)]
+    assert missing == []
+    assert calls("show_details", (views / "callout.py").read_text(encoding="utf-8"))

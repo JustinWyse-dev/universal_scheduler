@@ -676,6 +676,24 @@ def test_the_offer_link_in_details_on_this_page_opens_only_the_offer(needs_page,
     # Whatever left both asked for, the page opens one pop-up: its own.
     at = needs_page(VT, state={**_details(eid), "needs_cover": at.session_state["needs_cover"]})
     assert errors(at) == []
+    assert at.session_state["needs_cover"]["event_id"] == eid
+
+
+def test_a_booking_clicked_in_a_persons_day_in_who_could_cover_opens_details(needs_page, sample_snapshot,
+                                                                              monkeypatch):
+    # The check under a name in Who could cover (fill.confirm_under) shows their day; a booking clicked there comes
+    # back through ui.board_clicks, and Details takes the pop-up's place on that run.
+    found = needs.open_needs(sample_snapshot.events, TODAY + timedelta(days=1), TODAY + timedelta(days=13))
+    eid = found.loc[found["kind"] == "volunteers", "event_id"].iloc[0]
+    cover = needs_page(VT, {"offer": eid}).session_state["needs_cover"]
+
+    def clicked(page: str) -> bool:
+        ui.open_details([eid], page)
+        return True
+    monkeypatch.setattr(ui, "board_clicks", clicked)
+    at = needs_page(PM, state={"needs_cover": cover})
+    assert errors(at) == []
+    assert "needs_cover" not in at.session_state and at.session_state["_rb_dialog"]["ids"] == [eid]
 
 
 def test_each_tab_says_where_the_data_it_reads_stops(needs_page, monkeypatch):

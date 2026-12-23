@@ -110,6 +110,7 @@ def _find(ctx: ui.Context) -> None:
     _box(ctx)
     # A picked booking (or a horse's, room's or vehicle's bookings) opens here, in the box's own run: no second
     # run of the whole page. The pop-up is the one every page uses.
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
 
 

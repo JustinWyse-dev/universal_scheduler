@@ -223,6 +223,7 @@ def render(ctx: ui.Context) -> None:
     if _admin_words(ctx):
         _for_admin(ctx)
     barncat.draw("about_end")
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
 
 

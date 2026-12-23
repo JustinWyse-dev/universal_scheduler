@@ -867,7 +867,14 @@ def render(ctx: ui.Context) -> None:
     ui.keep_day_in_address(day)
     # One pop-up at a time: Streamlit refuses a second in one run. The Assign pop-up (views/fill.py: Details'
     # buttons, a horse row's Assign) goes through ui.show_details, the one router.
+    clicked = ui.board_clicks(PAGE)  # once: a person's day in a pop-up (day_panel) opens Details through it
     asked = st.session_state.get(ASK)
+    if clicked and (focus or asked):
+        # A booking clicked in a person's day under a name in Who could cover (fill.confirm_under): Details takes
+        # the pop-up's place now, rather than waiting behind it until it closes.
+        _close_cover()
+        st.session_state.pop(ASK, None)
+        focus = asked = None
     if st.session_state.get(ui.ASSIGN):
         ui.show_details(ctx, PAGE)
     elif asked:

@@ -624,4 +624,5 @@ def render(ctx: ui.Context) -> None:
     _others(ctx, shown)
     for k in [k for k in st.session_state.keys() if str(k).startswith("_rb_make_")]:
         del st.session_state[k]  # a make asked for in a tab not drawn this run: never made later by surprise
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)

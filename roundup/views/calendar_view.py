@@ -1524,4 +1524,5 @@ def render(ctx: ui.Context) -> None:
     # the page scroll.
     _download(download_slot, in_view, ctx, first, phone)
     ui.keep_day_in_address(anchor)
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)

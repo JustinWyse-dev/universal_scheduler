@@ -84,6 +84,7 @@ def render(ctx: ui.Context) -> None:
     _followups(follow)
     _leads(history, leads, events, today)
     _group_times(ctx, today, days, start)
+    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
 
 

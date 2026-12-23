@@ -179,6 +179,47 @@ def test_no_volunteer_is_named_and_no_reason_is_kept(monkeypatch):
     assert store.ANSWER_NOTES[0] not in shown and "reason" not in shown.lower()
 
 
+def test_change_this_booking_is_one_change_said_once_with_one_undo_for_all_of_it(monkeypatch):
+    """Change this booking saves its parts in one go (Store.change_booking: a line per part, each with the whole
+    change's words). Your changes says it once, Home's rail counts one, and its one Undo takes back every part."""
+    db = fresh()
+    at_time(monkeypatch, NOW - timedelta(seconds=5))
+    ids = db.change_booking(PM, [
+        {"event_id": "group", "kind": planning.MOVE, "value": "2026-12-17T10:00/2026-12-17T12:00",
+         "replaces": "2026-12-17T09:00/2026-12-17T11:00"},
+        {"event_id": "group", "kind": "room", "value": "MPR3"}], "AR - Morning Group: moved; MPR3 added",
+        publish=True)
+    at_time(monkeypatch, NOW)
+    ctx = context(db)
+    [line] = assign.your_changes(ctx, "Today", NOW)
+    assert line["summary"] == "Published: AR - Morning Group: moved; MPR3 added"
+    assert {line["undo"]["id"], *(r["id"] for r in line["also"])} == set(ids)
+    monkeypatch.setitem(ui.PAGES, "assign", object())
+    assert home.changes_today(ctx) == 1
+    assign._undo_change(ctx, [line["undo"], *line["also"]], "AR - Morning Group", "yc-test")
+    assert all(db.get("assignments", i) is None for i in ids)
+    # A lone change keeps the one-row Undo.
+    assert assign.your_changes(context(db), "Today", NOW)[0]["also"] == []
+
+
+def test_a_lower_volunteer_count_that_closed_the_teams_offer_has_no_undo(monkeypatch):
+    """Lowering a booking's volunteer count closes the volunteer team's offer as filled (views/offer.close_filled):
+    the volunteers asked were told "Filled", and Undo couldn't open it again, so the change has no Undo. A raised
+    count, or one whose offer is still open, keeps it."""
+    db = fresh()
+    db.offer_shift(VT, "vol", "volunteers", ["dee-fern"], summary="Offered HR - Helped Group to 1 volunteer")
+    [low] = db.change_booking(PM, [{"event_id": "vol", "kind": planning.VOLUNTEERS_NEEDED, "value": "0",
+                                    "replaces": "2"}], "HR - Helped Group: 0 volunteers needed", publish=True)
+    assert ui._undoable(context(db), db.get("assignments", low))  # the offer still open: Undo
+    db.close_filled_offers(PM, "vol", "volunteers")
+    ctx = context(db)
+    assert not ui._undoable(ctx, db.get("assignments", low))
+    assert assign.your_changes(ctx, "Today", NOW)[0]["undo"] is None
+    [high] = db.change_booking(PM, [{"event_id": "vol", "kind": planning.VOLUNTEERS_NEEDED, "value": "3",
+                                     "replaces": "0"}], "HR - Helped Group: 3 volunteers needed", publish=True)
+    assert ui._undoable(context(db), db.get("assignments", high))
+
+
 def test_every_table_a_change_can_be_about_has_its_words():
     """The old Change log said "export_batches"; every store table but the log itself reads as words."""
     assert set(assign.TABLE_WORDS) == set(store.TABLES) - {"audit_log"}
