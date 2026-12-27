@@ -276,7 +276,7 @@ def test_import_writes_only_the_cleaned_rows(workbook, tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # The Equestrian page: Volunteer spots names the week it shows, and the Day sheet never cuts a volunteer line
 # ---------------------------------------------------------------------------
-NOW = datetime(2026, 12, 15, 9, 0)  # Tue Dec 15, 2026: inside the sample's copy; its session sheet ends Sat Dec 19
+NOW = datetime(2026, 12, 15, 9, 0)  # Tue Dec 15, 2026: inside the sample's copy; its session sheet ends Sun Dec 20
 
 
 @pytest.fixture

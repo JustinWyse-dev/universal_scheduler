@@ -536,7 +536,10 @@ CALENDARS: dict[str, dict] = {
     "ski": {"label": "Ski & Snowboard", "group": "Programs", "family": "snow", "view": "ski", "tag": "Ski"},
     "competition": {"label": "Competition", "group": "Programs", "family": "snow", "view": "week"},
     "adventure": {"label": "Adventure", "group": "Programs", "family": "adventure", "view": "week"},
-    "moab": {"label": "Moab Rafting", "group": "Programs", "family": "adventure", "view": "week", "tag": "Moab"},
+    # "seasons" (optional; SEASONS' names): when a program runs. Program schedules says "out of season" for it at
+    # other times. A calendar without one runs all year. Moab Rafting's: TO CONFIRM with Adventure.
+    "moab": {"label": "Moab Rafting", "group": "Programs", "family": "adventure", "view": "week", "tag": "Moab",
+             "seasons": ("Spring", "Summer", "Fall")},
     "equestrian": {"label": "Equestrian", "group": "Programs", "family": "equestrian", "view": "equestrian"},
     "camps": {"label": "Camps", "group": "Programs", "family": "community", "view": "week"},
     "community": {"label": "Community", "group": "Community & groups", "family": "community", "view": "week"},

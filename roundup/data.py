@@ -461,7 +461,10 @@ def _find_ends(snap: "Snapshot") -> dict[str, date | None]:
             out[f"sf:{key}"] = sf_end or _last_day(ev, src == source)
     out["ski"] = max(skisync.sheet_days(ev), default=None)
     rows = snap.eq_rows
-    out["equestrian"] = _latest(rows["date"]) if rows is not None and "date" in rows else None
+    # The session sheet has one tab per Monday-to-Sunday week (TO CONFIRM with Equestrian), so it covers to the
+    # Sunday of its last week's tab, not only to that week's last lesson.
+    last = _latest(rows["date"]) if rows is not None and "date" in rows else None
+    out["equestrian"] = date.fromordinal(last.toordinal() - last.weekday() + 6) if last else None
     for key, frame in (("ski_volunteers", snap.ski_volunteers), ("ski_ce", snap.ski_ce)):
         out[key] = _latest(frame["date"]) if frame is not None and "date" in frame else None
     bookings, coverage = snap.ski_bookings, snap.ski_coverage
