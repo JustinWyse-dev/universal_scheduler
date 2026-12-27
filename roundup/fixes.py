@@ -200,22 +200,80 @@ BEST_FIT = "Best fit"
 USUAL_WHY = {needs.USUAL_YES: "usually works then", needs.USUAL_NO: "outside their weekly hours"}
 
 
-def _hours_words(hours: float, limit: float | None) -> str:
-    """'22 of 41 hours this week', '1 hour this week', '0 hours this week'."""
+# Who a person is and where they are, in words (rank_people's keys; owner question 1, decided Dec 23, 2026: for
+# a lesson, instructors by level, then the program's other staff, interns last as "Intern · assists").
+STATE_WORDS = {needs.AT_WORK: "Already at work", needs.BETWEEN: "Working that day, free then",
+               needs.OFF_SHIFT: "Not working that day"}
+ASSISTS = "assists"
+TEACH_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")  # bookings an instructor teaches: ranked by fit (needs.fit_key)
+# Fill this booking's Help line: how every list of who could do a booking is ordered.
+ORDER_WORDS = ("How we pick: qualified first (an instructor for a lesson, by level; for a ski lesson, checked off "
+               "for it), free for all of it, already at work, within their usual hours, the fewest hours this week, "
+               "My programs, then the booking's own program.")
+
+
+def teaches(ev) -> bool:
+    """Whether an instructor teaches the booking (a lesson, session, offering, group, camp or training), so its
+    people are ranked by fit (needs.fit_key): the booking's own type decides, so every list of who could do it, asked
+    for an instructor or for staff, names the same person first. A staff shift or a duty: False."""
+    return ev is not None and str(ev.get("event_type") or "") in TEACH_TYPES
+
+
+def role_words(role, level: str = "", *, lesson: bool = False) -> str:
+    """'Instructor · Level 3', 'Instructor' (no level on file), 'Group facilitator', 'Program specialist', and on a
+    lesson 'Intern · assists' (an intern assists; never a level)."""
+    r = str(role or "").strip()
+    if not r:
+        return ""
+    words = r[:1].upper() + r[1:]
+    if needs.role_tier(r) == needs.ASSISTS_TIER:
+        return f"{words} · {ASSISTS}" if lesson else words
+    return f"{words} · {level}" if level else words
+
+
+def _today() -> date:
+    """Utah's today (data.mountain_now), never the server's own date."""
+    from . import data
+    return data.mountain_now().date()
+
+
+def _level(levels: dict, sid: str) -> str:
+    lv = levels.get(sid, "")
+    return str(lv).strip() if lv is not None and not (isinstance(lv, float) and pd.isna(lv)) else ""
+
+
+def _hours_words(hours: float, limit: float | None, week_of: date | None = None, today: date | None = None) -> str:
+    """'22 of 41 hours this week', '1 hour this week', '0 hours this week'. The hours are the booking's week
+    (`week_of`, its Monday): a booking in another week than Utah's `today` says so, as the person's day panel does
+    (assistant.week_line): '22 of 41 hours in the week of Mon Dec 28'."""
     h = round(float(hours or 0.0), 1)
+    when = "this week"
+    if week_of is not None and today is not None and rules.week_start(today) != week_of:
+        when = f"in the week of {week_of:%a %b} {week_of.day}"
     if limit:
-        return f"{h:g} of {float(limit):g} hours this week"
-    return f"{h:g} hour{'' if h == 1 else 's'} this week"
+        return f"{h:g} of {float(limit):g} hours {when}"
+    return f"{h:g} hour{'' if h == 1 else 's'} {when}"
 
 
-def why_line(p: dict, limit: float | None = None) -> str:
-    """One person's place in the order, in plain words: 'At work and free · usually works then · 22 of 41 hours
-    this week' (`limit`: their weekly hour limit, rules.hour_limit, when they have one). For one of a ski lesson's
-    Who could cover, their week's lessons in place of hours: 'Not working that day (adds hours) · 1 equipment
-    lesson · 4 lessons this week'. Never a reason for time off: someone on it isn't listed at all."""
+def why_line(p: dict, limit: float | None = None, *, today: date | None = None) -> str:
+    """One person's place in the order, in plain words, led by who they are (rank_people's role_words): 'Instructor
+    · Level 3 · at work and free · usually works then · 22 of 41 hours this week' (`limit`: their weekly hour limit,
+    rules.hour_limit, else the person's own `limit`). The hours name the booking's week when it isn't Utah's this
+    week ('in the week of Mon Dec 28'; `today`: Utah's today, by default data.mountain_now). For one of a ski
+    lesson's Who could cover, their week's lessons in place of hours: 'Instructor · not working that day (adds
+    hours) · 1 equipment lesson · 4 lessons this week'. Never a reason for time off: someone on it isn't listed."""
+    week_of = p.get("week_of")
+    if week_of is not None and today is None:
+        today = _today()
+    if limit is None:
+        limit = p.get("limit")
     load = str(p.get("words") or "") if p.get("list") in SKI_LIST_ABOUT else \
-        _hours_words(p.get("hours_this_week") or 0.0, limit)
-    return " · ".join(x for x in (str(p.get("status") or ""), USUAL_WHY.get(p.get("usual") or "", ""), load) if x)
+        _hours_words(p.get("hours_this_week") or 0.0, limit, week_of, today)
+    who = str(p.get("role_words") or "")
+    status = str(p.get("status") or "")
+    if who and status:
+        status = status[:1].lower() + status[1:]
+    return " · ".join(x for x in (who, status, USUAL_WHY.get(p.get("usual") or "", ""), load) if x)
 
 
 def _limits(staff: pd.DataFrame) -> dict[str, float | None]:
@@ -234,7 +292,7 @@ def _buffers(ev: dict) -> tuple[int, int]:
 
 
 def rank_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, need: str = "instructor",
-                instead_of: str = "", mine=(), ski=None) -> list[dict]:
+                instead_of: str = "", mine=(), ski=None, today: date | None = None) -> list[dict]:
     """Who could do a booking, in the one order every list of them uses, so each names the same person first:
     Details' best fit (best_add) and its Free then table, Open needs' Who could cover, Someone called out (cover),
     Conflicts' swaps and adds (options, add_options) and the Assign form's Person picker.
@@ -243,17 +301,30 @@ def rank_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, n
     lists; else the program's staff pool, or its department's people) and free for the whole booking, its setup
     and takedown too, within the hour and days-off rules (needs.who_is_free). Never anyone on it, who said they
     can't make it (planning.declined_by, planning.decliners: offers.decliners without the store) or on time off,
-    and never a volunteer. Then needs.rank_key: already at work then, within their usual hours, the fewest hours
-    this week, My programs (`mine`), the booking's own department, name. A ski lesson keeps its lists' groups
-    (Same resort, Resort change, Call list), each in that order (skicover.cover_lists).
+    and never a volunteer. For a booking an instructor teaches (teaches: a lesson, session, offering, group, camp
+    or training), whoever is qualified to teach it first (needs.fit_key; owner question 1, Dec 23, 2026):
+    instructors, highest level first, then the program's other staff, interns last ("Intern · assists"). Then, and
+    for anything else (a staff shift, a duty) alone, needs.rank_key: already at work then, within their usual
+    hours, the fewest hours this week, My programs (`mine`), the booking's own department, name. A ski lesson keeps
+    its lists' groups (Same resort, Resort change, Call list), each in that order (skicover.cover_lists: its
+    qualification is the check-offs). Nobody is dropped for their role: everyone free is listed, in this order.
 
     Each person is needs.FREE_COLUMNS (plus a ski lesson's skischema.COVER_EXTRA) and `why` (why_line), `rank`
-    (their place, from 0) and `best` (True for the first: BEST_FIT). `instead_of`: whom they would take the
-    place of, whose department counts when the booking names no program. `need`: what the booking is short of,
-    "instructor" or "staff" (needs.KINDS); both draw on the same people today."""
+    (their place, from 0), `best` (True for the first: BEST_FIT), and in words and numbers for every list that
+    shows them: `level` (planning.levels, "" with none on file), `tier` (needs.role_tier: 0 an instructor, 1 the
+    program's other staff, 2 an intern), `role_words` ("Instructor · Level 3", "Intern · assists" on a lesson),
+    `assists` (an intern on a lesson), `state` (STATE_WORDS: "Already at work", ...), `hours` (this week's, as a
+    number), `limit` (their weekly hour limit, or None) and `week_of` (the Monday of the booking's week, whose
+    hours they are). `instead_of`: whom they would take the place of, whose department counts when the booking
+    names no program. `need`: what the booking is short of, "instructor" or "staff" (needs.KINDS); both draw on the
+    same people, and the booking's own type decides the order (teaches), so every list names the same person
+    first. `today`: Utah's today (by default data.mountain_now), for the hours' words."""
     if staff is None or staff.empty or ev is None:
         return []
     spec = _ski_spec(ev, ski)
+    lesson = teaches(ev)
+    levels = planning.levels(plans) if plans is not None else {}
+    start = pd.Timestamp(ev["start"])
     if spec is not None:
         found = _ski_people(ev, spec, events, staff, plans, ski)
     else:
@@ -263,14 +334,25 @@ def rank_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, n
         pool = pool[~pool["staff_id"].isin(list(out))]
         if pool.empty:
             return []
-        start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+        end = pd.Timestamp(ev["end"])
         free = needs.who_is_free(_week_of(events, start), pool, start, end, "", plans, buffers=_buffers(ev))
         home = str(ev.get("department") or "")
-        found = sorted(free.to_dict("records"),
-                       key=lambda p: needs.rank_key(p, mine, home if home != C.UNASSIGNED else ""))
+        found = sorted(({**p, "level": _level(levels, str(p["staff_id"]))} for p in free.to_dict("records")),
+                       key=lambda p: needs.fit_key(p, lesson=lesson, mine=mine,
+                                                   home=home if home != C.UNASSIGNED else ""))
     limits = _limits(staff)
-    return [{**p, "why": why_line(p, limits.get(str(p["staff_id"]))), "rank": float(i), "best": i == 0}
-            for i, p in enumerate(found)]
+    week_of = rules.week_start(start.date())
+    today = today or _today()
+    out = []
+    for i, p in enumerate(found):
+        sid = str(p["staff_id"])
+        level = str(p.get("level") or "") or _level(levels, sid)
+        tier = needs.role_tier(p.get("role"))
+        p = {**p, "level": level, "tier": tier, "role_words": role_words(p.get("role"), level, lesson=lesson),
+             "assists": lesson and tier == needs.ASSISTS_TIER, "state": STATE_WORDS.get(p.get("status"), ""),
+             "hours": float(p.get("hours_this_week") or 0.0), "limit": limits.get(sid), "week_of": week_of}
+        out.append({**p, "why": why_line(p, limits.get(sid), today=today), "rank": float(i), "best": i == 0})
+    return out
 
 
 def free_people(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, *, instead_of: str | None = None,
@@ -350,6 +432,7 @@ def left_out(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, free: s
     out = []
     for p in sorted(rest, key=lambda p: str(p["name"])):
         sid = p["staff_id"]
+        code, about = "", None
         if sid in said_no:
             why = SAID_NO
         else:
@@ -364,8 +447,39 @@ def left_out(ev: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, free: s
                     why = ON_TIME_OFF
                 why = why or ski_why
         if why:
-            out.append((p, why))
+            out.append(({**p, "state": _state_of(why, code, about)}, why))
     return out
+
+
+# Why someone is left out, in a short word for a list's row (left_out's `state`); the long why stays beside it.
+# Never a reason for time off or for not making a shift: only that it is so.
+SAID_NO_STATE = "Said they can't make it"
+TIME_OFF_STATE = "On time off"
+BUSY_STATE = "Busy then"
+NOT_CHECKED_STATE = "Not checked off for this lesson"
+DAY_OFF_STATE = "Needs a day off"
+NOT_ON_TEAM = "Not on this program's team"  # someone outside the booking's pool (the Assign form's Show everyone)
+
+
+def hours_state(limit) -> str:
+    """'Would go over 40 hours' (the person's own weekly limit; '1 hour' for one)."""
+    n = float(limit)
+    return f"Would go over {n:g} hour{'' if n == 1 else 's'}"
+
+
+def _state_of(why: str, code: str, about) -> str:
+    """left_out's short word for why someone isn't listed, from its long why and rules.why_not's code."""
+    if why == SAID_NO:
+        return SAID_NO_STATE
+    if why in (ON_TIME_OFF, skicover.ON_TIME_OFF):
+        return TIME_OFF_STATE
+    if why == skicover.NOT_CHECKED_OFF:
+        return NOT_CHECKED_STATE
+    if code == rules.NOT_FREE_HOURS:
+        return hours_state(about)
+    if code == rules.NOT_FREE_DAYS_OFF:
+        return DAY_OFF_STATE
+    return BUSY_STATE  # on another booking then, or booked elsewhere that day (a ski lesson)
 
 
 def _why_words(code: str, about, ev: dict) -> str:
@@ -387,15 +501,34 @@ def _why_words(code: str, about, ev: dict) -> str:
 SKI_LIST_ABOUT = {"same_resort": "", "resort_change": " (resort change)", "call_list": " (call list)"}
 
 
+def _week_words(p: dict, today: date | None = None) -> str:
+    """'this week', or 'in the week of Mon Dec 28' when the booking (the person's `week_of`, rank_people's) isn't
+    in Utah's this week (`today`, by default data.mountain_now)."""
+    week_of = p.get("week_of")
+    if week_of is None:
+        return "this week"
+    today = today or _today()
+    return "this week" if rules.week_start(today) == week_of else f"in the week of {week_of:%a %b} {week_of.day}"
+
+
+def hours_words(p: dict, *, today: date | None = None) -> str:
+    """One of rank_people's people's hours in words, the week named as why_line names it: '22 of 41 hours this
+    week', '7 hours in the week of Mon Dec 28' (for a list's own row: Who could cover, the Assign form's picker)."""
+    return _hours_words(p.get("hours_this_week") or 0.0, p.get("limit"), p.get("week_of"),
+                        (today or _today()) if p.get("week_of") is not None else None)
+
+
 def _about(p: dict) -> str:
     if p.get("words") and p.get("list") in SKI_LIST_ABOUT:  # one of a ski lesson's Who could cover (skicover)
         return f"{_first(p['name'])} has {p['words']}{SKI_LIST_ABOUT[p['list']]}"
     usual = {needs.USUAL_YES: ", usually works then", needs.USUAL_NO: ", outside their usual hours"}.get(p["usual"], "")
-    return f"{_first(p['name'])} has {_h(p['hours_this_week'])} this week{usual}"
+    who = f" ({p['role_words']})" if p.get("role_words") else ""
+    return f"{_first(p['name'])}{who} has {_h(p['hours_this_week'])} {_week_words(p)}{usual}"
 
 
-# "Sam has 3.5 h this week, usually works then" (Details' best fit says why with it); for a ski lesson's people,
-# their week's lessons: "Sam has 1 equipment lesson · 4 lessons this week (resort change)".
+# "Sam (Instructor · Level 3) has 3.5 h this week, usually works then" (Details' best fit says why with it; the
+# week named when it isn't this one, "in the week of Mon Dec 28"); for a ski lesson's people, their week's lessons:
+# "Sam has 1 equipment lesson · 4 lessons this week (resort change)".
 about = _about
 first_name = _first
 
