@@ -1,10 +1,22 @@
-"""Sales: spots there is room to sell, classes to push, groups to follow up and past groups to invite back.
+"""Sales: groups to follow up, spots there is room to sell, past groups to invite back and open times for groups.
 
-Everything comes from the snapshot (roundup/sales.py does the sums). Nothing here changes Salesforce:
-it says where the room is and who to call.
+Four tabs, each role's own first: Group reservations opens on Follow-ups, everyone else (Leadership too) on Open
+spots. Each tab's count is in its name ("Follow-ups (8)", "Open spots (141 spots)", "Invite back (6)"), and the open
+tab stays open when a count changes (it is kept by its name without the count). Only the open tab is worked out.
+
+Every open spot says whether it is staffed, worded for selling ("✕ No instructor yet: staff it before you push it",
+"! Needs 1 more staff", "✓ Ready", "? Staffing unknown"): the session's status for the booking (through its Outlook
+or sheet twin), and for a Salesforce ski lesson offering the ski sheet's lessons that half day
+(skisync.half_day_lessons), since Salesforce never lists an instructor. Chips over the list pick out the last-minute
+ones and each staffing kind. Lists are HTML rows that wrap (on a phone each row is a card), never a canvas table that
+cuts words; a row's name opens Details.
+
+Everything comes from the snapshot (roundup/sales.py does the sums). Nothing here changes Salesforce: it says where
+the room is and who to call. Never a price, a contact or a participant: follow-ups and leads name organizations.
 """
 from __future__ import annotations
 
+import html
 from datetime import timedelta
 
 import pandas as pd
@@ -14,12 +26,72 @@ from .. import catalog
 from .. import config as C
 from .. import data
 from .. import help as page_help
-from .. import rules, sales, ui
-from . import availability
+from .. import rules, sales, skisync, theme, ui
+from .. import words as words_mod
+from . import availability, chips
 
 PAGE = "sales"
 TEAM_PROGRAMS = ("Competition",)  # team training joined for a season, not sold by the day (TO CONFIRM)
-_STATUS = {"Open": "✔︎ Open", "Request only": "? Request", "Blocked": "✖ Blocked"}
+GROUP_KIND = "day group"  # what Open times for groups asks Booking's question for
+
+# The tabs, in order, by their names without counts. Group reservations opens on Follow-ups; everyone else on Open
+# spots. TAB_KEY holds the open tab's label; its name (the label without its count) is what stays open.
+FOLLOW, SPOTS, LEADS, TIMES = "Follow-ups", "Open spots", "Invite back", "Open times for groups"
+TABS = (FOLLOW, SPOTS, LEADS, TIMES)
+FIRST_TAB = {"Group reservations": FOLLOW}
+TAB_KEY = "sales_tab"
+
+PAGE_ROWS = 25  # open spots shown at first; "Show 25 more" adds as many again
+MORE_KEY = "sales_spots_shown"
+CHIPS = "sales_chips"  # chips.css styles the staffing pills under its key (st-key-sales_chips_pick)
+PICK_KEY = f"{CHIPS}_pick"
+SOON_KEY = "sales_soon"
+SOON = "soon"
+# Open times for groups: each block's answer in words. ✕ means No instructor only, so a block that can't take the
+# group is "Not open", in grey.
+_CELL = {"Open": "✓ Open", "Request only": "? By request", "Blocked": "Not open"}
+NOT_OPEN = _CELL["Blocked"]
+# The session's status -> the Sales chip kind.
+_KIND_OF = {theme.NO_INSTRUCTOR: sales.NO_INSTRUCTOR, theme.NEEDS: sales.NEED_PEOPLE, theme.READY: sales.READY,
+            theme.UNKNOWN: sales.UNKNOWN}
+# Each kind as views/chips.py names it (its words and its look).
+_CHIP_OF = {sales.NO_INSTRUCTOR: "no_instructor", sales.NEED_PEOPLE: "need_people", sales.UNKNOWN: "staffing_unknown",
+            sales.READY: "ready"}
+# The pill each kind is drawn in (ui's .rb-st-<name>, the cards' own look).
+_PILL = {sales.NO_INSTRUCTOR: "no_instructor", sales.NEED_PEOPLE: "needs", sales.READY: "ready",
+         sales.UNKNOWN: "unknown"}
+
+# No "<" anywhere in it (Streamlit drops a style block that has one).
+CSS = """
+.rb-sale-box { container:rb-sale / inline-size; }
+.rb-sale .rb-board .rb-name { white-space:normal; position:static; box-shadow:none; }
+.rb-sale.rb-board-wrap { max-height:none; overflow:visible; }
+.rb-sale .rb-st { border-radius:6px; font-size:.84rem; }
+.rb-sale .rb-sale-soon { display:inline-block; margin-top:.15rem; font-size:.78rem; font-weight:700;
+  color:var(--rb-heading); }
+.rb-sale .rb-sale-line { display:block; }
+.rb-sale .rb-sale-off { color:var(--rb-muted); }
+button.rb-sale-name { background:none; border:0; margin:0; padding:0; font:inherit; font-weight:700;
+  color:var(--rb-link); text-align:left; text-decoration:underline; text-underline-offset:.15em; cursor:pointer;
+  white-space:normal; }
+/* Too narrow for every column (a tablet with extra-large text, a phone): each row a card, its name first, the short
+   facts side by side where they fit (each at least 9rem, so extra-large text puts them one to a line). */
+@container rb-sale (max-width: 40rem) {
+  .rb-sale .rb-board, .rb-sale .rb-board tbody, .rb-sale .rb-board tbody th { display:block; width:100%; }
+  .rb-sale .rb-board thead { display:none; }
+  .rb-sale .rb-board tbody tr { display:flex; flex-wrap:wrap; border:1px solid var(--rb-border); border-radius:8px;
+    margin:0 0 .6rem; background:var(--rb-card); overflow:hidden; }
+  .rb-sale .rb-board tbody th { flex:1 1 100%; }
+  .rb-sale .rb-board td { display:block; width:auto; min-width:0; flex:1 1 9rem; border-bottom:none !important;
+    padding:.3rem .6rem .45rem !important; }
+  .rb-sale .rb-board td[data-label='Staffing'], .rb-sale .rb-board td[data-label='Next step'],
+  .rb-sale .rb-board td[data-label='Why now'] { flex-basis:100%; }
+  .rb-sale .rb-board tbody th { padding:.45rem .6rem .1rem !important; border-bottom:none !important; }
+  .rb-sale .rb-board td[data-label]::before { content:attr(data-label); display:block; font-size:.72rem;
+    font-weight:700; color:var(--rb-muted); letter-spacing:.03em; margin-bottom:.15rem; }
+  .rb-sale .rb-board td:empty { display:none; }
+}
+"""
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
@@ -40,13 +112,47 @@ def _look_further() -> None:
     st.session_state["sales_days"] = max(C.SALES_LOOK_AHEAD_DAYS)
 
 
+# ---------------------------------------------------------------------------
+# Tabs
+# ---------------------------------------------------------------------------
+def tab_name(label) -> str:
+    """'Open spots (141 spots)' -> 'Open spots': a tab's name without its count."""
+    text = str(label or "")
+    return next((t for t in TABS if text == t or text.startswith(f"{t} (")), "")
+
+
+def first_tab(role: str) -> str:
+    """The tab a role opens on: Group reservations Follow-ups; everyone else (Leadership too) Open spots."""
+    return FIRST_TAB.get(role, SPOTS)
+
+
+def tab_labels(follow: int, spots: int, leads: int | None) -> dict[str, str]:
+    """{name: label}: 'Follow-ups (8)', 'Open spots (141 spots)', 'Invite back (6)' (no count while past group
+    bookings aren't in the data), 'Open times for groups'."""
+    return {FOLLOW: f"{FOLLOW} ({follow})", SPOTS: f"{SPOTS} ({ui.plural(spots, 'spot')})",
+            LEADS: LEADS if leads is None else f"{LEADS} ({leads})", TIMES: TIMES}
+
+
+def _tabs(ctx: ui.Context, labels: dict[str, str]) -> dict[str, object]:
+    """The four tabs, the open one kept by its name: a count that changed since the last run (a longer look ahead)
+    names the same tab with its new count before the tabs draw, so the tab stays open."""
+    name = tab_name(st.session_state.get(TAB_KEY)) or first_tab(ctx.view.role)
+    st.session_state[TAB_KEY] = labels[name]
+    drawn = st.tabs(list(labels.values()), key=TAB_KEY, on_change="rerun")
+    return dict(zip(labels, drawn))
+
+
+# ---------------------------------------------------------------------------
+# The page
+# ---------------------------------------------------------------------------
 def render(ctx: ui.Context) -> None:
     page_help.title(PAGE, "Sales")
-    st.caption("Where there's room to sell, what to push and which groups to call. From the Salesforce offerings "
-               "and group bookings in the snapshot; nothing here changes Salesforce.")
+    st.caption("Which groups to call, where there's room to sell and what to push. From the Salesforce offerings "
+               "and group bookings in the latest data; nothing here changes Salesforce.")
+    st.html(f"<style>{CSS}</style>")
     today = ui.today(ctx)
     start = availability._now(ctx)  # what has already started can't be sold
-    top = st.columns([3, 2], vertical_alignment="bottom")
+    top = st.columns([3, 2], vertical_alignment="bottom") if not ui.is_phone() else (st.container(), st.container())
     days = top[0].segmented_control("Look ahead", C.SALES_LOOK_AHEAD_DAYS, default=14, key="sales_days",
                                     format_func=lambda d: f"Next {d} days", required=True) or 14
     teams = top[1].toggle("Include team programs", key="sales_teams",
@@ -58,40 +164,132 @@ def render(ctx: ui.Context) -> None:
     if not teams:
         offerings = offerings[~offerings["program"].isin(TEAM_PROGRAMS)]
     spots = sales.open_spots(offerings)
-    classes = sales.by_class(offerings)
     follow = sales.group_followups(events, start)
     history = _history(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode))
     leads = sales.group_leads(history, events, today)
 
-    soon = spots[spots["start"] < pd.Timestamp(today) + timedelta(days=C.SALES_LAST_MINUTE_DAYS)]
-    m = st.columns(4)
-    m[0].metric("Open spots", int(spots["spots_remaining"].sum()),
-                help=f"Spots left in {ui.plural(len(spots), 'Salesforce session')} in the next {days} days")
-    m[1].metric("Last-minute spots", int(soon["spots_remaining"].sum()),
-                help=f"Spots left in the next {ui.plural(C.SALES_LAST_MINUTE_DAYS, 'day')}: worth a quick push")
-    m[2].metric("Groups to follow up", len(follow), help="Group bookings ahead whose Salesforce stage needs a step")
-    m[3].metric("Past groups to invite back", len(leads) if not history.empty else "—",
-                help="Groups from the last two years with nothing booked now" if not history.empty
-                else "Past group bookings aren't in the snapshot yet")
-
-    # The lists take the full width so their columns show without scrolling sideways.
-    _open_spots(ctx, spots, days)
-    left, right = st.columns([3, 2], gap="large") if not ui.is_phone() else (st.container(), st.container())
-    with left:
-        _classes(classes)
-    with right:
-        _where(offerings)
-    _followups(follow)
-    _leads(history, leads, events, today)
-    _group_times(ctx, today, days, start)
-    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
+    labels = tab_labels(len(follow), int(spots["spots_remaining"].clip(lower=0).sum()),
+                        None if history.empty else len(leads))
+    tabs = _tabs(ctx, labels)
+    with tabs[FOLLOW]:
+        if tabs[FOLLOW].open:
+            _followups(follow)
+    with tabs[SPOTS]:
+        if tabs[SPOTS].open:
+            _open_spots(ctx, spots, days)
+            classes = sales.by_class(offerings)
+            with st.expander(f"Classes to push ({len(classes)})"):
+                _classes(classes)
+            with st.expander("Where the room is"):
+                _where(offerings)
+    with tabs[LEADS]:
+        if tabs[LEADS].open:
+            _leads(history, leads, events, today)
+    with tabs[TIMES]:
+        if tabs[TIMES].open:
+            _group_times(ctx, today, days, start)
+    ui.board_clicks(PAGE)  # once: a row's name (and a person's day in the Assign pop-up) opens Details
     ui.show_details(ctx, PAGE)
 
 
-def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
-    ui.section("Open spots")
+# ---------------------------------------------------------------------------
+# HTML rows that wrap
+# ---------------------------------------------------------------------------
+def _name_button(text: str, ids, heading: str) -> str:
+    return (f"<button type='button' class='rb-sale-name'{ui.open_attr(ids, heading)}>"
+            f"{html.escape(ui.keep_together(text))}</button>")
+
+
+def rows_html(label: str, heads: tuple[str, ...], rows: list[list[str]]) -> str:
+    """An HTML table that wraps (an rb-board): the first cell of each row names it (already HTML), every other cell
+    keeps its column's name for the card layout (a phone, or a box too narrow for every column)."""
+    body = []
+    for cells in rows:
+        first, rest = cells[0], cells[1:]
+        body.append(f"<tr><th scope='row' class='rb-name'>{first}</th>"
+                    + "".join(f"<td data-label='{html.escape(h)}'>{c}</td>" for h, c in zip(heads[1:], rest))
+                    + "</tr>")
+    return (f"<div class='rb-sale-box'><div class='rb-board-wrap rb-sale' role='region' "
+            f"aria-label=\"{html.escape(label)}\" tabindex='0'><table class='rb-board'>"
+            f"<caption class='rb-sr'>{html.escape(label)}</caption><thead><tr>"
+            + "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in heads)
+            + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div></div>")
+
+
+def _text(value) -> str:
+    if value is None or value == "" or (not isinstance(value, str) and pd.isna(value)):
+        return ""
+    return html.escape(ui.keep_counts(str(value)))
+
+
+# ---------------------------------------------------------------------------
+# Open spots
+# ---------------------------------------------------------------------------
+def staffing(ctx: ui.Context, ev, sheet: pd.DataFrame, memo: dict) -> tuple[str, str]:
+    """(kind, words) for an open spot. A Salesforce ski lesson offering: the ski sheet's lessons that half day
+    (skisync.half_day_lessons, worked out once per half day in `memo`). Anything else: the session's status, through
+    its twin (the Outlook or sheet row that shows it: ctx.twin_of), worded for selling."""
+    if skisync.is_lesson_offering(ev):
+        key = skisync.key_for(ev)
+        if key not in memo:
+            memo[key] = skisync.half_day_lessons(ev, sheet)
+        return sales.ski_staffing(memo[key], key[1])
+    kept = ctx.kept_ids([ev["event_id"]])[0]
+    status = ctx.status(ctx.by_id.get(kept) or ev)
+    kind = _KIND_OF.get(status.key, sales.UNKNOWN) if status.applies else sales.UNKNOWN
+    return kind, sales.staffing_words(kind, status.label)
+
+
+def staffing_html(kind: str, text: str) -> str:
+    """The staffing in its cards' pill: the mark, then the words (never color alone)."""
+    return (f"<span class='rb-st rb-st-{_PILL[kind]}'><span aria-hidden='true'>{sales.STAFFING_MARKS[kind]}</span>"
+            f" {html.escape(text)}</span>")
+
+
+def spot_rows(ctx: ui.Context, spots: pd.DataFrame) -> pd.DataFrame:
+    """The open spots with their staffing: columns kind and staffing (words) added, soonest first."""
     if spots.empty:
-        today = ui.today(ctx)
+        return spots.assign(kind=pd.Series(dtype=str), staffing=pd.Series(dtype=str))
+    sheet = ctx.snap.events[ctx.snap.events["source"] == "ski_schedule"]
+    memo: dict = {}
+    found = [staffing(ctx, ev, sheet, memo) for ev in spots.to_dict("records")]
+    return spots.assign(kind=[k for k, _w in found], staffing=[w for _k, w in found])
+
+
+def _spots_html(ctx: ui.Context, shown: pd.DataFrame, soon: pd.Timestamp) -> str:
+    rows = []
+    for ev in shown.to_dict("records"):
+        name = words_mod.title(ev) or str(ev.get("title") or "")
+        when = _when(pd.Timestamp(ev["start"]))
+        heading = f"{name} · {when}"
+        cap, left = ev.get("capacity"), ev.get("spots_remaining")
+        spots_left = (f"{int(left)} of {int(cap)} left" if pd.notna(cap) and cap else
+                      f"{ui.plural(int(left), 'spot')} left")
+        when_html = html.escape(ui.keep_together(when))
+        if pd.Timestamp(ev["start"]) < soon:
+            when_html += "<span class='rb-sale-line rb-sale-soon'>Last-minute</span>"
+        rows.append([_name_button(name, [ev["event_id"]], heading), when_html, _text(spots_left),
+                     staffing_html(ev["kind"], ev["staffing"]), _text(ev.get("program"))])
+    return rows_html("Open spots", ("Class", "When", "Spots left", "Staffing", "Program"), rows)
+
+
+def _show_more() -> None:
+    st.session_state[MORE_KEY] = int(st.session_state.get(MORE_KEY, PAGE_ROWS)) + PAGE_ROWS
+
+
+def _show_all_spots() -> None:
+    st.session_state[PICK_KEY] = []
+    st.session_state[SOON_KEY] = []
+
+
+def _chip_label(kind: str, n: int) -> str:
+    """'✕ 1 needs an instructor', '! 3 need people', '? 2 staffing unknown', '✓ 4 ready' (the chips' own words)."""
+    return chips.label(_CHIP_OF[kind], n)
+
+
+def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
+    today = ui.today(ctx)
+    if spots.empty:
         # upcoming_offerings keeps starts before today + days, so the last day looked at is the day before.
         page_help.empty(f"No open spots from {page_help.dates(today, today + timedelta(days=days - 1))}.",
                         "Every Salesforce session then is full, or none is on. Look further ahead for room to sell.")
@@ -102,90 +300,101 @@ def _open_spots(ctx: ui.Context, spots: pd.DataFrame, days: int) -> None:
     programs = sorted(spots["program"].replace("", pd.NA).dropna().unique())
     picked = st.pills("Programs", programs, selection_mode="multi", key="sales_progs",
                       help="Pick programs to narrow the list; none picked shows all") or programs
-    shown = spots[spots["program"].isin(picked) | (spots["program"] == "")]
-    soon = pd.Timestamp(ui.today(ctx)) + timedelta(days=C.SALES_LAST_MINUTE_DAYS)
-    table = pd.DataFrame({
-        "When": shown["start"].apply(_when),
-        "Spots left": shown["spots_remaining"].astype(int),
-        "Class": shown["title"],
-        "Booked": [f"{int(b)} of {int(c)}" for b, c in zip(shown["booked"].fillna(0), shown["capacity"].fillna(0))],
-        "Soon": ["Last-minute" if s < soon else "" for s in shown["start"]],
-        "Program": shown["program"],
-    })
-    ui.event_table(table, shown["event_id"], key="sales_spots", page=PAGE, headings=shown["title"],
-                   height=min(390, 38 + 35 * len(table)), column_config={
-                       "Spots left": st.column_config.NumberColumn("Spots left", width="small"),
-                       "Class": st.column_config.TextColumn("Class", width="large"),
-                       "Booked": st.column_config.TextColumn("Booked", width="small"),
-                   })
-    ui.downloads(shown, ctx, "open-spots", "sales_spots")
+    spots = spot_rows(ctx, spots[spots["program"].isin(picked) | (spots["program"] == "")])
+    soon = pd.Timestamp(today) + timedelta(days=C.SALES_LAST_MINUTE_DAYS)
+    last_minute = spots["start"] < soon
+    counts = spots["kind"].value_counts().to_dict()
+    kinds = [k for k in sales.STAFFING_KINDS if counts.get(k)]
+    st.session_state[PICK_KEY] = [k for k in (st.session_state.get(PICK_KEY) or []) if k in kinds]
+    st.html(chips.css(CHIPS, [_CHIP_OF[k] for k in kinds], phone=ui.is_phone()))
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"{CHIPS}_row"):
+        st.pills("Last-minute", [SOON], selection_mode="multi", key=SOON_KEY, label_visibility="collapsed",
+                 format_func=lambda _s: f"Last-minute (next {ui.plural(C.SALES_LAST_MINUTE_DAYS, 'day')}) · "
+                                        f"{int(last_minute.sum())}",
+                 help="Sessions in the next few days: worth a quick push.")
+        st.pills("Staffing", kinds, selection_mode="multi", key=PICK_KEY, label_visibility="collapsed",
+                 format_func=lambda k: _chip_label(k, int(counts.get(k, 0))))
+        if st.session_state.get(PICK_KEY) or st.session_state.get(SOON_KEY):
+            st.button("Show all", key="sales_chips_all", type="tertiary", on_click=_show_all_spots,
+                      icon=":material/close:", help="Show every open spot again.")
+    shown = spots
+    if st.session_state.get(SOON_KEY):
+        shown = shown[last_minute]
+    if st.session_state.get(PICK_KEY):
+        shown = shown[shown["kind"].isin(st.session_state[PICK_KEY])]
+    if shown.empty:
+        st.info("No open spot matches the chips picked.")
+        return
+    limit = max(PAGE_ROWS, int(st.session_state.get(MORE_KEY, PAGE_ROWS)))
+    st.markdown(_spots_html(ctx, shown.head(limit), soon), unsafe_allow_html=True)
+    if len(shown) > limit:
+        st.button(f"Show {min(PAGE_ROWS, len(shown) - limit)} more", key="sales_spots_more", on_click=_show_more,
+                  icon=":material/expand_more:",
+                  help=f"{ui.plural(len(shown) - limit, 'more open session')} after these.")
+    ui.downloads(shown.drop(columns=["kind", "staffing"]), ctx, "open-spots", "sales_spots")
+
+
+# ---------------------------------------------------------------------------
+# Classes to push and where the room is (closed parts at the end of Open spots)
+# ---------------------------------------------------------------------------
+_ADVICE_ICONS = {sales.PUSH: "campaign", sales.ADD: "add_circle", sales.ON_TRACK: "check_circle"}
 
 
 def _classes(classes: pd.DataFrame) -> None:
-    ui.section("Classes to push")
     if classes.empty:
         st.info("No Salesforce sessions in this period.")
         return
     st.caption(f":material/campaign: **Push**: under {C.SALES_PUSH_BELOW:.0%} booked with room left. "
                ":material/add_circle: **Add a session**: a waitlist, or most sessions full. "
                ":material/check_circle: **On track**: the rest.")
-    table = pd.DataFrame({
-        "Advice": classes["advice"],
-        "Spots left": classes["left"],
-        "Booked": classes["fill"],
-        "Class": classes["title"],
-        "Sessions": classes["sessions"],
-        "Waitlisted": classes["waitlisted"],
-        "Next open": classes["next_open"].apply(lambda t: _day(t) if pd.notna(t) else "Full"),
-    })
-    ui.event_table(table, classes["event_ids"], key="sales_classes", page=PAGE, headings=classes["title"],
-                   hint="Tick a row to see its sessions.", height=min(390, 38 + 35 * len(table)), column_config={
-                       "Spots left": st.column_config.NumberColumn("Spots left", width="small"),
-                       "Booked": st.column_config.ProgressColumn("Booked", min_value=0, max_value=1, format="percent",
-                                                                 width="small",
-                                                                 help="Share of the spots in the period that are taken"),
-                       "Class": st.column_config.TextColumn("Class", width="medium"),
-                       "Waitlisted": st.column_config.NumberColumn("Waitlisted", help="People on a waitlist"),
-                   })
+    rows = []
+    for c in classes.to_dict("records"):
+        name = words_mod.title({"title": c["title"]}) or str(c["title"])
+        nxt = _day(c["next_open"]) if pd.notna(c["next_open"]) else "Full"
+        rows.append([_name_button(name, c["event_ids"], f"{name} · {ui.plural(c['sessions'], 'session')}"),
+                     _text(c["advice"]), _text(f"{c['left']} of {c['spots']} left"),
+                     _text(f"{c['fill']:.0%} booked"), _text(c["sessions"]),
+                     _text(c["waitlisted"] if c["waitlisted"] else "None"), _text(nxt)])
+    st.markdown(rows_html("Classes to push", ("Class", "Advice", "Spots left", "Booked", "Sessions", "Waitlisted",
+                                              "Next open"), rows), unsafe_allow_html=True)
 
 
 def _where(offerings: pd.DataFrame) -> None:
-    ui.section("Where the room is")
     st.caption("Spots left in every class, by weekday: the half days to advertise.")
-    st.dataframe(sales.room_by_half_day(offerings), hide_index=True, column_config={
-        "Morning": st.column_config.NumberColumn("Morning spots"),
-        "Afternoon": st.column_config.NumberColumn("Afternoon spots"),
-    })
+    room = sales.room_by_half_day(offerings)
+    if room.empty:
+        st.info("No spots left in this period.")
+        return
+    st.markdown(ui.table_html(room.rename(columns={"Morning": "Morning spots", "Afternoon": "Afternoon spots"}),
+                              "Where the room is"), unsafe_allow_html=True)
 
 
+# ---------------------------------------------------------------------------
+# Follow-ups and Invite back
+# ---------------------------------------------------------------------------
 def _followups(follow: pd.DataFrame) -> None:
-    ui.section("Groups to follow up")
     if follow.empty:
         st.info("No group booking ahead is waiting on a step from sales.")
         return
-    table = pd.DataFrame({
-        "Date": follow["start"].apply(_day),
-        "Group": follow["group_name"],
-        "Stage": follow["stage"],
-        "Next step": follow["step"],
-        "People": follow["booked"].apply(lambda n: f"about {int(n)}" if pd.notna(n) else ""),
-        "Program": follow["program"],
-    })
-    ui.event_table(table, follow["event_id"], key="sales_follow", page=PAGE, headings=follow["group_name"],
-                   height=min(390, 38 + 35 * len(table)), column_config={
-                       "Group": st.column_config.TextColumn("Group", width="medium"),
-                       "Next step": st.column_config.TextColumn("Next step", width="large"),
-                   })
+    rows = []
+    for g in follow.to_dict("records"):
+        name = str(g.get("group_name") or "")
+        date_words = _day(g["start"])
+        people = f"about {int(g['booked'])}" if pd.notna(g.get("booked")) else ""
+        rows.append([_name_button(name, [g["event_id"]], f"{name} · {date_words}"), _text(date_words),
+                     _text(g.get("stage")), html.escape(str(g.get("step") or "")), _text(people),
+                     _text(g.get("program"))])
+    st.markdown(rows_html("Groups to follow up", ("Group", "Date", "Stage", "Next step", "People", "Program"), rows),
+                unsafe_allow_html=True)
     st.caption("The stage is the Salesforce opportunity's. Next steps are suggestions, to be confirmed with the "
                "group reservations team.")
 
 
 def _leads(history: pd.DataFrame, leads: pd.DataFrame, events: pd.DataFrame, today) -> None:
-    ui.section("Past groups to invite back")
     if history.empty:
-        st.info("Past group bookings aren't in the snapshot yet. Run /refresh-data in Claude Code to pull them: "
-                "two years of Salesforce group bookings (the organization, date, program and group size; no "
-                "revenue, contacts or participants).")
+        st.info("Past group bookings aren't in the data yet. The Roundup administrator brings them in with the next "
+                "refresh: two years of Salesforce group bookings (the organization, date, program and group size; "
+                "no revenue, contacts or participants).")
         return
     back, total = sales.returning(history, events, today)
     st.caption(f"{back} of {ui.plural(total, 'group')} from the last {C.SALES_LEAD_YEARS} years "
@@ -197,41 +406,45 @@ def _leads(history: pd.DataFrame, leads: pd.DataFrame, events: pd.DataFrame, tod
     table = pd.DataFrame({
         "Group": leads["group_name"],
         "Why now": leads["why"],
-        "Usually": leads["programs"],
+        "Usually books": leads["programs"],
         "Usual size": leads["usual_size"],
         "Last came": leads["last_visit"].apply(lambda t: f"{_day(t)}, {pd.Timestamp(t).year}"),
         "Visits": leads["visits"],
     })
-    st.dataframe(table, hide_index=True, height=min(390, 38 + 35 * len(table)), column_config={
-        "Group": st.column_config.TextColumn("Group", width="medium"),
-        "Why now": st.column_config.TextColumn("Why now", width="medium"),
-        "Usually": st.column_config.TextColumn("Usually books", width="medium"),
-        "Usual size": st.column_config.NumberColumn("Usual size", help="Middle group size over their visits"),
-        "Visits": st.column_config.NumberColumn("Visits", help=f"Days they came in the last {C.SALES_LEAD_YEARS} years"),
-    })
+    rows = [[f"<strong>{html.escape(str(r['Group']))}</strong>", html.escape(str(r["Why now"])),
+             html.escape(str(r["Usually books"])),
+             _text(int(r["Usual size"])) if pd.notna(r["Usual size"]) else "",
+             _text(r["Last came"]), _text(r["Visits"])] for r in table.to_dict("records")]
+    st.markdown(rows_html("Past groups to invite back", tuple(table.columns), rows), unsafe_allow_html=True)
     st.download_button("Download CSV", table.to_csv(index=False).encode("utf-8"), file_name="roundup-invite-back.csv",
                        mime="text/csv", key="sales_leads_csv", on_click="ignore")
 
 
+# ---------------------------------------------------------------------------
+# Open times for groups
+# ---------------------------------------------------------------------------
+def _grey_not_open(value) -> str:
+    return f"color: {ui.pal()['muted']}" if value == NOT_OPEN else ""
+
+
 def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
-    ui.section("Open times for groups")
-    st.caption("Time blocks where a new group could go: staff, rooms and equipment checked the same way as on "
-               "Booking. It only suggests times; nothing is booked.")
+    st.caption(f"Time blocks where a new group could go ({words_mod.kind(GROUP_KIND).lower()}): staff, rooms and "
+               "equipment checked the same way as on Booking. It only suggests times; nothing is booked.")
     codes = list(C.PROGRAMS)
-    c = st.columns([2, 1, 1])
+    c = st.columns([2, 1, 1]) if not ui.is_phone() else (st.container(), st.container(), st.container())
     code = c[0].selectbox("Program", codes, index=codes.index("IC") if "IC" in codes else 0, key="sales_gt_prog",
                           format_func=lambda k: f"{C.PROGRAMS[k]['name']} ({k})")
     size = c[1].number_input("Group size", min_value=1, max_value=200, value=10, step=1, key="sales_gt_size")
     support = c[2].selectbox("Support level", C.SUPPORT_LEVELS, index=min(1, len(C.SUPPORT_LEVELS) - 1),
-                             key="sales_gt_support")
+                             key="sales_gt_support", format_func=words_mod.support)
     lo, hi = ui.covered_dates(ctx)
     first, last = max(today, lo), min(today + timedelta(days=days - 1), hi)
     if first > last:
-        st.info("The snapshot doesn't cover these days.")
+        st.info("The latest data doesn't cover these days.")
         return
     key, snap, plans = availability._schedule(ctx)  # Roundup's plans in, as on Booking
     found = availability._find(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code, int(size),
-                               support, "day group", catalog.overrides_key(), _snap=snap, _plans=plans)
+                               support, GROUP_KIND, catalog.overrides_key(), _snap=snap, _plans=plans)
     if not found.empty:
         found = found[found["start"] >= now]  # a block that has already started can't be offered
     if found.empty:
@@ -241,12 +454,22 @@ def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
         st.info(ui.keep_together(f"{season} Pick another program."))
         return
     n_open = int((found["status"] == "Open").sum())
-    grid = found.assign(Day=found["date"].apply(_day), cell=found["status"].map(_STATUS))
-    order = list(dict.fromkeys(grid["block"]))
-    pivot = grid.pivot_table(index=["date", "Day"], columns="block", values="cell", aggfunc="first").reset_index()
-    pivot = pivot.sort_values("date").drop(columns="date")[["Day", *[b for b in order if b in pivot.columns]]]
-    st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. ✔︎ open, "
-               "? only on request, ✖ blocked: Booking → Find a time says why.")
-    st.dataframe(pivot.fillna(""), hide_index=True, height=min(520, 38 + 35 * len(pivot)))
+    st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. ✓ open, "
+               "? by request, Not open (in grey): Booking → Find a time says why.")
+    grid_html = getattr(availability, "grid_html", None)  # Booking's one picture, once it has it
+    drawn = False
+    if callable(grid_html):
+        try:
+            st.markdown(grid_html(found), unsafe_allow_html=True)
+            drawn = True
+        except TypeError:  # another shape than this page asks for: its own grid below
+            drawn = False
+    if not drawn:
+        grid = found.assign(Day=found["date"].apply(_day), cell=found["status"].map(_CELL))
+        order = list(dict.fromkeys(grid["block"]))
+        pivot = grid.pivot_table(index=["date", "Day"], columns="block", values="cell", aggfunc="first").reset_index()
+        pivot = pivot.sort_values("date").drop(columns="date")[["Day", *[b for b in order if b in pivot.columns]]]
+        pivot = pivot.fillna("")
+        st.dataframe(pivot.style.map(_grey_not_open), hide_index=True, height=min(520, 38 + 35 * len(pivot)))
     if "availability" in ui.PAGES:
         st.page_link(ui.PAGES["availability"], label="Plan a group on Booking", icon=":material/event_available:")

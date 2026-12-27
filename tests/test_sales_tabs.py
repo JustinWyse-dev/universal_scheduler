@@ -1,0 +1,235 @@
+"""Sales' tabs, each role's own first, and every open spot's staffing (roundup/views/sales.py, roundup/sales.py,
+skisync.half_day_staffing). Invented rows and the committed sample only."""
+from __future__ import annotations
+
+import html
+import re
+from datetime import datetime
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from roundup import config as C
+from roundup import data, readiness, sales, skisync
+from roundup.views import sales as sales_view
+from tests.conftest import ev, events
+from tests.test_pages import RUNNER, errors
+
+WED = "2026-12-09"
+
+
+@pytest.fixture(autouse=True)
+def sample_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")  # never real data
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+
+
+def _open(monkeypatch, role: str, at_time: str = "2026-12-09 08:00", **state) -> AppTest:
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime.fromisoformat(at_time))
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "sales")
+    at = AppTest.from_file(RUNNER, default_timeout=240)
+    at.session_state["view_role"] = role
+    for k, v in state.items():
+        at.session_state[k] = v
+    return at.run()
+
+
+def _plain(text: str) -> str:
+    """HTML as the words a person reads: tags out, entities and no-break spaces as plain spaces."""
+    words = html.unescape(re.sub(r"<[^>]+>", " ", str(text))).replace("\u00a0", " ").replace("\u2060", "")
+    return re.sub(r"\s+", " ", words).strip()
+
+
+def _boards(at: AppTest, label: str) -> list[str]:
+    return [m.value for m in at.markdown if f'aria-label="{label}"' in m.value]
+
+
+def _cells(board: str, column: str) -> list[str]:
+    return [_plain(c) for c in re.findall(rf"<td data-label='{column}'>(.*?)</td>", board, flags=re.S)]
+
+
+# a. and b. ------------------------------------------------------------------------------------------------------
+def test_the_tabs_come_in_order_with_their_counts(monkeypatch):
+    at = _open(monkeypatch, "Leadership")
+    assert errors(at) == []
+    labels = [t.label for t in at.tabs]
+    assert [sales_view.tab_name(t) for t in labels] == ["Follow-ups", "Open spots", "Invite back",
+                                                        "Open times for groups"]
+    assert labels[0].startswith("Follow-ups (") and labels[1].startswith("Open spots (")
+    assert labels[1].endswith(" spots)") and labels[2].startswith("Invite back (")
+    assert labels[3] == "Open times for groups"
+
+
+@pytest.mark.parametrize("role,first", [("Group reservations", "Follow-ups"), ("Leadership", "Open spots")])
+def test_each_role_opens_on_its_own_tab(monkeypatch, role, first):
+    at = _open(monkeypatch, role)
+    assert errors(at) == []
+    assert sales_view.tab_name(at.session_state[sales_view.TAB_KEY]) == first
+    if first == "Follow-ups":
+        assert _boards(at, "Groups to follow up") and not _boards(at, "Open spots")
+    else:
+        assert _boards(at, "Open spots") and not _boards(at, "Groups to follow up")
+
+
+def test_tab_names_lose_only_their_counts():
+    assert sales_view.tab_name("Open spots (141 spots)") == "Open spots"
+    assert sales_view.tab_name("Follow-ups (8)") == "Follow-ups"
+    assert sales_view.tab_name("Open times for groups") == "Open times for groups"
+    assert sales_view.tab_name("Something else") == ""
+    assert sales_view.tab_labels(8, 1, None) == {"Follow-ups": "Follow-ups (8)", "Open spots": "Open spots (1 spot)",
+                                                "Invite back": "Invite back",
+                                                "Open times for groups": "Open times for groups"}
+
+
+# c. --------------------------------------------------------------------------------------------------------------
+class _Ctx:
+    """The little of ui.Context staffing() reads: twins, rows by id and the session's status."""
+
+    def __init__(self, rows: list[dict], twin_of: dict[str, str]):
+        self.by_id = {r["event_id"]: r for r in rows}
+        self.twin_of = twin_of
+
+    def kept_ids(self, ids):
+        return list(dict.fromkeys(self.twin_of.get(i, i) for i in ids))
+
+    def status(self, row):
+        return readiness.status_of(row)
+
+
+def test_an_open_spot_with_nobody_teaching_says_staff_it_before_you_push_it():
+    offering = ev("AR - Sample Archery Class", event_id="sf-1", source="portal", event_type="offering",
+                  capacity=8, booked=2, spots_remaining=6)
+    twin = ev("AR - Sample Archery Class", event_id="ol-1", notes="NOT STAFFED", event_type="session")
+    rows = events(offering, twin).to_dict("records")
+    ctx = _Ctx(rows, {"sf-1": "ol-1"})
+    kind, words = sales_view.staffing(ctx, rows[0], events(offering).iloc[0:0], {})
+    assert kind == sales.NO_INSTRUCTOR
+    assert _plain(sales_view.staffing_html(kind, words)) == "✕ No instructor yet: staff it before you push it"
+    staffed = events(offering, {**twin, "notes": "", "staff": ["pat"]}).to_dict("records")
+    assert sales_view.staffing(_Ctx(staffed, {"sf-1": "ol-1"}), staffed[0], events(offering).iloc[0:0], {}) == \
+        (sales.READY, "Ready")
+
+
+def test_staffing_words_for_selling():
+    assert sales.staffing_words(sales.NEED_PEOPLE, "Needs 1 more staff") == "Needs 1 more staff"
+    assert sales.staffing_words(sales.UNKNOWN) == "Staffing unknown"
+    assert sales.ski_staffing((3, 0), "AM") == (sales.READY, "Ready: 3 lessons on the ski sheet this morning, "
+                                                             "each with an instructor")
+    assert sales.ski_staffing((3, 1), "AM") == (sales.NO_INSTRUCTOR,
+                                                "No instructor yet on 1 of 3 sheet lessons this morning")
+    assert sales.ski_staffing(None, "PM")[0] == sales.UNKNOWN
+    assert sales.ski_staffing((0, 0), "PM") == (sales.UNKNOWN,
+                                                "Staffing unknown: no lessons on the ski sheet this afternoon")
+
+
+# d. --------------------------------------------------------------------------------------------------------------
+def _ski_offering(clock: str = "09:00") -> dict:
+    return ev("Ski & Snowboard Single Lesson", event_id=f"sf-ski-{clock}", start=f"{WED} {clock}",
+              end=f"{WED} 11:00", source="portal", department="Ski & Snowboard", event_type="offering",
+              program_code="SKI", capacity=4, booked=2, spots_remaining=2)
+
+
+def _lesson(who: str, clock: str, staff: list[str], notes: str = "") -> dict:
+    return ev(f"Ski lesson · {who}", start=f"{WED} {clock}", end=f"{WED} 11:30", source="ski_schedule",
+              department="Ski & Snowboard", event_type="individual lesson", program_code="", staff=staff,
+              notes=notes)
+
+
+def test_half_day_staffing_reads_the_ski_sheets_lessons_that_half_day():
+    offering = _ski_offering()
+    staffed = [_lesson("A.B.", "09:00", ["pat"]), _lesson("C.D.", "10:00", ["sam"])]
+    afternoon_gap = _lesson("E.F.", "13:00", [], "NOT STAFFED")
+    ready = events(offering, *staffed, afternoon_gap)
+    row = ready.iloc[0].to_dict()
+    assert skisync.half_day_staffing(row, ready) == "ready"  # the afternoon's gap is another half day
+    assert skisync.half_day_lessons(row, ready) == (2, 0)
+
+    short = events(offering, staffed[0], _lesson("C.D.", "10:00", [], "NOT STAFFED"))
+    assert skisync.half_day_staffing(short.iloc[0].to_dict(), short) == "none"
+    assert skisync.half_day_lessons(short.iloc[0].to_dict(), short) == (2, 1)
+
+    nothing_then = events(offering, afternoon_gap)  # the sheet reaches the day, with no lessons that morning
+    assert skisync.half_day_staffing(nothing_then.iloc[0].to_dict(), nothing_then) == "unknown"
+    alone = events(offering)  # the sheet doesn't reach the day
+    assert skisync.half_day_staffing(alone.iloc[0].to_dict(), alone) == "unknown"
+    assert skisync.half_day_lessons(alone.iloc[0].to_dict(), alone) is None
+
+
+def test_a_ski_offering_on_the_page_agrees_with_the_ski_sheet(monkeypatch):
+    """The sample's Thursday morning has one sheet lesson with no instructor: its Salesforce ski offerings say so,
+    in the same counts skisync works out."""
+    at = _open(monkeypatch, "Leadership")
+    assert errors(at) == []
+    [board] = _boards(at, "Open spots")
+    rows = re.findall(r"<tr>(.*?)</tr>", board, flags=re.S)[1:]
+    snap = data.load_snapshot("sample")
+    thursday = [_plain(r) for r in rows if "Thu Dec 10 · 9:00 AM" in _plain(r) and "Ski" in _plain(r)]
+    assert thursday
+    offer = snap.events[(snap.events["source"] == "portal") & (snap.events["department"] == "Ski & Snowboard")
+                        & (snap.events["start"] == "2026-12-10 09:00")].iloc[0].to_dict()
+    lessons, short = skisync.half_day_lessons(offer, snap.events)
+    assert short  # the sample plants a lesson with no instructor that morning
+    assert all(f"✕ No instructor yet on {short} of {lessons} sheet lessons this morning" in r for r in thursday)
+
+
+# e. --------------------------------------------------------------------------------------------------------------
+def test_a_count_that_changes_keeps_the_open_tab(monkeypatch):
+    at = _open(monkeypatch, "Group reservations")
+    labels = {sales_view.tab_name(t.label): t.label for t in at.tabs}
+    at.session_state[sales_view.TAB_KEY] = labels["Open spots"]  # a click on Open spots
+    at.run()
+    assert _boards(at, "Open spots")
+    before = at.session_state[sales_view.TAB_KEY]
+    at.button_group(key="sales_days").set_value(28).run()  # a longer look ahead: more spots
+    assert errors(at) == []
+    after = at.session_state[sales_view.TAB_KEY]
+    assert after != before and after.startswith("Open spots (")
+    assert _boards(at, "Open spots") and not _boards(at, "Groups to follow up")
+
+
+# f. --------------------------------------------------------------------------------------------------------------
+def test_open_times_for_groups_say_not_open_and_support_in_words(monkeypatch):
+    at = _open(monkeypatch, "Group reservations", **{sales_view.TAB_KEY: "Open times for groups"})
+    assert errors(at) == []
+    support = at.selectbox(key="sales_gt_support")
+    assert "Level II · some support" in support.options and support.value == "II"
+    grid = next(d.value for d in at.dataframe if "Day" in d.value.columns)
+    cells = {str(v) for v in grid.drop(columns="Day").to_numpy().ravel()}
+    assert "✖ Blocked" not in cells and "✔︎ Open" not in cells and "? Request" not in cells
+    assert cells - {""} <= {"✓ Open", "? By request", "Not open"}
+    assert "✓ Open" in cells
+    assert sales_view._CELL["Blocked"] == "Not open"
+    assert sales_view._grey_not_open("Not open") and not sales_view._grey_not_open("✓ Open")
+
+
+# g. --------------------------------------------------------------------------------------------------------------
+def test_open_spots_are_rows_that_wrap_never_a_canvas_table(monkeypatch):
+    at = _open(monkeypatch, "Leadership")
+    assert errors(at) == []
+    assert not [d for d in at.dataframe if {"When", "Spots left"} & set(d.value.columns)]
+    [board] = _boards(at, "Open spots")
+    assert "data-rb-open" in board  # each row's name opens Details
+    staffing = _cells(board, "Staffing")
+    assert staffing and all(s[:1] in "✕!✓?" for s in staffing)
+    assert all(re.fullmatch(r"\d+ of \d+ left", s) for s in _cells(board, "Spots left"))
+    assert len(re.findall(r"<tr>", board)) - 1 <= sales_view.PAGE_ROWS
+
+
+def test_the_last_minute_chip_shows_only_the_next_days(monkeypatch):
+    at = _open(monkeypatch, "Leadership")
+    at.button_group(key=sales_view.SOON_KEY).set_value([sales_view.SOON]).run()
+    assert errors(at) == []
+    [board] = _boards(at, "Open spots")
+    when = _cells(board, "When")
+    assert when and all(w.endswith("Last-minute") for w in when)
+    assert not [w for w in when if w.startswith(("Sat Dec 12", "Sun Dec 13"))]
+
+
+def test_a_staffing_chip_shows_only_that_kind(monkeypatch):
+    at = _open(monkeypatch, "Leadership")
+    at.button_group(key=sales_view.PICK_KEY).set_value([sales.NO_INSTRUCTOR]).run()
+    assert errors(at) == []
+    [board] = _boards(at, "Open spots")
+    assert {s[:1] for s in _cells(board, "Staffing")} == {"✕"}
+    assert [b for b in at.button if b.label == "Show all"]

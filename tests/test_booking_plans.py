@@ -243,7 +243,7 @@ def test_a_block_that_has_already_started_is_never_offered_in_sample_mode_either
     assert "12:45–2:00 PM" in today
     assert "2 time blocks are left out: already started." in [c.value for c in at.caption]
 
-    at = _open(monkeypatch, "sales", "Group reservations")
+    at = _open(monkeypatch, "sales", "Group reservations", sales_tab="Open times for groups")
     assert errors(at) == []
     grid = _table(at, "12:45–2:00 PM").set_index("Day")  # Indoor Climbing's blocks, a day to a row
     assert grid.loc["Wed Dec 9", "9:00–10:15 AM"] == grid.loc["Wed Dec 9", "10:30–11:45 AM"] == ""
@@ -302,7 +302,7 @@ def test_a_program_out_of_season_says_so_in_plain_words(monkeypatch, sample):
     assert not [d for d in at.dataframe if "Qualified staff free" in d.value.columns]
     assert not [c for c in at.caption if "already started" in c.value]
 
-    at = _open(monkeypatch, "sales", "Group reservations")
+    at = _open(monkeypatch, "sales", "Group reservations", sales_tab="Open times for groups")
     at.selectbox(key="sales_gt_prog").set_value("CC").run()
     assert errors(at) == []
     assert f"{season} Pick another program." in [_plain(i.value) for i in at.info]
@@ -320,7 +320,7 @@ def test_sales_open_times_for_groups_are_bookings_own_answer(monkeypatch, sample
         return real(*args, **kwargs)
 
     monkeypatch.setattr(availability, "_find", spy)
-    at = _open(monkeypatch, "sales", "Program manager")
+    at = _open(monkeypatch, "sales", "Program manager", sales_tab="Open times for groups")
     assert errors(at) == []
     [(key, snap, plans)] = seen
     assert key == f"{at.session_state['_rb_store_sample'].fingerprint()}-all"
