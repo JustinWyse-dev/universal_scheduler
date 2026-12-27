@@ -912,5 +912,7 @@ def test_to_do_links_open_the_right_tab(monkeypatch):
                             ("needs", "Volunteers", "volunteers"), ("needs", "Who's free", "free")):
         at = run_page(monkeypatch, page, PM, {"tab": word})
         assert errors(at) == []
-        assert tab in _opens_on(at)
-        assert tab not in _opens_on(run_page(monkeypatch, page, PM))
+        opened = [str(x).split(" (", 1)[0] for x in _opens_on(at)]  # "To approve (3)" carries its count
+        assert tab in opened
+        if page != "team":  # Team availability's To approve is its first tab (Wave 18): it opens there anyway
+            assert tab not in _opens_on(run_page(monkeypatch, page, PM))

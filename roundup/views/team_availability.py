@@ -121,7 +121,7 @@ def _request_card(ctx: ui.Context, req: dict, today: date, where: str = "") -> N
         if volunteers:
             # No list to download: Roundup has no HandsOn Connect IDs, and its own IDs are made from names.
             if p["missing"]:
-                st.caption(reminder_words(p["missing"]))
+                st.caption(reminder_words(p["missing"], team=ctx.view.role == "Volunteer team"))
         else:
             with st.expander("Who has answered", icon=":material/fact_check:"):
                 shown = table[["Person", "Role", "Status", "Sent", "Availability"]]
@@ -138,11 +138,14 @@ def answered_words(p: dict) -> str:
     return f"{p['total'] - p['missing']} of {p['total']} answered"
 
 
-def reminder_words(missing: int) -> str:
-    """'5 volunteers haven't answered: the volunteer team reminds them from HandsOn Connect.' Counted, never named:
-    Roundup has no HandsOn Connect IDs."""
+def reminder_words(missing: int, team: bool = False) -> str:
+    """'5 volunteers haven't answered yet: the volunteer team reminds them from HandsOn Connect.' Counted, never
+    named: Roundup has no HandsOn Connect IDs. To the volunteer team (`team`), who sends it, what to do."""
     who = ui.plural(missing, "volunteer hasn't", "volunteers haven't")
-    return f"{who} answered: the volunteer team reminds them from HandsOn Connect."
+    if team:
+        return (f"{who} answered yet. Roundup never names volunteers and has no HandsOn Connect IDs, so send the "
+                "reminder to every volunteer from HandsOn Connect; anyone who already answered can ignore it.")
+    return f"{who} answered yet: the volunteer team reminds them from HandsOn Connect."
 
 
 def _close(ctx: ui.Context, req_id: int, title: str, where: str) -> None:

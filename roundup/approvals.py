@@ -323,7 +323,8 @@ def effect_of(item: Item, events: pd.DataFrame | None, plans: planning.Plans, st
         t1, t2 = planning._t(r.get("start_time")), planning._t(r.get("end_time"))
         first = datetime.combine(d, t1) if t1 and t2 else datetime.combine(d, time(0, 0))
         last = datetime.combine(d, t2) if t1 and t2 else datetime.combine(d + timedelta(days=1), time(0, 0))
-        add(_leaves(_booked(events, sid, first, last), sid, vols, resources, seen))
+        if today is None or d >= today:  # a day gone by leaves nothing to cover
+            add(_leaves(_booked(events, sid, first, last), sid, vols, resources, seen))
         line = _others_line(_others_off(plans, events, staff, sid, d))
         if line:
             eff.notes.append(line)

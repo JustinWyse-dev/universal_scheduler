@@ -91,6 +91,17 @@ def test_time_off_over_a_lesson_only_they_teach_leaves_it_without_an_instructor(
     assert approvals.said(it, "Ash R.") == "Ash R.'s time off, Thu Dec 17"
 
 
+def test_time_off_on_a_day_gone_by_leaves_nothing_to_cover():
+    db = fresh()
+    ask_off(db, "ash-ridge", date(2026, 12, 17))
+    [it] = items_of(db, team())
+    staff, plans = team(), planning.Plans.from_store(db)
+    merged = planning.merge(week(), plans, staff)
+    later = approvals.effect_of(it, merged, plans, staff, today=date(2026, 12, 18))
+    assert later.uncovered == [] and later.event_ids == []
+    assert approvals.suggestion(later)[0] == "clear"
+
+
 def test_part_of_a_day_counts_only_its_hours_and_a_volunteer_is_never_the_one_left():
     db = fresh()
     ask_off(db, "ash-ridge", date(2026, 12, 17), "08:00", "11:00")  # the pair group only
@@ -288,9 +299,12 @@ def test_the_volunteer_team_opens_on_requests_and_has_no_to_approve(monkeypatch)
 def test_requests_count_answers_and_volunteers_are_counted_never_named():
     from roundup.views import team_availability as ta
     assert ta.answered_words({"total": 11, "sent": 6, "waiting": 2, "missing": 3}) == "8 of 11 answered"
-    assert ta.reminder_words(5) == ("5 volunteers haven't answered: the volunteer team reminds them from HandsOn "
-                                    "Connect.")
-    assert ta.reminder_words(1).startswith("1 volunteer hasn't answered")
+    assert ta.reminder_words(5) == ("5 volunteers haven't answered yet: the volunteer team reminds them from "
+                                    "HandsOn Connect.")
+    assert ta.reminder_words(1).startswith("1 volunteer hasn't answered yet")
+    to_team = ta.reminder_words(5, team=True)  # the volunteer team sends it: what to do
+    assert to_team.startswith("5 volunteers haven't answered yet.")
+    assert "send the reminder to every volunteer from HandsOn Connect" in to_team
     assert ta.short_words(0) == "! Nobody free" and ta.short_words(1) == "! Only 1 free"
     assert ta.short_words(3) == "" and "⚠" not in ta.short_words(1)  # a shortage is "!", never a conflict's mark
 
