@@ -39,7 +39,7 @@ try:  # Wave 17's changes-undo package, built at the same time: without it, no H
 except ImportError:  # pragma: no cover - the base before changes-undo lands
     changes_mod = changes_view = None
 
-DIALOG = "_rb_dialog"      # what ui.open_details leaves: {"ids", "page", "heading"} (+ "back" from a list here)
+DIALOG = "_rb_dialog"      # the Details pop-up's ask (as ui opens it): {"ids", "page", "heading"} (+ "back" here)
 PICKED = "_rb_dt_picked"   # a row or Back was just clicked inside the pop-up: the next run draws the new one
 SHOW_ALL = "_rb_dt_history_all"  # {event_id: True} once "Show all" is picked under History in Roundup
 HISTORY_SHOWN = 5          # History in Roundup's lines before "Show all"
@@ -817,8 +817,11 @@ DAY_RE = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[\s\u00a0][A-Z][a-z]{2}[\s\u
 
 
 def _open_one(eid: str, page: str, back: dict) -> None:
-    ui.open_details([eid], page)
-    st.session_state[DIALOG]["back"] = back
+    """A row picked: that booking's Details in the pop-up's place, with Back to this list (as ui opens Details: one
+    pop-up at a time, so the Assign pop-up and Change this booking step aside)."""
+    st.session_state.pop(ui.ASSIGN, None)
+    st.session_state.pop(ui.EDIT, None)
+    st.session_state[DIALOG] = {"ids": [eid], "page": page, "heading": "", "back": back}
     st.session_state[PICKED] = True
 
 
