@@ -326,16 +326,20 @@ def test_the_day_sheet_is_a_board_that_never_cuts_a_volunteer_line(equestrian_pa
     assert re.search(r"<small>[^<]*Outlook: \d", board)
     lessons = re.findall(r"<th scope='row' class='rb-name'>", board)
     assert lessons and board.count('<button type="button" class="rb-cell rb-cal-equestrian') == len(lessons)
-    # The whole line, roles and all, in its own cell: it wraps, never cut.
-    lines = [html.unescape(x) for x in re.findall(r'<td data-label="Volunteers">([^<]*)</td>', board)]
-    assert any(re.fullmatch(r"\d+ of \d+ filled\u00a0· \w.+", x) for x in lines), lines
+    # The whole line, roles and all, in its own cell: it wraps, never cut. Its seats are the coverage board's
+    # (team_home.seats_html, the one seats look): a square a seat, "2 of 3 volunteers", read as spots filled.
+    cells = re.findall(r'<td data-label="Volunteers">(.*?)</td>', board, flags=re.S)
+    seats = [c for c in cells if "rb-seats-row" in c]
+    assert seats, cells
+    assert all(re.search(r'aria-label="\d+ of \d+ volunteer spots? filled"', c) for c in seats)
+    assert all(re.search(r"class='rb-seats-n' aria-hidden='true'>\d+ of \d+ volunteers?</span>", c) for c in seats)
+    assert any(re.search(r"<span class='rb-seats-roles'>\w", c) for c in seats)
 
 
 def test_todays_lessons_needing_volunteers_show_their_whole_day(monkeypatch, tmp_path):
-    """"Lessons that still need volunteers" starts with today's, whose Day reads "Tue 12/8 · today": at 80 px it was
-    cut to "Tue 12/8 · t". The column has room for the longest ("Wed 12/16 · today", about 115 px)."""
-    from roundup.views import programs
-
+    """"Lessons that still need volunteers" starts with today's, whose day reads "Tue 12/8 · today" in a line of its
+    own that wraps between words (a table's 80 px column cut it to "Tue 12/8 · t"). Each lesson is a row: it opens
+    its details, counts its seats the coverage board's way and has its way to fill it in place."""
     from .test_pages import run_page
 
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
@@ -345,10 +349,41 @@ def test_todays_lessons_needing_volunteers_show_their_whole_day(monkeypatch, tmp
     at = run_page(monkeypatch, "programs", "Program manager",
                   {"cal": "equestrian", "day": "2026-12-08", "tab": "volunteer-spots"})
     assert not at.exception
-    [table] = [df for df in at.dataframe if list(df.value.columns)[:3] == ["Day", "Lesson", "Volunteer time"]]
-    assert table.value.iloc[0]["Day"] == "Tue 12/8 · today"
-    width = json.loads(table.proto.columns)["Day"]["width"]
-    assert width == programs.EQ_DAY_PX >= 125
+    assert not [df for df in at.dataframe if list(df.value.columns)[:3] == ["Day", "Lesson", "Volunteer time"]]
+    whens = [html.unescape(re.sub(r"<[^>]+>", "", m.value)).replace("\u00a0", " ")
+             for m in at.markdown if m.value.startswith("<p class='rb-eqneed-when'>") and re.search(r"\d/\d", m.value)]
+    # (Volunteer spots' rows name their day, "Tue 12/8"; the Day sheet's own rows under it, only a time)
+    assert whens and whens[0].startswith("Tue 12/8 · today")
+    seats = [m.value for m in at.markdown if "rb-seats-row" in m.value]
+    assert seats and all("volunteer spot" in s for s in seats)
+    # A program manager asks the volunteer team; the volunteer team offers it (views/offer.py's pop-ups)
+    labels = [b.label for b in at.button if str(b.key or "").startswith("eq_need_vol_")]
+    assert labels and set(labels) <= {"Ask the volunteer team", "See where it stands"}
+
+
+@pytest.mark.parametrize("role,verb", [("Program manager", "Ask the volunteer team"), ("Volunteer team", "Offer it")])
+def test_a_lesson_short_of_volunteers_asks_the_team_or_offers_it_in_place(monkeypatch, tmp_path, role, verb):
+    """Volunteer spots: a program manager's lesson short of volunteers gets Ask the volunteer team, the volunteer
+    team's Offer it; either opens the volunteer pop-up (views/needs._volunteer_body, offer.py's form) over the page."""
+    from roundup.views import programs
+
+    from .test_pages import run_page
+
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))
+    at = run_page(monkeypatch, "programs", role, {"cal": "equestrian", "day": "2026-12-08", "tab": "volunteer-spots"})
+    assert not at.exception
+    asks = [b for b in at.button if str(b.key or "").startswith("eq_need_vol_") and b.label == verb]
+    assert asks, [b.label for b in at.button if str(b.key or "").startswith("eq_need_vol_")]
+    asks[0].click().run()
+    assert not at.exception
+    need = at.session_state[programs.EQ_OFFER_KEY]
+    assert need["kind"] == "volunteers" and need["count"] >= 1
+    # The pop-up opens on that lesson (its heading names it and its day)
+    said = html.unescape(" ".join(m.value for m in at.markdown)).replace("\u00a0", " ").replace("\u2060", "")
+    assert re.search(r"<h3[^>]*>[^<]*· Tue Dec 8, ", said), said[-400:]
 
 
 # ---------------------------------------------------------------------------
@@ -389,14 +424,14 @@ def test_a_spot_picked_up_in_roundup_shows_on_the_day_sheet_and_in_volunteer_spo
         out = {}
         for row in re.findall(r"<tr[^>]*>(.*?)</tr>", board, flags=re.S):
             opens = re.search(r'data-rb-open="([^"]*)"', row)
-            line = re.search(r'<td data-label="Volunteers">([^<]*)</td>', row)
+            line = re.search(r"class='rb-seats-n' aria-hidden='true'>([^<]*)</span>", row)
             if opens and line:
                 [eid] = json.loads(html.unescape(opens.group(1)))["ids"]
                 out[eid] = html.unescape(line.group(1)).replace("\u00a0", " ")
         return out
 
-    def filled(text: str) -> tuple[int, int]:  # "1 of 2 filled · Leader, Sidewalker" -> (1, 2)
-        m = re.match(r"(\d+) of (\d+) filled", text)
+    def filled(text: str) -> tuple[int, int]:  # "1 of 2 volunteers" (its seats) -> (1, 2)
+        m = re.match(r"(\d+) of (\d+) volunteers?", text)
         return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
     def still_open() -> int:
@@ -420,3 +455,33 @@ def test_a_spot_picked_up_in_roundup_shows_on_the_day_sheet_and_in_volunteer_spo
     have, spots = filled(before[lesson])
     assert filled(day_sheet()[lesson]) == (have + 1, spots)
     assert still_open() == open_before - 1
+
+
+# ---------------------------------------------------------------------------
+# A lesson with no rider yet is a check, never a conflict mark; the seats are the coverage board's look
+# ---------------------------------------------------------------------------
+def test_no_rider_yet_is_a_check_never_a_conflict_mark():
+    from roundup.views import programs
+
+    assert programs.NO_RIDER == "ⓘ No rider yet"
+    assert "⚠" not in programs.NO_RIDER
+
+
+def test_the_seats_are_the_coverage_boards_one_look():
+    from roundup.views import programs, team_home
+
+    drawn = programs.seats_html(2, 3)
+    board = team_home.seats_html(2, 3)
+    # The same squares and the same spoken words; only "volunteers" is added after the count
+    assert drawn.replace(" volunteers</span>", "</span>") == board
+    assert 'aria-label="2 of 3 volunteer spots filled"' in drawn and ">2 of 3 volunteers</span>" in drawn
+    assert ">1 of 1 volunteer</span>" in programs.seats_html(1, 1)  # a real plural
+    assert "rb-seats-roles" in programs.seats_cell(1, 2, "Leader, Sidewalker")
+
+
+def test_the_day_sheet_says_no_rider_yet_as_a_check(equestrian_page):
+    at = equestrian_page(day="2026-12-09")  # the sample's open private lesson that asks for volunteers
+    assert not at.exception
+    [board] = [m.value for m in at.markdown if 'aria-label="Day sheet, Wednesday, December 9"' in m.value]
+    assert "ⓘ No rider yet" in html.unescape(board).replace("\u00a0", " ")
+    assert "⚠" not in html.unescape(board)

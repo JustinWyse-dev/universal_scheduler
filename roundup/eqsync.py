@@ -10,7 +10,8 @@ chores and closures. Groups are on both, so this module:
 - `merge()`: pairs each Outlook group with the sheet's line for it (same day, a shared name or
   overlapping times). The pair shows once, as the sheet's line with the Outlook link, and a note
   when Outlook has other times. It returns the list of every pair and of what is on one side only
-  (Equestrian page, "Sheet and Outlook").
+  (Equestrian page, "Does it match?",
+  views/match_view.py, with each difference's next step in NEXT_STEP).
 
 Meetings, barn chores, closures and all-day notes on the Outlook calendar aren't lessons and are
 left alone.
@@ -28,6 +29,13 @@ from .sources import equestrian
 SYNC_COLUMNS = ["date", "status", "sheet_title", "sheet_start", "sheet_end", "outlook_title", "outlook_start",
                 "outlook_end", "sheet_event_id", "outlook_event_id"]
 STATUS_ORDER = ("times differ", "only in Outlook", "only on the sheet", "same")
+# "Does it match?" (views/match_view.py): each difference between the sheet and Outlook, and the next step in words.
+# Roundup only reads both: the step says what a person changes, and where.
+STATUS_WORDS = {"times differ": "Times differ", "only in Outlook": "Only in Outlook",
+                "only on the sheet": "Only on the sheet", "same": "Same"}
+NEXT_STEP = {"times differ": "change the time on the sheet or in Outlook so they agree",
+             "only in Outlook": "add it to the sheet, or take it off the calendar",
+             "only on the sheet": "add it to the NAC Equestrian calendar in Outlook"}
 _NOT_A_LESSON = re.compile(r"\b(meeting|chores?|huddle|training|closed|holiday|christmas|orientation|"
                            r"inservice|in-service|clinic day|vet|farrier)\b", re.I)
 _STOP = {"the", "and", "for", "nac", "eal", "group", "groups", "school", "district", "camp", "day", "riding",
@@ -162,7 +170,7 @@ def _row(day, status: str, s: dict | None, o: dict | None) -> dict:
 READINESS = {
     "Ready": ("✓", "green", "Instructor, horse and every volunteer spot are in place."),
     "Partly ready": ("◐", "blue", "Instructor and horse are in place; some volunteer spots are open."),
-    "Needs work": ("⚠︎", "orange", "No instructor or no horse yet."),
+    "Needs work": ("!", "orange", "No instructor or no horse yet."),  # needs people, never a conflict's ⚠︎
     "Open": ("○", "gray", "An open slot with no rider yet."),
     "Unavailable": ("■", "black", "Blocked: the arena or horse can't be booked."),
 }
@@ -170,6 +178,28 @@ READINESS_ORDER = tuple(READINESS)
 GOMEDDO_COLUMNS = ["date", "status", "readiness", "sheet_title", "sheet_start", "sheet_end", "gomeddo_title",
                    "gomeddo_start", "gomeddo_end", "check", "sheet_event_id"]
 GOMEDDO_ORDER = ("only on the sheet", "only in GoMeddo", "times differ", "same")
+# The sheet against GoMeddo, in "Does it match?": GoMeddo lives in Salesforce, so a change there goes through
+# Salesforce's admin. "instructor differs" is a lesson GoMeddo has at the same time with another instructor or none
+# (compare_gomeddo's check); "open slot" is an open slot or a blocked time only GoMeddo has, which needs nothing.
+GOMEDDO_WORDS = {"times differ": "Times differ", "only in GoMeddo": "Only in GoMeddo",
+                 "only on the sheet": "Only on the sheet", "instructor differs": "Instructor differs",
+                 "open slot": "Only in GoMeddo", "same": "Same"}
+GOMEDDO_NEXT_STEP = {"times differ": "Ask Salesforce's admin",
+                     "only in GoMeddo": "add it to the sheet, or ask Salesforce's admin to take it out of GoMeddo",
+                     "only on the sheet": "ask Salesforce's admin to add it to GoMeddo",
+                     "instructor differs": "Ask Salesforce's admin",
+                     "open slot": "nothing to change: an open slot or a blocked time"}
+NOT_A_LESSON = ("Open", "Unavailable")  # GoMeddo readiness of a slot that isn't a lesson
+
+
+def gomeddo_kind(status: str, readiness: str, check: str) -> str:
+    """The kind of difference a compare_gomeddo row is ("same" when none): its status, "instructor differs" for a
+    lesson at the same time with a check, "open slot" for an open slot or a blocked time only GoMeddo has."""
+    if status == "same":
+        return "instructor differs" if check else "same"
+    if status == "only in GoMeddo" and readiness in NOT_A_LESSON:
+        return "open slot"
+    return status
 
 
 def readiness_label(status: str) -> str:

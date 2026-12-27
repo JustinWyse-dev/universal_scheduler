@@ -273,7 +273,9 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
 
 DUTY_KINDS = {"barn": "Barn chores", "opening": "Opening", "closing": "Closing", "schooling": "Horse schooling",
               "mod": "Manager on duty (MOD)", "training": "Training", "admin": "Administrivia", "other": "Other duty"}
-HORSE_REASONS = ("Rest day", "Vet or farrier", "Retiring", "Other")
+# A horse's state while out (views/horses_view.py), never a medical detail. Rows saved with the older words still read:
+# horses_view.reason_words says "Rest day" as "Resting", "Vet or farrier" as "Vet" and "Retiring" as "Out of work".
+HORSE_REASONS = ("Resting", "Farrier", "Vet", "Out of work", "Other")
 ASSIGN_KINDS = ("staff", "horse", "room", "vehicle", "equipment")
 # Change this booking (views/edit.py, planning.EDIT_KINDS): a new time ("move"), someone or something taken off with
 # nobody in their place ("<kind>_off") and how many volunteers a booking asks for ("volunteers_needed"). Values of
