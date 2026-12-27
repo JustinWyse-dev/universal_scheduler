@@ -1,16 +1,17 @@
-"""A volunteer's Home (views/home.py routes them here): the spots the volunteer team asks them to pick up first, then
-their next shift (on a shift day, that shift first), then To do and their shifts for the next two weeks.
+"""A volunteer's Home (views/home.py routes them here): their next shift first (today's while one isn't over), with
+Confirm on it, then the spots the volunteer team asks them to pick up, then To do and their shifts for the next two
+weeks.
 
 - Spots that need you (_spots): the open offers made to this volunteer (todo._offers' rows, keys "offer-…"), which
   only the volunteer team makes (w12 sign-off: a program manager's or Leadership's offer of volunteer spots waits
   for the team). Each is To do's own row (Pick it up, No thanks) with "! Urgent · The volunteer team asks for help
   with this one." under it; "Taken: …" and "Filled: …" follow, muted. An answer shows in its row's place, as To
   do's do, and To do doesn't list them again. Nothing here lists or counts a spot the team hasn't offered.
-- Your next shift (_card): when it is, what it is and where, who leads it (staff, first name and initial), how many
-  other volunteers are on it (counted, never named), whether it's confirmed; Confirm and Can't make it on the card
+- Your next shift (_card): when it is, what it is and where, "Who's leading it: …" (staff, first name and initial),
+  "You're one of 3 volunteers" (counted, never named), whether it's confirmed; Confirm and Can't make it on the card
   while it waits for an answer, Add to my calendar (that one shift as a calendar file: no notes, nobody's name) and
-  Details. On a day with a shift of theirs today that isn't over, that shift's card comes first, before the spots,
-  except on the run an answer is given under the spots: that list stays where it was clicked (_answered_here).
+  Details. It comes first, before the spots, except on the run an answer is given under the spots: that list stays
+  where it was clicked (_answered_here).
 - Then To do (without the spots or a Confirm the page already has), Your shifts (the next two weeks, dated, with
   Confirm all for two or more), and whom to ask on the day.
 
@@ -32,6 +33,7 @@ PAGE = home.PAGE
 SPOTS = "spots"           # the list a spot's answer belongs to (answer.take_done)
 SPOTS_BOX = "home_spots_list"
 NEXT_BOX = "rb_hold_next"
+CARD_FIRST = "_rb_vol_card_first"  # whether the last run drew the card before the spots (an answer run keeps it)
 NEXT_KEY = "home-next-see"
 URGENT = f"{readiness.ICONS[readiness.NEEDS]} Urgent"
 ASKS = "The volunteer team asks for help with this one."
@@ -117,12 +119,20 @@ def crew(ctx: ui.Context, ev: dict, me: str) -> tuple[list[str], int]:
     return names, len(others)
 
 
+def lead_words(names: list[str]) -> str:
+    """"Who's leading it: Pat E. and Sky L." ('' with nobody listed)."""
+    return f"Who's leading it: {_and(names)}" if names else ""
+
+
+def one_of_words(others: int) -> str:
+    """"You're one of 3 volunteers" (themselves and the others, counted, never named); "You're the only volunteer"."""
+    return f"You're one of {others + 1} volunteers" if others else "You're the only volunteer"
+
+
 def crew_words(names: list[str], others: int) -> str:
-    """'Led by Pat E., with 2 other volunteers' (either part alone; '' with neither)."""
-    vol = f"{others} other {'volunteer' if others == 1 else 'volunteers'}" if others else ""
-    if names:
-        return f"Led by {_and(names)}" + (f", with {vol}" if vol else "")
-    return f"With {vol}" if vol else ""
+    """The card's two lines about who else is on it, as one: "Who's leading it: Pat E. · You're one of 3
+    volunteers"."""
+    return " \u00b7 ".join(x for x in (lead_words(names), one_of_words(others)) if x)
 
 
 def next_html(ctx: ui.Context, ev: dict, me: str, lead: str = "Your next shift") -> str:
@@ -130,7 +140,7 @@ def next_html(ctx: ui.Context, ev: dict, me: str, lead: str = "Your next shift")
     head = f"{lead}{ui.NBSP}· {when_words(ev['start'], ui.today(ctx), bool(ev.get('all_day')))}"
     where = f"{ui.NBSP}· ".join(home._words(x) for x in (program_of(ev), place_words(ev)) if x)
     names, others = crew(ctx, ev, me)
-    with_ = crew_words(names, others)
+    lead_line, ones = lead_words(names), one_of_words(others)
     state = planning.answer_for(ctx.plans, str(ev["event_id"]), me)
     said = (answer.state_chip("confirmed") if state == "confirmed"
             else f"<span class='rb-todo-meta'>{html.escape(readiness.ICONS[readiness.UNKNOWN])} Not confirmed yet</span>")
@@ -138,7 +148,8 @@ def next_html(ctx: ui.Context, ev: dict, me: str, lead: str = "Your next shift")
             f"<div class='rb-todo-meta'><strong>{home._words(head)}</strong></div>"
             f"<div class='rb-todo-title'>{home._words(named(ev))}</div>"
             + (f"<div>{where}</div>" if where else "")
-            + (f"<div class='rb-todo-meta'>{home._words(with_)}</div>" if with_ else "")
+            + (f"<div class='rb-todo-meta'>{home._words(lead_line)}</div>" if lead_line else "")
+            + f"<div class='rb-todo-meta'>{home._words(ones)}</div>"
             + f"<div style='margin-top:.3rem'>{said}</div></div></div>")
 
 
@@ -214,8 +225,9 @@ def _lead(ctx: ui.Context, ev: dict) -> str:
 
 def _answered_here() -> bool:
     """An answer was just given under Spots that need you (Pick it up, then Confirm): it shows in its row's place on
-    this run, so the list stays where the person clicked, even when the shift it gave them is today's. That shift's
-    card comes first from the next click on, never under their finger."""
+    this run, so the list stays where the person clicked. The card keeps the place it had on the run before
+    (CARD_FIRST): one that wasn't there (no shift coming until this answer gave one) follows the spots on this run and
+    comes first from the next click on, never under their finger."""
     found = st.session_state.get(answer.DONE)
     spot = found[2] if found and len(found) > 2 else None
     return bool(spot) and spot[0] == SPOTS
@@ -279,18 +291,18 @@ def render(ctx: ui.Context) -> None:
             and not home._todo_answer_waiting():
         home._todo_panel(ctx, listing, empty_day=day)  # nothing to do, nothing booked: one empty state
     else:
+        # Their next shift first, with Confirm on it (M9, ST1; reconcile question C, its default), then the spots the
+        # volunteer team offered them (owner answer 1). On the run an answer is given under the spots, the list stays
+        # where it was clicked (_answered_here) and the card follows it.
         today_ev = todays_shift(ctx, day)
-        if today_ev is not None and not _answered_here():
-            card = today_ev
+        card = today_ev if today_ev is not None else todo.next_event(ctx)
+        first = card is not None and (not _answered_here() or bool(st.session_state.get(CARD_FIRST)))
+        st.session_state[CARD_FIRST] = first
+        if first:
             _card(ctx, card, _lead(ctx, card))
             _spots(ctx, found)
         else:
             _spots(ctx, found)
-            if mine[mine["start"].dt.date == day].empty if not mine.empty else True:
-                words = "Nothing booked today." if day == ui.today(ctx) else "Nothing booked this day."
-                st.markdown(f"<p class='rb-muted' style='margin:.2rem 0'>{html.escape(words)}</p>",
-                            unsafe_allow_html=True)
-            card = today_ev if today_ev is not None else todo.next_event(ctx)
             if card is not None:
                 _card(ctx, card, _lead(ctx, card))
         # To do without the spots (listed first), the card's own Confirm, or a Confirm all that Your shifts' covers.

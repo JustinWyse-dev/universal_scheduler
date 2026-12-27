@@ -132,17 +132,135 @@ def _all_day_row(r: dict) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Confirm the day (owner question 2, the default chosen Dec 23, 2026): a day's bookings as asks
+# ---------------------------------------------------------------------------
+LESSON_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")  # a "lesson" in the day's words; anything else is a "booking"
+ASK_SKIP = ("time off", "banner", "closure")         # never asked about
+
+
+def _noun(evs: list[dict]) -> str:
+    """'3 lessons', '1 booking', '2 lessons and 1 booking'."""
+    lessons = sum(1 for e in evs if e.get("event_type") in LESSON_TYPES)
+    other = len(evs) - lessons
+    parts = ([f"{lessons} {'lesson' if lessons == 1 else 'lessons'}"] if lessons else []) + \
+        ([f"{other} {'booking' if other == 1 else 'bookings'}"] if other else [])
+    return " and ".join(parts)
+
+
+def _local_day_groups(events, staff_id: str, day: date) -> list[dict]:
+    """day_groups' rule (counts.day_groups is the shared one; this is the same rule until it lands)."""
+    found = _records(events)
+    mine = []
+    for e in found:
+        if staff_id and not _on(e, staff_id):
+            continue
+        if e.get("status") == "cancelled" or e.get("event_type") in ASK_SKIP:
+            continue
+        if pd.Timestamp(e["start"]).date() != day:
+            continue
+        mine.append(e)
+    mine.sort(key=lambda e: (pd.Timestamp(e["start"]), str(e.get("title") or "")))
+    shifts = [e for e in mine if e.get("event_type") in SHIFT_TYPES and _timed(e)]
+    taken: set[str] = set()
+    out: list[dict] = []
+    for sh in shifts:
+        a, b = pd.Timestamp(sh["start"]), pd.Timestamp(sh["end"])
+        inside = [e for e in mine if e is not sh and str(e["event_id"]) not in taken
+                  and e.get("event_type") not in SHIFT_TYPES
+                  and a <= pd.Timestamp(e["start"]) and pd.Timestamp(e["end"]) <= b]
+        taken |= {str(e["event_id"]) for e in inside} | {str(sh["event_id"])}
+        words = f"Your shift {rules.fmt_range(a, b)}" + (f" and the {_noun(inside)} in it" if inside else "")
+        out.append({"ids": [str(sh["event_id"])] + [str(e["event_id"]) for e in inside],
+                    "lead": str(sh["event_id"]), "words": words, "shift": True, "count": len(inside),
+                    "events": [sh] + inside})
+    for e in mine:
+        if str(e["event_id"]) in taken:
+            continue
+        when = "all day" if not _timed(e) else rules.fmt_time(pd.Timestamp(e["start"]))
+        out.append({"ids": [str(e["event_id"])], "lead": str(e["event_id"]),
+                    "words": f"{e.get('title') or 'Booking'}, {when}", "shift": False, "count": 1, "events": [e]})
+    out.sort(key=lambda g: pd.Timestamp(g["events"][0]["start"]))
+    for g in out:
+        g.pop("events", None)
+    return out
+
+
+def _on(e: dict, staff_id: str) -> bool:
+    """Whether the person is on this booking (planning.on_it: a spot picked up in Roundup counts)."""
+    from . import planning
+    try:
+        return bool(planning.on_it(e, staff_id))
+    except Exception:  # an odd row: not theirs
+        return False
+
+
+def _local_day_words(groups: list[dict], events=None) -> str:
+    """day_words' rule: 'your shift and 3 lessons', 'your shift', '2 lessons', 'your 2 shifts and 1 lesson'."""
+    shifts = sum(1 for g in groups if g.get("shift"))
+    inside = sum(int(g.get("count") or 0) for g in groups if g.get("shift"))
+    alone = [g for g in groups if not g.get("shift")]
+    parts = []
+    if shifts:
+        parts.append("your shift" if shifts == 1 else f"your {shifts} shifts")
+    n = inside + len(alone)
+    if n:
+        noun = "lesson" if not alone else "booking"
+        if events is not None:
+            by_id = {str(e["event_id"]): e for e in _records(events)}
+            evs = [by_id[i] for g in groups for i in (g["ids"][1:] if g.get("shift") else g["ids"]) if i in by_id]
+            if len(evs) == n:
+                parts.append(_noun(evs))
+                return " and ".join(parts)
+        parts.append(f"{n} {noun if n == 1 else noun + 's'}")
+    return " and ".join(parts)
+
+
+def _counts():
+    """roundup/counts.py (the counts package, Wave 16) when it is there, else None."""
+    try:
+        from . import counts as found
+    except ImportError:
+        return None
+    return found
+
+
+def day_groups(events, staff_id: str, day: date) -> list[dict]:
+    """The person's bookings on `day` as asks: a shift (SHIFT_TYPES) and every booking inside its time are one ask,
+    any other booking its own. Each: {'ids': [...], 'lead': the shift's or booking's id, 'words': 'Your shift 8:30
+    AM–3:30 PM and the 3 lessons in it'}. counts.day_groups when it is there (the one rule), else the same rule
+    here."""
+    shared = getattr(_counts(), "day_groups", None)
+    return shared(events, staff_id, day) if shared is not None else _local_day_groups(events, staff_id, day)
+
+
+def day_words(groups: list[dict], events=None) -> str:
+    """The done line's words for the day's asks: 'your shift and 3 lessons'. counts.day_words when it is there."""
+    shared = getattr(_counts(), "day_words", None)
+    return shared(groups) if shared is not None else _local_day_words(groups, events)
+
+
+# ---------------------------------------------------------------------------
 # The week
 # ---------------------------------------------------------------------------
+QUARTERS = {0: "", 1: "\u00bc", 2: "\u00bd", 3: "\u00be"}  # ¼, ½, ¾: hours in words, never a decimal
+
+
+def _quarters(h: float) -> str:
+    """'7¾', '8', '½', '35¼': the hours to the nearest quarter, never a decimal."""
+    q = max(0, int(round(float(h or 0) * 4)))
+    whole, part = divmod(q, 4)
+    return (str(whole) if whole or not part else "") + QUARTERS[part]
+
+
 def hours_short(h: float) -> str:
-    """'7.75', '8', '7.5' (no trailing zeros)."""
-    return f"{round(float(h), 2):.2f}".rstrip("0").rstrip(".")
+    """'7¾ h', '8 h', '½ h': the week strip's buttons ('Tue 7¾ h'). Never a decimal."""
+    return f"{_quarters(h)} h"
 
 
 def hours_spoken(h: float) -> str:
-    """'7.75 hours', '1 hour'."""
-    n = hours_short(h)
-    return f"{n} {'hour' if n == '1' else 'hours'}"
+    """'7¾ hours', '1 hour', '½ hour', '35¾ hours'. Never a decimal."""
+    n = _quarters(h)
+    return f"{n} {'hour' if n in ('1', QUARTERS[1], QUARTERS[2], QUARTERS[3]) else 'hours'}"
 
 
 def week_days(events: pd.DataFrame, staff_id: str, day: date, conflict_ids=frozenset()) -> list[dict]:
@@ -169,10 +287,10 @@ def week_days(events: pd.DataFrame, staff_id: str, day: date, conflict_ids=froze
 
 
 def week_label(row: dict) -> tuple[str, str]:
-    """(the button's words, what a screen reader says): ('Tue 7.75 h', 'Tuesday, 7.75 hours'), ('Mon Off', 'Monday,
+    """(the button's words, what a screen reader says): ('Tue 7¾ h', 'Tuesday, 7¾ hours'), ('Mon Off', 'Monday,
     day off'), with ' ⚠︎' and ', conflict' for a day with a conflict."""
     d = row["day"]
-    short = f"{d:%a} " + ("Off" if row["off"] else f"{hours_short(row['hours'])} h")
+    short = f"{d:%a} " + ("Off" if row["off"] else hours_short(row["hours"]))
     spoken = f"{d:%A}, " + ("day off" if row["off"] else hours_spoken(row["hours"]))
     if row["conflict"]:
         short += " \u26a0\ufe0e"

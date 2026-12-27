@@ -229,7 +229,73 @@ def window_end(window: str, now: datetime) -> pd.Timestamp:
     return today + pd.Timedelta(days=3)
 
 
-def counter_words(rows_: list[dict], window: str, today: date, today_bookings: int) -> str:
+# One scale for how soon a shortage is (N3): the volunteer team's board filters by it; Open needs (Wave 17) and
+# Volunteer spots (Wave 20) reuse it.
+SOON = ("Today", "Tomorrow", "In 2 to 7 days", "Later")
+SOON_FIRST = ("Today", "Tomorrow")  # what the board opens on: urgent first (V3)
+BOARD_DAYS = 14                      # the board's whole range, from today (as Open needs' Next 14 days)
+
+
+def soon_of(start, now) -> str:
+    """Which of SOON a start falls in, on the day of `now` (Utah's clock): one already under way is Today."""
+    d = pd.Timestamp(start).date()
+    today = pd.Timestamp(now).date()
+    n = (d - today).days
+    return SOON[0] if n <= 0 else SOON[1] if n == 1 else SOON[2] if n <= 7 else SOON[3]
+
+
+def how_soon(starts, now, weights=None) -> dict:
+    """{'Today': n, 'Tomorrow': n, 'In 2 to 7 days': n, 'Later': n} over any list of start times (pure), each counted
+    by its weight (`weights`, the same length: here a row's open seats), or 1 each with none. `now`: Utah's clock
+    (todo.now_for)."""
+    found = {k: 0 for k in SOON}
+    starts = list(starts)
+    weights = list(weights) if weights is not None else [1] * len(starts)
+    for start, w in zip(starts, weights):
+        found[soon_of(start, now)] += int(w or 0)
+    return found
+
+
+def how_soon_words(found: dict) -> str:
+    """'Today 2 · Tomorrow 2 · In 2 to 7 days 5 · Later 3' (a zero is said too)."""
+    return " \u00b7 ".join(f"{k} {int(found.get(k, 0))}" for k in SOON)
+
+
+def row_soon(row: dict, now) -> str:
+    """A board row's place on the scale: its first day in range."""
+    return soon_of(row["date"], now)
+
+
+def open_of(row: dict) -> int:
+    """A row's open seats (0 once filled)."""
+    return 0 if row["state"] == FILLED else max(0, row["need"] - row["have"])
+
+
+def range_words(days: int) -> str:
+    return "today" if days <= 1 else f"in the next {days} days"
+
+
+def counter_words(rows_: list[dict], window: str, today: date, today_bookings: int = 0, *,
+                  days: int | None = None) -> str:
+    """With `days` (the board's whole range): 'Volunteer spots short: ! 23 spots on 8 bookings and 3 ski shifts in the
+    next 14 days' (each count saying what it counts, and over which days); with none short, '✓ No volunteer spots
+    short in the next 14 days'. Without `days`, the older words for a window (below)."""
+    if days is not None:
+        n = open_seats(rows_)
+        when = range_words(days)
+        if not n:
+            return f"{readiness.ICONS[readiness.READY]} No volunteer spots short {when}"
+        short = [r for r in rows_ if r["state"] != FILLED and r["need"] > r["have"]]
+        books = sum(1 for r in short if r.get("event_id"))
+        ski = len(short) - books
+        where = " and ".join(([f"{books} {'booking' if books == 1 else 'bookings'}"] if books else [])
+                             + ([f"{ski} ski {'shift' if ski == 1 else 'shifts'}"] if ski else []))
+        return (f"Volunteer spots short: {readiness.ICONS[readiness.NEEDS]} {n} {'spot' if n == 1 else 'spots'} on "
+                f"{where} {when}")
+    return _window_counter_words(rows_, window, today, today_bookings)
+
+
+def _window_counter_words(rows_: list[dict], window: str, today: date, today_bookings: int) -> str:
     """The counter: 'Volunteer spots short: ! 28 in the next 3 days, the first today · 4 bookings today still need
     people' (the first spot's day: 'the first tomorrow', 'the first Thu Dec 24'); with none short, '✓ No volunteer
     spots short in the next 3 days'. The bookings today are counted whatever the window."""

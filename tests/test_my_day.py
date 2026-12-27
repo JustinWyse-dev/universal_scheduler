@@ -7,6 +7,7 @@ clock is pinned. Sample people are never named here: the sample is searched for 
 from __future__ import annotations
 
 import html
+import re
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -314,12 +315,12 @@ def test_your_next_shift_names_who_leads_and_counts_the_other_volunteers(monkeyp
     assert errors(at) == []
     card = _block(at, volunteer_day.NEXT_BOX)
     assert card is not None
-    text = _texts(card).replace(ui.NBSP, " ")
-    assert "Your next shift" in text and "Led by " in text
+    text = html.unescape(_texts(card)).replace(ui.NBSP, " ")
+    assert "Your next shift" in text and "Who's leading it: " in text
     names = dict(zip(snap.staff["staff_id"], snap.staff["name"]))
     for v in vol_ids:  # never a volunteer's name, their own or anyone's
         assert people.short_name(names[v]) not in text
-    assert "1 other volunteer" in text or "other volunteers" in text  # counted, never named
+    assert re.search(r"You're one of \d+ volunteers", text)  # counted, never named
     first, todo_head = _order(at, "Your next shift", ">To do</h2>")
     assert todo_head == -1 or first < todo_head
 
@@ -330,7 +331,9 @@ def test_the_next_shifts_words():
     assert volunteer_day.when_words("2026-12-17 09:00", today) == "Tomorrow, 9:00 AM"
     assert volunteer_day.when_words("2026-12-19 09:00", today) == "Saturday, 9:00 AM"
     assert volunteer_day.when_words("2026-12-31 09:00", today) == "Thu Dec 31, 9:00 AM"
-    assert volunteer_day.crew_words(["Pat E."], 2) == "Led by Pat E., with 2 other volunteers"
-    assert volunteer_day.crew_words(["Pat E.", "Sky L."], 1) == "Led by Pat E. and Sky L., with 1 other volunteer"
-    assert volunteer_day.crew_words([], 0) == ""
+    assert volunteer_day.lead_words(["Pat E.", "Sky L."]) == "Who's leading it: Pat E. and Sky L."
+    assert volunteer_day.lead_words([]) == ""
+    assert volunteer_day.one_of_words(2) == "You're one of 3 volunteers"
+    assert volunteer_day.one_of_words(0) == "You're the only volunteer"
+    assert volunteer_day.crew_words(["Pat E."], 2) == "Who's leading it: Pat E. \u00b7 You're one of 3 volunteers"
     assert volunteer_day.program_of({"department": "Ski & Snowboard"}) == "Ski & Snowboard"

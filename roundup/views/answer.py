@@ -99,10 +99,12 @@ def done_html(ok: bool, words: str) -> str:
 
 
 def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[tuple[str, str]], state: str,
-          who: str, volunteer: bool, note_key: str = "", mode: str = "", spot: tuple | None = None) -> None:
+          who: str, volunteer: bool, note_key: str = "", mode: str = "", spot: tuple | None = None,
+          said: str = "") -> None:
     """Write the answer for each (event_id, words) and say what happened (shown after the rerun, in the place
     of the row it was given on: `spot`). Someone back on a shift they'd said they can't make fills it again:
-    offers still open for it close (offer.close_filled)."""
+    offers still open for it close (offer.close_filled). `said`: the done line's words in place of the usual ones
+    (Confirm the day's "✓ Confirmed Thu Dec 24: your shift and 3 lessons")."""
     note = str(st.session_state.get(note_key) or "") if note_key else ""
     mine = staff_id == own
     named = "A volunteer" if volunteer else who[:1].upper() + who[1:]
@@ -128,7 +130,7 @@ def _save(store: rstore.Store, role: str, own: str, staff_id: str, items: list[t
         msg = f"Marked {who} as can't make it: {what}. It now needs someone."
     if note_key:
         st.session_state.pop(note_key, None)
-    say(True, msg, spot)
+    say(True, said or msg, spot)
 
 
 def show_done() -> None:
@@ -140,10 +142,11 @@ def show_done() -> None:
 
 
 def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name: str = "",
-            spot: tuple | None = None) -> None:
+            spot: tuple | None = None, confirm: bool = True) -> None:
     """Confirm and Can't make it for one event, side by side (they wrap on a phone). `state` is the answer
     on file: a confirmed shift offers only Can't make it, a declined one "I can make it after all". `spot`
-    is the list and row these are on, where the answer's words then show (take_done)."""
+    is the list and row these are on, where the answer's words then show (take_done). With `confirm` False only
+    Can't make it is drawn (a staff member's Home confirms the whole day in one place: confirm_day)."""
     store, role, own = ctx.store, ctx.view.role, ctx.view.staff_id
     if store is None:
         return
@@ -158,7 +161,7 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
                          on_click=_save, args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode,
                                                spot))
         return
-    if state != "confirmed":
+    if state != "confirmed" and confirm:
         ui.action_button("confirm", "Confirm", f"{key}-yes", f"Confirm: {name}", on_click=_save,
                          args=(store, role, own, staff_id, item, "confirmed", who, volunteer, "", mode, spot))
     k = f"{key}-pop"
@@ -191,6 +194,40 @@ def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str, spot: tuple | Non
     ui.action_button("confirm", confirm_all_label(len(items)), key, on_click=_save,
                      args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
                            _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode, spot))
+
+
+CONFIRM_DAY = "Confirm the day"
+
+
+def confirm_day_words(day, what: str) -> str:
+    """The done line after Confirm the day: 'Confirmed Thu Dec 24: your shift and 3 lessons' (done_html puts the
+    check in front of it)."""
+    return f"Confirmed {day:%a %b} {day.day}" + (f": {what}" if what else "")
+
+
+def confirm_day(ctx: ui.Context, ids, staff_id: str, key: str, *, day, spot: tuple | None = None,
+                what: str = "") -> bool:
+    """One "Confirm the day" button (owner question 2, the default chosen Dec 23, 2026; "Confirm" when the day has
+    one booking waiting) that saves every id in one write, as Confirm all does (_save), and says what it did:
+    "✓ Confirmed Thu Dec 24: your shift and 3 lessons" (`what`, else the day's asks in words, myday.day_words).
+    True when it drew the button. A booking added after the day was confirmed has no answer, so it shows Confirm
+    again (my_schedule.unanswered lists it)."""
+    if ctx.store is None:
+        return False
+    items = [(str(i), words(ctx.by_id[i])) for i in dict.fromkeys(str(x) for x in ids) if i in ctx.by_id]
+    if not items:
+        return False
+    if not what:
+        from .. import myday
+        evs = pd.DataFrame([ctx.by_id[i] for i, _ in items])
+        what = myday.day_words(myday.day_groups(evs, staff_id, day), evs)
+    label = CONFIRM_DAY if len(items) > 1 else "Confirm"
+    ui.action_button("confirm", label, key, f"{label}: {day:%A, %B} {day.day}" + (f", {what}" if what else ""),
+                     on_click=_save,
+                     args=(ctx.store, ctx.view.role, ctx.view.staff_id, staff_id, items, "confirmed",
+                           _who(ctx, staff_id), staff_id in ctx.volunteer_ids, "", ctx.snap.mode, spot,
+                           confirm_day_words(day, what)))
+    return True
 
 
 def now(ctx: ui.Context):

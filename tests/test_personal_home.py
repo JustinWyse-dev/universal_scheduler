@@ -17,7 +17,7 @@ import pytest
 from roundup import assistant, data, myday, planning, rules, ui
 from roundup import config as C
 from roundup.store import Store
-from roundup.views import my_day, my_schedule, volunteer_day
+from roundup.views import answer, my_day, my_schedule, volunteer_day
 
 from .conftest import ev, events
 from .test_home import _merged, _person, _store
@@ -127,7 +127,7 @@ def test_week_days_says_off_and_adds_up_to_the_weeks_hours(sample_snapshot):
         checked += 1
     assert checked
     assert myday.week_label({"day": date(2026, 12, 15), "hours": 7.75, "off": False, "conflict": False}) == (
-        "Tue 7.75 h", "Tuesday, 7.75 hours")
+        "Tue 7\u00be h", "Tuesday, 7\u00be hours")
     assert myday.week_label({"day": date(2026, 12, 14), "hours": 0.0, "off": True, "conflict": False}) == (
         "Mon Off", "Monday, day off")
     assert myday.week_label({"day": date(2026, 12, 16), "hours": 1, "off": False, "conflict": True}) == (
@@ -160,7 +160,13 @@ def _waiting_today(snap, plans) -> tuple[str, str] | None:
     return None
 
 
-def test_confirm_sits_under_the_booking_and_to_do_never_repeats_it(monkeypatch, sample_snapshot):
+def _plain(text: str) -> str:
+    return re.sub(r"[\u00a0\u2060\u200b]", lambda m: " " if m.group() == "\u00a0" else "", html.unescape(text))
+
+
+def test_confirm_the_day_once_and_cant_make_it_under_the_booking(monkeypatch, sample_snapshot):
+    """Owner question 2 (the default, Dec 23, 2026): the day is confirmed once ("Confirm the day", or "Confirm" for
+    one booking), each booking keeps only Can't make it, and To do never repeats it."""
     snap, plans = _merged(Store.open("sample"), sample_snapshot)
     found = _waiting_today(snap, plans)
     assert found, "a sample staff member has a booking today to confirm"
@@ -168,20 +174,21 @@ def test_confirm_sits_under_the_booking_and_to_do_never_repeats_it(monkeypatch, 
     at = open_as(monkeypatch, "home", STAFF, {"day": TODAY.isoformat()}, view_person=sid)
     assert errors(at) == []
     yes, no = _button(at, f"my-{eid}-yes"), _button(at, f"my-{eid}-no")
-    assert yes is not None and yes.label == "Confirm" and no is not None
+    day_btn = _button(at, my_day.DAY_KEY)
+    assert yes is None and no is not None and day_btn is not None and day_btn.label in ("Confirm the day", "Confirm")
     title = str(snap.events.set_index("event_id").loc[eid, "title"])
     todo_list = next((b for b in _blocks(at.main) if b.key == "home_todo_list"), None)
     assert todo_list is None or f"Confirm {title}<" not in _texts(todo_list)  # never twice
     db = _store(at)
     before = len(db.rows("confirmations"))
-    yes.click().run()
+    day_btn.click().run()
     assert errors(at) == []
     rows = db.rows("confirmations")
-    assert len(rows) == before + 1 and (rows.iloc[-1]["event_id"], rows.iloc[-1]["state"]) == (eid, "confirmed")
-    # What it did, in place: under the booking, in its own block.
-    row = next(b for b in _blocks(at.main) if str(b.key or "").startswith("rb_myday_")
-               and "Confirmed: " in _texts(b))
-    assert row is not None and _button(at, f"my-{eid}-yes") is None
+    assert len(rows) > before and eid in set(rows.iloc[before:]["event_id"]) and set(rows.iloc[before:]["state"]) == {
+        "confirmed"}
+    # What it did, in place, once.
+    assert sum("Confirmed Wed Dec 16" in _plain(str(m.value)) for m in at.markdown) == 1
+    assert _button(at, my_day.DAY_KEY) is None
     todo_list = next((b for b in _blocks(at.main) if b.key == "home_todo_list"), None)
     assert todo_list is None or f"Confirm {title}<" not in _texts(todo_list)
 
@@ -256,15 +263,20 @@ def test_this_week_is_a_button_a_day_and_confirm_all_confirms_them_all(monkeypat
             break
     assert pick, "a sample staff member has three or more shifts to confirm this week"
     sid, ids = pick
+    # The day shown (Wednesday) has Confirm the day: Confirm all covers the week's other days only.
+    by_id = snap.events.set_index("event_id")
+    ids = [i for i in ids if pd.Timestamp(by_id.loc[i, "start"]).date() != TODAY]
+    assert len(ids) >= 2
     at = open_as(monkeypatch, "home", STAFF, {"day": TODAY.isoformat()}, view_person=sid)
     assert errors(at) == []
     days = [_button(at, f"my_wk_{i}") for i in range(7)]
     assert all(days) and [b.label.split(ui.NBSP)[0] for b in days] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     names = at.session_state["_rb_btn_names"]
-    assert re.match(r"Wednesday, (day off|[\d.]+ hours?)", names["my_wk_2"]) and names["my_wk_2"].endswith(
-        "(the day shown)")
+    assert re.match(r"Wednesday, (day off|[\d\u00bc\u00bd\u00be]+ hours?)", names["my_wk_2"]) and names[
+        "my_wk_2"].endswith("(the day shown)")
+    assert not any("." in b.label.split(ui.NBSP, 1)[-1] for b in days)  # hours in words, never a decimal
     every = _button(at, "my-week-all")
-    assert every is not None and every.label == f"Confirm all {len(ids)} shifts this week"
+    assert every is not None and every.label == f"{answer.confirm_all_label(len(ids))} this week"
     db = _store(at)
     before = len(db.rows("confirmations"))
     every.click().run()
@@ -359,14 +371,15 @@ def test_a_volunteers_shift_comes_first_on_a_shift_day_with_confirm_and_add_to_m
     [dl] = [d for d in at.get("download_button") if d.proto.label == "Add to my calendar"]
     assert dl is not None
     assert "Questions on the day? Ask the volunteer team." in _words(at)
-    # Another day, with no shift that day: Spots that need you first (when there are any), then the next shift.
+    # Another day, with no shift that day: their next shift still comes first (reconcile question C), then any
+    # spots; no empty "Nothing booked today." line above it.
     _at(monkeypatch, datetime.combine(off, time(6)))
     at = open_as(monkeypatch, "home", VOL, {"day": off.isoformat()}, view_volunteer=sid)
     assert errors(at) == []
     keys = _keys(at)
-    assert "Nothing booked today." in _words(at)
+    assert "Nothing booked today." not in _words(at)
     if volunteer_day.SPOTS_BOX in keys and volunteer_day.NEXT_BOX in keys:
-        assert keys.index(volunteer_day.SPOTS_BOX) < keys.index(volunteer_day.NEXT_BOX)
+        assert keys.index(volunteer_day.NEXT_BOX) < keys.index(volunteer_day.SPOTS_BOX)
 
 
 def test_picking_up_a_spot_today_keeps_the_list_where_it_was_clicked(monkeypatch, sample_snapshot):

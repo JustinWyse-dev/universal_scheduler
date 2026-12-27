@@ -168,19 +168,24 @@ def _plain(at: AppTest) -> str:
     return re.sub(r"\s+", " ", said).replace(" ,", ",")
 
 
-def test_the_board_counts_spots_in_the_window_and_offer_a_spot_opens_the_pop_up(sample_snapshot):
+def test_the_board_counts_spots_in_the_next_14_days_and_offer_it_opens_the_pop_up(sample_snapshot, monkeypatch):
+    # The sample's soonest spots are all in Urgent spots to offer (whose rows point up there, tests/
+    # test_home_align_roles.py); with that list empty every open row offers its own.
+    monkeypatch.setattr(team_home, "urgent_ids", lambda ctx, today: set())
     at = _page()
     assert errors(at) == []
     said = _plain(at)
     assert "Volunteer coverage" in said
-    assert re.search(r"(Volunteer spots short: ! \d+ in the next 3 days, the first \w+|No volunteer spots short in "
-                     r"the next 3 days)", said)
+    assert re.search(r"(Volunteer spots short: ! \d+ spots? on \d+ bookings?( and \d+ ski shifts?)? in the next 14 "
+                     r"days|No volunteer spots short in the next 14 days)", said)
     assert team_home.NEVER_NAMED in [c.value for c in at.caption]
-    assert at.segmented_control(key=team_home.WINDOW_KEY).value == "3 days"
-    at.segmented_control(key=team_home.WINDOW_KEY).set_value("12 hours").run()
+    # One filter by how soon, opening on Today and Tomorrow; the old window control is gone.
+    assert set(at.session_state[team_home.SOON_KEY]) == set(seats.SOON_FIRST)
+    assert not [s for s in at.get("segmented_control") if getattr(s, "key", None) == team_home.WINDOW_KEY]
+    assert "Offer a spot" not in " ".join(b.label for b in at.button)
+    at.button(key="home_vt_all").click().run()
     assert errors(at) == []
-    assert "in the next 12 hours" in _plain(at)
-    at.segmented_control(key=team_home.WINDOW_KEY).set_value("This week").run()
+    assert set(at.session_state[team_home.SOON_KEY]) == set(seats.SOON)
     offer = next(b for b in at.button if str(b.key or "").startswith("vt-offer-"))
     offer.click().run()
     assert errors(at) == []

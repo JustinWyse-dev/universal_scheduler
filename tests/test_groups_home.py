@@ -55,7 +55,7 @@ def test_one_row_per_group_with_its_people_plan_rooms_and_status():
     assert rows["Therapy Group"]["status"] == "hold"
     assert rows["Adult Day Program"]["people"] == "about 30" and rows["Adult Day Program"]["status"] == "estimate"
     page = groups_home.table_html(list(rows.values()), DAY, DAY)
-    assert "\u2713</span>Confirmed" in page
+    assert "rb-gh-ok'>Confirmed</span>" in page and "\u2713" not in page  # one mark per meaning: no check here
     assert "rb-gh-held" in page and "On hold" in page and "starts today" in page and "Follow up" in page
     assert page.count("data-rb-open") == 3 + 2  # each name, and Follow up on the two not confirmed
     # Never a contact or a price.
@@ -90,7 +90,7 @@ def test_group_reservations_home_is_the_groups_day(monkeypatch):
     said = " ".join(b.label.replace(ui.NBSP, " ") for b in counts)
     assert re.search(r"\d+ groups? · \d+ holds? to follow up", said), said
     [table] = [str(m.value) for m in at.markdown if "rb-gh" in str(m.value) and "<table" in str(m.value)]
-    assert "\u2713</span>Confirmed" in table  # the sample's confirmed groups
+    assert "rb-gh-ok'>Confirmed</span>" in table and "\u2713</span>Confirmed" not in table  # the sample's confirmed
     assert "Holds to follow up" in " ".join(str(m.value) for m in at.markdown)
     assert "Open times for groups" in [str(p.proto.label) for p in at.get("page_link")]
     assert not [b for b in at.button if str(b.key or "").startswith("rb_kpi_")]
@@ -98,8 +98,8 @@ def test_group_reservations_home_is_the_groups_day(monkeypatch):
     assert not re.search(r"\$\d|price|email|phone number", page, flags=re.I)
 
 
-def test_an_on_hold_group_is_dashed_with_follow_up(monkeypatch, sample_snapshot):
-    """The sample's first hold coming up: on its day the group's status is dashed, with Follow up."""
+def test_an_on_hold_group_is_striped_with_follow_up(monkeypatch, sample_snapshot):
+    """The sample's first hold coming up: on its day the group's status is striped, with Follow up."""
     held = groups_home.todo.on_hold(sample_snapshot.events, TODAY)
     groups = held[held["event_type"].isin(C.GROUP_EVENT_TYPES)]
     if groups.empty:

@@ -4,14 +4,16 @@ home._team_frame (the volunteer team's Home, and any role without a Home of its 
 under the toolbar; it draws only for the volunteer team: the urgent spots waiting for its sign-off before they go out
 to volunteers (views/signoff.py: Approve, Decline and Not now), then the coverage board, before To do.
 
-The coverage board (roundup/seats.py works out its rows): every volunteer spot short in the window the team picks
-(12 hours, 24 hours, 3 days, this week, from now on Utah's clock), bookings that ask for volunteers and the ski
-team's front- and back-of-house shifts. A counter says how many seats are open and when the first is ("Volunteer
-spots short: ! 28 in the next 3 days, the first today · 4 bookings today still need people"); then a row per booking
-or shift, unfilled first, then soonest: when, what, its seats (a square each, navy when someone is on it, an orange
-outline while open, "1 of 3") and the next step: "Offer a spot" (the Offer to volunteers pop-up, as on Open needs),
-"Offered", "Asked by a program manager" (its Approve is in Urgent spots to offer above), "✓ Filled", or for a ski
-shift "Change it on the ski sheet". At most BOARD_ROWS rows, then "N more on Open needs". On a phone, a card a row.
+The coverage board (roundup/seats.py works out its rows): every volunteer spot short in the next seats.BOARD_DAYS
+(14) days from now on Utah's clock, bookings that ask for volunteers and the ski team's front- and back-of-house
+shifts. One count says what it counts and over which days ("Volunteer spots short: ! 28 spots on 9 bookings and 2
+ski shifts in the next 14 days"); then one filter by how soon (seats.SOON: Today, Tomorrow, In 2 to 7 days, Later,
+each with its open seats), opening on Today and Tomorrow, with Show all; then a row per booking or shift, unfilled
+first, then soonest: when, what, its seats (a square each, navy when someone is on it, an orange outline while open,
+"1 of 3") and the next step: "Offer it" (the Offer to volunteers pop-up, as on Open needs), "Offered", "Asked by a
+program manager", "See Urgent spots to offer" for a booking that list above already holds (its Approve is there:
+nothing is listed twice with a button), "\u2713 Filled", or for a ski shift "Change it on the ski sheet". At most
+BOARD_ROWS rows, then "N more on Open needs". On a phone, a card a row.
 Volunteers are counted, never named. A booking's words open it in Details: the page that draws the board (Home)
 ends with ui.show_details(ctx, PAGE). Tests: tests/test_coverage_board.py, tests/test_team_signoff.py.
 """
@@ -30,7 +32,11 @@ from .. import needs as needs_mod
 from .. import store as rstore
 
 ROLE = "Volunteer team"
-WINDOW_KEY = "home_vt_window"
+WINDOW_KEY = "home_vt_window"  # the old window control's key (no longer drawn: the board filters by how soon)
+SOON_KEY = "home_vt_soon"      # the board's one filter: seats.SOON, opening on Today and Tomorrow
+OFFER_IT = "Offer it"          # the board's verb, the same words its pop-up's button uses ("Offer it to ...")
+IN_URGENT = "See Urgent spots to offer"     # a booking already in Urgent spots to offer: no second button
+ASKED_URGENT = "Asked: see Urgent spots to offer"
 OFFER = "_rb_vt_offer"       # the booking whose "Offer to volunteers" pop-up is open (the need, as plain values)
 BOARD = "rb_hold_vt_board"
 BOARD_ROWS = 12
@@ -87,14 +93,15 @@ def _draw(ctx: ui.Context, day: date) -> None:
 # ---------------------------------------------------------------------------
 # The rows
 # ---------------------------------------------------------------------------
-def board_rows(ctx: ui.Context, window: str, today: date | None = None, now=None) -> tuple[list[dict], int]:
-    """(the board's rows for `window`, how many bookings today still need volunteers), from now on Utah's clock
-    (todo.now_for). The spots are the ones Open needs' Volunteers tab lists (needs.volunteer_spots, each booking
-    once)."""
+def board_rows(ctx: ui.Context, window: str, today: date | None = None, now=None, *,
+               days: int | None = None) -> tuple[list[dict], int]:
+    """(the board's rows for `window`, or with `days` for that many days from today, how many bookings today still
+    need volunteers), from now on Utah's clock (todo.now_for). The spots are the ones Open needs' Volunteers tab
+    lists (needs.volunteer_spots, each booking once)."""
     from ..todo import now_for
     today = today or ui.today(ctx)
     now = pd.Timestamp(now if now is not None else now_for(ctx.snap.mode, today))
-    end = seats.window_end(window, now)
+    end = (pd.Timestamp(today) + pd.Timedelta(days=days)) if days is not None else seats.window_end(window, now)
     last = max((end - pd.Timedelta(microseconds=1)).date(), today)
     ski = getattr(ctx.snap, "ski_volunteers", None)
     spots = needs_mod.volunteer_spots(ctx.fold_ski(ui.in_range(ctx.snap.events, today, last)), ski, today, last,
@@ -165,9 +172,9 @@ def seats_html(have: int, need: int) -> str:
             f"<span class='rb-seats-n' aria-hidden='true'>{html.escape(seats.seats_words(have, need))}</span></div>")
 
 
-def counter_html(rows_: list[dict], window: str, today: date, today_bookings: int) -> str:
+def counter_html(rows_: list[dict], window: str, today: date, today_bookings: int, *, days: int | None = None) -> str:
     """The counter, its number as a "needs people" chip (orange means only that)."""
-    words = seats.counter_words(rows_, window, today, today_bookings)
+    words = seats.counter_words(rows_, window, today, today_bookings, days=days)
     n = seats.open_seats(rows_)
     mark = f"! {n} "
     if n and mark in words:
@@ -209,9 +216,14 @@ def _offer_pop_up(ctx: ui.Context) -> None:
     _offer_dialog(ctx, need)
 
 
-def _step(ctx: ui.Context, row: dict, need: dict | None, i: int) -> None:
-    """The row's next step."""
+def _step(ctx: ui.Context, row: dict, need: dict | None, i: int, urgent: frozenset | set = frozenset()) -> None:
+    """The row's next step. A booking listed in Urgent spots to offer (`urgent`) points there, never a second
+    button (one verb per action: Approve is up there)."""
     state = row["state"]
+    if state != seats.FILLED and row["event_id"] and row["event_id"] in urgent:
+        st.markdown(f"<p class='rb-vt-step'>{ASKED_URGENT if state == seats.ASKED else IN_URGENT}</p>",
+                    unsafe_allow_html=True)
+        return
     if state == seats.FILLED:
         st.markdown("<p class='rb-vt-step'><span class='rb-st rb-st-ready'><span aria-hidden='true'>\u2713</span>"
                     "Filled</span></p>", unsafe_allow_html=True)
@@ -230,9 +242,9 @@ def _step(ctx: ui.Context, row: dict, need: dict | None, i: int) -> None:
         st.markdown(f"<p class='rb-vt-step'>{html.escape(words)}</p>", unsafe_allow_html=True)
     elif ctx.store is not None and rstore.can_offer(ctx.view.role, signoffs.KIND):
         key = f"vt-offer-{ui.wkey(row['event_id'])}"
-        st.button("Offer a spot", key=key, type="secondary", icon=":material/campaign:", on_click=_open_offer,
+        st.button(OFFER_IT, key=key, type="secondary", icon=":material/campaign:", on_click=_open_offer,
                   args=(need or _fallback_need(row),))
-        ui.name_button(key, f"Offer a spot: {row['what']}, {row['when']}")
+        ui.name_button(key, f"{OFFER_IT}: {row['what']}, {row['when']}")
     else:
         st.markdown("<p class='rb-vt-step rb-muted'>Open</p>", unsafe_allow_html=True)
 
@@ -249,18 +261,47 @@ def _what(row: dict, page: str) -> None:
         st.markdown(f"<p class='rb-vt-what'>{words}</p>", unsafe_allow_html=True)
 
 
+def _show_all() -> None:
+    st.session_state[SOON_KEY] = list(seats.SOON)
+
+
+def urgent_ids(ctx: ui.Context, today: date) -> set[str]:
+    """The bookings Urgent spots to offer lists (signoff.rows), so the board points there instead of a second
+    button."""
+    if ctx.store is None or not ctx.can("sign_off"):
+        return set()
+    from . import signoff
+    return {str(r["event_id"]) for r in signoff.rows(ctx, today)}
+
+
 def board(ctx: ui.Context) -> None:
-    """The coverage board (see the module's docstring), in one box that keeps its height while drawn again."""
+    """The coverage board (see the module's docstring), in one box that keeps its height while drawn again. One
+    count with what it counts and over which days, then one filter by how soon (seats.SOON: Today, Tomorrow, In 2 to
+    7 days, Later, each with its open seats), opening on Today and Tomorrow, with Show all."""
     from . import home, prepare
+    from ..todo import now_for
     today = ui.today(ctx)
+    now = now_for(ctx.snap.mode, today)
     st.html(f"<style>{CSS}</style>")
     with st.container(key=BOARD):
         ui.section("Volunteer coverage")
-        window = st.segmented_control("Show", list(seats.WINDOWS), key=WINDOW_KEY, default=seats.DEFAULT_WINDOW,
-                                      required=True, help="From now. Spots in bookings that ask for volunteers, and "
-                                      "the ski team's front- and back-of-house shifts.") or seats.DEFAULT_WINDOW
-        found, today_bookings = board_rows(ctx, window, today)
-        st.markdown(counter_html(found, window, today, today_bookings), unsafe_allow_html=True)
+        every, today_bookings = board_rows(ctx, "", today, now, days=seats.BOARD_DAYS)
+        st.markdown(counter_html(every, "", today, today_bookings, days=seats.BOARD_DAYS), unsafe_allow_html=True)
+        soon = seats.how_soon([r["date"] for r in every], now, [seats.open_of(r) for r in every])
+        if SOON_KEY not in st.session_state:
+            st.session_state[SOON_KEY] = list(seats.SOON_FIRST)
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", key="rb_vt_soon"):
+            picked = st.pills("Show", list(seats.SOON), selection_mode="multi", key=SOON_KEY,
+                              format_func=lambda k: f"{k} {soon.get(k, 0)}", label_visibility="collapsed",
+                              help="Open volunteer spots by how soon, from now. Bookings that ask for volunteers, "
+                                   "and the ski team's front- and back-of-house shifts.")
+            if set(picked or ()) != set(seats.SOON):
+                st.button("Show all", key="home_vt_all", type="tertiary", on_click=_show_all)
+        picked = set(picked or ()) or set(seats.SOON)  # nothing picked shows everything
+        found = [r for r in every if seats.row_soon(r, now) in picked]
+        if not found and every:
+            st.caption("No volunteer spots short then. Show all lists the other days.")
+        urgent = urgent_ids(ctx, today) if found else set()
         shown = found[:BOARD_ROWS]
         needs = needs_for(ctx, shown, today) if shown else {}
         phone = ui.is_phone()
@@ -277,7 +318,7 @@ def board(ctx: ui.Context) -> None:
                                 unsafe_allow_html=True)
                     _what(row, home.PAGE)
                     st.markdown(seats_html(row["have"], row["need"]), unsafe_allow_html=True)
-                    _step(ctx, row, need, i)
+                    _step(ctx, row, need, i, urgent)
                 continue
             with st.container(key=f"rb_vt_row_{i}"):
                 cols = st.columns(WIDTHS, vertical_alignment="center", gap="small")
@@ -287,7 +328,7 @@ def board(ctx: ui.Context) -> None:
                     _what(row, home.PAGE)
                 cols[2].markdown(seats_html(row["have"], row["need"]), unsafe_allow_html=True)
                 with cols[3]:
-                    _step(ctx, row, need, i)
+                    _step(ctx, row, need, i, urgent)
         more = len(found) - len(shown)
         if more > 0 and ui.PAGES.get("needs") is not None:
             st.page_link(ui.PAGES["needs"], label=f"{more} more on Open needs", icon=MORE_ICON,
