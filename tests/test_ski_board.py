@@ -127,8 +127,20 @@ def test_the_strip_says_need_an_instructor_and_volunteer_spots_short(monkeypatch
 
 
 def test_one_lesson_reads_needs():
-    assert programs._pill(1, "need an instructor", alert=True, one="needs an instructor").endswith(
+    assert programs._pill(1, "need an instructor", red=True, one="needs an instructor").endswith(
         "<b>1</b> needs an instructor</span>")
+
+
+def test_the_days_need_an_instructor_count_is_red_never_orange(monkeypatch):
+    """✕ red is for No instructor only; orange (rb-stat-alert) means people short."""
+    pill = programs._pill(3, "need an instructor", red=True)
+    assert "rb-stat-red" in pill and "rb-stat-alert" not in pill and pill.count("✕") == 1
+    assert "rb-stat-red" not in programs._pill(0, "need an instructor", red=True)  # nothing short: quiet
+    assert ".rb-stat.rb-stat-red" in programs.SKI_CSS and "--st-no_instructor-border" in programs.SKI_CSS
+    at = _ski(monkeypatch, tab="day", day=str(NEED_DAY))
+    stats = [m.value for m in _tab(at, "Day").markdown if "rb-stats" in m.value]
+    need = [p for p in re.findall(r"<span class='rb-stat[^']*'>.*?</span>", stats[0]) if "need" in p]
+    assert need and "rb-stat-red" in need[0] and "rb-stat-alert" not in need[0]
 
 
 def test_each_half_day_says_how_many_instructors_are_free_to_planners_only(monkeypatch):
@@ -258,6 +270,19 @@ def test_on_a_phone_the_day_is_morning_then_afternoon_and_no_tv_link(monkeypatch
         names = re.findall(r"<th scope='row' class='rb-name'>(.*?)</th>", b, re.S)
         assert names and "No instructor" in _plain(names[0]), names[:3]
     assert not [b for b in at.get("link_button") if "board=ski-tv" in str(b.proto.url)]
+
+
+def test_on_a_phone_at_the_front_desk_the_red_row_comes_first(monkeypatch):
+    """Today, for a role that checks people in, the board stays one row a person (each check-in once); on a phone its
+    ✕ No instructor row still comes before Salesforce's count."""
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = _ski(monkeypatch, LEAD, tab="day", day=str(NEED_DAY))
+    boards = [m.value for m in _tab(at, "Day").markdown if "rb-halves" in m.value]
+    assert len(boards) == 1  # the desk's board, not the two half-day boards
+    names = [_plain(n) for n in re.findall(r"<th scope='row' class='rb-name'>(.*?)</th>", boards[0], re.S)]
+    assert "No instructor" in names[0], names[:3]
+    assert any("Booked in Salesforce" in n for n in names[1:])
 
 
 def test_on_a_computer_the_tv_link_shows(monkeypatch):

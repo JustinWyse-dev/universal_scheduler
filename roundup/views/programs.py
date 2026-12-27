@@ -587,6 +587,7 @@ SKI_CSS = """<style>
   color:var(--rb-ink); margin-top:.1rem; }
 .rb-skiweek .rb-board .rb-name { white-space:normal; min-width:6.5rem; }
 .rb-board-wrap.rb-halves { max-height:none; }
+.rb-stat.rb-stat-red { border:2px solid var(--st-no_instructor-border); }
 .rb-cell.rb-sync.rb-sync-check { border-left-style:dashed; border-left-color:var(--st-unknown-border); }
 .rb-cell.rb-sync.rb-sync-check small { color:var(--rb-ink); font-weight:700; }
 .rb-board thead th .rb-th-sub { display:block; margin-top:.1rem; font-size:.8rem; font-weight:600; text-transform:none;
@@ -816,7 +817,9 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
         rows.append(("Booked in Salesforce", [_sync_cell(ctx, h) for h in halves], "rb-summary"))
     missing = sum(max(int(h["gap"]), 0) for h in halves if h and pd.notna(h["gap"]))
     if unstaffed["AM"] or unstaffed["PM"]:
-        rows.append(("✕ No instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
+        # Red first on a phone, where the board is one long column: before Salesforce's count.
+        rows.insert(0 if ui.is_phone() else len(rows),
+                    ("✕ No instructor", ["".join(unstaffed["AM"]), "".join(unstaffed["PM"])]))
     who = st.selectbox("Show", ["Everyone", *sorted({ctx.staff_name(s) for s in cells})],
                        key=f"ski_{_after_ski(key)}who_{day}",
                        help="Everyone on the sheet, or one instructor's day.", width=320)
@@ -861,7 +864,7 @@ def _ski_day(ctx: ui.Context, day: date, *, key: str = "", desk=None) -> None:
              _pill(len(on_call), "on call") if on_call else "",
              _pill(len(vol_today), "volunteers", one="volunteer"),
              _pill(len({x for ids in off["staff"] for x in ids}), "off"),
-             _pill(n_need, "need an instructor", alert=True, one="needs an instructor"),
+             _pill(n_need, "need an instructor", one="needs an instructor", red=True),
              _pill(missing, "booked, not on the sheet", check=True) if missing else ""]
     st.markdown(f"<div class='rb-stats'>{''.join(pills)}</div>", unsafe_allow_html=True)
     st.html(SKI_CSS)
@@ -947,8 +950,12 @@ def _t(day: date, pair) -> tuple[pd.Timestamp, pd.Timestamp]:
     return pd.Timestamp.combine(day, pair[0]), pd.Timestamp.combine(day, pair[1])
 
 
-def _pill(n, text: str, alert: bool = False, one: str = "", check: bool = False) -> str:
-    """A count. `alert`: people short (orange); `check`: something to check that isn't people short (dashed)."""
+def _pill(n, text: str, alert: bool = False, one: str = "", check: bool = False, red: bool = False) -> str:
+    """A count. `alert`: people short (orange); `check`: something to check that isn't people short (dashed); `red`:
+    lessons with no instructor (✕ and a red border, never orange: SKI_CSS's rb-stat-red)."""
+    if red and n:
+        return (f"<span class='rb-stat rb-stat-red'>✕\u00a0<b>{int(n)}</b> "
+                f"{html.escape(one if int(n) == 1 and one else text)}</span>")
     cls = "rb-stat rb-stat-alert" if alert and n else "rb-stat rb-stat-check" if check and n else "rb-stat"
     return f"<span class='{cls}'><b>{int(n)}</b> {html.escape(one if int(n) == 1 and one else text)}</span>"
 
