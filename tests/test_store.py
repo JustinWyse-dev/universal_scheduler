@@ -490,3 +490,26 @@ def test_a_write_during_a_load_is_never_pinned(monkeypatch):
     events = ui.load_planned("sample", C.DISPLAY_ROLE, db)[0].events
     assert who in list(events.loc[events["event_id"] == lesson["event_id"], "staff"].iloc[0])
     ui._with_plans.clear()
+
+
+def test_a_batch_is_this_threads_own_and_every_audit_line_has_one():
+    db = fresh()
+    seen: dict[str, str] = {}
+
+    def click(name: str) -> None:
+        with db.batch() as bid:
+            seen[name] = bid
+            db.add("duties", PM, f"Added {name}", title=name, kind="opening", day="2026-12-09", start_time="07:30",
+                   end_time="08:00")
+    with db.batch() as outer:
+        worker = threading.Thread(target=click, args=("other",))
+        worker.start()
+        worker.join()
+        db.add("duties", PM, "Added mine", title="mine", kind="opening", day="2026-12-09", start_time="07:30",
+               end_time="08:00")
+    log = db.rows("audit_log")
+    assert seen["other"] != outer
+    assert dict(zip(log["summary"], log["batch"])) == {"Added other": seen["other"], "Added mine": outer}
+    db.add("duties", PM, "Added alone", title="alone", kind="opening", day="2026-12-09", start_time="07:30",
+           end_time="08:00")
+    assert db.rows("audit_log").iloc[-1]["batch"] not in (outer, seen["other"])

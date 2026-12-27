@@ -210,6 +210,14 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("by_admin", "INTEGER", "By_Admin__c"),                # 1: an admin made it, viewing as `role`
                                                                # (Store.BY_ADMIN); 0: not. Blank: written before
                                                                # this column
+        ("by_key", "TEXT", "By_Key__c"),                       # a one-way tag of the signed-in person who made it
+                                                               # (auth.signin_key, Store.as_person); '' with nobody
+                                                               # signed in. Never a name, an address or a staff id
+        ("batch", "TEXT", "Batch__c"),                         # one id per click (Store.batch): the lines one
+                                                               # click wrote share it. Blank: written before this
+        ("event_id", "TEXT", "Event_Key__c"),                  # the booking the line is about, as written (a duty's
+                                                               # "duty-<id>"; '' for none), so a booking's history
+                                                               # keeps a change after its row is taken back or gone
     ]),
     "confirmations": ("Roundup_Shift_Confirmation__c", [       # "I'll be there" or "I can't make it"
         ("event_id", "TEXT NOT NULL", "Event_Key__c"),
@@ -317,6 +325,23 @@ CHECK_IN_DONE, CHECK_IN_SAME = "done", "same"
 # Tables whose writes are no change a person reviews: last_change (the TV board's "Last change in Roundup") and Your
 # changes (assign.your_changes) leave them out.
 QUIET_TABLES = ("check_ins",)
+# Undo (Store.undo, undo_batch; changes.may_undo asks the same undo_refusal, so Undo is drawn only where it works).
+# What an audit line may be undone for: per table, the actions whose change has an inverse here. Anything else (a
+# review, a rule setting, a duty, weekly hours, a check-in) is changed again where it was made.
+UNDOABLE = {"assignments": ("added", "published"), "confirmations": ("added",), "availability_exceptions": ("added",),
+            "shift_offers": ("offered",), "help_offers": ("added",), "offer_asks": ("asked",)}
+UNDONE = "undone"  # the action of the audit line an Undo writes
+ONLY_THEIRS = "Only the person who made a change can undo it."
+STARTED = "It has started, so it can't be undone here."
+NOT_UNDOABLE = "This change can't be undone here."
+NOTHING_LEFT = "Nothing left to undo: it was changed or taken back since."
+NO_RIGHT = "This role can't undo that change."
+OFFERS_CLOSED = "Its offers were closed as filled, so it can't be undone here."
+# A draft published this soon after it was added was one click (Assign and publish): undoing the publish takes the
+# whole assignment back. A draft published later goes back to being a draft. Rows written by one store call are
+# seconds apart at most (UNDO_SLACK).
+ONE_CLICK = timedelta(seconds=60)
+UNDO_SLACK = timedelta(seconds=5)
 
 # What each "View as" role may change (section 7 of the build brief). Everything else is view only.
 # The Conflicts page needs three more: "review" (I'm on it, Not a problem), "rules" (Conflicts > Rules) and
@@ -451,6 +476,152 @@ def may_withdraw_ask(role: str, asked_by_role) -> bool:
     return can(role, "sign_off") or (bool(str(asked_by_role or "")) and role == str(asked_by_role))
 
 
+def _naive(value) -> pd.Timestamp | None:
+    """A time on Utah's clock with no zone (as mountain_now and the schedule's times are), or None."""
+    if value is None or (isinstance(value, float) and pd.isna(value)) or str(value).strip() in ("", "NaT", "None"):
+        return None
+    try:
+        ts = pd.Timestamp(value)
+    except (TypeError, ValueError):
+        return None
+    if pd.isna(ts):
+        return None
+    return ts.tz_convert(C.TIMEZONE).tz_localize(None) if ts.tzinfo is not None else ts
+
+
+def _span_start(text) -> pd.Timestamp | None:
+    """The start of a move's "start/end" (an assignment's value or replaces), or None."""
+    head = str(text or "").split("/", 1)[0]
+    return _naive(head) if "/" in str(text or "") else None
+
+
+def offers_closed(target: dict | None, offers=None, asks=None) -> bool:
+    """Were the offers of this assignment's booking closed as filled since (the people asked were told "Filled", and an
+    Undo couldn't open their offers again)? A person put on it (kind "staff"): any offer of the booking closed as
+    filled. A lower volunteer count: its volunteer offer, or the ask for one, closed as filled. `offers` and `asks`:
+    shift_offers and offer_asks rows (DataFrames or lists of dicts). As ui._undoable reads ctx.filled_offer_events."""
+    if not target:
+        return False
+    kind, eid = str(target.get("kind") or ""), str(target.get("event_id") or "")
+
+    def records(rows) -> list[dict]:
+        if rows is None:
+            return []
+        return rows.to_dict("records") if isinstance(rows, pd.DataFrame) else list(rows)
+    if kind == "staff":
+        return any(str(o.get("event_id")) == eid and o.get("status") == OFFER_FILLED for o in records(offers))
+    if kind == "volunteers_needed":
+        try:
+            lowered = int(float(str(target.get("value")))) < int(float(str(target.get("replaces"))))
+        except (TypeError, ValueError):
+            lowered = True
+        if not lowered:
+            return False
+        return (any(str(o.get("event_id")) == eid and o.get("status") == OFFER_FILLED and o.get("kind") == "volunteers"
+                    for o in records(offers))
+                or any(str(a.get("event_id")) == eid and a.get("state") == ASK_FILLED for a in records(asks)))
+    return False
+
+
+def undo_refusal(line: dict, target: dict | None, role: str, by_key: str = "", *, now=None, events_by_id=None,
+                 own_staff_id: str = "", filled: bool = False) -> str:
+    """Why this audit line's change can't be undone by this role and person, in plain words, or "" when it can. The
+    one test Store.undo applies before it changes anything and changes.may_undo applies before Undo is drawn.
+
+    `line`: the audit row; `target`: the row it is about as the store holds it now (None: gone). `by_key`: the one-way
+    tag of the person asking (auth.signin_key; "" with nobody signed in). Another person's change is refused when both
+    keys are set; else another role's. `now`: Utah's clock, no zone. `events_by_id`: the schedule's bookings by id
+    (each with "start"), so a change to a booking that has started is refused (none given: not checked).
+    `own_staff_id`: the person asking (a hand up is only theirs to take down). `filled`: offers_closed for the target."""
+    table, action = str(line.get("table_name") or ""), str(line.get("action") or "")
+    if action not in UNDOABLE.get(table, ()):
+        return NOT_UNDOABLE
+    mine, theirs = str(by_key or ""), str(_text(line.get("by_key")) or "")
+    if mine and theirs:
+        if mine != theirs:
+            return ONLY_THEIRS
+    elif str(line.get("role") or "") != str(role or ""):
+        return ONLY_THEIRS
+    right = {"assignments": "assignments", "confirmations": "confirmations", "availability_exceptions": "availability",
+             "help_offers": "confirm"}.get(table)
+    if right is not None and not can(role, right):
+        return NO_RIGHT
+    if target is None:
+        return NOTHING_LEFT
+    made_by = str(line.get("role") or "")
+    at = _naive(line.get("at"))
+    created = _naive(target.get("created_at"))
+    same_time = at is not None and created is not None and abs(at - created) <= UNDO_SLACK
+    if table == "assignments":
+        if action == "added":  # the row this line added, still as it was made (not dropped)
+            gone = (target.get("status") not in (DRAFT, PUBLISHED) or not same_time
+                    or str(target.get("created_by_role") or "") != made_by)
+        else:  # a publish: still published (undone, it goes back to a draft, or off when it was one click)
+            gone = target.get("status") != PUBLISHED
+        if gone:
+            return NOTHING_LEFT
+        if str(target.get("kind") or "") == VOLUNTEER:
+            return NOT_UNDOABLE  # a volunteer's own pick-up is theirs to give back
+        if filled:
+            return OFFERS_CLOSED
+    elif table == "confirmations":
+        if (target.get("status") or "active") != "active" or str(target.get("by_role") or "") != made_by:
+            return NOTHING_LEFT
+    elif table == "availability_exceptions":
+        if (target.get("status") not in ("approved", "proposed") or str(target.get("proposed_by_role") or "") != made_by
+                or not same_time):
+            return NOTHING_LEFT
+    elif table == "shift_offers":
+        if target.get("status") != OFFER_OPEN or str(target.get("offered_by_role") or "") != made_by:
+            return NOTHING_LEFT
+        if not may_withdraw_offer(role, str(target.get("kind") or ""), target.get("offered_by_role")):
+            return NO_RIGHT
+    elif table == "help_offers":
+        if target.get("status") != HELP_OPEN or (own_staff_id and str(target.get("staff_id")) != str(own_staff_id)):
+            return NOTHING_LEFT
+    elif table == "offer_asks":
+        if target.get("state") not in ASK_OPEN:
+            return NOTHING_LEFT
+        if not may_withdraw_ask(role, target.get("asked_by_role")):
+            return NO_RIGHT
+    now = _naive(now)
+    if now is not None:
+        if table == "availability_exceptions":
+            day = _naive(target.get("day"))
+            if day is not None and day.date() < now.date():
+                return STARTED
+        elif events_by_id is not None:
+            ev = events_by_id.get(str(target.get("event_id") or ""))
+            starts = [_naive(ev.get("start")) if ev is not None else None]
+            if table == "assignments" and str(target.get("kind") or "") == "move":
+                starts += [_span_start(target.get("value")), _span_start(target.get("replaces"))]
+            if any(s is not None and s <= now for s in starts):
+                return STARTED
+    return ""
+
+
+def undo_rows(rows: list[dict]) -> list[dict]:
+    """Of one click's audit lines (newest first), the ones an Undo takes back (Store.batch_lines; changes.may_undo
+    reads the same): each row once, a part of Change this booking by its "added" line rather than its "published" one,
+    which goes with it; never an Undo's own lines or QUIET_TABLES'."""
+    def rid(r):
+        try:
+            return int(float(r.get("record_id")))
+        except (TypeError, ValueError):
+            return None
+    rows = [r for r in rows if r.get("action") != UNDONE and r.get("table_name") not in QUIET_TABLES]
+    added = {rid(r) for r in rows if r.get("table_name") == "assignments" and r.get("action") == "added"}
+    out, seen = [], set()
+    for r in rows:
+        key = (r.get("table_name"), rid(r))
+        if key in seen or (r.get("table_name") == "assignments" and r.get("action") == "published"
+                           and rid(r) in added):
+            continue
+        seen.add(key)
+        out.append(r)
+    return out
+
+
 def schema_sql() -> str:
     out = []
     for table, (sf_object, cols) in TABLES.items():
@@ -513,9 +684,24 @@ class NotAllowed(PermissionError):
     """The role can't make this change (the page also hides the form; this is the backstop)."""
 
 
+class NothingToUndo(NotAllowed):
+    """An Undo found nothing left to take back: the change was changed or taken back since (NOTHING_LEFT)."""
+
+
 class NotFree(Exception):
     """The person picking up an offered shift isn't free then any more; the message says why in plain words
     ("you're on Morning lesson then (9:00 AM–12:00 PM)"). Nothing is written and the offer stays open."""
+
+
+def _one_click(method):
+    """A store call that writes several audit lines writes them as one batch (Store.batch): one click, one change."""
+    import functools
+
+    @functools.wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self.batch():
+            return method(self, *args, **kwargs)
+    return wrapped
 
 
 @dataclass
@@ -527,9 +713,14 @@ class Store:
     # log's own column, by_admin. Read from the class, never an instance: an admin's store shares the store's own
     # attributes (ui.admin_store), so one set on an instance would mark everyone's changes.
     BY_ADMIN = False
+    # The one-way tag of the signed-in person writing through this face of the store (as_person; auth.signin_key),
+    # which each audit line keeps in by_key. Read from the class, as BY_ADMIN is: a face shares the store's own
+    # attributes, so one set on an instance would mark everyone's changes. "" with nobody signed in.
+    BY_KEY = ""
 
     def __post_init__(self) -> None:
         self._lock = threading.RLock()
+        self._batches = threading.local()  # this thread's open batch (batch()): its id and how deep
         # ((version, rows changed), fingerprint) as last worked out
         self._fingerprint: tuple[tuple[int, int], str] | None = None
 
@@ -730,6 +921,55 @@ class Store:
                 if own and self.conn.in_transaction:
                     self.conn.commit()  # reads only: this ends the read transaction
 
+    # -- who made a change, and which click (audit_log.by_key, audit_log.batch) ----
+    def as_person(self, key: str) -> "Store":
+        """This store as one signed-in person writes to it: the same store, not a copy (it shares the store's own
+        attributes, as ui.admin_store's face does), whose audit lines keep `key` in by_key (auth.signin_key: a one-way
+        tag, never a name, an address or a staff id). Its class is made once per key and kind of store (BY_KEY a class
+        attribute, read from the class). It composes with an admin's face: ui.admin_store(db).as_person(key) keeps both
+        (it subclasses the admin's class). With key "" it is this store itself."""
+        key = str(key or "").strip()
+        if not key or type(self).BY_KEY == key:
+            return self
+        face = _person_class(type(self), key).__new__(_person_class(type(self), key))
+        face.__dict__ = self.__dict__  # shared, not copied: one store, whatever state it keeps
+        return face
+
+    def _batch_state(self):
+        state = self.__dict__.get("_batches")
+        if state is None:  # a store made without __post_init__ (a face of one made before batches)
+            state = self.__dict__.setdefault("_batches", threading.local())
+        return state
+
+    @contextlib.contextmanager
+    def batch(self):
+        """One click's writes as one change: every audit line written inside the block (by this thread) gets one batch
+        id (uuid4().hex[:12]), which the block yields. A batch inside a batch uses the outer one's id. A write outside
+        any batch gets an id of its own. Store.undo_batch takes back every line of one."""
+        state = self._batch_state()
+        if not getattr(state, "depth", 0):
+            import uuid
+            state.id = uuid.uuid4().hex[:12]
+        state.depth = getattr(state, "depth", 0) + 1
+        try:
+            yield state.id
+        finally:
+            state.depth -= 1
+            if not state.depth:
+                state.id = None
+
+    @contextlib.contextmanager
+    def _own_batch(self):
+        """A batch of its own even inside another (an Undo is its own change): the outer one resumes after it."""
+        state = self._batch_state()
+        held = (getattr(state, "id", None), getattr(state, "depth", 0))
+        state.id, state.depth = None, 0
+        try:
+            with self.batch() as bid:
+                yield bid
+        finally:
+            state.id, state.depth = held
+
     # -- writing (every write checks the role and lands in the audit log) -------
     def _bump(self) -> None:
         # Not on a check-in (check_in, prune_check_ins): version() is the cache key of Conflicts' ways to fix it,
@@ -737,13 +977,37 @@ class Store:
         self.conn.execute("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'")
 
     def _audit(self, role: str, action: str, table: str, record_id: int | None, summary: str,
-               by_admin: bool | None = None) -> None:
+               by_admin: bool | None = None, by_key: str | None = None, about: str | None = None) -> None:
         """One audit line. by_admin None: the class's BY_ADMIN (an admin's store marks its lines); False for Roundup's
-        own housekeeping (_prune_check_ins), which no admin made even when an admin's write set it off."""
+        own housekeeping (_prune_check_ins), which no admin made even when an admin's write set it off. by_key None:
+        the class's BY_KEY (a person's face, as_person); "" for nobody's. The line's batch is the open one (batch()),
+        else one of its own. about None: the booking the row names now (_about); a caller that has removed the row
+        passes it, read before."""
         admin = type(self).BY_ADMIN if by_admin is None else by_admin
-        self.conn.execute("INSERT INTO audit_log (at, role, action, table_name, record_id, summary, by_admin) "
-                          "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                          (_now(), role, action, table, record_id, summary, int(bool(admin))))
+        key = type(self).BY_KEY if by_key is None else str(by_key or "")
+        bid = getattr(self._batch_state(), "id", None)
+        if not bid:
+            import uuid
+            bid = uuid.uuid4().hex[:12]
+        eid = self._about(table, record_id) if about is None else str(about or "")
+        self.conn.execute("INSERT INTO audit_log (at, role, action, table_name, record_id, summary, by_admin, by_key, "
+                          "batch, event_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (_now(), role, action, table, record_id, summary, int(bool(admin)), key, bid, eid))
+
+    def _about(self, table: str, record_id) -> str:
+        """The booking a row is about ("duty-<id>" for a duty; its event_id for a table that names one), or ""."""
+        if record_id is None or table not in TABLES:
+            return ""
+        try:
+            rid = int(record_id)
+        except (TypeError, ValueError):
+            return ""
+        if table == "duties":
+            return f"duty-{rid}"
+        if "event_id" not in columns(table) or table == "audit_log":
+            return ""
+        found = self.conn.execute(f"SELECT event_id FROM {table} WHERE id = ?", (rid,)).fetchone()
+        return str(found[0]) if found and found[0] is not None else ""
 
     def _check(self, role: str, table: str) -> None:
         right = TABLE_RIGHT.get(table)
@@ -781,6 +1045,7 @@ class Store:
             self._bump()
             self.conn.commit()
 
+    @_one_click
     def change_booking(self, role: str, rows: list[dict], summary: str, publish: bool = False) -> list[int]:
         """Several changes to one booking saved as one (Change this booking, views/edit.py): assignments of the
         Assign form's kinds and CHANGE_KINDS, each in the audit log, all as drafts or all published, in one
@@ -830,16 +1095,178 @@ class Store:
             sql += f" AND CAST({k} AS TEXT) IS ?"
             args.append(_text(v))
         with self._lock:
+            about = self._about(table, row_id)  # read before the row goes
             gone = self.conn.execute(sql, args).rowcount
             if expect is not None and not gone:
                 self.conn.rollback()
                 return False
-            self._audit(role, "removed", table, int(row_id), summary)
+            self._audit(role, "removed", table, int(row_id), summary, about=about)
             self._bump()
             self.conn.commit()
         return bool(gone)
 
+    # -- Undo: any change this store recorded, taken back by the one who made it ------
+    def _audit_line(self, audit_id: int) -> dict | None:
+        cur = self.conn.execute("SELECT * FROM audit_log WHERE id = ?", (int(audit_id),))
+        row = cur.fetchone()
+        return dict(zip([d[0] for d in cur.description], row)) if row else None
+
+    def _target(self, line: dict) -> dict | None:
+        """The row an audit line is about, as the store holds it now (None: gone, or a line about no row)."""
+        table = str(line.get("table_name") or "")
+        if table not in UNDOABLE or _text(line.get("record_id")) is None:
+            return None
+        cur = self.conn.execute(f"SELECT * FROM {table} WHERE id = ?", (int(float(line["record_id"])),))
+        row = cur.fetchone()
+        return dict(zip([d[0] for d in cur.description], row)) if row else None
+
+    def _closed(self, target: dict | None) -> bool:
+        """offers_closed for the target, read from this store."""
+        if not target or not target.get("event_id"):
+            return False
+        eid = str(target["event_id"])
+        offers = [{"event_id": e, "kind": k, "status": s} for e, k, s in self.conn.execute(
+            "SELECT event_id, kind, status FROM shift_offers WHERE event_id = ?", (eid,)).fetchall()]
+        asks = [{"event_id": e, "state": s} for e, s in self.conn.execute(
+            "SELECT event_id, state FROM offer_asks WHERE event_id = ?", (eid,)).fetchall()]
+        return offers_closed(target, offers, asks)
+
+    def _refusal(self, role: str, line: dict, me: str, now, events_by_id, own_staff_id: str) -> str:
+        target = self._target(line)
+        return undo_refusal(line, target, role, me, now=now, events_by_id=events_by_id, own_staff_id=own_staff_id,
+                            filled=self._closed(target))
+
+    def _undo_one(self, role: str, line: dict, me: str, now, events_by_id, own_staff_id: str, words: str) -> str:
+        """Take back what one audit line recorded (the caller holds the lock, a batch of its own, and commits): the
+        change's own inverse, then one audit line ("undone") by the same person. Raises NotAllowed (NothingToUndo when
+        there's nothing left) before anything is written."""
+        why = self._refusal(role, line, me, now, events_by_id, own_staff_id)
+        if why:
+            raise (NothingToUndo if why == NOTHING_LEFT else NotAllowed)(why)
+        table, action = str(line["table_name"]), str(line["action"])
+        rid, target = int(float(line["record_id"])), self._target(line)
+        said = str(line.get("summary") or "").strip()
+        for head in ("Draft: ", "Published: "):
+            said = said.removeprefix(head)
+        said = words or f"Undone: {said or table.replace('_', ' ')}"
+        if table == "assignments":
+            at, made = _naive(line.get("at")), _naive(target.get("created_at"))
+            one_click = action == "added" or (
+                at is not None and made is not None and timedelta(0) <= at - made <= ONE_CLICK
+                and str(target.get("created_by_role") or "") == str(line.get("role") or ""))
+            if one_click:  # the row it added (Assign and publish: the publish took it with it)
+                sql, args = "DELETE FROM assignments WHERE id = ?", [rid]
+                for k, v in saved_row(target).items():
+                    sql += f" AND CAST({k} AS TEXT) IS ?"
+                    args.append(_text(v))
+                gone = self.conn.execute(sql, args).rowcount
+            else:  # a draft published later: a draft again
+                gone = self.conn.execute("UPDATE assignments SET status = ? WHERE id = ? AND status = ?",
+                                         (DRAFT, rid, PUBLISHED)).rowcount
+                said = words or f"Back to a draft: {said.removeprefix('Undone: ')}"
+        elif table == "confirmations":  # the answer comes off; the one it replaced stands again
+            gone = self.conn.execute("DELETE FROM confirmations WHERE id = ? AND COALESCE(status, 'active') = 'active'",
+                                     (rid,)).rowcount
+            ev, sid = str(target["event_id"]), str(target["staff_id"])
+            before = self.conn.execute("SELECT id FROM confirmations WHERE event_id = ? AND staff_id = ? AND status = "
+                                       "'replaced' AND id < ? ORDER BY id DESC LIMIT 1", (ev, sid, rid)).fetchone()
+            if gone and before is not None and self.conn.execute(
+                    "SELECT 1 FROM confirmations WHERE event_id = ? AND staff_id = ? AND COALESCE(status, 'active') = "
+                    "'active'", (ev, sid)).fetchone() is None:
+                self.conn.execute("UPDATE confirmations SET status = 'active' WHERE id = ?", (int(before[0]),))
+        elif table == "availability_exceptions":
+            gone = self.conn.execute("DELETE FROM availability_exceptions WHERE id = ? AND created_at IS ?",
+                                     (rid, _text(target.get("created_at")))).rowcount
+        elif table == "shift_offers":  # the people this click asked who haven't answered
+            gone = self.conn.execute(
+                "UPDATE shift_offers SET status = ? WHERE batch = ? AND status = ? AND created_at IS ? AND "
+                "COALESCE(offered_by_role, '') = ?", (OFFER_WITHDRAWN, str(target["batch"]), OFFER_OPEN,
+                                                      _text(target.get("created_at")),
+                                                      str(target.get("offered_by_role") or ""))).rowcount
+        elif table == "help_offers":
+            gone = self.conn.execute("UPDATE help_offers SET status = ? WHERE id = ? AND status = ?",
+                                     (HELP_WITHDRAWN, rid, HELP_OPEN)).rowcount
+        else:  # offer_asks
+            gone = self.conn.execute(f"UPDATE offer_asks SET state = ?, decided_by_role = ?, day = NULL WHERE id = ? "
+                                     f"AND state IN ({', '.join('?' * len(ASK_OPEN))})",
+                                     (ASK_WITHDRAWN, role, rid, *ASK_OPEN)).rowcount
+        if not gone:
+            raise NothingToUndo(NOTHING_LEFT)
+        self._audit(role, UNDONE, table, rid, said, by_key=me, about=str(target.get("event_id") or ""))
+        return said
+
+    def _undo_write(self, work: Callable[[], str]) -> str:
+        with self._lock:
+            try:
+                with self._own_batch():
+                    said = work()
+                    self._bump()
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+        return said
+
+    def undo(self, role: str, audit_id: int, *, by_key: str = "", now=None, events_by_id=None,
+             own_staff_id: str = "", words: str = "") -> str:
+        """Take back what one audit line recorded, by the one who made it, and return what it did in words ("Undone:
+        …", or `words`). Per kind, the change's own inverse: an assignment (or one part of Change this booking) comes
+        off, only as it was saved, and a draft published later goes back to a draft; a "can't make it" (or "I'll be
+        there") said for someone comes off, so they're back on and their answer before it stands; time off a planner
+        added is removed; an offer is withdrawn for the people that click asked who haven't answered; a hand up comes
+        down; an ask to the volunteer team is withdrawn.
+
+        Refused with NotAllowed in plain words, nothing written (undo_refusal): another person's change when both keys
+        are set (ONLY_THEIRS; with nobody signed in, another role's), a booking that has started (STARTED, by `now` and
+        `events_by_id`), a role without the right, a kind with no undo here; NothingToUndo when it was changed or taken
+        back since. `by_key`: the person asking (else this face's BY_KEY). The undo is in the audit log itself, in a
+        batch of its own, by the same key. One transaction."""
+        me = str(by_key or "") or type(self).BY_KEY
+        now = _naive(now) if now is not None else _naive(_now())
+
+        def work() -> str:
+            line = self._audit_line(audit_id)
+            if line is None:
+                raise NothingToUndo(NOTHING_LEFT)
+            return self._undo_one(role, line, me, now, events_by_id, own_staff_id, words)
+        return self._undo_write(work)
+
+    def batch_lines(self, batch: str) -> list[dict]:
+        """The audit lines one click wrote that an Undo would take back, newest first: each row once (a part of Change
+        this booking's "added" line rather than its "published" one, which goes with it), never an Undo's own lines or
+        QUIET_TABLES'."""
+        with self._lock:
+            cur = self.conn.execute("SELECT * FROM audit_log WHERE batch = ? ORDER BY id DESC", (str(batch),))
+            cols = [d[0] for d in cur.description]
+            rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        return undo_rows(rows)
+
+    def undo_batch(self, role: str, batch: str, *, by_key: str = "", now=None, events_by_id=None,
+                   own_staff_id: str = "", words: str = "") -> str:
+        """Take back every change one click made (its batch, batch_lines), newest first, in one transaction: all of it
+        or none. A part already taken back on its own is passed over; any other refusal (undo_refusal) refuses the
+        lot, nothing written. Returns what it did in words (`words`, the one change's, or "Undone: N changes")."""
+        me = str(by_key or "") or type(self).BY_KEY
+        now = _naive(now) if now is not None else _naive(_now())
+
+        def work() -> str:
+            todo = []
+            for line in self.batch_lines(batch):
+                why = self._refusal(role, line, me, now, events_by_id, own_staff_id)
+                if why == NOTHING_LEFT:
+                    continue
+                if why:
+                    raise NotAllowed(why)
+                todo.append(line)
+            if not todo:
+                raise NothingToUndo(NOTHING_LEFT)
+            # Each line it writes says what the whole Undo did (`words`), so the click reads as one change.
+            said = [self._undo_one(role, line, me, now, events_by_id, own_staff_id, words) for line in todo]
+            return said[0] if len(set(said)) == 1 else f"Undone: {len(said)} changes"
+        return self._undo_write(work)
+
     # -- the few things with rules of their own --------------------------------
+    @_one_click
     def propose_availability(self, role: str, own_staff_id: str, staff_id: str, summary: str, table: str,
                              team=None, **values) -> int:
         """A staff member proposes their own availability (a manager approves); a manager's change is
@@ -893,6 +1320,7 @@ class Store:
         self.update(table, row_id, role, summary, action="approved" if approve else "declined", check=False,
                     status="approved" if approve else "declined")
 
+    @_one_click
     def submit_availability(self, role: str, own_staff_id: str, staff_id: str, *, spans: list[tuple[int, str, str]],
                             off_days: list[date], effective_from: date, effective_to: date | None = None,
                             request_id: int | None = None, kind: str = "week", summary: str = "", team=None) -> int:
@@ -989,6 +1417,7 @@ class Store:
         self.update("availability_responses", response_id, role, summary,
                     action="approved" if approve else "declined", check=False, status=status)
 
+    @_one_click
     def publish(self, role: str, table: str, ids: list[int], summary: str) -> None:
         if not can(role, "publish"):
             raise NotAllowed(f"{role} can't publish")
@@ -1021,6 +1450,7 @@ class Store:
                 raise
         return new_id
 
+    @_one_click
     def decline_shifts(self, role: str, own_staff_id: str, staff_id: str, event_ids,
                        summaries: dict | None = None, volunteer: bool | None = None) -> list[int]:
         """Someone called out: "can't make it" for each of these shifts at once, as a manager marks it on the
@@ -1160,6 +1590,7 @@ class Store:
             return int(cur.lastrowid), "asked", said
         return self._ask_write(write, role)
 
+    @_one_click
     def sign_off(self, role: str, event_id: str, staff_ids, kind: str = "volunteers", spots: int = 1,
                  summary: str = "") -> str:
         """The volunteer team's yes: the spot goes out to these volunteers (the offer offer_shift makes, one audit
@@ -1364,9 +1795,11 @@ class Store:
             days = "1 day" if keep == 1 else f"{keep} days"
             # Store's own _audit, not an admin store's: the clearing is Roundup's, never marked "(admin)".
             Store._audit(self, "Roundup", "removed", "check_ins", None,
-                         f"Cleared {gone} check-in{'' if gone == 1 else 's'} older than {days}", by_admin=False)
+                         f"Cleared {gone} check-in{'' if gone == 1 else 's'} older than {days}", by_admin=False,
+                         by_key="")
         return int(gone)
 
+    @_one_click
     def take_offer(self, role: str, own_staff_id: str, offer_id: int, what: str = "", who: str = "",
                    busy: Callable[[str, str], str] | None = None,
                    needed: Callable[[str, str], int | None] | None = None) -> str:
@@ -1470,6 +1903,7 @@ class Store:
             self._bump()
         return len(ids)
 
+    @_one_click
     def close_filled_offers(self, role: str, event_id: str, kind: str, summary: str = "") -> int:
         """The shift no longer needs that kind of person (someone was put on it another way): close what's
         still open in its offers, so nobody asked is left with a "Pick it up" for a filled need. An ask still
@@ -1568,6 +2002,23 @@ class Store:
                 raise NotAllowed(f"{role} can only take back their own")
             self.update("help_offers", int(row_id), role, summary or f"Took it back: {row['event_id']}",
                         action="withdrawn", check=False, status=HELP_WITHDRAWN)
+
+
+_PERSON_CLASSES: dict[tuple[type, str], type] = {}
+_PERSON_LOCK = threading.Lock()
+
+
+def _person_class(base: type, key: str) -> type:
+    """The class of `base`'s faces for one person (Store.as_person): a subclass of `base` (Store, or ui.AdminStore for
+    an admin) whose BY_KEY is `key`, made once per (base, key). A face of a face is made from the first face's base,
+    so a person's key is never stacked on another's."""
+    base = getattr(base, "_FACE_OF", None) or base
+    with _PERSON_LOCK:
+        cls = _PERSON_CLASSES.get((base, key))
+        if cls is None:
+            cls = _PERSON_CLASSES[(base, key)] = type(f"{base.__name__}AsPerson", (base,),
+                                                      {"BY_KEY": key, "_FACE_OF": base, "__module__": base.__module__})
+        return cls
 
 
 # ---------------------------------------------------------------------------
