@@ -7,6 +7,7 @@ import json
 import re
 from datetime import datetime
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -229,6 +230,52 @@ def test_open_times_for_groups_say_not_open_and_support_in_words(monkeypatch):
     assert "✓ Open" in cells
     assert sales_view._CELL["Blocked"] == "Not open"
     assert sales_view._grey_not_open("Not open") and not sales_view._grey_not_open("✓ Open")
+
+
+def _minutes(block: str) -> int:
+    """'2:15–3:30 PM', '9:00–10:15 AM', '11:30–12:45 PM' or '11:00 AM–1:00 PM' -> minutes after midnight of its
+    start."""
+    start, end = (s.strip() for s in block.split("–"))
+    marker = start[-2:] if start.endswith(("AM", "PM")) else None
+    hour, minute = (int(x) for x in start.removesuffix(marker or "").strip().split(":"))
+    end_hour = int(end.split(":")[0])
+    if marker is None:  # the end's AM or PM, unless the block runs into noon
+        marker = "PM" if hour == 12 or (end.endswith("PM") and end_hour != 12 and hour <= end_hour) else "AM"
+    return ((hour % 12) + 12 * (marker == "PM")) * 60 + minute
+
+
+def test_open_times_for_groups_list_the_blocks_in_the_order_of_the_day(monkeypatch):
+    """In the afternoon today's morning blocks have started and are left out, so the first day lists only the
+    afternoon's: the columns still run morning to evening."""
+    at = _open(monkeypatch, "Group reservations", at_time="2026-12-09 13:00",
+               **{sales_view.TAB_KEY: "Open times for groups"})
+    assert errors(at) == []
+    grid = next(d.value for d in at.dataframe if "Day" in d.value.columns)
+    blocks = [c for c in grid.columns if c != "Day"]
+    assert len(blocks) > 1
+    assert blocks == sorted(blocks, key=_minutes)
+    found = pd.DataFrame({"block": ["2:15–3:30 PM", "9:00–10:15 AM", "2:15–3:30 PM"],
+                          "start": pd.to_datetime(["2026-12-09 14:15", "2026-12-10 09:00", "2026-12-10 14:15"])})
+    assert sales_view.block_order(found) == ["9:00–10:15 AM", "2:15–3:30 PM"]
+
+
+def test_open_times_for_groups_draw_bookings_grid_once_it_has_one(monkeypatch):
+    """Booking's grid_html (rows, *, key, size, booking_type, code) is the one picture: Sales asks it with the
+    program, group size and kind picked, and draws no grid of its own beside it."""
+    from roundup.views import availability
+    asked = []
+
+    def grid_html(rows, *, key, size=None, booking_type="day group", code=None, closed=None):
+        asked.append((key, size, booking_type, code, len(rows)))
+        return '<table aria-label="Booking grid stand-in"><tr><td>x</td></tr></table>'
+
+    monkeypatch.setattr(availability, "grid_html", grid_html, raising=False)
+    at = _open(monkeypatch, "Group reservations", **{sales_view.TAB_KEY: "Open times for groups"})
+    assert errors(at) == []
+    [(key, size, kind, code, n)] = asked
+    assert (key, size, kind, code) == ("Open times for groups", 10, sales_view.GROUP_KIND, "IC") and n
+    assert _boards(at, "Booking grid stand-in")
+    assert not [d for d in at.dataframe if "Day" in d.value.columns]
 
 
 # g. --------------------------------------------------------------------------------------------------------------

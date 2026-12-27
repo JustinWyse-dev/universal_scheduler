@@ -432,6 +432,14 @@ def _leads(history: pd.DataFrame, leads: pd.DataFrame, events: pd.DataFrame, tod
 # ---------------------------------------------------------------------------
 # Open times for groups
 # ---------------------------------------------------------------------------
+def block_order(found: pd.DataFrame) -> list[str]:
+    """The time blocks in the order of the day (by their start's time of day), whatever day lists them first: today's
+    morning blocks, already started, are left out, so the first day shown may hold only the afternoon's."""
+    starts = pd.to_datetime(found["start"])
+    minutes = starts.dt.hour * 60 + starts.dt.minute
+    return list(minutes.groupby(found["block"]).min().sort_values(kind="stable").index)
+
+
 def _grey_not_open(value) -> str:
     return f"color: {ui.pal()['muted']}" if value == NOT_OPEN else ""
 
@@ -440,7 +448,8 @@ def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
     st.caption(f"Time blocks where a new group could go ({words_mod.kind(GROUP_KIND).lower()}): staff, rooms and "
                "equipment checked the same way as on Booking. It only suggests times; nothing is booked.")
     codes = list(C.PROGRAMS)
-    c = st.columns([2, 1, 1]) if not ui.is_phone() else (st.container(), st.container(), st.container())
+    # The support level gets the room for its words ("Level II · some support") with extra-large text too.
+    c = st.columns([2, 1, 2]) if not ui.is_phone() else (st.container(), st.container(), st.container())
     code = c[0].selectbox("Program", codes, index=codes.index("IC") if "IC" in codes else 0, key="sales_gt_prog",
                           format_func=lambda k: f"{C.PROGRAMS[k]['name']} ({k})")
     size = c[1].number_input("Group size", min_value=1, max_value=200, value=10, step=1, key="sales_gt_size")
@@ -469,13 +478,14 @@ def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
     drawn = False
     if callable(grid_html):
         try:
-            st.markdown(grid_html(found), unsafe_allow_html=True)
+            st.markdown(grid_html(found, key="Open times for groups", size=int(size), booking_type=GROUP_KIND,
+                                  code=code), unsafe_allow_html=True)
             drawn = True
         except TypeError:  # another shape than this page asks for: its own grid below
             drawn = False
     if not drawn:
         grid = found.assign(Day=found["date"].apply(_day), cell=found["status"].map(_CELL))
-        order = list(dict.fromkeys(grid["block"]))
+        order = block_order(found)
         pivot = grid.pivot_table(index=["date", "Day"], columns="block", values="cell", aggfunc="first").reset_index()
         pivot = pivot.sort_values("date").drop(columns="date")[["Day", *[b for b in order if b in pivot.columns]]]
         pivot = pivot.fillna("")
