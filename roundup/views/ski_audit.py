@@ -5,20 +5,22 @@ only while its tab is open (programs.view_ski, which imports this module inside 
 render_audit(ctx, days): the days to check (Today, Tomorrow, Next 14 days, Custom range, from ui.today), each
 source's "as of", large, and the Audit's own "may be out of date" line (stale_line); then "N of M lessons match" and
 one count per issue (skiaudit.audit's labels, Possible match, Can't check yet), each a filter whose count is the
-rows it lists (rows_for). Each issue is a card: the day, AM or PM and start, the initials (the discipline beside
+rows it lists (rows_for), its words first and its label small after them. Each issue is a card: the day, AM or PM and start, the initials (the discipline beside
 them, on this tab only), the issue in words, what each source says with its "as of", how to fix it and where (the
 ski sheet's tab, sheet_link; the Salesforce record in real mode, record_link). Marks as Roundup's statuses (mark):
 ✕ No instructor for AUD-10 only, ⚠︎ Conflict, ⓘ Check (possible matches too), ? Can't check yet. AUD-08, AUD-09 and
-AUD-10 on a sheet lesson have Who could cover, which opens the lesson in Details (Program schedules ends with
-ui.show_details(ctx, PAGE)); AUD-01 links to Open needs' Who could cover for the booking (?cover=). With no ski
+AUD-10 on a sheet lesson have Find someone, which opens Fill this booking on the lesson (Program schedules ends with
+ui.show_details(ctx, PAGE), the pop-ups' router); AUD-01's Find someone links to Open needs' Who could cover for the
+booking (?cover=). With no ski
 bookings, the half-day totals stand in (programs._ski_mismatches and _ski_bookings_week), open. Then What changed:
 each change seen between two copies of the ski sheet or the ski bookings, newest first, since a choice of
 skiaudit.SINCE, with its two copies' times. Never a participant's name, and never the time a booking was made in
 Salesforce (`created`: a booking planted in the sample can be "made" after its copy's "as of").
 
 render_coverage(ctx): the lesson coverage sheet's open, pending and approved requests, each flagged ⓘ when asked
-fewer days ahead than the rule's notice (skicover.short_notice). Never a reason; someone Roundup can't name is
-"Someone".
+fewer days ahead than the rule's notice (skicover.short_notice), and the sheet's link when it is set
+(C.SHEET_LINKS['ski_coverage']). Each open request's lessons get Find a sub: Fill this booking on that lesson, in the
+place of the person who asked. Never a reason; someone Roundup can't name is "Someone".
 
 Tests: tests/test_ski_audit_tab.py.
 """
@@ -270,9 +272,16 @@ def label_and_name(label: str, sep: str = " · ") -> str:
 
 
 def option_words(found: skiaudit.Audit, which: str, matching: bool = True) -> str:
-    """'⚠︎ 6 · AUD-01 Booked in Salesforce, not on the ski sheet', 'ⓘ 10 · Possible match', '? 3 · Can't check yet'."""
+    """A count's chip, words first and its label small after them: '⚠︎ Booked in Salesforce, not on the ski sheet ·
+    AUD-01 · 6' (the label as Markdown's :small[...]), 'ⓘ Possible match · 10', '? Can't check yet · 3'. Each dot
+    holds to the word before it, so no line of a wrapped chip starts with one."""
     _kind, sign = option_kind(found, which)
-    return f"{sign} {count_for(found, which, matching)} · {label_and_name(which, ' ')}"
+    rule = _rule_of(which)
+    name = rule_name(rule, which) if rule else ""
+    n = count_for(found, which, matching)
+    if name:
+        return f"{sign} {name}\u00a0· :small[{which}]\u00a0· {n}"
+    return f"{sign} {which}\u00a0· {n}"
 
 
 def sheet_link(tab: str) -> tuple[str, str]:
@@ -385,19 +394,37 @@ def _heading(r: dict) -> str:
     return f"{who} · {when_words(r)}"
 
 
-def _action(r: dict, n: int) -> None:
-    """Who could cover under an issue it answers: AUD-08, AUD-09 and AUD-10 on a sheet lesson open it in Details
-    (the ski lists there come with ski-cover); AUD-01, a booking not on the sheet, opens Open needs' Who could cover
-    for it (?cover=). Anything else (AUD-11 is a reminder) has none. `n`: the card's place in the list."""
+FIND = "Find someone"
+
+
+def replaces_for(ctx: ui.Context, r: dict) -> str:
+    """Whom Find someone replaces on an AUD-08 or AUD-09 card: the first instructor on the lesson the must-rule is
+    about (skicover.must_staff); "" for AUD-10 (nobody teaches it, or the one on it is on time off: Fill this booking
+    finds that itself) and when Roundup can't tell."""
+    rule, eid = str(r.get("rule") or ""), str(r.get("event_id") or "")
+    if rule not in ("ski_aud_08", "ski_aud_09") or not eid:
+        return ""
+    ski = skicover.inputs(ctx.snap)
+    found = skicover.must_staff({"event_id": eid}, ctx.snap.events, ctx.snap.staff, ski, rule) if ski else []
+    return found[0] if found else ""
+
+
+def _action(ctx: ui.Context, r: dict, n: int) -> None:
+    """Find someone under an issue it answers: AUD-08, AUD-09 and AUD-10 on a sheet lesson open Fill this booking on
+    it (views/fill.open_fill: the lesson's Who could cover lists, best fit first, to assign right there; on AUD-08 and
+    AUD-09 in the place of the instructor the rule is about); AUD-01, a booking not on the sheet, opens Open needs'
+    Who could cover for it (?cover=). Anything else (AUD-11 is a reminder) has none. `n`: the card's place."""
     rule, eid, booking = str(r["rule"]), str(r.get("event_id") or ""), str(r.get("booking_key") or "")
     if rule in COVER_RULES and eid:
+        from . import fill  # it imports views that import this module
         key = ui.wkey("skiaud-cover", rule, eid, n)
-        st.button("Who could cover", key=key, type="tertiary", icon=":material/person_search:",
-                  on_click=ui.open_details, args=([eid], PAGE, _heading(r)))
-        ui.name_button(key, f"Who could cover: {_heading(r)}")
+        repl = replaces_for(ctx, r)
+        st.button(FIND, key=key, type="tertiary", icon=":material/person_search:", on_click=fill.open_fill,
+                  args=(eid, "staff", repl, str(r.get("what") or "") if repl else ""), kwargs={"page": PAGE})
+        ui.name_button(key, f"{FIND}: {_heading(r)}")
     elif rule == "ski_aud_01" and booking and "needs" in ui.PAGES:
-        st.page_link(ui.PAGES["needs"], label="Who could cover", icon=":material/person_search:",
-                     query_params={"cover": booking}, help=f"Open needs, for {_heading(r)}")
+        st.page_link(ui.PAGES["needs"], label=FIND, icon=":material/person_search:",
+                     query_params={"cover": booking}, help=f"Open needs' Who could cover, for {_heading(r)}")
 
 
 # ---------------------------------------------------------------------------
@@ -544,7 +571,7 @@ def _issues(ctx: ui.Context, found: skiaudit.Audit, times: dict, matching: bool)
             ui.subsection(f"{day:%a %b} {day.day} · {many}" if day else many)
             for r in group:
                 st.markdown(card_html(r, times, ctx.snap.mode), unsafe_allow_html=True)
-                _action(r, n)
+                _action(ctx, r, n)
                 n += 1
         if len(rows) > limit:
             st.button(f"Show the other {ui.plural(len(rows) - limit, 'issue')}", key="ski_aud_more_btn",
@@ -661,6 +688,48 @@ def coverage_table(ctx: ui.Context, rows: pd.DataFrame, notice: dict) -> pd.Data
     return table if table["Check"].ne("").any() else table.drop(columns="Check")
 
 
+def sub_lessons(lessons: pd.DataFrame, request: dict) -> list[str]:
+    """The ski sheet lessons a coverage request is for (skidays.lessons' rows: that day, that half, or both for a
+    full-day request, with the person who asked teaching), soonest first: the event ids Find a sub opens."""
+    sid = str(request.get("staff_id") or "").strip()
+    day = _day(request.get("day"))
+    if lessons is None or lessons.empty or not sid or sid.lower() == "nan" or day is None:
+        return []
+    half = str(request.get("half") or "").strip()
+    days = lessons["day"].map(_day)
+    mask = (days == day) & lessons["staff"].map(lambda s: sid in [str(x) for x in (s or [])])
+    if half:
+        mask &= lessons["half"].astype(str) == half
+    return list(lessons[mask].sort_values("start", kind="stable")["event_id"].astype(str))
+
+
+def _find_subs(ctx: ui.Context, part: pd.DataFrame) -> None:
+    """Find a sub on each open request's lessons: Fill this booking on that lesson, in the place of the person who
+    asked (views/fill.open_fill). Never a reason."""
+    lessons = programs.ski_lessons(ctx)
+    found = []
+    for r in part.to_dict("records"):
+        for eid in sub_lessons(lessons, r):
+            ev = ctx.by_id.get(eid)
+            if ev is not None:
+                found.append((r, eid, ev))
+    if not found:
+        return
+    from . import fill  # it imports views that import this module
+    for r, eid, ev in found:
+        who = _who(ctx, r.get("staff_id"))
+        start = pd.Timestamp(ev["start"])
+        said = ui.keep_together(f"{start:%a %b} {start.day} · {ev['title']} · {who} asked for a sub")
+        key = ui.wkey("skicov-sub", r.get("request_id"), eid)
+        with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"{key}-row"):
+            st.markdown(html.escape(said), width="stretch")
+            st.button("Find a sub", key=key, type="tertiary", icon=":material/person_search:",
+                      on_click=fill.open_fill,
+                      args=(eid, "staff", str(r.get("staff_id") or ""), f"{who} asked for a sub."),
+                      kwargs={"page": PAGE})
+        ui.name_button(key, f"Find a sub: {said}")
+
+
 def render_coverage(ctx: ui.Context) -> None:
     """The Lesson coverage tab (see the module's docstring)."""
     ui.section("Lesson coverage requests")
@@ -699,6 +768,8 @@ def render_coverage(ctx: ui.Context) -> None:
         ui.subsection(f"{state.capitalize()} ({len(part)})")
         st.markdown(ui.table_html(coverage_table(ctx, part, notice), f"{state.capitalize()} lesson coverage requests"),
                     unsafe_allow_html=True)
+        if state == "open" and ctx.can("assignments"):
+            _find_subs(ctx, part)
     if not earlier.empty:
         with st.expander(f"Earlier requests ({len(earlier)})", icon=":material/history:"):
             part = earlier.assign(_d=earlier["day"].map(_day)).sort_values("_d", kind="stable").drop(columns="_d")

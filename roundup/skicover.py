@@ -8,7 +8,9 @@ and the lesson coverage sheet's requests. The facts every ski screen shares, so 
   event_id, booking_key).
 - `checked_off(staff_id, discipline, ski)`: True, False, or None when Roundup can't check (no discipline, a
   discipline the catalog's [[ski_checkoff]] tables don't map, no check-offs on file). None is never a pass.
-- `available`, `left_out_reason`, `cover_lists`, `people`: Who could cover. The lists start from
+- `available`, `left_out_reason`, `cover_lists`, `people`: Who could cover. `free_counts(ski, day, half, events=,
+  staff=, plans=)`: how many instructors are free for a whole half day on its rules, and how many of them are on
+  call (the ski Day board's "Morning: 4 instructors free · 2 on call"). The lists start from
   needs.who_is_free over that week's bookings (the staff rules, approved time off and its columns hold), then leave
   out volunteers, anyone skipped, on it or who said they can't make it, anyone not checked off, anyone on an
   approved coverage request that day and half, anyone with another department's booking that day and anyone
@@ -19,7 +21,8 @@ and the lesson coverage sheet's requests. The facts every ski screen shares, so 
   seniority or the number of check-offs. Usual hours only order the lists: nobody is left out for them.
 - `same_half`, `dv_line`: the other lessons that half-day (facts only) and the Deer Valley call line.
 - `must_problems(row, events, staff, ski)`: AUD-08 (not checked off) and AUD-09 (off that day's grid, on time
-  off, two lessons in one half-day, approved for a sub), never naming the discipline or a reason for time off.
+  off, two lessons in one half-day, approved for a sub), never naming the discipline or a reason for time off;
+  `must_staff`, the instructors they are about (whom the Audit's Find someone replaces).
 - `preference_checks`, `consistency`, `two_resorts`, `week_counts`, `workload`: the preferences.
 - `open_requests`, `short_notice`: the lesson coverage sheet.
 
@@ -508,6 +511,34 @@ def cover_lists(spec: dict, events: pd.DataFrame, staff: pd.DataFrame, plans, sk
     return Cover(lists["same_resort"], lists["resort_change"], lists["call_list"], "")
 
 
+def free_counts(ski: Inputs | None, day, half: str, *, events: pd.DataFrame, staff: pd.DataFrame | None,
+                plans=None) -> tuple[int, int]:
+    """(free, on_call) for one half day of the ski sheet ("AM" or "PM", its lesson times C.SKI_HALF_DAYS): how many
+    instructors are free for the whole half day on Who could cover's rules (needs.who_is_free over that week with
+    Roundup's `plans`, then the ski rules: no time off or approved coverage request then, no other department's
+    booking that day, no lesson that half, and on that day's grid or with nothing else that day; check-offs aside,
+    since no one lesson is asked about), and how many of them are on call that day. Never a volunteer. (0, 0) with
+    no ski sheet or nobody on the staff list."""
+    day = _day(day)
+    hours = C.SKI_HALF_DAYS.get(half)
+    if ski is None or day is None or hours is None or staff is None or staff.empty or events is None or events.empty:
+        return 0, 0
+    idx = _index(events, ski)
+    vols, _names = _roster(staff)
+    pool = rules.staff_pool(staff, "SKI", "day group") if "SKI" in C.STAFF_POOLS else staff
+    pool = pool[(pool["role"] != "volunteer") & ~pool["staff_id"].astype(str).isin(set(vols) | set(idx.sheet_vols))]
+    if pool.empty:
+        return 0, 0
+    start, end = pd.Timestamp.combine(day, hours[0]), pd.Timestamp.combine(day, hours[1])
+    found = needs.who_is_free(_week_of(events, day), pool, start, end, "", plans)
+    spec = {"day": day, "half": half, "start": start, "end": end, "event_id": "", "resort": "", "discipline": ""}
+    free = [sid for sid in found["staff_id"].astype(str) if not _why(sid, spec, idx, ski)] if not found.empty else []
+    act = rules.active(events)
+    calls = act[(act["event_type"] == "on call") & (act["start"].dt.date <= day) & (act["end"].dt.date >= day)]
+    on_call = {str(s) for ids in calls["staff"] for s in _ids(ids)}
+    return len(free), sum(1 for sid in free if sid in on_call)
+
+
 def rank_key(p: dict) -> tuple:
     """The order inside each Who could cover list: the one order every list of who could do a booking uses
     (needs.rank_key: already at work then, within their usual hours), with the week's ski lessons as the load (the
@@ -573,6 +604,20 @@ def must_problems(row, events: pd.DataFrame, staff: pd.DataFrame | None, ski: In
     it (or "Can't check …", never a pass); AUD-09, an instructor on it is on time off, off that day's grid, on two
     lessons in one half-day, or approved for a sub the sheet doesn't show yet. Never the discipline, never a reason
     for time off. Nothing for a row below the grid, a cancelled lesson or one with no instructor (AUD-10's)."""
+    return [p for _sid, p in _must(row, events, staff, ski)]
+
+
+def must_staff(row, events: pd.DataFrame, staff: pd.DataFrame | None, ski: Inputs | None,
+               rule: str = "") -> list[str]:
+    """The instructors on a ski sheet lesson whom must_problems flags (`rule`: only that rule's, "ski_aud_08" or
+    "ski_aud_09"), staff ids in the lesson's order, each once: whom Find someone on the Audit replaces. A can't-check
+    names nobody."""
+    return list(dict.fromkeys(sid for sid, p in _must(row, events, staff, ski)
+                              if sid and not p.cant_check and (not rule or p.rule == rule)))
+
+
+def _must(row, events: pd.DataFrame, staff: pd.DataFrame | None, ski: Inputs | None) -> list[tuple[str, Problem]]:
+    """must_problems' Problems, each with the instructor it is about ("" for a can't-check)."""
     r = _dict(row)
     eid = _text(r.get("event_id"))
     if ski is None or events is None or events.empty or not eid or _text(r.get("below_grid")) == "1" \
@@ -588,13 +633,13 @@ def must_problems(row, events: pd.DataFrame, staff: pd.DataFrame | None, ski: In
         return []
     spec = spec_of(ev, ski.ski_rows)
     sheet = _sheet_row(eid, ski.ski_rows) or r
-    out: list[Problem] = []
+    out: list[tuple[str, Problem]] = []
     if _on("ski_aud_08") and _on("ski_checked_off"):
         cant = _cant(spec["discipline"], ski)
         if cant is not None:
-            out.append(_cant_problem("ski_aud_08", cant))
+            out.append(("", _cant_problem("ski_aud_08", cant)))
         else:
-            out += [_problem("ski_aud_08", f"{_name(names, sid, sheet)} isn't checked off for this lesson.")
+            out += [(sid, _problem("ski_aud_08", f"{_name(names, sid, sheet)} isn't checked off for this lesson."))
                     for sid in teach if checked_off(sid, spec["discipline"], ski) is False]
     if _on("ski_aud_09"):
         day, half = spec["day"], spec["half"]
@@ -604,15 +649,16 @@ def must_problems(row, events: pd.DataFrame, staff: pd.DataFrame | None, ski: In
             asked = _requests(ski, sid, day, half)
             if _on("ski_available"):
                 if sid in away or _off_then(idx, sid, spec) or any(not _text(q.get("sub_staff_id")) for q in asked):
-                    out.append(_problem("ski_aud_09", f"{who} is on time off then."))
+                    out.append((sid, _problem("ski_aud_09", f"{who} is on time off then.")))
                 elif sid not in idx.grid.get(day, set()):
-                    out.append(_problem("ski_aud_09", f"{who} isn't on that day's grid."))
+                    out.append((sid, _problem("ski_aud_09", f"{who} isn't on that day's grid.")))
                 if any(_text(q.get("sub_staff_id")) for q in asked):
-                    out.append(_problem("ski_aud_09", SUB_WORDS))
+                    out.append((sid, _problem("ski_aud_09", SUB_WORDS)))
             if _on("ski_one_lesson_per_half"):
                 n = len(_lessons_then(idx, sid, day, half))
                 if n >= 2:
-                    out.append(_problem("ski_aud_09", f"{who} has {n} lessons that {HALF_WORDS.get(half, half)}."))
+                    out.append((sid, _problem("ski_aud_09",
+                                              f"{who} has {n} lessons that {HALF_WORDS.get(half, half)}.")))
     return out
 
 
