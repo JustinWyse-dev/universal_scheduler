@@ -7,15 +7,19 @@ and the chips manager_home draws above it:
 On a computer
 - "Programs today, worst first" (another day: "Programs on Wed Dec 23, worst first"): a scoreboard, one row per
   program (todo.program_lines over every program, center.scoreboard's order). Its columns are Lessons, ✕ No
-  instructor, ! Need people, ⚠︎ Conflicts, ? Unknown and ✓ Ready; each count is a button that opens its bookings in
-  Details, the conflicts count opens Home's Conflicts pop-up (home._open_conflicts), and a zero is "–", words. The
-  program's name opens that program on Home (`open_program`), or is words without it.
+  instructor, ! Need people, ⚠︎ Conflicts, ? Staffing unknown and ✓ Ready; each count is a button that opens its
+  bookings in Details, the conflicts count opens Home's Conflicts pop-up (home._open_conflicts), and a zero is "–",
+  words. The program's name opens that program on Home (`open_program`), or is words without it. Then "Other" when a
+  conflict that day belongs to no program or department (center.other_row), and "Whole center", the chips' counts
+  (chips.summed: a conflict two programs share counts once), with one quiet line saying so.
 - The day by program, beside the rail: "Show the day as" By program (ui.day_timeline, one row per program's
   calendar, overlapping bookings as one block), Time blocks or List (home._day_view), in Home's one day box; the
   rail (`rail()`, manager_home's parts) beside it.
 - "Next 14 days": an HTML table, a column a day from the day shown and a row a program (the five with the most
   problems, then "Everything else"), each cell its marks and counts (center.fourteen), a button that opens those
-  bookings in Details; "·" where nothing needs anyone. It scrolls sideways inside its own box on a narrow screen.
+  bookings in Details; "·" where nothing needs anyone. It scrolls sideways inside its own box on a narrow screen. A
+  program with more than five problems over the days folds to one line above it ("Ski & Snowboard · 24 need an
+  instructor · Show"), a quiet button that puts its row back in the table.
 
 On a phone: the scoreboard as cards (worst first), each with its counts and "Open" ("Open the board" for Ski &
 Snowboard and Equestrian), then the rail, then "Days ahead that need help" (center.ahead_lines), each day a button
@@ -35,7 +39,7 @@ from typing import Callable
 import pandas as pd
 import streamlit as st
 
-from .. import access, center, todo, ui
+from .. import access, center, overview, todo, ui
 from .. import config as C
 
 PICTURES = ["By program", "Time blocks", "List"]
@@ -58,12 +62,14 @@ WORDS = {"lessons": ("lesson", "lessons"), "no_instructor": ("needs an instructo
 
 CSS = """
 [class*="st-key-rb_sb_row_"] { border-bottom:1px solid var(--rb-border); padding:.1rem 0; }
-.st-key-rb_sb_head { border-bottom:2px solid var(--rb-border); }
+.st-key-rb_sb_head { border-bottom:2px solid var(--rb-border); container-type:inline-size; }
 /* Each cell keeps Streamlit's own space under it (its markdown box is pulled up by as much), so the words sit
    inside their row, never on its rule. */
-p.rb-sb-h { margin:0 0 1rem 0; font-size:.85rem; font-weight:700; color:var(--rb-muted); line-height:1.3; }
+p.rb-sb-h { margin:0 0 1rem 0; font-size:min(.85rem, 1.4cqi); font-weight:700; color:var(--rb-muted); line-height:1.3; }
 p.rb-sb-zero { margin:0 0 1rem 0; color:var(--rb-muted); padding-left:.55rem; }
 p.rb-sb-name { margin:0 0 1rem 0; font-weight:700; color:var(--rb-ink); }
+.st-key-rb_sb_row_total { border-top:1px solid var(--rb-border); padding-top:.35rem; }
+p.rb-sb-note { margin:.25rem 0 0 0; font-size:.9rem; }
 [class*="st-key-home-sb"] button p { color:inherit !important; }
 [class*="st-key-home-sb-"][class*="-name"] button { padding-left:0 !important; padding-right:0 !important;
   justify-content:flex-start; text-align:left; }
@@ -234,8 +240,11 @@ SB_WIDTHS = [2.2, 1, 1.3, 1.3, 1.2, 1.1, 1]
 
 
 def _scoreboard(ctx: ui.Context, rows: list[dict], day: date, today: date,
-                open_program: Callable[[str], None] | None) -> None:
-    """The scoreboard on a computer: a header row, then a row per program, worst first, in one box."""
+                open_program: Callable[[str], None] | None, *, other: dict | None = None,
+                total: dict | None = None) -> None:
+    """The scoreboard on a computer: a header row, then a row per program, worst first, in one box; then "Other" (the
+    day's conflicts no row counts, center.other_row) and "Whole center" (the chips' counts, center.TOTAL), with one
+    quiet line saying a conflict two programs share counts in both their rows."""
     from . import home
     with st.container(key=SCOREBOARD):
         ui.section(heading(day, today))
@@ -256,6 +265,23 @@ def _scoreboard(ctx: ui.Context, rows: list[dict], day: date, today: date,
                 for col, (kind, _, _) in zip(cols[1:], center.COLUMNS):
                     with col:
                         _count(row, kind, day)
+        if other is not None:  # conflicts no program's or department's row counts
+            with st.container(key="rb_sb_row_other"):
+                cols = st.columns(SB_WIDTHS, vertical_alignment="center", gap="small")
+                cols[0].markdown(f"<p class='rb-sb-name'>{html.escape(center.OTHER)}</p>", unsafe_allow_html=True)
+                for col, (kind, _, _) in zip(cols[1:], center.COLUMNS):
+                    with col:
+                        _count(other, kind, day, "sbo")
+        if total is not None:  # the chips' counts: a conflict two programs share counts once here
+            with st.container(key="rb_sb_row_total"):
+                cols = st.columns(SB_WIDTHS, vertical_alignment="center", gap="small")
+                cols[0].markdown(f"<p class='rb-sb-name rb-sb-total'>{html.escape(center.TOTAL)}</p>",
+                                 unsafe_allow_html=True)
+                for col, (kind, _, _) in zip(cols[1:], center.COLUMNS):
+                    with col:
+                        _count({**total, "program": center.TOTAL}, kind, day, "sbt")
+            st.markdown(f"<p class='rb-pline rb-muted rb-sb-note'>{html.escape(center.SHARED_NOTE)}</p>",
+                        unsafe_allow_html=True)
 
 
 def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail) -> None:
@@ -289,10 +315,36 @@ def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail) -> No
             rail()
 
 
+FOLD = "_rb_c14_open"  # the folded programs of the next 14 days shown in the table this session
+
+
+def _unfold(program: str) -> None:
+    st.session_state.setdefault(FOLD, []).append(program)
+
+
+def shown_rows(f: dict, opened=()) -> tuple[dict, list[dict]]:
+    """(the 14 days with the folded programs left out of the table, the folded rows): a program with more than
+    center.FOLD_PAST problems over the days folds to one line until it is shown; programs stay worst first."""
+    folded = [r for r in f["rows"] if r["program"] in center.folds(f) and r["program"] not in set(opened)]
+    keep = [r for r in f["rows"] if r not in folded]
+    return {**f, "rows": keep}, folded
+
+
 def _fourteen(ctx: ui.Context, f: dict, today: date) -> None:
+    """The next 14 days: a line per program folded past five problems ("Ski & Snowboard · 24 need an instructor ·
+    Show", a quiet button that puts its row in the table), then the table."""
     ui.section("Next 14 days")
-    st.markdown(table_html(f, today) + f"<p class='rb-c14-key rb-muted'>{html.escape(KEY_LINE)}</p>",
-                unsafe_allow_html=True)
+    table, folded = shown_rows(f, st.session_state.get(FOLD) or ())
+    with st.container(key="rb_hold_c14_folds"):
+        for r in folded:
+            k = f"home-c14-show-{slug(r['program'])}"
+            words = center.fold_words(r)
+            st.button(f"{words} · Show", key=k, type="tertiary", icon=":material/expand_more:",
+                      on_click=_unfold, args=(r["program"],))
+            ui.name_button(k, f"Show {words} in the table of the next 14 days")
+    if table["rows"] or not folded:
+        st.markdown(table_html(table, today) + f"<p class='rb-c14-key rb-muted'>{html.escape(KEY_LINE)}</p>",
+                    unsafe_allow_html=True)
 
 
 def _cards(ctx: ui.Context, rows: list[dict], day: date, today: date,
@@ -319,7 +371,7 @@ def _cards(ctx: ui.Context, rows: list[dict], day: date, today: date,
                             _count(row, "ready", day, "sbp", text)
                         else:
                             _count(row, kind, day, "sbp", text)
-                if open_program is not None:
+                if open_program is not None and program != center.OTHER:
                     _name(program, open_program, count_key(program, "open", "sbp"),
                           "Open the board" if program in OWN_BOARDS else "Open")
 
@@ -348,13 +400,17 @@ def render(ctx: ui.Context, day: date, today: date, *, events: pd.DataFrame | No
     st.html(f"<style>{CSS}</style>")
     every_conf = every_conflict(ctx)
     rows = todo.program_lines(ctx, day, every_conf, whole=True)
+    day_conf = overview.day_conflicts(every_conf, day)
+    other = center.other_row(rows, day_conf)
     f = days_ahead(ctx, day, every_conf)
     if ui.is_phone():
-        _cards(ctx, rows, day, today, open_program)
+        _cards(ctx, rows + ([other] if other else []), day, today, open_program)
         if rail is not None:
             rail()
         _ahead(f)
         return
-    _scoreboard(ctx, rows, day, today, open_program)
+    from . import chips
+    _scoreboard(ctx, rows, day, today, open_program, other=other,
+                total=chips.summed(rows, conflicts=day_conf) if rows else None)
     _picture(ctx, day, events, only, rail)
     _fourteen(ctx, f, today)

@@ -184,18 +184,21 @@ def test_the_day_comes_before_to_do_for_program_managers_and_leadership(monkeypa
     assert not [b for b in at.button if str(b.key or "").startswith(("rb_kpi_", manager_home.WEEK_KEY))]
 
 
-def test_on_a_phone_the_chips_then_fix_first_then_the_day_then_to_approve_then_the_week(monkeypatch):
+def test_on_a_phone_the_week_then_the_chips_then_fix_first_then_the_day_then_to_approve(monkeypatch):
     monkeypatch.setattr(ui, "is_phone", lambda: True)
     monkeypatch.setattr(ui, "use_lists", lambda: True)  # a phone's browser asks for lists (access.py)
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
     assert at.session_state["home_view"] == "List"  # a phone opens on the List
     order = _order(at.main)
-    parts = [_at(order, "rb-chips-head"), _at(order, "Fix first ("), _at(order, "rb_hold_home_day"),
-             _at(order, "To approve ("), _at(order, f"button|{manager_home.WEEK_KEY}0"), _at(order, "On duty</div>"),
-             _at(order, TODO_FOLD)]
+    # Wave 16: the week's day buttons right under the switcher, then the chips, Fix first (the problems first, as
+    # Wave 13 had it) and the day; the rest of the rail under it.
+    parts = [_at(order, f"button|{manager_home.WEEK_KEY}0"), _at(order, "rb-chips-head"),
+             _at(order, "Fix first ("), _at(order, "rb_hold_home_day"), _at(order, "To approve ("),
+             _at(order, "On duty</div>"), _at(order, TODO_FOLD)]
     assert parts == sorted(parts), parts
-    assert len(_strip(at)) == 7  # the week strip shows on a phone too now, wrapping
+    days = _strip(at)
+    assert len(days) == 7 and all(" · " not in d for d in days)  # compact: "Wed 16 ✕", its words spoken
 
 
 # ---------------------------------------------------------------------------
@@ -253,24 +256,51 @@ def _marks(text: str) -> dict[str, int]:
     return out
 
 
+def _spoken(at) -> dict[str, str]:
+    """Every button's spoken name (ui.name_button)."""
+    found = {}
+    for m in re.findall(r'data-names="([^"]*)"', "".join(_md(at))):
+        found.update(json.loads(html.unescape(m)))
+    return found
+
+
+def _chip(at, kind: str) -> int:
+    """The chips' number for `kind`: its pill, or its quiet zero."""
+    from roundup.views import chips
+    for p in at.button_group:
+        if p.key == "home_chips_pick":
+            for o in p.options:
+                if o.startswith(chips.MARKS[kind]):
+                    return int(re.search(r"\d+", o).group(0))
+    return 0
+
+
 def test_the_week_strip_has_seven_days_and_todays_counts_are_the_scoreboards(monkeypatch):
+    from roundup.views import chips
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     board = _board(at)  # Whole center's scoreboard: each program's counts for the day
     assert board and not _strip(at)  # Whole center has no week strip
-    # One program: its week, Monday to Sunday, and today's counts are its row on the scoreboard.
+    # One program: its week, Monday to Sunday; today's button says its worst count as the scoreboard does, and its
+    # spoken words every count, the conflicts as the chips count them (cp2 #6: bookings with a conflict).
     for program in [p for p in board if p in C.DEPARTMENT_CALENDARS][:3]:
         at.segmented_control(key=manager_home.KEY).set_value(program).run()
         assert errors(at) == []
         days = _strip(at)
         assert [d.split(" · ")[0] for d in days] == ["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19",
                                                      "Sun 20"]
-        assert _marks(days[2]) == {k: board[program].get(k, 0) for k in ("no_instructor", "need_people",
-                                                                          "conflicts")}, program
-    # The day shown is navy and bold (the heading color), never orange; the key says what each mark means.
+        row = board[program]
+        worst = next(((k, row[k]) for k in ("no_instructor", "need_people") if row.get(k)), None)
+        if worst:
+            assert days[2] == f"Wed 16 · {chips.label(*worst)}".replace(ui.NBSP, " "), (program, days[2])
+        said = _spoken(at)[f"{manager_home.WEEK_KEY}2"]
+        found = re.search(r"(\d+) with a conflict", said)
+        assert (int(found.group(1)) if found else 0) == _chip(at, "conflicts"), (program, said)
+    # Today is navy and bold (the heading color), never orange; the day shown outlined in navy.
     css = next(m for m in _md(at) if "rb-week-key" in m)
     assert f".st-key-{manager_home.WEEK_KEY}2 button p {{ color:var(--rb-heading)" in css
-    assert "C75B12" not in css.upper() and manager_home.WEEK_LEGEND in html.unescape(css)
+    assert f".st-key-{manager_home.WEEK_KEY}2 button {{ outline:2px solid var(--rb-heading)" in css
+    assert "C75B12" not in css.upper()
 
 
 def test_a_click_on_the_week_strip_opens_that_day_and_the_week_is_worked_out_once(monkeypatch):
@@ -285,7 +315,7 @@ def test_a_click_on_the_week_strip_opens_that_day_and_the_week_is_worked_out_onc
     assert "Friday, December 18" in html.unescape(h1s(at)[0])
     assert len(calls) == 1  # the same week: kept
     css = next(m for m in _md(at) if "rb-week-key" in m)
-    assert f".st-key-{manager_home.WEEK_KEY}4 button p" in css
+    assert f".st-key-{manager_home.WEEK_KEY}4 button {{ outline" in css  # the day shown
     # Its spoken name says what each mark means.
     names = json.loads(html.unescape(re.search(r'data-names="([^"]*)"', "".join(_md(at))).group(1)))
     assert names[f"{manager_home.WEEK_KEY}4"].startswith("Friday 18") and "(the day shown)" in names[

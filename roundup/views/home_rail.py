@@ -2,16 +2,23 @@
 Leadership, "Only Leadership decides".
 
 - fix_first: the day's problems (roundup/fixfirst.py), numbered as their bars are, at most five, each with its one
-  fix right here: the best fit with Assign and publish (assign.save_buttons, as Details' best fit has them: Leadership's
-  yes publishes at once; one that breaks a conflict saves as a draft only), Other options (the Assign pop-up over Home),
-  Fix it or Ways to fix it on a conflict, Ask the volunteer team for volunteer spots, Find a horse. Then a line for
-  tomorrow, or a clear all-clear.
-- to_approve: the one count the menu shows ("Team availability (N)"), what it counts by kind, then what else waits,
-  and Review.
-- only_leadership: the exceptions only Leadership approves (To do's "lead-approve" row), with its Review.
+  fix right here: the best fit ("Best fit: Wren G. · Instructor · Level 3 · Already at work", fixes.best_add's one
+  order, best-fit's words as they come), an hours bar for their week (team_day.hours_html: "22 of 41 h this week",
+  over the limit a navy clock and "Over by 3 h"), why, then Assign and publish (assign.save_buttons, as Details' best
+  fit has them: Leadership's yes publishes at once; one that breaks a conflict saves as a draft only). Other options,
+  Find someone, Fix it and Find a horse open Fill this booking (fill.open_fill with back='': never "Back to To do").
+  A conflict leads with what to do (fixfirst.headline: clash.headline, or rules.headline in program names), then
+  "Decide by … · You decide" in navy; Fix it and Ways to fix it (Home's Conflicts pop-up on that hit). A save from
+  here settles the item in place: its done line where it was (SETTLED, in an rb_hold_ box) until the next save there,
+  and the next open item takes number 1. Then a line for tomorrow, or a clear all-clear, and "All conflicts on
+  Conflicts".
+- to_approve: the one count the menu shows ("Team availability (N)"), what it counts by kind, and Review; each part of
+  what else waits is a link to where it's done (Assignments' Drafts, Open needs).
+- only_leadership: the hits only Leadership decides (found as To do's "lead-approve" row finds them), one row each
+  with its headline and Decide, which opens Home's Conflicts pop-up on it (I'm on it and Fine as booked are there).
 
 Volunteers are counted, never named; nothing asks or keeps a reason for time off or for not making a shift. Every
-click is a callback that says what it did in place. Tests: tests/test_home_rail.py.
+click is a callback that says what it did in place. Tests: tests/test_home_rail.py, tests/test_home_align.py.
 """
 from __future__ import annotations
 
@@ -21,12 +28,15 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import avail, fixes, fixfirst, icons, rules, signoffs, skicover, todo, ui
+from .. import avail, catalog, fixes, fixfirst, icons, rules, signoffs, skicover, todo, ui
 from .. import store as rstore
 
 SHOWN = 5                     # Fix first's items before "N more"
 FIT = "_rb_ff_fit"            # best fits worked out: {(plans key, event id): (fix, new hits, person) or None}
-SAID = "_rb_ff_said"          # {rail key: the save_buttons key whose line shows at the top of Fix first}
+SAID = "_rb_ff_said"          # (Wave 13's name) kept for callers; Fix first now keeps its saves in SETTLED
+SETTLED = "_rb_ff_settled"    # {rail key: {"how": "said" or "filled", "eid", "at", "day", "key" or "done"}}: the save
+#                               whose done line shows where its item was, until the next save there
+OPENED = "_rb_ff_opened"      # {rail key: {"eid", "at", "day"}}: the item whose Fill this booking pop-up is open
 ASKED = "_rb_ff_asked"        # {rail key: (ok, words)}: what Ask the volunteer team just did
 _CSS = """
 .rb-ff { display:flex; gap:.45rem; align-items:flex-start; line-height:1.4; margin:.2rem 0 .15rem 0; min-width:0; }
@@ -40,6 +50,12 @@ _CSS = """
 .rb-ff-what { display:block; color:var(--rb-ink); }
 .rb-ff-fit { display:block; color:var(--rb-muted); margin-top:.1rem; }
 p.rb-ff-more, p.rb-ff-next { margin:.4rem 0 .2rem 0; line-height:1.5; }
+.rb-ff-card { display:flex; flex-direction:column; gap:.15rem; margin:.1rem 0 .2rem 0; min-width:0; }
+.rb-ff-card .rb-ff-fit { margin-top:0; }
+.rb-ff-best { color:var(--rb-ink) !important; font-weight:600; }
+.rb-ff-due { display:block; color:var(--rb-heading); font-weight:600; margin-top:.1rem; }
+.rb-lead-head { display:block; color:var(--rb-ink); }
+p.rb-ff-also { margin:.3rem 0 0 0; line-height:1.5; }
 """
 
 
@@ -49,7 +65,8 @@ def _words(text: str) -> str:
 
 
 def _css() -> None:
-    st.html(f"<style>{_CSS}</style>")
+    from . import team_day
+    st.html(f"<style>{_CSS}{team_day.HOURS_CSS}</style>")
 
 
 def _head(icon: str, text: str) -> None:
@@ -65,14 +82,23 @@ def _ok(text: str) -> None:
 # ---------------------------------------------------------------------------
 def item_html(it: fixfirst.Item, ctx: ui.Context | None = None) -> str:
     """One item's words: its number in a navy badge, its mark in its look, its booking (a button that opens Details),
-    then what's wrong. HTML."""
-    head = f"<button type='button' class='rb-pl'{ui.open_attr(list(it.event_ids), it.head)}>{_words(it.head)}</button>"
+    then what's wrong. A conflict leads with what to do about it (fixfirst.headline, a button that opens its
+    bookings), then when it has to be decided and by whom. HTML."""
     mark = (f"<span class='rb-st rb-st-{it.look}'><span aria-hidden='true'>{html.escape(it.mark)}</span>"
             f"<span class='rb-sr'>{html.escape(_mark_word(it))}</span></span>")
+    if it.kind == fixfirst.CONFLICT:
+        lead = (f"<button type='button' class='rb-pl'{ui.open_attr(list(it.event_ids), it.head)}>"
+                f"{_words(it.what)}</button>")
+        due = _due_html(ctx, it.hit) if ctx is not None and it.hit is not None else ""
+        body = f"{lead}<span class='rb-ff-what rb-muted'>{_words(it.head)}</span>{due}"
+    else:
+        head = (f"<button type='button' class='rb-pl'{ui.open_attr(list(it.event_ids), it.head)}>{_words(it.head)}"
+                "</button>")
+        body = f"{head}<span class='rb-ff-what'>{_words(it.what)}</span>"
     # The number and the mark side by side, the booking and its words beside them (wrapping under the booking, never
     # under the mark).
     return (f"<div class='rb-ff'><span class='rb-ff-n' aria-label='Number {it.n}'>{it.n}</span>{mark}"
-            f"<span class='rb-ff-text'>{head}<span class='rb-ff-what'>{_words(it.what)}</span></span></div>")
+            f"<span class='rb-ff-text'>{body}</span></div>")
 
 
 def _mark_word(it: fixfirst.Item) -> str:
@@ -82,7 +108,8 @@ def _mark_word(it: fixfirst.Item) -> str:
 def _fit(ctx: ui.Context, ev: dict) -> tuple | None:
     """The best fit for a booking that needs an instructor or staff (fixes.best_add, as Details' best fit: a ski
     sheet lesson from its Who could cover lists), worked out once for each picture of the plans and kept in the
-    session. (fix, new hits, person, replaces) or None when nobody qualified is free then."""
+    session: the key is (plans key, refreshed at, the events), and the event id, so a publish (a new plans key) works
+    it out again. (fix, new hits, person, replaces, why) or None when nobody qualified is free then."""
     from . import fill
     stamp = (ctx.plans_key or str(ctx.version), str(getattr(ctx.snap, "refreshed_at", "")), id(ctx.snap.events))
     kept = st.session_state.get(FIT)
@@ -104,32 +131,118 @@ def _fit(ctx: ui.Context, ev: dict) -> tuple | None:
     return kept[eid]
 
 
-def _save(ctx, asg, summary, what, title, key, publish_now, rail="home") -> None:
+# The status words a best fit's state reads when fixes.rank_people gives none of its own (best-fit's 'state').
+STATE_WORDS = {"At work and free": "Already at work", "Working that day, free then (adds hours)":
+               "Working that day, free then", "Not working that day (adds hours)": "Not working that day"}
+LESSON_TYPES = ("lesson", "program")
+
+
+def role_words(ctx: ui.Context, person: dict, ev: dict | None = None) -> str:
+    """'Instructor · Level 3', 'Instructor', 'Group facilitator', 'Intern · assists' (on a lesson): fixes.rank_people's
+    own words (best-fit's 'role_words') as they come, else the staff list's role and the level on file."""
+    given = person.get("role_words")
+    if given:
+        return str(given)
+    sid = str(person.get("staff_id") or "")
+    role = str(person.get("role") or "")
+    if not role and ctx.snap.staff is not None and not ctx.snap.staff.empty:
+        found = ctx.snap.staff.loc[ctx.snap.staff["staff_id"].astype(str) == sid, "role"]
+        role = str(found.iloc[0]) if not found.empty else ""
+    if not role:
+        return ""
+    if role == "intern" and ev is not None and str(ev.get("event_type") or "") in LESSON_TYPES:
+        return "Intern · assists"
+    level = str(ctx.levels.get(sid, "") or "") if role == "instructor" else ""
+    words = role[:1].upper() + role[1:]
+    return f"{words} · {level}" if level else words
+
+
+def state_words(person: dict) -> str:
+    """'Already at work', 'Working that day, free then', 'Not working that day': best-fit's 'state', else the
+    status rank_people gives, in those words."""
+    given = person.get("state")
+    if given:
+        return str(given)
+    status = str(person.get("status") or "")
+    return STATE_WORDS.get(status, status)
+
+
+def hours_of(ctx: ui.Context, person: dict) -> tuple[float, float | None]:
+    """(hours this week, their weekly limit or None): best-fit's 'hours' and 'limit', else rank_people's
+    hours_this_week and the staff list's limit (fixes._limits)."""
+    hours = person.get("hours", person.get("hours_this_week")) or 0.0
+    if "limit" in person:
+        limit = person.get("limit")
+    else:
+        limit = fixes._limits(ctx.snap.staff).get(str(person.get("staff_id") or ""))
+    return float(hours or 0.0), (float(limit) if limit else None)
+
+
+def fit_words(ctx: ui.Context, person: dict, ev: dict | None = None) -> str:
+    """The best fit's first line: 'Best fit: Wren G. · Instructor · Level 3 · Already at work' (each part only when
+    there is one)."""
+    short = ui.name_or_someone(ctx, person["staff_id"])
+    return " · ".join(x for x in (f"Best fit: {short}", role_words(ctx, person, ev), state_words(person)) if x)
+
+
+def why_words(ctx: ui.Context, person: dict, limit: float | None, ev: dict | None = None) -> str:
+    """fixes.why_line, less what the card already says (the role and level, the state, the hours: the bar says them):
+    'usually works then'; '' when nothing is left."""
+    said = {role_words(ctx, person, ev), state_words(person), str(person.get("status") or "")}
+    said |= {p.strip() for w in list(said) for p in w.split(" · ")}
+    parts = [p.strip() for p in str(fixes.why_line(person, limit) or "").split(" · ")]
+    return " · ".join(p for p in parts if p and p not in said and "this week" not in p)
+
+
+def _open_fill(rail: str, at: int, day_iso: str, event_id: str, kind: str = "staff", replaces: str = "",
+               why: str = "", hit: str = "", pick: str = "") -> None:
+    """Fill this booking from Fix first (a callback): fill.open_fill with back='' (Fix first isn't To do, so the
+    pop-up never offers 'Back to To do'), else the Assign pop-up with the same arguments. Remembers which item opened
+    it, so what the pop-up saves settles that item in place."""
+    from . import assign, fill
+    from .home import PAGE
+    opener = getattr(fill, "open_fill", None)
+    if opener is not None:
+        opener(event_id, kind, replaces, why, page=PAGE, pick=pick, hit=hit, back="")
+    else:
+        assign._open_assign(event_id, kind, replaces, why, page=PAGE, pick=pick, hit=hit)
+        entry = st.session_state.get(ui.ASSIGN)
+        if isinstance(entry, dict):
+            entry["back"] = ""
+    st.session_state.setdefault(OPENED, {})[rail] = {"eid": str(event_id), "at": int(at), "day": day_iso}
+
+
+def _save(ctx, asg, summary, what, title, key, publish_now, rail="home", at=0, day_iso="") -> None:
     """Assign and publish / Save as a draft (save_buttons' on_save): saved as Details' best fit saves it, and its line
-    kept at the top of Fix first, where the item was (the item leaves the list once it's filled)."""
+    kept where the item was (the item leaves the list once it's filled), until the next save there."""
     from . import assign
     assign.save_assignment(ctx, asg, summary, what, title, key, publish_now)
-    st.session_state.setdefault(SAID, {})[rail] = key
+    st.session_state.setdefault(SETTLED, {})[rail] = {"how": "said", "key": key, "eid": str(asg["event_id"]),
+                                                     "at": int(at), "day": day_iso}
+    st.session_state.get(OPENED, {}).pop(rail, None)
 
 
-def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str) -> None:
-    """The best fit with its buttons, or Nobody on file and Find someone; Other options opens the Assign pop-up."""
-    from . import assign
-    from .home import PAGE
+def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str, at: int = 0,
+               day_iso: str = "") -> None:
+    """The best fit with its role, level and state, an hours bar for their week and why, then its buttons; or Nobody
+    on file and Find someone. Other options and Find someone open Fill this booking."""
+    from . import assign, team_day
     found = _fit(ctx, ev)
     if found is None:
         st.markdown(f"<span class='rb-ff-fit'>{_words('Nobody on file is free for all of it.')}</span>",
                     unsafe_allow_html=True)
-        st.button("Find someone", key=f"{k}-find", icon=":material/person_search:", on_click=assign._open_assign,
-                  args=(it.event_id, "staff", "", ""), kwargs={"page": PAGE})
+        st.button("Find someone", key=f"{k}-find", icon=":material/person_search:", on_click=_open_fill,
+                  args=(rail, at, day_iso, it.event_id, "staff", "", ""))
         ui.name_button(f"{k}-find", f"Find someone: {it.head}")
         return
     f, new, person, instead, why = found
     name = ctx.staff_name(person["staff_id"])
-    short = ui.name_or_someone(ctx, person["staff_id"])
-    line = fixes.why_line(person)
-    st.markdown(f"<span class='rb-ff-fit'>{_words(f'Best fit: {short}' + (f' ({line})' if line else ''))}</span>",
-                unsafe_allow_html=True)
+    hours, limit = hours_of(ctx, person)
+    reason = why_words(ctx, person, limit, ev)
+    st.markdown(f"<div class='rb-ff-card'><span class='rb-ff-fit rb-ff-best'>{_words(fit_words(ctx, person, ev))}</span>"
+                f"<span class='rb-ff-hours'>{team_day.hours_html(hours, limit)}</span>"
+                + (f"<span class='rb-ff-fit'>{_words(reason[:1].upper() + reason[1:])}</span>" if reason else "")
+                + "</div>", unsafe_allow_html=True)
     if new is not None and not new.empty:
         st.markdown(assign.problems_html(new, ""), unsafe_allow_html=True)
     asg = {"event_id": it.event_id, "kind": "staff", "value": person["staff_id"], "replaces": instead}
@@ -137,9 +250,9 @@ def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str) 
     summary = f"{what} on {ev['title']} ({assign.when(ev)})"
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_ff_acts_{k}"):
         assign.save_buttons(ctx, asg, summary, what, str(ev["title"]), f"{k}-fit", int(f.breaks_conflict),
-                            on_save=lambda *a: _save(*a, rail=rail))
+                            on_save=lambda *a: _save(*a, rail=rail, at=at, day_iso=day_iso))
         st.button("Other options", key=f"{k}-other", type="tertiary", icon=":material/more_horiz:",
-                  on_click=assign._open_assign, args=(it.event_id, "staff", instead, why), kwargs={"page": PAGE})
+                  on_click=_open_fill, args=(rail, at, day_iso, it.event_id, "staff", instead, why))
         ui.name_button(f"{k}-other", f"Other options: {it.head}")
 
 
@@ -177,34 +290,63 @@ def _volunteers(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str)
     ui.name_button(f"{k}-ask", f"Ask the volunteer team to offer {words}")
 
 
-def _actions(ctx: ui.Context, it: fixfirst.Item, day: date, program: str, k: str, rail: str) -> None:
-    from . import assign
-    from .home import PAGE, _open_conflicts
+def due_words(ctx: ui.Context, hit: dict, today: date | None = None, now=None) -> str:
+    """When a conflict has to be decided, as Conflicts says it: 'Decide by Wed Dec 16, 12:15 PM', or 'Decide now
+    (due Wed Dec 16, 9:00 AM)' once that has passed."""
+    today = today or ui.today(ctx)
+    now = now or todo.now_for(ctx.snap.mode, ctx.default_day)
+    try:
+        from . import conflicts
+        due = getattr(conflicts, "_due", None)
+        if due is not None:
+            _, text, overdue = due(hit, ctx, today, now)
+            return f"Decide now (due {text})" if overdue else f"Decide by {text}"
+    except Exception:  # noqa: BLE001 - a hit the page can't date: the rule's own date
+        pass
+    try:
+        d = rules.decide_by(hit, ctx.by_id, today, ctx.snap.staff)
+    except Exception:  # noqa: BLE001
+        return ""
+    timed = rules.has_time(hit, ctx.by_id, today, ctx.snap.staff)
+    return f"Decide by {d:%a %b} {d.day}" + (f", {rules.fmt_time(d)}" if timed else "")
+
+
+def _due_html(ctx: ui.Context, hit: dict) -> str:
+    """'Decide by Wed 12:15 PM · You decide' in navy (never orange): Fix first and Only Leadership decides list only
+    the hits that are this role's to decide."""
+    when = due_words(ctx, hit)
+    return (f"<span class='rb-ff-due'>{_words(' · '.join(x for x in (when, 'You decide') if x))}</span>"
+            if when else "")
+
+
+def _actions(ctx: ui.Context, it: fixfirst.Item, day: date, program: str, k: str, rail: str, at: int = 0) -> None:
+    from .home import _open_conflicts
     ev = ctx.by_id.get(it.event_id)
     if ev is None:
         return
     assigns = ctx.can("assignments")
+    iso = day.isoformat()
     if it.kind in (fixfirst.COVER, fixfirst.INSTRUCTOR, fixfirst.STAFF):
         if assigns:
-            _fit_block(ctx, it, ev, k, rail)
+            _fit_block(ctx, it, ev, k, rail, at, iso)
     elif it.kind == fixfirst.CONFLICT and it.hit is not None:
         h = it.hit
         kind = fixes.fix_kind(str(h.get("rule_id") or ""))
         repl = fixes.replaces_of(h, ev, kind, ctx.snap.staff, ctx.snap.resources) if kind else ""
-        if assigns and kind and repl and ev.get("event_type") not in ("time off", rules.CLOSURE):
-            st.button("Fix it", key=f"{k}-fix", icon=":material/build:", on_click=assign._open_assign,
-                      args=(it.event_id, kind, repl, fixes.why_of(h, kind, repl, ctx.snap.staff)),
-                      kwargs={"page": PAGE, "hit": str(h.get("key") or "")})
-            ui.name_button(f"{k}-fix", f"Fix it: {it.head}")
-        else:
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_ff_cacts_{k}"):
+            if assigns and kind and repl and ev.get("event_type") not in ("time off", rules.CLOSURE):
+                st.button("Fix it", key=f"{k}-fix", icon=":material/build:", on_click=_open_fill,
+                          args=(rail, at, iso, it.event_id, kind, repl, fixes.why_of(h, kind, repl, ctx.snap.staff),
+                                str(h.get("key") or "")))
+                ui.name_button(f"{k}-fix", f"Fix it: {it.head}")
             st.button("Ways to fix it", key=f"{k}-ways", icon=":material/build:", type="tertiary",
-                      on_click=_open_conflicts, args=(day.isoformat(), [str(h.get("key") or "")], program))
+                      on_click=_open_conflicts, args=(iso, [str(h.get("key") or "")], program))
             ui.name_button(f"{k}-ways", f"Ways to fix it: {it.head}")
     elif it.kind == fixfirst.VOLUNTEERS:
         _volunteers(ctx, it, ev, k, rail)
     elif it.kind == fixfirst.HORSE and assigns:
-        st.button("Find a horse", key=f"{k}-horse", icon=":material/pets:", on_click=assign._open_assign,
-                  args=(it.event_id, "horse"), kwargs={"page": PAGE})
+        st.button("Find a horse", key=f"{k}-horse", icon=":material/pets:", on_click=_open_fill,
+                  args=(rail, at, iso, it.event_id, "horse"))
         ui.name_button(f"{k}-horse", f"Find a horse: {it.head}")
 
 
@@ -213,8 +355,14 @@ def tomorrow_words(row: dict | None) -> str:
     in the order a card says them); '' when it has none."""
     if not row:
         return ""
-    from .chips import PROBLEMS, label
-    return " · ".join(label(k, int(row.get(k) or 0)) for k in PROBLEMS if int(row.get(k) or 0))
+    from .chips import MARKS, PROBLEMS, label
+    out = []
+    for k in PROBLEMS:
+        n = int(row.get(k) or 0)
+        if n:  # how many conflicts there are (a chip counts the bookings with one)
+            out.append(f"{MARKS[k]}{ui.NBSP}{n} {'conflict' if n == 1 else 'conflicts'}" if k == "conflicts"
+                       else label(k, n))
+    return " · ".join(out)
 
 
 def _tomorrow(day: date, today: date, row: dict | None, k: str) -> bool:
@@ -241,33 +389,87 @@ def nothing_words(day: date, today: date, tomorrow_clear: bool) -> str:
     return f"Nothing to fix on {day:%a %b} {day.day}."
 
 
+def _settled(ctx: ui.Context, key: str, day: date) -> dict | None:
+    """The save whose done line shows where its item was: one made with the card's buttons (SETTLED), or one the Fill
+    this booking pop-up opened from an item made (OPENED, then fill.filled: copied while the pop-up is open, so the
+    line stays once it closes). None on another day, or once what it saved was taken back."""
+    from . import assign, fill
+    iso = day.isoformat()
+    opened = (st.session_state.get(OPENED) or {}).get(key)
+    if opened:
+        done = fill.filled(opened["eid"])
+        if done:
+            st.session_state.setdefault(SETTLED, {})[key] = {"how": "filled", "done": dict(done), **opened}
+        elif not st.session_state.get(ui.ASSIGN):
+            st.session_state.get(OPENED, {}).pop(key, None)  # closed with nothing saved
+    found = (st.session_state.get(SETTLED) or {}).get(key)
+    if not found or found.get("day") != iso:
+        return None
+    if found["how"] == "filled":
+        done = found["done"]
+        if done.get("row_id") and not assign.still_saved(ctx.store, done["row_id"], done.get("saved")):
+            st.session_state.get(SETTLED, {}).pop(key, None)  # taken back since: the item is back in the list
+            return None
+    return found
+
+
+def _done_line(ctx: ui.Context, found: dict, key: str) -> None:
+    """A settled item's done line, in a box of its own (rb_hold_): what the card's save said (assign.show_said: the
+    line, where it shows, Undo), or what the pop-up's save did (fill.done_block: the same words as in the pop-up)."""
+    from . import assign, fill
+    from .home import PAGE
+    with st.container(key=f"rb_hold_ff_done_{key}"):
+        if found["how"] == "said":
+            assign.show_said(ctx, found["key"])
+            return
+        ev = ctx.by_id.get(found["eid"])
+        if ev is None:
+            return
+        block = getattr(fill, "done_block", None)
+        if block is None:
+            return
+        import inspect
+        params = list(inspect.signature(block).parameters)
+        if len(params) > 1 and params[1] in ("ev", "event"):
+            block(ctx, ev, found["done"], PAGE, f"ff-{key}", links=True)
+        else:  # fill's Wave 16 form: done_block(ctx, saved, *, key)
+            block(ctx, {**found["done"], "event_id": found["eid"]}, key=f"ff-{key}")
+
+
 def fix_first(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key: str = "home",
               tomorrow: dict | None = None, program: str = "") -> None:
-    """The rail's Fix first, in one box of its own (home_ff_<key>): 'Fix first (N)', the said line of the last save
-    here, up to five items each with its fix, 'N more' with the pages that list them, then the next day's line."""
+    """The rail's Fix first, in one box of its own (home_ff_<key>): 'Fix first (N)', up to five items each with its
+    fix, the done line of the last save here in the place its item had (the next open item takes the first number),
+    'N more' with the pages that list them, then the next day's line and 'All conflicts on Conflicts'."""
     _css()
     today = ui.today(ctx)
     with st.container(key=f"home_ff_{key}"):
         _head("warning", f"Fix first ({len(items)})" if items else "Fix first")
-        said = (st.session_state.get(SAID) or {}).get(key)
-        if said:
-            from . import assign
-            assign.show_said(ctx, said)
         asked = (st.session_state.get(ASKED) or {}).pop(key, None)
         if asked:
             from . import answer
             st.markdown(answer.done_html(*asked), unsafe_allow_html=True)
+        settled = _settled(ctx, key, day)
+        shown = items[:SHOWN]
+        at = min(int(settled["at"]), len(shown)) if settled else -1
         if not items:
+            if settled:
+                _done_line(ctx, settled, key)
             clear = not tomorrow_words(tomorrow)
             _ok(nothing_words(day, today, clear))
             if not clear:
                 _tomorrow(day, today, tomorrow, ui.wkey("home-ff", key))
+            _all_conflicts(key)
             return
-        for it in items[:SHOWN]:
+        for i, it in enumerate(shown):
+            if i == at:
+                _done_line(ctx, settled, key)
             k = ui.wkey("home-ff", f"{it.n}-{it.what}", it.event_id)
             with st.container(key=f"rb_ff_item_{k}"):
                 st.markdown(item_html(it, ctx), unsafe_allow_html=True)
-                _actions(ctx, it, day, program, k, key)
+                _actions(ctx, it, day, program, k, key, i)
+        if at == len(shown):
+            _done_line(ctx, settled, key)
         rest = len(items) - SHOWN
         if rest > 0:
             st.markdown(f"<p class='rb-ff-more'>{_words(f'{rest} more:')}</p>", unsafe_allow_html=True)
@@ -275,9 +477,14 @@ def fix_first(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key: st
                 if ui.PAGES.get("needs") is not None:
                     st.page_link(ui.PAGES["needs"], label="Open needs", icon=":material/person_search:",
                                  query_params={"day": day.isoformat()})
-                if ui.PAGES.get("conflicts") is not None:
-                    st.page_link(ui.PAGES["conflicts"], label="Conflicts", icon=":material/warning:")
         _tomorrow(day, today, tomorrow, ui.wkey("home-ff", key))
+        _all_conflicts(key)
+
+
+def _all_conflicts(key: str) -> None:
+    """Under Fix first, one quiet way to every conflict."""
+    if ui.PAGES.get("conflicts") is not None:
+        st.page_link(ui.PAGES["conflicts"], label="All conflicts on Conflicts", icon=":material/arrow_forward:")
 
 
 # ---------------------------------------------------------------------------
@@ -317,10 +524,30 @@ def _go_drafts() -> None:
     st.switch_page(page, query_params={"tab": "drafts"})
 
 
+# Where each kind that waits but isn't an approval is done: (page, query, words' kind).
+ALSO_LINKS = {"drafts": ("assign", {"tab": "drafts"}), "cover": ("needs", None)}
+
+
+def _also(found: dict, key: str, lead: bool) -> None:
+    """'Also waiting: 1 draft to publish · 1 shift someone can't make', each part a link to where it is done
+    (Assignments' Drafts, Open needs), never plain or italic text."""
+    parts = [(k, f"{len(found[k])} {one if len(found[k]) == 1 else many}")
+             for k, one, many in WAIT_WORDS if found.get(k) and k in ALSO_LINKS]
+    if not parts:
+        return
+    if lead:
+        st.markdown(f"<p class='rb-ff-also'>{_words('Also waiting:')}</p>", unsafe_allow_html=True)
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"home_appr_also_{key}"):
+        for k, words in parts:
+            page, query = ALSO_LINKS[k]
+            if ui.PAGES.get(page) is not None:
+                st.page_link(ui.PAGES[page], label=words, icon=":material/arrow_forward:", query_params=query)
+
+
 def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
     """'To approve (N)': N is the menu's number; a line of what N counts ("1 time-off request · 1 availability
-    answer"), then "Also waiting: 1 draft to publish · 1 shift someone can't make"; Review (Team availability's To
-    approve, or Assignments' Drafts when only drafts wait). A clear zero when nothing does."""
+    answer") with Review (Team availability's To approve), then "Also waiting:" and a link for each other kind (a draft
+    to publish opens Assignments' Drafts, a shift someone can't make Open needs). A clear zero when nothing does."""
     from . import home
     now = todo.now_for(ctx.snap.mode, ctx.default_day)
     found = avail.waiting_for(ctx, now) if (ctx.can("approve") or ctx.can("publish")) else {}
@@ -335,27 +562,21 @@ def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
         if not words:
             _ok("Nothing waiting for your yes.")
             return
-        # What N counts first, then what else waits (drafts, a shift someone can't make), so the line adds up to N.
         approvals = waiting_words({k: v for k, v in found.items() if k in avail.APPROVALS})
-        others = waiting_words({k: v for k, v in found.items() if k not in avail.APPROVALS})
-        lines = [approvals] if approvals else []
-        if others:
-            lines.append(f"Also waiting: {others}" if approvals else others)
-        st.markdown("".join(f"<p class='rb-ff-next'>{_words(line)}</p>" for line in lines), unsafe_allow_html=True)
-        only_drafts = not n and found.get("drafts") and not found.get("cover")
-        k = "home_appr_review" if key == "home" else f"home_appr_review_{key}"
-        if only_drafts:
-            st.button("Review", key=k, type="secondary", icon=":material/arrow_forward:", on_click=_go_drafts)
-        else:
+        if approvals:
+            st.markdown(f"<p class='rb-ff-next'>{_words(approvals)}</p>", unsafe_allow_html=True)
+            k = "home_appr_review" if key == "home" else f"home_appr_review_{key}"
             st.button("Review", key=k, type="secondary", icon=":material/arrow_forward:", on_click=home._go_team,
                       args=(bool(n),))
-        ui.name_button(k, f"Review: {words}")
+            ui.name_button(k, f"Review: {approvals}")
+        _also(found, key, lead=bool(approvals))
 
 
 # ---------------------------------------------------------------------------
 # Only Leadership decides
 # ---------------------------------------------------------------------------
 LEAD_KEY = "lead-approve"
+LEAD_SHOWN = 5
 
 
 def lead_items(ctx: ui.Context, found: list | None = None) -> list:
@@ -366,17 +587,60 @@ def lead_items(ctx: ui.Context, found: list | None = None) -> list:
     return [t for t in found if t.key == LEAD_KEY]
 
 
+def lead_hits(ctx: ui.Context) -> list[dict]:
+    """The hits behind To do's 'lead-approve' row, found as todo._leadership finds them (this week's open conflicts
+    that are Leadership's to decide, todo._yours, whose rule only Leadership approves), soonest first. Leadership
+    only."""
+    if ctx.view.role != "Leadership" or ctx.violations is None or ctx.violations.empty:
+        return []
+    today = todo.now_for(ctx.snap.mode, ctx.default_day).date()
+    v = todo._yours(ctx, todo._this_week(todo._open_conflicts(ctx.violations, ui.dismissed()), today))
+    if v.empty:
+        return []
+    mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
+    v = v[mine.astype(bool)]
+    rows = v.to_dict("records") if not v.empty else []
+    return sorted(rows, key=lambda h: (str(h.get("date") or ""), str(h.get("key") or "")))
+
+
+def _lead_row(ctx: ui.Context, h: dict, key: str) -> None:
+    """One hit only Leadership decides: what to do about it, when, and Decide, which opens Home's Conflicts pop-up on
+    it (I'm on it and Fine as booked are inside it; nothing here decides)."""
+    from .home import _open_conflicts
+    by_id = {**ctx.by_id}
+    ids = list(ctx.kept_ids(h.get("event_ids") or ()))
+    head = fixfirst._stop(fixfirst.headline({**h, "event_ids": tuple(ids)}, by_id))
+    try:
+        day = pd.Timestamp(h.get("date")).date()
+    except (TypeError, ValueError):
+        day = ui.today(ctx)
+    lead = (f"<button type='button' class='rb-pl'{ui.open_attr(ids, head)}>{_words(head)}</button>" if ids else
+            f"<span class='rb-lead-head'>{_words(head)}</span>")
+    mark = (f"<span class='rb-st rb-st-conflict'><span aria-hidden='true'>{fixfirst.CONFLICT_MARK}</span>"
+            "<span class='rb-sr'> Conflict</span></span>")
+    st.markdown(f"<div class='rb-ff'>{mark}<span class='rb-ff-text'>{lead}{_due_html(ctx, h)}</span></div>",
+                unsafe_allow_html=True)
+    k = ui.wkey("home-lead", key, str(h.get("key") or ""))
+    st.button("Decide", key=k, type="secondary", icon=":material/open_in_new:", on_click=_open_conflicts,
+              args=(day.isoformat(), [str(h.get("key") or "")], ""))
+    ui.name_button(k, f"Decide: {head}")
+
+
 def only_leadership(ctx: ui.Context, *, key: str = "home", found: list | None = None) -> None:
-    """'Only Leadership decides (N)' with To do's row for it, or a clear zero. Nothing for any other role."""
+    """'Only Leadership decides (N)': one row per hit, its headline and Decide (Home's Conflicts pop-up on it), or a
+    clear zero. Nothing for any other role. `found` (To do's items) is kept for callers; the hits are read as
+    todo._leadership reads them."""
     if ctx.view.role != "Leadership":
         return
-    from . import home
-    rows = lead_items(ctx, found)
-    n = sum(int(t.count or 1) for t in rows)
+    _css()  # its rows' looks (Whole center's rail has no Fix first to bring them)
+    hits = lead_hits(ctx)
     with st.container(key=f"home_lead_{key}"):
-        _head("approve", f"Only Leadership decides ({n})" if n else "Only Leadership decides")
-        if not rows:
+        _head("approve", f"Only Leadership decides ({len(hits)})" if hits else "Only Leadership decides")
+        if not hits:
             _ok("Nothing only Leadership decides this week.")
             return
-        for t in rows:
-            home._todo_row(ctx, t, f"{key}-lead")
+        for h in hits[:LEAD_SHOWN]:
+            with st.container(key=f"rb_lead_{ui.wkey(key, str(h.get('key') or ''))}"):
+                _lead_row(ctx, h, key)
+        if len(hits) > LEAD_SHOWN and ui.PAGES.get("conflicts") is not None:
+            st.page_link(ui.PAGES["conflicts"], label=f"All {len(hits)} on Conflicts", icon=":material/arrow_forward:")
