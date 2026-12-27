@@ -56,6 +56,12 @@ def _when(ev) -> str:
     return f"{start:%a %b} {start.day}, {span}"
 
 
+def _stop(title) -> str:
+    """A shift's title at the end of a sentence: one period, never two ("Ski lesson · G.S." ends in its own)."""
+    title = str(title)
+    return title if title.endswith((".", "!", "?")) else f"{title}."
+
+
 def _say(ok: bool, msg: str, spot: tuple | None = None) -> None:
     answer.say(ok, msg, spot)
 
@@ -63,14 +69,22 @@ def _say(ok: bool, msg: str, spot: tuple | None = None) -> None:
 # ---------------------------------------------------------------------------
 # A manager offers a shift (Open needs)
 # ---------------------------------------------------------------------------
+def asked_words(n: int, kind: str) -> str:
+    """'6 volunteers' for a volunteer spot, '2 people' for anything else: the same noun wherever an offer is
+    counted (the done line, Shifts you offered)."""
+    return ui.plural(n, "volunteer") if kind == "volunteers" else ui.plural(n, "person", "people")
+
+
 def _offer(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, everyone: list[str], key: str,
-           words: str) -> None:
+           words: str, title: str = "") -> None:
+    """Offer it (a callback). The audit log keeps the shift with its time (`words`); the line said here names only
+    the shift (`title`), since the line above the form gives its time."""
     pick = st.session_state.get(f"{key}-who") == CHOSEN and kind != "volunteers"
     ids = list(st.session_state.get(f"{key}-people") or []) if pick else everyone
     if not ids:
         _say(False, "Pick at least one person to offer it to.")
         return
-    said = f"Offered {words} to {ui.plural(len(ids), 'person', 'people')}"
+    said = f"Offered {words} to {asked_words(len(ids), kind)}"
     try:
         if kind == "volunteers" and rstore.can(role, "sign_off"):  # the volunteer team's offer is its yes
             batch = store.sign_off(role, ev_id, ids, kind=kind, spots=spots, summary=said)
@@ -83,8 +97,8 @@ def _offer(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, ev
         _say(False, "Everyone picked has already been asked and hasn't answered yet.")
         return
     st.session_state.pop(f"{key}-people", None)
-    _say(True, f"Offered {words} to {ui.plural(len(ids), 'person', 'people')}. It's at the top of their Home now; "
-               "the first to confirm gets it.")
+    _say(True, f"Offered {title or words} to {asked_words(len(ids), kind)}. It's at the top "
+               "of their Home now; the first to confirm gets it.")
 
 
 def _withdraw(store: rstore.Store, role: str, batch: str, words: str, spot: tuple | None = None) -> None:
@@ -203,7 +217,8 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                    "No other volunteers are free then (or all of them have been asked).")
         return
     spots = max(1, int(count or 1))
-    st.caption(f"Offer it and it shows at the top of each person's Home, with one button to pick it up. The first "
+    st.caption(f"Offer it and it shows at the top of each {'volunteer' if volunteers else 'person'}'s Home, with "
+               "one button to pick it up. The first "
                f"{'one' if spots == 1 else spots} to confirm {'gets' if spots == 1 else 'get'} it; they're put on "
                "it as if you'd assigned them, and the others see it as taken.")
     # Volunteers are never picked by name: a volunteer spot goes to every volunteer free then, as a count.
@@ -218,7 +233,8 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
         label = f"Offer it to {ui.plural(len(fresh), 'volunteer' if volunteers else 'person', 'volunteers' if volunteers else 'people')}"
     k = f"{key}-go"
     st.button(label, key=k, type="primary", icon=":material/campaign:",
-              on_click=_offer, args=(ctx.store, ctx.view.role, str(ev["event_id"]), kind, spots, fresh, key, words))
+              on_click=_offer, args=(ctx.store, ctx.view.role, str(ev["event_id"]), kind, spots, fresh, key, words,
+                                     str(ev["title"])))
     ui.name_button(k, f"{label}: {words}")
 
 
@@ -352,7 +368,9 @@ TAKE_WORDS = {
 
 
 def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, who: str, mode: str,
-          event_id: str = "", spot: tuple | None = None) -> None:
+          event_id: str = "", spot: tuple | None = None, title: str = "") -> None:
+    """Confirm (a callback): put them on it after the re-check. The audit log keeps the shift with its time
+    (`words`); "It's yours" names only the shift (`title`): the row it answers in gives the time already."""
     st.session_state.pop(PICK, None)
     now = schedule_now(store, mode, own, event_id)  # before take_offer takes the store's lock
     try:
@@ -367,7 +385,7 @@ def _take(store: rstore.Store, role: str, own: str, offer_id: int, words: str, w
     ok = got == rstore.TAKE_OK
     if ok and event_id:
         close_filled(store, role, mode, [event_id])  # any other offer for what this person now fills
-    _say(ok, f"It's yours: {words}. It's on your schedule, confirmed." if ok else
+    _say(ok, f"It's yours: {_stop(title or words)} It's on your schedule, confirmed." if ok else
          TAKE_WORDS.get(got, "Sorry, {w} can't be picked up now.").format(w=words), spot)
 
 
@@ -400,7 +418,8 @@ def pick_up(ctx: ui.Context, t, key: str, spot: tuple | None = None) -> None:
             spot)
     if st.session_state.get(PICK) == t.offer_id:
         st.markdown("<strong>Take this shift?</strong>", unsafe_allow_html=True, width="content")
-        ui.action_button("confirm", "Confirm", f"{key}-take", f"Confirm: take {words}", on_click=_take, args=args)
+        ui.action_button("confirm", "Confirm", f"{key}-take", f"Confirm: take {words}", on_click=_take, args=args,
+                         kwargs={"title": str(ev["title"])})
         ui.action_button("later", "Decide later", f"{key}-later", f"Decide later: {words}", on_click=_later,
                          help="Closes this without answering. The offer stays on your list.")
         return

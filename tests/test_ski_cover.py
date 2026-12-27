@@ -561,7 +561,21 @@ def test_details_assign_beside_a_name_opens_the_pop_up_on_them_and_publishing_sa
     assert errors(at) == []
     rows = db.rows("assignments")
     assert rows.iloc[-1]["value"] == person and rows.iloc[-1]["status"] == store.PUBLISHED
-    assert "Assigned:" in _texts(at)
+    said = _plain(_texts(at))
+    assert "✓ Done:" in said and said.count(fill.SKI_TAIL) == 1  # the sheet is where instructors look
+
+
+def test_details_best_fit_publish_says_to_write_it_on_the_ski_sheet_too(w, ski_app):
+    """Details' best fit on a ski sheet lesson: once its Assign and publish saved, one quiet line says to write it on
+    the ski sheet too (Roundup never writes to the sheet)."""
+    ev = _callout(w)
+    at = ski_app("details", ev["event_id"])
+    assert errors(at) == [] and ski_cover.SHEET_TAIL not in _plain(_texts(at))
+    fit = ui._fit_key("runner", w.ctx.event(ev["event_id"]))
+    [go] = [b for b in at.button if str(b.key).startswith(fit) and b.label == "Assign and publish"]
+    go.click().run()
+    assert errors(at) == []
+    assert _plain(_texts(at)).count(ski_cover.SHEET_TAIL) == 1
 
 
 def test_a_call_list_pick_says_they_arent_on_the_grid_and_saves_as_a_draft(w, ski_app):

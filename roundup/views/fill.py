@@ -1,26 +1,34 @@
-"""The Assign pop-up: what a booking needs, the best people (or rooms, vehicles, horses) for it first, and their
-day before you commit.
+"""Fill this booking (the Assign pop-up): what a booking needs, the best people (or rooms, vehicles, horses) for it
+first, and their day before you commit.
 
 Every door to fill a booking opens it: Details' buttons, worded by what the booking needs ("Find an instructor",
 "Find someone to take Wren G.'s place", "Find another room", "Find a horse", "Assign someone or something" when
 nothing is missing: ui._booking_actions), an Assign beside a name in Details' Free then table, Conflicts' Fix it,
-Home's To do "Find someone" for one booking, Assignments' Needs someone and its ?event= address. They open it
-through assign._open_assign; ui.show_details is the one router, so Details and this pop-up never open on the same
-run (Streamlit refuses two at once).
+Home's To do and Fix first "Find someone" for one booking, Assignments' Needs someone and its ?event= address. They
+open it through assign._open_assign, or open_fill, which also says where it came from (`back`: "todo" when To do
+opened it, the only time the done line offers "Back to To do"); ui.show_details is the one router, so Details and
+this pop-up never open on the same run (Streamlit refuses two at once).
 
-Inside, from the top: the need and why ("Needs an instructor: Wren G. is on time off then. Pick who takes Wren G.'s
-place.", fixes.need_of), "Instead of" already set; the best TOP picks, in fixes.rank_people's one order for people
-(the ski sheet's lists for one of its lessons) or the Assign form's own order for a room, a vehicle or a horse, each
-with why, what it settles ("Settles: No instructor, Scheduled on time off") and what it breaks, worked out on
-planning.Trial; Pick shows the picked person's day with this booking dotted in (views/day_panel.py, and everyone
-working that day beside it) and the Assign form's buttons (assign.save_buttons: Assign and publish, Save as a draft;
-a draft only when it breaks a conflict). "Someone else" is the whole Assign form (assign.assign_form). Volunteers
-are a count and an offer, never a person picked.
+Inside, from the top, one line: the booking in words (readiness.named_title), its day and time, then the need with
+its mark and why ("Archery · Morning Group · Wed Dec 30, 2:15–3:30 PM · ✕ No instructor: Indy T. can't make it.",
+fixes.need_of). Then the best TOP picks, in fixes.rank_people's one order for people (the ski sheet's lists for one
+of its lessons, Same resort, Resort change, Call list, each card naming its list; nobody whose pick would break a
+ski must-rule) or the Assign form's own order for a room, a vehicle or a horse. Each card: the name ("Best fit" on
+the first), role and level ("Instructor · Level 3", "Intern · assists"), state ("Already at work"), an hours bar
+("24 of 40 h this week", navy; "Over hours" past the limit, never orange) and what it settles and breaks, worked out
+on planning.Trial for the picks only. Pick shows "✓ Picked" on that card and the person's day with this booking
+dotted in beside it (views/day_panel.py), their week and what putting them on it breaks. "More people (N)" and
+"Left out (N), and why" are folded under the picks (no previews: rank_people's and left_out's rows), then "How we
+pick" (fixes.ORDER_WORDS) and the offer, quiet, before anything is filled. The footer (Assign and publish, Save as a
+draft, Cancel; only "Save as a draft anyway" when the pick breaks a conflict) stays on screen at the pop-up's
+bottom. "Someone else" is the whole Assign form (assign.assign_form). Volunteers are a count and an offer, never a
+person picked.
 
-After a save the pop-up says so in its own line until it closes ("Assigned: Emery P. takes Wren G.'s place on
-PB - Q.G., Wed Dec 16, 2:15 PM."), with the Calendar on that day, the person's week and To do beside it, and Undo;
-its heading says "Filled" once nothing of that need is left. Open needs' Who could cover and Someone called out
-put the same check under a name (confirm_under) instead of a second pop-up.
+After a save the pop-up says so in one line until it closes ("✓ Filled · Emery P. takes Wren G.'s place", with the
+Calendar on that day, the person's week and Undo; a draft "✎ Draft saved · Emery P. on it · Review it on
+Assignments"; a ski sheet lesson ends "Write it on the ski sheet too."), then "Also needs" when something is still
+missing, and no offer. Open needs' Who could cover and Someone called out put the same check under a name
+(confirm_under) instead of a second pop-up.
 
 Writes only Roundup's own store, through assign.save_assignment (rights "assignments" and "publish"; Leadership's
 yes is published as any program manager's Assign and publish is). Never a reason for time off or for not making a
@@ -34,7 +42,8 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, fixes, icons, people, planning, readiness, rules, skicover, ui
+from .. import assistant, catalog, fixes, icons, people, planning, readiness, rules, skicover, ui
+from .. import needs as needs_mod
 from .. import store as rstore
 from . import assign, day_panel
 
@@ -44,6 +53,20 @@ CACHE = "_rb_fill_rows"     # the picks worked out, kept until anything they rea
 CACHE_MAX = 24
 OK, WARN, INFO = "✔︎", "⚠︎", "ⓘ"
 SKIP_STATUS = ("cancelled", "estimate")  # an estimate is a guess at a group: nobody goes on it yet
+BACK_TODO = "todo"          # open_fill's `back` when To do opened it: only then "Back to To do"
+PICKED = "✓ Picked"
+OVER = "Over hours"
+SKI_TAIL = "Write it on the ski sheet too."
+MUST_RULES = ("ski_aud_08", "ski_aud_09")  # a ski lesson's must-rules (views/ski_cover.pick_problems)
+JUDGED_MAX = TOP + 6        # a ski lesson: at most this many people judged to find TOP that break no must-rule
+# Where each person is then, in a card's words (fixes.rank_people's `state`, when it gives one, says the same).
+STATE_WORDS = {needs_mod.AT_WORK: "Already at work", needs_mod.BETWEEN: "Working that day, free then",
+               needs_mod.OFF_SHIFT: "Not working that day"}
+ORDER_WORDS = getattr(fixes, "ORDER_WORDS", (
+    "How we pick: qualified first (an instructor for a lesson, by level; for a ski lesson, checked off for it), free "
+    "for all of it, already at work, within their usual hours, the fewest hours this week, My programs, then the "
+    "booking's own program."))
+SKI_GROUPS = {"same_resort": "Same resort", "resort_change": "Resort change", "call_list": "Call list"}
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +165,43 @@ def _when_short(ev) -> str:
     return f"{start:%a %b} {start.day}, {rules.fmt_time(start)}"
 
 
+def need_label(ctx: ui.Context, need: dict) -> tuple[str, str]:
+    """(mark, words) for the need on the top line, as the booking's status says it: ("✕", "No instructor"),
+    ("!", "Needs 2 more staff"), ("⚠︎", "Needs another room") for a room, vehicle or horse a conflict takes out."""
+    kind, repl, n = need["kind"], need.get("replaces") or "", int(need.get("count") or 1)
+    if kind == "instructor":
+        return readiness.ICONS[readiness.NO_INSTRUCTOR], ("No instructor" if n == 1 else f"Needs {n} instructors")
+    if kind == "staff":
+        if repl:
+            return readiness.ICONS[readiness.NEEDS], f"Needs someone in {_name(ctx, 'staff', repl)}'s place"
+        return readiness.ICONS[readiness.NEEDS], ("Needs staff" if n == 1 else f"Needs {n} more staff")
+    if repl:
+        return WARN, f"Needs another {kind}"
+    return readiness.ICONS[readiness.NEEDS], (f"Needs a {kind}" if n == 1 else f"Needs {n} {kind}s")
+
+
+def top_words(ctx: ui.Context, ev, need: dict | None) -> list[str]:
+    """The top line's parts, in order: the booking in words (readiness.named_title), its day and time, then the
+    need with its mark and why ("✕ No instructor: Indy T. can't make it."); without a need, the first two only.
+    Never a reason: only that someone can't make it or is on time off."""
+    evd = _d(ev)
+    parts = [readiness.named_title(evd) or str(evd.get("title") or ""), assign.when(evd)]
+    if need is not None:
+        mark, words = need_label(ctx, need)
+        why = str(need.get("why") or "").strip()
+        parts.append(f"{mark} {words}: {why}" if why else f"{mark} {words}.")
+    return parts
+
+
+def top_html(ctx: ui.Context, ev, need: dict | None) -> str:
+    """One line that wraps only between words: each part kept whole where it must be (a time, a date, a name), the
+    "·" between them kept with the word before it, so no line starts with one."""
+    parts = [html.escape(ui.keep_together(p)) for p in top_words(ctx, ev, need)]
+    head = f"<strong>{parts[0]}</strong>" if parts else ""
+    rest = "".join(f"{ui.NBSP}· {p}" for p in parts[1:])
+    return f"<p class='rb-fill-top'>{head}{rest}</p>"
+
+
 # ---------------------------------------------------------------------------
 # The picks, with what each settles and breaks
 # ---------------------------------------------------------------------------
@@ -185,36 +245,122 @@ def _from_hit(ctx: ui.Context, ev: dict, need: dict, hit: str) -> list[str]:
                               and (f.rows[0].get("replaces") or "") == repl))
 
 
-def _candidates(ctx: ui.Context, ev: dict, need: dict, pick: str = "", hit: str = "") -> list[dict]:
-    """The best TOP for a need, in order: people (fixes.rank_people) or a room, vehicle or horse (the Assign form's
-    order, free ones only: a horse with its lessons that day). `hit`: the conflict Fix it came from, whose ready-made
-    fixes for this booking come first (_from_hit). `pick`: someone picked already (an Assign beside a name), first
-    when not among them."""
+def _today(ctx: ui.Context) -> date:
+    """Utah's today (the sample's own while it shows another day): what "this week" counts from."""
+    from .. import todo
+    return todo.now_for(ctx.snap.mode, ui.today(ctx)).date()
+
+
+def role_words(ctx: ui.Context, p: dict, lesson: bool) -> str:
+    """'Instructor · Level 3', 'Instructor', 'Group facilitator', 'Intern · assists' (an intern on a lesson):
+    fixes.rank_people's own words when it gives them."""
+    if p.get("role_words"):
+        return str(p["role_words"])
+    role = str(p.get("role") or "").strip()
+    if lesson and role.casefold() == "intern":
+        return "Intern · assists"
+    level = str(p.get("level") or ctx.levels.get(str(p.get("staff_id") or ""), "") or "")
+    return " · ".join(x for x in (role[:1].upper() + role[1:], level) if x)
+
+
+def state_words(p: dict) -> str:
+    """Where they are then: 'Already at work', 'Working that day, free then', 'Not working that day'."""
+    if p.get("state"):
+        return str(p["state"])
+    status = str(p.get("status") or "")
+    return STATE_WORDS.get(status, status)
+
+
+def hours_words(ctx: ui.Context, c: dict) -> str:
+    """'24 of 40 h this week' ('24 h this week' with no limit), 'the week of Dec 28' when the booking isn't this
+    week; "" without hours."""
+    if c.get("hours") is None:
+        return ""
+    h = round(float(c["hours"] or 0.0), 1)
+    monday = c.get("week_of")
+    when = "this week"
+    if monday is not None and rules.week_start(_today(ctx)) != monday:
+        when = f"the week of {monday:%b} {monday.day}"
+    limit = c.get("limit")
+    return f"{h:g} of {float(limit):g} h {when}" if limit else f"{h:g} h {when}"
+
+
+def _person(ctx: ui.Context, ev: dict, need: dict, p: dict, limits: dict) -> dict:
+    """One person as a pick: their id and name, why (fixes.why_line), and the card's words (role and level, state,
+    hours this week against their limit, the week it counts, a ski lesson's list)."""
+    sid = str(p["staff_id"])
+    lesson = need["kind"] == "instructor"
+    hours = p.get("hours", p.get("hours_this_week"))
+    limit = p.get("limit") or limits.get(sid)
+    week = p.get("week_of") or rules.week_start(pd.Timestamp(ev["start"]).date())
+    if isinstance(week, str):
+        week = date.fromisoformat(week[:10])
+    elif isinstance(week, pd.Timestamp):
+        week = week.date()
+    c = {"value": sid, "name": _name(ctx, "staff", sid, short=False), "why": str(p.get("why") or ""),
+         "role_words": role_words(ctx, p, lesson), "state": state_words(p),
+         "hours": float(hours) if hours is not None and pd.notna(hours) else None,
+         "limit": float(limit) if limit else None, "week_of": week,
+         "group": SKI_GROUPS.get(str(p.get("list") or ""), ""), "lessons_words": str(p.get("words") or "")}
+    c["hours_text"] = hours_words(ctx, c)
+    return c
+
+
+def _everyone(ctx: ui.Context, ev: dict, need: dict) -> list[dict]:
+    """Everyone who could fill a need, in order: people (fixes.rank_people, with the card's words) or a room,
+    vehicle or horse that is free then (the Assign form's order: a horse with its lessons that day)."""
     kind = fixes.FORM_KIND[need["kind"]]
     if kind == "staff":
         ranked = fixes.rank_people(ev, ctx.snap.events, ctx.snap.staff, ctx.plans, need=need["kind"],
                                    instead_of=need.get("replaces") or "", mine=ctx.view.programs,
                                    ski=skicover.inputs(ctx.snap))
-        everyone = [{"value": str(p["staff_id"]), "name": _name(ctx, "staff", str(p["staff_id"]), short=False),
-                     "why": str(p.get("why") or "")} for p in ranked]
-    else:
-        ids, labels = assign._resource_options(ctx, ev, kind, need.get("replaces") or "")
-        everyone = []
-        for rid in ids:
-            label = labels[rid]
-            if "booked then" in label or " · out: " in label:
-                continue  # busy or out then: "Someone or something else" lists them
-            rest = label.split(" · ", 1)[1] if " · " in label else ""
-            everyone.append({"value": rid, "name": _name(ctx, kind, rid, short=False),
-                             "why": "Free then" if rest in ("", "free") else rest.replace(" · free", "").capitalize()})
+        limits = fixes._limits(ctx.snap.staff)
+        return [_person(ctx, ev, need, p, limits) for p in ranked]
+    ids, labels = assign._resource_options(ctx, ev, kind, need.get("replaces") or "")
+    everyone = []
+    for rid in ids:
+        label = labels[rid]
+        if "booked then" in label or " · out: " in label:
+            continue  # busy or out then: "Someone or something else" lists them
+        rest = label.split(" · ", 1)[1] if " · " in label else ""
+        everyone.append({"value": rid, "name": _name(ctx, kind, rid, short=False),
+                         "why": "Free then" if rest in ("", "free") else rest.replace(" · free", "").capitalize()})
+    return everyone
+
+
+def _ordered(ctx: ui.Context, ev: dict, need: dict, everyone: list[dict], hit: str = "") -> list[dict]:
+    """`everyone`, with the conflict's own ready-made fixes for this booking first (_from_hit), each once."""
+    kind = fixes.FORM_KIND[need["kind"]]
     by = {c["value"]: c for c in everyone}
-    out = []
-    for value in dict.fromkeys([*_from_hit(ctx, ev, need, hit), *by]):
-        out.append(by.get(value) or {"value": value, "name": _name(ctx, kind, value, short=False), "why": FROM_HIT})
-        if len(out) == TOP:
-            break
+    return [by.get(v) or {"value": v, "name": _name(ctx, kind, v, short=False), "why": FROM_HIT}
+            for v in dict.fromkeys([*_from_hit(ctx, ev, need, hit), *by])]
+
+
+def _picked_one(ctx: ui.Context, ev: dict, need: dict, pick: str, everyone: list[dict]) -> dict:
+    """Someone picked already (an Assign beside a name): their row from the list, else their name and role from
+    the staff list, said not to be on it."""
+    kind = fixes.FORM_KIND[need["kind"]]
+    found = next((c for c in everyone if c["value"] == pick), None)
+    if found is not None:
+        return found
+    row = {"value": pick, "name": _name(ctx, kind, pick, short=False), "why": NOT_LISTED}
+    if kind == "staff":
+        staff = ctx.snap.staff
+        hit = staff[staff["staff_id"].astype(str) == pick] if staff is not None and not staff.empty else staff
+        p = hit.iloc[0].to_dict() if hit is not None and not hit.empty else {"staff_id": pick}
+        row.update({"role_words": role_words(ctx, p, need["kind"] == "instructor"), "state": NOT_LISTED})
+    return row
+
+
+def _candidates(ctx: ui.Context, ev: dict, need: dict, pick: str = "", hit: str = "") -> list[dict]:
+    """The best TOP for a need, in order: people (fixes.rank_people) or a room, vehicle or horse (the Assign form's
+    order, free ones only: a horse with its lessons that day). `hit`: the conflict Fix it came from, whose ready-made
+    fixes for this booking come first (_from_hit). `pick`: someone picked already (an Assign beside a name), first
+    when not among them."""
+    everyone = _everyone(ctx, ev, need)
+    out = _ordered(ctx, ev, need, everyone, hit)[:TOP]
     if pick and pick not in {c["value"] for c in out}:
-        out.insert(0, by.get(pick) or {"value": pick, "name": _name(ctx, kind, pick, short=False), "why": NOT_LISTED})
+        out.insert(0, _picked_one(ctx, ev, need, pick, everyone))
     return out
 
 
@@ -250,40 +396,147 @@ def _judge(ctx: ui.Context, ev: dict, need: dict, found: list[dict]) -> list[dic
     return out
 
 
-def picks(ctx: ui.Context, ev, need: dict, pick: str = "", hit: str = "") -> list[dict]:
-    """The picks for a need, judged (_judge), kept until anything they read changes: the store, the data, the role,
-    My programs or a rule's settings. The first that breaks nothing is the best fit (`best`)."""
+def _sheet_lesson(ctx: ui.Context, evd: dict) -> bool:
+    """One of the ski sheet's lessons (views/ski_cover.is_sheet_lesson, told apart by its own source first)."""
+    if not skicover.is_sheet_lesson(evd):
+        return False
+    ski = skicover.inputs(ctx.snap)
+    return ski is not None and skicover.is_sheet_lesson(evd, ski)
+
+
+def _must_broken(c: dict) -> list[dict]:
+    """The ski must-rules (AUD-08, AUD-09) a judged pick would break, as its new hits' rows."""
+    new = c.get("new")
+    if new is None or new.empty or "rule_id" not in new.columns:
+        return []
+    return new[new["rule_id"].isin(MUST_RULES)].to_dict("records")
+
+
+# A person left out, in a card's short words, from fixes.left_out's why (its own `state` when it gives one).
+def left_state(p: dict, why: str) -> str:
+    """'Busy then', 'On time off', 'Not checked off for this lesson', 'Would go over 40 hours', 'Needs a day off',
+    'Said they can't make it'; never a reason for time off."""
+    if p.get("state") and str(p.get("state")) not in STATE_WORDS.values():
+        return str(p["state"])
+    w = str(why or "")
+    if w == fixes.SAID_NO:
+        return "Said they can't make it"
+    if w in (fixes.ON_TIME_OFF, skicover.ON_TIME_OFF):
+        return "On time off"
+    if w == skicover.NOT_CHECKED_OFF:
+        return "Not checked off for this lesson"
+    if w.startswith("already on") or w.startswith("booked elsewhere"):
+        return "Busy then"
+    if w.startswith("would go over"):
+        return "Would go over " + w[len("would go over "):].replace(" this week", "")
+    if w.startswith("would have fewer than"):
+        return "Needs a day off"
+    return w[:1].upper() + w[1:]
+
+
+def _gather(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> dict:
+    """{"picks": the best TOP judged (_judge) with the first that breaks nothing marked `best`; "more": the rest of
+    rank_people's order, unjudged; "left": everyone else who could do it, each with a short state and why}. A ski
+    sheet lesson never offers someone whose pick would break a must-rule: they go under left with the rule in words
+    (a person picked already stays the pick, as the manager asked)."""
+    kind = fixes.FORM_KIND[need["kind"]]
+    everyone = _everyone(ctx, evd, need)
+    ordered = _ordered(ctx, evd, need, everyone, hit)
+    ski = kind == "staff" and _sheet_lesson(ctx, evd)
+    chosen, dropped, seen = [], [], 0
+    if not ski:
+        chosen = _judge(ctx, evd, need, ordered[:TOP])
+        seen = len(chosen)
+    else:
+        while len(chosen) < TOP and seen < min(len(ordered), JUDGED_MAX):
+            batch = ordered[seen:seen + TOP - len(chosen)]
+            seen += len(batch)
+            for c in _judge(ctx, evd, need, batch):
+                broken = _must_broken(c)
+                if broken:
+                    words = "; ".join(dict.fromkeys(str(r.get("message") or r.get("rule") or "") for r in broken))
+                    rule = ", ".join(dict.fromkeys(str(r.get("rule") or "") for r in broken))
+                    dropped.append({**c, "state": f"Breaks {rule}" if rule else "Breaks a ski rule", "why": words})
+                else:
+                    chosen.append(c)
+    if pick and pick not in {c["value"] for c in chosen}:
+        chosen = [*_judge(ctx, evd, need, [_picked_one(ctx, evd, need, pick, everyone)]), *chosen]
+        dropped = [c for c in dropped if c["value"] != pick]
+    best = next((c for c in chosen if not c["breaks"]), chosen[0] if chosen else None)
+    shown = {c["value"] for c in chosen} | {c["value"] for c in dropped}
+    more = [c for c in ordered[seen:] if c["value"] not in shown] if kind == "staff" else []
+    left = [{"value": c["value"], "name": c["name"], "role_words": c.get("role_words", ""), "state": c["state"],
+             "why": c["why"]} for c in dropped]
+    if kind == "staff":
+        free = {c["value"] for c in everyone}
+        for p, why in fixes.left_out(evd, ctx.snap.events, ctx.snap.staff, ctx.plans, free,
+                                     instead_of=need.get("replaces") or None, ski=skicover.inputs(ctx.snap)):
+            sid = str(p["staff_id"])
+            if sid in shown:
+                continue
+            left.append({"value": sid, "name": _name(ctx, "staff", sid, short=False),
+                         "role_words": role_words(ctx, p, need["kind"] == "instructor"), "state": left_state(p, why),
+                         "why": str(why)})
+    return {"picks": [{**c, "best": c is best} for c in chosen], "more": more, "left": left}
+
+
+def _stamp(ctx: ui.Context, evd: dict, need: dict, pick: str, hit: str) -> tuple:
+    return (str(evd["event_id"]), need["kind"], need.get("replaces") or "", pick, hit,
+            ctx.store.version() if ctx.store is not None else 0, str(ctx.snap.refreshed_at), ctx.view.role,
+            tuple(ctx.view.programs or ()), catalog.overrides_key())
+
+
+def _kept(ctx: ui.Context, ev, need: dict, pick: str = "", hit: str = "") -> dict:
+    """_gather's answer, kept until anything it reads changes: the store, the data, the role, My programs or a
+    rule's settings. Worked out without a spinner: a click is one quiet run."""
     evd = _d(ev)
-    stamp = (str(evd["event_id"]), need["kind"], need.get("replaces") or "", pick, hit,
-             ctx.store.version() if ctx.store is not None else 0, str(ctx.snap.refreshed_at), ctx.view.role,
-             tuple(ctx.view.programs or ()), catalog.overrides_key())
+    stamp = _stamp(ctx, evd, need, pick, hit)
     cache = st.session_state.setdefault(CACHE, {})
     if stamp not in cache:
-        with st.spinner("Working out who fits best…"):
-            judged = _judge(ctx, evd, need, _candidates(ctx, evd, need, pick, hit))
-        best = next((c for c in judged if not c["breaks"]), judged[0] if judged else None)
-        cache[stamp] = [{**c, "best": c is best} for c in judged]
+        cache[stamp] = _gather(ctx, evd, need, pick, hit)
         while len(cache) > CACHE_MAX:
             cache.pop(next(iter(cache)))
     return cache[stamp]
 
 
+def picks(ctx: ui.Context, ev, need: dict, pick: str = "", hit: str = "") -> list[dict]:
+    """The picks for a need, judged (_judge), kept until anything they read changes: the store, the data, the role,
+    My programs or a rule's settings. The first that breaks nothing is the best fit (`best`)."""
+    return _kept(ctx, ev, need, pick, hit)["picks"]
+
+
+def rest(ctx: ui.Context, ev, need: dict, pick: str = "", hit: str = "") -> tuple[list[dict], list[dict]]:
+    """(More people, Left out) for a need: the rest of the one order, and everyone else who could do it with a short
+    state and why. Never judged: no previews for them."""
+    found = _kept(ctx, ev, need, pick, hit)
+    return found["more"], found["left"]
+
+
 # ---------------------------------------------------------------------------
 # Saving, and what it did
 # ---------------------------------------------------------------------------
+DONE_SCROLL = "_rb_fill_done_scroll"  # the booking whose done line a save just drew: brought into view once
+
+
 def _save(ctx: ui.Context, asg: dict, summary: str, what: str, title: str, key: str, publish_now: bool) -> None:
     """save_buttons' callback in the pop-up (assign.save_assignment), said in the pop-up's own line instead of
-    the form's: kept until the pop-up closes, with links and Undo."""
+    the form's: kept until the pop-up closes, with links and Undo (a draft's too: taking it back tells nobody)."""
     got = assign.save_assignment(ctx, asg, summary, what, title, key, publish_now)
     if not got.get("ok"):
         return  # the refusal is said where the buttons were (assign.show_done at `key`-said)
     where = f"{key}-said"
     st.session_state.get(assign.NOTES, {}).pop(where, None)
+    st.session_state.get(assign.LINKS, {}).pop(where, None)
     undo = st.session_state.get(assign.UNDO, {}).pop(where, None)
+    row_id, saved = (undo[0], undo[3] if len(undo) > 3 else None) if undo else (None, None)
+    if not publish_now and got.get("row_id") is not None and ctx.store is not None:  # a draft: Undo takes it back
+        row_id = got["row_id"]
+        saved = rstore.saved_row(ctx.store.get("assignments", int(row_id)))
     st.session_state.setdefault(assign.FILLED, {})[str(asg["event_id"])] = {
         "kind": asg["kind"], "value": str(asg["value"]), "replaces": str(asg.get("replaces") or ""),
-        "published": bool(publish_now), "row_id": undo[0] if undo else None, "after": got.get("after", ""),
-        "duty": bool(got.get("duty")), "saved": undo[3] if undo and len(undo) > 3 else None}
+        "published": bool(publish_now), "row_id": row_id, "after": got.get("after", ""),
+        "duty": bool(got.get("duty")), "saved": saved}
+    st.session_state[DONE_SCROLL] = str(asg["event_id"])
 
 
 def filled(event_id) -> dict | None:
@@ -291,18 +544,43 @@ def filled(event_id) -> dict | None:
     return (st.session_state.get(assign.FILLED) or {}).get(str(event_id))
 
 
-def done_words(ctx: ui.Context, ev, done: dict) -> str:
-    """'Assigned: Emery P. takes Wren G.'s place on PB - Q.G., Wed Dec 16, 2:15 PM.'"""
+def _initials(ev) -> str:
+    """A ski sheet lesson's participant initials from its title ("Ski lesson · L.H." -> "L.H."), else ""."""
+    title = str(_d(ev).get("title") or "")
+    tail = title.rsplit(" · ", 1)[1].strip() if " · " in title else ""
+    return tail if tail and tail.replace(".", "").isalpha() and tail.replace(".", "").isupper() and "." in tail \
+        else ""
+
+
+def done_words(ctx: ui.Context, ev, done: dict, whole: bool = True, ski: bool | None = None) -> str:
+    """The done line's words: '✓ Filled · Emery P. takes Wren G.'s place' ('✓ Assigned · …' while more of the
+    same need is left, `whole` False), '✓ Filled · Emery P. teaches it', a draft '✎ Draft saved · Emery P. on it'.
+    A ski sheet lesson: '✓ Done: Kai M. teaches L.H.'s lesson, Thu Dec 24, 9:30 AM. Write it on the ski sheet
+    too.' What publishing also did (offers it closed, a duty) follows as its own sentence."""
+    evd = _d(ev)
     who = _name(ctx, done["kind"], done["value"])
-    place = f" takes {_name(ctx, done['kind'], done['replaces'])}'s place" if done.get("replaces") else ""
-    head = "Assigned" if done["published"] else "Draft added"
-    tail = (f" {done['after']}" if done.get("after") else "") if done["published"] else \
-        " Publish it on Assignments → Drafts."
-    return f"{head}: {who}{place} on {ev['title']}, {_when_short(ev)}.{tail}"
+    gone = _name(ctx, done["kind"], done.get("replaces") or "")
+    ski = _sheet_lesson(ctx, evd) if ski is None else ski
+    if not done["published"]:
+        return f"✎ Draft saved · {who} on it" + (f" in {gone}'s place" if gone else "")
+    after = str(done.get("after") or "").strip()
+    if ski and done["kind"] == "staff":
+        initials = _initials(evd)
+        lesson = f"{initials}'s lesson" if initials else str(evd.get("title") or "the lesson").rstrip(".")
+        line = f"✓ Done: {who} teaches {lesson}, {_when_short(evd)}." + (f" {after}" if after else "")
+        return f"{line} {SKI_TAIL}"
+    if gone:
+        what = f"{who} takes {gone}'s place"
+    elif done["kind"] == "staff":
+        what = f"{who} {'teaches it' if people.teach_word(evd.get('event_type')) == people.WORDS['teach'] else 'is on it'}"
+    else:
+        what = f"{who} is on it"
+    line = f"✓ {'Filled' if whole else 'Assigned'} · {what}"
+    return f"{line}. {after}" if after else line
 
 
 def _undo(ctx: ui.Context, event_id: str, row_id: int, who: str, title: str, back: str = "",
-          saved: dict | None = None) -> None:
+          saved: dict | None = None, draft: bool = False) -> None:
     """Undo (a callback): take back what the pop-up just published, said in its place (`back`: whom a swap had
     taken the place of, on it again). Only the row as it saved it (`saved`, store.saved_row): one changed or taken
     back since is left alone, and it says there's nothing to undo."""
@@ -318,6 +596,9 @@ def _undo(ctx: ui.Context, event_id: str, row_id: int, who: str, title: str, bac
         assign.note(assign.NOTHING_TO_UNDO, f"{key}-undone", ok=False)
         return
     assign.forget_undone([row_id])
+    if draft:
+        assign.note(f"Undone: the draft putting {who} on {assign.full_stop(title)}", f"{key}-undone")
+        return
     assign.note(f"Undone: {who} is off {title} again" + (f", and {back} is back on it." if back else "."),
                 f"{key}-undone")
 
@@ -354,29 +635,38 @@ def _link(page: str, here: str, label: str, icon: str, query: dict, key: str, ca
         st.button(label, key=key, icon=icon, type="tertiary", on_click=_go, args=(page, query, calendar_day, here))
 
 
-def done_block(ctx: ui.Context, ev, done: dict, here: str, key: str, links: bool = True) -> None:
-    """What a save did, in the pop-up's own line, then the Calendar on that day, the person's week, To do (from a
-    page other than Home) and Undo for what was published here (a duty is changed on Assignments → Duties).
-    `links` False: Undo only (inside another page's own pop-up, which a link to another page would leave open)."""
-    st.markdown(assign.done_html(done_words(ctx, ev, done), True), unsafe_allow_html=True)
+def done_block(ctx: ui.Context, ev, done: dict, here: str, key: str, links: bool = True, *, back: str = "",
+               whole: bool = True) -> None:
+    """What a save did, in one line that wraps between its parts: the words (done_words), then the Calendar on
+    that day and the person's week (a draft: Review it on Assignments), "Back to To do" only when To do opened the
+    pop-up (`back` "todo"), and Undo while the row is as it was saved (a duty is changed on Assignments → Duties).
+    `links` False: Undo only (inside another page's own pop-up, which a link to another page would leave open).
+    The same words wherever it is drawn: this pop-up, under a name (filled_block), Home's Fix first."""
     day = pd.Timestamp(ev["start"]).date()
     iso = day.isoformat()
+    words = done_words(ctx, ev, done, whole=whole)
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_after_{key}"):
+        st.markdown(f"<div class='rb-ok rb-done rb-fill-done'>{html.escape(ui.keep_together(words))}</div>",
+                    unsafe_allow_html=True, width="content")
         if links:
-            _link("calendar", here, f"See it on the Calendar ({day:%a %b} {day.day})", ":material/calendar_month:",
-                  {"day": iso}, f"{key}-cal", calendar_day=iso)
-            if done["kind"] == "staff":
-                _link("my", here, f"{_name(ctx, 'staff', done['value'])}'s week", ":material/date_range:",
-                      {"person": done["value"], "day": iso, "span": "week"}, f"{key}-week")
-            if here != "home":
+            if done["published"]:
+                _link("calendar", here, f"See it on the Calendar ({day:%a %b} {day.day})",
+                      ":material/calendar_month:", {"day": iso}, f"{key}-cal", calendar_day=iso)
+                if done["kind"] == "staff":
+                    _link("my", here, f"{_name(ctx, 'staff', done['value'])}'s week", ":material/date_range:",
+                          {"person": done["value"], "day": iso, "span": "week"}, f"{key}-week")
+            else:
+                _link("assign", here, "Review it on Assignments", ":material/edit_note:", {"tab": "drafts"},
+                      f"{key}-drafts")
+            if back == BACK_TODO:
                 _link("home", here, "Back to To do", ":material/arrow_back:", {}, f"{key}-home")
         if (done.get("row_id") and ctx.can("assignments")
                 and assign.still_saved(ctx.store, done["row_id"], done.get("saved"))):  # gone or changed: no Undo
             who = _name(ctx, done["kind"], done["value"])
-            back = _name(ctx, done["kind"], done.get("replaces") or "")
+            gone = _name(ctx, done["kind"], done.get("replaces") or "")
             ui.action_button("undo", "Undo", f"{key}-undo", f"Undo: {who} on {ev['title']}", on_click=_undo,
-                             args=(ctx, str(ev["event_id"]), done["row_id"], who, str(ev["title"]), back,
-                                   done.get("saved")))
+                             args=(ctx, str(ev["event_id"]), done["row_id"], who, str(ev["title"]), gone,
+                                   done.get("saved"), not done["published"]))
 
 
 # ---------------------------------------------------------------------------
@@ -417,92 +707,285 @@ def _the_need(ctx: ui.Context, ev, asked: dict) -> tuple[dict | None, list[dict]
     return found[0], found
 
 
-def _row_html(c: dict, picked: bool) -> str:
-    """One pick in words: name (and Best fit), why, then Settles and Breaks, each with a mark and words."""
-    best = f"<span class='rb-muted'>{ui.NBSP}· Best{ui.NBSP}fit</span>" if c.get("best") else ""
-    settles = (f"<div class='rb-fill-line'>{OK} Settles: {html.escape(', '.join(c['settles']))}</div>"
-               if c["settles"] else "")
-    if c["breaks"]:
+def _hours_html(c: dict) -> str:
+    """'24 of 40 h this week' beside a navy bar of how much of their limit that is; past the limit a clock and
+    "Over hours" (navy, never orange). The bar is a picture of the words beside it, so screen readers skip it."""
+    text = str(c.get("hours_text") or "")
+    if not text:
+        return ""
+    limit, hours = c.get("limit"), float(c.get("hours") or 0.0)
+    bar, over = "", ""
+    if limit:
+        share = max(0.0, min(1.0, hours / float(limit)))
+        bar = (f"<span class='rb-fill-bar' aria-hidden='true'><span style='width:{share * 100:.0f}%'></span>"
+               "</span>")
+        if hours > float(limit):
+            over = f"<span class='rb-fill-over'>{icons.icon('time')}{ui.NBSP}{OVER}</span>"
+    return f"<div class='rb-fill-hours'>{bar}<span>{html.escape(ui.keep_together(text))}</span>{over}</div>"
+
+
+def _settles_html(c: dict) -> str:
+    """'✔︎ Settles: No instructor · ✔︎ Breaks: nothing', or the rule it breaks and whether that is a conflict."""
+    bits = []
+    if c.get("settles"):
+        bits.append(f"{OK} Settles: {html.escape(', '.join(c['settles']))}")
+    if c.get("breaks"):
         sort = "a conflict" if c["conflict"] else "a check"
-        breaks = (f"<div class='rb-fill-line'>{WARN if c['conflict'] else INFO} Breaks: "
-                  f"{html.escape(', '.join(c['breaks']))} ({sort})</div>")
+        bits.append(f"{WARN if c['conflict'] else INFO} Breaks: {html.escape(', '.join(c['breaks']))} ({sort})")
     else:
-        breaks = f"<div class='rb-fill-line'>{OK} Breaks: nothing</div>"
-    why = f"<div class='rb-muted'>{html.escape(ui.keep_together(c['why']))}</div>" if c.get("why") else ""
+        bits.append(f"{OK} Breaks: nothing")
+    return f"<div class='rb-fill-line'>{f'{ui.NBSP}· '.join(bits)}</div>"
+
+
+def _row_html(c: dict, picked: bool) -> str:
+    """One pick as a card: the name ("Best fit" on the first; a ski lesson's list, small), role and level and where
+    they are then, their hours this week with a bar, then what picking them settles and breaks. A room, vehicle or
+    horse: its name, why (its lessons that day) and the same Settles and Breaks."""
+    best = f"<span class='rb-fill-best'>{ui.NBSP}· {fixes.BEST_FIT.replace(' ', ui.NBSP)}</span>" \
+        if c.get("best") else ""
+    group = f"<span class='rb-muted rb-fill-group'>{ui.NBSP}· {html.escape(c['group'])}</span>" \
+        if c.get("group") else ""
+    meta = " · ".join(x for x in (c.get("role_words") or "", c.get("state") or "") if x)
+    if meta:
+        meta_html = f"<div class='rb-fill-meta'>{html.escape(ui.keep_together(meta))}</div>"
+    else:
+        meta_html = f"<div class='rb-muted'>{html.escape(ui.keep_together(c['why']))}</div>" if c.get("why") else ""
+    week = ""
+    if c.get("group") and c.get("lessons_words"):  # a ski lesson's people: their week of lessons
+        week = f"<div class='rb-muted'>{html.escape(ui.keep_counts(c['lessons_words']))}</div>"
     cls = "rb-fill-row rb-fill-picked" if picked else "rb-fill-row"
-    return (f"<div class='{cls}'><strong>{html.escape(ui.keep_together(c['name']))}</strong>{best}{why}"
-            f"{settles}{breaks}</div>")
+    return (f"<div class='{cls}'><div class='rb-fill-name'><strong>{html.escape(ui.keep_together(c['name']))}"
+            f"</strong>{best}{group}</div>{meta_html}{_hours_html(c)}{week}{_settles_html(c)}</div>")
 
 
 CSS = """
-.rb-fill-row { padding: .1rem 0; line-height: 1.35; }
+.rb-fill-top { margin: 0 0 .55rem 0; line-height: 1.45; text-wrap: pretty; }
+.rb-fill-row { padding: .15rem 0 .15rem .55rem; line-height: 1.35; border-left: 3px solid transparent; }
 .rb-fill-row strong { font-weight: 600; }
+.rb-fill-picked { border-left-color: var(--rb-heading); }
+.rb-fill-best { color: var(--rb-heading); font-weight: 600; }
+.rb-fill-group { font-size: .88rem; }
+.rb-fill-meta { font-size: .92rem; }
 .rb-fill-line { font-size: .92rem; }
-.rb-fill-picked strong { text-decoration: underline; text-underline-offset: .2em; }
+.rb-fill-hours { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .45rem; font-size: .92rem; }
+.rb-fill-bar { display: inline-block; flex: 0 0 auto; width: 4.5rem; height: .45rem; border-radius: .25rem;
+  background: var(--rb-surface); border: 1px solid var(--rb-border); overflow: hidden; }
+.rb-fill-bar > span { display: block; height: 100%; background: var(--rb-heading); }
+.rb-fill-over { color: var(--rb-heading); font-weight: 600; display: inline-flex; align-items: center; }
+.rb-fill-tag { color: var(--rb-heading); font-weight: 700; white-space: nowrap; }
 .rb-fill-head { margin: 0 0 .4rem 0; line-height: 1.4; }
+.rb-fill-done { margin: 0; }
+.rb-fill-more { line-height: 1.35; padding: .1rem 0; }
+[data-testid="stDialog"] div:has(.st-key-rb_fill_footer) { overflow: visible !important; }
+[data-testid="stDialog"] section[role="dialog"]:has(.st-key-rb_fill_footer):focus { outline: none; }
+[data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> .st-key-rb_fill_footer) { position: sticky;
+  bottom: -2rem; z-index: 3; }
+[data-testid="stDialog"] .st-key-rb_fill_footer { background: var(--rb-card, #fff);
+  border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }
 """
 
 
 def _rows(ctx: ui.Context, ev, need: dict, found: list[dict], key: str, picked: str) -> None:
-    """The picks, a row each (ui.decision_row), each with Pick."""
+    """The picks, a card each (ui.decision_row): Pick, or "✓ Picked" in navy on the one picked (never a greyed
+    button: it isn't unavailable, it is chosen)."""
     title = str(ev["title"])
     for i, c in enumerate(found):
         acts = ui.decision_row(_row_html(c, c["value"] == picked), f"{key}-row{i}")
         with acts:
-            ui.action_button("pick_up", "Pick", f"{key}-pick{i}", f"Pick {c['name']} for {title}",
-                             disabled=c["value"] == picked, on_click=_pick, args=(key, c["value"]))
+            if c["value"] == picked:
+                st.markdown(f"<span class='rb-fill-tag'>{PICKED}</span>", unsafe_allow_html=True, width="content")
+            else:
+                ui.action_button("pick_up", "Pick", f"{key}-pick{i}", f"Pick {c['name']} for {title}",
+                                 on_click=_pick, args=(key, c["value"]))
+
+
+def _more_line(c: dict) -> str:
+    bits = " · ".join(x for x in (c.get("role_words") or "", c.get("state") or "", c.get("hours_text") or "",
+                                  c.get("group") or "") if x)
+    return (f"<div class='rb-fill-more'><strong>{html.escape(ui.keep_together(c['name']))}</strong>"
+            + (f"{ui.NBSP}· {html.escape(ui.keep_together(bits))}" if bits else "") + "</div>")
+
+
+def _more(ctx: ui.Context, ev, more: list[dict], key: str, picked: str) -> None:
+    """More people (N): the rest of the one order, a line each (name, role and level, state, hours) with Pick."""
+    if not more:
+        return
+    title = str(ev["title"])
+    with st.expander(f"More people ({len(more)})", icon=":material/group:"):
+        for i, c in enumerate(more):
+            acts = ui.decision_row(_more_line(c), f"{key}-more{i}")
+            with acts:
+                if c["value"] == picked:
+                    st.markdown(f"<span class='rb-fill-tag'>{PICKED}</span>", unsafe_allow_html=True,
+                                width="content")
+                else:
+                    ui.action_button("pick_up", "Pick", f"{key}-mpick{i}", f"Pick {c['name']} for {title}",
+                                     on_click=_pick, args=(key, c["value"]))
+
+
+def _left(left: list[dict]) -> None:
+    """Left out (N), and why: everyone else who could do it, a line each with its short state; no Pick."""
+    if not left:
+        return
+    with st.expander(f"Left out ({len(left)}), and why", icon=":material/person_off:"):
+        lines = []
+        for c in left:
+            bits = " · ".join(x for x in (c.get("role_words") or "", c.get("state") or "") if x)
+            why = str(c.get("why") or "")
+            long = f"<div class='rb-muted'>{html.escape(ui.keep_together(why))}</div>" \
+                if why and why.casefold() != str(c.get("state") or "").casefold() else ""
+            lines.append(f"<div class='rb-fill-more'><strong>{html.escape(ui.keep_together(c['name']))}</strong>"
+                         + (f"{ui.NBSP}· {html.escape(ui.keep_together(bits))}" if bits else "") + f"{long}</div>")
+        st.markdown("".join(lines), unsafe_allow_html=True)
+
+
+def _breaks_html(c: dict, first: str) -> str:
+    """'✔︎ Putting Arden B. on it breaks no rule.', or each rule it breaks: '⚠︎ Breaks: Double-booked (a conflict).'
+    then what happens and what to do."""
+    new = c.get("new")
+    if new is None or new.empty:
+        return f"<div class='rb-ok'>{OK} {html.escape(ui.keep_together(f'Putting {first} on it breaks no rule.'))}</div>"
+    items = []
+    for v in new.to_dict("records"):
+        conflict = v["severity"] == "conflict"
+        items.append(f"<div class='rb-attn{'' if conflict else ' rb-attn-check'}'><span class='rb-kind'>"
+                     f"{WARN if conflict else INFO} Breaks: {html.escape(str(v['rule']))} "
+                     f"({'a conflict' if conflict else 'a check'}).</span> "
+                     f"{html.escape(ui.keep_together(str(v.get('message') or '')))}<span class='rb-fix'>"
+                     f"{html.escape(ui.keep_together(str(v.get('recommendation') or '')))}</span></div>")
+    return "".join(items)
 
 
 def _picked_panel(ctx: ui.Context, ev, need: dict, c: dict, key: str) -> None:
-    """The pick's day with this booking dotted in, and everyone working that day (a person); what it breaks in
-    full; then Assign and publish and Save as a draft (a draft only when it breaks a conflict)."""
+    """Beside the picks (under them on a phone): the pick's day with this booking dotted in (a person; everyone
+    working that day one tab over) and their week in one line, then what putting them on it breaks. On a phone only
+    the week line: a day grid is too wide there."""
     evd = _d(ev)
     kind = fixes.FORM_KIND[need["kind"]]
     day = pd.Timestamp(evd["start"]).date()
     if kind == "staff":
-        theirs, team = st.tabs(["Their day", "Everyone that day"], key=f"{key}-tabs", on_change="rerun")
-        with theirs:
-            if theirs.open:
-                day_panel.person_panel(ctx, c["value"], day, proposed=evd, key=key)
-        with team:
-            if team.open:
-                day_panel.team_panel(ctx, day, highlight=c["value"], proposed=evd, key=key)
+        if ui.is_phone():
+            line = assistant.week_line(ctx.snap.events, ctx.snap.staff, ctx.plans, c["value"], day, proposed=evd,
+                                       today=_today(ctx))
+            st.markdown(f"<div class='rb-note'>{icons.icon('time')}<span>{html.escape(ui.keep_together(line))}"
+                        "</span></div>", unsafe_allow_html=True)
+        else:
+            theirs, team = st.tabs(["Their day", "Everyone that day"], key=f"{key}-tabs", on_change="rerun")
+            with theirs:
+                if theirs.open:
+                    day_panel.person_panel(ctx, c["value"], day, proposed=evd, key=key)
+            with team:
+                if team.open:
+                    day_panel.team_panel(ctx, day, highlight=c["value"], proposed=evd, key=key)
     first = people.short_name(c["name"]) if kind == "staff" else c["name"]
-    st.markdown(assign.problems_html(c["new"], f"Putting {first} on it breaks no rule Roundup checks."),
-                unsafe_allow_html=True)
+    st.markdown(_breaks_html(c, first), unsafe_allow_html=True)
+
+
+def _cancel() -> None:
+    """Cancel (a callback): the pop-up closes and nothing is saved."""
+    assign._close_assign()
+
+
+def _footer(ctx: ui.Context, ev, need: dict, c: dict, key: str) -> None:
+    """The buttons, kept on screen at the pop-up's bottom (rb_fill_footer, sticky): Assign and publish, Save as a
+    draft (assign.save_buttons), then Cancel. A pick that breaks a conflict saves only as a draft: "Save as a draft
+    anyway", with the rule beside it in words."""
+    evd = _d(ev)
+    kind = fixes.FORM_KIND[need["kind"]]
     repl = need.get("replaces") or ""
     what = c["name"] + (f" instead of {_name(ctx, kind, repl, short=False)}" if repl else "")
     summary = f"{what} on {evd['title']} ({assign.when(evd)})"
-    assign.show_done(f"{key}-said")  # a refusal, where the buttons are
-    assign.save_buttons(ctx, c["row"], summary, what, str(evd["title"]), key, int(c["conflict"]), on_save=_save)
+    args = (ctx, c["row"], summary, what, str(evd["title"]), key)
+    with st.container(key="rb_fill_footer"):
+        assign.show_done(f"{key}-said")  # a refusal, where the buttons are
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_foot_{key}"):
+            if c["conflict"]:
+                st.button("Save as a draft anyway", key=f"{key}-add", type="secondary", icon=":material/edit_note:",
+                          on_click=_save, args=(*args, False),
+                          help="It breaks a conflict, so it waits as a draft: only people who plan see it until "
+                               "it's fixed and published on Assignments → Drafts.")
+                rules_broken = ", ".join(r for r, conflict in zip(c["new"]["rule"], c["new"]["severity"])
+                                         if conflict == "conflict")
+                st.markdown(f"<span class='rb-muted'>{WARN} Breaks {html.escape(ui.keep_together(rules_broken))}: "
+                            "a conflict.</span>", unsafe_allow_html=True, width="content")
+            else:
+                assign.save_buttons(ctx, c["row"], summary, what, str(evd["title"]), key, 0, on_save=_save)
+            st.button("Cancel", key=f"{key}-cancel", type="tertiary", icon=":material/close:", on_click=_cancel,
+                      help="Closes this and saves nothing.")
+
+
+def _offer_count(ctx: ui.Context, ev, kind: str) -> int:
+    """How many people an open shift could be offered to now (offers.who_could_take, kept with the picks)."""
+    from .. import offers
+    evd = _d(ev)
+    stamp = ("offer", kind, *_stamp(ctx, evd, {"kind": kind}, "", ""))
+    cache = st.session_state.setdefault(CACHE, {})
+    if stamp not in cache:
+        pool = offers.who_could_take(ctx.snap.events, ctx.snap.staff, evd, kind, ctx.plans,
+                                     ski=skicover.inputs(ctx.snap))
+        asked = set(offers.asked(ctx.plans, evd["event_id"], kind))
+        cache[stamp] = len([s for s in pool["staff_id"] if s not in asked]) if not pool.empty else 0
+    return cache[stamp]
 
 
 def _offers(ctx: ui.Context, ev, here: str, key: str) -> None:
-    """Offering instead of picking: an instructor or staff gap to the people free then (Open needs' Who could cover
-    and its offer, ?offer=), which To do's "Find someone" opened before this pop-up; volunteer spots a count and
-    their offer, never a volunteer picked or named here. A program manager's or Leadership's volunteer offer is an
-    ask for the volunteer team's yes (store.needs_sign_off): the link says so (store.ASK_TEAM), and Open needs'
-    pop-up asks the team (views/offer.offer_form)."""
+    """Offering instead of picking, quiet, under the picks and never after a fill: an instructor or staff gap to
+    the people free then ("Nobody right? Offer it to the 12 people free then", the offer form in place,
+    views/offer.offer_form); volunteer spots a count and their offer, never a volunteer picked or named here. A
+    program manager's or Leadership's volunteer offer is an ask for the volunteer team's yes (store.needs_sign_off):
+    one button asks them (offer._ask_form); the volunteer team offers it to the volunteers free then."""
     from .. import offers
+    from . import offer
     eid = str(ev["event_id"])
     kinds = [k for k, _ in offers.offerable(ev) if rstore.can_offer(ctx.view.role, k)] if not offers.is_draft(ev) \
         else []
-    # Open needs opens the offer for the first of them (?offer=): a person's gap before volunteer spots.
     if kinds and kinds[0] in ("instructor", "staff"):
-        _link("needs", here, "Offer it to people instead", ":material/campaign:", {"offer": eid}, f"{key}-offer")
+        n = _offer_count(ctx, ev, kinds[0])
+        if n:
+            count = next((int(c) for k, c in offers.offerable(ev) if k == kinds[0]), 1)
+            with st.expander(f"Nobody right? Offer it to {ui.plural(n, 'person', 'people')} free then",
+                             icon=":material/campaign:"):
+                offer.offer_form(ctx, ev, kinds[0], count, key=f"{key}-offer")
     n = volunteers_needed(ev)
     if not n:
         return
     st.markdown(f"<div class='rb-note'>{icons.icon('volunteer')}<span>{html.escape(ui.plural(n, 'volunteer spot'))} "
                 "open. The volunteer team fills them in HandsOn Connect, or offers the urgent ones to volunteers free "
                 "then, who pick them up on Home.</span></div>", unsafe_allow_html=True)
-    if kinds == ["volunteers"]:
-        _link("needs", here, rstore.ASK_TEAM if rstore.needs_sign_off(ctx.view.role, "volunteers")
-              else "Offer this shift to volunteers", ":material/campaign:", {"offer": eid}, f"{key}-offer-vol")
+    if "volunteers" not in kinds:
+        return
+    if rstore.needs_sign_off(ctx.view.role, "volunteers"):
+        offer.offer_form(ctx, ev, "volunteers", n, key=f"{key}-offer-vol")  # one button: ask the volunteer team
+    else:
+        with st.expander("Offer it to the volunteers free then", icon=":material/campaign:"):
+            offer.offer_form(ctx, ev, "volunteers", n, key=f"{key}-offer-vol")
+
+
+def open_fill(event_id: str, kind: str = "staff", replaces: str = "", why: str = "", *, page: str = "",
+              pick: str = "", hit: str = "", back: str = "") -> None:
+    """Open Fill this booking (assign._open_assign) and say where it came from: `back` "todo" when To do opened it
+    (its done line then offers "Back to To do"), "" everywhere else (Home's Fix first included). A callback."""
+    assign._open_assign(event_id, kind, replaces, why, page=page, pick=pick, hit=hit)
+    a = st.session_state.get(assign.ASSIGN)
+    if a is not None:
+        a["back"] = back or ""
+
+
+def _scroll_done(event_id: str, box: str) -> None:
+    """Bring a done line just drawn into view once (the picks above it fold away, so it could be left off screen)."""
+    if st.session_state.get(DONE_SCROLL) != str(event_id) or _scroll_component is None:
+        return
+    st.session_state.pop(DONE_SCROLL, None)
+    try:
+        _scroll_component(key=f"rb_fill_scroll_{box}", data={"key": box})
+    except Exception:  # noqa: BLE001 - no browser (tests)
+        return
 
 
 def draw(ctx: ui.Context, asked: dict) -> None:
-    """The pop-up's contents (dialog draws them in st.dialog; tests call this too)."""
+    """The pop-up's contents (dialog draws them in st.dialog; tests call this too): the top line, the done line
+    after a save, the picks with the picked one's day beside them, More people and Left out, How we pick, the
+    offer, Also needs, Someone or something else, then the footer."""
     eid = str(asked["event_id"])
     ev = ctx.event(eid)
     if ev is None:
@@ -510,32 +993,42 @@ def draw(ctx: ui.Context, asked: dict) -> None:
         return
     key = form_key(eid)
     here = str(asked.get("page") or "")
+    back = str(asked.get("back") or "")
     st.html(f"<style>{CSS}</style>")
-    ui.subsection(ui.keep_together(f"{ev['title']} · {assign.when(ev)}"))
     if not ctx.can("assignments"):
+        st.markdown(top_html(ctx, ev, None), unsafe_allow_html=True)
         st.info(f"Viewing as {ctx.view.role}: you can see plans but not change them. Program managers and "
                 "Leadership assign here.")
         return
     need, found = _the_need(ctx, ev, asked)
     done = filled(eid)
-    if done is not None and need is not None and fixes.FORM_KIND[need["kind"]] != done["kind"]:
-        need = None  # what it was opened for is filled: "Filled", and the rest under "Also needs"
-    if done is not None and need is None:
-        st.markdown(f"<p class='rb-fill-head'><strong>{OK} Filled</strong></p>", unsafe_allow_html=True)
+    if done is not None and need is not None and (fixes.FORM_KIND[need["kind"]] != done["kind"]
+                                                  or not done["published"]):
+        need = None  # what it was opened for is filled (or drafted): the done line, the rest under "Also needs"
+    st.markdown(top_html(ctx, ev, need), unsafe_allow_html=True)
+    box = f"rb_fill_dlg_done_{ui.wkey(eid)}"
+    with st.container(key=box):
+        if done is not None:
+            done_block(ctx, ev, done, here, key, back=back, whole=need is None)
+        assign.show_done(f"{key}-undone")
     if done is not None:
-        done_block(ctx, ev, done, here, key)
-    assign.show_done(f"{key}-undone")
-    others = [n for n in found if n is not need]
+        _scroll_done(eid, box)
+    drafted = done["kind"] if done is not None and not done["published"] else ""
+    others = [n for n in found if n is not need and fixes.FORM_KIND[n["kind"]] != drafted]
     kind = fixes.FORM_KIND[need["kind"]] if need is not None else (asked.get("kind") or "staff")
     repl = need.get("replaces", "") if need is not None else (asked.get("replaces") or "")
+    chosen_row = None
     if need is not None:
-        head, why = head_words(ctx, need)
-        st.markdown(f"<p class='rb-fill-head'><strong>{html.escape(head)}:</strong> "
-                    f"{html.escape(ui.keep_together(why))}</p>", unsafe_allow_html=True)
-        found_picks = picks(ctx, ev, need, str(asked.get("pick") or ""), str(asked.get("hit") or ""))
-        chosen = st.session_state.get(f"{key}-pick") or str(asked.get("pick") or "") or next(
+        pick, hit = str(asked.get("pick") or ""), str(asked.get("hit") or "")
+        found_picks = picks(ctx, ev, need, pick, hit)
+        more, left = rest(ctx, ev, need, pick, hit)
+        chosen = st.session_state.get(f"{key}-pick") or pick or next(
             (c["value"] for c in found_picks if c.get("best")), "")
         chosen_row = next((c for c in found_picks if c["value"] == chosen), None)
+        if chosen_row is None and chosen:  # picked under More people: judged now, on its own
+            extra = next((c for c in more if c["value"] == chosen), None)
+            if extra is not None:
+                chosen_row = {**_judge(ctx, _d(ev), need, [extra])[0], "best": False}
         if not found_picks:
             st.markdown(f"<div class='rb-attn'>{html.escape(_nobody_words(kind))}</div>", unsafe_allow_html=True)
         elif ui.is_phone():
@@ -543,25 +1036,33 @@ def draw(ctx: ui.Context, asked: dict) -> None:
             if chosen_row is not None:
                 _picked_panel(ctx, ev, need, chosen_row, key)
         else:
-            left, right = st.columns([3, 2], gap="medium")
-            with left:
+            col_l, col_r = st.columns([3, 2], gap="medium")
+            with col_l:
                 _rows(ctx, ev, need, found_picks, key, chosen)
-            with right:
+            with col_r:
                 if chosen_row is not None:
                     _picked_panel(ctx, ev, need, chosen_row, key)
+        _more(ctx, ev, more, key, chosen)
+        _left(left)
+        if kind == "staff":
+            with st.expander("How we pick", icon=":material/help:"):
+                st.markdown(f"<span class='rb-muted'>{html.escape(ORDER_WORDS)}</span>", unsafe_allow_html=True)
     if others:
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_fill_also_{key}"):
             st.markdown("<span class='rb-muted'>Also needs:</span>", unsafe_allow_html=True)
             for i, n in enumerate(others):
                 st.button(button_words(ctx, n), key=f"{key}-also{i}", type="tertiary", icon=BUTTON_ICONS[n["kind"]],
                           on_click=_switch, args=(eid, fixes.FORM_KIND[n["kind"]], n["replaces"], n["why"]))
-    _offers(ctx, ev, here, key)
+    if done is None:
+        _offers(ctx, ev, here, key)
     # Anyone or anything else: the whole Assign form, its keys as they always were (dlg-<event id>).
     if need is None and done is None:
         assign.assign_form(ctx, eid, kind, key=f"dlg-{eid}", replaces=repl, heading=False, on_save=_save)
     else:
         with st.expander("Someone or something else", icon=":material/person_add:"):
             assign.assign_form(ctx, eid, kind, key=f"dlg-{eid}", replaces=repl, heading=False, on_save=_save)
+    if chosen_row is not None:
+        _footer(ctx, ev, need, chosen_row, key)
 
 
 def _nobody_words(kind: str) -> str:
@@ -648,16 +1149,18 @@ def confirm_under(ctx: ui.Context, ev, staff_id: str, list_key: str, replaces: s
 
 
 def filled_block(ctx: ui.Context, ev, here: str, heading: bool = True, links: bool = True) -> bool:
-    """What a save under a name did (Who could cover, Someone called out): "Filled" when it was published and
-    `heading` (nothing of the need is left), never "N people are free then"; the done line, its links and Undo
-    (done_block). True when drawn."""
-    done = filled(_d(ev)["event_id"])
+    """What a save under a name did (Who could cover, Someone called out): one done line with its links and Undo
+    (done_block), "✓ Filled" when it was published and `heading` (nothing of the need is left), else "✓ Assigned";
+    never "N people are free then" and never "Back to To do" (To do didn't open it). Brought into view once after
+    the save, since the list above it folds away. True when drawn."""
+    eid = _d(ev)["event_id"]
+    done = filled(eid)
     if done is None:
-        assign.show_done(f"{form_key(_d(ev)['event_id'])}-undone")  # Undo's own line, where the done line was
+        assign.show_done(f"{form_key(eid)}-undone")  # Undo's own line, where the done line was
         return False
     st.html(f"<style>{CSS}</style>")
-    if heading and done["published"]:
-        st.markdown(f"<p class='rb-fill-head'><strong>{OK} Filled</strong></p>", unsafe_allow_html=True)
-    done_block(ctx, ev, done, here, form_key(_d(ev)["event_id"]), links=links)
+    box = f"rb_fill_done_{ui.wkey(eid)}"
+    with st.container(key=box):
+        done_block(ctx, ev, done, here, form_key(eid), links=links, whole=heading)
+    _scroll_done(eid, box)
     return True
-

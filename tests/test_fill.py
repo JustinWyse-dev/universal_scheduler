@@ -124,15 +124,16 @@ def test_details_offer_a_button_per_need_worded_by_it_that_opens_the_pop_up_on_i
     [box] = _dialogs(at)  # one pop-up: Assign in Details' place
     assert _title(box) == "Assign"
     said = _said(box)
-    assert f"Needs an instructor: {away} is on time off then. Pick who takes {away}'s place." in said
-    assert "Settles:" in said and "Breaks:" in said and "Best fit" in said
-    picks = [b for b in box.button if b.label == "Pick"]
-    assert 1 <= len(picks) <= fill.TOP
+    assert f"✕ No instructor: {away} is on time off then." in said
+    assert "Settles:" in said and "Breaks:" in said and "Best fit" in said and fill.PICKED in said
+    picks = [b for b in box.button if b.label == "Pick" and "-pick" in str(b.key)]  # the cards, not More
+    assert 1 <= len(picks) <= fill.TOP - 1  # the one picked says so in words, never a greyed Pick
     assert {(b.proto.type, b.proto.icon) for b in picks} == {ui.ACTIONS["pick_up"]}
     key = fill.form_key(ev["event_id"])
     go = box.button(key=f"{key}-publish")
     assert (go.label, go.proto.type) == ("Assign and publish", "primary")
     assert box.button(key=f"{key}-add").label == "Save as a draft"
+    assert box.button(key=f"{key}-cancel").label == "Cancel"
     # The best fit is picked to start with: the one whose row says Best fit, its day beside it.
     [picked] = [m.value for m in box.markdown if "rb-fill-picked" in m.value]
     assert "Best" in _text(picked)
@@ -170,9 +171,9 @@ def test_pick_shows_their_day_and_assign_and_publish_says_what_it_did_with_links
     assert errors(at) == []
     [box] = _dialogs(at)
     key = fill.form_key(ev["event_id"])
-    picks = [b for b in box.button if b.label == "Pick"]
-    assert len(picks) >= 2 and len([b for b in picks if b.disabled]) == 1  # the best fit, picked to start with
-    other = next(b for b in reversed(picks) if not b.disabled)
+    picks = [b for b in box.button if b.label == "Pick" and "-pick" in str(b.key)]  # the cards, not More
+    assert picks and not [b for b in picks if b.disabled]  # the best fit, picked to start with, says "✓ Picked"
+    other = picks[-1]
     other.click().run()  # someone else: their day beside them, the buttons theirs
     assert errors(at) == [] and reruns["rerun"] == 0
     chosen = at.session_state[f"{key}-pick"]
@@ -180,7 +181,8 @@ def test_pick_shows_their_day_and_assign_and_publish_says_what_it_did_with_links
     [box] = _dialogs(at)
     [picked] = [m.value for m in box.markdown if "rb-fill-picked" in m.value]
     assert _text(picked).startswith(name) and "Best fit" not in _text(picked)
-    assert [b.key for b in box.button if b.label == "Pick" and b.disabled] == [other.key]
+    assert other.key not in [b.key for b in box.button if b.label == "Pick"] and fill.PICKED in _said(box)
+    assert box.button(key=f"{key}-cancel").label == "Cancel"
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
     box.button(key=f"{key}-publish").click().run()
@@ -193,16 +195,15 @@ def test_pick_shows_their_day_and_assign_and_publish_says_what_it_did_with_links
     [box] = _dialogs(at)  # still open over the Calendar, saying what it did
     said = _said(box)
     start = pd.Timestamp(ev["start"])
-    when = f"{start:%a %b} {start.day}, {start.strftime('%I:%M %p').lstrip('0')}"
-    assert f"Assigned: {short_name(name)} takes {away}'s place on {ev['title']}, {when}." in said
-    assert "Filled" in said and "Needs someone in" not in said and "Needs an instructor" not in said
+    assert f"✓ Filled · {short_name(name)} takes {away}'s place" in said
+    assert "Needs someone in" not in said and "No instructor:" not in said
     # The Calendar on that day (a button here: the pop-up is over it), their week and To do (links), Undo.
     cal = box.button(key=f"{key}-cal")
     assert (cal.label, cal.proto.type) == (f"See it on the Calendar ({start:%a %b} {start.day})", "tertiary")
     links = {p.proto.label: p.proto for p in box.get("page_link")}
     week = links[f"{short_name(name)}'s week"]
     assert (week.page, week.query_string) == ("my", f"person={chosen}&day={TODAY.isoformat()}&span=week")
-    assert links["Back to To do"].page == ""  # Home: the first page, at /
+    assert "Back to To do" not in links  # only when To do opened it (fill.open_fill(back="todo"))
     undo = box.button(key=f"{key}-undo")
     assert (undo.label, undo.proto.type) == ("Undo", "tertiary")
     undo.click().run()
@@ -239,8 +240,8 @@ def test_once_what_it_opened_for_is_filled_it_says_filled_and_the_rest_waits_und
     assert errors(at) == []
     [box] = _dialogs(at)
     said = _said(box)
-    assert "Filled" in said and "Assigned:" in said
-    assert "Needs a room" not in said and "Needs an instructor" not in said  # never straight on to the next need
+    assert "✓ Filled ·" in said
+    assert "Needs a room" not in said and "No instructor:" not in said  # never straight on to the next need
     assert "Also needs:" in said and "Find a room" in [b.label for b in box.button]
 
 
@@ -352,7 +353,7 @@ def test_conflicts_fix_it_opens_the_pop_up_with_the_hits_ready_made_fixes_first(
     assert asked["why"] == fixes.why_of(hit, "vehicle", repl, ctx.snap.staff)
     [box] = _dialogs(at)
     said = _said(box)
-    assert f"Needs another vehicle: {asked['why']} Pick the vehicle it moves to." in said
+    assert f"{fill.WARN} Needs another vehicle: {asked['why']}" in said
     # The hit's own ready-made fixes for this booking come first, in their order (Ways to fix it's answer).
     found, _ = fixes.options(hit, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=TODAY,
                              ski=skicover.inputs(ctx.snap), now=todo.now_for(ctx.snap.mode, TODAY))
@@ -422,7 +423,7 @@ def test_who_could_cover_assigns_under_the_name_then_says_filled(monkeypatch):
     assert (row["value"], row["replaces"], row["status"]) == (sid, need["replaces"], store.PUBLISHED)  # a swap
     [box] = _dialogs(at)
     said = _said(box)
-    assert "Filled" in said and f"takes {away}'s place on {ev['title']}" in said
+    assert "✓ Filled ·" in said and f"takes {away}'s place" in said
     assert not re.search(r"\b(is|are) free then\b", said)  # never "N people are free then" once it's filled
     assert box.button(key=f"{fill.form_key(ev['event_id'])}-undo").label == "Undo"
 
@@ -468,7 +469,7 @@ def test_find_a_horse_lists_free_horses_with_their_lessons_that_day(monkeypatch)
     assert (asked["event_id"], asked["kind"], asked["page"]) == (lesson["event_id"], "horse", "needs")
     [box] = _dialogs(at)
     said = _said(box)
-    assert "Needs a horse: 2 riders, 1 horse assigned. Pick a horse." in said
+    assert "Needs a horse: 2 riders, 1 horse assigned." in said
     assert re.search(r"\d+ lessons? that day", said)
 
 

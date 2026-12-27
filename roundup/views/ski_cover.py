@@ -324,9 +324,12 @@ def _hands(ctx: ui.Context, event_id: str) -> set[str]:
 
 
 def _pick_in_pop_up(event_id: str, replaces: str, why: str, staff_id: str) -> None:
-    """Assign beside a name in Details (a callback): the Assign pop-up on that person (views/fill.py), their day
-    beside the lesson, "Instead of" set to whom they'd replace; Details closes (one pop-up at a time)."""
-    assign._open_assign(event_id, "staff", replaces, why, pick=staff_id)
+    """Assign beside a name in Details (a callback): Fill this booking on that person (views/fill.open_fill), their
+    day beside the lesson, "Instead of" set to whom they'd replace; Details closes (one pop-up at a time). Its picks
+    come from the same three lists (Same resort, Resort change, Call list), each card naming its list, and its done
+    line ends "Write it on the ski sheet too."."""
+    from . import fill
+    fill.open_fill(event_id, "staff", replaces, why, pick=staff_id)
 
 
 def _to_come(ctx: ui.Context, ev) -> bool:
@@ -416,8 +419,26 @@ def said(ctx: ui.Context, ev, key: str = "", fit: bool = True) -> None:
         return
     form = form_key(key, ev)
     if st.session_state.get(f"{form}-open") and _wants_cover(ctx, ev) and _may_assign(ctx, ev, fit):
+        sheet_tail(ui._fit_key(key, ev))
         return  # the form is drawn this run: assign.assign_form says it at its top
     assign.show_said(ctx, form)
+    sheet_tail(ui._fit_key(key, ev), form)
+
+
+SHEET_TAIL = "Write it on the ski sheet too."
+
+
+def sheet_tail(*wheres: str) -> None:
+    """After a save on a ski sheet lesson (its best fit's buttons, or the Assign form under Who could cover) put
+    someone on it: the sheet is where instructors look, and Roundup never writes to it, so one quiet line says to
+    write it there too. Drawn once, whichever of `wheres` (show_said keys) said the save."""
+    notes = st.session_state.get(assign.NOTES, {})
+    for where in wheres:
+        found = notes.get(f"{where}{assign.SAID}")
+        ok = found[0] if isinstance(found, tuple) else bool(found)
+        if found and ok:
+            st.markdown(f"<p class='rb-note'>{html.escape(SHEET_TAIL)}</p>", unsafe_allow_html=True)
+            return
 
 
 def _swap_out(ctx: ui.Context, ev, spec: dict) -> str:
