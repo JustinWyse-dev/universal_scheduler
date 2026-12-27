@@ -33,6 +33,7 @@ from . import planning, readiness
 from .skischema import LESSON_COLUMNS
 from .sources.common import staff_id_for
 from .theme import NO_INSTRUCTOR
+from .words import resort as resort_words
 
 # The event types the sheet's lesson rows make.
 LESSON_TYPES = ("individual lesson", "session")
@@ -306,8 +307,8 @@ def day_lines(lessons: pd.DataFrame, first, last) -> list[DayLine]:
 
 
 def line_words(line: DayLine) -> str:
-    """'Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · DV 1' ('(1 with a draft)' after the count when a
-    draft covers some), never "red day"."""
+    """'Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · Deer Valley 1' ('(1 with a draft)' after the count
+    when a draft covers some), never "red day" and never a resort's code alone (words.resort)."""
     n = line.count
     words = [f"{line.day:%a %b} {line.day.day}",
              f"{n} lesson{'' if n == 1 else 's'} need{'s' if n == 1 else ''} an instructor"
@@ -315,5 +316,5 @@ def line_words(line: DayLine) -> str:
     if line.by_half:
         words.append(", ".join(f"{h} {k}" for h, k in line.by_half.items()))
     if line.by_resort:
-        words.append(", ".join(f"{code} {k}" for code, k in line.by_resort.items()))
+        words.append(", ".join(f"{resort_words(code)} {k}" for code, k in line.by_resort.items()))
     return " · ".join(words)

@@ -43,7 +43,7 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import away, calendars, planning, readiness, skidays, skiseason, skisync, twins
+from . import away, calendars, planning, readiness, skidays, skiseason, skisync, twins, words
 from . import config as C
 from . import needs as needs_mod
 from .theme import NEEDS, NO_INSTRUCTOR
@@ -67,12 +67,13 @@ class Row:
     offsite: bool
     needs: bool            # nobody to teach it yet
     state: str = "later"   # "now", "next" (starting soon), "later" or "done"
-    program: str = ""      # the calendar's word for the program: "Ski", "Equestrian", "Rec" (every-program board)
+    program: str = ""      # the calendar's word for the program: "Ski", "Equestrian", "Recreation" (every program)
     family: str = ""       # its color family (config.CALENDAR_FAMILIES), for the dot beside the word
     short: str = ""        # what it is still short, in readiness's words: "Needs 1 more staff", "Needs 1 horse"
     horses: list[str] = field(default_factory=list)  # the horses on it: names on the horse roster, nothing else
     section: str = ""      # the ski board: the sheet's section-level type, "Ski", "Snowboard", "Equipment" or "Session"
-    resort: str = ""       # the ski board: its resort's code (C.SKI_RESORTS, "DV"); "" is the home mountain
+    resort: str = ""       # the ski board: its resort's code (C.SKI_RESORTS, "DV"); "" is the home mountain (never
+    #                        shown: the wall says `where`, the resort's name, words.resort)
 
 
 @dataclass
@@ -225,7 +226,7 @@ def ski_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetime,
         off = set(away.who(ev)) | skidays.drafted(ev)  # nobody on time off, and never a draft's person
         section, code = str(les.get("lesson_type") or ""), str(les.get("resort") or "")
         if code:
-            where, offsite = C.SKI_RESORTS.get(code, code), True
+            where, offsite = words.resort(code), True
         else:
             where, offsite = _where(ev) if ev else (C.SKI_DEFAULT_LOCATION, False)
         lesson = f"{section} lesson" if section else (_split(ev)[0] if ev else "Lesson")
@@ -451,6 +452,7 @@ def label(ev: dict) -> tuple[str, str]:
     count = _people(_booked(ev))
     if " · " in title:
         kind, _, rest = title.rpartition(" · ")
+        kind = words.program(kind) or kind  # a sheet's "EAL · S.E.S." reads "Equine Assisted Learning"
         return (kind or prog or "Lesson"), (rest if _COUNT_RE.match(rest) else initials(rest))
     rest = title.split(" - ", 1)[1].strip() if " - " in title else ""
     if etype == "individual lesson":
@@ -459,13 +461,14 @@ def label(ev: dict) -> tuple[str, str]:
         kind = ("school group" if ev.get("source") == "school_district"
                 else "overnight group" if etype == "overnight group" else "group")
         return (f"{prog} · {kind}" if prog else kind.capitalize()), (count or "Group")
+    named = words.title(ev)  # "AR - Morning Group" -> "Archery · Morning Group"; any other title as it is
     if etype == "camp":
-        return title.replace(" - ", " · "), count
+        return named.replace(" - ", " · "), count
     if etype == "session" and rest:
         return (f"{prog} · {rest}" if prog else rest), count
     if etype == "training":
-        return title, count or "Staff training"
-    return title, count
+        return named, count or "Staff training"
+    return named, count
 
 
 def who_beside(lesson: str, who: str) -> str:
@@ -543,7 +546,8 @@ def build_day(events: pd.DataFrame, staff: pd.DataFrame, day: date, now: datetim
         else:
             where = readiness.place(ev) or C.PROGRAMS.get(ev["program_code"], {}).get("location", "")
             offsite = where.startswith("Offsite")
-            where = where.removeprefix("Offsite · ") if offsite else where
+            # A resort by its name ("Deer Valley"), never its code alone (readiness.place says "Offsite · DV").
+            where = words.resort(where.removeprefix("Offsite · ")) if offsite else where
         cal = calendars.home_calendar(ev)
         gone = set(away.who(ev))  # an instructor on time off isn't teaching it (the row says what it needs)
         rows.append(Row(
@@ -777,8 +781,9 @@ def _row_key(r: Row) -> tuple:
 
 
 # What a picture `track` keeps is made of. A picture of another kind (kept by a wall left up while Roundup's code was
-# updated) is no picture: the reload after the update marks nothing, rather than every row "Just updated".
-PICTURE = 3
+# updated) is no picture: the reload after the update marks nothing, rather than every row "Just updated". 4: rows
+# say programs, resorts and titles in words (roundup/words.py), so their text changed.
+PICTURE = 4
 
 
 def _shift_key(s: Shift) -> tuple:

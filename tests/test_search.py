@@ -196,7 +196,7 @@ def test_a_week_or_a_weekend_narrows_to_those_days():
 def test_rooms_vehicles_and_equipment_say_when_they_are_next_used():
     van = find("van")
     assert [(r.kind, r.title, r.what) for r in van] == [("vehicle", "Van 12", "Vehicle"),
-                                                         ("booking", "V12- Sample School field trip",
+                                                         ("booking", "Van 12 · Sample School field trip",
                                                           "Vehicle trip · Recreation")]
     assert van[0].detail == "1 trip in the next 7 days · next: Wed 8:00 AM"
     room = find("mpr2")[0]
@@ -462,7 +462,7 @@ def test_what_a_click_opens(monkeypatch):
     assert state == {"_rb_dialog": {"ids": ["ride-sat"], "page": "find", "heading": "Pepper · Sat Dec 19"}}
     state.clear()
     find_page._pick(find("sample scout troop")[0], lead, TODAY)
-    assert state["_rb_dialog"] == {"ids": ["scout-fri"], "page": "find", "heading": "AR - Sample Scout Troop"}
+    assert state["_rb_dialog"] == {"ids": ["scout-fri"], "page": "find", "heading": "Archery · Sample Scout Troop"}
     # A page the menu doesn't have stays put.
     monkeypatch.setattr(ui, "PAGES", {})
     state.clear()
@@ -608,3 +608,29 @@ def test_every_other_role_opens_find(monkeypatch, pinned, role):
 def test_the_tv_board_role_never_sees_find(monkeypatch, pinned):
     at = run_page(monkeypatch, "find", C.DISPLAY_ROLE)
     assert errors(at) == [] and h1s(at) == []  # only the board
+
+
+# ---------------------------------------------------------------------------
+# Names, not codes (roundup/words.py)
+# ---------------------------------------------------------------------------
+def test_a_code_typed_finds_its_thing_and_the_result_reads_in_words():
+    """'B05' and 'bus' both find the bus and say 'Bus 05' (its kind and number when the resources list gives it no
+    other name), its trip reads 'Bus 05 · ...', a booking says its program in words, and a group facilitator shift
+    never says 'GF'; typing the code still finds each one."""
+    res = resources_df(("B05", "B05", "vehicle"), ("V12", "Van 12", "vehicle"))
+    evs = events(ev("B05- Sample School pickup", start="2026-12-16 09:30", end="2026-12-16 11:00", vehicles=["B05"],
+                    event_type="vehicle", event_id="bus-trip", program_code=""),
+                 ev("AR - Sample Rehab Partners", start="2026-12-16 09:00", end="2026-12-16 10:15",
+                    event_type="day group", program_code="AR", event_id="archery"),
+                 ev("GF - Sample Veterans Retreat", start="2026-12-16 07:30", end="2026-12-16 15:30",
+                    event_type="GF shift", program_code="", event_id="gf"))
+    lead = Viewer(LEAD)
+    for typed in ("B05", "bus"):
+        found = find_as(typed, lead, evs=evs, res=res)
+        assert [(r.kind, r.title) for r in found[:2]] == [("vehicle", "Bus 05"),
+                                                         ("booking", "Bus 05 · Sample School pickup")], typed
+        assert "B05" not in " ".join(r.text for r in found)
+    archery = find_as("AR", lead, evs=evs, res=res)
+    assert ("booking", "Archery · Sample Rehab Partners") in [(r.kind, r.title) for r in archery]
+    gf = [r for r in find_as("GF", lead, evs=evs, res=res) if r.key == "gf"]
+    assert [r.title for r in gf] == ["Sample Veterans Retreat"] and gf[0].what.startswith("Group facilitator shift")

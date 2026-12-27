@@ -47,7 +47,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from . import calendars, people, planning
+from . import calendars, people, planning, words
 from . import config as C
 from .rules import fmt_range, fmt_time
 
@@ -89,7 +89,8 @@ class Result:
     kind: str                         # "person", "booking", "horse", "room", "vehicle", "equipment", "date" or
                                       # "free" (Who's free that day, on Open needs)
     key: str                          # staff_id, event_id, resource_id, or the day as YYYY-MM-DD
-    title: str                        # its name, as shown ("Pat Example", "IC - Sample Scout Troop", "Pepper")
+    title: str                        # its name in words, as shown ("Pat Example", "Indoor Climbing · Sample Scout
+                                      # Troop" for "IC - Sample Scout Troop", "Bus 05", "Pepper"; words.title)
     what: str                         # what it is, in words ("Instructor · Recreation", "Horse · The Ranch")
     detail: str                       # when it's next, in words ("Teaches 3 lessons in the next 7 days · ...")
     event_ids: tuple[str, ...] = ()   # the bookings it opens (a booking: itself)
@@ -646,6 +647,7 @@ class Finder:
         self.findable = {sid: (people.short_name(n) if sid in self.vols else n) for sid, n in self.names.items()
                          if n and (sid not in self.vols or self._me(sid))}
         self.resources = resources.to_dict("records") if resources is not None and not resources.empty else []
+        self.resource_frame = resources if resources is not None and not resources.empty else None
         self.res_names = {_text(r["resource_id"]): _text(r.get("name")) for r in self.resources}
         self.res_type = {_text(r["resource_id"]): _text(r.get("resource_type")) for r in self.resources}
         # As in rules.resource_lookup: a booking names a resource by its id or its name.
@@ -714,13 +716,14 @@ class Finder:
             *codes, *(C.PROGRAMS.get(c, {}).get("name", "") for c in codes), ev["program"], ev["calendar"],
             *(_calendar_words(k) for k in cals if k), ev["department"], ev["location"], ev["event_type"],
             _TYPE_WHAT.get(ev["event_type"], ""), *kit, *(self.res_names.get(_text(x), "") for x in kit),
+            *(words.vehicle(x) for x in ev["vehicles"]),
             *(self.findable[s] for s in map(str, ev["staff"]) if s in self.findable)]))
         return _Cand("booking", _text(ev["event_id"]), _text(ev["title"]), name_words + group_words,
                      words_of(others), tuple(p for p in (core, group_words) if p))
 
     def booking_result(self, ev: dict, today: date, now: pd.Timestamp, day: date | None,
                        exact: bool = False) -> Result:
-        kind = _TYPE_WHAT.get(ev["event_type"], _cap(_text(ev["event_type"])) or "Booking")
+        kind = _TYPE_WHAT.get(ev["event_type"], words.kind(ev["event_type"]) or "Booking")
         # What it's about: its program, else its department, never one that says the kind again ("Lesson · Ski &
         # Snowboard", not "Lesson · Ski & Snowboard Lesson").
         about = next((a for a in (_text(ev["program"]), _text(ev["department"]))
@@ -738,14 +741,20 @@ class Finder:
         where = ", ".join(map(_text, ev["rooms"])) or _text(ev["location"])
         if where:
             bits.append(where)
-        kit = [self.res_names.get(_text(x)) or _text(x) for x in [*ev["vehicles"], *ev["equipment"]]]
+        # A vehicle by its name ("Bus 05", never "B05" alone: words.vehicle), equipment by the resources list's.
+        kit = ([words.vehicle(self.lookup.get(_text(x), _text(x)), self.resource_frame) for x in ev["vehicles"]]
+               + [self.res_names.get(_text(x)) or _text(x) for x in ev["equipment"]])
         if kit:
             bits.append(", ".join(kit))
         crew = [people.short_name(self.names[s]) for s in map(str, ev["staff"])
                 if self.names.get(s) and s not in self.vols]  # volunteers are never listed here
         if crew:
             bits.append(_and(crew) if len(crew) <= 2 else f"{crew[0]}, {crew[1]} and {len(crew) - 2} more")
-        eid, title = _text(ev["event_id"]), _text(ev["title"])
+        # Its title in words ("AR - Morning Group" reads "Archery · Morning Group", "B05- Sample School pickup" "Bus
+        # 05 · Sample School pickup"); what it's found by is unchanged, so typing "AR" or "B05" still finds it.
+        eid, title = _text(ev["event_id"]), words.title(ev, self.resource_frame) or _text(ev["title"])
+        if title.startswith(f"{kind} · "):  # "Group facilitator shift · Sample Retreat": its line says the kind
+            title = title[len(kind) + 3:]
         return Result("booking", eid, title, what, " · ".join(bits), (eid,), title, day, exact)
 
     def booking_hits(self, q: Query, today: date, now: pd.Timestamp) -> list[_Hit]:
@@ -849,17 +858,19 @@ class Finder:
         for r in self.resources:
             rid, name, rtype = _text(r["resource_id"]), _text(r.get("name")), _text(r.get("resource_type"))
             loc = _text(r.get("location"))
-            phrases = tuple(dict.fromkeys(p for p in (words_of(name), words_of(rid)) if p))
             kind = _RES_KIND.get(rtype, "equipment")
+            said = words_of(words.vehicle(rid)) if kind == "vehicle" else ()  # "bus 05" for B05 too
+            phrases = tuple(dict.fromkeys(p for p in (words_of(name), words_of(rid), said) if p))
             found = _Cand(kind, rid, name, tuple(w for p in phrases for w in p),
                           words_of(f"{_RES_WORDS.get(rtype, rtype)} {loc}"), phrases).match(q.words)
             if found is None:
                 continue
             evs = self.on_resource(rid)
-            detail, ids, heading = self._summary(name or rid, evs, q, today, now, covered,
+            shown = words.vehicle(rid, self.resource_frame) if kind == "vehicle" else (name or rid)  # "Bus 05"
+            detail, ids, heading = self._summary(shown, evs, q, today, now, covered,
                                                  yours=self.viewer.role in PERSONAL)
             what = _RES_WHAT.get(rtype, _cap(rtype) or "Equipment") + (f" · {loc}" if loc else "")
-            result = Result(kind, rid, name or rid, what, detail, ids, heading, q.day, found[2])
+            result = Result(kind, rid, shown, what, detail, ids, heading, q.day, found[2])
             out.append(self._thing_hit(found, result, evs, now))
         return out
 

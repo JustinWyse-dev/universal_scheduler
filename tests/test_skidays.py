@@ -263,7 +263,7 @@ def test_day_lines_one_per_day_soonest_first_by_half_and_offsite_resort():
         skidays.DayLine(date(2027, 1, 1), 1, {"AM": 1}, {}, ("f1",), 1)]
     assert list(lines[0].by_resort) == ["DV", "CY"] and list(lines[0].by_half) == ["AM", "PM"]  # config's order
     assert [skidays.line_words(x) for x in lines] == [
-        "Thu Dec 31 · 3 lessons need an instructor · AM 1, PM 2 · DV 1, CY 1",
+        "Thu Dec 31 · 3 lessons need an instructor · AM 1, PM 2 · Deer Valley 1, Canyons 1",
         "Fri Jan 1 · 1 lesson needs an instructor (1 with a draft) · AM 1"]
     # The window takes dates, Timestamps or text, both ends included.
     assert [x.day for x in skidays.day_lines(_week(), pd.Timestamp(WED), date(2027, 1, 2))] == [
@@ -279,10 +279,10 @@ def test_a_frame_without_the_need_column_counts_the_lessons_nobody_teaches():
 
 def test_line_words_in_plain_words():
     line = skidays.DayLine(date(2026, 12, 31), 3, {"AM": 2, "PM": 1}, {"DV": 1}, ("a", "b", "c"), 0)
-    assert skidays.line_words(line) == "Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · DV 1"
+    assert skidays.line_words(line) == "Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · Deer Valley 1"
     one = skidays.DayLine(date(2026, 12, 31), 1, {"PM": 1}, {}, ("a",), 0)
     assert skidays.line_words(one) == "Thu Dec 31 · 1 lesson needs an instructor · PM 1"
     drafts = skidays.DayLine(date(2027, 1, 1), 2, {"AM": 2}, {"PCM": 2}, ("a", "b"), 2)
     words = skidays.line_words(drafts)
-    assert words == "Fri Jan 1 · 2 lessons need an instructor (2 with a draft) · AM 2 · PCM 2"
+    assert words == "Fri Jan 1 · 2 lessons need an instructor (2 with a draft) · AM 2 · Park City Mountain 2"
     assert "red" not in words.lower() and "real time" not in words.lower()

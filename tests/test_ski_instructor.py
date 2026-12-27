@@ -482,7 +482,7 @@ def test_its_controls_are_tap_sized_and_its_words_wrap_between_words():
 
 def test_a_request_says_its_day_half_resort_and_section_only():
     row = {"day": date(2026, 12, 13), "half": "", "resort": "PCM", "section": "Single"}
-    assert page.request_words(row) == "Sun Dec 13 · All day · Offsite at PCM · Single"
+    assert page.request_words(row) == "Sun Dec 13 · All day · Offsite at Park City Mountain · Single"
     assert page.request_words({**row, "half": "PM", "resort": ""}) == "Sun Dec 13 · PM · Single"
 
 
@@ -492,7 +492,7 @@ def test_a_card_counts_an_instructor_on_time_off_and_never_names_them():
            "staff": ["pat-ember", "sky-larch"], "instructor": "Pat Ember, Sky Larch", skidays.NEED: "",
            "discipline": DISCIPLINE, "pkey": APPOINTMENT, "hoc": HOC}
     out = plain(page.card_html(row, {"away": ["sky-larch"]}))
-    assert out == "1:00 PM–3:00 PM Ski · Offsite at DV Teaching: Pat Ember 1 instructor on time off " \
+    assert out == "1:00 PM–3:00 PM Ski · Offsite at Deer Valley Teaching: Pat Ember 1 instructor on time off " \
                   "Participants: Q.R. & S.T."
     gone = page.card_html({**row, skidays.NEED: skidays.NONE}, {"away": ["pat-ember", "sky-larch"]})
     assert "rb-skii-none" in gone and "No instructor" in gone and "Pat Ember" not in gone and "Sky Larch" not in gone
@@ -504,3 +504,18 @@ def test_a_card_counts_an_instructor_on_time_off_and_never_names_them():
     assert "Teaching: Someone, Someone" in odd and "pat-ember" not in odd
     for word in (DISCIPLINE, APPOINTMENT, HOC):
         assert word not in out and word not in gone
+
+
+RESORT_CODE = re.compile(r"(?<![\w-])(" + "|".join(sorted(C.SKI_RESORTS, key=len, reverse=True)) + r")(?![\w-])")
+
+
+@pytest.mark.parametrize("role", ["Staff member", "Program manager"])
+def test_a_resort_reads_by_its_name_never_its_code(monkeypatch, tmp_path, role):
+    """'Offsite at Deer Valley' on a lesson's card and 'Deer Valley 1' on its day's line (words.offsite,
+    skidays.line_words), for a staff member and a planner: no resort's code alone anywhere on the page."""
+    at = open_page(monkeypatch, tmp_path, role=role, query={"day": "2026-12-08"})
+    assert errors(at) == []
+    assert any("Offsite at Deer Valley" in c for c in cards(at)), cards(at)
+    assert any(line.endswith("Deer Valley 1") for line in day_lines(at)), day_lines(at)
+    shown = plain(" ".join(m.value for m in at.main.markdown))
+    assert RESORT_CODE.findall(shown) == [], shown
