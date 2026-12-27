@@ -82,11 +82,24 @@ def chips_shown(at: AppTest) -> list[str]:
     """The chips above the calendar, as their keys (cv.CHIPS), in the order they show."""
     pills = by_key(at.button_group, cv.LEGEND_KEY)
     labels = list(pills.options) if pills is not None else []
-    return [k for k in cv.CHIPS if any(str(label).startswith(f"{cv.MARKS[k]} ") for label in labels)]
+    marks = {k: (f"{cv.MARKS[k]} ", f"{cv.MARKS[k]}\u00a0") for k in cv.CHIPS}  # Home's chips keep the mark on
+    return [k for k in cv.CHIPS if any(str(label).startswith(marks[k]) for label in labels)]
+
+
+def popovers(node, out: list | None = None) -> list:
+    """Every st.popover block inside `node` (AppTest has no accessor for them), in the order they are drawn."""
+    out = [] if out is None else out
+    for i in sorted(getattr(node, "children", {}) or {}):
+        child = node.children[i]
+        if getattr(child, "type", "") == "popover":
+            out.append(child)
+        if hasattr(child, "children"):
+            popovers(child, out)
+    return out
 
 
 def test_picking_a_chip_shows_only_its_cards_and_show_all_brings_them_back(monkeypatch):
-    at = open_calendar(monkeypatch)
+    at = open_calendar(monkeypatch, view_role="Program manager")  # Leadership's Week opens with chips picked
     assert errors(at) == [] and at.session_state["cal_view"] == "Week"
     every = [e["id"] for e in main_calendar(at)["events"]]
     shown = chips_shown(at)
@@ -153,6 +166,8 @@ def test_the_calendar_starts_high_with_download_at_the_end_of_the_chips_row(monk
     assert "cal_download" not in block_keys(toolbar)
     keys = block_keys(legend)
     assert chips_shown(at) and keys.index("cal_chips_box") < keys.index("cal_download")
+    if by_key(at.button, "cal_show_all") is not None:  # Leadership's Week opened on what needs attention
+        by_key(at.button, "cal_show_all").click().run()
     # Long after the sample's dates nothing is on screen, so there are no chips: Download keeps its place.
     at.query_params["day"] = "2030-03-04"
     at.run()
@@ -161,12 +176,22 @@ def test_the_calendar_starts_high_with_download_at_the_end_of_the_chips_row(monk
     assert legend is not None and "cal_download" in block_keys(legend) and "cal_chips_box" not in block_keys(legend)
 
 
-def test_a_phone_keeps_download_at_the_end_of_the_folded_panel(monkeypatch):
+def test_a_phone_keeps_download_at_the_end_of_the_filters_panel(monkeypatch):
+    """On a phone one "Filters" button in the toolbar opens the view, search, calendars and filters over the page (so
+    the first booking is on the first screen, not under a folded panel), with Download at its end."""
     at = open_calendar(monkeypatch, rb_access=access.Settings(layout="phone"))
     assert errors(at) == []
     assert "cal_download" not in block_keys(find_block(at.main, "cal_legend"))
-    [panel] = [e for e in at.main.expander if str(e.label).startswith("Search, calendars and filters")]
-    assert "cal_download" in block_keys(panel)
+    assert not [e for e in at.main.expander if str(e.label).startswith("Search, calendars and filters")]
+    [panel] = [b for b in popovers(find_block(at.main, "cal_toolbar"))
+               if str(b.proto.popover.label).startswith(cv.FILTERS)]
+    last = panel.children[max(panel.children)]
+    assert "cal_download" in block_keys(panel) and str(getattr(last, "key", "")) == "cal_download"
+    assert by_key(at.selectbox, "cal_view_menu") is not None and by_key(at.text_input, "cal_q") is not None
+    # The view's drop-down stays in the toolbar, beside Today and the arrows (a person, and the layout check, find it
+    # without opening Filters first); the panel holds search, calendars, filters and Download.
+    assert by_key(find_block(at.main, "cal_toolbar").get("selectbox"), "cal_view_menu") is not None
+    assert by_key(panel.get("selectbox"), "cal_view_menu") is None
 
 
 def test_a_phone_picks_its_view_from_a_menu(monkeypatch):

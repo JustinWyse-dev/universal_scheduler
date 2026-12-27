@@ -117,7 +117,8 @@ def test_the_page_hands_its_clicks_to_callbacks(monkeypatch):
     main = [c for c in calls if c["key"].startswith("fc-")][-1]
     mini = [c for c in calls if c["key"].startswith("mini-")][-1]
     assert isinstance(main["on_change"], functools.partial) and main["on_change"].func is cv._clicked
-    key, blocks = main["on_change"].args
+    key, blocks, needy = main["on_change"].args
+    assert isinstance(needy, dict)  # a counted block's lessons that need an instructor (open_group)
     assert key == main["key"] and key.endswith("-0") and isinstance(blocks, dict)  # the nonce ends the key
     assert any(k.startswith("day-") for k in blocks)  # the days' "to fix" chips open their lists
     assert mini["on_change"].func is cv._mini_clicked and mini["on_change"].args == (mini["key"],)
@@ -166,51 +167,44 @@ def test_no_program_table_asks_for_a_second_run():
 
 
 # ---------------------------------------------------------------------------
-# Month and the all-day row: nothing cut; Month's cards wrap, the all-day row's are one line
+# Month and the all-day row: nothing cut; their cards grow to hold their words
 # ---------------------------------------------------------------------------
 def test_month_cards_wrap_between_words_and_keep_their_time_whole():
-    """A seventh of the width held no line like \"9 AM ✓ CY - Sample Rehab Partners\": it ended \"9 AM ✓ CY - Sa…\".
-    Month's cards now run on as one short paragraph, broken between words, up to three lines."""
+    """A seventh of the width held no line like \"9 AM ✓ CY - Sample Rehab Partners\": it ended \"9 AM ✓ CY - Sa…\",
+    and later a three-line clamp still cut longer cards with "…" (Wave 16's layout check: 701 findings). Month's
+    cards now run on as one short paragraph, broken between words, as tall as their words need."""
     css = cv._daygrid_css("Month")
-    assert (".fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-main-frame { display: -webkit-box; "
-            "-webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; }") in css
+    assert "-webkit-line-clamp" not in css and "nowrap; text-overflow" not in css
+    # Only a word wider than the card ends in "…" (cv.WORD_END on the card's own lines); no line is ever hidden.
+    assert css.count("text-overflow: ellipsis") == css.count(cv.WORD_END) == 2
     assert (".fc .fc-dayGridMonth-view .fc-daygrid-event :is(.fc-event-time, .fc-event-title-container, "
             ".fc-event-title) { display: inline; white-space: normal; overflow: visible; overflow-wrap: normal; "
             "word-break: normal; }") in css
-    # Month's paragraph comes after the all-day row's one-line rules, so it wins in Month.
-    assert css.index("-webkit-line-clamp: 3") > css.index("white-space: nowrap; text-overflow: ellipsis")
-    assert "-webkit-line-clamp" not in cv._daygrid_css("Week")
-    assert (".fc .fc-daygrid-event .fc-event-title { display: block; max-width: 100%; overflow: hidden; "
-            "white-space: nowrap; text-overflow: ellipsis; }") in css
+    assert (".fc .fc-daygrid-event .fc-event-title { display: block; max-width: 100%; white-space: normal; "
+            "overflow: visible; overflow-wrap: normal; word-break: normal; hyphens: manual; }") in css
+    assert "overflow-wrap: anywhere" not in css and "break-all" not in css
     # The time is never squeezed (FullCalendar lets it shrink and cuts it): it keeps its width, in bold.
     assert ".fc .fc-daygrid-event .fc-event-time { flex: none; max-width: none; overflow: visible;" in css
     assert ".fc .fc-daygrid-event { container-type: inline-size; }" in css
-    # A narrow card leaves out its time, then (each by its own width) its program; the status mark stays. The
-    # rule that hides the time is as specific as the paragraph's rule above and after it: at 375 px the
-    # paragraph's "display: inline" won, and "10:30 AM" ran past a 33px card.
+    # A narrow card leaves out its time; its marks and title stay. The rule that hides the time is as specific as
+    # the paragraph's rule above and after it: at 375 px the paragraph's "display: inline" won, and "10:30 AM" ran
+    # past a 33px card.
     hide = (f"@container (max-width: {cv.LINE_NO_TIME_EM}em) {{ .fc .fc-dayGridMonth-view .fc-daygrid-event "
             ".fc-event-time { display: none; } }")
     assert hide in css and css.index(hide) > css.index(":is(.fc-event-time, ")
     # A time shown stays whole: "10:30 AM", never "10:30" on one line and "AM" on the next.
     whole = ".fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-time { white-space: nowrap; }"
     assert whole in css and css.index(whole) > css.index(":is(.fc-event-time, ")
-    for key in C.CALENDARS:
-        assert re.search(rf"@container \(max-width: [\d.]+em\) {{ \.fc-dayGridMonth-view \.fc-daygrid-event\.rb-cal-{key} "
-                         r"\.fc-event-title::before { content: none; } }", css), key
-    # A day's "to fix" chip wraps between its words rather than end in "…".
-    assert ".fc .fc-daygrid-event.rb-daycount .fc-event-title { white-space: normal; overflow-wrap: normal; }" in css
+    # No calendar tag any more ("REC ·"): nothing to leave out of a narrow card.
+    assert "::before" not in css
     assert cv._daygrid_css("Agenda") == ""
 
 
-def test_the_all_day_row_behaves_as_month_without_a_time():
+def test_the_all_day_row_wraps_its_words_too():
     css = cv._daygrid_css("Week")
-    assert "text-overflow: ellipsis" in css and ".fc-dayGridMonth-view" not in css
-    month, week = cv._daygrid_css("Month"), css
-    wide = lambda text, key: float(re.search(rf"max-width: ([\d.]+)em\) {{ \.[\w-]+ \.fc-daygrid-event\.rb-cal-{key} ",
-                                             text).group(1))
-    # The all-day row has no time, so a program fits a narrower card there than in Month.
-    assert wide(week, "rec") == pytest.approx(wide(month, "rec") - cv.LINE_TIME_EM)
-    assert wide(month, "slcsd") > wide(month, "rec")  # "SCHOOL DISTRICT ·" needs more room than "REC ·"
+    assert "nowrap; text-overflow" not in css and ".fc-dayGridMonth-view" not in css
+    assert css.count("text-overflow: ellipsis") == css.count(cv.WORD_END) == 1
+    assert "white-space: normal" in css and "::before" not in css
 
 
 def test_month_and_all_day_cards_get_hover_text_that_stays_on_screen():
@@ -246,10 +240,10 @@ def test_the_hover_text_grows_with_the_text_size_and_keeps_to_half_the_calendar(
     assert "font-size: calc(.78rem * var(--rb-text, 1))" in css
 
 
-def test_month_rows_count_only_the_weeks_that_touch_the_month():
-    assert cv._month_row(date(2026, 11, 30), DEC) == (0, 5)  # December 2026 starts on a Tuesday
+def test_month_rows_count_five_weeks_from_the_monday_of_its_first_day():
+    assert cv._month_row(date(2026, 11, 30), DEC) == (0, 5)  # Dec 1, 2026 is a Tuesday: its week's Monday is Nov 30
     assert cv._month_row(date(2026, 12, 31), DEC) == (4, 5)
-    assert cv._month_row(date(2027, 2, 28), date(2027, 2, 1)) == (3, 4)  # Feb 2027: four weeks exactly
+    assert cv._month_row(date(2027, 3, 7), date(2027, 2, 1)) == (4, 5)  # always five weeks
 
 
 # ---------------------------------------------------------------------------
