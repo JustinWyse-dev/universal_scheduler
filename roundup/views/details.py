@@ -334,7 +334,13 @@ def named_fix(ctx: ui.Context, fix: fixes.Fix, hit: dict) -> fixes.Fix:
                                changes=named_words(ctx, fix.changes, ids=ids), done=named_words(ctx, fix.done, ids=ids))
 
 
-def _conflict_fix(ctx: ui.Context, hit: dict, key: str) -> None:
+def fix_spot(key: str, ev) -> str:
+    """Where a ready-made fix picked in What to do says what it did: one spot a booking, so the line stays where it
+    was done once the fix has settled the conflict and the fix's row is gone (assign.note / show_done)."""
+    return f"dt-fix-{ui.wkey(key, ev['event_id'])}"
+
+
+def _conflict_fix(ctx: ui.Context, hit: dict, key: str, where: str) -> None:
     """A conflict's best ready-made fix, with that fix's buttons (as Conflicts' Ways to fix it draws them; worked
     out once and kept with Conflicts' own, views/conflicts._cached). A role that can't put fixes in place reads the
     rule's suggested fix instead."""
@@ -347,7 +353,6 @@ def _conflict_fix(ctx: ui.Context, hit: dict, key: str) -> None:
     found, said = conflicts_view._cached(ctx, ("hit", hit["key"]), lambda: fixes.options(
         hit, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx),
         ski=skicover.inputs(ctx.snap), now=todo.now_for(ctx.snap.mode, ui.today(ctx))))
-    where = f"dt-fix-{ui.wkey(key, hit['key'])}"
     if not found:
         _how_to_fix(ctx, hit)
         assign.show_done(where)
@@ -373,7 +378,10 @@ def what_to_do(ctx: ui.Context, ev, key: str, *, fit: bool, v: pd.DataFrame, a: 
         ui._fit_said(ctx, ev, key)  # what its best fit's button just did, even once it needs no one
         if ski and not ski_more:
             ski_cover.said(ctx, ev, key, fit)
+    from . import assign
+    where = fix_spot(key, ev)
     if not anything:
+        assign.show_done(where)  # a fix picked here just settled it: what it did stays where it was done
         return
     st.markdown(_part("todo", TODO_WORDS), unsafe_allow_html=True)
     if ski_more:
@@ -389,7 +397,9 @@ def what_to_do(ctx: ui.Context, ev, key: str, *, fit: bool, v: pd.DataFrame, a: 
         st.markdown(ui._problems_html(named_frame(ctx, v), named_frame(ctx, a), steps=not conflicts),
                     unsafe_allow_html=True)
     if conflicts:
-        _conflict_fix(ctx, conflicts[0], key)
+        _conflict_fix(ctx, conflicts[0], key, where)
+    else:
+        assign.show_done(where)
     label, url = ui.sheet_link(ev)
     if url:
         st.link_button(label, url, icon=":material/open_in_new:", key=ui.wkey("sheet", key, ev["event_id"]))

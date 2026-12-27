@@ -388,3 +388,16 @@ def test_the_best_fix_names_its_booking_in_words_and_leaves_the_kept_fix_alone(c
     for said in (named.label, named.changes, named.done):
         assert "PB - " not in said and ui.title_words(pd.Series(e), ctx) in said, said
     assert fix.changes.startswith(f"\u201c{e['title']}") and named.rows == fix.rows
+
+
+def test_a_fix_that_settled_the_conflict_says_so_where_it_was_done(page, ctx):
+    """After a save from What to do: the ready-made fix's line stays where it was done, under the status line drawn
+    again, even once the conflict it settled (and the fix's row with it) is gone."""
+    from roundup.views import assign
+    e = next(x for x in sorted(ctx.by_id.values(), key=lambda e: (e["start"], e["title"]))
+             if pd.Timestamp(x["start"]) > pd.Timestamp(NOW) and x["event_type"] == "day group"
+             and x["event_id"] not in ctx.conflict_ids and ctx.status(pd.Series(x)).key == readiness.READY)
+    state = {**opened(e["event_id"]), assign.NOTES: {details.fix_spot("dlg", e): (True, "Settled: the room moved.")}}
+    text = said(page("Program manager", state))
+    assert "Settled: the room moved" in text
+    assert text.index("data-part='status'") < text.index("Settled: the room moved") < text.index("data-part='facts'")
