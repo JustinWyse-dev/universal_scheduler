@@ -241,6 +241,29 @@ def test_a_phone_gets_seven_day_buttons_and_one_days_cards(monkeypatch):
     assert len(heads) == 1 and "16</b>" in heads[0]
 
 
+def test_a_phones_chips_wrap_and_the_strip_comes_after_the_days_cards(monkeypatch):
+    """At 375 px the chips wrap onto a second row (never a row cut at the screen's edge), and the strip of bookings
+    with nobody teaching and the things running all week follow the day's cards, so the first card is on the first
+    screen."""
+    assert not hasattr(programs, "PHONE_CHIPS_CSS")
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    for cal, tab in (("rec", ""), ("equestrian", "week")):
+        query = {"cal": cal, "day": TUE, **({"tab": tab} if tab else {})}
+        at = run_page(monkeypatch, "programs", role="Program manager", query=query)
+        assert errors(at) == []
+        assert not [h for h in at.get("html") if "prog_chips_row { flex-wrap: nowrap" in h.proto.body]
+        marks = [m.value for m in at.markdown]
+        head = next(i for i, m in enumerate(marks) if "rb-wkhead" in m)
+        assert all(i > head for i, m in enumerate(marks) if "rb-allday-label" in m)  # Running this week: under it
+        keys = [b.key or "" for b in at.button]
+        finds = [i for i, k in enumerate(keys) if k.startswith("prog_find_")]
+        cards = [i for i, k in enumerate(keys) if k.startswith("evb-")]
+        if finds and cards:
+            assert min(finds) > min(cards)
+            return
+    pytest.skip("no booking with nobody teaching on the sample's Tuesday")
+
+
 def test_a_phone_day_button_carries_its_worst_mark():
     lines = {date(2026, 12, 15): cv.DayLine(lessons=3, red=1), date(2026, 12, 16): cv.DayLine(lessons=2)}
     assert programs._LEVEL_MARK[lines[date(2026, 12, 15)].level] == "✕"
@@ -359,6 +382,17 @@ def test_a_board_of_days_marks_today_and_folds_the_days_before_where_it_doesnt_f
     drawn.clear()
     programs.board_fold(WEEK, date(2026, 12, 28), "lodge", lambda: drawn.append("board"))  # another week
     assert drawn == ["board"] and not [x for x in sent if x and (x.startswith("<style>") or x.startswith("prog_"))]
+
+
+def test_the_horses_board_folds_like_the_other_boards(monkeypatch):
+    at = run_page(monkeypatch, "programs", role="Program manager", query={"cal": "equestrian", "tab": "horses",
+                                                                          "day": TUE})
+    assert errors(at) == []
+    if not [m for m in at.markdown if "Horse schedule" in m.value or "rb-board" in m.value]:
+        pytest.skip("no horses on the session sheet this week")
+    css = " ".join(h.proto.body for h in at.get("html"))
+    assert ".st-key-rb_foldbox_horses { container-type: inline-size; }" in css
+    assert f"@container (max-width: {programs.BOARD_FITS_REM['horses']}rem)" in css
 
 
 # ---------------------------------------------------------------------------

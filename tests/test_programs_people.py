@@ -451,5 +451,5 @@ def test_a_week_at_extra_large_text_takes_fewer_days_to_a_row(monkeypatch, text)
     assert _day_heads(at) == (7, 7)
     assert any("st-key-rb_week_days" in h.proto.body for h in at.get("html"))
     css = programs.WEEK_CSS
-    assert "@container (max-width: 66rem)" in css and "@container (max-width: 37.5rem)" in css  # in rem: text-sized
+    assert f"@container (max-width: {programs.WEEK_7_REM}rem)" in css and "@container (max-width: 37.5rem)" in css  # in rem
     assert {t.label for t in at.toggle} >= {"Include staff shifts", "Include cancelled"}

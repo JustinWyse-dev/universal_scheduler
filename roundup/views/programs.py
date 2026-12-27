@@ -1790,7 +1790,8 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
                                   ids=[e["event_id"]], ctx=ctx) for e in hits)
             cells.append(cell)
         rows.append((horse, [*cells, f"<strong>{total}</strong>"]))
-    _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week")
+    board_fold(days, today, "horses",
+               lambda: _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week", cls="rb-fold"))
     st.caption("One row per horse on the session sheet; click a lesson to open it. \"Out\" is a day the horse "
                "rests, sees the vet or farrier, or is retired (Assignments → Horses); ⚠︎ marks a lesson it is "
                "still booked for. A horse in two lessons at once shows on Conflicts. The daily and weekly lesson "
@@ -2587,13 +2588,6 @@ WEEK_CSS = f"""<style>
   text-align: left; }}
 [class*="st-key-prog_early_"] button {{ min-height: 0 !important; }}
 </style>"""
-# On a phone the chips stay one row that scrolls sideways.
-PHONE_CHIPS_CSS = """<style>
-.st-key-prog_chips_row { flex-wrap: nowrap !important; overflow-x: auto; }
-.st-key-prog_chips_row > * { flex: 0 0 auto !important; }
-.st-key-prog_chips_pick [data-testid="stButtonGroup"], .st-key-prog_chips_pick > div > div {
-  flex-wrap: nowrap !important; }
-</style>"""
 
 
 def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = (), *,
@@ -2656,7 +2650,7 @@ def _fold_week(days: list[date], today: date) -> None:
 
 # How wide (in rem, so text-sized) each board of seven day columns must be to show its whole week without scrolling
 # sideways; narrower, the days before today fold (board_fold).
-BOARD_FITS_REM = {"interns": 72, "lodge": 56, "ski": 56}
+BOARD_FITS_REM = {"interns": 72, "lodge": 56, "ski": 56, "horses": 56}
 
 
 def board_fold(days: list[date], today: date, key: str, draw=None) -> None:
@@ -2736,8 +2730,6 @@ def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date]
                         width="content")
     if kinds:
         st.html(paint(CHIPS_KEY, kinds))
-    if ui.is_phone():
-        st.html(PHONE_CHIPS_CSS)
     return {key for key, name in _CHIP_NAMES.items() if name in picked}
 
 
@@ -2883,7 +2875,8 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
     week_all = evs
     records = week_all.to_dict("records")
     picked = _week_chips(ctx, records, cal, days, today)
-    _needs_strip(ctx, records, today)
+    if not phone:  # on a phone the strip goes under the day's cards, so the first card is on the first screen
+        _needs_strip(ctx, records, today)
     vehicles = _vehicle_hits(ctx, records)
     # Things that run for days (a 9-week session, an intern week) show once, above the days: each day's line counts
     # the cards under it.
@@ -2893,18 +2886,22 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
     evs = cv.only(evs, picked, ctx)  # the chips picked: only their cards
     span = evs[(evs["end"] - evs["start"]) > pd.Timedelta(hours=24)].sort_values("start")
     evs = evs[~evs["event_id"].isin(span["event_id"])]
-    if not span.empty:
-        st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
-        with st.container(key="rb_week_span"):
-            for ev in span.head(12).to_dict("records"):
-                last = (ev["end"] - pd.Timedelta(seconds=1)).date()
-                label = (f"**{ev['start']:%b}{NBSP}{ev['start'].day}{NBSP}– {last:%b}{NBSP}{last.day}** "
-                         f"{_plain(readiness.named_title(ev))}")
-                home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
-                st.button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
-                          on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
-        if len(span) > 12:
-            st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
+    def running() -> None:  # things that run for days: above the days on a computer, under the day on a phone
+        if not span.empty:
+            st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
+            with st.container(key="rb_week_span"):
+                for ev in span.head(12).to_dict("records"):
+                    last = (ev["end"] - pd.Timedelta(seconds=1)).date()
+                    label = (f"**{ev['start']:%b}{NBSP}{ev['start'].day}{NBSP}– {last:%b}{NBSP}{last.day}** "
+                             f"{_plain(readiness.named_title(ev))}")
+                    home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
+                    st.button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
+                              on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
+            if len(span) > 12:
+                st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
+
+    if not phone:
+        running()
     counts = {d: len(ui.on_day(by_day, d)) for d in days}
     if ui.is_phone():
         d = _phone_day(ctx, days, today, lines)
@@ -2912,6 +2909,8 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
             st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
             _cards(ctx, ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True]), d, vehicles,
                    checks)
+        _needs_strip(ctx, records, today)
+        running()
         _week_switches(cal)
     else:
         with st.container(key="rb_week_days"):
