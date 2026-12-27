@@ -362,3 +362,39 @@ def test_two_workers_opening_an_older_file_at_once_both_open_it(tmp_path):
     second.add("duties", PM, "Added Opening, Wed Dec 9", title="Opening", kind="opening", day="2026-12-09",
                start_time="07:30", end_time="08:00")
     assert first.rows("audit_log").iloc[-1]["by_admin"] == 0 and first.version() == second.version()
+
+
+# ---------------------------------------------------------------------------
+# Undo goes through the same rights (Wave 17): a role takes back only what it may change, its own changes only
+# ---------------------------------------------------------------------------
+def test_undo_checks_the_rights_of_the_role_that_asks():
+    db = fresh()
+    rid = db.add("assignments", PM, "Draft: someone on a group", event_id="g", kind="staff", value="s1",
+                 status="draft", created_by_role=PM)
+    line = int(db.rows("audit_log").iloc[-1]["id"])
+    for role in ("Lodge & operations", "Group reservations", STAFF, VOL):
+        with pytest.raises(NotAllowed):
+            db.undo(role, line)
+    assert db.get("assignments", rid) is not None
+    db.undo(PM, line)
+    assert db.get("assignments", rid) is None
+
+
+def test_a_volunteer_spot_offered_by_the_volunteer_team_is_taken_back_only_by_it():
+    db = fresh()
+    batch = db.sign_off("Volunteer team", "g", ["v1", "v2"])
+    line = int(db.rows("audit_log", table_name="shift_offers").iloc[-1]["id"])
+    with pytest.raises(NotAllowed):
+        db.undo(PM, line)
+    db.undo("Volunteer team", line)
+    assert set(db.rows("shift_offers", batch=batch)["status"]) == {store.OFFER_WITHDRAWN}
+
+
+def test_an_admins_undo_is_marked_as_an_admins():
+    db = fresh()
+    face = ui.admin_store(db)
+    face.add("assignments", PM, "Draft: someone on a group", event_id="g", kind="staff", value="s1", status="draft",
+             created_by_role=PM)
+    face.undo(PM, int(db.rows("audit_log").iloc[-1]["id"]))
+    last = db.rows("audit_log").iloc[-1]
+    assert last["action"] == store.UNDONE and int(last["by_admin"]) == 1
