@@ -114,11 +114,16 @@ def _monday(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
+def _work_monday(anchor: date) -> date:
+    """The Monday of the work week a day is in: a Saturday or Sunday has none, so it's the next one."""
+    return _monday(anchor) + timedelta(days=7 if anchor.weekday() >= 5 else 0)
+
+
 def _range(view: str, anchor: date) -> tuple[date, date]:
     if view == "Day":
         return anchor, anchor
     if view == "Work week":
-        return _monday(anchor), _monday(anchor) + timedelta(days=4)
+        return _work_monday(anchor), _work_monday(anchor) + timedelta(days=4)
     if view == "Week":
         return _monday(anchor), _monday(anchor) + timedelta(days=6)
     if view == "Month":
@@ -149,6 +154,17 @@ def _title(view: str, first: date, last: date) -> str:
     if first.month != last.month:
         return f"{first:%B} {first.day} – {last:%B} {last.day}, {last.year}"
     return f"{first:%B} {first.day}\u2060–\u2060{last.day}, {last.year}"
+
+
+NEXT_WORK_WEEK = "Next work week"
+
+
+def title_for(view: str, first: date, last: date, today: date) -> str:
+    """The toolbar's title. Work week on a Saturday or Sunday shows the coming week, and says so."""
+    words = _title(view, first, last)
+    if view == "Work week" and today.weekday() >= 5 and first == _monday(today) + timedelta(days=7):
+        words += f" · {NEXT_WORK_WEEK}"
+    return words
 
 
 def _go(step: int) -> None:
@@ -994,7 +1010,8 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool) -
         st.button("", key="cal_prev", on_click=_go, args=(-1,), icon=":material/chevron_left:", help="Back")
         st.button("", key="cal_next", on_click=_go, args=(1,), icon=":material/chevron_right:", help="Forward")
         with page_help.title_row("cal_title"):
-            page_help.title_beside(PAGE, "Calendar", _title(view, first, last), "" if view == "Agenda" else AGENDA_HINT)
+            page_help.title_beside(PAGE, "Calendar", title_for(view, first, last, today),
+                                   "" if view == "Agenda" else AGENDA_HINT)
         # A phone has no room for five choices in a row, or for a five-day grid.
         views = [v for v in VIEWS if v != "Work week" or view == v] if phone else list(VIEWS)
         key = "cal_view_menu" if phone else "cal_view_w"
@@ -1275,7 +1292,7 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
                                              "end": (last + timedelta(days=1)).isoformat()}}
     agenda = _range("Agenda", anchor)
     return valid | {
-        "initialView": VIEWS[view], "initialDate": (_monday(anchor) if view == "Work week" else anchor).isoformat(),
+        "initialView": VIEWS[view], "initialDate": (first if view == "Work week" else anchor).isoformat(),
         "headerToolbar": False, "timeZone": "UTC", "now": now.strftime("%Y-%m-%dT%H:%M:%S"),
         # On a computer the calendar fills the window below the header (its frame is sized by the page's CSS);
         # on a phone it is a list as tall as it needs.
@@ -1330,6 +1347,48 @@ def _options(ctx: ui.Context, view: str, anchor: date, *, scale: str = SCALE,
         },
         "noEventsContent": NOTHING_PICKED if picked else NOTHING_ON,
     }
+
+
+# A week wider than its frame (1211 px beside the menu, extra-large text, a tablet) scrolls sideways and opened on
+# Monday, so a Saturday was off to the right. Each calendar, when it is first drawn (a new frame; the same calendar
+# moved by Back, Forward or a rerun keeps its place), opens scrolled so today's column is on screen, as the first
+# column shown when it would otherwise be off it. The hours opened near now already (scrollTime, _options).
+TODAY_IN_VIEW_JS = """<script>
+(function () {
+  var W = window;
+  if (W.__rbCalToday) return;
+  W.__rbCalToday = true;
+  function scroller(el) {
+    for (var e = el.parentElement; e; e = e.parentElement) {
+      var s = e.ownerDocument.defaultView.getComputedStyle(e);
+      if (e.scrollWidth > e.clientWidth + 1 && /(auto|scroll)/.test(s.overflowX)) return e;
+    }
+    var d = el.ownerDocument.scrollingElement;
+    return d && d.scrollWidth > d.clientWidth + 1 ? d : null;
+  }
+  function look() {
+    var frames = document.querySelectorAll('.st-key-cal_frame iframe');
+    for (var i = 0; i < frames.length; i++) {
+      var f = frames[i];
+      if (f.__rbTodayDone) continue;
+      var d = null;
+      try { d = f.contentDocument; } catch (e) { f.__rbTodayDone = true; continue; }
+      if (!d || !d.querySelector('.fc-view')) continue;  // not drawn yet
+      f.__rbTodayDone = true;
+      var col = d.querySelector('.fc-timegrid .fc-col-header-cell.fc-day-today');
+      if (!col) continue;  // Month, Agenda, or today isn't in this week
+      var box = scroller(col);
+      if (!box) continue;  // the whole week fits
+      var r = col.getBoundingClientRect(), b = box === d.scrollingElement
+        ? {left: 0, width: d.documentElement.clientWidth} : box.getBoundingClientRect();
+      var width = box === d.scrollingElement ? b.width : box.clientWidth;
+      if (r.left >= b.left && r.right <= b.left + width) continue;  // on screen already
+      box.scrollLeft += r.left - b.left;
+    }
+  }
+  setInterval(look, 250);
+})();
+</script>"""
 
 
 def calendar_key(view: str, anchor: date, dark: bool, phone: bool, content: str) -> str:
@@ -1422,6 +1481,7 @@ def render(ctx: ui.Context) -> None:
     first, last = _range(view, anchor)
     phone = ui.is_phone()
     _toolbar(ctx, view, first, last, phone)
+    ui.had_day_line(ctx, PAGE)  # a fresh visit opened on today in place of the address's day gone by
     download_slot = None  # the chips' row's end (a phone: the end of the folded panel)
     dark, p = ui.is_dark(), ui.pal()
     grid = view in TIME_GRID
@@ -1451,7 +1511,7 @@ def render(ctx: ui.Context) -> None:
         events = ctx.with_sign_ups(events[~events["event_id"].isin(set(ctx.twin_of))])
     events = _search(events, query)
 
-    st.html(HOLD_CSS)
+    st.html(HOLD_CSS + TODAY_IN_VIEW_JS, unsafe_allow_javascript=True)  # one element, drawn on every run
     with rail:
         if side:
             with st.container(key="cal_mini"):

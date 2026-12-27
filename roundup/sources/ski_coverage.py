@@ -100,7 +100,9 @@ def _iso(value, near: date | None = None) -> str:
         return ""
     if not yearless:
         return found.isoformat()
-    near = near or date.today()
+    if near is None:
+        from ..data import mountain_today  # Utah's today, never the server's own date
+        near = mountain_today()
     years = []
     for year in (near.year - 1, near.year, near.year + 1):
         try:

@@ -7,6 +7,7 @@ roundup/sources/. Pages never read files or call connectors themselves.
 from __future__ import annotations
 
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -338,7 +339,7 @@ def _imported_at(path: Path) -> str:
     """A program sheet's own "as of": when import_schedule last wrote it."""
     if not path.exists():
         return ""
-    return datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="minutes")
+    return utah_time(path.stat().st_mtime).isoformat(timespec="minutes")
 
 
 def snapshot_stamp(mode: str | None = None) -> float:
@@ -355,7 +356,7 @@ def snapshot_stamp(mode: str | None = None) -> float:
         stamp += mountain_today().toordinal()
     if sf_settings.sf_mode(resolve_mode(mode)) == "live":  # live data has no file to watch: look again on a timer
         step = C.SF_LIVE_REFRESH_SECONDS
-        stamp = max(stamp, (datetime.now().timestamp() // step) * step)
+        stamp = max(stamp, (time.time() // step) * step)
     return stamp
 
 
@@ -582,6 +583,16 @@ def mountain_today() -> date:
     return mountain_now().date()
 
 
+def utah_time(timestamp: float) -> datetime:
+    """A file's time (seconds since 1970) as Utah's wall-clock time (naive), whatever the machine's time zone: on a
+    server that runs on UTC, the machine's own reading would be seven hours ahead."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.fromtimestamp(timestamp, ZoneInfo(C.TIMEZONE)).replace(tzinfo=None)
+    except Exception:  # no tz database: the machine's clock
+        return datetime.fromtimestamp(timestamp)
+
+
 def load_events(mode: str | None = None) -> pd.DataFrame:
     return load_snapshot(mode).events
 
@@ -595,14 +606,17 @@ def load_resources(mode: str | None = None) -> pd.DataFrame:
 
 
 def app_today(events: pd.DataFrame, mode: str = "sample", window: tuple[str, str] = ("", "")) -> date:
-    """Today (Mountain time) if the snapshot covers it, otherwise a date the snapshot does cover.
+    """The day Roundup opens on. Real data: always today in Utah (owner, Dec 26, 2026: Roundup opens on today),
+    never the day the data was read nor the last day it covers; a day past where the copy stops says so on the
+    page (where_data_stops). The sample: today if it covers it (it follows today, roundup/sampleshift.py),
+    otherwise a date it does cover.
 
     The snapshot's own window decides when it has one: a booking months ahead doesn't make the empty
     weeks before it "covered" (the sample copy would otherwise open on blank days once its window
     has passed).
     """
     today = mountain_today()
-    if events.empty:
+    if events.empty or mode == "real":
         return today
     first, last = events["start"].min().date(), events["end"].max().date()
     try:

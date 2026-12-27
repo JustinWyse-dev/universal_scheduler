@@ -422,7 +422,8 @@ def test_day_15_or_later_never_shows(monkeypatch, tmp_path, seeded):
         picker = at.selectbox(key=page.DAY_KEY)
         assert picker.options == [page.day_label(MON + timedelta(days=i), MON) for i in range(14)]
         assert picker.value == (LAST if day else MON), day  # a day past the window shows the last posted one
-        assert at.query_params.get("day") == picker.value.isoformat()
+        # The address names the day only when it isn't today (tests/test_today.py).
+        assert at.query_params.get("day") == (None if picker.value == MON else picker.value.isoformat())
         assert not any(line.startswith(("Mon Dec 21", "Tue Dec 22")) for line in day_lines(at)), day
         shown = " ".join(cards(at))
         assert "Y.Q." not in shown and "Z.Q." not in shown, day

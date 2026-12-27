@@ -48,6 +48,8 @@ def _open(monkeypatch, role: str, person_id: str = "", query: dict | None = None
         at.session_state["view_volunteer" if role == "Volunteer" else "view_person"] = person_id
     for k, v in (query or {}).items():
         at.query_params[k] = v
+    if "day" in (query or {}):
+        at.session_state[ui.RUNS_KEY] = 1  # a link inside a session: a day gone by opens (tests/test_today.py)
     at.run()
     return at
 

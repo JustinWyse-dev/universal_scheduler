@@ -86,6 +86,12 @@ def test_a_program_managers_chips_are_one_box_whatever_the_day_counts(monkeypatc
     """A program manager's and Leadership's Home counts the day in one chip line (views/chips.py, Home round 2) in
     place of the tiles: its box and its pills keep their keys while the day is paged, so the line is redrawn in
     place, and a new day clears the pick (a pick of yesterday's problems would hide today's)."""
+    from datetime import date, datetime
+
+    from roundup import data
+    # A Wednesday and its Thursday, both with lessons (on the real clock a Saturday's Sunday has none to count).
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 9, 0))
+    monkeypatch.setattr(data, "mountain_today", lambda: date(2026, 12, 16))
     at = run_page(monkeypatch, "home", PM)
     assert errors(at) == []
     assert not [b for b in at.button if str(b.key or "").startswith("rb_kpi")]
