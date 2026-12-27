@@ -18,7 +18,8 @@ twice. `duplicate_ids()` names the Salesforce copies so Home and Calendar can sh
 with its instructor (the ski board and the pop-up still use both).
 
 `half_day_staffing()` gives a Salesforce ski lesson offering the staffing of the sheet's lessons that half day
-("ready", "none", "unknown"; `half_day_lessons()` keeps the counts), so Sales says whether a spot is staffed.
+("ready", "none", "unknown"; `half_day_lessons()` keeps the counts and `half_day_table()` works the sheet out
+once), so Sales says whether a spot is staffed.
 """
 from __future__ import annotations
 
@@ -230,32 +231,43 @@ def attention(sync: pd.DataFrame, events: pd.DataFrame) -> list[dict]:
     return out
 
 
-
-def half_day_lessons(ev, events: pd.DataFrame, volunteer_ids=None) -> tuple[int, int] | None:
-    """(lessons, lessons with no instructor) on the ski sheet in the day and half day of `ev` (a Salesforce ski
-    lesson offering, matched as everywhere here: key_for). None when `ev` isn't a ski lesson or lesson offering or
-    the sheet doesn't reach that day; (0, 0) when it does but has no lessons then. A lesson has no instructor when
-    skidays.needs_instructor says so ("none", or "draft": only a draft covers it, which isn't on the schedule yet).
+def half_day_table(events: pd.DataFrame, volunteer_ids=None) -> tuple[dict, frozenset]:
+    """The ski sheet's lessons by day and half day, worked out once for a page that asks about many offerings:
+    ({(day, "AM" | "PM"): (lessons, lessons with no instructor)}, the days the sheet reaches). A cancelled lesson
+    isn't one. A lesson has no instructor when skidays.needs_instructor says so ("none", or "draft": only a draft
+    covers it, which isn't on the schedule yet).
 
     `events`: the merged events (or only their ski sheet rows: nothing else is read). `volunteer_ids`: who is a
     volunteer, for events without their time-off mark (needs_instructor's own rule)."""
-    key = key_for(ev)
-    if key is None or events is None or events.empty:
-        return None
-    day, half = key
+    if events is None or events.empty:
+        return {}, frozenset()
     sheet = events[events["source"] == "ski_schedule"]
-    first = pd.Timestamp(day)
-    on_day = sheet[(sheet["start"] >= first) & (sheet["start"] < first + pd.Timedelta(days=1))]
-    if on_day.empty:
-        return None
-    then = on_day[(on_day["event_type"] == "individual lesson") & (on_day["status"] != "cancelled")]
-    rows = [r for r in then.to_dict("records") if half_of(r["start"]) == half]
-    if not rows:
-        return 0, 0
+    days = frozenset(sheet["start"].dt.date)
+    then = sheet[(sheet["event_type"] == "individual lesson") & (sheet["status"] != "cancelled")]
+    if then.empty:
+        return {}, days
     from . import skidays  # skidays reads planning and readiness, which never need this module at import
     vols = None if volunteer_ids is None else frozenset(str(v) for v in volunteer_ids)
-    short = sum(1 for r in rows if skidays.needs_instructor(r, volunteer_ids=vols))
-    return len(rows), short
+    counts: dict = {}
+    for r in then.to_dict("records"):
+        key = (pd.Timestamp(r["start"]).date(), half_of(r["start"]))
+        lessons, short = counts.get(key, (0, 0))
+        counts[key] = (lessons + 1, short + int(bool(skidays.needs_instructor(r, volunteer_ids=vols))))
+    return counts, days
+
+
+def half_day_lessons(ev, events: pd.DataFrame, volunteer_ids=None, table=None) -> tuple[int, int] | None:
+    """(lessons, lessons with no instructor) on the ski sheet in the day and half day of `ev` (a Salesforce ski
+    lesson offering, matched as everywhere here: key_for). None when `ev` isn't a ski lesson or lesson offering or
+    the sheet doesn't reach that day; (0, 0) when it does but has no lessons then. `table`: half_day_table's answer
+    for these events, when a page asks about many offerings (else it is worked out here)."""
+    key = key_for(ev)
+    if key is None:
+        return None
+    counts, days = table if table is not None else half_day_table(events, volunteer_ids)
+    if key[0] not in days:
+        return None
+    return counts.get(key, (0, 0))
 
 
 def half_day_staffing(ev, events: pd.DataFrame, volunteer_ids=None) -> str:

@@ -3,6 +3,7 @@ skisync.half_day_staffing). Invented rows and the committed sample only."""
 from __future__ import annotations
 
 import html
+import json
 import re
 from datetime import datetime
 
@@ -103,11 +104,11 @@ def test_an_open_spot_with_nobody_teaching_says_staff_it_before_you_push_it():
     twin = ev("AR - Sample Archery Class", event_id="ol-1", notes="NOT STAFFED", event_type="session")
     rows = events(offering, twin).to_dict("records")
     ctx = _Ctx(rows, {"sf-1": "ol-1"})
-    kind, words = sales_view.staffing(ctx, rows[0], events(offering).iloc[0:0], {})
+    kind, words = sales_view.staffing(ctx, rows[0], events(offering).iloc[0:0])
     assert kind == sales.NO_INSTRUCTOR
     assert _plain(sales_view.staffing_html(kind, words)) == "✕ No instructor yet: staff it before you push it"
     staffed = events(offering, {**twin, "notes": "", "staff": ["pat"]}).to_dict("records")
-    assert sales_view.staffing(_Ctx(staffed, {"sf-1": "ol-1"}), staffed[0], events(offering).iloc[0:0], {}) == \
+    assert sales_view.staffing(_Ctx(staffed, {"sf-1": "ol-1"}), staffed[0], events(offering).iloc[0:0]) == \
         (sales.READY, "Ready")
 
 
@@ -157,20 +158,47 @@ def test_half_day_staffing_reads_the_ski_sheets_lessons_that_half_day():
 
 
 def test_a_ski_offering_on_the_page_agrees_with_the_ski_sheet(monkeypatch):
-    """The sample's Thursday morning has one sheet lesson with no instructor: its Salesforce ski offerings say so,
-    in the same counts skisync works out."""
-    at = _open(monkeypatch, "Leadership")
+    """Every Salesforce ski lesson offering on the board says what the page's own ski sheet lessons that half day say
+    (its merged schedule, Roundup's plans in), in the counts skisync works out, whatever lessons the sample plants."""
+    sheets = []
+    real = skisync.half_day_table
+
+    def spy(events, *args, **kwargs):
+        sheets.append(events)
+        return real(events, *args, **kwargs)
+
+    monkeypatch.setattr(skisync, "half_day_table", spy)
+    at = _open(monkeypatch, "Leadership", **{sales_view.MORE_KEY: 500})  # every open spot on the board
     assert errors(at) == []
     [board] = _boards(at, "Open spots")
-    rows = re.findall(r"<tr>(.*?)</tr>", board, flags=re.S)[1:]
-    snap = data.load_snapshot("sample")
-    thursday = [_plain(r) for r in rows if "Thu Dec 10 · 9:00 AM" in _plain(r) and "Ski" in _plain(r)]
-    assert thursday
-    offer = snap.events[(snap.events["source"] == "portal") & (snap.events["department"] == "Ski & Snowboard")
-                        & (snap.events["start"] == "2026-12-10 09:00")].iloc[0].to_dict()
-    lessons, short = skisync.half_day_lessons(offer, snap.events)
-    assert short  # the sample plants a lesson with no instructor that morning
-    assert all(f"✕ No instructor yet on {short} of {lessons} sheet lessons this morning" in r for r in thursday)
+    [sheet] = sheets  # worked out once for the page
+    assert set(sheet["source"]) == {"ski_schedule"}
+    by_id = {e["event_id"]: e for e in data.load_snapshot("sample").events.to_dict("records")}
+    seen = 0
+    for row in re.findall(r"<tr>(.*?)</tr>", board, flags=re.S)[1:]:
+        [payload] = re.findall(r'data-rb-open="([^"]+)"', row)
+        [eid] = json.loads(html.unescape(payload))["ids"]
+        offer = by_id[eid]
+        if not skisync.is_lesson_offering(offer):
+            continue
+        seen += 1
+        found = skisync.half_day_lessons(offer, sheet)
+        kind, words = sales.ski_staffing(found, skisync.key_for(offer)[1])
+        assert _cells(row, "Staffing") == [f"{sales.STAFFING_MARKS[kind]} {words}"]
+        assert kind == {"ready": sales.READY, "none": sales.NO_INSTRUCTOR,
+                        "unknown": sales.UNKNOWN}[skisync.half_day_staffing(offer, sheet)]
+    assert seen  # the sample sells ski lessons in the next 14 days
+
+
+def test_half_day_table_counts_each_half_day_once():
+    offering = _ski_offering()
+    rows = events(offering, _lesson("A.B.", "09:00", ["pat"]), _lesson("C.D.", "10:00", [], "NOT STAFFED"),
+                  _lesson("E.F.", "13:00", ["sam"]), {**_lesson("G.H.", "13:30", []), "status": "cancelled"})
+    counts, days = skisync.half_day_table(rows)
+    wed = datetime.fromisoformat(WED).date()
+    assert counts == {(wed, "AM"): (2, 1), (wed, "PM"): (1, 0)}  # a cancelled lesson isn't one
+    assert days == {wed}
+    assert skisync.half_day_table(rows.iloc[0:0]) == ({}, frozenset())
 
 
 # e. --------------------------------------------------------------------------------------------------------------
@@ -233,3 +261,18 @@ def test_a_staffing_chip_shows_only_that_kind(monkeypatch):
     [board] = _boards(at, "Open spots")
     assert {s[:1] for s in _cells(board, "Staffing")} == {"✕"}
     assert [b for b in at.button if b.label == "Show all"]
+
+
+# Phone ----------------------------------------------------------------------------------------------------------
+def test_on_a_phone_the_choices_fold_away_and_say_how_they_stand(monkeypatch):
+    from roundup import ui
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = _open(monkeypatch, "Leadership")
+    assert errors(at) == []
+    [box] = [e for e in at.expander if e.label.startswith("Look ahead")]
+    assert box.label == "Look ahead: next 14 days"
+    at.toggle(key="sales_teams").set_value(True).run()
+    assert errors(at) == []
+    assert [e.label for e in at.expander if e.label.startswith("Look ahead")] == \
+        ["Look ahead: next 14 days, team programs in"]
+    assert sales_view.look_words(28, False) == "Look ahead: next 28 days"

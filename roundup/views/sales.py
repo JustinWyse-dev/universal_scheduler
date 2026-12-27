@@ -108,6 +108,11 @@ def _day(ts) -> str:
     return f"{ts:%a %b} {ts.day}"
 
 
+def look_words(days: int, teams: bool) -> str:
+    """The phone's folded choices, as they stand: 'Look ahead: next 14 days' (', team programs in' when on)."""
+    return f"Look ahead: next {days} days" + (", team programs in" if teams else "")
+
+
 def _look_further() -> None:
     st.session_state["sales_days"] = max(C.SALES_LOOK_AHEAD_DAYS)
 
@@ -149,10 +154,14 @@ def render(ctx: ui.Context) -> None:
     page_help.title(PAGE, "Sales")
     st.caption("Which groups to call, where there's room to sell and what to push. From the Salesforce offerings "
                "and group bookings in the latest data; nothing here changes Salesforce.")
-    st.html(f"<style>{CSS}</style>")
     today = ui.today(ctx)
     start = availability._now(ctx)  # what has already started can't be sold
-    top = st.columns([3, 2], vertical_alignment="bottom") if not ui.is_phone() else (st.container(), st.container())
+    if ui.is_phone():  # the choices fold away, so the first spots are on the first screen
+        days_now, teams_now = st.session_state.get("sales_days") or 14, bool(st.session_state.get("sales_teams"))
+        box = st.expander(look_words(days_now, teams_now), key="sales_look_box")
+        top = (box, box)
+    else:
+        top = st.columns([3, 2], vertical_alignment="bottom")
     days = top[0].segmented_control("Look ahead", C.SALES_LOOK_AHEAD_DAYS, default=14, key="sales_days",
                                     format_func=lambda d: f"Next {d} days", required=True) or 14
     teams = top[1].toggle("Include team programs", key="sales_teams",
@@ -209,7 +218,8 @@ def rows_html(label: str, heads: tuple[str, ...], rows: list[list[str]]) -> str:
         body.append(f"<tr><th scope='row' class='rb-name'>{first}</th>"
                     + "".join(f"<td data-label='{html.escape(h)}'>{c}</td>" for h, c in zip(heads[1:], rest))
                     + "</tr>")
-    return (f"<div class='rb-sale-box'><div class='rb-board-wrap rb-sale' role='region' "
+    # Its styles ride with it, so a board is never drawn for a moment without them (as a table wider than a phone).
+    return (f"<style>{CSS}</style><div class='rb-sale-box'><div class='rb-board-wrap rb-sale' role='region' "
             f"aria-label=\"{html.escape(label)}\" tabindex='0'><table class='rb-board'>"
             f"<caption class='rb-sr'>{html.escape(label)}</caption><thead><tr>"
             + "".join(f"<th scope='col'>{html.escape(h)}</th>" for h in heads)
@@ -225,15 +235,13 @@ def _text(value) -> str:
 # ---------------------------------------------------------------------------
 # Open spots
 # ---------------------------------------------------------------------------
-def staffing(ctx: ui.Context, ev, sheet: pd.DataFrame, memo: dict) -> tuple[str, str]:
+def staffing(ctx: ui.Context, ev, sheet: pd.DataFrame, table=None) -> tuple[str, str]:
     """(kind, words) for an open spot. A Salesforce ski lesson offering: the ski sheet's lessons that half day
-    (skisync.half_day_lessons, worked out once per half day in `memo`). Anything else: the session's status, through
-    its twin (the Outlook or sheet row that shows it: ctx.twin_of), worded for selling."""
+    (skisync.half_day_lessons; `table`, skisync.half_day_table's answer, works the sheet out once for the page).
+    Anything else: the session's status, through its twin (the Outlook or sheet row that shows it: ctx.twin_of),
+    worded for selling."""
     if skisync.is_lesson_offering(ev):
-        key = skisync.key_for(ev)
-        if key not in memo:
-            memo[key] = skisync.half_day_lessons(ev, sheet)
-        return sales.ski_staffing(memo[key], key[1])
+        return sales.ski_staffing(skisync.half_day_lessons(ev, sheet, table=table), skisync.key_for(ev)[1])
     kept = ctx.kept_ids([ev["event_id"]])[0]
     status = ctx.status(ctx.by_id.get(kept) or ev)
     kind = _KIND_OF.get(status.key, sales.UNKNOWN) if status.applies else sales.UNKNOWN
@@ -251,8 +259,9 @@ def spot_rows(ctx: ui.Context, spots: pd.DataFrame) -> pd.DataFrame:
     if spots.empty:
         return spots.assign(kind=pd.Series(dtype=str), staffing=pd.Series(dtype=str))
     sheet = ctx.snap.events[ctx.snap.events["source"] == "ski_schedule"]
-    memo: dict = {}
-    found = [staffing(ctx, ev, sheet, memo) for ev in spots.to_dict("records")]
+    ski = (spots["department"] == skisync.SKI_DEPARTMENT).any()  # the sheet worked out once, if needed
+    table = skisync.half_day_table(sheet) if ski else None
+    found = [staffing(ctx, ev, sheet, table) for ev in spots.to_dict("records")]
     return spots.assign(kind=[k for k, _w in found], staffing=[w for _k, w in found])
 
 
