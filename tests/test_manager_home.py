@@ -120,10 +120,10 @@ def test_each_choice_says_its_worst_count_as_a_mark_a_number_and_words():
 
 
 def test_more_choices_than_a_row_or_two_holds_and_a_phone_pick_in_a_select_box():
-    assert manager_home.MOST_SEGMENTS == 7
+    assert manager_home.MOST_SEGMENTS == 8
     assert not manager_home.as_select_box(["Recreation", "Equestrian", WHOLE], phone=False)
-    assert not manager_home.as_select_box([*"abcdef", WHOLE], phone=False)
-    assert manager_home.as_select_box([*"abcdefg", WHOLE], phone=False)
+    assert not manager_home.as_select_box([*"abcdefg", WHOLE], phone=False)
+    assert manager_home.as_select_box([*"abcdefgh", WHOLE], phone=False)
     assert manager_home.as_select_box(["Recreation", WHOLE], phone=True)
 
 
@@ -495,9 +495,11 @@ def test_a_phone_picks_the_program_in_a_select_box(monkeypatch):
                for o in box.options[:-1]), box.options
 
 
-def test_a_week_with_more_programs_than_seven_picks_in_a_select_box(monkeypatch):
-    """The sample's week of Dec 7 has lessons in more programs than the week of Dec 14: Leadership picks from a select
-    box there (one segmented control of eight long choices would take rows), and the pick still opens the program."""
+def test_more_choices_than_most_segments_pick_in_a_select_box_and_the_pick_carries_over(monkeypatch):
+    """Both sample weeks have lessons in seven programs, so Leadership's eight choices (Whole center too) are a
+    segmented control. With room for only seven, the week of Dec 9 picks from a select box, and the pick still opens
+    the program; with room for eight again, the week of Dec 14 keeps the same program picked in a segmented control."""
+    monkeypatch.setattr(manager_home, "MOST_SEGMENTS", 7)
     at = open_as(monkeypatch, "home", LEAD, {"day": "2026-12-09"})
     assert errors(at) == []
     [box] = [s for s in at.selectbox if s.key == manager_home.KEY]
@@ -513,7 +515,9 @@ def test_a_week_with_more_programs_than_seven_picks_in_a_select_box(monkeypatch)
     assert f"{program} · Wednesday, December 9" in html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
     assert at.session_state["home_view"] == manager_home.default_picture(program, LEAD)  # its board, or Team day
     assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS[program]
-    # Back to the week of Dec 14 (fewer programs): the same program stays picked, now in a segmented control.
+    # The week of Dec 14 with room for its eight choices: the same program stays picked, now in a segmented control.
+    assert len(box.options) == 8
+    monkeypatch.setattr(manager_home, "MOST_SEGMENTS", 8)
     at.query_params["day"] = "2026-12-16"
     at.run()
     assert errors(at) == []

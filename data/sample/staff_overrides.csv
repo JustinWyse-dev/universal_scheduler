@@ -25,3 +25,5 @@ staff_id,email,name,role,department,hourly,max_weekly_hours
 ,remy.marten@example.org,Remy Marten,instructor,Camps/Community/Education,true,41
 ,marlo.quarry@example.org,Marlo Quarry,instructor,Ski & Snowboard,true,41
 ,finley.basin@example.org,Finley Basin,instructor,Ski & Snowboard,true,41
+,kai.yarrow@example.org,Kai Yarrow,instructor,Competition,true,41
+,reese.juniper@example.org,Reese Juniper,instructor,Competition,true,41

@@ -33,8 +33,14 @@ def test_nothing_in_the_sample_says_demo():
 
 
 def test_every_organisation_the_sample_invents_is_named_sample(sample_snapshot):
-    lists = sample_data.GROUPS + sample_data.OVERNIGHT + sample_data.PAST_ONLY
+    lists = (sample_data.GROUPS + sample_data.OVERNIGHT + sample_data.PAST_ONLY + sample_data.MORE_GROUPS
+             + [sample_data.WEEK_B_GROUP])
     assert [name for name in lists if not name.startswith("Sample ")] == []
+    # The classes and trainings the sample sells in Salesforce are invented too.
+    offerings = set(pd.read_csv(C.SAMPLE_DIR / "portal_offerings.csv", dtype=str)["class_name"])
+    assert {"Sample Adaptive Yoga", "Sample Family Winter Morning", "Sample XC Race Team Training"} <= offerings
+    made_up = [n for n in offerings if not n.startswith(("Sample ", "CXL Sample "))]
+    assert made_up and all(any(w in n for w in ("Ski", "Monoski", "Session 1")) for n in made_up), made_up
     found = {}
     for file, column in GROUP_COLUMNS.items():
         found[file] = {v for v in pd.read_csv(C.SAMPLE_DIR / file, dtype=str)[column].dropna() if v.strip()}

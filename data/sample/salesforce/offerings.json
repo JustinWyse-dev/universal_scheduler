@@ -1,5 +1,5 @@
 {
- "totalSize": 224,
+ "totalSize": 234,
  "done": true,
  "records": [
   {
@@ -6494,6 +6494,296 @@
     "class_name": "Pickleball - Winter Session 1",
     "spots_remaining": "4",
     "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000225"
+   },
+   "Id": "a1WS00000000000225",
+   "Name": "Appt-900225",
+   "Start_Date__c": "2026-12-07T00:00:00Z",
+   "Start_Time__c": "15:30:00.000Z",
+   "Duration_Mins__c": 120.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Round Valley",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample XC Race Team Training",
+    "spots_remaining": "3",
+    "capacity_booked": "0.7",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000226"
+   },
+   "Id": "a1WS00000000000226",
+   "Name": "Appt-900226",
+   "Start_Date__c": "2026-12-08T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 60.0,
+   "Program__c": "Community",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Adaptive Yoga",
+    "spots_remaining": "3",
+    "capacity_booked": "0.75",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000227"
+   },
+   "Id": "a1WS00000000000227",
+   "Name": "Appt-900227",
+   "Start_Date__c": "2026-12-09T00:00:00Z",
+   "Start_Time__c": "15:30:00.000Z",
+   "Duration_Mins__c": 120.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Round Valley",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample XC Race Team Training",
+    "spots_remaining": "5",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000228"
+   },
+   "Id": "a1WS00000000000228",
+   "Name": "Appt-900228",
+   "Start_Date__c": "2026-12-10T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 60.0,
+   "Program__c": "Community",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Adaptive Yoga",
+    "spots_remaining": "5",
+    "capacity_booked": "0.583",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000229"
+   },
+   "Id": "a1WS00000000000229",
+   "Name": "Appt-900229",
+   "Start_Date__c": "2026-12-12T00:00:00Z",
+   "Start_Time__c": "10:00:00.000Z",
+   "Duration_Mins__c": 120.0,
+   "Program__c": "Community",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 16.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Family Winter Morning",
+    "spots_remaining": "5",
+    "capacity_booked": "0.688",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000230"
+   },
+   "Id": "a1WS00000000000230",
+   "Name": "Appt-900230",
+   "Start_Date__c": "2026-12-14T00:00:00Z",
+   "Start_Time__c": "15:30:00.000Z",
+   "Duration_Mins__c": 120.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Round Valley",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample XC Race Team Training",
+    "spots_remaining": "5",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000231"
+   },
+   "Id": "a1WS00000000000231",
+   "Name": "Appt-900231",
+   "Start_Date__c": "2026-12-15T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 60.0,
+   "Program__c": "Community",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Adaptive Yoga",
+    "spots_remaining": "4",
+    "capacity_booked": "0.667",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000232"
+   },
+   "Id": "a1WS00000000000232",
+   "Name": "Appt-900232",
+   "Start_Date__c": "2026-12-16T00:00:00Z",
+   "Start_Time__c": "15:30:00.000Z",
+   "Duration_Mins__c": 120.0,
+   "Program__c": "Competition",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 10.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "Round Valley",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample XC Race Team Training",
+    "spots_remaining": "2",
+    "capacity_booked": "0.8",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000233"
+   },
+   "Id": "a1WS00000000000233",
+   "Name": "Appt-900233",
+   "Start_Date__c": "2026-12-17T00:00:00Z",
+   "Start_Time__c": "17:30:00.000Z",
+   "Duration_Mins__c": 60.0,
+   "Program__c": "Community",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 12.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "PM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Adaptive Yoga",
+    "spots_remaining": "6",
+    "capacity_booked": "0.5",
+    "is_request": "false",
+    "is_waitlist": "false"
+   }
+  },
+  {
+   "attributes": {
+    "type": "<object behind aa.portal_offering>",
+    "url": "/services/data/v64.0/sobjects/<object behind aa.portal_offering>/a1WS00000000000234"
+   },
+   "Id": "a1WS00000000000234",
+   "Name": "Appt-900234",
+   "Start_Date__c": "2026-12-19T00:00:00Z",
+   "Start_Time__c": "10:00:00.000Z",
+   "Duration_Mins__c": 120.0,
+   "Program__c": "Community",
+   "Custom_Type__c": "Indv/Session",
+   "Total_Spots_Available__c": 16.0,
+   "Waitlisted__c": 0.0,
+   "Expected_Staff__c": null,
+   "Staff__c": 0.0,
+   "Schedule_Status__c": null,
+   "Cancelled__c": 0.0,
+   "_roundup_extra": {
+    "am_pm": "AM",
+    "location_name": "National Ability Center",
+    "lesson_type": "Non-Equipment",
+    "class_name": "Sample Family Winter Morning",
+    "spots_remaining": "4",
+    "capacity_booked": "0.75",
     "is_request": "false",
     "is_waitlist": "false"
    }
