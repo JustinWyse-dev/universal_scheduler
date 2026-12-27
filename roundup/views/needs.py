@@ -625,10 +625,11 @@ def range_words(span: str, day: date, today: date) -> str:
 
 
 def title_words(span: str, day: date, today: date, picked: int = 0) -> str:
-    """'Open needs · next 14 days'; with bookings sent from To do, 'Open needs · 3 from To do'."""
+    """'Open needs · next 14 days'; with bookings sent from To do, 'Open needs · 3 from To do'. A date never splits
+    across two lines ('Wed Dec 30 to Tue Jan 12' wraps only around its 'to': ui.keep_together)."""
     if picked:
-        return f"Open needs · {picked} from To do"
-    return f"Open needs · {range_words(span, day, today)}"
+        return ui.keep_together(f"Open needs · {picked} from To do")
+    return ui.keep_together(f"Open needs · {range_words(span, day, today)}")
 
 
 def from_todo() -> list[str]:

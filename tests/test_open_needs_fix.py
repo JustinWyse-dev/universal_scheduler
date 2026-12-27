@@ -92,6 +92,10 @@ def test_the_title_says_the_range_it_lists(run):
     assert errors(at) == [] and _h1(at).startswith("Open needs · today")
     assert page.range_words("Next 14 days", TODAY + timedelta(days=1), TODAY) == "Thu Dec 17 to Wed Dec 30"
     assert page.range_words("The day", TODAY + timedelta(days=1), TODAY) == "Thu Dec 17"
+    # A date in the title never splits across two lines (a phone wrapped "Wed" from "Dec 30").
+    nb = ui.NBSP
+    assert page.title_words("Next 14 days", TODAY + timedelta(days=1), TODAY) == \
+        f"Open needs{nb}· Thu{nb}Dec{nb}17 to Wed{nb}Dec{nb}30"
 
 
 # ---------------------------------------------------------------------------
