@@ -24,6 +24,7 @@ to the N bookings" at its top. Nothing here is page-specific: `page` only says w
 """
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 
@@ -324,6 +325,15 @@ def _how_to_fix(ctx: ui.Context, hit: dict) -> None:
         st.markdown(f"<strong>How to fix:</strong> {html.escape(ui.keep_together(said))}", unsafe_allow_html=True)
 
 
+def named_fix(ctx: ui.Context, fix: fixes.Fix, hit: dict) -> fixes.Fix:
+    """A ready-made fix whose words name its bookings as Details' heading does ("Pickleball · Sample Community
+    Club uses Board Room instead of MPR3", never "PB - ..."): a copy, so Conflicts' kept fixes are left alone."""
+    ids = [*((hit or {}).get("event_ids") or []), *(r.get("event_id") for r in fix.rows)]
+    ids = [str(i) for i in ids if i is not None]
+    return dataclasses.replace(fix, label=named_words(ctx, fix.label, ids=ids),
+                               changes=named_words(ctx, fix.changes, ids=ids), done=named_words(ctx, fix.done, ids=ids))
+
+
 def _conflict_fix(ctx: ui.Context, hit: dict, key: str) -> None:
     """A conflict's best ready-made fix, with that fix's buttons (as Conflicts' Ways to fix it draws them; worked
     out once and kept with Conflicts' own, views/conflicts._cached). A role that can't put fixes in place reads the
@@ -342,7 +352,7 @@ def _conflict_fix(ctx: ui.Context, hit: dict, key: str) -> None:
         _how_to_fix(ctx, hit)
         assign.show_done(where)
         return
-    best = conflicts_view.order_ways(found, ctx)[0][0]
+    best = named_fix(ctx, conflicts_view.order_ways(found, ctx)[0][0], hit)
     conflicts_view._ways([best], said, ctx, ui.wkey("dt", key, hit["key"]), str(hit.get("rule") or ""),
                          where=where)
     assign.show_done(where)
@@ -448,15 +458,17 @@ def volunteer_words(ctx: ui.Context, ev, listed: list[str]) -> str:
     return " ".join(x for x in (dots, said) if x) + (f" · {names}" if names else "")
 
 
-_DROP_ALWAYS = ("not staffed",)  # the status line says it
+# The status line says the first; the second is planning.merge's word for it once a published plan staffs the
+# booking, which "✎ Changed in Roundup" and History in Roundup already say (and which reads like a need still open).
+_DROP_ALWAYS = ("not staffed", "staffed in roundup")
 
 
 def notes_left(ctx: ui.Context, ev, *, teaching: bool, horses: bool) -> str:
     """The note lines Details still has to show, as people.shown_notes writes them: none already said above it.
     "Staff:" when the Teaching row names who is on it, the volunteers' count line (Volunteering counts them),
     "Horse:"/"Horses:" when the Horses row names them, "Lesson Time:" unless it says the time was moved, and
-    "NOT STAFFED:" (the status line says it). What's left: "Scheduled By", "Date Scheduled", the volunteer roles and
-    their shift, and anything else the source wrote."""
+    "NOT STAFFED:" (the status line says it) or "Staffed in Roundup:" (History says it). What's left: "Scheduled
+    By", "Date Scheduled", the volunteer roles and their shift, and anything else the source wrote."""
     kept = []
     for part in str(ev.get("notes") or "").split(" | "):
         head, sep, _ = part.partition(":")

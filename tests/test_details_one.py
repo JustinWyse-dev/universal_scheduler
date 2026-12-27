@@ -184,6 +184,17 @@ def test_notes_leave_out_what_the_facts_already_say(ctx):
     assert "Staff: Pat" in details.notes_left(fake, row, teaching=False, horses=False)
 
 
+def test_notes_never_say_staffed_in_roundup_which_history_says(ctx):
+    """A booking a published plan staffed: planning.merge turns its "NOT STAFFED: needs an instructor" line into
+    "Staffed in Roundup: needs an instructor", which reads like a need still open; ✎ Changed in Roundup and History
+    in Roundup say it, so Notes leave it out."""
+    df = events(ev("AR - Sample Group", staff=["pat-ember"], start="2026-12-17 09:00", end="2026-12-17 10:00",
+                   notes="Staffed in Roundup: needs an instructor | Scheduled By: Sample Office"))
+    left = details.notes_left(ctx, df.iloc[0], teaching=True, horses=False)
+    assert "Staffed in Roundup" not in left and "needs an instructor" not in left
+    assert "Scheduled By: Sample Office" in left
+
+
 def test_details_notes_never_repeat_teaching(page, ctx):
     for e in sorted(ctx.by_id.values(), key=lambda e: (e["start"], e["title"])):
         if e["staff"] and "Staff:" in str(e.get("notes") or "") and e["event_type"] == "day group":
@@ -363,3 +374,17 @@ def test_a_ready_booking_with_a_conflict_never_reads_ready_and_names_its_booking
     shown = details.named_frame(ctx, details.conflict_hits(ctx, row, True)[0])
     assert not any(e["title"] in str(m) for m in shown["message"])
     assert ui.title_words(row, ctx) in " ".join(shown["message"])
+
+
+def test_the_best_fix_names_its_booking_in_words_and_leaves_the_kept_fix_alone(ctx):
+    """What to do's ready-made fix says the booking as the heading does ("Pickleball · ... uses Board Room instead of
+    MPR3", never "PB - ..."), in a copy: the fix Conflicts keeps is unchanged."""
+    from roundup import fixes
+    e = next(x for x in ctx.by_id.values() if str(x["title"]).startswith("PB - "))
+    fix = fixes.Fix(label=f"Move {e['title']} to Board Room", changes=f"\u201c{e['title']}\u201d uses Board Room",
+                    rows=({"event_id": e["event_id"], "kind": "room", "value": "Board Room", "replaces": "MPR3"},),
+                    done=f"Saved: {e['title']} in Board Room")
+    named = details.named_fix(ctx, fix, {"event_ids": [e["event_id"]]})
+    for said in (named.label, named.changes, named.done):
+        assert "PB - " not in said and ui.title_words(pd.Series(e), ctx) in said, said
+    assert fix.changes.startswith(f"\u201c{e['title']}") and named.rows == fix.rows
