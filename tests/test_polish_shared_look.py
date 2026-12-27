@@ -695,8 +695,9 @@ def test_a_timeline_label_fits_inside_its_bar_in_pixels_and_never_runs_into_the_
     """A label is picked to fit inside its own bar, with room to spare at both ends (Dec 21: labels picked for the
     time up to the next bar ran over their own bar's end). A bar with room for none of its labels names itself
     just after its end, in the empty time up to the next bar on its row (or the chart's end), so no label is ever
-    drawn over a bar's edge or another bar. tests/test_timeline_labels.py works the picks out at every width."""
-    short_bar = {**_bar(2, "16:00", "16:20", "Group day"), "short": "GD 4:00", "code": "GD"}
+    drawn over a bar's edge or another bar. tests/test_timeline_labels.py works the picks out at every width.
+    Its steps name what it is, never its code (owner, Dec 23, 2026: names everywhere)."""
+    short_bar = {**_bar(2, "16:00", "16:20", "Group day visit"), "short": "Group 4:00", "name": "Group", "code": "GD"}
     drawn, _ = _timeline(monkeypatch, [_bar(1, "09:00", "16:00", "Adaptive ski lesson"), short_bar])
     spec = drawn["chart"].to_dict()
     inside, after = (layer for layer in spec["layer"] if (layer["mark"].get("type") if isinstance(layer["mark"], dict)
@@ -711,18 +712,20 @@ def test_a_timeline_label_fits_inside_its_bar_in_pixels_and_never_runs_into_the_
     assert ui.fit_expr("R", 2, "t", "wt") == "R >= datum.wt0 ? datum.t0 : R >= datum.wt1 ? datum.t1 : ''"
     assert (after["encoding"]["x"]["field"], after["mark"]["dx"]) == ("e", ui.LABEL_GAP)
     assert after["mark"]["limit"] == {"expr": f"max(1, {room_after} + {ui.LABEL_END - 2})"}
-    # After the bar: its title and its short form, never the bare code (only a last resort inside, Wave 13).
-    assert after["mark"]["text"] == {"expr": f"{room} >= datum.wmin ? '' : {ui.fit_expr(room_after, 2, 'a', 'wa')}"}
+    # After the bar: its title, its short form and its name; never a code, inside or after.
+    assert after["mark"]["text"] == {"expr": f"{room} >= datum.wmin ? '' : {ui.fit_expr(room_after, 3, 'a', 'wa')}"}
     for layer in (inside, after):
         assert "text" not in layer["encoding"]  # the label is picked per bar, never a fixed string cut to "…"
     rows = {r["key"]: r for d in spec["datasets"].values() for r in d if "t0" in r}
     long, short = rows["b0"], rows["b1"]
     assert long["t0"] == "Adaptive ski lesson" and long["wt0"] == ui.text_px("Adaptive ski lesson")
-    assert [short[f"t{i}"] for i in range(3)] == ["Group day", "GD 4:00", "GD"]
+    assert [short[f"t{i}"] for i in range(3)] == ["Group day visit", "Group 4:00", "Group"]
+    assert [short[f"a{i}"] for i in range(3)] == ["Group day visit", "Group 4:00", "Group"]
     assert short["wt2"] < short["wt1"] < short["wt0"] and short["wmin"] == short["wt2"]
+    assert "GD" not in {v for k, v in short.items() if k[:1] in "ta" and k[1:].isdigit()}
     # The long bar's room after it stops where the short one starts on the same row; the short one's at the end.
     assert (long["n"], short["n"]) == (short["s"], "2026-12-09T18:00:00")
-    # A bar's short form is its program code (or its title's first word) and its start.
+    # A bar's code: its program code, or its title's first word (what a bar with no program is called).
     assert ui._code({"program_code": "IC/TB", "title": "IC - A.B."}) == "IC"
     assert ui._code({"program_code": None, "title": "Private lesson"}) == "Private"
     assert ui._cluster("ski", [{"s": short_bar["s"], "e": short_bar["e"], "event_id": f"e{n}",

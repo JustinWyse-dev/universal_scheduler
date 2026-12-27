@@ -363,10 +363,8 @@ Team day. The questions for the owner come after the defaults.
 
 ### 30. Names, not codes
 
-- **Default:** a program's name in place of its code ("Archery · Morning Group") only on Home's pictures and rows,
-  with the code only as the last thing that fits. The Calendar, the program boards and Details keep the booking's
-  own title.
-- **Why:** the smallest change that answers the benchmark. Names everywhere wait for the owner.
+- **Decided:** Dec 23, 2026: names everywhere, never codes. See [Names everywhere, never
+  codes](#names-everywhere-never-codes) under Decided.
 
 ### 31. A staff member's Home
 
@@ -380,12 +378,14 @@ Team day. The questions for the owner come after the defaults.
 - **Default:** Wave 12's order, except on a shift day, when that shift's card comes first. Add to my calendar on the
   card. The title stays My day.
 - **Why:** owner answer 1 keeps spots first, but on a shift day the shift is what matters.
+- **Replaced** in Wave 16 by default 48: the next shift always comes first, the offered spots right under it.
 
 ### 33. The volunteer team's window
 
 - **Default:** the coverage board opens on the next 3 days; the choices are 12 hours, 24 hours, 3 days and This
   week.
 - **Why:** it matches the catalog's 3 days for volunteer spots still short (`needs.soon_days`).
+- **Replaced** in Wave 16 by default 53: the board filters by how soon, opening on Today and Tomorrow.
 
 ### 34. Lodge's free rooms and vehicles
 
@@ -401,6 +401,7 @@ Team day. The questions for the owner come after the defaults.
 
 - **Default:** Who's working, Vehicles & rooms and Availability. Tomorrow moves into Fix first's Tomorrow line.
 - **Why:** the benchmark's tabs.
+- **Replaced** in Wave 16 by default 47: two links with counts in place of the tabs.
 
 ### 37. Only Leadership decides
 
@@ -423,8 +424,8 @@ Team day. The questions for the owner come after the defaults.
 - Changed since you looked counts from this browser's last visit (25). Is that fine until sign-in comes with
   Azure, or should it be since 8:00 AM for everyone?
 - The Team day shows "Not confirmed" in words only (29). Should it have its own look?
-- Names instead of codes (30): on Home only, or on the Calendar and the program boards too?
-- The volunteer team's board opens on the next 3 days (33). Is that the right window?
+- Names instead of codes (30): answered on Dec 23, 2026: names everywhere.
+- The volunteer team's board opens on the next 3 days (33). Replaced by default 53 (Today and Tomorrow).
 - Lodge: should free rooms and vehicles stay on one line under the grid (34), or get rows of their own?
 
 ## Waiting for the owner's yes: Wave 14's defaults
@@ -462,7 +463,133 @@ owner answers. **Who:** the owner, with the Ski & Snowboard team.
 - Who works the desk: are they all on Roundup's staff list as Ski & Snowboard staff? A shared desk sign-in would need
   its own role, which isn't built.
 
+## Waiting for the owner's yes: the finish waves' defaults
+
+The finish waves (Wave 16 on) build every change drafted in the plans, as the owner asked on Dec 26, 2026 (under
+[Decided](#decided)). Where a plan left a question open, Roundup is built on the default below, which holds until the
+owner answers. **Who:** the owner, and the program managers for the Team day.
+
+### 42. A duty or shift with nobody on it
+
+- **Default:** it reads "! Needs 1 staff" (orange) everywhere, never "✕ No instructor"; a lesson nobody teaches keeps
+  the red "No instructor" (`counts.duty_needs_staff`, `readiness.status_of`).
+- **Why:** red stops the eye for a lesson with no instructor (Status colors). A shift short of staff is a need, as
+  Open needs lists it.
+
+### 43. A lesson whose only instructor is in a draft
+
+- **Default:** to the roles that see drafts it still needs an instructor: "✕ No instructor" (rule `need_publish`),
+  counted "(1 with a draft)" on Home's chips, program lines and week strip, never "All ready", until the draft is
+  published.
+- **Why:** a draft puts nobody on the lesson for anyone else, and one lesson should say one thing on every page.
+
+### 44. "This week"
+
+- **Default:** today to Sunday on every page (`counts.this_week`): To do's "Decide 2 conflicts this week" and its
+  Review, the week strip and Open needs.
+- **Why:** To do counted seven days while the rest stopped at Sunday.
+
+### 45. How far Conflicts counts
+
+- **Default:** the next 14 days. Conflicts opens on them, and its bottom line and the menu's "Conflicts (N)" count
+  the same days (`conflicts.DAYS`, `ui.CONFLICT_DAYS`).
+- **Why:** the menu counted 28 days and the page 14, so they said two numbers.
+
+### 46. A Team day with many people (reconcile question A)
+
+- **Default:** past 10 people, the people with a problem first and the rest folded under "N more working today ·
+  Show" (`team_day.ROWS_SHOWN`). Nothing scrolls inside the page.
+- **Why:** a box that scrolls inside the page hides people and fights the page's own scroll.
+
+### 47. One program's Home: links in place of tabs (reconcile question B)
+
+- **Default:** under the day, two links with counts, "Vehicles & rooms: 1 double-booked today" and "Team
+  availability: 3 waiting for approval", in place of Wave 13's three tabs (36). Whole center keeps Who's working
+  above them.
+- **Why:** Home never keeps a second copy of another page, and the Team day already shows who is working in the
+  program.
+
+### 48. A volunteer's Home starts with their next shift (reconcile question C)
+
+- **Default:** the next shift's card first (today's while one isn't over), with Confirm, then Spots that need you
+  right under it. It replaces 32.
+- **Why:** the shift is what a volunteer comes to check. An answer under the spots never moves the card.
+
+### 49. Leadership's Whole center opens on its problems
+
+- **Default:** the chips open with the problems picked; Show all is one click.
+- **Why:** Leadership's first question is what needs it.
+
+### 50. The conflicts chip counts bookings
+
+- **Default:** "⚠︎ 2 with a conflict" counts the bookings in a conflict, as the picture marks them; the Conflicts
+  page and Home's Conflicts pop-up count the conflicts themselves.
+- **Why:** a chip filters the picture's bookings, so it counts them.
+
+### 51. A chip with nothing in it
+
+- **Default:** a zero is quiet and comes after the chips that count something.
+- **Why:** the eye goes first to what needs it.
+
+### 52. Names on Home open that person's day
+
+- **Default:** for a role that plans, a name on the Team day and in Who's working opens Someone's schedule on that
+  person and day. Other roles see names only.
+- **Why:** the next question about a person is their day.
+
+### 53. The volunteer team's board: how soon (it replaces 33)
+
+- **Default:** one filter by how soon (Today, Tomorrow, In 2 to 7 days, Later), opening on Today and Tomorrow, with
+  Show all. The board's one count covers the next 14 days, in spots.
+- **Why:** the team works the soonest first, and 14 days matches Open needs.
+
+### 54. Lodge & operations moves rooms and vehicles (reconcile question 7)
+
+- **Default:** Lodge & operations may move a booking's room or vehicle itself, in Roundup's own store. It is built in
+  Wave 20, with the Lodge and Vehicles & rooms pages.
+- **Why:** the rooms and vehicles are theirs to run.
+
 ## Decided
+
+### Roundup opens on today, and every drafted change is built
+
+- **Decided:** Dec 26, 2026, 9 PM, by the owner: build every change drafted in the plans, with the UI research first;
+  Roundup opens on today; solid sample data comes next, in its own package.
+- **What Roundup does:** Wave 16 builds the first part. Roundup opens on today by Utah's clock, never the server's:
+  a fresh visit whose address has a day gone by opens today and offers that day once ("You had Wed Dec 23 open."),
+  and the address keeps `day=` only for another day (`ui.had_day_line`, `ui.keep_day_in_address`,
+  `data.app_today`). The rest of the drafted changes follow in Waves 17 to 20. The sample data package comes after
+  Wave 16, which changes no sample row.
+- **Where:** CLAUDE.md, the Pages bullet. Tests: `tests/test_today.py`.
+
+### The tool report's six questions: use the defaults
+
+- **Decided:** Dec 23, 2026, by the owner, answering "Use the defaults" to the six questions of the whole-tool report:
+  1. **The best fit's order.** Instructors first, by level, then the program's other staff, interns last as
+     "Assists".
+  2. **Staff confirm the day.** One Confirm for the day's bookings, not one for each booking.
+  3. **Fine as booked.** With one of three fixed reasons (Planned this way, They share it, The data is wrong), in
+     place of "Approve as an exception" and "Not a problem".
+  4. **One ski time.** The ski sheet's time shows everywhere; Salesforce's only in Details and the Audit.
+  5. **Booking.** Nothing is pencilled into Roundup from Booking.
+  6. **Shift swaps.** Not for now.
+- **What Roundup does:** Wave 16 builds 1 to 3: the best fit (`needs.fit_key` in `fixes.rank_people`, "Intern ·
+  assists"), Confirm the day (`answer.confirm_day`, and To do's one row a day) and Fine as booked
+  (`store.FINE_REASONS`, `rulesettings.fine_as_booked`). 4 comes in Wave 18 and 5 in Wave 20 (Booking keeps Copy
+  for Salesforce and Print); 6 builds nothing.
+- **Where:** CLAUDE.md, the Open needs page, A staff member's Home, To do and Conflicts page bullets. Tests:
+  `tests/test_best_fit.py`, `tests/test_home_align_roles.py`, `tests/test_conflicts_list.py`.
+
+### Names everywhere, never codes
+
+- **Was:** Wave 13's default 30: a program's name only on Home's pictures and rows.
+- **Decided:** Dec 23, 2026, by the owner's direction that the whole-tool research leads: programs, vehicles,
+  resorts and kinds of booking read in words on every page, Home included, never a code alone.
+- **What Roundup does:** `roundup/words.py` names every code. Home's pictures, rows and hover text, Details, To do,
+  Find, both TV boards and Ski lessons use it, and a Timeline bar too narrow for any words shows only its marks. The
+  Calendar's cards and the program boards keep the booking's own title for now (a later wave).
+- **Where:** CLAUDE.md, the Words on screen and Home bullets. Tests: `tests/test_words.py`,
+  `tests/test_words_names.py`.
 
 ### The quick fixes before the presentation
 

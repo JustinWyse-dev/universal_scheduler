@@ -12,8 +12,10 @@ Changed since you looked (views/changed.py), On duty and Availability.
 The parts every Home draws with live here: the toolbar (the day, its arrows and the one h1 with Help), To do (Confirm
 and Can't make it right here for a shift; "Pick it up" for a shift offered to them, views/offer.py), the shifts a
 manager offered, the program lines and the next day's counts, the conflicts pop-up, the rail's On duty, Availability
-and "Your changes today", Who's working and Vehicles & rooms, and the day's counts (day_tiles: each count with what it
-opens; Lodge's count line and the next day's counts read them, and no Home draws them as tiles since Wave 13).
+and "Your changes today", Who's working (Whole center's; one program's Team day shows the same people), and the day's
+counts (day_tiles: each count with what it opens; Lodge's count line and the next day's counts read them, and no Home
+draws them as tiles since Wave 13). Vehicles & rooms and Team availability are links with their counts under the day
+(manager_home.under_links), never a second copy of either page.
 
 For a staff member or a volunteer (_personal, with my_day's and volunteer_day's hooks): their own day ("My day")
 and what's coming up, each booking a button that opens its details. One they said they can't make stays listed,
@@ -188,18 +190,10 @@ def _hand_of(ctx: ui.Context, t: todo.Todo) -> str:
 
 def open_fill(event_id: str, kind: str = "staff", replaces: str = "", why: str = "", *, page: str = "",
               pick: str = "", hit: str = "", back: str = "") -> None:
-    """Fill this booking (views/fill.open_fill, Wave 16) over Home; `back` "todo" when To do opened it, so the
-    pop-up ends with Back to To do (B6). Until fill.open_fill is there: the Assign pop-up (assign._open_assign),
-    with `back` kept in its session entry the same way."""
+    """Fill this booking (views/fill.open_fill) over Home; `back` "todo" when To do opened it, so the pop-up ends
+    with Back to To do (B6)."""
     from . import fill
-    opener = getattr(fill, "open_fill", None)
-    if opener is not None:
-        opener(event_id, kind, replaces, why, page=page, pick=pick, hit=hit, back=back)
-        return
-    assign._open_assign(event_id, kind, replaces, why, page=page, pick=pick, hit=hit)
-    entry = st.session_state.get(assign.ASSIGN)
-    if isinstance(entry, dict):
-        entry["back"] = back
+    fill.open_fill(event_id, kind, replaces, why, page=page, pick=pick, hit=hit, back=back)
 
 
 def _todo_actions(ctx: ui.Context, t: todo.Todo, k: str, spot: tuple) -> None:
@@ -519,6 +513,7 @@ def _toolbar(ctx: ui.Context, day: date, title: str = "Home", shown: str = "") -
             page_help.title_beside(PAGE, title, shown or f"{label}{day:%A, %B} {day.day}")
         st.date_input("Go to a day", value=None, key="home_pick", on_change=_picked, format="MM/DD/YYYY",
                       label_visibility="collapsed", width=round(180 * ui.text_scale()))
+    ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opens on today, and offers that day once
 
 
 # ---------------------------------------------------------------------------
@@ -619,21 +614,10 @@ def _conflicts_clicked() -> None:
 
 
 def conflicts_heading(n: int, day: date, program: str = "") -> str:
-    """The pop-up's heading: '2 conflicts on Thu Dec 24', '1 conflict in Recreation on Thu Dec 24' (the counts
-    package's conflict_words when it is there, so Home and Conflicts say a count the same way)."""
-    try:
-        from .. import counts
-    except ImportError:
-        counts = None
-    words = getattr(counts, "conflict_words", None)
-    said = words(n, program) if words is not None else ui.plural(n, "conflict") + (f" in {program}" if program else "")
-    return f"{said} on {day:%a %b} {day.day}"
-
-
-def _hit_pane():
-    """views/conflicts.hit_pane (Wave 16's conflicts package: the Conflicts page's own pane for one hit), or None."""
-    from . import conflicts as conflicts_view
-    return getattr(conflicts_view, "hit_pane", None)
+    """The pop-up's heading: '2 conflicts on Thu Dec 24', '1 conflict in Recreation on Thu Dec 24' (counts.conflict_words,
+    so Home and Conflicts say a count the same way)."""
+    from .. import counts
+    return f"{counts.conflict_words(n, program)} on {day:%a %b} {day.day}"
 
 
 @st.dialog("Conflicts", width="large", on_dismiss=_close_conflicts)
@@ -641,17 +625,18 @@ def _conflicts_dialog(found: list[dict], day: date, program: str, title: str = "
                       ) -> None:
     """Each conflict the count opened, drawn as the Conflicts page draws it (conflicts.hit_pane: what to do, by when
     and who decides, the clash on its strip, the best fix first, then I'm on it and Fine as booked for the roles that
-    may give them). An answered one leaves the list on the next run; the last one closes the pop-up. Until hit_pane
-    is there, each is a line with Details, as before."""
+    may give them). An answered one leaves the list on the next run; the last one closes the pop-up. Without a
+    Context (an old caller), each is a line with Details."""
     ui.subsection(title or conflicts_heading(len(found), day, program))
-    pane = _hit_pane() if ctx is not None else None
-    if pane is not None:
+    if ctx is not None:
+        from . import conflicts as conflicts_view
         ctx = ui.fresh(ctx)
         phone = ui.is_phone()
         for n, it in enumerate(found):
             if n:
                 st.divider()
-            pane(ctx, it.get("hit") or it, page=PAGE, key=ui.wkey("home-conf", it["key"]), phone=phone)
+            conflicts_view.hit_pane(ctx, it.get("hit") or it, page=PAGE, key=ui.wkey("home-conf", it["key"]),
+                                    phone=phone)
         return
     for it in found:
         if _item(it, day):
@@ -851,54 +836,11 @@ OVERLAY_NAV = ("<div class='rb-ov-nav' role='group' aria-label='More time blocks
                "<button type='button' class='rb-ov-go' data-dir='1'>Later →</button></div>")
 
 
-def _rows_html(rows: list[tuple[str, str, str]]) -> str:
-    return "".join(f"<div class='rb-line'><strong>{_words(a)}</strong> <span class='rb-muted'>{_words(b)}"
-                   f"</span>{ui.NBSP}· {_words(c)}</div>" for a, b, c in rows)
-
-
 def _time_or_days(ev: dict, day: date) -> str:
     if ev["all_day"] or (ev["end"] - ev["start"]) >= pd.Timedelta(hours=14):
         last = (ev["end"] - pd.Timedelta(seconds=1)).date()
         return "all day" if ev["start"].date() == last else f"until {last:%a %b} {last.day}"
     return rules.fmt_range(ev["start"], ev["end"])
-
-
-RESOURCE_CARD_PX = 200  # a Vehicles & rooms card is never narrower than this (times the text size)
-
-
-def _resources(ctx: ui.Context, day_live: pd.DataFrame, day: date) -> None:
-    """Vehicles, rooms and lodge rooms in use (the "Vehicles & rooms" tab): three cards of one height, side by
-    side where they fit and on rows of their own where they don't (a narrow window, larger text), so a room's
-    name never breaks mid-word."""
-    recs = day_live.to_dict("records")
-    vehicles = sorted((v, _time_or_days(e, day), e["title"]) for e in recs for v in e["vehicles"])
-    rooms = sorted((r, _time_or_days(e, day), e["title"]) for e in recs for r in e["rooms"]
-                   if not str(r).lower().startswith("lodge room"))
-    lodge = sorted({r for e in recs for r in e["rooms"] if str(r).lower().startswith("lodge room")})
-    n_lodge = int((ctx.snap.resources["resource_type"] == "lodge room").sum())
-    # A grid of equal columns that drops to two, then one, when a card would be narrower than its words need.
-    # Each card is a bordered cell, and a cell fills its row: the cards in a row are one height.
-    cards = st.grid(3, min_column_width=round(RESOURCE_CARD_PX * ui.text_scale()), gap="small", border=True,
-                    key="home_vr")
-    with cards.cell():
-        st.markdown(f"{ui.cal_chip('vehicles')} <strong>{len({v[0] for v in vehicles})}</strong> "
-                    "<span class='rb-muted'>in use</span>", unsafe_allow_html=True)
-        st.markdown(_rows_html(vehicles[:6]) or "<span class='rb-muted'>No vehicles booked.</span>",
-                    unsafe_allow_html=True)
-        if len(vehicles) > 6:
-            st.caption(f"{len(vehicles) - 6} more on Vehicles & rooms.")
-    with cards.cell():
-        st.markdown(f"<strong>Rooms</strong> <span class='rb-muted'>· {len(rooms)} "
-                    f"booking{'' if len(rooms) == 1 else 's'}</span>", unsafe_allow_html=True)
-        st.markdown(_rows_html(rooms[:6]) or "<span class='rb-muted'>No rooms booked.</span>", unsafe_allow_html=True)
-        if len(rooms) > 6:
-            st.caption(f"{len(rooms) - 6} more on Vehicles & rooms.")
-    with cards.cell():
-        st.markdown(f"{ui.cal_chip('lodge')} <strong>{len(lodge)}</strong>"
-                    f"<span class='rb-muted'> of {n_lodge} rooms booked</span>", unsafe_allow_html=True)
-        st.markdown("<span class='rb-muted'>" + (html.escape("Rooms " + ", ".join(
-            r.replace("Lodge Room ", "") for r in lodge)) if lodge else "No lodge rooms booked.") + "</span>",
-            unsafe_allow_html=True)
 
 
 WORKING_HINT = "Click a person to open everything they're on that day."
@@ -987,12 +929,10 @@ WORKING_CSS = """
 """
 
 
-def _person_token(staff_id: str, day: date):
-    """views/team_day.person_token (home-planners, Wave 16: a name's click opens Someone's schedule on that day), or
-    None until it is there."""
+def _person_token(staff_id: str, day: date) -> str:
+    """views/team_day.person_token: a name's click opens Someone's schedule on that day."""
     from . import team_day
-    found = getattr(team_day, "person_token", None)
-    return found(staff_id, day) if found is not None else None
+    return team_day.person_token(staff_id, day)
 
 
 def working_html(rows: list[dict], day: date, *, plans: bool = True) -> str:
@@ -1063,9 +1003,7 @@ def _working(ctx: ui.Context, day: date) -> None:
     plans = ui.role_plans(ctx.view.role)
     st.markdown(working_html(rows, day, plans=plans) + (f"<p class='rb-muted'>{html.escape(line)}</p>" if line else ""),
                 unsafe_allow_html=True)
-    from . import team_day
-    st.caption((WORKING_HINT_PLANNER if getattr(team_day, "person_token", None) else WORKING_HINT) if plans else
-               "Who else is on the shared calendars this day.")
+    st.caption(WORKING_HINT_PLANNER if plans else "Who else is on the shared calendars this day.")
 
 
 def counts_html(tiles: list[dict], day: date, sets: dict) -> str:

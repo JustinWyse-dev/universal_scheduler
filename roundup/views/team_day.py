@@ -226,24 +226,32 @@ def _h(x: float) -> str:
     return f"{round(float(x or 0.0), 1):g}"
 
 
-def hours_words(hours: float, limit: float | None) -> tuple[str, str]:
+def week_when(day: date, today: date) -> str:
+    """'this week', or 'in the week of Mon Dec 28' when `day` isn't in `today`'s week (Utah's), as
+    assistant.week_line and fixes.why_line name it."""
+    monday = rules.week_start(day)
+    return "this week" if rules.week_start(today) == monday else f"in the week of {monday:%a %b} {monday.day}"
+
+
+def hours_words(hours: float, limit: float | None, when: str = "this week") -> tuple[str, str]:
     """(what the bar says beside it, what it says aloud): ('22 of 41 h this week', '22 of 41 hours this week'); over
-    the limit ('44 of 41 h this week · Over by 3 h', '... over by 3 hours'); with no limit ('22 h this week', ...)."""
+    the limit ('44 of 41 h this week · Over by 3 h', '... over by 3 hours'); with no limit ('22 h this week', ...).
+    `when` names the week (week_when): '22 of 41 h in the week of Mon Dec 28'."""
     h = float(hours or 0.0)
     if limit:
         over = h - float(limit)
-        shown = f"{_h(h)} of {_h(limit)} h this week"
-        said = f"{_h(h)} of {_h(limit)} hours this week"
+        shown = f"{_h(h)} of {_h(limit)} h {when}"
+        said = f"{_h(h)} of {_h(limit)} hours {when}"
         if over > 0.05:
             return f"{shown} · Over by {_h(over)} h", f"{said}, over by {_h(over)} hours"
         return shown, said
-    return f"{_h(h)} h this week", f"{_h(h)} {'hour' if _h(h) == '1' else 'hours'} this week"
+    return f"{_h(h)} h {when}", f"{_h(h)} {'hour' if _h(h) == '1' else 'hours'} {when}"
 
 
-def hours_html(hours: float, limit: float | None) -> str:
+def hours_html(hours: float, limit: float | None, when: str = "this week") -> str:
     """A person's week as a thin navy bar with its words beside it ('22 of 41 h this week'), never the color alone;
     over the limit a navy clock and 'Over by 3 h', never red. With no limit, the words alone. HTML."""
-    shown, said = hours_words(hours, limit)
+    shown, said = hours_words(hours, limit, when)
     bar = ""
     if limit:
         share = max(0.0, min(1.0, float(hours or 0.0) / float(limit))) * 100
@@ -506,7 +514,7 @@ def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int,
     hours, limit = week_hours(ctx, row.staff_id, day)
     body.append(f'<div class="rb-dp-lab rb-td-lab"{day_panel._at(r, "1", lanes)}>{who}'
                 + (f'<span class="rb-td-role">{_e(role)}</span>' if role else "")
-                + hours_html(hours, limit)
+                + hours_html(hours, limit, week_when(day, ui.today(ctx)))
                 + f'<span class="rb-td-fact">{_e(fact(row))}</span></div>'
                 f'<div class="rb-dp-track"{day_panel._at(r, "2 / -1", lanes)}></div>')
     for b in assistant.shifts(row):
@@ -560,22 +568,22 @@ def key_line(now: pd.Timestamp | None) -> str:
     return f'<p class="rb-dp-foot rb-td-key">{"".join(parts)}</p>'
 
 
-def seats_html(have: int, need: int) -> str:
-    """'Volunteers today: 2 of 3' with a dot a seat (filled navy when someone is on it), never a name; at most 24 dots,
-    the words say the number. HTML."""
+def seats_html(have: int, need: int, when: str = "today") -> str:
+    """'Volunteers today: 2 of 3' ('Volunteers that day: …' on another day) with a dot a seat (filled navy when someone
+    is on it), never a name; at most 24 dots, the words say the number. HTML."""
     from .. import seats as seats_mod
     words = seats_mod.seats_words(have, need)
     dots = "".join(f'<span class="rb-td-seat{" rb-td-seat-on" if i < have else ""}"></span>'
                    for i in range(min(need, 24)))
-    return (f'Volunteers today:<span class="rb-td-seats" aria-hidden="true">{dots}</span>'
+    return (f'Volunteers {_e(when)}:<span class="rb-td-seats" aria-hidden="true">{dots}</span>'
             f'<span class="rb-sr">{_e(seats_mod.seats_label(have, need))}, </span>{_e(words)}')
 
 
-def volunteer_line(volunteers: int, seats: tuple[int, int] | None) -> str:
+def volunteer_line(volunteers: int, seats: tuple[int, int] | None, when: str = "today") -> str:
     """The volunteers under the grid: seats when the program's bookings ask for volunteers, else '2 volunteers
     working' ('' with none). HTML; counted, never named."""
     if seats and int(seats[1] or 0) > 0:
-        return seats_html(int(seats[0] or 0), int(seats[1]))
+        return seats_html(int(seats[0] or 0), int(seats[1]), when)
     return _e(f"{volunteers} volunteer{'' if volunteers == 1 else 's'} working") if volunteers else ""
 
 
@@ -624,7 +632,7 @@ def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volun
     else:
         words = " ".join(x for x in (empty_words(program, day), assistant.volunteers_line(volunteers)) if x)
         grid.append(f"<div class='rb-empty-state'>{icons.icon('people')}<span>{_e(words)}</span></div>")
-    if n and (line := volunteer_line(volunteers, seats)):
+    if n and (line := volunteer_line(volunteers, seats, "today" if day == ui.today(ctx) else "that day")):
         foot.append(f'<p class="rb-dp-foot">{icons.icon("info")}<span>{line}</span></p>')
     if off:
         foot.append(f"<p class='rb-pline rb-muted rb-team-off'>{icons.icon('unavailable')} {_e(off_words(off))}</p>")
@@ -646,9 +654,9 @@ def html_of(ctx: ui.Context, day: date, *, program: str, people: list[str], volu
     return grid + foot, n
 
 
-def more_words(n: int) -> str:
-    """'4 more working today · Show'."""
-    return f"{n} more working today · Show"
+def more_words(n: int, when: str = "today") -> str:
+    """'4 more working today · Show' ('4 more working that day · Show' on another day)."""
+    return f"{n} more working {when} · Show"
 
 
 def _more_key(key: str, program: str, day: date) -> str:
@@ -693,9 +701,10 @@ def draw(ctx: ui.Context, day: date, *, program: str, people: list[str], volunte
         return
     st.markdown(f"{box}{grid}</div>", unsafe_allow_html=True)
     if more:
-        st.button(more_words(more), key=k, type="tertiary", icon=":material/expand_more:", on_click=_show_more,
+        when = "today" if day == ui.today(ctx) else "that day"
+        st.button(more_words(more, when), key=k, type="tertiary", icon=":material/expand_more:", on_click=_show_more,
                   args=(tag, True))
-        ui.name_button(k, f"Show {more} more people working today")
+        ui.name_button(k, f"Show {more} more people working {when}")
     else:
         st.button("Show fewer", key=k, type="tertiary", icon=":material/expand_less:", on_click=_show_more,
                   args=(tag, False))

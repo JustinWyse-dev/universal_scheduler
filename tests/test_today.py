@@ -208,9 +208,6 @@ ALLOWED = {
     ("roundup/snapshots.py", "utah_now"): "the snapshots' own copy of Utah's clock and its fallback",
     ("roundup/refresh.py", "main"): "stamps refreshed_at.txt with its own UTC offset (an aware time)",
     ("roundup/profile_exports.py", "main"): "stamps the profile it writes, a tool run by hand",
-    # Another package's files this wave: the fix is in the today package's notes for the lead.
-    ("roundup/views/conflicts.py", "agenda_markdown"): "the conflicts package's file (notes_for_lead)",
-    ("roundup/salesforce/ski_bookings.py", "__init__"): "a file's as-of (notes_for_lead: data.utah_time)",
 }
 CLOCK_CALLS = {("date", "today"), ("datetime", "now"), ("datetime", "today"), ("datetime", "utcnow"),
                ("datetime", "fromtimestamp"), ("Timestamp", "now"), ("Timestamp", "today")}

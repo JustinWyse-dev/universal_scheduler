@@ -62,10 +62,7 @@ JUDGED_MAX = TOP + 6        # a ski lesson: at most this many people judged to f
 # Where each person is then, in a card's words (fixes.rank_people's `state`, when it gives one, says the same).
 STATE_WORDS = {needs_mod.AT_WORK: "Already at work", needs_mod.BETWEEN: "Working that day, free then",
                needs_mod.OFF_SHIFT: "Not working that day"}
-ORDER_WORDS = getattr(fixes, "ORDER_WORDS", (
-    "How we pick: qualified first (an instructor for a lesson, by level; for a ski lesson, checked off for it), free "
-    "for all of it, already at work, within their usual hours, the fewest hours this week, My programs, then the "
-    "booking's own program."))
+ORDER_WORDS = fixes.ORDER_WORDS  # "How we pick: ..." (the one order, fixes.rank_people)
 SKI_GROUPS = {"same_resort": "Same resort", "resort_change": "Resort change", "call_list": "Call list"}
 
 
@@ -218,7 +215,9 @@ def _status_after(ctx: ui.Context, ev: dict, row: dict) -> readiness.Status | No
     if ctx.plans is not None:
         extra.availability_exceptions = ctx.plans.availability_exceptions
     merged = planning.merge(one, extra, ctx.snap.staff)
-    return readiness.status_of(merged.iloc[0], ctx.volunteer_ids) if not merged.empty else None
+    # As if saved: the trial row is a draft only to be merged, so a lesson whose only instructor it would be doesn't
+    # read "No instructor" for it (readiness' draft-only status is for drafts already saved).
+    return readiness.status_of(merged.iloc[0], ctx.volunteer_ids, drafts=False) if not merged.empty else None
 
 
 FROM_HIT = "One of this conflict's ready-made fixes"
@@ -272,15 +271,15 @@ def state_words(p: dict) -> str:
 
 
 def hours_words(ctx: ui.Context, c: dict) -> str:
-    """'24 of 40 h this week' ('24 h this week' with no limit), 'the week of Dec 28' when the booking isn't this
-    week; "" without hours."""
+    """'24 of 40 h this week' ('24 h this week' with no limit), 'in the week of Mon Dec 28' when the booking isn't
+    this week (as Fix first's and the Team day's bars, team_day.week_when, say it); "" without hours."""
     if c.get("hours") is None:
         return ""
     h = round(float(c["hours"] or 0.0), 1)
     monday = c.get("week_of")
     when = "this week"
     if monday is not None and rules.week_start(_today(ctx)) != monday:
-        when = f"the week of {monday:%b} {monday.day}"
+        when = f"in the week of {monday:%a %b} {monday.day}"
     limit = c.get("limit")
     return f"{h:g} of {float(limit):g} h {when}" if limit else f"{h:g} h {when}"
 

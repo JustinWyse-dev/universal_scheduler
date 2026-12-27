@@ -81,7 +81,7 @@ def test_card_bits_follow_the_asked_order_and_mark_offsite():
     st = readiness.status_of(e)
     bits = readiness.card_bits(e, w, st, when="9:00–12:00")
     assert bits == ["9:00–12:00", "Ski lesson", "! Needs 1 volunteer", "Sawyer T.", "J.Q.", "2 of 3 volunteers",
-                    "Offsite · DV"]
+                    "Offsite · Deer Valley"]
 
 
 def test_volunteer_names_only_when_allowed():

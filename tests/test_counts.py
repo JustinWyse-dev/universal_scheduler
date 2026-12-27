@@ -272,3 +272,80 @@ def test_a_shift_and_the_lessons_inside_it_are_one_ask():
     both = counts.day_groups(pd.concat([evs, duty], ignore_index=True), "pat-ember", date(2026, 12, 17))
     assert counts.day_words(both) == "your shift, 3 lessons and 1 duty"
     assert counts.day_groups(evs, "pat-ember", date(2026, 12, 19)) == []
+
+
+# ---------------------------------------------------------------------------
+# (i) Lead: what readiness says for a duty with nobody and a lesson whose only instructor is a draft
+# ---------------------------------------------------------------------------
+def test_readiness_says_a_duty_with_nobody_needs_staff_and_a_lesson_still_needs_an_instructor():
+    from roundup import readiness
+    duty = ev("Horse schooling", event_type="duty", code="", notes="NOT STAFFED", event_id="duty")
+    lesson = ev("AR - Open Group", notes="NOT STAFFED", event_id="lesson")
+    st = readiness.status_of(duty)
+    assert (st.key, st.label, st.rule_id) == (readiness.NEEDS, "Needs 1 staff", "need_staff")
+    assert st.chip == "! Needs 1 staff"  # orange, never "No instructor"
+    st = readiness.status_of(lesson)
+    assert (st.key, st.label) == (readiness.NO_INSTRUCTOR, "No instructor")
+
+
+def test_a_lesson_whose_only_instructor_is_a_draft_reads_no_instructor_with_its_own_rule():
+    from roundup import readiness
+    drafted = ev("AR - Morning Group", start="2026-12-16 09:00", end="2026-12-16 10:00", staff=["pat-ember"],
+                 tags=[f"{planning.DRAFT_TAG}:staff:pat-ember"], event_id="drafted")
+    st = readiness.status_of(drafted)
+    assert (st.key, st.rule_id, st.detail) == (readiness.NO_INSTRUCTOR, readiness.DRAFT_RULE, readiness.DRAFT_ONLY)
+    assert readiness.DRAFT_RULE in readiness.NEED_RULES
+    # Asked without drafts (skidays.needs_instructor tells "draft" from "none" this way), it is ready.
+    assert readiness.status_of(drafted, drafts=False).key == readiness.READY
+    # Its To do row is the drafts' Publish, never "Find an instructor" for a second one.
+    assert not todo._nobody_on(drafted, st)
+    published = ev("AR - Afternoon Group", start="2026-12-16 13:00", end="2026-12-16 14:00", staff=["sky-larch"],
+                   event_id="published")
+    assert readiness.status_of(published).key == readiness.READY
+
+
+# ---------------------------------------------------------------------------
+# (j) Lead: the attention strip counts what Home counts
+# ---------------------------------------------------------------------------
+def test_the_strip_counts_a_programs_conflicts_as_its_home_does(sample_snapshot):
+    """A program manager on Recreation: the strip's conflicts each day are the Recreation line's on Home (its chips),
+    in the same words; Leadership's strip counts every program's."""
+    from roundup.views import manager_home
+    ctx = _sample_ctx(sample_snapshot, PM, ["Recreation"])
+    open_conf = manager_home.program_conflicts(ctx, "Recreation")
+    seen = 0
+    for day in (date(2026, 12, 7) + timedelta(days=i) for i in range(14)):
+        hits, scope = ui.strip_conflicts(ctx, day)
+        row = manager_home.chip_row(ctx, "Recreation", day, open_conf)
+        assert set(hits["key"]) == set(row["conflict_keys"]), day
+        assert len(hits) == row["conflicts"], day
+        assert scope == "Recreation"
+        seen += len(hits)
+    assert seen, "the sample has Recreation conflicts in its two weeks"
+    assert counts.conflict_words(2, "Recreation") == "2 conflicts in Recreation"
+    lead = _sample_ctx(sample_snapshot, "Leadership")
+    hits, scope = ui.strip_conflicts(lead, TODAY)
+    assert scope == ""
+    assert len(hits) == len(overview.day_conflicts(ui.active_violations(lead), TODAY))
+
+
+def test_the_lodge_strip_counts_what_lodges_home_counts(sample_snapshot):
+    """Lodge & operations: the strip's conflicts each day are the count line's and the week strip's, and its
+    turnovers are the lodge turnover checks Lodge's lanes and This week read."""
+    from roundup.views import lodge_home
+    ctx = _sample_ctx(sample_snapshot, LODGE)
+    hits = lodge_home.lodge_hits(ctx)
+    seen_conf = seen_turn = 0
+    for monday in (date(2026, 12, 7), date(2026, 12, 14)):
+        week = {r["day"]: r for r in lodge_home.week_rows(ctx, monday, hits)}
+        for day in (monday + timedelta(days=i) for i in range(7)):
+            conf, turn = ui.lodge_strip_hits(ctx, day)
+            line = {t["kind"]: t for t in lodge_home.counts(ctx, day, hits)}
+            n = int(line["conflicts"]["n"]) if "conflicts" in line else 0
+            assert len(conf) == n == week[day]["conflicts"], day
+            assert set(conf["rule_id"]) <= set(ui.LODGE_RULES)
+            on_day = hits[(hits["date"] == day) & (hits["rule_id"] == "lodge_turnover")] if not hits.empty else hits
+            assert set(turn["key"]) == set(on_day["key"]) - set(conf["key"]), day
+            seen_conf += len(conf)
+            seen_turn += len(turn)
+    assert seen_conf and seen_turn, "the sample double-books a room or vehicle and turns over more rooms than it can"

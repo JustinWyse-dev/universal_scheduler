@@ -216,7 +216,7 @@ def batches(plans: planning.Plans) -> list[dict]:
 def status_words(b: dict, name_of) -> str:
     """'Taken by Pat E.', 'Offered to 3 people · waiting · 1 said no thanks', 'Filled another way',
     'Nobody took it: 2 said no thanks'. `name_of(staff_id)` names staff; volunteers are only ever counted
-    ('Taken by 2 volunteers')."""
+    ('Offered to 6 volunteers', 'Taken by 2 volunteers'), as the volunteer team's own lines say it."""
     asked_n = len(b["asked"])
     n = len(b["taken"])
     took = ([("a volunteer" if n == 1 else f"{n} volunteers")] if n else []) if b["kind"] == "volunteers" \
@@ -231,7 +231,8 @@ def status_words(b: dict, name_of) -> str:
         return "Withdrawn"
     if b["state"] == "nobody":
         return "Nobody took it" + (f": {said}" if said else "")
-    bits = [f"Offered to {asked_n} {'person' if asked_n == 1 else 'people'}"]
+    asked = (("volunteer", "volunteers") if b["kind"] == "volunteers" else ("person", "people"))
+    bits = [f"Offered to {asked_n} {asked[0] if asked_n == 1 else asked[1]}"]
     if took:
         left = b["spots"] - n
         bits.append(f"taken by {_join(took)}, {left} more {'place' if left == 1 else 'places'} to fill")

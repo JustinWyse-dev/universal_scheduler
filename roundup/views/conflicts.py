@@ -93,6 +93,17 @@ h3.rb-cp-title { line-height:1.3 !important; margin:.1rem 0 .35rem 0 !important;
 .rb-cp-meta .rb-cr-late { color:var(--rb-heading); font-weight:700; }
 .rb-cp-why { color:var(--rb-muted); font-size:.85rem; margin:.1rem 0 .3rem 0; }
 .st-key-conf_kinds_box [data-testid="stButtonGroup"] > div { row-gap:.3rem; }
+/* The title keeps room for its word and Help: where the dates and Print for the meeting don't fit beside it (a
+   tablet, large text), they take a line of their own instead of squeezing "Conflicts" until it breaks. */
+[data-testid="stLayoutWrapper"]:has(> .st-key-rb_title_conflicts) { min-width:min(100%, 15rem) !important; }
+/* The open conflict's pane: where Ways to fix it has no room for its buttons beside their words (a tablet, large
+   text), they go under the words, never in a column so narrow that a label breaks inside a word. */
+.st-key-rb_conf_pane { container:rb-cpane / inline-size; }
+@container rb-cpane (max-width: 26rem) {
+  .st-key-rb_conf_pane [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-rb_decide_"]) {
+    flex-wrap:wrap !important; row-gap:.35rem !important; }
+  .st-key-rb_conf_pane [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [class*="st-key-rb_decide_"]) >
+    [data-testid="stColumn"] { flex:1 1 100% !important; width:100% !important; min-width:100% !important; } }
 </style>"""
 
 
@@ -727,8 +738,8 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
                                                     "moves a booking people signed up for.")
                 ui.name_button(k, f"Save as a draft: {f.label}, {why}")
             elif f.breaks_conflict or not ctx.can("publish"):
-                label = "Add as a draft anyway" if f.breaks_conflict else "Add as a draft"
-                st.button(label, key=k, type="secondary", icon=":material/add:", disabled=not can, on_click=_apply,
+                label = "Save as a draft anyway" if f.breaks_conflict else "Save as a draft"
+                st.button(label, key=k, type="secondary", icon=":material/edit_note:", disabled=not can, on_click=_apply,
                           args=(*args, False), help="Drafts show only to people who plan; publish them on "
                                                     "Assignments → Drafts. Nothing changes in Outlook or Salesforce.")
                 ui.name_button(k, f"{label}: {f.label}, {why}")

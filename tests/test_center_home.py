@@ -19,10 +19,16 @@ from .test_pages import errors
 
 @pytest.fixture(autouse=True)
 def sample_only(monkeypatch, tmp_path):
+    from datetime import date, datetime
+
+    from roundup import data
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
     monkeypatch.setattr(ui, "PAGES", {})  # no page menu here (another test's app run may have filled it)
+    # Roundup opens on today (tests/test_today.py): a Wednesday the committed sample covers, never the real date.
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 9, 0))
+    monkeypatch.setattr(data, "mountain_today", lambda: date(2026, 12, 16))
 
 
 def _board_app(with_open: bool = True):

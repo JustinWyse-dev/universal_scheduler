@@ -106,17 +106,18 @@ def test_a_head_count_says_what_it_counts():
 
 
 # ---------------------------------------------------------------------------
-# c. Timeline labels: names first, the code only as the last resort
+# c. Timeline labels: names first, never a code (owner, Dec 23, 2026: names everywhere; last, the marks alone)
 # ---------------------------------------------------------------------------
-def test_an_archery_bars_labels_step_down_to_its_name_and_the_code_comes_last():
+def test_an_archery_bars_labels_step_down_to_its_name_and_then_its_marks():
     ctx = _ctx(_group())
     bar = ui._single("rec", _rec(ctx, "grp"), ctx)
     inside, after = ui.label_steps(bar)
     assert all(t.startswith("✓ Archery · ") for t in inside[:-4])
-    assert inside[-4:] == ["✓ Archery 10:30", "✓ Archery", "Archery", "AR"]
+    assert inside[-4:] == ["✓ Archery 10:30", "✓ Archery", "Archery", "✓"]  # its marks alone, never "AR"
     assert after == ["✓ Archery · Morning Group", "✓ Archery 10:30", "✓ Archery", "Archery"]  # never the bare code
     assert bar["code"] == "AR" and bar["name"] == "✓ Archery"
-    assert bar["tip_title"] == "AR - Morning Group"  # the hover text and Details keep the booking's own title
+    assert bar["tip_title"] == "AR - Morning Group"  # the booking's own title stays with it (opening Details)
+    assert bar["tip_what"] == "Archery · Morning Group"  # the hover text names the program in words
 
 
 # ---------------------------------------------------------------------------
@@ -173,8 +174,11 @@ def test_the_chart_draws_each_look_and_names_every_mark_once(monkeypatch):
     rows = {r["key"]: r for d in spec["datasets"].values() for r in d if "key" in r and "fillc" in r}
     red = theme.status_colors(readiness.NO_INSTRUCTOR)
     by_what = {r["What"]: r for r in rows.values()}
-    assert (by_what["AR - Morning Group"]["fillc"], by_what["AR - Morning Group"]["inkc"]) == (red["fill"], red["text"])
-    assert by_what["AR - Afternoon Group"]["conflict"] and not by_what["AR - Morning Group"]["conflict"]
+    # The hover text names the program in words, as the labels do (owner, Dec 23, 2026: names everywhere).
+    assert "AR - Morning Group" not in by_what
+    morning, afternoon = by_what["Archery · Morning Group"], by_what["Archery · Afternoon Group"]
+    assert (morning["fillc"], morning["inkc"]) == (red["fill"], red["text"])
+    assert afternoon["conflict"] and not morning["conflict"]
     assert {r["Status"].split(" ·")[0] for r in rows.values()} == {"✕ No instructor", "✓ Ready"}
     # The conflict's dashed outline is its own layer, drawn first (under the bars).
     first = spec["layer"][0]

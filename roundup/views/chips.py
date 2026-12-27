@@ -54,13 +54,15 @@ def words(kind: str, n: int) -> str:
     return one if n == 1 else many
 
 
-def label(kind: str, n: int, short: bool = False) -> str:
+def label(kind: str, n: int, short: bool = False, row: dict | None = None) -> str:
     """'✕ 1 needs an instructor', '! 3 need people', '⚠︎ 2 with a conflict', '? 2 staffing unknown', '✓ 4 ready';
-    `short` '✕ 1' (a compact button whose words are its spoken name). The mark keeps its number (no-break space)."""
+    `short` '✕ 1' (a compact button whose words are its spoken name). The mark keeps its number (no-break space).
+    With the program line it counts (`row`), what the line adds in brackets too, as the program lines say it
+    (overview.extra): '✕ 2 need an instructor (1 with a draft)', '! 3 need people (1 volunteer shift)'."""
     head = f"{MARKS[kind]}{ui.NBSP}{n}"
     if short:
         return head
-    return f"{head} {words(kind, n)}"
+    return f"{head} {words(kind, n)}" + (overview.extra(row, kind) if row and n else "")
 
 
 def head(row: dict, day: date, today: date) -> str:
@@ -162,7 +164,8 @@ def css(key: str, kinds: list[str], phone: bool = False) -> str:
                 f"{box} {{ flex:1 1 100%; min-width:0; max-width:100%; }}",
                 f"{box} [data-testid='stButtonGroup'] {{ min-width:0; max-width:100%; }}",
                 f"{box} [data-testid='stButtonGroup'] > div {{ flex-wrap:wrap !important; }}",
-                f"{box} [data-testid='stButtonGroup'] button {{ max-width:100%; }}",
+                # A chip whose words take two lines grows to hold them (Streamlit gives a pill one line's height).
+                f"{box} [data-testid='stButtonGroup'] button {{ max-width:100%; height:auto !important; }}",
                 f"{box} [data-testid='stButtonGroup'] button p {{ white-space:normal; overflow:visible; "
                 "text-overflow:clip; }"]
     for i, kind in enumerate(kinds, start=1):
@@ -225,7 +228,7 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
                         width="content")
             if filter:  # drawn even with nothing to pick, so the line keeps its parts from day to day
                 st.pills("Show only", kinds, selection_mode="multi", key=pick, label_visibility="collapsed",
-                         format_func=lambda k: label(k, count_of(row, k, pictured)))
+                         format_func=lambda k: label(k, count_of(row, k, pictured), row=row))
                 problems = tuple(k for k in kinds if k in PROBLEMS)
                 if problems and set(st.session_state.get(pick) or []) != set(problems):
                     st.button("Only problems", key=f"{key}_only", type="tertiary", on_click=_only_problems,
@@ -239,15 +242,15 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
                     n = count_of(row, kind, pictured)
                     k = f"{key}_open_{kind}"
                     if kind == "conflicts":
-                        st.button(label(kind, n), key=k, type="tertiary",
+                        st.button(label(kind, n, row=row), key=k, type="tertiary",
                                   on_click=home._open_conflicts,
                                   args=(day.isoformat(), list(dict.fromkeys(row.get("conflict_keys") or [])),
                                         str(row.get("program") or "")))
                     else:
                         ids = [str(i) for i in dict.fromkeys(row.get("ids", {}).get(kind) or [])]
-                        st.button(label(kind, n), key=k, type="tertiary", on_click=ui.open_details,
+                        st.button(label(kind, n, row=row), key=k, type="tertiary", on_click=ui.open_details,
                                   args=(ids, home.PAGE, _opened_heading(row, kind, day, n)), disabled=not ids)
-                    ui.name_button(k, label(kind, n))
+                    ui.name_button(k, label(kind, n, row=row))
             if zeros:
                 st.markdown(zeros_html(zeros), unsafe_allow_html=True, width="content")
         off = int(row.get("on_time_off") or 0)

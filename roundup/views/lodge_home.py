@@ -28,6 +28,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import fixfirst, icons, resday, rules, todo, ui
+from .. import counts as counts_mod  # this page has a counts() of its own
 from .. import groupsplan
 from . import day_panel, home, home_rail
 
@@ -107,33 +108,22 @@ def _now(ctx: ui.Context):
 
 def lodge_hits(ctx: ui.Context) -> pd.DataFrame:
     """The lodge rules' hits still open (ui.LODGE_RULES: rooms, vehicles, closures, shared equipment and turnovers),
-    the turnover check included: never a Recreation time-block conflict that isn't theirs."""
+    the turnover check included: never a Recreation time-block conflict that isn't theirs. The conflicts are the
+    ones counts.open_conflicts counts (the same hits Lodge's strip and To do count); the turnover checks, which it
+    leaves out as checks, are added back for the lanes and This week."""
     v = ui.active_violations(ctx, include_checks=True)
-    shared = getattr(_counts(), "open_conflicts", None)
-    if shared is not None and not v.empty:
-        # The one count (counts.open_conflicts, Wave 16): the same hits Lodge's strip and To do count.
-        return shared(v, ctx.by_id, ctx.snap.staff, first=ctx.first_day, last=ctx.last_day,
-                      rule_ids=list(ui.LODGE_RULES))
-    return v[v["rule_id"].isin(ui.LODGE_RULES)] if not v.empty else v
-
-
-def _counts():
-    """roundup/counts.py (Wave 16's counts package) when it is there, else None."""
-    try:
-        from .. import counts as found
-    except ImportError:
-        return None
-    return found
+    if v.empty:
+        return v
+    conf = counts_mod.open_conflicts(v, ctx.by_id, ctx.snap.staff, first=ctx.first_day, last=ctx.last_day,
+                                     rule_ids=list(ui.LODGE_RULES))
+    return v[v["key"].isin(set(conf["key"])) | (v["rule_id"] == "lodge_turnover")]
 
 
 def this_week(day: date, today: date) -> tuple[date, date]:
-    """This week's first and last day: from today (or the day shown, in another week) to Sunday (counts.this_week
-    when it is there, the one 'this week')."""
+    """This week's first and last day: from today (or the day shown, in another week) to Sunday (counts.this_week,
+    the one 'this week')."""
     start = max(day, today) if day - timedelta(days=day.weekday()) <= today else day
-    shared = getattr(_counts(), "this_week", None)
-    if shared is not None:
-        return shared(start)
-    return start, day + timedelta(days=6 - day.weekday())
+    return counts_mod.this_week(start)
 
 
 def counts(ctx: ui.Context, day: date, hits: pd.DataFrame) -> list[dict]:

@@ -253,10 +253,13 @@ def _pick_label(ctx: ui.Context, p: dict, best: bool) -> str:
     or a ski lesson's week of lessons, with "resort change" when taking it means one). Where they are comes before
     the rest, so a box too narrow for the whole label still shows it."""
     from .. import fixes
-    who = ", ".join(x for x in (str(p.get("role") or "").capitalize(), str(p.get("department") or "")) if x)
+    role = "Intern · assists" if p.get("assists") is True else str(p.get("role") or "").capitalize()
+    who = ", ".join(x for x in (role, str(p.get("department") or "")) if x)
     if p.get("list") in fixes.SKI_LIST_ABOUT:
         week = " · ".join(x for x in (str(p.get("words") or ""),
                                       "resort change" if p.get("list") == "resort_change" else "") if x)
+    elif p.get("week_of") is not None:  # the booking's week named when it isn't this one, as the rows say it
+        week = fixes.hours_words(p)
     else:
         week = f"{float(p.get('hours_this_week') or 0):g} h this week"
     return " · ".join(x for x in (str(p["name"]), ctx.levels.get(str(p["staff_id"]), ""),
@@ -512,8 +515,8 @@ def save_buttons(ctx: ui.Context, asg: dict, summary: str, what: str, title: str
                       args=(*args, False),
                       help="Only people who plan see a draft until it's published on Assignments → Drafts.")
         else:
-            st.button("Add as a draft anyway" if conflicts else "Add as a draft", key=f"{key}-add",
-                      type="secondary" if conflicts else "primary", icon=":material/add:", on_click=save,
+            st.button("Save as a draft anyway" if conflicts else "Save as a draft", key=f"{key}-add",
+                      type="secondary" if conflicts else "primary", icon=":material/edit_note:", on_click=save,
                       args=(*args, False),
                       help="Drafts show only to people who plan; publish them on Assignments → Drafts.")
 
@@ -930,12 +933,11 @@ def duty_actions(ctx: ui.Context, picked: list[int]) -> None:
 def _publish_duties(ctx: ui.Context, drafts: list[int], changes: list[int]) -> None:
     """Publish the ticked duties' drafts (a callback): said under the list, where the buttons were."""
     n = len(drafts) + len(changes)
+    pairs = [("duties", int(i)) for i in drafts] + [("assignments", int(i)) for i in changes]
+    said = each_said(ctx, pairs)  # one line each in Your changes, naming its duty
     try:
-        if drafts:
-            publish_drafts(ctx, "duties", drafts, f"Published {ui.plural(len(drafts), 'duty', 'duties')}")
-        if changes:
-            publish_drafts(ctx, "assignments", changes,
-                           f"Published {ui.plural(len(changes), 'change')} of who is on a duty")
+        for table, i in pairs:
+            publish_drafts(ctx, table, [i], said[(table, i)])
     except NotAllowed as e:
         note(str(e), DUTIES, ok=False)
         return
@@ -1757,15 +1759,24 @@ def published_words(words: list[str], n: int) -> str:
     return head + full_stop(said)
 
 
+def each_said(ctx: ui.Context, pairs: list[tuple[str, int]]) -> dict[tuple[str, int], str]:
+    """What the audit log saves for each draft published: "Published: Indy Talus on PB - Q.G. (Wed Dec 30)", one line
+    a draft, so Your changes lists each with its own Undo (cp2 #28). Read before publishing (published_parts)."""
+    out = {}
+    for table, i in pairs:
+        said = published_parts(ctx, [(table, i)])[0]
+        out[(table, int(i))] = f"Published: {said[0]}" if said else f"Published {ui.plural(1, TABLE_WORDS[table])}"
+    return out
+
+
 def _publish_clean(ctx: ui.Context, clean: list[tuple[str, int]]) -> None:
     """Publish the N drafts with no conflicts (a callback): said above the drafts, naming each, with links to where
-    they show."""
+    they show. Each is published with its own words (each_said), so Your changes names each booking."""
     words, events, people_ = published_parts(ctx, clean)
+    said = each_said(ctx, clean)
     try:
-        for t in ("assignments", "duties"):
-            ids = [i for table, i in clean if table == t]
-            if ids:
-                publish_drafts(ctx, t, ids, f"Published {ui.plural(len(ids), TABLE_WORDS[t])}")
+        for table, i in clean:
+            publish_drafts(ctx, table, [i], said[(table, int(i))])
     except NotAllowed as e:
         note(str(e), "drafts", ok=False)
         return
@@ -1878,9 +1889,12 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     if log.empty:
         return []
     log = log.sort_values(["at", "id"], ascending=False)
-    published = {int(r["record_id"]): r["at"] for r in log.to_dict("records")
-                 if r["action"] == "published" and str(r["table_name"]) == "assignments"
-                 and not planning.blank(r.get("record_id"))}
+    # Each assignment's publishes (a store file from before ids were kept from being given again may hold two rows
+    # with one id): a draft's line is left out only when a publish of that row follows it within SAME_CLICK.
+    published: dict[int, list] = {}
+    for r in log.to_dict("records"):
+        if r["action"] == "published" and str(r["table_name"]) == "assignments" and not planning.blank(r.get("record_id")):
+            published.setdefault(int(r["record_id"]), []).append(r["at"])
     tables = set(log["table_name"].astype(str))
     about: dict[str, dict[int, str]] = {}
     live: dict[int, dict] = {}
@@ -1893,8 +1907,8 @@ def your_changes(ctx: ui.Context, span: str = "Today", now: datetime | None = No
     for r in log.to_dict("records"):
         rid = None if planning.blank(r.get("record_id")) else int(r["record_id"])
         table = str(r["table_name"])
-        if (table == "assignments" and r["action"] == "added" and rid in published
-                and timedelta(0) <= published[rid] - r["at"] <= SAME_CLICK):
+        if (table == "assignments" and r["action"] == "added"
+                and any(timedelta(0) <= at - r["at"] <= SAME_CLICK for at in published.get(rid, ()))):
             continue  # its publish, a moment later, says it
         eid = "" if rid is None else f"duty-{rid}" if table == "duties" else about.get(table, {}).get(rid, "")
         # Change this booking saves its parts as one (Store.change_booking): a line per part, all with the change's

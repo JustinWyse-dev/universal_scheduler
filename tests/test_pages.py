@@ -808,6 +808,12 @@ def test_each_booking_shows_once_on_home_calendar_open_needs_and_program_schedul
 
     at = run_page(monkeypatch, "home", "Leadership", {"day": day.isoformat()})
     assert errors(at) == []
+    assert not [h for h in hidden if h in drawn(at)]
+    # Leadership's Whole center opens on its problems (docs/DECISIONS.md), and its next 14 days fold a busy program
+    # to one line: Show all, then the day as Time blocks, a box a booking.
+    at.button(key="home_chips_all").click().run()
+    at.button_group(key="home_view").set_value("Time blocks").run()
+    assert errors(at) == []
     page = drawn(at)
     assert all(k in page for k in kept_today) and not [h for h in hidden if h in page]
 

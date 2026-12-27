@@ -49,11 +49,14 @@ HELP: dict[str, Help] = {
         "next; volunteers on the spots the volunteer team asks them to pick up, or on their shift that day. Ski & "
         "Snowboard staff can switch Home to Front desk: the whole day's ski board, where they check instructors and "
         "participants in.",
-        ("Pick a chip above the day to see only those bookings. Each bar, row or count opens what it shows.",
-         "In Fix first, Assign and publish puts the best fit on a booking right there, and Review in To approve "
-         "opens what waits for your yes. The rest of To do is under the day.",
-         "Answer each of your shifts on the booking itself: Confirm or Can't make it. A spot the volunteer team "
-         "offers you comes first, with Pick it up."),
+        ("The chips above the day are its key and its filter: pick one to see only those bookings, and Show all "
+         "clears it. On the Team day, the Open row lists lessons nobody teaches, then shifts short of people, and a "
+         "name opens that person's day.",
+         "In Fix first, Assign and publish puts the best fit on a booking right there (Other options picks someone "
+         "else), and the fix settles in place. Review in To approve opens what waits for your yes.",
+         "Staff: Confirm the day confirms everything you're on that day, and Can't make it sits on each booking; a "
+         "booking on your time off asks nothing, as your program manager finds cover. Volunteers: your next shift "
+         "comes first, with Confirm, then the spots the volunteer team offers you."),
         "The shared Outlook calendars, the program sheets and Salesforce, as of the time in the header, plus "
         "changes made in Roundup. Changed since you looked lists Roundup's own changes since this browser last "
         "opened Home."),
@@ -75,7 +78,8 @@ HELP: dict[str, Help] = {
         "Roundup. A change made in Roundup is saved in Roundup only: someone changes Outlook or Salesforce too."),
     "programs": Help(
         "Each program's day and week: lessons, instructors, volunteers and horses.",
-        ("Pick a program.",
+        ("Pick a program in the Program box. On a week, the chips count what needs attention and pick only those "
+         "bookings, and Find someone beside a lesson with no instructor fills it right there.",
          "Click a booking for its details. On the ski Day tab, ski staff, the program manager and Leadership check "
          "people in: tap a name when they arrive, and tap again to take it back.",
          "Use the tabs to compare the program's sheet with Outlook or Salesforce."),
@@ -153,11 +157,13 @@ HELP: dict[str, Help] = {
          "Invite back past groups that have nothing booked."),
         "Salesforce offerings and group bookings in the latest data. Nothing here changes Salesforce."),
     "conflicts": Help(
-        "What breaks a scheduling rule, what to do about each one, and by when.",
-        ("Start with Fix first at the top: what is yours to decide. The rest wait on others, folded below it.",
-         "Open a card for the ways to fix it: Assign and publish puts a fix in place now, Save as a draft keeps it "
-         "for Assignments.",
-         "Say I'm on it, or Not a problem if it's fine as it is and the call is yours."),
+        "Which conflicts are yours to decide, what each one is, and the best way to fix it.",
+        ("Pick a kind above the list to narrow it. The line over it says how many are yours to decide and whom the "
+         "rest wait on.",
+         "Open a conflict to see the clash drawn and the ways to fix it: Assign and publish puts a fix in place now, "
+         "Save as a draft keeps it for Assignments.",
+         "Say I'm on it, or Fine as booked with its reason: Planned this way, They share it or The data is wrong. "
+         "Print for the meeting puts the list on paper."),
         "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them).",
         question="What must be fixed, and how?"),
     "staff": Help(

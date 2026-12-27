@@ -281,6 +281,21 @@ def test_a_tall_team_folds_past_ten_and_never_scrolls_inside_its_box():
     assert "overflow-y:auto" not in team_day.CSS and "overflow-x:scroll" not in team_day.CSS
 
 
+def test_another_weeks_hours_and_another_days_lines_say_so():
+    """The hours bar names the week it counts ('this week' only for Utah's this week), and the lines under the grid
+    say 'that day' on a day that isn't today."""
+    assert team_day.week_when(DAY, DAY) == "this week"
+    assert team_day.week_when(date(2026, 12, 13), DAY) == "this week"  # its Sunday
+    assert team_day.week_when(date(2026, 12, 16), DAY) == "in the week of Mon Dec 14"
+    shown, said = team_day.hours_words(8.8, 41, team_day.week_when(date(2026, 12, 30), date(2026, 12, 23)))
+    assert shown == "8.8 of 41 h in the week of Mon Dec 28" and said == "8.8 of 41 hours in the week of Mon Dec 28"
+    assert team_day.hours_words(22, 41) == ("22 of 41 h this week", "22 of 41 hours this week")
+    assert "in the week of Mon Dec 28" in team_day.hours_html(3, None, "in the week of Mon Dec 28")
+    assert team_day.more_words(4, "that day") == "4 more working that day · Show"
+    assert team_day.seats_html(2, 3, "that day").startswith("Volunteers that day:")
+    assert team_day.seats_html(2, 3).startswith("Volunteers today:")
+
+
 # h. the now line ------------------------------------------------------------------------------------------------
 def test_a_now_line_on_today_only(monkeypatch):
     from roundup import data

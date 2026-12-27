@@ -259,6 +259,39 @@ def test_a_publish_names_each_change():
     assert assign.published_words(["Ski lesson · G.S."], 1) == "Published: Ski lesson · G.S."  # one period
 
 
+def test_publishing_drafts_together_lists_each_in_your_changes_with_its_own_undo(monkeypatch):
+    """Publish the N drafts publishes each draft with its own words (assign.each_said): Your changes lists each
+    booking on a line of its own, and each line's Undo takes back that one, never two lines alike (cp2 #28)."""
+    db = fresh()
+    at_time(monkeypatch, NOW - timedelta(hours=1))
+    a = db.add("assignments", PM, "Draft: Bay Cedar on TB - Open Lesson", event_id="open", kind="staff",
+               value="bay-cedar", status="draft", created_by_role=PM)
+    b = db.add("assignments", PM, "Draft: Board Room for AR - Morning Group", event_id="group", kind="room",
+               value="Board Room", status="draft", created_by_role=PM)
+    at_time(monkeypatch, NOW - timedelta(minutes=1))
+    pairs = [("assignments", a), ("assignments", b)]
+    said = assign.each_said(context(db), pairs)
+    assert said[("assignments", a)] != said[("assignments", b)]
+    for table, i in pairs:
+        db.publish(PM, table, [i], said[(table, i)])
+    at_time(monkeypatch, NOW)
+    published = [r for r in assign.your_changes(context(db), "Today", NOW) if r["action"] == "published"]
+    assert len(published) == 2 and all(r["summary"].startswith("Published: ") for r in published)
+    assert {("Open Lesson" in r["summary"], r["undo"]["id"]) for r in published} == {(True, a), (False, b)}
+    assert any("Morning Group" in r["summary"] for r in published)
+
+
+def test_a_list_that_spans_days_leads_each_row_with_its_day():
+    """A horse's, room's or vehicle's bookings over several days (ui.event_expanders) lead each row with its day, so
+    two trips at 8:00 AM on different days can be told apart (cp2 #29); one day's list keeps the time alone. The
+    program reads in words, never its code."""
+    ctx = context(fresh())
+    row = ctx.by_id["group"]
+    assert words(ui.expander_label(row, ctx)).startswith("9:00 AM · Archery · Morning Group")
+    several = words(ui.expander_label(row, ctx, True))
+    assert several.startswith("Thu Dec 17 · 9:00 AM · Archery · Morning Group") and "AR -" not in several
+
+
 # ---------------------------------------------------------------------------
 # The pages
 # ---------------------------------------------------------------------------

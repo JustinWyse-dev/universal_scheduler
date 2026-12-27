@@ -340,15 +340,15 @@ def test_assign_and_publish_on_one_shift_lowers_the_red_tile_by_one_and_clears_i
     red = tile(tiles(ctx, THU), "needs")
     assert red["n"] == 2 and set(red["ids"]) == {"m", "a"}
     titles = [t.title for t in todo.items(ctx, now=NOW)]
-    assert {"Find someone else for AR - Morning Group", "Find someone else for AR - Afternoon Group",
-            "Find someone else for AR - Friday Group"} <= set(titles)
+    assert {"Find someone else for Archery · Morning Group", "Find someone else for Archery · Afternoon Group",
+            "Find someone else for Archery · Friday Group"} <= set(titles)
     _publish(ctx, "m", "sky-larch")
     ctx = ctx_for(db)
     red = tile(tiles(ctx, THU), "needs")
     assert red["n"] == 1 and red["ids"] == ["a"]
     titles = [t.title for t in todo.items(ctx, now=NOW)]
-    assert "Find someone else for AR - Morning Group" not in titles
-    assert "Find someone else for AR - Afternoon Group" in titles
+    assert "Find someone else for Archery · Morning Group" not in titles
+    assert "Find someone else for Archery · Afternoon Group" in titles
     assert callout.staffing_need(ctx.by_id["m"]) == ""  # covered: the page says so in its card
 
 
@@ -379,16 +379,16 @@ def test_i_can_take_this_reaches_the_program_managers_to_do_until_the_shift_is_c
     db.offer_help(STAFF, "sky-larch", "m", "instructor", "Sky L. can take AR - Morning Group")
     found = todo.items(ctx_for(db), now=NOW)
     [hand] = [t for t in found if t.key == "hands-m"]
-    assert hand.title == "Assign Sky L. to AR - Morning Group"  # a To do starts with what to do
+    assert hand.title == "Assign Sky L. to Archery · Morning Group"  # a To do starts with what to do
     # One row for the booking: the shift Pat can't make is the hand's, saying both.
     assert hand.detail == "Pat E. can't make it · Sky L. says they can take it · 9:00 AM–11:00 AM · The Ranch"
-    assert "Find someone else for AR - Morning Group" not in [t.title for t in found]
-    assert todo.headline(found).startswith("You have ") and "First: assign Sky L. to AR - Morning Group" in \
+    assert "Find someone else for Archery · Morning Group" not in [t.title for t in found]
+    assert todo.headline(found).startswith("You have ") and "First: assign Sky L. to Archery · Morning Group" in \
         todo.headline(found)
     # Two hands up for one booking: one row, counted.
     db.offer_help("Staff member", "lark-pine", "m", "instructor")
     [two] = [t for t in todo.items(ctx_for(db), now=NOW) if t.key == "hands-m"]
-    assert two.title == "Pick who takes AR - Morning Group" and "2 people say they can take it" in two.detail
+    assert two.title == "Pick who takes Archery · Morning Group" and "2 people say they can take it" in two.detail
     assert (hand.action, hand.page, hand.params, hand.label) == ("assign", "assign", {"event": "m"}, "Assign")
     assert found.index(hand) < next(i for i, t in enumerate(found) if t.key.startswith("noinst-") or
                                     t.key.startswith("declined-"))
@@ -404,7 +404,7 @@ def test_i_can_help_reaches_the_volunteer_team_counted_and_never_named():
     db.offer_help(VOL, "wren-vale", "v", "volunteers", "A volunteer can help with AR - Open Group", volunteer=True)
     ctx = context(db, VT, evs=evs, staff=crew())
     [hand] = [t for t in todo.items(ctx, now=NOW) if t.key == "hands-v"]
-    assert hand.title == "Offer AR - Open Group to the volunteer who can help"
+    assert hand.title == "Offer Archery · Open Group to the volunteer who can help"
     assert (hand.page, hand.params, hand.label) == ("needs", {"offer": "v"}, "Offer it to them")
     assert "Wren" not in hand.title + hand.detail
     assert set(db.rows("audit_log")["summary"]) >= {"A volunteer can help with AR - Open Group"}
@@ -542,11 +542,13 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     asg = db.rows("assignments")
     assert len(asg) == published + 1 and asg.iloc[-1]["status"] == store.PUBLISHED and asg.iloc[-1]["value"] == who
     said = _texts(at)
-    assert "Covered:" in said and "Assigned:" in said
-    # Said on the card, with the Calendar on that day, their week, To do and Undo.
+    # Said once, in the done line (the done line's words go through ui.keep_together: match words, not spaces); the
+    # card's "Covered: ..." line would say it twice (cp2 #31).
+    assert "Covered:" not in said and "rb-fill-done" in said and "✓" in said and "Assigned" in said
+    # Said on the card, with the Calendar on that day, their week and Undo; Back to To do only from To do.
     links = [p.proto.label for p in at.get("page_link")]
     name = people.short_name(sample_snapshot.staff.set_index("staff_id").loc[who, "name"])
-    assert f"{name}'s week" in links and "Back to To do" in links
+    assert f"{name}'s week" in links and "Back to To do" not in links
     # The Calendar is a button: it opens on that day in Day view (views/fill._go), which a page link can't set.
     assert any(str(b.label).startswith("See it on the Calendar (") for b in at.button)
     assert [b for b in at.button if b.label == "Undo"]

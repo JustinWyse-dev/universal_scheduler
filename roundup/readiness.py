@@ -49,8 +49,13 @@ NEED_RULES = {
     "need_staff": "A program has fewer staff than it needs",
     "need_volunteers": "A lesson or program still needs volunteers",
     "need_horse": "An Equestrian lesson has more riders than horses",
+    "need_publish": "A lesson's only instructor is in a Roundup draft that isn't published yet",
 }
 STAFFED_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")
+# A lesson whose only instructor is in a Roundup draft, for the roles that see drafts (counts.draft_only): no
+# instructor until the draft is published. Its own rule id, so nothing offers to find a second instructor for it.
+DRAFT_RULE = "need_publish"
+DRAFT_ONLY = "Its only instructor is in a Roundup draft: publish it on Assignments to put them on it."
 _RESORT_AT_RE = re.compile(r"\bAt (" + "|".join(re.escape(v) for v in C.SKI_RESORTS.values()) + r")\b")
 RESORT_CODES = {v: k for k, v in C.SKI_RESORTS.items()}
 # Is this person away (on time off) on this day? planning.time_off(plans, staff_id, day) has this shape.
@@ -121,12 +126,14 @@ def applies(ev) -> bool:
     return ev.get("event_type") in STAFFED_TYPES and not (ev.get("all_day") and ev.get("event_type") == "banner")
 
 
-def status_of(ev, volunteer_ids=frozenset(), away: Away | None = None) -> Status:
+def status_of(ev, volunteer_ids=frozenset(), away: Away | None = None, *, drafts: bool = True) -> Status:
     """The one status for an event (a dict or a row). See the module docstring for the order.
 
     An event whose instructors are all on time off (its mark, away.py, or the `away` test) has no instructor,
     and one left short of the staff it needs needs more staff; both say "on time off". Unmarked and with
-    away=None, nobody is away."""
+    away=None, nobody is away. A duty or shift with nobody on it needs staff (orange), never an instructor. A lesson
+    whose only instructor is in a Roundup draft has no instructor (DRAFT_ONLY) unless `drafts` is False
+    (skidays.needs_instructor asks without, to tell 'draft' from 'none')."""
     if ev.get("status") == "cancelled":
         return Status(CANCELLED, WORDS[CANCELLED], "Cancelled: it needs nothing.", applies=applies(ev))
     on_it = instructors(ev, volunteer_ids)
@@ -136,13 +143,21 @@ def status_of(ev, volunteer_ids=frozenset(), away: Away | None = None) -> Status
     found = {kind: (n, detail) for kind, n, detail in
              away_mod.fold(needs_mod.needs_of(ev, time_off=False), len(gone), len(on_it),
                            away_mod.need_of(ev, len(on_it)))}
+    from . import counts as counts_mod  # imports readiness' neighbours lazily; this module has a counts() of its own
     for kind in ("instructor", "staff"):
         if kind in found:
             n, detail = found[kind]
             if kind == "staff" and here:
                 # Someone is teaching; it is short, not uncovered: orange, like a volunteer gap.
                 return Status(NEEDS, f"Needs {n} more staff", detail, "need_staff", n)
+            if kind == "staff" and counts_mod.duty_needs_staff(ev, NO_INSTRUCTOR, kind):
+                # A duty or a shift with nobody on it needs staff, not an instructor: orange, as Open needs says it.
+                return Status(NEEDS, f"Needs {n} staff", detail, "need_staff", n)
             return Status(NO_INSTRUCTOR, "No instructor", detail, f"need_{kind}", n)
+    if drafts and here and applies(ev) and counts_mod.draft_only(ev, volunteer_ids):
+        # Its only instructor is in a Roundup draft (only planners' bookings carry drafts): it still needs one until
+        # the draft is published, as the ski board and Home's program lines count it ("1 with a draft").
+        return Status(NO_INSTRUCTOR, "No instructor", DRAFT_ONLY, DRAFT_RULE, 1)
     if "volunteers" in found:
         n, detail = found["volunteers"]
         return Status(NEEDS, f"Needs {n} volunteer{'s' if n != 1 else ''}", detail, "need_volunteers", n)
@@ -182,10 +197,11 @@ def counts(st_by_id: dict[str, Status]) -> dict[str, int]:
 # time · program · status · instructor · participants · volunteers · place
 # ---------------------------------------------------------------------------
 def place(ev) -> str:
-    """The location, with the ski resorts marked: 'Offsite · DV'."""
+    """The location, with a ski resort named in words: 'Offsite · Deer Valley' (words.resort), never its code."""
+    from . import words
     found = _RESORT_AT_RE.search(str(ev.get("notes") or ""))
     if found:
-        return f"Offsite · {RESORT_CODES[found.group(1)]}"
+        return f"Offsite · {words.resort(RESORT_CODES[found.group(1)])}"
     return str(ev.get("location") or "")
 
 
@@ -326,9 +342,11 @@ def card_bits(ev, w: dict[str, list[str]], st: Status, *, vol_names: bool = Fals
     `roster`: so the volunteers named (`vol_names`) include anyone who picked up a spot in Roundup, and an
     instructor on time off isn't listed as teaching: the card counts them instead ("1 instructor on time
     off"), never naming them or giving a reason. Nobody the title names is named again after it
-    (people.named_in: "Glen Glissade OFF", never "… · Glen G."). `named`: the title with its program code said in
-    words (named_title, Home's pictures); the Calendar, the boards and Details keep the booking's own title."""
-    title, part = program_and_people({**dict(ev), "title": named_title(ev)} if named else ev, w)
+    (people.named_in: "Glen Glissade OFF", never "… · Glen G."). `named`: the title with its codes said in words
+    (words.title: its program, a vehicle trip's vehicle, a kind's code; Home's pictures and rows); the Calendar and
+    the boards keep the booking's own title."""
+    from . import words
+    title, part = program_and_people({**dict(ev), "title": words.title(ev)} if named else ev, w)
     gone = len(away_mod.who(ev)) if st.applies else 0
     teach = [t for t in (w.get("teach") or []) if t]
     teach = _not_away(teach, ev, roster) if gone else teach

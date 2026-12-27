@@ -319,14 +319,14 @@ def test_the_same_number_on_to_do_team_availability_assignments_and_the_menu(mon
     labels = [p.proto.label for p in at.get("page_link")]
     assert avail.label(found, "waiting for approval") in labels and f"Team availability ({n})" in labels
     # Home: the rail's To approve shows the one number ("To approve (4)", Home round 2) and what waits, by kind, in
-    # the same words; the Availability tab's line says it as before.
+    # the same words; the link under the day to Team availability says the same number (it was a tab).
     go(monkeypatch, at, "home")
     assert errors(at) == []
     texts = [" ".join(re.sub(r"<[^>]+>", " ", m.value).replace(ui.NBSP, " ").split()) for m in at.markdown]
     head = next(i for i, x in enumerate(texts) if x.endswith(f"To approve ({n})"))
     assert f"{len(found['time_off'])} time-off request" in texts[head + 1]
     assert at.button(key="home_appr_review").label == "Review"
-    assert any(" ".join(avail.label(found, "waiting for approval").split()) in x for x in texts)
+    assert f"Team availability: {n} waiting for approval" in [p.proto.label for p in at.get("page_link")]
     # Home's To do.
     snap = data.load_snapshot("sample")
     plans = planning.Plans.from_store(db)

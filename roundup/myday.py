@@ -134,109 +134,19 @@ def _all_day_row(r: dict) -> bool:
 # ---------------------------------------------------------------------------
 # Confirm the day (owner question 2, the default chosen Dec 23, 2026): a day's bookings as asks
 # ---------------------------------------------------------------------------
-LESSON_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")  # a "lesson" in the day's words; anything else is a "booking"
-ASK_SKIP = ("time off", "banner", "closure")         # never asked about
-
-
-def _noun(evs: list[dict]) -> str:
-    """'3 lessons', '1 booking', '2 lessons and 1 booking'."""
-    lessons = sum(1 for e in evs if e.get("event_type") in LESSON_TYPES)
-    other = len(evs) - lessons
-    parts = ([f"{lessons} {'lesson' if lessons == 1 else 'lessons'}"] if lessons else []) + \
-        ([f"{other} {'booking' if other == 1 else 'bookings'}"] if other else [])
-    return " and ".join(parts)
-
-
-def _local_day_groups(events, staff_id: str, day: date) -> list[dict]:
-    """day_groups' rule (counts.day_groups is the shared one; this is the same rule until it lands)."""
-    found = _records(events)
-    mine = []
-    for e in found:
-        if staff_id and not _on(e, staff_id):
-            continue
-        if e.get("status") == "cancelled" or e.get("event_type") in ASK_SKIP:
-            continue
-        if pd.Timestamp(e["start"]).date() != day:
-            continue
-        mine.append(e)
-    mine.sort(key=lambda e: (pd.Timestamp(e["start"]), str(e.get("title") or "")))
-    shifts = [e for e in mine if e.get("event_type") in SHIFT_TYPES and _timed(e)]
-    taken: set[str] = set()
-    out: list[dict] = []
-    for sh in shifts:
-        a, b = pd.Timestamp(sh["start"]), pd.Timestamp(sh["end"])
-        inside = [e for e in mine if e is not sh and str(e["event_id"]) not in taken
-                  and e.get("event_type") not in SHIFT_TYPES
-                  and a <= pd.Timestamp(e["start"]) and pd.Timestamp(e["end"]) <= b]
-        taken |= {str(e["event_id"]) for e in inside} | {str(sh["event_id"])}
-        words = f"Your shift {rules.fmt_range(a, b)}" + (f" and the {_noun(inside)} in it" if inside else "")
-        out.append({"ids": [str(sh["event_id"])] + [str(e["event_id"]) for e in inside],
-                    "lead": str(sh["event_id"]), "words": words, "shift": True, "count": len(inside),
-                    "events": [sh] + inside})
-    for e in mine:
-        if str(e["event_id"]) in taken:
-            continue
-        when = "all day" if not _timed(e) else rules.fmt_time(pd.Timestamp(e["start"]))
-        out.append({"ids": [str(e["event_id"])], "lead": str(e["event_id"]),
-                    "words": f"{e.get('title') or 'Booking'}, {when}", "shift": False, "count": 1, "events": [e]})
-    out.sort(key=lambda g: pd.Timestamp(g["events"][0]["start"]))
-    for g in out:
-        g.pop("events", None)
-    return out
-
-
-def _on(e: dict, staff_id: str) -> bool:
-    """Whether the person is on this booking (planning.on_it: a spot picked up in Roundup counts)."""
-    from . import planning
-    try:
-        return bool(planning.on_it(e, staff_id))
-    except Exception:  # an odd row: not theirs
-        return False
-
-
-def _local_day_words(groups: list[dict], events=None) -> str:
-    """day_words' rule: 'your shift and 3 lessons', 'your shift', '2 lessons', 'your 2 shifts and 1 lesson'."""
-    shifts = sum(1 for g in groups if g.get("shift"))
-    inside = sum(int(g.get("count") or 0) for g in groups if g.get("shift"))
-    alone = [g for g in groups if not g.get("shift")]
-    parts = []
-    if shifts:
-        parts.append("your shift" if shifts == 1 else f"your {shifts} shifts")
-    n = inside + len(alone)
-    if n:
-        noun = "lesson" if not alone else "booking"
-        if events is not None:
-            by_id = {str(e["event_id"]): e for e in _records(events)}
-            evs = [by_id[i] for g in groups for i in (g["ids"][1:] if g.get("shift") else g["ids"]) if i in by_id]
-            if len(evs) == n:
-                parts.append(_noun(evs))
-                return " and ".join(parts)
-        parts.append(f"{n} {noun if n == 1 else noun + 's'}")
-    return " and ".join(parts)
-
-
-def _counts():
-    """roundup/counts.py (the counts package, Wave 16) when it is there, else None."""
-    try:
-        from . import counts as found
-    except ImportError:
-        return None
-    return found
-
-
 def day_groups(events, staff_id: str, day: date) -> list[dict]:
-    """The person's bookings on `day` as asks: a shift (SHIFT_TYPES) and every booking inside its time are one ask,
-    any other booking its own. Each: {'ids': [...], 'lead': the shift's or booking's id, 'words': 'Your shift 8:30
-    AM–3:30 PM and the 3 lessons in it'}. counts.day_groups when it is there (the one rule), else the same rule
-    here."""
-    shared = getattr(_counts(), "day_groups", None)
-    return shared(events, staff_id, day) if shared is not None else _local_day_groups(events, staff_id, day)
+    """The person's bookings on `day` as asks (counts.day_groups, the one rule): a shift and every booking inside its
+    time are one ask, any other booking its own. Each: {'ids': [...], 'lead': the shift's or booking's id, 'types',
+    'words': 'your shift and 3 lessons'}."""
+    from . import counts
+    return counts.day_groups(events, staff_id, day)
 
 
 def day_words(groups: list[dict], events=None) -> str:
-    """The done line's words for the day's asks: 'your shift and 3 lessons'. counts.day_words when it is there."""
-    shared = getattr(_counts(), "day_words", None)
-    return shared(groups) if shared is not None else _local_day_words(groups, events)
+    """The done line's words for the day's asks: 'your shift and 3 lessons' (counts.day_words). `events` is kept for
+    older callers and isn't needed: each ask carries its kinds."""
+    from . import counts
+    return counts.day_words(groups)
 
 
 # ---------------------------------------------------------------------------

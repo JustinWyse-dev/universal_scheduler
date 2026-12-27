@@ -23,7 +23,7 @@ from datetime import date
 
 import pandas as pd
 
-from . import avail, readiness, rules, todo
+from . import avail, counts, readiness, rules, todo
 from . import needs as needs_mod
 
 PROGRAM, LODGE = "program", "lodge"  # whose problems: a program's (or the role's own), or Lodge & operations'
@@ -81,19 +81,13 @@ def head_words(ev: dict) -> str:
 
 def headline(h: dict, by_id: dict) -> str:
     """What to do about a conflict, its bookings named in words, never a code: clash.headline (the Conflicts page's
-    own words, "Rowan D. is on Archery and Cycling at 10:30 AM") when there is one, else rules.headline with each
-    booking's title said as Home's pictures say it (readiness.named_title)."""
+    own words: rules.headline, a block over its limit by its last booking), with each booking's title said as Home's
+    pictures say it (readiness.named_title: 'Find cover for “Archery · Morning Group”: ...')."""
+    from . import clash
     try:
-        from . import clash  # the conflicts package's (Wave 16); rules.headline until it lands
-        fn = getattr(clash, "headline", None)
-    except ImportError:
-        fn = None
-    if fn is not None:
-        try:
-            return str(fn(h, by_id))
-        except Exception:  # noqa: BLE001 - a hit clash can't read: the rules' own words
-            pass
-    text = str(rules.headline(h, by_id))
+        text = str(clash.headline(h, by_id))
+    except Exception:  # noqa: BLE001 - a hit clash can't read: the rules' own words
+        text = str(rules.headline(h, by_id))
     for i in h.get("event_ids") or ():
         ev = by_id.get(str(i))
         raw = str((ev or {}).get("title") or "")
@@ -228,7 +222,7 @@ def _scope_events(ctx, program: str | None) -> pd.DataFrame:
 def _hits(ctx, day: date, scope: str, program: str | None) -> list[dict]:
     """This role's open conflicts dated `day` (todo._open_conflicts: not in hand, not waiting; todo._yours), about the
     program when one is given (rulesettings.hit_departments); Lodge's only for its own rules."""
-    from . import rulesettings, ui
+    from . import ui
     v = ctx.violations
     if v is None or v.empty:
         return []
@@ -240,28 +234,13 @@ def _hits(ctx, day: date, scope: str, program: str | None) -> list[dict]:
         v = v[v["rule_id"].isin(ui.LODGE_RULES)]
     v = todo._yours(ctx, v) if not v.empty else v
     if program and program != "Whole center" and not v.empty:
-        # The program's hits as Conflicts and the menu count them (counts.open_conflicts, when it has landed), else
-        # matched to the program as Conflicts matches them (rulesettings.hit_departments).
-        counter = _counter()
-        if counter is not None:
-            try:
-                found = counter(v, ctx.by_id, ctx.snap.staff, first=day, last=day, programs=[program])
-                keys = set(found["key"]) if hasattr(found, "columns") else {str(h.get("key")) for h in found}
-                return [r for r in v.to_dict("records") if r["key"] in keys]
-            except (TypeError, KeyError, ValueError):
-                pass
-        rows = v.to_dict("records")
-        return [r for r in rows if program in rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff)]
+        # The program's hits as Conflicts and the menu count them (counts.open_conflicts: matched to the program as
+        # Conflicts matches them, rulesettings.hit_departments).
+        found = counts.open_conflicts(v, ctx.by_id, ctx.snap.staff, first=day, last=day, programs=[program],
+                                      whole_week=False)
+        keys = set(found["key"])
+        return [r for r in v.to_dict("records") if r["key"] in keys]
     return v.to_dict("records") if not v.empty else []
-
-
-def _counter():
-    """counts.open_conflicts (the counts package, Wave 16), or None until it lands."""
-    try:
-        from . import counts
-    except ImportError:
-        return None
-    return getattr(counts, "open_conflicts", None)
 
 
 def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, now=None,

@@ -331,8 +331,9 @@ def test_the_week_board_keeps_days_wide_and_words_whole():
     css = programs.WEEK_CSS
     assert ".st-key-rb_week_days { container-type: inline-size; }" in css
     assert "grid-template-columns: repeat(7, minmax(0, 1fr))" in css
-    for width, across in (("66rem", "repeat(4, minmax(0, 1fr))"), ("37.5rem", "repeat(2, minmax(0, 1fr))"),
-                          ("18.5rem", "minmax(0, 1fr)")):
+    for width, across in ((f"{programs.WEEK_7_REM}rem", "repeat(4, minmax(0, 1fr))"),
+                          (f"{programs.WEEK_4_REM}rem", "repeat(2, minmax(0, 1fr))"),
+                          (f"{programs.WEEK_2_REM}rem", "minmax(0, 1fr)")):
         assert re.search(rf"@container \(max-width: {re.escape(width)}\) {{ [^}}]*grid-template-columns: "
                          rf"{re.escape(across)}; }} }}", css), width
     assert "overflow-wrap: normal !important; word-break: normal !important;" in css

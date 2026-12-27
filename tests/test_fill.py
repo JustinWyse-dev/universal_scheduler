@@ -173,7 +173,7 @@ def test_pick_shows_their_day_and_assign_and_publish_says_what_it_did_with_links
     key = fill.form_key(ev["event_id"])
     picks = [b for b in box.button if b.label == "Pick" and "-pick" in str(b.key)]  # the cards, not More
     assert picks and not [b for b in picks if b.disabled]  # the best fit, picked to start with, says "✓ Picked"
-    other = picks[-1]
+    other = picks[0]  # the next best (the last card may be someone not working then, which fills nothing)
     other.click().run()  # someone else: their day beside them, the buttons theirs
     assert errors(at) == [] and reruns["rerun"] == 0
     chosen = at.session_state[f"{key}-pick"]

@@ -54,21 +54,12 @@ def closed_words(ev) -> str:
 
 
 def lane_name(rid: str, name: str, kind: str, resources=None) -> str:
-    """A lane's name: a vehicle by the name on its side ('Bus 05', never 'B05': words.vehicle, Wave 16, when it is
-    there), anything else as Roundup names it."""
+    """A lane's name: a vehicle by the name on its side ('Bus 05', never 'B05': words.vehicle), anything else as
+    Roundup names it."""
     if kind != "vehicle":
         return name
-    try:
-        from . import words
-    except ImportError:
-        return name
-    found = getattr(words, "vehicle", None)
-    if found is None:
-        return name
-    try:
-        said = str(found(rid, resources) or "")
-    except TypeError:
-        said = str(found(rid) or "")
+    from . import words
+    said = words.vehicle(rid, resources)
     return said if said and said != rid else name
 
 

@@ -149,8 +149,9 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
             if not st.applies or st.key not in STATUS_KEYS:
                 continue
             key = STATUS_KEYS[st.key]
-            if key != "no_instructor" and counts.draft_only(raw.get(eid, ev), volunteer_ids):
-                key = "no_instructor"  # its only instructor is a draft: it still needs one until it is published
+            if counts.draft_only(raw.get(eid, ev), volunteer_ids):
+                # Its only instructor is a draft: it still needs one until it is published (readiness says so too).
+                key = "no_instructor"
                 row["with_draft"] += 1
                 row["ids"]["with_draft"].append(eid)
             row["lessons"] += 1

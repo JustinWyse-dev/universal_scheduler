@@ -636,7 +636,7 @@ def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sam
     assert at.session_state[fill.UNDER][list_key] == sid
     under = f"{fill.form_key(need['event_id'])}-u-{ui.wkey(list_key, sid)}"
     labels = {b.label for b in at.button if str(b.key).startswith(f"{under}-")}
-    assert labels & {"Assign and publish", "Add as a draft", "Add as a draft anyway"}
+    assert labels & {"Assign and publish", "Save as a draft", "Save as a draft anyway"}
 
 
 def test_a_duty_can_be_assigned_once_the_plans_lookups_are_worked_out():

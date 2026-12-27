@@ -20,7 +20,8 @@ import streamlit as st
 
 from . import config as C
 from . import access, auth, away, brand, calendars, catalog, data, fixes, icons, people, planning, prefs, \
-    readiness, rules, rulesettings, sampleshift, skisync, theme, twins
+    readiness, rules, rulesettings, sampleshift, skisync, theme, twins, words
+from . import counts as counts_mod  # the one count of conflicts (a page's own `counts` are other things)
 from . import store as rstore
 from .ics import to_ics
 from .schema import events_for_csv
@@ -235,13 +236,14 @@ def programs_phrase(depts: list[str], limit: int = 2) -> str:
 
 
 def program_words(codes) -> str:
-    """Program codes as a reader says them, the name in full with its code once in brackets: ["CY", "MTB"] ->
-    'Cycling (CY) and Mountain Biking (MTB)'; "*" -> 'Every program'; a code Roundup doesn't know stays as it is.
-    For a rule's or a pool's programs (the catalog keeps codes): no code alone on screen (tests/test_words.py)."""
+    """Program codes as a reader says them, each name in full, never its code (owner, Dec 23, 2026: names
+    everywhere): ["CY", "MTB"] -> 'Cycling and Mountain Biking'; "*" -> 'Every program'; a code Roundup doesn't
+    know stays as it is. For a rule's or a pool's programs (the catalog keeps codes): no code on screen
+    (tests/test_words.py)."""
     codes = [C.PROGRAM_CODE_ALIASES.get(str(c).strip(), str(c).strip()) for c in codes or ()]
     if "*" in codes:
         return "Every program"
-    named = list(dict.fromkeys(f"{C.PROGRAMS[c]['name']} ({c})" if c in C.PROGRAMS else c for c in codes if c))
+    named = list(dict.fromkeys(C.PROGRAMS[c]["name"] if c in C.PROGRAMS else c for c in codes if c))
     return named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1] if named else ""
 
 
@@ -2855,6 +2857,19 @@ def attention_strip(ctx: "Context", page: str = "") -> None:
             st.empty()
 
 
+def strip_conflicts(ctx: "Context", day: date) -> tuple[pd.DataFrame, str]:
+    """The conflicts the strip counts on `day`, as Home's program lines count them (counts.open_conflicts, a week's
+    hit on its Monday), and its scope in words: a program manager's My programs ("Recreation", "your programs"),
+    every program for Leadership and the volunteer team (""). Lodge & operations' strip counts its own rules."""
+    mine = [d for d in ctx.view.programs if d in C.DEPARTMENTS and d != C.UNASSIGNED]
+    if ctx.view.role != "Program manager" or not mine:
+        mine = []
+    hits = counts_mod.open_conflicts(active_violations(ctx), ctx.by_id, ctx.snap.staff, first=day, last=day,
+                                     programs=mine or None, whole_week=False)
+    scope = (mine[0] if len(mine) == 1 else "your programs") if mine else ""
+    return hits, scope
+
+
 def _strip(ctx: "Context", page: str) -> bool:
     """Draws the strip's line and its links, if any. True when it drew links."""
     from . import needs as needs_mod
@@ -2869,12 +2884,12 @@ def _strip(ctx: "Context", page: str) -> bool:
     shown = shown[shown["department"].isin(mine)] if mine else shown
     found = needs_mod.open_needs(ctx.fold_ski(shown), day, day, needs_for=ctx.needs_of)
     counts = needs_mod.counts(found)
-    v = active_violations(ctx)
-    n_conf = int((v["date"] == day).sum()) if not v.empty else 0
+    hits, scope = strip_conflicts(ctx, day)
+    n_conf = len(hits)
     items = []
     if n_conf:
-        items.append(f"<span class='rb-strip-item'>{icons.icon('warning')}<b>{n_conf}</b> "
-                     f"conflict{'s' if n_conf != 1 else ''}</span>")
+        items.append(f"<span class='rb-strip-item'>{icons.icon('warning')}"
+                     f"{html.escape(counts_mod.conflict_words(n_conf, scope))}</span>")
     for kind, n in counts.items():
         if n:
             k = needs_mod.KINDS[kind]
@@ -2899,8 +2914,8 @@ def _strip(ctx: "Context", page: str) -> bool:
     with st.container(key="rb_strip", horizontal=True, gap="small", vertical_alignment="center"):
         st.markdown(f"<span class='rb-strip-day'>Needs attention {html.escape(label)}:</span>", unsafe_allow_html=True)
         if n_conf:
-            ids = list(dict.fromkeys(i for ids_ in v.loc[v["date"] == day, "event_ids"] for i in ids_))
-            st.button(f"\u26a0\ufe0e {n_conf} conflict{'s' if n_conf != 1 else ''}", key="rb_strip_conflict",
+            ids = list(dict.fromkeys(i for ids_ in hits["event_ids"] for i in ids_))
+            st.button(f"\u26a0\ufe0e {counts_mod.conflict_words(n_conf, scope)}", key="rb_strip_conflict",
                       on_click=open_details, args=(ids, page, f"Conflicts · {label}"),
                       help="Open the events in a conflict on this day, each with the rule and how to fix it.")
         for kind, n in counts.items():
@@ -2946,17 +2961,25 @@ def _rooms_turning(ctx: "Context", ids: list[str]) -> int:
     return len({r for rec in rows.to_dict("records") for r in (rec["rooms"] or [rec["title"]])})
 
 
+def lodge_strip_hits(ctx: "Context", day: date) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(conflicts, turnovers) Lodge & operations' strip counts on `day`: its rules' conflicts as counts.open_conflicts
+    counts them (rule_ids=LODGE_RULES, the ones Lodge's Home counts), and the lodge turnover checks apart."""
+    v = active_violations(ctx, include_checks=True)
+    conf = counts_mod.open_conflicts(v, ctx.by_id, ctx.snap.staff, first=day, last=day, rule_ids=LODGE_RULES,
+                                     whole_week=False)
+    if v.empty:
+        return conf, v
+    turn = v[(v["date"] == day) & (v["rule_id"] == "lodge_turnover") & ~v["key"].isin(set(conf["key"]))]
+    return conf, turn
+
+
 def _lodge_strip(ctx: "Context", page: str, day: date) -> bool:
     """Lodge & operations' line: double-booked vehicles and rooms, shared equipment and lodge turnovers on the day,
     each opening what it counts, with a way to Conflicts and to the Lodge board's Turnovers tab. True when it drew
     links (as _strip)."""
-    v = active_violations(ctx, include_checks=True)
-    if not v.empty:
-        v = v[(v["date"] == day) & v["rule_id"].isin(LODGE_RULES)]
-    turn = v[v["rule_id"] == "lodge_turnover"] if not v.empty else v
-    conf = v[v["rule_id"] != "lodge_turnover"] if not v.empty else v
+    conf, turn = lodge_strip_hits(ctx, day)
     label = f"{day:%a %b} {day.day}" + (" (today)" if day == today(ctx) else "")
-    if v.empty:
+    if conf.empty and turn.empty:
         lo, hi = covered_dates(ctx)
         if lo <= day <= hi:
             cls, icon, text = " rb-strip-ok", "ok", "Nothing is double-booked."
@@ -3029,13 +3052,24 @@ def status_text(status: str) -> str:
 
 
 # Plain words for event types that read as jargon.
+# Old readers' kinds in words; type_label says each with words.kind, the one list of kinds in words.
 TYPE_LABELS = {"offering": "bookable offering (Salesforce)", "GF shift": "group facilitator shift",
                "MOD": "manager on duty", "flex": "flex instructor", "on call": "on call (flex)",
                "vehicle": "vehicle booking"}
 
 
 def type_label(ev) -> str:
-    return TYPE_LABELS.get(ev["event_type"], ev["event_type"])
+    """A booking's kind in words, never a code: "Group facilitator shift", "Manager on duty", "Bookable offering",
+    "Individual lesson" (words.kind)."""
+    return words.kind(ev["event_type"])
+
+
+def title_words(ev, ctx=None) -> str:
+    """A booking's title with its codes said in words (words.title: "Archery · Morning Group", "Bus 05 · Sample
+    School pickup", a vehicle by its own name from the session's resources), as Home's pictures, Details' heading and
+    its lists say it (owner, Dec 23, 2026: names everywhere). Initials are never touched."""
+    snap = getattr(ctx, "snap", None)
+    return words.title(ev, getattr(snap, "resources", None))
 
 
 def when_text(ev) -> str:
@@ -3603,7 +3637,7 @@ def event_detail(ev, ctx: Context, key: str = "", fit: bool = False) -> None:
     if ev["group_name"]:
         rows.append((people.WORDS["part"], ev["group_name"]))
     if ev["program"] and ev["program"] != ev["title"]:
-        rows.append(("Program", f"{ev['program']} ({ev['program_code']})" if ev["program_code"] else ev["program"]))
+        rows.append(("Program", ev["program"]))  # its name, never its code (names everywhere, owner Dec 23, 2026)
     rows += [("Vehicles", ", ".join(ev["vehicles"])),
              ("Horses" if ev["source"] == "equestrian_schedule" else "Equipment", ", ".join(ev["equipment"])),
              ("Notes", people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans))]
@@ -4208,23 +4242,35 @@ def style_chart(chart):
             .configure_title(fontSize=round(15 * k), subtitleFontSize=round(12 * k)))
 
 
+def expander_label(ev: dict, ctx: Context, several_days: bool = False) -> str:
+    """One booking's row in a list of them (event_expanders): its problem first, in the card's icon and words, then
+    its time, title and who teaches it, and "⚠︎ Conflict". In a list that spans more than one day (Find's horse, room
+    or vehicle: "Van 12 · coming up"), each row leads with its day: "Wed Dec 30 · 8:00 AM · ..." (cp2 #29)."""
+    time_part = "All day" if ev["all_day"] else rules.fmt_time(ev["start"])
+    if several_days:
+        start = pd.Timestamp(ev["start"])
+        time_part = f"{keep_together(f'{start:%a %b} {start.day}')} · {time_part}"
+    status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
+    # The program in words, as Details' heading says it ("Archery · Morning Group", never "AR - Morning Group").
+    label = f"{status}{time_part} · {_md(title_words(ev, ctx))}"
+    crew = [ctx.staff_name(s) for s in ev["staff"] if s not in ctx.volunteer_ids]
+    if crew and ev["event_type"] in C.PROGRAM_EVENT_TYPES:
+        # A list of same-time lessons is told apart by who is teaching each.
+        label += f" · {_md(', '.join(crew[:2]))}" + (f" +{len(crew) - 2}" if len(crew) > 2 else "")
+    st_ = ctx.status(ev)
+    if st_ is not None and st_.applies and st_.problem:
+        # The problem first, in the same icon and words as the card (✕ No instructor, ! Needs 2 vols).
+        label = f"**{st_.chip}** · {label}"
+    if ev["event_id"] in ctx.conflict_ids:
+        label += " · ⚠︎ Conflict"
+    return label
+
+
 def event_expanders(events: pd.DataFrame, ctx: Context, key: str, limit: int = 150) -> None:
-    vols = ctx.volunteer_ids
+    several = (not events.empty
+               and events["start"].map(lambda s: pd.Timestamp(s).date()).nunique() > 1)
     for ev in events.head(limit).to_dict("records"):
-        time_part = "All day" if ev["all_day"] else rules.fmt_time(ev["start"])
-        status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
-        label = f"{status}{time_part} · {_md(ev['title'])}"
-        crew = [ctx.staff_name(s) for s in ev["staff"] if s not in vols]
-        if crew and ev["event_type"] in C.PROGRAM_EVENT_TYPES:
-            # A list of same-time lessons is told apart by who is teaching each.
-            label += f" · {_md(', '.join(crew[:2]))}" + (f" +{len(crew) - 2}" if len(crew) > 2 else "")
-        st_ = ctx.status(ev)
-        if st_ is not None and st_.applies and st_.problem:
-            # The problem first, in the same icon and words as the card (✕ No instructor, ! Needs 2 vols).
-            label = f"**{st_.chip}** · {label}"
-        if ev["event_id"] in ctx.conflict_ids:
-            label += " · ⚠︎ Conflict"
-        with st.expander(label):
+        with st.expander(expander_label(ev, ctx, several)):
             event_detail(pd.Series(ev), ctx, key=key)
     if len(events) > limit:
         st.caption(f"Showing the first {limit} of {len(events)}. Narrow the filters to see the rest.")
@@ -4488,29 +4534,21 @@ def active_violations(ctx: Context, include_checks: bool = False) -> pd.DataFram
     return v if include_checks else v[v["severity"] == "conflict"]
 
 
-CONFLICT_DAYS = 28  # the Conflicts page's dates start at today and run this long
+CONFLICT_DAYS = 14  # views/conflicts.DAYS: the menu's count and Conflicts' "Next 14 days" count the same days
 
 
 def decisions_due(ctx: Context, days: int = CONFLICT_DAYS) -> int:
     """Conflicts that are yours to decide (rulesettings.yours: the role that answers for the rule, a program
     manager on its own programs) and still need a decision (not in hand, not allowed, not cleared) over the
-    Conflicts page's own dates: today and the next `days` - 1 days. The menu badge says this, so it matches the
-    page's bottom line ("1 conflict is yours to decide from Dec 16 to Jan 12"); a hit another team decides and
-    past days never count. A weekly hit (hours, days off) counts while any day of its week is in the dates."""
-    v = ctx.scoped_violations
-    if v.empty:
-        return 0
+    Conflicts page's own dates: today and the next `days` - 1 days, as counts.open_conflicts counts them. The menu
+    badge says this, so it matches the page's bottom line ("1 conflict is yours to decide in the next 14 days"); a
+    hit another team decides and past days never count. A weekly hit (hours, days off) counts while any day of its
+    week is in the dates."""
     lo, hi = covered_dates(ctx)
     first = min(max(lo, ctx.default_day), hi)
     last = min(hi, first + timedelta(days=days - 1))
-    weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
-    reach = v["date"].where(~weekly, v["date"].apply(lambda d: d + timedelta(days=6)))
-    state = v["review_state"].fillna("") if "review_state" in v else pd.Series("", index=v.index)
-    open_ = (v["severity"] == "conflict") & ~state.isin(["in_hand", fixes.WAITING])
-    due = v[open_ & (reach >= first) & (v["date"] <= last)]
-    role, mine = ctx.view.role, ctx.view.programs
-    return sum(rulesettings.yours(role, r, rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff), mine)
-               for r in due.to_dict("records"))
+    return len(counts_mod.open_conflicts(ctx.scoped_violations, ctx.by_id, ctx.snap.staff, first=first, last=last,
+                                         to_decide=True, yours=(ctx.view.role, ctx.view.programs)))
 
 
 # ---------------------------------------------------------------------------
@@ -4717,7 +4755,7 @@ def _details_dialog(ctx: Context, ids: list[str], heading: str) -> None:
         return
     if len(evs) == 1:
         ev = evs.iloc[0]
-        subsection(ev["title"])
+        subsection(title_words(ev, ctx))  # the program in words ("Archery · Morning Group"), never its code
         event_detail(ev, ctx, key="dlg", fit=True)
         return
     subsection(heading or f"{len(evs)} events")
@@ -5007,11 +5045,16 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     steps = glance_steps(ev, ctx)
     who = steps[0] if steps else ""
     status = "" if ev["status"] == "confirmed" else f"{status_text(ev['status'])} · "
-    # Home's pictures say what it is in words: "Archery · Morning Group", never "AR - Morning Group" (named_title).
-    named = readiness.named_title(ev)
+    # Home's pictures say what it is in words: "Archery · Morning Group", "Bus 05 · …", never a code (title_words).
+    named = title_words(ev, ctx)
     program = readiness.program_name(ev.get("program_code"))
     start = pd.Timestamp(ev['s']).strftime('%I:%M').lstrip('0')
-    short = f"{program or _code(ev)} {start}".strip()
+    # What it is called where its title doesn't fit: its program ("Archery"); with no program, what the named title
+    # leads with ("Bus 05" for "B05 - …", "Manager on duty" for "MOD: …"), else the title's first word that names
+    # something ("Orientation"). Never a code: a program code Roundup doesn't know names nothing.
+    lead = named.split(" · ", 1)[0] if " · " in named else ""
+    called = program or lead or ("" if str(ev.get("program_code") or "").strip() else _code(ev))
+    short = f"{called} {start}" if called else ""
     # The title without the initials the masking left in it ("Snowboard lesson" for "Snowboard lesson · N.W."), as
     # the Calendar's boxes call it: still says what it is where the initials don't fit. Only where it says more
     # than the program's name ("Pickleball" for "Pickleball · Q.M." doesn't: "Pickleball 9:00" comes next).
@@ -5020,27 +5063,31 @@ def _single(cal: str, ev: dict, ctx: Context | None) -> dict:
     # Its labels, longest first: everyone on it, then fewer of them, then the title alone (day_timeline draws
     # the first that fits inside the bar, else the short forms; the hover text and Details keep the whole).
     fits = [f"{named} · {w}" for w in steps] + names
-    # Its status and conflict marks (✕, !, ⚠︎, ?, ✓) lead every label but the bare code, as on the Calendar; on hold,
-    # requested and draft keep their words first ("◐ Hold · ✓ Archery · …").
+    # Its status and conflict marks (✕, !, ⚠︎, ?, ✓) lead every label, as on the Calendar; on hold, requested and draft
+    # keep their words first ("◐ Hold · ✓ Archery · …").
     worst, conflict = bar_marks([ev], ctx)
     sign = mark_of(worst, conflict)
     fits, names = [f"{status}{_marked(t, sign)}" for t in fits], [f"{status}{_marked(t, sign)}" for t in names]
-    short, name = _marked(short, sign), _marked(program, sign)
-    # Changed in Roundup lately (a published swap, a van put on it, a new time): its mark leads every label but the
-    # bare code, so whichever fits says so; the hover text says what changed and when.
+    short, name = _marked(short, sign), _marked(called, sign)
+    # Changed in Roundup lately (a published swap, a van put on it, a new time): its mark leads every label, so
+    # whichever fits says so; the hover text says what changed and when.
     changed = change_lines(ctx, ev) if ctx is not None else []
     if changed:
-        fits, names, short = ([f"{CHANGED_MARK} {t}" for t in fits], [f"{CHANGED_MARK} {t}" for t in names],
-                              f"{CHANGED_MARK} {short}")
+        fits, names = [f"{CHANGED_MARK} {t}" for t in fits], [f"{CHANGED_MARK} {t}" for t in names]
+        short = f"{CHANGED_MARK} {short}" if short else short
         name = f"{CHANGED_MARK} {name}" if name else name
     more = " · ".join(x for x in [ev["location"], who] if x)
     if changed:
         more = f"{CHANGED_LABEL}: {changed[0]}" + (f" · {more}" if more else "")
+    # The shortest labels never fall back to a code (CA1): what it is called (with ✎ when it changed), then only
+    # the marks; the words stay in the hover text and Details.
+    plain = f"{CHANGED_MARK} {called}" if changed and called else called
+    tiny = " ".join(x for x in (CHANGED_MARK if changed else "", sign) if x)
     return {"cal": cal, "s": ev["s"], "e": ev["e"], "ids": [ev["event_id"]],
             "label": fits[0], "fits": fits, "after": names, "code": _code(ev), "short": short, "name": name,
-            "plain": program,
+            "plain": plain, "tiny": tiny, "tip_named": named, "changed": bool(changed),
             "mark": sign, "look": worst.key if worst is not None else "", "conflict": conflict,
-            "status": ev["status"], "tip_title": ev["title"], "tip_what": f"{status}{ev['title']}",
+            "status": ev["status"], "tip_title": ev["title"], "tip_what": f"{status}{named}",
             "tip_status": status_words([ev], ctx),
             "tip_when": rules.fmt_range(ev["start"], ev["end"]), "tip_more": more}
 
@@ -5203,12 +5250,14 @@ def day_list_entries(events: pd.DataFrame, day: date, ctx: Context | None = None
                             "more": "", "ids": [e["event_id"] for e in mine]})
                 continue
             for e in mine:
-                out.append({"cal": cal, "when": "All day", "what": e["title"], "status": e["status"],
+                out.append({"cal": cal, "when": "All day", "what": title_words(e, ctx), "status": e["status"],
                             "more": e["location"], "ids": [e["event_id"]]})
     for it in sorted(items, key=lambda r: (r["s"], r["e"], r["cal"])):
-        # A counted block reads as on the timeline: what it holds, then its worst problem and how many have it.
-        out.append({"cal": it["cal"], "when": it["tip_when"], "what": it["tip_title"], "status": it["status"],
-                    "more": "" if len(it["ids"]) > 1 else it["tip_more"], "ids": it["ids"], "s": it["s"]})
+        # A counted block reads as on the timeline: what it holds, then its worst problem and how many have it. One
+        # booking says its program in words ("Archery · Morning Group", never "AR - Morning Group").
+        out.append({"cal": it["cal"], "when": it["tip_when"], "what": it.get("tip_named") or it["tip_title"],
+                    "status": it["status"], "more": "" if len(it["ids"]) > 1 else it["tip_more"], "ids": it["ids"],
+                    "s": it["s"]})
     return out
 
 
@@ -5242,9 +5291,12 @@ def day_list(events: pd.DataFrame, day: date, ctx: Context, page: str) -> None:
         worst, conflict = ctx.worst(e["ids"])
         if len(e["ids"]) == 1 and e["ids"][0] in ctx.by_id:
             # One event: the card in the order asked for, its program said in words, volunteers named where the
-            # rules allow it.
-            text = card_text(ctx.by_id[e["ids"][0]], ctx, names=True, named=True)
-            label = f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(text)}"
+            # rules allow it; "✎ Changed in Roundup" first on a booking a published plan changed lately (as My
+            # schedule says it).
+            ev1 = ctx.by_id[e["ids"][0]]
+            text = card_text(ev1, ctx, names=True, named=True)
+            changed = f"{CHANGED_LABEL} · " if change_lines(ctx, ev1) else ""
+            label = f"{changed}**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(text)}"
         else:
             # A counted block says its worst problem and how many have it already (_cluster_words).
             label = (f"**{_md(e['when'])}** · {_md(calendars.label(e['cal']))} · {booking}{_md(e['what'])}"
@@ -5283,12 +5335,14 @@ def label_steps(it: dict) -> tuple[list[str], list[str]]:
     """(inside, after): the labels a timeline bar may show, in the order tried. Inside the bar: its labels from
     the longest (_single's `fits`: everyone on it, fewer, the title alone, the title without a lesson's initials),
     then the short form (the program's name and start, "✓ Archery 10:30"), the program's name with its mark ("✓
-    Archery"), the name alone ("Archery": the bar's look and its hover text still say its status) and, only as the
-    last resort, its code ("AR"). Just after the bar (when nothing fits inside): the title alone (`after`), the
-    short form, the program's name. Each once, none empty."""
+    Archery"), the name alone ("Archery", "✎ Archery" when it changed in Roundup: the bar's look and its hover text
+    still say its status) and last its marks alone ("✎ ✓"): never a code (owner, Dec 23, 2026: names everywhere), so a
+    bar too narrow for any words shows only its marks, its words in its hover text and Details. Just after the bar
+    (when nothing fits inside): the title alone (`after`), the short form, the program's name. Each once, none
+    empty."""
     fits = it.get("fits") or [it["label"]]
     short, name, plain = it.get("short") or "", it.get("name") or "", it.get("plain") or ""
-    inside = [t for t in dict.fromkeys([*fits, short, name, plain, it.get("code") or ""]) if t]
+    inside = [t for t in dict.fromkeys([*fits, short, name, plain, it.get("tiny") or ""]) if t]
     after = [t for t in dict.fromkeys([*(it.get("after") or fits[-1:]), short, name, plain]) if t]
     return inside, after
 

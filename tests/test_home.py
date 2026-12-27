@@ -121,9 +121,9 @@ def test_lodge_and_group_tiles_say_one_in_the_singular_and_count_what_to_do_coun
         in groups[1]["help"]
     [hold] = [t for t in todo.items(groups_ctx, now=NOW) if t.key == "holds"]
     assert hold.count == groups[1]["n"] and hold.event_ids == ("held",)
-    # One booking: its day once (in when), its title as the detail.
+    # One booking: its day once (in when), its title as the detail, its program in words.
     assert (hold.title, hold.when, hold.detail) == ("Follow up on 1 booking on hold or requested", "Tue, Dec 22",
-                                                    "FTB - Sample Club")
+                                                    "Fat Tire Biking · Sample Club")
 
 
 # ---------------------------------------------------------------------------
@@ -339,10 +339,9 @@ def test_the_whole_center_counts_everyones_time_off_on_duty():
 # The counts on the page (the sample)
 # ---------------------------------------------------------------------------
 def _opens_its_conflicts(at, button, n: int, program: str) -> None:
-    """Clicking a count of `n` conflicts opens Home's Conflicts pop-up on exactly those (a Details for each), never
-    every booking in them in one Details list; Details from the pop-up takes its place; no rule's key is ever
-    written into the page."""
-    rail = {b.key for b in at.button if b.label == "Details"}
+    """Clicking a count of `n` conflicts opens Home's Conflicts pop-up on exactly those, each drawn as the Conflicts
+    page draws it (conflicts.hit_pane: one pane for a conflict from every entry point), never every booking in them in
+    one Details list; Details takes its place; no rule's key is ever written into the page."""
     button.click().run()
     assert errors(at) == []
     opened = at.session_state[home.CONFLICTS]
@@ -350,10 +349,11 @@ def _opens_its_conflicts(at, button, n: int, program: str) -> None:
     assert "_rb_dialog" not in at.session_state or not at.session_state["_rb_dialog"]
     shown = " ".join(str(m.value) for m in at.markdown)
     assert not any(k in shown for k in opened["keys"])
-    inside = [b for b in at.button if b.label == "Details" and b.key not in rail]
-    assert len(inside) == n
-    inside[0].click().run()  # Details takes the pop-up's place
-    assert errors(at) == [] and home.CONFLICTS not in at.session_state and at.session_state["_rb_dialog"]["ids"]
+    # A pane per conflict, each tagged with its hit's one-way key (ui.wkey), never the rule key itself.
+    assert set(re.findall(r"data-hit='([0-9a-f]{12})'", shown)) == {ui.wkey(k) for k in opened["keys"]}
+    at.session_state["_rb_dialog"] = {"ids": [], "page": home.PAGE, "heading": ""}  # Details takes the pop-up's place
+    at.run()
+    assert errors(at) == [] and home.CONFLICTS not in at.session_state
     at.session_state["_rb_dialog"] = None
     at.run()
 

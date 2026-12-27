@@ -331,6 +331,7 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None)
                   disabled=stop)
         with page_help.title_row("prog_title"):
             page_help.title_beside(PAGE, _page_name(cal), f"Week of {span}")
+    ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opens on today's week, and offers that day once
     return [monday + timedelta(days=i) for i in range(7)]
 
 
@@ -1614,7 +1615,7 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
                      column_config={"Date": st.column_config.DateColumn(format="MMM D, YYYY"),
                                     "Notes": st.column_config.TextColumn(width="large")})
         st.caption("Tick a row to open the visit. Read from the district's Jan–Apr schedule. Visits set their own "
-                   "times, so the Rec time-block rules don't apply to them.")
+                   "times, so the Recreation time-block rules don't apply to them.")
     with tab_rot:
         live = visits[visits["status"] != "cancelled"]
         if live.empty:
@@ -2706,10 +2707,8 @@ def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date]
     picked. Picking chips keeps only their cards on the board (session key prog_show); a zero is quiet and can't be
     picked. Returns the calendar_view chip keys picked (calendar_view.only filters by them)."""
     from . import chips
-    order = getattr(chips, "ORDER", chips.KINDS)
-    paint = getattr(chips, "css", None) or chips._css
     n = _chip_numbers(records, ctx)
-    kinds = [k for k in order if n.get(k)]
+    kinds = [k for k in chips.ORDER if n.get(k)]
     if st.session_state.get(f"{SHOW_KEY}_for") != cal:  # another program starts with nothing picked
         st.session_state[f"{SHOW_KEY}_for"] = cal
         st.session_state[SHOW_KEY] = []
@@ -2729,18 +2728,14 @@ def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date]
             st.markdown("<p class='rb-muted' style='margin:0'>nothing that needs staff</p>", unsafe_allow_html=True,
                         width="content")
     if kinds:
-        st.html(paint(CHIPS_KEY, kinds))
+        st.html(chips.css(CHIPS_KEY, kinds))
     return {key for key, name in _CHIP_NAMES.items() if name in picked}
 
 
 def _find_someone(event_id: str) -> None:
-    """Find someone on the strip: Fill this booking (fill.open_fill), else the Assign pop-up it grew from."""
-    from . import assign, fill
-    opener = getattr(fill, "open_fill", None)
-    if callable(opener):
-        opener(event_id, "staff", page=PAGE)
-    else:
-        assign._open_assign(event_id, "staff", page=PAGE)
+    """Find someone on the strip: Fill this booking (fill.open_fill)."""
+    from . import fill
+    fill.open_fill(event_id, "staff", page=PAGE)
 
 
 STRIP_MOST = 6  # bookings named on the needs-an-instructor strip before "+ N more"
@@ -2765,8 +2760,11 @@ def _needs_strip(ctx: ui.Context, records: list[dict], today: date) -> None:
             when = f"{start:%a}" + ("" if e["all_day"] else f" {rules.fmt_time(start)}")
             what = f"{readiness.named_title(e)}, {when}"
             key = f"prog_find_{ui.wkey(e['event_id'])}"
-            if assigns:
+            if assigns and ctx.status(e).rule_id != readiness.DRAFT_RULE:
                 st.button(_plain(f"{what} · Find someone"), key=key, on_click=_find_someone, args=(e["event_id"],))
+            elif assigns:  # its only instructor is in a draft: Details says to publish it
+                st.button(_plain(f"{what} · In a draft"), key=key, on_click=ui.open_details,
+                          args=([e["event_id"]], PAGE))
             else:
                 st.button(_plain(what), key=key, on_click=ui.open_details, args=([e["event_id"]], PAGE))
         if len(need) > STRIP_MOST:
@@ -2784,8 +2782,7 @@ def _day_line_words(line, count: int) -> str:
     parts = line.parts() if line is not None else []
     if not parts:
         return ui.plural(count, "booking") if count else ""
-    glue = getattr(cv, "_glued", lambda p: p)
-    return " · ".join(glue(p) for p in parts)
+    return " · ".join(cv._glued(p) for p in parts)
 
 
 def _day_heading(d: date, today: date, line, count: int) -> str:

@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, needs, offers, people, planning, store, todo, ui
+from roundup import data, needs, offers, people, planning, readiness, store, todo, ui
 from roundup.store import NotAllowed, NotFree
 from roundup.views import offer as offer_view
 
@@ -85,7 +85,7 @@ def test_a_program_manager_offers_an_open_group_to_the_people_free_then():
     assert len(db.rows("shift_offers")) == 3
     # Each person asked sees it near the top of Home, with the need in plain words.
     [pick] = picks(db, STAFF, "sky-larch")
-    assert (pick.title, pick.action, pick.icon) == ("Pick up AR - Open Group", "offer", "add")
+    assert (pick.title, pick.action, pick.icon) == ("Pick up Archery · Open Group", "offer", "add")
     assert pick.detail.endswith("· needs someone on it") and pick.offer_id == offer_id(db, "sky-larch", "open")
     # The manager's view: offered, waiting.
     [b] = offers.batches(ctx_for(db, PM).plans)
@@ -141,7 +141,7 @@ def test_the_first_to_confirm_gets_it_and_the_others_see_it_taken():
     assert db.take_offer(STAFF, "ash-cedar", ash) == store.TAKE_TAKEN
     assert len(db.rows("assignments")) == 1
     [gone] = picks(db, STAFF, "ash-cedar")
-    assert (gone.title, gone.info, gone.action) == ("Taken: AR - Open Group", True, "details")
+    assert (gone.title, gone.info, gone.action) == ("Taken: Archery · Open Group", True, "details")
     assert gone.detail.endswith("someone else picked it up first")
     assert picks(db, STAFF, "sky-larch") == []  # Sky is on it now: nothing to pick up
     # The group is staffed everywhere now; the manager sees who took it.
@@ -149,7 +149,7 @@ def test_the_first_to_confirm_gets_it_and_the_others_see_it_taken():
     assert offers.offerable(pm.by_id["open"]) == [] and "sky-larch" in pm.by_id["open"]["staff"]
     [b] = offers.batches(pm.plans)
     assert b["state"] == "taken" and offers.status_words(b, lambda s: pm.staff_name(s)) == "Taken by Sky Larch"
-    assert not any(t.title == "Find an instructor for AR - Open Group" for t in todo.items(pm, now=NOW))
+    assert not any(t.title == "Find an instructor for Archery · Open Group" for t in todo.items(pm, now=NOW))
 
 
 def test_filled_another_way_says_filled_not_taken():
@@ -160,13 +160,13 @@ def test_filled_another_way_says_filled_not_taken():
     db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
            status="published", created_by_role=PM)
     [t] = picks(db, STAFF, "sky-larch")
-    assert (t.title, t.info, t.action, t.offer_id) == ("Filled: AR - Open Group", True, "details", 0)
+    assert (t.title, t.info, t.action, t.offer_id) == ("Filled: Archery · Open Group", True, "details", 0)
     assert t.detail.endswith("filled another way, so it doesn't need anyone now") and "Taken" not in t.title
     # Closed as filled (store.close_filled_offers), it reads the same: it never drops out unexplained.
     assert db.close_filled_offers(PM, "open", "staff", "Closed the offer of AR - Open Group") == 1
     assert db.rows("shift_offers").iloc[0]["status"] == store.OFFER_FILLED
     assert [(x.key, x.title) for x in picks(db, STAFF, "sky-larch")] == [
-        (f"offer-filled-{offer_id(db, 'sky-larch', 'open')}", "Filled: AR - Open Group")]
+        (f"offer-filled-{offer_id(db, 'sky-larch', 'open')}", "Filled: Archery · Open Group")]
 
 
 def test_no_thanks_clears_it_and_the_manager_can_withdraw_the_rest():
@@ -178,7 +178,7 @@ def test_no_thanks_clears_it_and_the_manager_can_withdraw_the_rest():
     db.pass_offer(STAFF, "sky-larch", sky)
     assert db.get("shift_offers", sky)["status"] == "passed"
     assert picks(db, STAFF, "sky-larch") == []
-    assert [t.title for t in picks(db, STAFF, "ash-cedar")] == ["Pick up AR - Open Group"]
+    assert [t.title for t in picks(db, STAFF, "ash-cedar")] == ["Pick up Archery · Open Group"]
     [b] = offers.batches(ctx_for(db, PM).plans)
     assert offers.status_words(b, str) == "Offered to 2 people · waiting · 1 said no thanks"
     for role in (STAFF, VT):
@@ -234,7 +234,7 @@ def test_an_instructor_need_is_offered_as_one_and_shows_to_the_people_asked():
     assert offers.offerable(group) == [("instructor", 1)]
     db.offer_shift(PM, "pat", "instructor", ["ash-cedar"])
     [t] = picks(db, STAFF, "ash-cedar")
-    assert t.title == "Pick up AR - Pat Group" and t.detail.endswith("· needs an instructor")
+    assert t.title == "Pick up Archery · Pat Group" and t.detail.endswith("· needs an instructor")
     # Saved as the wrong kind ("staff"), the person asked would see it as taken: the kind matters.
     assert offers.still_needed(group, "staff") == 0 and offers.still_needed(group, "instructor") == 1
     assert db.take_offer(STAFF, "ash-cedar", t.offer_id) == store.TAKE_OK
@@ -296,7 +296,8 @@ def test_a_volunteer_who_picks_up_a_spot_is_counted_and_never_named(monkeypatch)
                          + [f"{x.title} {x.detail}" for x in todo.items(ctx, now=NOW)])
         assert "Wren" not in shown and "wren" not in shown, role
     [b] = offers.batches(ctx_for(db, VT).plans)
-    assert offers.status_words(b, lambda s: "Wren V.") == "Offered to 1 person · taken by a volunteer, 1 more place to fill"
+    assert offers.status_words(b, lambda s: "Wren V.") == ("Offered to 1 volunteer · taken by a volunteer, 1 more place "
+                                                         "to fill")
     assert not db.rows("audit_log")["summary"].str.contains("Wren").any()
     # Her own schedule still has it.
     mine = ctx_for(db, VOL, "wren-vale")
@@ -414,7 +415,7 @@ def test_an_offer_for_a_need_filled_another_way_closes_and_says_why(planner_view
     assert offer_view.TAKE_WORDS[got].format(w="AR - Open Group") == (
         "Sorry, AR - Open Group was filled another way, so it doesn't need anyone now.")
     assert len(db.rows("assignments")) == 1
-    assert [(t.title, t.info) for t in picks(db, STAFF, "sky-larch")] == [("Filled: AR - Open Group", True)]
+    assert [(t.title, t.info) for t in picks(db, STAFF, "sky-larch")] == [("Filled: Archery · Open Group", True)]
     # The manager's Home says so too.
     [b] = offers.batches(ctx_for(db, PM).plans)
     assert b["state"] == "filled" and offers.status_words(b, str) == "Filled another way"
@@ -434,7 +435,7 @@ def test_back_on_a_shift_the_offers_made_while_it_was_open_close(planner_view):
     assert status["pat"] == store.OFFER_FILLED and status["open"] == store.OFFER_OPEN
     # Ash keeps the open group to pick up; the closed one stays, for information, as filled.
     assert [(t.title, t.info) for t in picks(db, STAFF, "ash-cedar")] == [
-        ("Pick up AR - Open Group", False), ("Filled: AR - Pat Group", True)]
+        ("Pick up Archery · Open Group", False), ("Filled: Archery · Pat Group", True)]
     log = db.rows("audit_log").iloc[-1]
     assert log["summary"].startswith("Closed the offer of AR - Pat Group: it was filled another way")
     # A manager's still-open offer for a need filled since reads as filled, with nothing to withdraw.
@@ -463,7 +464,7 @@ def test_a_draft_fills_nothing_so_the_offer_stays_open_and_can_be_taken(planner_
     assert offer_view.close_filled(db, STAFF, "sample") == 0
     assert db.get("shift_offers", sky)["status"] == store.OFFER_OPEN
     # Sky still sees it, and picking it up works.
-    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up AR - Open Group"]
+    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up Archery · Open Group"]
     assert db.take_offer(STAFF, "sky-larch", sky, what="AR - Open Group", who="Sky L.",
                          needed=offer_view.still_needed_now(db, "sample")) == store.TAKE_OK
     a = db.rows("assignments")
@@ -491,11 +492,11 @@ def test_publishing_on_assignments_closes_the_offers_it_fills(planner_view):
     db.offer_shift(PM, "open", "staff", ["sky-larch", "ash-cedar"])
     draft = db.add("assignments", PM, "Ash on the open group", event_id="open", kind="staff", value="ash-cedar",
                    status="draft", created_by_role=PM)
-    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up AR - Open Group"]  # a draft fills nothing
+    assert [t.title for t in picks(db, STAFF, "sky-larch")] == ["Pick up Archery · Open Group"]  # a draft fills nothing
     assert assign.publish_drafts(ctx_for(db, PM), "assignments", [draft], "Published: Ash on the open group") == 2
     assert db.get("assignments", draft)["status"] == "published"
     assert set(db.rows("shift_offers")["status"]) == {store.OFFER_FILLED}
-    assert [(t.title, t.info) for t in picks(db, STAFF, "sky-larch")] == [("Filled: AR - Open Group", True)]
+    assert [(t.title, t.info) for t in picks(db, STAFF, "sky-larch")] == [("Filled: Archery · Open Group", True)]
     assert picks(db, STAFF, "ash-cedar") == []  # Ash is on it now
     [b] = offers.batches(ctx_for(db, PM).plans)
     assert b["state"] == "filled" and offers.status_words(b, str) == "Filled another way"
@@ -627,7 +628,7 @@ def test_an_offer_on_home_opens_its_details(monkeypatch):
     at, db, sid, e, kind = _offered_on_home(monkeypatch)
     row = _button(at, "-pick").key.removesuffix("-pick")
     see = at.button(key=f"{row}-see")
-    assert see.label == "Details" and at.session_state["_rb_btn_names"][see.key] == f"Details: Pick up {e['title']}"
+    assert see.label == "Details" and at.session_state["_rb_btn_names"][see.key] == f"Details: Pick up {readiness.named_title(e)}"
     see.click().run()
     assert errors(at) == []
     assert at.session_state["_rb_dialog"]["ids"] == [e["event_id"]]
@@ -843,7 +844,7 @@ def test_find_someone_never_opens_the_volunteer_offer():
     assert offers.offerable(pm.by_id["pair"]) == [("instructor", 1), ("volunteers", 2)]
     found = [t for t in todo.items(pm, now=NOW) if t.key.startswith("declined-")]
     assert found and {(t.title, t.action, t.page, tuple(t.params.items())) for t in found} == {
-        ("Find someone else for AR - Pair Group", "assign", "assign", (("event", "pair"),))}
+        ("Find someone else for Archery · Pair Group", "assign", "assign", (("event", "pair"),))}
     assert home.can_offer_now(pm, "pair")
 
 

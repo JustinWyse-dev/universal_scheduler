@@ -358,15 +358,16 @@ def test_carried_sign_ups_are_worked_out_once_and_add_up():
 
 
 def test_a_program_board_card_says_a_hidden_twins_staff_gap():
-    """Program schedules' week card for the session that shows a Salesforce twin: "1 of 3 staff" from the twin's
-    numbers, counting who teaches on the session (twins.staff_short), as the card's status says it."""
+    """Program schedules' week card for the session that shows a Salesforce twin: "! Needs 2 more staff" from the
+    twin's numbers, counting who teaches on the session (twins.staff_short), as the card's status says it (orange: it
+    needs people; ⚠︎ is only a conflict)."""
     from types import SimpleNamespace
 
     from roundup.views import programs
     evs = events(session(event_id="cal", staff=("pat",)), offering(event_id="sf", staff_expected=3, staff_assigned=0),
                  session("PB", "Open Play", at=(f"{WED} 09:00", f"{WED} 10:00"), event_id="pb"))
     ctx = _context(evs)
-    assert programs._staff_gap(ctx.by_id["cal"], ctx) == "⚠︎ 1 of 3 staff"
+    assert programs._staff_gap(ctx.by_id["cal"], ctx) == "! Needs 2 more staff"
     assert programs._staff_gap(ctx.by_id["pb"], ctx) == ""  # no twin, no numbers of its own: nothing to say
     # Enough people teaching on the session: the twin's gap is closed.
     ctx = _context(events(session(event_id="cal", staff=("pat", "lee", "sam")),
@@ -374,5 +375,5 @@ def test_a_program_board_card_says_a_hidden_twins_staff_gap():
     assert programs._staff_gap(ctx.by_id["cal"], ctx) == ""
     # A card's own numbers come first, and a page without twins (or an event without an id) is no problem.
     own = {"staff_expected": 2, "staff_assigned": 1}
-    assert programs._staff_gap(own, SimpleNamespace()) == "⚠︎ 1 of 2 staff"
+    assert programs._staff_gap(own, SimpleNamespace()) == "! Needs 1 more staff"
     assert programs._staff_gap({"staff_expected": None, "staff_assigned": None}, SimpleNamespace()) == ""

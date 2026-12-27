@@ -115,6 +115,18 @@ def test_a_the_best_fit_names_a_role_and_a_level_and_carries_an_hours_bar(monkey
     assert home_rail.st.session_state[home_rail.FIT]["stamp"] != ("older", "", 0)
 
 
+def test_a_the_best_fits_why_never_repeats_the_card():
+    """why_line writes the state in lower case after the role, with '(adds hours)', and the hours of another week:
+    the card already says both (its first line and its bar), so neither comes again."""
+    ctx = SimpleNamespace(levels={}, snap=SimpleNamespace(staff=None))
+    person = {"staff_id": "x", "role_words": "Instructor · Lead", "state": "Working that day, free then",
+              "status": "Working that day, free then (adds hours)", "usual": "Usually works then", "hours_this_week": 8.8,
+              "week_of": datetime(2026, 12, 28).date()}
+    why = home_rail.why_words(ctx, person, 41.0)
+    assert why == "usually works then", why
+    assert home_rail.why_words(ctx, {**person, "week_of": None}, 41.0) == "usually works then"
+
+
 # ---------------------------------------------------------------------------
 # b. Other options opens Fill this booking with no way back to To do
 # ---------------------------------------------------------------------------

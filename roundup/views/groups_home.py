@@ -247,17 +247,13 @@ def _holds(ctx: ui.Context, held: pd.DataFrame) -> None:
 
 
 def week_conflicts(ctx: ui.Context, day: date) -> pd.DataFrame:
-    """This week's conflicts (from the day shown to Sunday: counts.this_week, the one 'this week', when it is there)
-    that touch a group booking."""
+    """This week's conflicts (from the day shown to Sunday: counts.this_week, the one 'this week') that touch a group
+    booking."""
     v = home.home_conflicts(ctx, False)
     if v.empty:
         return v
-    try:
-        from .. import counts
-    except ImportError:
-        counts = None
-    shared = getattr(counts, "this_week", None)
-    day, sunday = shared(day) if shared is not None else (day, day + timedelta(days=6 - day.weekday()))
+    from .. import counts
+    day, sunday = counts.this_week(day)
     groups = ui.in_range(ctx.events, day, sunday)
     ids = set(groups.loc[groups["event_type"].isin(C.GROUP_EVENT_TYPES), "event_id"])
     v = v[(v["date"] >= day) & (v["date"] <= sunday)]

@@ -171,12 +171,18 @@ def test_someone_added_in_roundup_to_cover_makes_it_whole_and_the_conflict_stays
 
 
 def test_a_draft_cover_is_seen_by_planners_only():
-    """A draft fills the lesson for those who see drafts (planners); everyone else still sees it uncovered."""
+    """A draft cover is seen by those who see drafts (planners), and the lesson still has no instructor until it is
+    published (docs/DECISIONS.md 43: rule need_publish, "publish it on Assignments"); asked without drafts, the
+    draft is what covers it. Everyone else still sees it uncovered, on time off."""
     df = events(lesson(staff=["pat"], event_id="a"))
     draft = [{"id": 1, "event_id": "a", "kind": "staff", "value": "sam", "status": "draft", "replaces": ""}]
     p = plans(approved("pat"), assignments=draft)
-    assert status(by_id(planning.merge(df, p, team()))["a"]).key == READY
-    assert status(by_id(planning.merge(df, p.published_only(), team()))["a"]).key == NO_INSTRUCTOR
+    planners = by_id(planning.merge(df, p, team()))["a"]
+    st = status(planners)
+    assert (st.key, st.rule_id, st.detail) == (NO_INSTRUCTOR, readiness.DRAFT_RULE, readiness.DRAFT_ONLY)
+    assert readiness.status_of(planners, {"vic"}, drafts=False).key == READY
+    others = status(by_id(planning.merge(df, p.published_only(), team()))["a"])
+    assert (others.key, others.rule_id, others.detail) == (NO_INSTRUCTOR, "need_instructor", ONE)
 
 
 def test_a_preview_keeps_the_time_off_already_approved(monkeypatch):

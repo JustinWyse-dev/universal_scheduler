@@ -53,15 +53,10 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import avail, data, fixfirst, icons, overview, planning, readiness, rules, rulesettings, todo, ui
+from .. import avail, counts, data, fixfirst, icons, overview, planning, readiness, rules, todo, ui
 from .. import config as C
 from .. import needs as needs_mod
 from . import center_home, changed, chips, day_panel, home, home_rail, programs, team_day
-
-try:  # the counts package's (Wave 16): every count of a day's conflicts reads it; Home's own until it lands
-    from .. import counts
-except ImportError:
-    counts = None
 
 PAGE = home.PAGE  # the same page: every click and Details go through Home's own name
 ROLES = ("Program manager", "Leadership")
@@ -349,16 +344,10 @@ def program_conflicts(ctx: ui.Context, program: str) -> pd.DataFrame:
     found = home.home_conflicts(ctx, whole=True)
     if found.empty:
         return found
-    opener = getattr(counts, "open_conflicts", None) if counts is not None else None
-    if opener is not None:
-        try:  # the count Conflicts and the menu make for the same scope (counts.py, Wave 16)
-            kept = opener(found, ctx.by_id, ctx.snap.staff, first=ctx.first_day, last=ctx.last_day,
-                          programs=[program])
-            return found[found["key"].isin(set(kept["key"]))] if kept is not None and not kept.empty else found.iloc[0:0]
-        except Exception:  # noqa: BLE001 - an older counts: as Conflicts matches them below
-            pass
-    keep = [program in rulesettings.hit_departments(v, ctx.by_id, ctx.snap.staff) for v in found.to_dict("records")]
-    return found[keep]
+    # The count Conflicts and the menu make for the same scope (counts.open_conflicts).
+    kept = counts.open_conflicts(found, ctx.by_id, ctx.snap.staff, first=ctx.first_day, last=ctx.last_day,
+                                 programs=[program])
+    return found[found["key"].isin(set(kept["key"]))]
 
 
 def _lens(ctx: ui.Context, program: str) -> ui.Context:
@@ -437,17 +426,8 @@ def no_instructor(ctx: ui.Context, day_live: pd.DataFrame) -> list[dict]:
 
 def draft_only(ctx: ui.Context, ev: dict) -> bool:
     """A lesson whose only instructor is in a draft: for the roles that plan it still needs one ('(1 with a draft)',
-    counts.draft_only; skidays.needs_instructor until it lands)."""
-    if not ctx.can("publish"):
-        return False
-    fn = getattr(counts, "draft_only", None) if counts is not None else None
-    try:
-        if fn is not None:
-            return bool(fn(ev, volunteer_ids=ctx.volunteer_ids))
-        from .. import skidays
-        return skidays.needs_instructor(ev, volunteer_ids=ctx.volunteer_ids) == "draft"
-    except Exception:  # noqa: BLE001 - a booking that can't be judged: as its status says
-        return False
+    counts.draft_only; readiness gives it No instructor too)."""
+    return ctx.can("publish") and counts.draft_only(ev, volunteer_ids=ctx.volunteer_ids)
 
 
 def open_needs(ctx: ui.Context, day: date, day_live: pd.DataFrame) -> list[dict]:
@@ -628,7 +608,8 @@ def week_rows(ctx: ui.Context, day: date, program: str, violations: pd.DataFrame
         return kept[1]
     progs = None if program == WHOLE else [program]
     rows = overview.week(ctx.snap.events, ctx.statuses, violations, monday, programs=progs,
-                         volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
+                         volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff,
+                         spots=todo.ski_shifts(ctx, monday, monday + timedelta(days=6)))
     for row in rows:
         d = row["day"]
         lines = overview.program_lines(ctx.snap.events, ctx.statuses, violations, d, progs,
@@ -816,7 +797,7 @@ def chip_row(ctx: ui.Context, program: str, day: date, open_conf: pd.DataFrame) 
         return chips.summed(todo.program_lines(ctx, day, open_conf, whole=True),
                             conflicts=overview.day_conflicts(open_conf, day))
     rows = overview.program_lines(ctx.snap.events, ctx.statuses, open_conf, day, [program],
-                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
+                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, spots=todo.ski_shifts(ctx, day))
     return rows[0] if rows else chips.summed([], program)
 
 
@@ -887,7 +868,8 @@ def render(ctx: ui.Context) -> None:
         items = fixfirst.items(ctx, day, scope=fixfirst.PROGRAM, program=program, events=events)
         pins = fixfirst.pins(items)
         nxt = overview.program_lines(ctx.snap.events, ctx.statuses, open_conf, day + timedelta(days=1), [program],
-                                     volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
+                                     volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff,
+                                     spots=todo.ski_shifts(ctx, day + timedelta(days=1)))
         tomorrow = nxt[0] if nxt else None
         scope_ids = set(events["event_id"])
         # Only where a ski lesson's Salesforce copy was folded: a Recreation session folding its twin says nothing.

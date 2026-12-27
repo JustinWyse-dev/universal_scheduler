@@ -78,7 +78,7 @@ def test_whos_working_says_every_booking_in_full_with_its_time_and_each_name_ope
     words = _text(out)
     for when, title in rows[0]["on"]:  # every title whole, each on a line with its start time
         assert f"{when} {title}" in words
-    assert "10:30 AM– 6:30 PM" in words and "5.25 hours" in words and "1 hour" in words
+    assert "10:30 AM– 6:30 PM" in words and "5¼ hours" in words and "1 hour" in words
     assert f"10:30{ui.NBSP}AM–<wbr>6:30{ui.NBSP}PM" in out  # the hours may wrap after their dash, never in a time
     # One department for everyone: nothing says it, since it would say the same thing on every row.
     assert "Department" not in out and "department" not in _text(out).lower()
@@ -97,15 +97,15 @@ def test_whos_working_says_every_booking_in_full_with_its_time_and_each_name_ope
 
 
 def test_home_draws_whos_working_as_that_list_and_opens_a_persons_day(monkeypatch):
-    at = open_as(monkeypatch, "home", PM, {"day": SAT.isoformat()}, view_depts=["Recreation"])
-    assert errors(at) == []
+    # Whole center keeps Who's working (one program's Team day shows the same people, so it has none).
+    at = open_as(monkeypatch, "home", LEAD, {"day": SAT.isoformat()})
+    assert errors(at) == [] and at.session_state["home_view"] == "By program"  # Whole center's first picture
     assert not [d for d in at.dataframe if "Scheduled on" in list(d.value.columns)]  # no canvas table
     [board] = [m.value for m in at.markdown if "rb-working" in m.value]
     assert "Scheduled on" in board and board.count("class='rb-who'") >= 3
-    assert home.WORKING_HINT in [c.value for c in at.caption]
+    assert home.WORKING_HINT_PLANNER in [c.value for c in at.caption]
+    assert home.WORKING_HINT.startswith("Click a person")
     # Time blocks draw their own clickable grid on the same page: one click handler for both, so no clash.
-    at = open_as(monkeypatch, "home", LEAD, {"day": SAT.isoformat()})
-    assert errors(at) == [] and at.session_state["home_view"] == "By program"  # Whole center's first picture
     at.segmented_control(key="home_view").set_value("Time blocks").run()
     assert errors(at) == [] and at.session_state["home_view"] == "Time blocks"
     assert any("rb-overlay" in str(m.value) for m in at.markdown)
@@ -123,15 +123,18 @@ def test_switching_homes_view_keeps_the_tabs_under_it_in_place(monkeypatch):
     """Leadership's Time blocks to Timeline moved what's under the day up and down (layout shift 0.68 at
     1366x768): each view drew a different number of things, so the tabs under it came at another place in the
     page and were drawn anew. The day is one box now, whatever view is in it, and the box keeps its last height
-    until the new view is drawn (ui._theme_marker's hold watches it go stale and come back)."""
-    def tabs_at(view: str) -> tuple:
+    until the new view is drawn (ui._theme_marker's hold watches it go stale and come back). The tabs became quiet
+    links with their counts (Vehicles & rooms, Team availability): they keep their place the same way."""
+    def links_at(view: str) -> tuple:
         at = open_as(monkeypatch, "home", PM, {"day": SAT.isoformat()}, view_depts=["Recreation"], home_view=view)
         assert errors(at) == [] and at.session_state["home_view"] == view
-        found = list(_paths(at.main, lambda b: getattr(b, "type", "") == "tab_container"
-                            and "Who's working" in [getattr(t, "label", "") for t in b.children.values()]))
+        found = list(_paths(at.main, lambda b: str(getattr(b, "key", "") or "") == "home_under_links"))
         assert len(found) == 1, view
+        labels = [str(p.proto.label) for p in at.main.get("page_link")]
+        assert any(x.startswith("Vehicles & rooms: ") for x in labels), labels
+        assert any(x.startswith("Team availability: ") for x in labels), labels
         return found[0]
-    assert len({tabs_at(view) for view in home.VIEWS}) == 1
+    assert len({links_at(view) for view in home.VIEWS}) == 1
     js = ui._theme_marker()
     assert home.DAY_BOX.startswith("rb_hold_") and "[data-stale=\"true\"]" in js
     assert "attributeFilter: ['data-stale']" in js
@@ -334,7 +337,7 @@ def test_assign_and_publish_says_what_it_did_in_the_pop_up_in_one_run(monkeypatc
     assert len(db.rows("assignments")) == before + 1 and db.rows("assignments").iloc[-1]["status"] == store.PUBLISHED
     assert at.session_state["_rb_assign"]["event_id"] == ev["event_id"]  # the pop-up stays, saying so
     [box] = at.get("dialog")
-    assert any("Assigned:" in m.value for m in box.markdown)
+    assert any("rb-fill-done" in m.value and "Filled" in m.value for m in box.markdown)  # "✓ Filled · …"
     assert at.selectbox(key=f"{form}-who").value is None  # nothing picked: nothing to add twice
     # Said there only, not at the top of the page behind the pop-up.
     assert sum("rb-done" in m.value for m in at.markdown) == sum("rb-done" in m.value for m in box.markdown) == 1
@@ -344,8 +347,11 @@ def test_assign_and_publish_says_what_it_did_in_the_pop_up_in_one_run(monkeypatc
 # Assignments > Duties: said under the list, where the buttons were; no "Publish 0 drafts"
 # ---------------------------------------------------------------------------
 def _ctx_for(db) -> SimpleNamespace:
+    """A stand-in context: the store, the role, its rights and what Roundup keeps (no bookings: each published draft
+    is then said in the plain words, "Published 1 duty")."""
     return SimpleNamespace(store=db, view=SimpleNamespace(role=PM), snap=SimpleNamespace(mode="sample"),
-                           can=lambda right: store.can(PM, right))
+                           can=lambda right: store.can(PM, right), plans=planning.Plans.from_store(db), by_id={},
+                           staff_name=lambda staff_id: str(staff_id))
 
 
 def test_publish_and_remove_on_duties_say_what_they_did_under_the_list(monkeypatch):
@@ -536,7 +542,7 @@ def test_home_counts_volunteers_under_whos_working_and_names_none(monkeypatch):
     assert errors(at) == []
     [board] = [m.value for m in at.markdown if "rb-working" in m.value]
     assert "Volunteers aren't listed here. 3 have time" in _text(board) and ">volunteer<" not in board
-    assert home.WORKING_HINT in [c.value for c in at.caption]
+    assert home.WORKING_HINT_PLANNER in [c.value for c in at.caption]
 
 
 def test_assign_and_publish_keeps_undo_only_when_it_closed_no_offer(monkeypatch, reruns):

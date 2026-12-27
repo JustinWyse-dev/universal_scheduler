@@ -214,9 +214,10 @@ def test_about_the_data_lists_the_ski_rules_with_their_labels(monkeypatch, sampl
     assert errors(at) == []
     table = _rules_table(at).set_index("Rule")
     row = table.loc["AUD-01 · Booked in Salesforce, not on the ski sheet"]
-    # The program in full with its code (ui.program_words): never a code alone on screen (tests/test_words.py).
+    # The program in full (ui.program_words): never a code on screen (tests/test_words.py), the owner's Dec 23, 2026
+    # "names everywhere".
     assert (row["Source"], row["Exception approved by"], row["Programs"]) == (
-        SKI_SOURCE, "Program manager", "Ski & Snowboard Lesson (SKI)")
+        SKI_SOURCE, "Program manager", "Ski & Snowboard Lesson")
     assert table.loc["SKI-PREF-03 · Equipment lessons shared out over the week", "Numbers"] == "weekly equipment max 0"
     assert "Deer Valley instructor change needs a call" in table.index  # a rule without a label keeps its name
     [box] = [e for e in at.main.expander if e.label == health.ADMIN]

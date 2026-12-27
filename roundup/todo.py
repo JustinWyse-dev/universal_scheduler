@@ -687,9 +687,10 @@ def _not_over(events: pd.DataFrame, now: datetime, days: int) -> pd.DataFrame:
 def _nobody_on(ev, st) -> bool:
     """Nobody to teach it or nobody on it: "No instructor", or a duty or shift with nobody on it, which reads "Needs 1
     staff" (counts.duty_needs_staff: orange, never "No instructor"); one short of more staff ("Needs 1 more staff") has
-    someone on it."""
+    someone on it. A lesson whose only instructor is in a draft (readiness.DRAFT_RULE) has someone: its row is the
+    drafts' "Publish"."""
     if st.key == readiness.NO_INSTRUCTOR:
-        return True
+        return st.rule_id != readiness.DRAFT_RULE
     return (st.rule_id == "need_staff" and "more staff" not in st.label
             and counts.duty_needs_staff(ev, st.key, st.rule_id))
 

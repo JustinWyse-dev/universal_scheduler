@@ -154,7 +154,8 @@ class ExportBookings(_Bookings):
     def __init__(self, path: Path):
         path = Path(path)
         df = pd.read_csv(path, dtype=str, keep_default_na=False)
-        as_of = datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="minutes")
+        from ..data import utah_time  # data imports the Salesforce readers, so not at the top
+        as_of = utah_time(path.stat().st_mtime).isoformat(timespec="minutes")  # Utah's clock, not the server's
         super().__init__("export", _shaped(df), frozenset(c for c in OPTIONAL if c in df.columns), as_of)
 
 

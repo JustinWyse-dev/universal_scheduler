@@ -130,7 +130,7 @@ def needs_instructor(ev, away=None, volunteer_ids=None, *, off=None) -> str:
         only_drafts = 0 < left <= len(mine)
     else:
         vols = frozenset(str(v) for v in (volunteer_ids or ()))
-        if readiness.status_of(ev, vols, away).key == NO_INSTRUCTOR:
+        if readiness.status_of(ev, vols, away, drafts=False).key == NO_INSTRUCTOR:
             return NONE
         marked = set(away_mod.who(ev))
         days = _days_of(ev) if away is not None else []

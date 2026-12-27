@@ -360,31 +360,6 @@ def test_lodge_and_groups_count_lines_say_a_number_and_a_few_words(monkeypatch, 
 
 
 # ---------------------------------------------------------------------------
-# Vehicles & rooms: cards of one height that wrap rather than squeeze
-# ---------------------------------------------------------------------------
-def test_vehicles_and_rooms_cards_are_one_height_and_wrap(monkeypatch):
-    # Home's Vehicles & rooms tab (a program manager's and Leadership's; Lodge & operations' Home is its resource day).
-    at = run_page(monkeypatch, "home", "Leadership")
-    assert errors(at) == []
-    [grid] = [g for g in at.grid if g.key == "home_vr"]
-    assert grid.column_count == 3 and grid.wrap is True  # three side by side, fewer where they don't fit
-    assert grid.border is True  # each card is a bordered cell, and the cells in a row are one height
-    assert grid.min_column_width == home.RESOURCE_CARD_PX  # default text size
-    cards = [grid.children[i] for i in sorted(grid.children)]
-    assert len(cards) == 3
-    assert "in use" in _texts(cards[0]) and "Rooms" in _texts(cards[1]) and "rooms booked" in _texts(cards[2])
-
-
-def test_a_card_needs_more_room_with_larger_text(monkeypatch):
-    from roundup import ui
-    monkeypatch.setattr(ui, "text_scale", lambda: 1.5)
-    at = run_page(monkeypatch, "home", "Leadership")
-    assert errors(at) == []
-    [grid] = [g for g in at.grid if g.key == "home_vr"]
-    assert grid.min_column_width == round(home.RESOURCE_CARD_PX * 1.5)
-
-
-# ---------------------------------------------------------------------------
 # Time blocks: every cell names its block (a phone shows each row as a card)
 # ---------------------------------------------------------------------------
 def test_every_time_blocks_cell_names_its_block(monkeypatch):

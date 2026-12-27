@@ -186,29 +186,28 @@ def fit_words(ctx: ui.Context, person: dict, ev: dict | None = None) -> str:
 
 
 def why_words(ctx: ui.Context, person: dict, limit: float | None, ev: dict | None = None) -> str:
-    """fixes.why_line, less what the card already says (the role and level, the state, the hours: the bar says them):
-    'usually works then'; '' when nothing is left."""
+    """fixes.why_line, less what the card already says (the role and level, the state, the hours: the bar says them,
+    in whichever week): 'usually works then'; '' when nothing is left. why_line writes the state in lower case after
+    the role, and a state the card shortens ('Working that day, free then (adds hours)') starts with its words."""
     said = {role_words(ctx, person, ev), state_words(person), str(person.get("status") or "")}
-    said |= {p.strip() for w in list(said) for p in w.split(" · ")}
+    said = {p.strip().lower() for w in said for p in w.split(" · ") if p.strip()}
     parts = [p.strip() for p in str(fixes.why_line(person, limit) or "").split(" · ")]
-    return " · ".join(p for p in parts if p and p not in said and "this week" not in p)
+
+    def repeats(part: str) -> bool:
+        low = part.lower()
+        return (low in said or any(low.startswith(s) for s in said if len(s) > 3)
+                or "this week" in low or "in the week of" in low)
+    return " · ".join(p for p in parts if p and not repeats(p))
 
 
 def _open_fill(rail: str, at: int, day_iso: str, event_id: str, kind: str = "staff", replaces: str = "",
                why: str = "", hit: str = "", pick: str = "") -> None:
     """Fill this booking from Fix first (a callback): fill.open_fill with back='' (Fix first isn't To do, so the
-    pop-up never offers 'Back to To do'), else the Assign pop-up with the same arguments. Remembers which item opened
-    it, so what the pop-up saves settles that item in place."""
-    from . import assign, fill
+    pop-up never offers 'Back to To do'). Remembers which item opened it, so what the pop-up saves settles that item in
+    place."""
+    from . import fill
     from .home import PAGE
-    opener = getattr(fill, "open_fill", None)
-    if opener is not None:
-        opener(event_id, kind, replaces, why, page=PAGE, pick=pick, hit=hit, back="")
-    else:
-        assign._open_assign(event_id, kind, replaces, why, page=PAGE, pick=pick, hit=hit)
-        entry = st.session_state.get(ui.ASSIGN)
-        if isinstance(entry, dict):
-            entry["back"] = ""
+    fill.open_fill(event_id, kind, replaces, why, page=PAGE, pick=pick, hit=hit, back="")
     st.session_state.setdefault(OPENED, {})[rail] = {"eid": str(event_id), "at": int(at), "day": day_iso}
 
 
@@ -240,7 +239,7 @@ def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str, 
     hours, limit = hours_of(ctx, person)
     reason = why_words(ctx, person, limit, ev)
     st.markdown(f"<div class='rb-ff-card'><span class='rb-ff-fit rb-ff-best'>{_words(fit_words(ctx, person, ev))}</span>"
-                f"<span class='rb-ff-hours'>{team_day.hours_html(hours, limit)}</span>"
+                f"<span class='rb-ff-hours'>{team_day.hours_html(hours, limit, fixes._week_words(person))}</span>"
                 + (f"<span class='rb-ff-fit'>{_words(reason[:1].upper() + reason[1:])}</span>" if reason else "")
                 + "</div>", unsafe_allow_html=True)
     if new is not None and not new.empty:
@@ -293,22 +292,14 @@ def _volunteers(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str)
 def due_words(ctx: ui.Context, hit: dict, today: date | None = None, now=None) -> str:
     """When a conflict has to be decided, as Conflicts says it: 'Decide by Wed Dec 16, 12:15 PM', or 'Decide now
     (due Wed Dec 16, 9:00 AM)' once that has passed."""
+    from . import conflicts
     today = today or ui.today(ctx)
     now = now or todo.now_for(ctx.snap.mode, ctx.default_day)
     try:
-        from . import conflicts
-        due = getattr(conflicts, "_due", None)
-        if due is not None:
-            _, text, overdue = due(hit, ctx, today, now)
-            return f"Decide now (due {text})" if overdue else f"Decide by {text}"
-    except Exception:  # noqa: BLE001 - a hit the page can't date: the rule's own date
-        pass
-    try:
-        d = rules.decide_by(hit, ctx.by_id, today, ctx.snap.staff)
-    except Exception:  # noqa: BLE001
+        _, text, overdue = conflicts._due(hit, ctx, today, now)
+    except Exception:  # noqa: BLE001 - a hit the page can't date: no line rather than a broken rail
         return ""
-    timed = rules.has_time(hit, ctx.by_id, today, ctx.snap.staff)
-    return f"Decide by {d:%a %b} {d.day}" + (f", {rules.fmt_time(d)}" if timed else "")
+    return f"Decide now (due {text})" if overdue else f"Decide by {text}"
 
 
 def _due_html(ctx: ui.Context, hit: dict) -> str:
@@ -425,15 +416,7 @@ def _done_line(ctx: ui.Context, found: dict, key: str) -> None:
         ev = ctx.by_id.get(found["eid"])
         if ev is None:
             return
-        block = getattr(fill, "done_block", None)
-        if block is None:
-            return
-        import inspect
-        params = list(inspect.signature(block).parameters)
-        if len(params) > 1 and params[1] in ("ev", "event"):
-            block(ctx, ev, found["done"], PAGE, f"ff-{key}", links=True)
-        else:  # fill's Wave 16 form: done_block(ctx, saved, *, key)
-            block(ctx, {**found["done"], "event_id": found["eid"]}, key=f"ff-{key}")
+        fill.done_block(ctx, ev, found["done"], PAGE, f"ff-{key}", links=True)
 
 
 def fix_first(ctx: ui.Context, day: date, items: list[fixfirst.Item], *, key: str = "home",

@@ -307,9 +307,10 @@ def _cover_card(ctx: ui.Context, ev: dict, staff_id: str) -> None:
         ui.subsection(ui.keep_together(f"{ev['title']} · {when(ev)}"))  # never "3:00 / PM–3:50 PM"
         kind = staffing_need(ev)
         if not kind:
-            names = ui.who(ev, ctx, short=True)["teach"]
-            st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}{html.escape(ui.keep_together(covered_words(names)))}"
-                        "</div>", unsafe_allow_html=True)
+            if fill.filled(eid) is None:  # covered before: who is on it now (a save here says it in its done line)
+                names = ui.who(ev, ctx, short=True)["teach"]
+                st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}"
+                            f"{html.escape(ui.keep_together(covered_words(names)))}</div>", unsafe_allow_html=True)
             fill.filled_block(ctx, ev, PAGE, heading=False)  # what a check under a name did, with Undo
             assign.show_said(ctx, form)
             return

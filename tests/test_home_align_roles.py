@@ -96,9 +96,10 @@ def test_a_shift_and_the_bookings_inside_it_are_one_ask():
     )
     groups = myday.day_groups(evs, "s1", TODAY)
     assert [g["ids"] for g in groups] == [["sh", "a", "b"], ["m"]]
-    assert groups[0]["words"] == "Your shift 8:30 AM\u20133:30 PM and the 2 lessons in it"
+    # counts.day_groups' words (the one way To do and My day say a person's day, tests/test_counts.py).
+    assert groups[0]["words"] == "your shift and 2 lessons" and groups[1]["words"] == "1 meeting"
     assert groups[0]["lead"] == "sh" and groups[1]["lead"] == "m"
-    assert myday.day_words(groups, evs) == "your shift and 2 lessons and 1 booking"
+    assert myday.day_words(groups, evs) == "your shift, 2 lessons and 1 meeting"
     assert myday.day_words(groups[:1], evs) == "your shift and 2 lessons"
     # Another day, or nobody's: nothing to ask.
     assert myday.day_groups(evs, "s1", TODAY + timedelta(days=1)) == []
@@ -242,11 +243,10 @@ def test_find_someone_opens_fill_with_back_to_to_do(monkeypatch):
     import streamlit as st
     state: dict = {}
     monkeypatch.setattr(st, "session_state", state)
-    monkeypatch.delattr(fill, "open_fill", raising=False)  # until fill's open_fill is there: the Assign pop-up
-    home.open_fill("e1", page=home.PAGE, back="todo")
+    home.open_fill("e1", page=home.PAGE, back="todo")  # fill.open_fill: the Fill pop-up, saying it came from To do
     assert state[assign.ASSIGN]["event_id"] == "e1" and state[assign.ASSIGN]["back"] == "todo"
     called = []
-    monkeypatch.setattr(fill, "open_fill", lambda *a, **k: called.append((a, k)), raising=False)
+    monkeypatch.setattr(fill, "open_fill", lambda *a, **k: called.append((a, k)))
     home.open_fill("e2", page=home.PAGE, back="todo")
     assert called and called[0][0][0] == "e2" and called[0][1]["back"] == "todo"
     # To do's own button passes it.

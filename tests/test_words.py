@@ -374,8 +374,8 @@ CODE = re.compile(r"(?<![\w-])(" + "|".join(CODES) + r")(?![\w-])")
 SETTING = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b"
                      r"|\b[\w.-]+\.(?:py|toml|csv|json|xlsx|db)\b|\broundup\.[a-z_]+|\bconfig\b"
                      r"|data/raw|data/sample|data_private|assets/|\.streamlit")
-# A code beside its program's name says what it is: "Snowshoeing (SS)" (ui.program_words, Details), and the
-# Calendar's "SS · Snowshoeing". So does one shown as an example of what to type into Find. The ski audit's labels
+# A code beside its program's name says what it is: the Calendar's "SS · Snowshoeing" ("Snowshoeing (SS)" too, though
+# ui.program_words no longer writes it). So does one shown as an example of what to type into Find. The ski audit's labels
 # (AUD-01 to AUD-12, SKI-PREF-01 to 03) are names of their own and never match CODE (unless the owner says no).
 NAMED = [form.format(code=code, name=p["name"]) for code, p in C.PROGRAMS.items()
          for form in ("{name} ({code})", "{code} · {name}")]
@@ -383,13 +383,14 @@ EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
 # Codes Roundup still writes on a page, each to be fixed with ui.program_words or roundup/words.py: (page, words beside
 # the code). The scan fails on an entry no page needs any more, so each comes off this list with its fix.
 # - ("calendar-cards", ""): the Calendar's cards (the event list calendar_view hands its calendar component) still say
-#   "Offsite · DV" (readiness.place, the lead's L1a) and other codes: calendar package, Wave 17.
+#   a booking's own title with its code ("AR - Morning Group"): calendar package, Wave 17.
 # - (page, PLACEHOLDER): a picker on that page still shows Streamlit's own "Choose options" or "Choose an option"
-#   (Dec 26, 2026: the Calendar's More filters, Conflicts' Rules, Staff & hours' Department and Role, Prepare files'
-#   Blackout days, My availability's dates you can't make it), for each page's own package to give words of its own.
+#   (Dec 26, 2026: the Calendar's More filters, Staff & hours' Department and Role, Prepare files' Blackout days, My
+#   availability's dates you can't make it), for each page's own package to give words of its own. Conflicts' Rules
+#   picker says its own words since Wave 16.
 PLACEHOLDER = "Choose options"
 NOT_YET: set[tuple[str, str]] = {("calendar-cards", ""),
-                                 *((page, PLACEHOLDER) for page in ("calendar", "conflicts", "staff", "prepare",
+                                 *((page, PLACEHOLDER) for page in ("calendar", "staff", "prepare",
                                                                     "my-availability"))}
 # Streamlit's own words in an empty picker ("Choose options", "Choose an option"): a picker says what it picks.
 STREAMLIT_PLACEHOLDERS = ("Choose options", "Choose an option", "Choose or add options", "Choose or add an option")
@@ -538,10 +539,11 @@ def test_the_scan_finds_codes_and_setting_names_and_leaves_names_alone():
                         "<table><tr><td>AR</td><td>OC</td></tr></table>") == ["Ready AR OC"]
 
 
-def test_program_words_name_each_program_in_full_with_its_code_once():
-    assert ui.program_words(["CY", "MTB"]) == "Cycling (CY) and Mountain Biking (MTB)"
-    assert ui.program_words(["PS", "WS", "OC"]) == "Paddle Sports (PS), Water Sports (WS) and Outdoor Climbing (OC)"
-    assert ui.program_words(["SSH"]) == "Snowshoeing (SS)" and ui.program_words(["*"]) == "Every program"
+def test_program_words_name_each_program_in_full_never_its_code():
+    """Names everywhere (owner, Dec 23, 2026): a rule's or a pool's programs in full, never the code beside them."""
+    assert ui.program_words(["CY", "MTB"]) == "Cycling and Mountain Biking"
+    assert ui.program_words(["PS", "WS", "OC"]) == "Paddle Sports, Water Sports and Outdoor Climbing"
+    assert ui.program_words(["SSH"]) == "Snowshoeing" and ui.program_words(["*"]) == "Every program"
     assert ui.program_words(["XYZ"]) == "XYZ" and ui.program_words([]) == ""
 
 

@@ -81,7 +81,7 @@ def _offer_section(ctx: ui.Context, need: dict) -> None:
     if ev is None or not rstore.can_offer(ctx.view.role, kind):
         return
     # A program manager's or Leadership's volunteer spot goes out only with the volunteer team's yes: they ask.
-    ui.section("Ask the volunteer team" if rstore.needs_sign_off(ctx.view.role, kind) else "Offer it to people")
+    ui.section("Volunteer spots" if rstore.needs_sign_off(ctx.view.role, kind) else "Offer it to people")
     offer.offer_form(ctx, ev, kind, int(need.get("count") or 1), key=f"offer-{ui.wkey(need['event_id'], kind)}")
 
 
@@ -110,7 +110,10 @@ def _open_form_on(ctx: ui.Context, form: str, event_id: str, staff_id: str) -> N
     st.session_state[f"{form}-who"] = staff_id
 
 
-RANKED = [*needs_mod.FREE_COLUMNS, "why", "rank", "best"]  # fixes.rank_people's people, as a table
+# fixes.rank_people's people, as a table: with their role in words, level and tier, whether they only assist, where
+# they are, and their hours against their limit in the booking's week (the rows say them as the Assign pop-up does).
+RANKED = [*needs_mod.FREE_COLUMNS, "why", "rank", "best", "level", "tier", "role_words", "assists", "state", "hours",
+          "limit", "week_of"]
 
 
 def ranked_free(ctx: ui.Context, ev, need: str = "staff") -> pd.DataFrame:
@@ -230,9 +233,10 @@ def _volunteer_body(ctx: ui.Context, need: dict) -> None:
     n = int(need.get("count") or 1)
     ui.subsection(ui.keep_together(f"{need['title']} · {start:%a %b} {start.day}, {rules.fmt_range(start, end)}"))
     if rstore.needs_sign_off(ctx.view.role, "volunteers"):  # the volunteer team decides what goes out (offer.py)
-        # The ask under it says who decides (offer._ask_form), so this says it once, not twice.
-        st.caption(f"{ui.plural(n, 'more volunteer')} needed. Ask the volunteer team here; HandsOn Connect stays the "
-                   "place volunteers sign up for everything else.")
+        # The pop-up's title and the button under it ask the team, and the ask says who decides (offer._ask_form):
+        # this only counts the spots.
+        st.caption(f"{ui.plural(n, 'spot')} open. HandsOn Connect stays the place volunteers sign up for everything "
+                   "else.")
     else:
         st.caption(f"{ui.plural(n, 'more volunteer')} needed. Volunteers free then (nothing else on, no time off) "
                    "can be asked here; HandsOn Connect stays the place volunteers sign up for everything else.")
@@ -445,11 +449,17 @@ def person_html(p: dict, levels: dict | None = None, brief: bool = False) -> str
                 f"<div class='rb-todo-text'><div class='rb-todo-title'>{ui.soft_breaks(html.escape(p['name']))}</div>"
                 f"<div class='rb-todo-meta'><span class='rb-todo-when'>"
                 f"{'Already at work' if p['status'] == needs_mod.AT_WORK else 'Free then'}</span></div></div></div>")
+    from .. import fixes
     level = (levels or {}).get(p["staff_id"], "")
     head = " · ".join(x for x in (p["name"], level) if x)
-    who = ", ".join(x for x in (str(p["role"] or "").capitalize(), str(p["department"] or "")) if x)
+    role = str(p["role"] or "").capitalize()
+    role = f"{role}{ui.NBSP}· assists" if p.get("assists") in (True,) else role  # an intern on a lesson assists
+    who = ", ".join(x for x in (role, str(p["department"] or "")) if x)
     dot = f"{ui.NBSP}· "  # each "·" stays with the words before it: no line of a row starts with one
-    facts = dot.join(x for x in (who, f"{p['hours_this_week']:g} h this week", p["usual"]) if x)
+    week_of = p.get("week_of")
+    hours = (fixes.hours_words(p) if week_of is not None and not (isinstance(week_of, float) and pd.isna(week_of))
+             else f"{p['hours_this_week']:g} h this week")  # the booking's week named, as the Assign pop-up says it
+    facts = dot.join(x for x in (who, hours, p["usual"]) if x)
     around = dot.join(x for x in (f"Before: {p['before']}" if p["before"] else "",
                                   f"After: {p['after']}" if p["after"] else "") if x)
     marks = [w for w, on in ((BEST_FIT, p.get("best") in (True,)), ("Said they can take it", p.get("hand") in (True,)))
@@ -845,9 +855,14 @@ def render(ctx: ui.Context) -> None:
     _offer_from_address(ctx)
     _cover_from_address(ctx)
     focus = st.session_state.get("needs_cover")
-    if focus:
-        st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>{html.escape(needs_mod.focus_line(focus))}"
-                    "</span></div>", unsafe_allow_html=True)
+    # Its own box, always drawn (rb_hold_: its height is kept while it is drawn again), so the tabs under it don't
+    # move when a pop-up opens and closes.
+    with st.container(key="rb_hold_needs_focus"):
+        if focus:
+            st.markdown(f"<div class='rb-note'>{icons.icon('needs')}<span>{html.escape(needs_mod.focus_line(focus))}"
+                        "</span></div>", unsafe_allow_html=True)
+        else:
+            st.empty()
     tabs = ["What needs people", "Who's free", "Volunteers"]
     # The volunteer team's own view opens first for them (and for anyone coming from Home's To do with
     # ?tab=volunteers), Who's free for anyone coming from Home's On duty with ?tab=free; the labels never change,

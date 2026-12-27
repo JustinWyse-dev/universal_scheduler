@@ -103,7 +103,7 @@ def label(key: str) -> str:
 
 
 def tag(key: str) -> str:
-    """The short program name each calendar card starts with ("Rec", "Equestrian"), so a card says
+    """The short program name each calendar card starts with ("Recreation", "Ski"), so a card says
     which program it belongs to in words, not only by its color."""
     cal = C.CALENDARS.get(key, C.CALENDARS["other"])
     return cal.get("tag", cal["label"])
