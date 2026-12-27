@@ -643,6 +643,9 @@ def test_a_vehicles_bookings_each_lead_with_their_day(monkeypatch, pinned, sampl
     import re
 
     from roundup.views import details
+
+    from .test_details_one import one_details
+    one_details(monkeypatch)  # the lead's L4 seam, until ui.py's Details is details.draw
     at = run_page(monkeypatch, "find", PM)
     assert errors(at) == []
     res = sample_snapshot.resources

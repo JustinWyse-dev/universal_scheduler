@@ -301,7 +301,7 @@ def _people_todo(ctx: ui.Context, ev, key: str, fit: bool) -> None:
     table = free.head(6)[["name", "status", "usual", "hours_this_week", "before", "after"]].rename(
         columns={"name": "Who", "status": "Where they are", "usual": "Weekly hours",
                  "hours_this_week": "Hours this week", "before": "Just before", "after": "Just after"})
-    drawn = ui.table_html(table, f"Free for {ev['title']}", "rb-free")
+    drawn = ui.table_html(table, f"Free for {ui.title_words(ev, ctx)}", "rb-free")
     first = f"data-label='Who'>{html.escape(ui.keep_together(str(table.iloc[0]['Who'])))}"
     drawn = drawn.replace(first, f"{first}<span class='rb-muted'>{ui.NBSP}· Best{ui.NBSP}fit</span>", 1)
     st.markdown(drawn, unsafe_allow_html=True)
