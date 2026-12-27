@@ -36,6 +36,20 @@ def sample_only(monkeypatch, tmp_path):
     monkeypatch.setattr(data, "mountain_now", lambda: NOW)  # never the real time of day
 
 
+def _every(monkeypatch):
+    """Prepare files for a program manager of every program (My programs empty: every change request shows; a
+    program manager with programs picked sees only theirs, tests/test_prepare_review.py)."""
+    from streamlit.testing.v1 import AppTest
+
+    from .test_pages import RUNNER
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "prepare")
+    at = AppTest.from_file(RUNNER, default_timeout=120)
+    at.session_state["view_role"] = PM
+    at.session_state["view_depts"] = []
+    at.run()
+    return at
+
+
 def _store(at):
     return at.session_state["_rb_store_sample"]
 
@@ -68,7 +82,7 @@ def _lines(db, target: str) -> list[str]:
 
 
 def test_making_the_file_sends_each_request_waiting_to_go_once(monkeypatch):
-    at = run_page(monkeypatch, "prepare", PM)
+    at = _every(monkeypatch)
     assert errors(at) == []
     db = _store(at)
     waiting = db.rows("change_requests")
@@ -103,7 +117,7 @@ def test_making_the_file_sends_each_request_waiting_to_go_once(monkeypatch):
 
 
 def test_done_in_salesforce_and_turned_down_close_a_request(monkeypatch):
-    at = _make(run_page(monkeypatch, "prepare", PM))
+    at = _make(_every(monkeypatch))
     db = _store(at)
     first, second = db.rows("change_requests").to_dict("records")[:2]
     _buttons(at, "Done in Salesforce")[0].click().run()
@@ -124,7 +138,7 @@ def test_done_in_salesforce_and_turned_down_close_a_request(monkeypatch):
 def test_send_again_puts_a_request_back_for_the_next_file(monkeypatch):
     """A file never uploaded, say: Send again puts its request under Waiting to go, and the next file carries
     that one only."""
-    at = _make(run_page(monkeypatch, "prepare", PM))
+    at = _make(_every(monkeypatch))
     db = _store(at)
     first, second = db.rows("change_requests").to_dict("records")[:2]
     _buttons(at, "Send again")[0].click().run()
@@ -145,7 +159,7 @@ def test_send_again_puts_a_request_back_for_the_next_file(monkeypatch):
 
 @pytest.mark.parametrize("role", ["Volunteer team", "Leadership"])
 def test_a_role_that_cant_send_change_requests_sees_none_of_it(monkeypatch, role):
-    at = _make(run_page(monkeypatch, "prepare", PM))
+    at = _make(_every(monkeypatch))
     assert set(_store(at).rows("change_requests")["status"]) == {crq.SENT}
     other = run_page(monkeypatch, "prepare", role)
     assert errors(other) == []
@@ -159,7 +173,7 @@ def test_the_second_click_of_a_double_click_makes_nothing_new(monkeypatch):
     """Check again and make the file, clicked twice before the page is drawn again: the second click arrives with
     the preview the first one made its file from, so it makes nothing new and keeps the download. A change request
     file would otherwise be refused (its requests were just sent) and its download dropped."""
-    at = _make(run_page(monkeypatch, "prepare", PM))
+    at = _make(_every(monkeypatch))
     made = at.session_state["_rb_made_cr"]
     at.session_state["_rb_make_cr"] = made["token"]  # what the second click's callback leaves (prepare._want_file)
     at.run()
@@ -182,7 +196,7 @@ def test_a_file_made_again_on_purpose_is_a_new_file(monkeypatch):
     assert errors(at) == []
     assert list(_store(at).rows("export_batches")["kind"]) == ["hoc", "hoc"]
 
-    at = _make(run_page(monkeypatch, "prepare", PM))
+    at = _make(_every(monkeypatch))
     db = _store(at)
     for _ in range(len(db.rows("change_requests"))):
         _buttons(at, "Send again")[0].click().run()

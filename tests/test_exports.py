@@ -274,7 +274,12 @@ def test_the_preview_shows_columns_in_words_and_the_file_never_changes():
     assert built.sha256() == before and list(built.rows.columns) == crq.COLUMNS
     assert list(built.rows["Field__c"]) == ["Capacity__c", "Instructor__c"]
     assert [c for c in shown.columns if "__c" in c] == [] and len(set(shown.columns)) == len(shown.columns)
-    assert list(shown.columns[:3]) == ["Type", "What it changes", "Record ID"] and "New value" in shown.columns
+    # What the file says first, its record numbers last; a time in words (tests/test_prepare_review.py: the lesson).
+    assert list(shown.columns[:3]) == ["Type", "What it changes", "Field"] and "New value" in shown.columns
+    assert shown.columns[-1] == "Record ID"
+    assert set(shown["Status"]) == {"Waiting to go"} and set(built.rows["Status__c"]) == {"Proposed"}  # in words
+    assert list(prepare.preview_frame(built.rows, ["Sample Session", "Sample Group"], "Booking").columns[:2]) == [
+        "Booking", "Type"]
     assert list(shown["Field"]) == ["Capacity", "Instructor"]
     assert list(shown["What it changes"]) == ["Salesforce offering"] * 2
     assert [prepare.header_words(c) for c in gomeddo.FORMAT_B] == ["Title", "Resource ID", "Starts", "Ends",
