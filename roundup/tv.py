@@ -354,11 +354,13 @@ def unmatched_offerings(events: pd.DataFrame, day: date) -> dict[str, tuple[int,
 
 # The ski board's bands, and how much of a page each takes. A band line weighs C.SKI_TV_BAND_LINE_ROWS of a lesson
 # row; a band takes max(1, ceil(lines x that)) rows of a page, and the page keeps C.SKI_TV_MIN_ROWS rows for lessons
-# where it can (`ski_bands`). Characters to a band's line, rounded down from views/tv.py's widths and type sizes, so a
-# long line counts as two: the red band's lines (the board's body size, beside its heading) hold 86 on a 16:9 screen
-# and 70 on the narrowest board that pages (just over 800 px wide, its type at the 16 px floor); the waitlist line,
-# across the board in smaller type, holds over 130, broken only between days.
-DAY_CHARS, WAIT_CHARS = 68, 110
+# where it can (`ski_bands`). Characters to a band's line, from views/tv.py's widths and type sizes, so a long line
+# counts as two: the red band's lines (the board's body size, beside its heading) hold 86 on a 16:9 screen and 70 on
+# the narrowest board that pages (just over 800 px wide, its type at the 16 px floor: "Tue Dec 29 · 3 lessons need an
+# instructor · AM 2, PM 1 · Deer Valley 1" is one line there); the waitlist line, across the board in smaller type,
+# holds over 130 (120 counted), broken only between days. A line the count misses only makes the rows a little
+# shorter (the page's grid shares out what the bands leave), never cut.
+DAY_CHARS, WAIT_CHARS = 70, 120
 
 
 def more_days(n: int) -> str:

@@ -1186,7 +1186,7 @@ def chooser(ctx) -> None:
     copy, and how to show it full screen on the TV. Draws into the container it is called in; writes nothing."""
     slugs = [s for s in ui.PROGRAM_SLUGS if C.CALENDARS.get(s, {}).get("group") == "Programs"]
     picked = st.multiselect("Only these programs", slugs, format_func=lambda s: ui.PROGRAM_SLUGS[s],
-                            key=CHOOSER_KEY, placeholder="Every program")
+                            key=CHOOSER_KEY, placeholder="Every program", select_all=False)
     lobby, ski = board_addresses(app_address(), picked)
     st.link_button(LOBBY_BUTTON, lobby, width="stretch")
     st.link_button(SKI_BUTTON, ski, width="stretch")

@@ -179,6 +179,33 @@ def test_the_ski_board_groups_lessons_by_start_and_place_and_twelve_in_four_grou
     assert tv.HEAD_UNITS < tv.LINE_UNITS < tv.ROW_UNITS  # a heading and a one-line row weigh less than a row
 
 
+def test_a_busy_ski_day_of_twelve_lessons_in_eight_groups_still_fits_one_page():
+    """A day like the sample's busiest: three lessons nobody teaches, each its own group, and nine more in five, under a
+    full red band (a day at Deer Valley, 70 characters, one line on the narrowest board that pages) and a waitlist of
+    three days and "+ 1 more day" (one line across the board): every lesson on one page, nothing summed up."""
+    nobody = dict(instructors=[], needs=True, staffing=tv.NEEDS_INSTRUCTOR)
+    rows = [_ski_row(0, "09:00", "Deer Valley", True, **nobody),
+            _ski_row(1, "09:30", C.SKI_DEFAULT_LOCATION, False, **nobody),
+            _ski_row(2, "13:00", C.SKI_DEFAULT_LOCATION, False, **nobody)]
+    for i, (start, where, offsite) in enumerate([("09:00", C.SKI_DEFAULT_LOCATION, False),
+                                                 ("09:30", C.SKI_DEFAULT_LOCATION, False),
+                                                 ("09:30", C.SKI_DEFAULT_LOCATION, False),
+                                                 ("09:30", "Canyons", True)] + [("13:00", C.SKI_DEFAULT_LOCATION,
+                                                                                 False)] * 4 + [
+                                                    ("13:00", "Deer Valley", True)], start=3):
+        rows.append(_ski_row(i, start, where, offsite))
+    days = [skidays.DayLine(DAY + timedelta(days=d), 3, {"AM": 2, "PM": 1}, {"DV": 1}, ("a", "b", "c"), 0)
+            for d in range(1, 9)]
+    assert len(skidays.line_words(days[0])) == 70
+    waitlist = [(DAY + timedelta(days=d), 2) for d in (3, 9, 13, 20)]
+    board = tv.Board(DAY, rows, [], ski=True, days=days, total=12, waitlist=waitlist)
+    assert len(tv.lineup(rows)) == 8
+    page = tv_view.board_html(board, as_of="", now=MORNING)
+    assert len(sections(page)) == 1 and "class='tv-rest" not in page
+    assert len(re.findall(r"<div class='tv-row tv-line", page)) == 12
+    assert "Lessons requested (waitlist):" in words(page) and "+ 5 more days" in words(page)
+
+
 def test_lessons_nobody_teaches_lead_the_ski_board_in_their_own_look():
     rows = [_ski_row(0, "09:00", C.SKI_DEFAULT_LOCATION, False),
             _ski_row(1, "12:30", "Canyons", True, instructors=[], needs=True, staffing=tv.NEEDS_INSTRUCTOR)]

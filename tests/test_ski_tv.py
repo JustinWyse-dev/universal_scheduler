@@ -369,12 +369,14 @@ def _plain(i: int) -> tv.Row:
 def _band_units(page: str) -> int:
     """What the bands take of a page, in sixteenths of a row (tv.ROW_UNITS), counted from what is drawn: the stale
     banner and the note under the clock a row each; the red band and the waitlist line what their lines take
-    (tv.band_units), a red band line a day (each fits one) and the waitlist line two at most."""
+    (tv.band_units), a red band line a day (each fits one) and the waitlist line, its label in it, one a
+    tv.WAIT_CHARS characters."""
     taken = tv.ROW_UNITS * sum(1 for mark in ("class='tv-stale'", "class='tv-note'", "class='tv-shifts'")
                                if mark in page)
     lines = len([x for x in red_band(page) if not x.startswith("+ ")])
     taken += tv.band_units(max(lines, 2) if any(x.startswith("+ ") for x in red_band(page)) else lines)
-    taken += tv.band_units(2) if wait_line(page) else 0
+    wait = wait_line(page)
+    taken += tv.band_units(-(-len(f"{tv.WAIT_LABEL} {wait}") // tv.WAIT_CHARS)) if wait else 0
     return taken
 
 
