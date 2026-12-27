@@ -395,7 +395,9 @@ def test_no_needs_attention_tab_and_the_print_page_has_one_h1_and_no_download(mo
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
     labels = [t.label for t in at.tabs]
-    assert [re.sub(r" \(.*\)$", "", x) for x in labels] == ["Conflicts", "Rules", "Holds & requests", "Does it match?"]
+    # Holds & requests moved to Groups & holds (Wave 20): Conflicts keeps its own tabs.
+    assert [re.sub(r" \(.*\)$", "", x) for x in labels] == ["Conflicts", "Rules", "Does it match?"]
+    assert not [x for x in labels if "Holds" in x]
     assert not [x for x in labels if "Needs attention" in x or "agenda" in x.lower()]
     assert at.button(key="conf_print").label == "Print for the meeting"
     at.button(key="conf_print").click().run()
@@ -409,6 +411,21 @@ def test_no_needs_attention_tab_and_the_print_page_has_one_h1_and_no_download(mo
     assert errors(at) == [] and h1s(at) == ["Conflicts"] and helps(at) == 1 and not at.download_button
     at.button(key="rb_conf_print_back").click().run()
     assert errors(at) == [] and at.tabs
+
+
+@pytest.mark.parametrize("role", [GROUPS, LODGE, LEAD])
+def test_the_roles_that_follow_holds_get_one_line_to_groups_and_holds(monkeypatch, role):
+    at = run_page(monkeypatch, "conflicts", role)
+    assert errors(at) == []
+    assert not [t for t in at.tabs if "Holds" in t.label]
+    [link] = [p for p in at.get("page_link") if p.proto.label == conflicts.HOLDS_LINK]
+    assert "cal=groups" in link.proto.query_string and "tab=holds" in link.proto.query_string
+
+
+def test_a_program_manager_gets_no_holds_line(monkeypatch):
+    at = run_page(monkeypatch, "conflicts", PM)
+    assert errors(at) == []
+    assert not [p for p in at.get("page_link") if p.proto.label == conflicts.HOLDS_LINK]
 
 
 def test_print_rows_are_my_programs_conflicts_yours_first(monkeypatch):

@@ -941,10 +941,29 @@ def _resource_hits(evs: list[dict], label: str, rule_id: str) -> list[Violation]
     # A program carried by a vehicle booking is judged through that booking only.
     trips = [e for e in evs if e["event_type"] == "vehicle"]
     evs = [e for e in evs if not any(same_trip(t, e) for t in trips)]
-    return [Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]),
+    return [_two_holds(a, b, label, rule_id) if _both_held(a, b, rule_id) else
+            Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]),
                       label, f"{label} is booked for {describe(a)} and {describe(b)}.", recommend_resolution(a, b))
             for a, b in _pairs(evs, lambda x, y: raw_overlap(x, y) and not same_trip(x, y)
                                and not same_booking(x, y) and not same_activity(x, y))]
+
+
+# Two holds or requests on one room or vehicle are a check, not a conflict: early holds may share a date until one
+# is confirmed. A hold against a confirmed booking stays a conflict.
+HELD_STATUSES = ("hold", "request")
+TWO_HOLDS_RULES = ("room_double_booked", "vehicle_double_booked")
+
+
+def _both_held(a, b, rule_id: str) -> bool:
+    return rule_id in TWO_HOLDS_RULES and a.get("status") in HELD_STATUSES and b.get("status") in HELD_STATUSES
+
+
+def _two_holds(a, b, label: str, rule_id: str) -> Violation:
+    kinds = {a.get("status"), b.get("status")}
+    head = "A hold and a request" if len(kinds) > 1 else "Two requests" if kinds == {"request"} else "Two holds"
+    return Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]), label,
+                     f"{head} on {label}, {_day(a['start'])}: {describe(a)} and {describe(b)}.",
+                     "Decide which to confirm, then release the other where it was booked.", severity="check")
 
 
 def check_vehicle_double_booking(events: pd.DataFrame, resources: pd.DataFrame) -> list[Violation]:

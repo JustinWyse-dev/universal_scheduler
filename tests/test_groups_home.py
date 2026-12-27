@@ -4,6 +4,7 @@ Invented bookings for the rows; the pages run in sample mode with data/raw/ poin
 pinned. Sample groups are never named here."""
 from __future__ import annotations
 
+import html
 import re
 from datetime import date
 
@@ -74,8 +75,67 @@ def test_the_count_line_and_the_holds_words():
     parts = groups_home.count_parts(ctx, DAY, groups_home.group_rows(ctx, DAY), held)
     assert [p["words"] for p in parts] == ["1 group", "2 holds to follow up, the first tomorrow"]
     assert parts[1]["ids"] == ["h2", "h1"]  # soonest first
-    assert groups_home.hold_words(held.iloc[1], DAY) == "Scout Troop · Mon Dec 21 · starts in 5 days"
+    # One hold, one wording (holds.words, as Groups & holds' Holds tab says it): how long it has stood (unknown
+    # here: no Date Scheduled line and no last change), then how soon it starts; whose and when on its own line.
+    assert groups_home.hold_words(held.iloc[1], DAY) == "\u25d0 On hold · starts in 5 days"
+    assert groups_home.hold_what(held.iloc[1]) == "Scout Troop · Mon Dec 21, 12:45 PM"
+    assert groups_home.hold_row(held.iloc[1], DAY)["next_step"] == "Confirm or release it on its Outlook calendar"
     assert groups_home.starts_words(DAY, DAY) == "starts today"
+
+
+def test_home_holds_take_holds_order_and_words_with_the_age_from_date_scheduled():
+    """Home's Holds to follow up keeps To do's window (todo.on_hold) and takes holds.order: within the 14 days every
+    hold is soon, so soonest first; a hold's age comes from its Date Scheduled line."""
+    ctx = _ctx(
+        ev("FTB - Scout Troop", start="2026-12-26 12:45", end="2026-12-26 14:00", status="hold", event_id="late",
+           notes="Date Scheduled: 11/16/2026"),
+        ev("NS - Transition Program", start="2026-12-18 09:00", end="2026-12-18 10:15", status="hold", event_id="soon",
+           notes="Staff: Rowan | Date Scheduled: 12/14/2026"),
+        ev("AR - Far Group", start="2027-01-20 09:00", end="2027-01-20 10:15", status="hold", event_id="far"),
+    )
+    held = groups_home.holds(ctx, DAY)
+    assert list(held["event_id"]) == ["soon", "late"]  # the one 35 days out is past To do's window
+    assert groups_home.hold_words(held.iloc[0], DAY) == "\u25d0 On hold 2 days · starts in 2 days"
+    assert groups_home.hold_words(held.iloc[1], DAY) == "\u25d0 On hold 30 days · starts in 10 days"
+    # The groups table on the hold's own day says the same words.
+    rows = groups_home.group_rows(ctx, date(2026, 12, 26))
+    page = groups_home.table_html(rows, date(2026, 12, 26), DAY)
+    plain = html.unescape(page).replace(ui.NBSP, " ").replace("\u2060", "")
+    assert "On hold 30 days · starts in 10 days" in plain
+
+
+def test_the_third_column_names_the_day_shown():
+    assert groups_home.columns(DAY, DAY)[2] == "Today"
+    assert groups_home.columns(date(2026, 12, 17), DAY)[2] == "Tomorrow"
+    assert groups_home.columns(date(2026, 12, 19), DAY)[2] == "Sat"
+    page = groups_home.table_html([], date(2026, 12, 19), DAY)
+    assert "<th scope='col'>Sat</th>" in page and ">Today<" not in page
+
+
+def test_a_lodge_stay_takes_the_group_and_head_count_from_the_plans_wording(monkeypatch):
+    """Lodge's one wording (programs.stay_words, the lodge-boards package): where the Big Picture plan names one group
+    that night, the stay is that group's, with its guests; a stay it can't name stays out of the groups."""
+    from roundup.views import programs
+    d = DAY.isoformat()
+    stay = ev("Lodge Room 202 · Program", start=f"{d} 00:00", end="2026-12-18 00:00", all_day=True,
+              event_type="lodge stay", rooms=["Lodge Room 202"], source="lodge", department="Lodge", event_id="stay",
+              code="")
+    other = ev("Lodge Room 203 · Non-Program", start=f"{d} 00:00", end="2026-12-17 00:00", all_day=True,
+               event_type="lodge stay", rooms=["Lodge Room 203"], source="lodge", department="Lodge",
+               event_id="guest", code="")
+    troop = ev("IC - Ski Club", start=f"{d} 10:30", end=f"{d} 11:45", event_id="ic")
+    words = {"stay": "Ski Club · 5 guests", "guest": "Guest"}
+    monkeypatch.setattr(programs, "stay_words", lambda s, plan: words[s["event_id"]], raising=False)
+    rows = {r["name"]: r for r in groups_home.group_rows(_ctx(troop, stay, other), DAY)}
+    assert set(rows) == {"Ski Club"}
+    assert rows["Ski Club"]["stay"] == "Lodge · 1 room · 2 nights · 5 guests"
+    # A group at the lodge with nothing else booked that day gets its own row, named from the plan.
+    rows = {r["name"]: r for r in groups_home.group_rows(_ctx(stay, other), DAY)}
+    assert set(rows) == {"Ski Club"} and rows["Ski Club"]["people"] == "5"
+    assert rows["Ski Club"]["today"] == [("All day", "Lodge stay")]
+    # Without the wording (before lodge-boards lands) a stay names a group only by its own title, as before.
+    monkeypatch.delattr(programs, "stay_words", raising=False)
+    assert groups_home.group_rows(_ctx(stay, other), DAY) == []
 
 
 # ---------------------------------------------------------------------------

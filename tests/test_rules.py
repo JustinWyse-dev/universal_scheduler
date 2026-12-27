@@ -314,6 +314,35 @@ def test_room_double_booked_but_areas_shared():
     assert len(hits) == 1 and hits[0].subject == "Board Room"
 
 
+def test_two_holds_on_one_room_are_a_check_and_a_hold_against_a_confirmed_booking_stays_a_conflict():
+    """Early holds may share a date until one is confirmed (Wave 20): a check, said as two holds, never a conflict.
+    The rule id and the subject stay; a hold against a confirmed booking is still a conflict."""
+    res = resources_df(("MPR2", "MPR2", "room"), ("V12", "Van 12", "vehicle"))
+    one = ev("AR - Scout Troop", start=f"{SAT} 10:00", end=f"{SAT} 12:00", rooms=["MPR2"], status="hold")
+    two = ev("TB - Therapy Group", start=f"{SAT} 11:00", end=f"{SAT} 13:00", rooms=["MPR2"], status="hold")
+    [hit] = rules.check_room_double_booking(events(one, two), res)
+    assert hit.rule_id == "room_double_booked" and hit.subject == "MPR2" and hit.severity == "check"
+    assert hit.message.startswith("Two holds on MPR2, Sat Dec 12:")
+    assert hit.recommendation == "Decide which to confirm, then release the other where it was booked."
+    asked = ev("TB - Therapy Group", start=f"{SAT} 11:00", end=f"{SAT} 13:00", rooms=["MPR2"], status="request")
+    [hit] = rules.check_room_double_booking(events(one, asked), res)
+    assert hit.severity == "check" and hit.message.startswith("A hold and a request on MPR2")
+    # A vehicle too.
+    vans = [ev(f"V12- {what}", start=f"{SAT} 09:00", end=f"{SAT} 11:00", event_type="vehicle", code="",
+               vehicles=["V12"], status="request") for what in ("Pickup", "Field trip")]
+    [hit] = rules.check_vehicle_double_booking(events(*vans), res)
+    assert hit.severity == "check" and hit.message.startswith("Two requests on Van 12")
+    # A hold against a confirmed booking stays a conflict, as it was.
+    sure = ev("TB - Therapy Group", start=f"{SAT} 11:00", end=f"{SAT} 13:00", rooms=["MPR2"])
+    [hit] = rules.check_room_double_booking(events(one, sure), res)
+    assert hit.severity == "conflict" and "is booked for" in hit.message
+    # Horses are not rooms or vehicles: two holds on one horse are still a conflict.
+    horses = [ev(f"EAL - {n}", equipment=["HORSE-01"], start=f"{WED} 13:00", end=f"{WED} 14:15", status="hold")
+              for n in ("One", "Two")]
+    [hit] = rules.check_horse_double_booking(events(*horses), resources_df(("HORSE-01", "Horse 1", "horse")))
+    assert hit.severity == "conflict"
+
+
 def test_lodge_rooms_all_day_overlap():
     a = ev("Lodge Room 202", start=f"{SAT} 00:00", end="2026-12-15 00:00", all_day=True, event_type="lodge stay",
            code="", rooms=["Lodge Room 202"])
