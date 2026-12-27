@@ -111,25 +111,55 @@ def test_due_dates_are_said_in_words_with_real_plurals():
 # A staff member's list
 # ---------------------------------------------------------------------------
 def test_a_staff_member_is_asked_for_availability_and_to_confirm_their_shifts():
+    """One row a day (owner question 2: staff confirm the day), each booking named with its program in words, and one
+    "Confirm all" for the days together, right after the first."""
     db = fresh()
     ask_for_january(db)
     found = todo.items(context(db, STAFF, "pat-ember"), now=NOW)
-    assert titles(found) == ["Confirm AR - Morning Group", "Confirm AR - Afternoon Group",
-                             "Send your availability for January", "Confirm 2 shifts next week"]
-    today, tomorrow, avail_, later = found
+    assert titles(found) == ["Confirm Archery · Morning Group", "Confirm all 4 days at once",
+                             "Confirm Archery · Afternoon Group", "Send your availability for January",
+                             "Confirm Archery · Monday Group", "Confirm Archery · Tuesday Group"]
+    today, every, tomorrow, avail_, mon, tue = found
     # Each fact once: the day in `when`, the hours and place in the detail.
     assert (today.when, today.urgency, today.action, today.event_ids) == ("today", 0, "confirm", ("today",))
     assert today.detail == "9:00 AM–11:00 AM · The Ranch"
     assert tomorrow.when == "tomorrow" and tomorrow.urgency == 1
     assert (avail_.when, avail_.page, avail_.label) == ("due Sat, Dec 19", "my-availability", "Send availability")
-    assert later.action == "confirm_all" and later.event_ids == ("mon", "tue") and later.count == 2
-    assert later.when == "first one Mon, Dec 21, 12:45 PM"
-    # Each fact once: the first one's day is in `when`, so the detail names it without its day.
-    assert later.detail == "AR - Monday Group; Tue, Dec 22 · AR - Tuesday Group"
-    assert todo.headline(found) == "You have 4 things to do. First: confirm AR - Morning Group, today."
+    assert (mon.when, mon.event_ids, tue.when) == ("Mon, Dec 21", ("mon",), "Tue, Dec 22")
+    assert every.action == "confirm_all" and every.event_ids == ("today", "tomorrow", "mon", "tue")
+    assert every.count == 4 and every.detail == "4 bookings, today to Tue Dec 22"
+    # The shortcut isn't a thing of its own: the headline counts the days and the availability.
+    assert todo.headline(found) == "You have 5 things to do. First: confirm Archery · Morning Group, today."
     # Someone else's list has none of Pat's things; Sky has one lesson tomorrow and the January request.
     assert titles(todo.items(context(db, STAFF, "sky-larch"), now=NOW)) == [
-        "Confirm AR - Sky Group", "Send your availability for January"]
+        "Confirm Archery · Sky Group", "Send your availability for January"]
+
+
+def test_a_staff_member_confirms_a_day_at_once():
+    """A day with a shift and two lessons inside it is one row, "Confirm Thu Dec 17: your shift and 2 lessons",
+    carrying all three; two such days add one "Confirm all" for both."""
+    db = fresh()
+
+    def day(d: str, tag: str) -> list[dict]:
+        return [ev("Front desk", start=f"{d} 08:00", end=f"{d} 13:00", event_type="staff shift", code="",
+                   staff=["pat-ember"], event_id=f"{tag}-shift"),
+                ev("AR - Early Group", start=f"{d} 08:30", end=f"{d} 09:30", staff=["pat-ember"],
+                   event_id=f"{tag}-early"),
+                ev("AR - Late Morning", start=f"{d} 11:00", end=f"{d} 12:00", staff=["pat-ember"],
+                   event_id=f"{tag}-mid")]
+
+    one = events(*day("2026-12-17", "thu"))
+    [row] = todo.items(context(db, STAFF, "pat-ember", evs=one), now=NOW)
+    assert row.title == "Confirm tomorrow: your shift and 2 lessons"
+    assert (row.action, row.event_ids, row.count) == ("confirm_all", ("thu-shift", "thu-early", "thu-mid"), 3)
+    assert (row.when, row.page, row.params) == ("first one 8:00 AM", "my", {"day": "2026-12-17"})
+    assert row.detail == "Front desk"  # the ask's lead: the lessons are inside the shift
+    two = events(*day("2026-12-17", "thu"), *day("2026-12-21", "mon"))
+    found = todo.items(context(db, STAFF, "pat-ember", evs=two), now=NOW)
+    assert titles(found) == ["Confirm tomorrow: your shift and 2 lessons", "Confirm all 2 days at once",
+                             "Confirm Mon Dec 21: your shift and 2 lessons"]
+    every = found[1]
+    assert every.action == "confirm_all" and len(every.event_ids) == 6 and every.count == 6
 
 
 def test_sending_availability_and_confirming_clear_the_list():
@@ -141,7 +171,7 @@ def test_sending_availability_and_confirming_clear_the_list():
         db.confirm_shift(STAFF, "pat-ember", "pat-ember", eid, store.CONFIRMED)
     ctx = context(db, STAFF, "pat-ember")
     assert todo.items(ctx, now=NOW) == []
-    assert todo.next_up(ctx, now=NOW) == "Next on your schedule: AR - Morning Group, today, 9:00 AM."
+    assert todo.next_up(ctx, now=NOW) == "Next on your schedule: Archery · Morning Group, today, 9:00 AM."
     # Sent and waiting for approval: the manager now has it to approve.
     manager = todo.items(context(db, PM, programs=["Recreation"]), now=NOW)
     approve = next(t for t in manager if t.key == "approve")
@@ -218,15 +248,15 @@ def test_cant_make_it_takes_the_person_off_and_the_manager_is_asked_to_find_some
     assert readiness.status_of(row).key == readiness.NO_INSTRUCTOR
     found = todo.items(ctx, now=NOW)
     ask = next(t for t in found if t.key == "declined-tomorrow-pat-ember")
-    assert ask.title == "Find someone else for AR - Afternoon Group"
+    assert ask.title == "Find someone else for Archery · Afternoon Group"
     assert ask.detail == "Pat E. can't make it · note: “I could take another shift that week”"
     assert (ask.action, ask.page, ask.params, ask.when) == ("assign", "assign", {"event": "tomorrow"},
                                                             "tomorrow, 12:45 PM")
     # Said once: not again as a group with no instructor (the open group still is).
-    assert titles(found).count("Find an instructor for AR - Open Group") == 1
+    assert titles(found).count("Find an instructor for Archery · Open Group") == 1
     assert not any("Afternoon" in t.title for t in found if t.key != ask.key)
     # Pat isn't asked to confirm it any more.
-    assert "Confirm AR - Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
+    assert "Confirm Archery · Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
     # Someone else put on it: done. (Or Pat can make it after all.)
     db.add("assignments", PM, "Sky on the afternoon group", event_id="tomorrow", kind="staff", value="sky-larch",
            status="published", created_by_role=PM)
@@ -243,11 +273,11 @@ def test_a_sub_is_asked_to_confirm_covering_for_someone():
     group = ctx.by_id["tomorrow"]
     assert group["staff"] == ["sky-larch"] and planning.UNCOVERED_TAG not in group["tags"]
     cover = next(t for t in todo.items(ctx, now=NOW) if t.key.startswith("cover-"))
-    assert cover.title == "Cover AR - Afternoon Group for Pat E."
+    assert cover.title == "Cover Archery · Afternoon Group for Pat E."
     assert (cover.action, cover.event_ids) == ("confirm", ("tomorrow",))
     # The day once (when), the hours once (detail).
     assert (cover.when, cover.detail) == ("tomorrow", "12:45 PM–2:00 PM · The Ranch · you're taking it over")
-    assert "Confirm AR - Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
+    assert "Confirm Archery · Afternoon Group" not in titles(todo.items(context(db, STAFF, "pat-ember"), now=NOW))
     # The manager isn't asked to find someone any more; once Sky confirms, Sky's item is done too.
     assert not any(t.key.startswith("declined-") for t in todo.items(context(db, PM, programs=["Recreation"]),
                                                                      now=NOW))
@@ -308,7 +338,7 @@ def test_someone_not_on_the_staff_list_is_someone_never_an_id():
            replaces="pat-ember", status="published", created_by_role=PM)
     cover = next(t for t in todo.items(context(db, STAFF, "sky-larch", staff=without_pat), now=NOW)
                  if t.key.startswith("cover-"))
-    assert cover.title == "Cover AR - Afternoon Group for someone"
+    assert cover.title == "Cover Archery · Afternoon Group for someone"
     assert not any("pat-ember" in f"{t.title} {t.detail}" for t in [*manager, cover])
     # On the staff list, they're named as before.
     assert todo._who(context(db, PM), "pat-ember", set()) == "Pat E."
@@ -383,7 +413,7 @@ def test_a_program_manager_sees_drafts_and_groups_with_no_instructor():
     drafts = next(t for t in found if t.key == "drafts")
     assert (drafts.title, drafts.when, drafts.page, drafts.params) == ("Publish 1 draft", "Mon, Dec 21", "assign",
                                                                        {"tab": "drafts"})
-    open_ = next(t for t in found if t.title == "Find an instructor for AR - Open Group")
+    open_ = next(t for t in found if t.title == "Find an instructor for Archery · Open Group")
     assert (open_.action, open_.params, open_.when) == ("assign", {"event": "open"}, "Fri, Dec 18")
     assert open_.detail == "9:00 AM–11:00 AM · The Ranch"  # the hours once, under the day
     # Another program's manager isn't asked about Recreation's groups.
@@ -406,13 +436,13 @@ def test_leadership_finds_someone_in_every_program_as_a_program_manager_does():
                     department="Equestrian", event_type="session", event_id="ride"))
     db.confirm_shift(STAFF, "sky-larch", "sky-larch", "ride", store.DECLINED)
     found = todo.items(context(db, LEAD, evs=evs, staff=crew), now=NOW)
-    assert titles(found) == ["Find someone else for HR - Sample Ride", "Find an instructor for AR - Open Group"]
+    assert titles(found) == ["Find someone else for HR - Sample Ride", "Find an instructor for Archery · Open Group"]
     for t in found:
         assert (t.action, t.page, t.label) == ("assign", "assign", "Find someone"), t.title
     assert found[1].params == {"event": "open"} and found[0].detail == "Sky L. can't make it"
     # A Recreation manager is asked about the Recreation group only.
     assert titles(todo.items(context(db, PM, programs=["Recreation"], evs=evs, staff=crew), now=NOW)) == [
-        "Find an instructor for AR - Open Group"]
+        "Find an instructor for Archery · Open Group"]
 
 
 def _hit(rule_id: str, day: date, ids: list[str], subject: str = "") -> dict:
@@ -461,7 +491,8 @@ def test_find_an_instructor_for_several_carries_their_ids_to_assignments():
 
 def test_a_conflict_someone_is_on_isnt_one_to_decide_and_review_opens_on_this_week():
     """"Decide 2 conflicts this week" counts what Conflicts' "To review" counts (not one someone said they're on), and
-    Review opens Conflicts on the same days (?mine=1&from=&to=, conflicts._from_address)."""
+    Review opens Conflicts on the same days: this week, today to Sunday (counts.this_week; ?range=week&mine=1, with
+    from and to for conflicts._from_address)."""
     db = fresh()
     evs = events(ev("AR - Sky Group", start="2026-12-17 09:00", end="2026-12-17 11:00", staff=["sky-larch"],
                     event_id="sky"),
@@ -481,7 +512,7 @@ def test_a_conflict_someone_is_on_isnt_one_to_decide_and_review_opens_on_this_we
 
     [item] = decide(hits)
     assert (item.title, item.count) == ("Decide 2 conflicts this week", 2)
-    assert item.params == {"mine": "1", "from": "2026-12-16", "to": "2026-12-22"}
+    assert item.params == {"range": "week", "mine": "1", "from": "2026-12-16", "to": "2026-12-20"}  # Wed to Sun
     on_it = hits.copy()
     on_it["review_state"] = ["in_hand", ""]  # someone said "I'm on it" about the first: not one to decide now
     [item] = decide(on_it)
@@ -519,7 +550,8 @@ def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeyp
     assert errors(home) == []
     [link] = [p for p in home.get("page_link") if "mine=1" in p.proto.query_string]
     query = {k: v[0] for k, v in parse_qs(link.proto.query_string).items()}
-    assert (query["from"], query["to"]) == (TODAY.isoformat(), (TODAY + timedelta(days=6)).isoformat())
+    assert query["range"] == "week"
+    assert (query["from"], query["to"]) == (TODAY.isoformat(), (TODAY + timedelta(days=6 - TODAY.weekday())).isoformat())
     said = re.search(r"Decide (\d+) conflicts? this week", _plain_text(home))
     assert said
     page = run_page(monkeypatch, "conflicts", PM, query)
@@ -578,7 +610,9 @@ def test_a_shift_today_comes_before_something_due_today():
            audience="instructors", department="Recreation", first_day=date(2027, 1, 4),
            last_day=date(2027, 1, 31), due_day=TODAY, status="open", created_by_role=PM)
     found = todo.items(context(db, STAFF, "pat-ember"), now=NOW)
-    assert titles(found)[:2] == ["Confirm AR - Morning Group", "Send your availability for January"]
+    # (The day rows' "Confirm all" shortcut follows the first day's row.)
+    assert titles(found)[:3] == ["Confirm Archery · Morning Group", "Confirm all 4 days at once",
+                                 "Send your availability for January"]
 
 
 def test_someone_who_cant_make_a_shift_comes_before_a_group_nobody_was_teaching():
@@ -618,7 +652,7 @@ def test_a_spot_a_volunteer_picked_up_is_next_on_their_schedule():
     db.add("assignments", PM, "Wren picked up a spot", event_id="sky", kind=store.VOLUNTEER, value="wren-vale",
            status="published", created_by_role=PM)
     ctx = context(db, VOL, "wren-vale")
-    assert todo.next_up(ctx, now=NOW) == "Next on your schedule: AR - Sky Group, tomorrow, 9:00 AM."
+    assert todo.next_up(ctx, now=NOW) == "Next on your schedule: Archery · Sky Group, tomorrow, 9:00 AM."
     # Nothing ahead: says where the schedule Roundup has stops, never "in the dates loaded".
     assert todo.next_up(context(fresh(), VOL, "wren-vale"), now=NOW) == "Nothing else booked through Tue Dec 22."
 

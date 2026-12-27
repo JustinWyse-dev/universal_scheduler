@@ -11,6 +11,8 @@ a row too, asked by nobody. Instructor and staff offers don't change, and offers
 - `rows(plans)`: the asks (Plans.offer_asks); `state(row, today)`: where one stands today (a set-aside counts only
   on its own day, then it waits again); `asks_by(plans, role)`: a role's own asks.
 - `words(row, n)`: where an ask stands, in the words Home's "Shifts you offered" and the offer pop-up show.
+- `heading(found)` and `count_words(found)`: the list's heading, "Urgent spots to offer (11)" (bookings), and the line
+  under it, "17 spots on 11 bookings".
 - `to_sign_off(...)`: the volunteer team's list (views/signoff.py, on its Home and Open needs' Volunteers tab):
   every ask still waiting, and Roundup's own suggestions, the spots short within needs.soon_days() days that nobody
   has offered, asked for or answered yet. It reads roundup/offers.py (imported inside it: offers imports the store,
@@ -100,6 +102,21 @@ def words(row, n: int = 0) -> str:
     if found == WITHDRAWN:
         return "Withdrawn"
     return "Asked · waiting for the volunteer team"
+
+
+def count_words(found: list[dict]) -> str:
+    """Under "Urgent spots to offer (N)" (N counts bookings: each row is one booking): how many spots they hold, '17
+    spots on 11 bookings' ('3 spots on 1 booking'), counts.spots_words; '' for none. Open needs' Volunteer spots say
+    it the same way."""
+    if not found:
+        return ""
+    from .counts import spots_words
+    return spots_words(sum(max(1, int(r.get("spots") or 1)) for r in found), len(found))
+
+
+def heading(found: list[dict]) -> str:
+    """'Urgent spots to offer (11)': N counts the bookings listed (count_words says the spots on them)."""
+    return f"Urgent spots to offer ({len(found)})"
 
 
 def _start(v) -> pd.Timestamp | None:

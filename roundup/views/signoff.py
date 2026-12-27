@@ -2,7 +2,8 @@
 (owner answer 1, Dec 22, 2026: the volunteer manager's Home shows what should be pushed out to everyone, each spot
 waiting for their final sign-off).
 
-`panel(ctx, key)` draws "Urgent spots to offer (N)" for a role with the "sign_off" right (only the volunteer team
+`panel(ctx, key)` draws "Urgent spots to offer (N)" (N bookings; the line under it counts their spots, "17 spots on 11
+bookings", signoffs.count_words) for a role with the "sign_off" right (only the volunteer team
 has it; anyone else gets nothing): on the volunteer team's Home (views/team_home.py), first under the toolbar, and
 on Open needs' Volunteers tab. It lists signoffs.to_sign_off: every ask a program manager or Leadership made that
 still waits, and Roundup's own suggestions (spots short within needs.soon_days() days that nobody has offered yet),
@@ -186,9 +187,13 @@ def panel(ctx: ui.Context, key: str, page: str = "") -> None:
             places[k] = seen[k]
     st.session_state.setdefault(SEEN, {})[key] = places
     with st.container(key=f"rb_hold_signoff_{key}"):
-        (ui.section if key == "home" else ui.subsection)(f"Urgent spots to offer ({len(found)})")
-        st.caption(f"Volunteers see a spot only once you approve it. Spots short within {ui.plural(soon, 'day')}, and "
-                   "spots a program manager or Leadership asked you to offer.")
+        listed = [r for r, _ in found]
+        (ui.section if key == "home" else ui.subsection)(signoffs.heading(listed))
+        # One line under it counts the spots on those bookings (N counts bookings), then how the list works.
+        spots_line = signoffs.count_words(listed)
+        st.caption((f"{spots_line}. " if spots_line else "")
+                   + f"Volunteers see a spot only once you approve it. Spots short within {ui.plural(soon, 'day')}, "
+                   "and spots a program manager or Leadership asked you to offer.")
         if not places:
             page_help.empty("No urgent spots to offer.",
                             f"Spots short within {ui.plural(soon, 'day')}, and spots a program manager asks you to "
