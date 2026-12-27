@@ -15,9 +15,19 @@ a program manager's own programs first. A staff member or volunteer Roundup can'
 nothing personal and never a list of staff: only UNMATCHED. Drafts show only to people who plan.
 
 A link opens someone's schedule for a role that plans: /my?person=<staff id>&day=<date>&span=day|week (the day
-panel's "Their day" and "Their week", views/day_panel.py). The address carries a staff id, never a name, and stays
-in the address while that person is shown, so the link reloads. A staff member or volunteer is always shown their
-own schedule, whatever the address says. "Show" picks one day, its week (Monday to Sunday) or two weeks.
+panel's "Their day" and "Their week", views/day_panel.py; Staff & hours' "Their week"). The address carries a staff
+id, never a name, and stays in the address while that person is shown, so the link reloads. A staff member or
+volunteer is always shown their own schedule, whatever the address says. "Show" picks one day, its week (Monday to
+Sunday) or two weeks. A fresh visit whose address has a day gone by opens on today and offers that day once
+(ui.current_day, ui.had_day_line), as Home does.
+
+Someone's schedule, a role that plans looking at someone: each option in the picker is "Sky L. · Instructor ·
+Recreation", and two tabs, Schedule and Availability (?tab=availability). Schedule opens on their week drawn like
+Home's Team day (day_panel's grid for each day shown), the week's hours in words ("8¾ of 40 h this week · days off
+Sat, Sun") and their answers counted ("✓ 4 confirmed · ? 3 not confirmed yet · ⚠︎ 1 conflict"); under each day's
+picture a row per booking with Confirm for them (answered for them, said "✓ Confirmed for Sky L.: Archery, Wed 10:30
+AM" with Undo), Can't make it, Mark Sky L. out (Someone called out) and Find cover (Fill this booking). No calendar
+file of someone else's. Availability is their My availability in the third person (my_availability.person_view).
 """
 from __future__ import annotations
 
@@ -30,8 +40,9 @@ import streamlit as st
 from .. import assistant
 from .. import config as C
 from .. import help as page_help
-from .. import icons, planning, rules, ui
+from .. import icons, myday, people, planning, rules, ui
 from ..ics import to_ics
+from .. import store as rstore
 from . import answer, assign
 
 PAGE = "my"
@@ -47,6 +58,9 @@ SPAN_SLUGS = {"day": DAY, "week": WEEK}
 SPAN_KEY = "my_span"
 ADDRESS_QP = "_rb_my_qp"  # the last ?person=&day=&span= read: only a new address counts (ui.current_day's way)
 STEP_NAMES = {DAY: ("Previous day", "Next day"), WEEK: ("Previous week", "Next week")}  # ui.BUTTON_NAMES: two weeks
+TABS = ("Schedule", "Availability")  # Someone's schedule (a role that plans looking at someone)
+TAB_KEY = "my_tabs"
+CONFIRMED_FOR = "_rb_my_confirmed"  # Confirm for them's last save: (words, answer id, store.saved_row, where)
 
 
 def pool(ctx: ui.Context) -> pd.DataFrame:
@@ -71,7 +85,7 @@ def _person(ctx: ui.Context) -> tuple[str, str] | None:
     staff = pool(ctx)
     if staff.empty:
         return None
-    names = dict(zip(staff["staff_id"], staff["name"] + " · " + staff["role"]))
+    names = option_labels(staff)
     if ui.role_plans(ctx.view.role):
         from_address(names)
     # Starts empty: a planner opens it to look someone up, so it asks whom rather than showing whoever comes
@@ -82,6 +96,20 @@ def _person(ctx: ui.Context) -> tuple[str, str] | None:
     if sid is None or sid not in names:
         return NOBODY
     return sid, ctx.staff_name(sid)
+
+
+def option_labels(staff: pd.DataFrame) -> dict[str, str]:
+    """{staff id: the picker's words}: "Sky L. · Instructor · Recreation" (first name and initial, role and program
+    in words). Two people whose words would read the same get their full names."""
+    def words(r: dict, full: bool) -> str:
+        role = str(r.get("role") or "")
+        bits = [str(r["name"]) if full else people.short_name(r["name"]), role[:1].upper() + role[1:],
+                str(r.get("department") or "")]
+        return " · ".join(b for b in bits if b and b != C.UNASSIGNED)
+    recs = staff.to_dict("records")
+    short = [words(r, False) for r in recs]
+    twice = {w for w in short if short.count(w) > 1}
+    return {str(r["staff_id"]): (words(r, True) if w in twice else w) for r, w in zip(recs, short)}
 
 
 # ---------------------------------------------------------------------------
@@ -107,11 +135,13 @@ def from_address(names: dict) -> None:
     if person not in names:
         return
     st.session_state["my_person"] = person
-    try:
-        ui.set_day(date.fromisoformat(day))
-        st.session_state["_rb_day_qp"] = day  # read here: ui.current_day needn't read it again
-    except ValueError:
-        pass
+    # The day is ui.current_day's to read (?day=): a link followed inside the session opens any day; a fresh visit
+    # to a day gone by opens on today and offers that day (ui.had_day_line), as Home does.
+    if day and day == st.session_state.get("_rb_day_qp"):
+        try:
+            ui.set_day(date.fromisoformat(day))  # the same address again (a link back): its day, as before
+        except ValueError:
+            pass
     st.session_state[SPAN_KEY] = SPAN_SLUGS.get(span.lower(), TWO_WEEKS)
 
 
@@ -416,23 +446,31 @@ def render(ctx: ui.Context) -> None:
             page_help.title(PAGE, "My schedule", shown="Someone's schedule")
         st.info(PICK, icon=":material/person_search:")
         return
+    planner = ctx.view.role not in PERSONAL  # Someone's schedule: a role that plans looking at someone
     day = ui.current_day(ctx)
-    span = st.session_state.setdefault(SPAN_KEY, TWO_WEEKS)  # "Show", below: read first, it sets the dates
+    # "Show", below: read first, it sets the dates. Someone's schedule opens on their week; a staff member's or
+    # volunteer's own on two weeks.
+    span = st.session_state.setdefault(SPAN_KEY, WEEK if planner else TWO_WEEKS)
     span = span if span in SPANS else TWO_WEEKS
     first, last = shown_range(day, span)
     if ui.role_plans(ctx.view.role):
         keep_address(staff_id, day, span)
     with head:
-        page_help.title(PAGE, "My schedule", shown=f"{name}'s schedule" if ctx.view.role not in PERSONAL else "")
-    step = SPANS[span]
-    for key, words in zip(("my_prev", "my_next"), STEP_NAMES.get(span, ())):
-        ui.name_button(key, words)  # the arrows' spoken names follow "Show" (ui.BUTTON_NAMES has two weeks)
-    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="my_toolbar"):
-        st.button("Today", key="my_today", on_click=ui.set_day, args=(ui.today(ctx),))
-        st.button("", key="my_prev", on_click=ui.shift_day, args=(-step,), icon=":material/chevron_left:")
-        st.button("", key="my_next", on_click=ui.shift_day, args=(step,), icon=":material/chevron_right:")
-        st.markdown(f"**{ui.keep_together(range_words(first, last))}**")
-        st.segmented_control("Show", list(SPANS), key=SPAN_KEY, required=True, label_visibility="collapsed")
+        page_help.title(PAGE, "My schedule", shown=f"{name}'s schedule" if planner else "")
+        ui.had_day_line(ctx, PAGE)  # a fresh visit to a day gone by opened on today: that day, once
+    if planner:
+        sched, avail_tab = _tabs()
+        with avail_tab:
+            if avail_tab.open:
+                _availability_tab(ctx, staff_id)
+        with sched:
+            if sched.open:
+                _toolbar(ctx, span, first, last)
+                _someone(ctx, staff_id, name, first, last, span)
+        ui.board_clicks(PAGE)  # once: a booking on the pictures (day_panel) opens Details
+        ui.show_details(ctx, PAGE)
+        return
+    _toolbar(ctx, span, first, last)
     events = mine(ctx, staff_id, first, last)
     _summary(ctx, events, staff_id, first, span_words(span))
     # On a phone, or with extra-large text, the side column goes under the days: beside them it's too narrow
@@ -442,8 +480,8 @@ def render(ctx: ui.Context) -> None:
     with main:
         ui.section("Day by day")
         if answer.can_answer(ctx, staff_id):
-            planner = "the volunteer team" if staff_id in ctx.volunteer_ids else "your program manager"
-            st.caption(f"Confirm each shift so {planner} knows you'll be there. Can't make one? Say so here, "
+            planner_words = "the volunteer team" if staff_id in ctx.volunteer_ids else "your program manager"
+            st.caption(f"Confirm each shift so {planner_words} knows you'll be there. Can't make one? Say so here, "
                        "no need to say why." if ctx.view.staff_id == staff_id else
                        "Mark a shift confirmed, or can't make it, for someone who phoned in.")
             _confirm_all(ctx, events, staff_id, first, last)
@@ -457,31 +495,325 @@ def render(ctx: ui.Context) -> None:
                 help="Opens in Outlook, Google Calendar or a phone. It's a copy: download it again after changes.")
             st.caption(f"A copy of {span_words(span)}, not a live feed: download it again when the schedule changes.")
     with side:
-        ui.section("Weekly hours")
-        _weekly_hours(ctx, staff_id, first)
-        own = ctx.view.role in PERSONAL and ctx.view.staff_id == staff_id
-        if own and ui.PAGES.get("my-availability") is not None:
-            st.page_link(ui.PAGES["my-availability"], label="Send my availability", icon=":material/event_available:")
-        elif ctx.can("availability") and assign.decides(ctx, staff_id):
-            with st.expander("Change weekly hours", icon=":material/schedule:"):
-                assign.hours_form(ctx, staff_id, "my-h", first)
-        elif ctx.can("availability"):  # the store refuses it too (store.decides_for)
-            st.caption("Not in My programs: Leadership or their own program manager changes their weekly hours.")
-        ui.section("Time off")
-        off = time_off_list(ctx, staff_id, first, first + timedelta(days=60))
-        if off.empty:
-            st.caption("No time off in Outlook or Roundup in the next 60 days.")
-        else:
-            st.markdown(ui._kv([(r["Day"], ui.keep_together(off_words(r))) for r in off.to_dict("records")]),
-                        unsafe_allow_html=True)
-        if ctx.can("availability") or own:
-            with st.expander("Add time off" if assign.time_off_at_once(ctx, staff_id) else "Ask for time off",
-                             icon=":material/event_busy:"):
-                assign.time_off_form(ctx, staff_id, "my-o", first)
-        ui.section("Waiting for approval")
-        assign.pending_list(ctx, {staff_id}, key="my-pend")
-        if not (ctx.can("availability") or own):
-            st.caption(f"Viewing as {ctx.view.role}: staff send their own availability and ask for time off; "
-                       "program managers approve them on Team availability.")
+        _side(ctx, staff_id, first)
     ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
     ui.show_details(ctx, PAGE)
+
+
+def _toolbar(ctx: ui.Context, span: str, first: date, last: date) -> None:
+    """Today, the arrows (by what "Show" shows), the dates and "Show"."""
+    step = SPANS[span]
+    for key, words in zip(("my_prev", "my_next"), STEP_NAMES.get(span, ())):
+        ui.name_button(key, words)  # the arrows' spoken names follow "Show" (ui.BUTTON_NAMES has two weeks)
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="my_toolbar"):
+        st.button("Today", key="my_today", on_click=ui.set_day, args=(ui.today(ctx),))
+        st.button("", key="my_prev", on_click=ui.shift_day, args=(-step,), icon=":material/chevron_left:")
+        st.button("", key="my_next", on_click=ui.shift_day, args=(step,), icon=":material/chevron_right:")
+        st.markdown(f"**{ui.keep_together(range_words(first, last))}**")
+        st.segmented_control("Show", list(SPANS), key=SPAN_KEY, required=True, label_visibility="collapsed")
+
+
+def _side(ctx: ui.Context, staff_id: str, first: date) -> None:
+    """The side column: weekly hours (and changing them), time off (and asking for or adding it), what waits for
+    approval."""
+    ui.section("Weekly hours")
+    _weekly_hours(ctx, staff_id, first)
+    own = ctx.view.role in PERSONAL and ctx.view.staff_id == staff_id
+    if own and ui.PAGES.get("my-availability") is not None:
+        st.page_link(ui.PAGES["my-availability"], label="Send my availability", icon=":material/event_available:")
+    elif ctx.can("availability") and assign.decides(ctx, staff_id):
+        with st.expander("Change weekly hours", icon=":material/schedule:"):
+            assign.hours_form(ctx, staff_id, "my-h", first)
+    elif ctx.can("availability"):  # the store refuses it too (store.decides_for)
+        st.caption("Not in My programs: Leadership or their own program manager changes their weekly hours.")
+    ui.section("Time off")
+    off = time_off_list(ctx, staff_id, first, first + timedelta(days=60))
+    if off.empty:
+        st.caption("No time off in Outlook or Roundup in the next 60 days.")
+    else:
+        st.markdown(ui._kv([(r["Day"], ui.keep_together(off_words(r))) for r in off.to_dict("records")]),
+                    unsafe_allow_html=True)
+    if ctx.can("availability") or own:
+        with st.expander("Add time off" if assign.time_off_at_once(ctx, staff_id) else "Ask for time off",
+                         icon=":material/event_busy:"):
+            assign.time_off_form(ctx, staff_id, "my-o", first)
+    ui.section("Waiting for approval")
+    assign.pending_list(ctx, {staff_id}, key="my-pend")
+    if not (ctx.can("availability") or own):
+        st.caption(f"Viewing as {ctx.view.role}: staff send their own availability and ask for time off; "
+                   "program managers approve them on Team availability.")
+
+
+# ---------------------------------------------------------------------------
+# Someone's schedule: a role that plans looking at someone
+# ---------------------------------------------------------------------------
+def _tabs():
+    """Schedule and Availability; ?tab=availability opens the second (and stays in the address while it's open).
+    Only the open tab is worked out."""
+    asked = str(st.query_params.get("tab") or "").lower()
+    if asked == "availability" and asked != st.session_state.get("_rb_my_tab_qp"):
+        st.session_state[TAB_KEY] = TABS[1]  # a link or a reload names the tab
+    st.session_state["_rb_my_tab_qp"] = asked
+    shown = st.tabs(list(TABS), key=TAB_KEY, on_change="rerun")
+    now = st.session_state.get(TAB_KEY)
+    slug = "availability" if now == TABS[1] else ""
+    st.session_state["_rb_my_tab_qp"] = slug
+    if slug and st.query_params.get("tab") != slug:
+        st.query_params["tab"] = slug
+    elif not slug and "tab" in st.query_params:
+        del st.query_params["tab"]
+    return shown
+
+
+def _availability_tab(ctx: ui.Context, staff_id: str) -> None:
+    """Their My availability, in the third person (my_availability.person_view); read-only where the store
+    wouldn't let this role save it."""
+    from . import my_availability
+    found = ctx.snap.staff[ctx.snap.staff["staff_id"].astype(str) == str(staff_id)]
+    if found.empty:
+        st.info("They aren't on the staff list any more.")
+        return
+    my_availability.person_view(ctx, found.iloc[0].to_dict())
+
+
+def conflict_hits(ctx: ui.Context, events: pd.DataFrame, staff_id: str) -> pd.DataFrame:
+    """The open hits on anything the person is on (allowed and "not a problem" left out), a staff rule only when
+    it's about them: what My schedule counts."""
+    v = ctx.violations
+    v = v[~v["severity"].isin(rules.QUIET)] if not v.empty else v
+    if v.empty or events.empty:
+        return v.iloc[0:0]
+    ids = set(events["event_id"])
+    probs = v[v["event_ids"].apply(lambda e: bool(set(e) & ids))]
+    return probs[(~probs["rule_id"].isin(rules.STAFF_RULES)) | (probs["subject"] == ctx.staff_name(staff_id))] \
+        if not probs.empty else probs
+
+
+def answer_counts(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date,
+                  now) -> tuple[int, int, int]:
+    """(confirmed, not confirmed yet, conflicts) for the person's bookings shown: answered "confirmed" (started or
+    not), still asking for a Confirm (unanswered: not started, no answer, not during time off), and the conflicts
+    on them (conflict_hits, severity "conflict")."""
+    if events.empty:
+        return 0, 0, 0
+    yes = sum(1 for e in events.to_dict("records")
+              if e["event_type"] in planning.CONFIRM_TYPES and not planning.is_draft(e)
+              and planning.answer_for(ctx.plans, e["event_id"], staff_id) == "confirmed")
+    waiting = len(unanswered(ctx, events, staff_id, first, last, now))
+    hits = conflict_hits(ctx, events, staff_id)
+    clashes = int((hits["severity"] == "conflict").sum()) if not hits.empty else 0
+    return yes, waiting, clashes
+
+
+def counts_words(confirmed: int, waiting: int, conflicts: int) -> str:
+    """'✓ 4 confirmed · ? 3 not confirmed yet · ⚠︎ 1 conflict' (the conflicts only when there are some)."""
+    parts = [f"\u2713 {confirmed} confirmed", f"? {waiting} not confirmed yet"]
+    if conflicts:
+        parts.append(f"\u26a0\ufe0e {ui.plural(conflicts, 'conflict')}")
+    return " · ".join(parts)
+
+
+def week_words(ctx: ui.Context, staff_id: str, day: date) -> str:
+    """Their week in one line, hours to the quarter: '8¾ of 40 h this week · days off Sat, Sun' (salaried: '32 h
+    this week'), with 'over the limit' and 'fewer than 2 days off' when the rules would flag it. The numbers are
+    assistant.week_line's; 'this week' is Utah's, else 'in the week of Mon Dec 28'."""
+    w = assistant.week_numbers(ctx.snap.events, ctx.snap.staff, ctx.plans, staff_id, day)
+    today = ui.today(ctx)
+    when = ("this week" if rules.week_start(today) == w.monday else f"in the week of {w.monday:%a %b} {w.monday.day}")
+    hours = myday.hours_short(w.hours)
+    count = (f"{hours.removesuffix(' h')} of {myday.hours_short(w.limit)} {when}" if w.limit is not None
+             else f"{hours} {when}")
+    parts = [count, assistant._days_off_words(w.days_off)]
+    if w.over:
+        parts.append("over the limit")
+    if w.short:
+        parts.append(f"fewer than {w.min_off} days off")
+    return " · ".join(parts)
+
+
+def _booking_words(ctx: ui.Context, ev) -> str:
+    """'Archery · Morning Group, Wed 10:30 AM': the booking in words for a done line (never a code)."""
+    start = pd.Timestamp(ev["start"])
+    at = "all day" if ev.get("all_day") else rules.fmt_time(start)
+    return f"{ui.title_words(ev, ctx)}, {start:%a} {at}"
+
+
+def _confirm_for(ctx: ui.Context, staff_id: str, event_id: str, words: str, where: str) -> None:
+    """Confirm for them (a callback): answer "confirmed" for the person (the planner's confirmations right), and
+    say so with Undo: '✓ Confirmed for Sky L.: Archery, Wed 10:30 AM'. Offers still open for it close, as a
+    confirm does anywhere (offer.close_filled)."""
+    who = answer._who(ctx, staff_id)
+    named = "A volunteer" if staff_id in ctx.volunteer_ids else who[:1].upper() + who[1:]
+    st.session_state.pop(CONFIRMED_FOR, None)
+    try:
+        row_id = ctx.store.confirm_shift(ctx.view.role, ctx.view.staff_id, staff_id, event_id, "confirmed",
+                                         summary=f"{named} confirmed: {words}",
+                                         volunteer=staff_id in ctx.volunteer_ids)
+    except rstore.NotAllowed as e:
+        assign.note(str(e), where, ok=False)
+        return
+    from . import offer
+    offer.close_filled(ctx.store, ctx.view.role, ctx.snap.mode, [event_id])
+    st.session_state[CONFIRMED_FOR] = (f"Confirmed for {who}: {words}", int(row_id),
+                                       rstore.saved_row(ctx.store.get("confirmations", int(row_id))), where)
+
+
+def _undo_confirm(ctx: ui.Context, row_id: int, expect: dict, words: str, where: str) -> None:
+    """Undo (a callback): take back the answer Confirm for them saved, only while it's still the one it saved."""
+    st.session_state.pop(CONFIRMED_FOR, None)
+    try:
+        gone = bool(expect) and ctx.store.remove("confirmations", int(row_id), ctx.view.role,
+                                                 f"Undone: {words}", expect=expect)
+    except rstore.NotAllowed as e:
+        assign.note(str(e), where, ok=False)
+        return
+    assign.note(f"Undone: {words} is waiting for a confirm again." if gone else assign.NOTHING_TO_UNDO, where,
+                ok=gone)
+
+
+def _confirmed_line(ctx: ui.Context) -> None:
+    """What Confirm for them did, with Undo, until the next click."""
+    found = st.session_state.get(CONFIRMED_FOR)
+    if not found:
+        return
+    words, row_id, expect, where = found
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key="rb_my_confirmed"):
+        st.markdown(answer.done_html(True, words), unsafe_allow_html=True, width="content")
+        ui.action_button("undo", "Undo", "my-confirmed-undo", f"Undo: {words}", on_click=_undo_confirm,
+                         args=(ctx, row_id, expect, words.removeprefix("Confirmed for "), where))
+
+
+def _someone(ctx: ui.Context, staff_id: str, name: str, first: date, last: date, span: str) -> None:
+    """Someone's schedule's Schedule tab: the week's hours and answers counted, then each day drawn (day_panel's
+    grid) with a row per booking under it, and the side column."""
+    events = mine(ctx, staff_id, first, last)
+    gone = given_up(ctx, staff_id, first, last)
+    now = answer.now(ctx)
+    short = ui.name_or_someone(ctx, staff_id)
+    _confirmed_line(ctx)
+    assign.show_done("my-someone")
+    yes, waiting, clashes = answer_counts(ctx, events, staff_id, first, last, now)
+    st.markdown(f"<p class='rb-dp-week'>{icons.icon('time')}<span>"
+                f"{html.escape(ui.keep_together(week_words(ctx, staff_id, first)))}</span></p>"
+                f"<p class='rb-my-counts'>{html.escape(ui.keep_together(counts_words(yes, waiting, clashes)))}</p>",
+                unsafe_allow_html=True)
+    stacked = ui.is_phone() or ui.text_scale() >= 1.5
+    main, side = (st.container(), st.container()) if stacked else st.columns([2.1, 1], gap="large")
+    with main:
+        if answer.can_answer(ctx, staff_id):
+            _confirm_all(ctx, events, staff_id, first, last)
+        _week_drawn(ctx, events, gone, staff_id, short, first, last, now)
+    with side:
+        _side(ctx, staff_id, first)
+
+
+EARLY_KEY = "_rb_my_early"  # Someone's schedule: the days before today shown (a toggle, kept for the session)
+
+
+def earlier_days(days: list[date], today: date) -> list[date]:
+    """The days shown before today, when today is one of them and not the first: they fold, so today's picture is
+    on the first screen (as the program week boards fold "Earlier this week"); a toggle shows them."""
+    return [d for d in days if d < today] if today in days else []
+
+
+def early_words(earlier: list[date], shown: bool) -> str:
+    """'Before today: Mon Dec 21 – Sat Dec 26 · Show' ('· Hide' while they show; one day: 'Mon Dec 21')."""
+    a, b = earlier[0], earlier[-1]
+    when = f"{a:%a %b} {a.day}" + ("" if a == b else f" – {b:%a %b} {b.day}")
+    # A date never splits, and no line starts with "·" or "–" (ui.keep_together).
+    return ui.keep_together(f"Before today: {when} · {'Hide' if shown else 'Show'}")
+
+
+def _toggle_early() -> None:
+    st.session_state[EARLY_KEY] = not st.session_state.get(EARLY_KEY)
+
+
+def _week_drawn(ctx: ui.Context, events: pd.DataFrame, gone: pd.DataFrame, staff_id: str, short: str, first: date,
+                last: date, now) -> None:
+    """Each day shown: its heading, the person's day on the Team day's grid (day_panel: usual hours, time off, each
+    booking a bar that opens Details), then a row per booking with what a planner can do about it."""
+    from . import day_panel
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    earlier = earlier_days(days, ui.today(ctx))
+    if earlier:  # today on the first screen: the days before it fold under one quiet toggle
+        shown = bool(st.session_state.get(EARLY_KEY))
+        st.button(early_words(earlier, shown), key="my_early", type="tertiary", on_click=_toggle_early,
+                  icon=":material/expand_less:" if shown else ":material/expand_more:")
+        if not shown:
+            days = [d for d in days if d not in earlier]
+    parts = {d: day_panel._person_parts(ctx, staff_id, d) for d in days}
+    widths = sorted({n for _, n in parts.values() if n})
+    st.html("<style>" + day_panel.CSS + "\n".join(day_panel._cols_css(n) for n in widths) + "</style>")
+    off = _time_off_days(ctx, staff_id, first, last)
+    spans = time_off_spans(ctx, staff_id, first, last)
+    both = pd.concat([events, gone]) if not gone.empty else events
+    gone_ids = set(gone["event_id"]) if not gone.empty else set()
+    for d in days:
+        today = d == ui.today(ctx)
+        # A date never splits, and no line starts with "·" (ui.keep_together).
+        ui.subsection(ui.keep_together(f"{d:%A, %B} {d.day}" + (" · today" if today else "")))
+        if d in off:
+            st.markdown(f"<div class='rb-cell rb-off'>{html.escape(off[d])}</div>", unsafe_allow_html=True)
+        body = parts[d][0]
+        if body:
+            st.markdown(body, unsafe_allow_html=True)
+        todays = both[both["start"].dt.date == d].sort_values(["start", "title"]) if not both.empty else both
+        recs = todays.to_dict("records") if not todays.empty else []
+        asks = set(unanswered(ctx, todays, staff_id, d, d, now)) if recs else set()
+        waiting = [str(e["event_id"]) for e in recs if e["event_id"] not in gone_ids and str(e["event_id"]) in asks]
+        if len(waiting) >= 2 and answer.can_answer(ctx, staff_id):
+            answer.confirm_day(ctx, waiting, staff_id, f"my-day-{d.isoformat()}", day=d,
+                               what=f"{ui.plural(len(waiting), 'booking')} for {short}")
+        for n, ev in enumerate(recs):
+            _booking_row(ctx, ev, staff_id, short, d, n, now, dropped=ev["event_id"] in gone_ids,
+                         away=away_from(ev, spans))
+
+
+def _booking_row(ctx: ui.Context, ev: dict, staff_id: str, short: str, d: date, n: int, now, *, dropped: bool,
+                 away: str) -> None:
+    """One booking under the day's picture: the booking (it opens Details), its answer, then Confirm for them and
+    Can't make it (or "I can make it after all"), Mark <name> out and Find cover."""
+    from . import fill
+    when = "All day" if ev["all_day"] else rules.fmt_range(ev["start"], ev["end"])
+    draft = planning.is_draft(ev)
+    status = ("Can't make it · " if dropped else "✎ Draft · " if draft else
+              ("" if ev["status"] == "confirmed" else f"{ui.status_text(ev['status'])} · "))
+    if not dropped and ui.changes(ctx, ev):
+        status += f"{ui.CHANGED_LABEL} · "
+    label = f"**{ui._md(when)}** · {status}{ui._md(ui.title_words(ev, ctx))}"
+    cal = ev.get("cal") or "other"
+    key = ui.wkey("my-s", d, n, ev["event_id"])
+    flag = ui.card_flag("cancelled" if dropped else "draft" if draft else ev["status"])
+    st.button(label, key=f"evb-{cal}-{flag}-{key}", on_click=ui.open_details,
+              args=([ev["event_id"]], PAGE, ev["title"]), width="stretch")
+    state = "declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
+    may = answer.can_answer(ctx, staff_id) and answer.answerable(ev, now)
+    eid = str(ev["event_id"])
+    on_it = not dropped and staff_id in (ev.get("staff") or [])
+    mark_out = on_it and ui.PAGES.get("callout") is not None and staff_id in ui.mark_out_ids(ctx, ev)
+    cover = fill.fillable(ctx, ev) and pd.Timestamp(ev["end"]) > pd.Timestamp(now) and (on_it or dropped)
+    if not (may or state or mark_out or cover):
+        return
+    words = _booking_words(ctx, ev)
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_mys_{key}"):
+        if away and may and state != "declined":
+            st.markdown(f"<span class='rb-muted'>{icons.icon('unavailable')}"
+                        f"{html.escape(away_words(away, staff_id in ctx.volunteer_ids))}</span>",
+                        unsafe_allow_html=True, width="content")
+        else:
+            if state or may:
+                st.markdown(answer.state_chip(state), unsafe_allow_html=True, width="content")
+            if may and not state:
+                ui.action_button("confirm", "Confirm for them", f"my-s-yes-{key}", f"Confirm for {short}: {words}",
+                                 on_click=_confirm_for, args=(ctx, staff_id, eid, words, "my-someone"))
+            if may:
+                answer.buttons(ctx, ev, staff_id, f"my-s-a-{key}", state=state, name=words, confirm=False)
+        if mark_out:
+            st.page_link(ui.PAGES["callout"], label=f"Mark {short} out", icon=":material/person_off:",
+                         query_params={"person": staff_id, "day": max(pd.Timestamp(ev["start"]).date(),
+                                                                       ui.today(ctx)).isoformat()})
+        if cover:
+            k = f"my-s-cover-{key}"
+            st.button("Find cover", key=k, icon=":material/person_search:", on_click=fill.open_fill,
+                      args=(eid, "staff", staff_id if on_it else "", f"Cover for {short}"), kwargs={"page": PAGE})
+            ui.name_button(k, f"Find cover for {short}: {words}")

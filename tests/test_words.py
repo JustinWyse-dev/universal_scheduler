@@ -385,13 +385,12 @@ EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
 # - ("calendar-cards", ""): the Calendar's cards (the event list calendar_view hands its calendar component) still say
 #   a booking's own title with its code ("AR - Morning Group"): calendar package, Wave 17.
 # - (page, PLACEHOLDER): a picker on that page still shows Streamlit's own "Choose options" or "Choose an option"
-#   (Dec 26, 2026: the Calendar's More filters, Staff & hours' Department and Role, Prepare files' Blackout days, My
-#   availability's dates you can't make it), for each page's own package to give words of its own. Conflicts' Rules
-#   picker says its own words since Wave 16.
+#   (Dec 26, 2026: the Calendar's More filters, Prepare files' Blackout days), for each page's own package to give
+#   words of its own. Conflicts' Rules picker says its own words since Wave 16; Staff & hours' Program and Role and
+#   My availability's dates since Wave 18.
 PLACEHOLDER = "Choose options"
 NOT_YET: set[tuple[str, str]] = {("calendar-cards", ""),
-                                 *((page, PLACEHOLDER) for page in ("calendar", "staff", "prepare",
-                                                                    "my-availability"))}
+                                 *((page, PLACEHOLDER) for page in ("calendar", "prepare"))}
 # Streamlit's own words in an empty picker ("Choose options", "Choose an option"): a picker says what it picks.
 STREAMLIT_PLACEHOLDERS = ("Choose options", "Choose an option", "Choose or add options", "Choose or add an option")
 # The roles that plan read where the data's folder is, beside its mode on About the data (health._admin_words); a

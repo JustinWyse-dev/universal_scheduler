@@ -119,10 +119,10 @@ def test_the_pages_a_role_may_open_stay_open(monkeypatch, role, pages):
 def test_the_gate_follows_view_as(monkeypatch):
     """The same browser, picking another role under "View as": the page opens for a role that may see it."""
     at = visit(monkeypatch, "staff", "Staff member")
-    assert CLOSED in texts(at) and not at.main.dataframe
+    assert CLOSED in texts(at) and not _hour_rows(at)
     at = visit(monkeypatch, "staff", "Program manager", at)
     assert errors(at) == []
-    assert CLOSED not in texts(at) and at.main.dataframe
+    assert CLOSED not in texts(at) and _hour_rows(at)
 
 
 def test_no_menu_leads_to_a_closed_page():
@@ -146,43 +146,32 @@ def _volunteers(week: date) -> tuple[list[str], int]:
     return list(vols["name"]), int((busy["hours"] > 0).sum())
 
 
-def _chart_names(at: AppTest) -> set[str]:
-    """The names in the hours chart's data (each Altair chart carries its rows as Arrow tables)."""
-    import pyarrow as pa
-    found: set[str] = set()
-    for chart in at.main.get("vega_lite_chart"):
-        for dataset in chart.proto.datasets:
-            table = pa.ipc.open_stream(dataset.data.data).read_all()
-            if "name" in table.column_names:
-                found |= set(table.column("name").to_pylist())
-    return found
+def _hour_rows(at: AppTest) -> list[str]:
+    """Staff & hours' rows (one per person, HTML that wraps: views/staff.rows_html)."""
+    return [m.value for m in at.main.markdown if "rb-sh-row" in m.value]
 
 
 def test_staff_and_hours_lists_staff_only_and_counts_the_volunteers(monkeypatch):
+    from roundup import people
     week = date(2026, 12, 7)
     names, busy = _volunteers(week)
     assert names and busy > 1  # the sample's volunteers are on the ski sheet that week
     at = visit(monkeypatch, "staff", "Leadership", staff_week=week)
     assert errors(at) == []
-    [table] = at.main.dataframe
-    shown = set(table.value["Name"])
-    assert shown and not shown & set(names)
-    assert "Salaried / volunteer" not in set(table.value["Pay"]) and "Salaried" in set(table.value["Pay"])
+    rows = " ".join(_hour_rows(at))
+    assert rows and not at.main.dataframe and not at.main.get("vega_lite_chart")  # no canvas table, no chart
+    assert not any(n in rows or people.short_name(n) in rows for n in names)
     assert "volunteer" not in at.multiselect(key="staff_role").options
-    assert not set(at.selectbox(key="staff_person").options) & set(names)
-    charted = _chart_names(at)
-    assert charted and not charted & set(names)
     said = texts(at)
     assert not any(n in said for n in names)
-    assert f"Volunteers aren't listed here. {busy} have time on the shared calendars in the week of Dec 7." in said
+    assert re.search(rf"\b{busy} volunteers worked \S+ hours? in the week of Dec 7\.", said)
 
 
 def test_the_volunteers_line_counts_in_real_plurals():
     from roundup.views import staff as page
-    wk = date(2026, 12, 14)
-    assert page._volunteers_line(1, wk) == ("Volunteers aren't listed here. 1 has time on the shared calendars in "
-                                            "the week of Dec 14.")
-    assert "2 have time" in page._volunteers_line(2, wk)
+    assert page.volunteers_line(1, 3, "in the week of Dec 14", past=True) == \
+        "1 volunteer worked 3 hours in the week of Dec 14."
+    assert page.volunteers_line(2, 1, "this week", past=False) == "2 volunteers are scheduled for 1 hour this week."
 
 
 # ---------------------------------------------------------------------------

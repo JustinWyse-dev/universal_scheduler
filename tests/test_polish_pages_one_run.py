@@ -293,38 +293,22 @@ def test_a_coverage_line_wraps_after_a_slash_never_inside_a_word():
 
 
 # ---------------------------------------------------------------------------
-# Staff & hours: a ticked row opens that person's week in the tick's own run
+# Staff & hours: Their week opens that person's week in the click's own run
 # ---------------------------------------------------------------------------
-def _tick_row(at, prefix: str, row: int):
-    """Tick a row of a keyed st.dataframe the way the browser sends it (AppTest can't select a row)."""
-    from streamlit.proto.WidgetStates_pb2 import WidgetState
-    [table] = [d for d in at.dataframe if (d.key or "").startswith(prefix)]
-    tree = at._tree
-    real = tree.get_widget_states
-
-    def states():
-        ws = real()
-        ws.widgets.append(WidgetState(id=table.proto.id, string_value=json.dumps(
-            {"selection": {"rows": [row], "columns": [], "cells": []}})))
-        return ws
-    tree.get_widget_states = states
-    return at.run()
-
-
-def test_a_ticked_row_on_staff_and_hours_opens_that_persons_week_in_one_run(monkeypatch, pinned, runs):
+def test_their_week_on_staff_and_hours_opens_that_persons_week_in_one_run(monkeypatch, pinned, runs):
+    """Staff & hours has no table to tick since Wave 18: each person's row has "Their week", which opens Someone's
+    schedule on that week in the click's own run (one page switch, no rerun, no toast), never Details."""
+    from roundup.views import staff as staff_page
     at = run_page(monkeypatch, "staff", PM)
-    assert errors(at) == []
-    [table] = [d for d in at.dataframe if (d.key or "").startswith("staff-hours-")]
-    names = list(table.value["Name"])
-    pick = 1 if len(names) > 1 else 0
+    assert errors(at) == [] and not at.dataframe
+    row = next(m.value for m in at.markdown if "rb-sh-row" in m.value and "Their week" in m.value)
+    token = json.loads(html.unescape(re.search(r'data-rb-open="([^"]+)"', row).group(1)))["ids"][0]
+    assert token.startswith(staff_page.WEEK_MARK)
     _zero(runs)
-    _tick_row(at, "staff-hours-", pick)
-    assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
-    staff = data.load_snapshot("sample").staff
-    assert dict(zip(staff["staff_id"], staff["name"]))[at.session_state["staff_person"]] == names[pick]
-    assert at.selectbox(key="staff_person").value == at.session_state["staff_person"]
-    # The table starts fresh (a new key), so the next tick works too.
-    assert [d.key for d in at.dataframe if (d.key or "").startswith("staff-hours-")] != [table.key]
+    at.session_state["_rb_dialog"] = {"ids": [token], "page": staff_page.PAGE}  # what board_clicks hands on
+    at.run()
+    assert runs == {"rerun": 0, "switch_page": 1, "toast": 0}
+    assert "_rb_dialog" not in at.session_state
 
 
 # ---------------------------------------------------------------------------

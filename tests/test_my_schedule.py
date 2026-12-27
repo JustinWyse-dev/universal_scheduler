@@ -183,6 +183,11 @@ def hours_metric(at) -> tuple[str, str]:
     return m.label, m.value
 
 
+def week_line(at) -> str:
+    """Someone's schedule's week in words ("8¾ of 41 h this week · days off Sat, Sun"), "" when it isn't shown."""
+    return next((plain(re.sub(r"<[^>]+>", " ", m.value)).strip() for m in at.markdown if "rb-dp-week" in m.value), "")
+
+
 def yeses(at) -> list:
     return [b for b in at.button if str(b.key or "").endswith("-yes")]
 
@@ -255,7 +260,7 @@ def test_a_planners_picker_starts_empty_and_asks(monkeypatch):
     name = data.load_snapshot("sample").staff.set_index("staff_id").loc[sid, "name"]
     picker.set_value(sid).run()
     assert errors(at) == []
-    assert plain(h1s(at)[0]).endswith(f"{name}'s schedule") and hours_metric(at) and not at.info
+    assert plain(h1s(at)[0]).endswith(f"{name}'s schedule") and week_line(at) and not at.info
     at = open_as(monkeypatch, "my", PM, my_person=sid)
     assert errors(at) == [] and at.selectbox(key="my_person").value == sid and not at.info
 
@@ -268,7 +273,8 @@ def test_a_program_managers_own_programs_come_first(monkeypatch):
     own = staff[staff["department"] == "Equestrian"].sort_values("name")
     rest = staff[staff["department"] != "Equestrian"].sort_values("name")
     assert len(own) and len(rest)
-    assert list(at.selectbox(key="my_person").options) == [f"{r['name']} · {r['role']}" for r in
+    labels = my.option_labels(pd.concat([own, rest]))
+    assert list(at.selectbox(key="my_person").options) == [labels[r["staff_id"]] for r in
                                                            [*own.to_dict("records"), *rest.to_dict("records")]]
 
 
@@ -358,7 +364,7 @@ def test_a_link_opens_someones_day_or_week_for_a_role_that_plans(monkeypatch):
         assert plain(h1s(at)[0]).endswith(f"{names()[sid]}'s schedule")
         assert at.button_group(key=my.SPAN_KEY).value == my.DAY
         assert dates_shown(at) == ["Thu Dec 17"]
-        assert hours_metric(at)[0] == "Hours, week of Dec 14"
+        assert " h this week" in week_line(at)  # Dec 17 is in this week (Mon Dec 14 to Sun Dec 20)
         assert address(at) == (sid, "2026-12-17", "day")  # kept, so the link reloads: a staff id, never a name
         at = open_as(monkeypatch, "my", role, query={"person": sid, "day": "2026-12-17", "span": "week"})
         assert errors(at) == []
@@ -383,9 +389,11 @@ def test_the_address_follows_the_page_and_never_undoes_a_choice_made_on_it(monke
     at.button_group(key=my.SPAN_KEY).set_value(my.TWO_WEEKS).run()
     assert errors(at) == [] and dates_shown(at) == ["Fri Dec 18 – Thu Dec 31"]
     assert address(at) == (second, "2026-12-18", None)  # two weeks is the page's own way: no span
-    # Find picks someone before the page opens (views/search.py): the address follows that too.
+    # Find picks someone before the page opens (views/search.py): the address follows that too, on their week
+    # (Someone's schedule opens on the week).
     at = open_as(monkeypatch, "my", PM, my_person=second)
-    assert errors(at) == [] and address(at)[0] == second and at.button_group(key=my.SPAN_KEY).value == my.TWO_WEEKS
+    assert errors(at) == [] and address(at)[0] == second and at.button_group(key=my.SPAN_KEY).value == my.WEEK
+    assert address(at)[2] == "week"
 
 
 def test_a_link_to_someone_the_picker_doesnt_list_opens_nobody(monkeypatch):
