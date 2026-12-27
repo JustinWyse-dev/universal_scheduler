@@ -41,7 +41,9 @@ from datetime import date, datetime, time, timedelta
 
 import pandas as pd
 
-from . import avail, catalog, groupsplan, offers, overview, people, planning, readiness, rules, rulesettings, skisync
+from . import avail, catalog, counts, groupsplan, offers, overview, people, planning, readiness, rules, rulesettings
+from . import skisync
+from . import away as away_mod
 from . import config as C
 from . import needs as needs_mod
 from .store import HELP_OPEN, OFFER_FILLED, OFFER_GONE, OFFER_OPEN
@@ -55,8 +57,9 @@ PERSONAL = ("Staff member", "Volunteer")
 PLANNERS = ("Leadership", "Program manager", "Volunteer team", "Lodge & operations", "Group reservations")
 # What an instructor teaches: "no instructor" means one of these with nobody to teach it. A duty or shift with
 # nobody on it needs someone too, but it isn't a lesson (Home counts it with what needs people).
-TEACH_TYPES = (*C.PROGRAM_EVENT_TYPES, "training")
+TEACH_TYPES = counts.TEACH_TYPES  # (*C.PROGRAM_EVENT_TYPES, "training")
 HOLD_STATUSES = ("hold", "request")
+ALL_DAYS = "all-"  # the key of "Confirm all N days at once": a shortcut for the day rows, not a thing of its own
 
 
 @dataclass
@@ -144,6 +147,12 @@ def _first(n: int, words: str) -> str:
     return f"first one {words}" if n > 1 else words
 
 
+def _named(ev) -> str:
+    """A booking's title with its program said in words, never its code ("AR - Morning Group" -> "Archery · Morning
+    Group", readiness.named_title), as Home's pictures say it."""
+    return readiness.named_title(ev)
+
+
 def _event_line(ev) -> str:
     """'8:30 AM–4:00 PM · Main Lodge'."""
     bits = ["all day" if ev.get("all_day") else rules.fmt_range(ev["start"], ev["end"])]
@@ -154,7 +163,7 @@ def _event_line(ev) -> str:
 def _first_titles(evs: list[dict], today: date, limit: int = 2) -> str:
     """'IC - Winter Session 1; Fri, Dec 18 · Barn chores and 3 more': the first one without its day, which the
     row's `when` already says ("first one Thu, Dec 17, 3:45 PM"; each fact once), the next ones with theirs."""
-    bits = [e["title"] if i == 0 else f"{day_words(pd.Timestamp(e['start']).date(), today)} · {e['title']}"
+    bits = [_named(e) if i == 0 else f"{day_words(pd.Timestamp(e['start']).date(), today)} · {_named(e)}"
             for i, e in enumerate(evs[:limit])]
     more = f" and {len(evs) - limit} more" if len(evs) > limit else ""
     return "; ".join(bits) + more
@@ -245,16 +254,29 @@ def _fold_ski(ctx, events: pd.DataFrame) -> pd.DataFrame:
 
 
 def _this_week(v: pd.DataFrame, today: date) -> pd.DataFrame:
-    """Hits from today to a week from now. A rule that judges a whole week is dated on its Monday: this
-    week's still counts."""
+    """Hits this week (counts.this_week: today to the coming Sunday). A rule that judges a whole week is dated on its
+    Monday: this week's still counts."""
     if v.empty:
         return v
-    last = today + timedelta(days=6)
-    days = v["date"].apply(_date)
-    weekly = v["rule_id"].isin(rules.WEEKLY_RULES)
-    soon = (days >= today) & (days <= last)
-    this = weekly & (days >= rules.week_start(today)) & (days <= last)
-    return v[soon | this]
+    first, last = counts.this_week(today)
+    return counts.open_conflicts(v, None, None, first=first, last=last)
+
+
+def week_conflicts(ctx, violations: pd.DataFrame, today: date, dismissed=frozenset()) -> pd.DataFrame:
+    """This week's conflicts still to decide that are the viewer's (counts.open_conflicts over counts.this_week, to
+    decide, rulesettings.yours): the number To do's "Decide N conflicts this week" says, and Conflicts' bottom line
+    says for the same week."""
+    first, last = counts.this_week(today)
+    return counts.open_conflicts(violations, _by_id(ctx), ctx.snap.staff, first=first, last=last, to_decide=True,
+                                 skip=dismissed, yours=(ctx.view.role, ctx.view.programs))
+
+
+def _by_id(ctx) -> dict:
+    by_id = getattr(ctx, "by_id", None)
+    if by_id is None:
+        evs = ctx.snap.events
+        by_id = {e["event_id"]: e for e in evs.to_dict("records")} if not evs.empty else {}
+    return by_id
 
 
 def _open_conflicts(v: pd.DataFrame, dismissed) -> pd.DataFrame:
@@ -285,10 +307,7 @@ def _yours(ctx, v: pd.DataFrame) -> pd.DataFrame:
     team decides waits on them, not on this To do."""
     if v.empty:
         return v
-    by_id = getattr(ctx, "by_id", None)
-    if by_id is None:
-        evs = ctx.snap.events
-        by_id = {e["event_id"]: e for e in evs.to_dict("records")} if not evs.empty else {}
+    by_id = _by_id(ctx)
     role, mine = ctx.view.role, ctx.view.programs
     keep = [rulesettings.yours(role, r, rulesettings.hit_departments(r, by_id, ctx.snap.staff), mine)
             for r in v.to_dict("records")]
@@ -331,9 +350,42 @@ def _subs(plans: planning.Plans, staff_id: str) -> dict[str, str]:
     return {str(r["event_id"]): str(r["replaces"]) for r in mine.to_dict("records") if not _blank(r.get("replaces"))}
 
 
+def _time_off_spans(plans: planning.Plans, staff_id: str) -> dict[date, list[tuple]]:
+    """The person's time off kept in Roundup, asked for ("proposed") or approved, by day: [(start, end)], both None
+    for all day (as My schedule's time_off_spans reads it). Never a reason."""
+    out: dict[date, list[tuple]] = {}
+    exc = getattr(plans, "availability_exceptions", None)
+    if exc is None or exc.empty:
+        return out
+    exc = exc[(exc["staff_id"] == staff_id) & (exc["kind"] == "off") & exc["status"].isin(["approved", "proposed"])]
+    for r in exc.to_dict("records"):
+        d = planning._d(r["day"])
+        if d is None:
+            continue
+        start = planning._t(r.get("start_time"))
+        out.setdefault(d, []).append((start, planning._t(r.get("end_time")) or time.max) if start else (None, None))
+    return out
+
+
+def on_time_off(ev, staff_id: str, spans: dict[date, list[tuple]]) -> bool:
+    """Is the person on time off during this booking: its away mark (away.py: time off from every source, Roundup's
+    approved time off too), or time off asked for or approved in Roundup (`spans`, _time_off_spans) on its day, all
+    day or hours that overlap it."""
+    if str(staff_id) in away_mod.who(ev):
+        return True
+    begin, finish = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    d = begin.date()
+    for start, end in spans.get(d, ()):
+        if start is None or ev.get("all_day") or (pd.Timestamp(datetime.combine(d, start)) < finish
+                                                  and begin < pd.Timestamp(datetime.combine(d, end))):
+            return True
+    return False
+
+
 def to_confirm(ctx, staff_id: str, now: datetime) -> pd.DataFrame:
     """The person's shifts, lessons and duties in the next two weeks that haven't started and that they
-    haven't answered yet, soonest first."""
+    haven't answered yet, soonest first. A booking during their time off, asked for or approved (on_time_off), is
+    never asked about: a program manager finds cover for it, as My schedule says."""
     events = ctx.snap.events
     if events.empty or not staff_id:
         return events.iloc[0:0]
@@ -344,54 +396,82 @@ def to_confirm(ctx, staff_id: str, now: datetime) -> pd.DataFrame:
                 & ~mine["tags"].apply(lambda t: planning.DRAFT_TAG in t).astype(bool)]
     answered = planning.answers(ctx.plans)
     mine = mine[mine["event_id"].map(lambda e: (str(e), staff_id) not in answered).astype(bool)]
+    if not mine.empty:
+        spans = _time_off_spans(ctx.plans, staff_id)
+        mine = mine[~mine.apply(lambda e: on_time_off(e, staff_id, spans), axis=1).astype(bool)]
     return mine.sort_values(["start", "title"])
 
 
 def _shift(ev: dict, staff_id: str, today: date) -> Todo:
-    """One shift to confirm. Each fact once: the day goes in `when` ("today"), the hours and place in the
+    """One booking to confirm. Each fact once: the day goes in `when` ("today"), the hours and place in the
     detail ("9:00 AM–11:00 AM · The Ranch")."""
     d = pd.Timestamp(ev["start"]).date()
-    return Todo(key=f"shift-{ev['event_id']}-{staff_id}", title=f"Confirm {ev['title']}", detail=_event_line(ev),
+    return Todo(key=f"shift-{ev['event_id']}-{staff_id}", title=f"Confirm {_named(ev)}", detail=_event_line(ev),
                 due=pd.Timestamp(ev["start"]).to_pydatetime(), when=day_words(d, today), urgency=urgency(d, today),
                 icon="date", action="confirm", event_ids=(ev["event_id"],), staff_id=staff_id)
 
 
+def _day_label(d: date, today: date) -> str:
+    """'today', 'tomorrow' or 'Thu Dec 24' (the day a To do row asks about)."""
+    days = (d - today).days
+    return "today" if days == 0 else ("tomorrow" if days == 1 else f"{d:%a %b} {d.day}")
+
+
+def _day_row(evs: list[dict], staff_id: str, today: date) -> Todo:
+    """One day's bookings in one ask (owner question 2, Dec 23, 2026: staff confirm the day): "Confirm Thu Dec 24:
+    your shift and 3 lessons" (counts.day_groups: a shift and the bookings inside its time are one ask), with Confirm
+    all for them; the first one's time in `when`, their names in the detail."""
+    d = pd.Timestamp(evs[0]["start"]).date()
+    frame = pd.DataFrame(evs)
+    groups = counts.day_groups(frame, "", d)
+    by_id = {str(e["event_id"]): e for e in evs}
+    ids = tuple(i for g in groups for i in g["ids"])
+    first = min(evs, key=lambda e: pd.Timestamp(e["start"]))
+    when = "all day" if first.get("all_day") else f"first one {rules.fmt_time(pd.Timestamp(first['start']))}"
+    leads = [_named(by_id[g["lead"]]) for g in groups if g["lead"] in by_id]
+    detail = "; ".join(leads[:2]) + (f" and {len(leads) - 2} more" if len(leads) > 2 else "")
+    return Todo(key=f"day-{staff_id}-{d.isoformat()}",
+                title=f"Confirm {_day_label(d, today)}: {counts.day_words(groups)}", detail=detail,
+                due=pd.Timestamp(first["start"]).to_pydatetime(), when=when, urgency=urgency(d, today),
+                count=len(ids), icon="date", action="confirm_all", page="my", label="See them",
+                params={"day": d.isoformat()}, event_ids=ids, staff_id=staff_id)
+
+
 def _shifts(ctx, staff_id: str, now: datetime) -> list[Todo]:
-    """Today's and tomorrow's one by one; later ones a week at a time ("Confirm 3 shifts next week")."""
+    """One row a day (owner question 2, Dec 23, 2026: staff confirm the day): a day with one booking asks about it
+    ("Confirm Archery · Morning Group", Confirm and Can't make it), a day with several asks about them together
+    ("Confirm Thu Dec 24: your shift and 3 lessons", Confirm all). Two days or more add one "Confirm all" row for
+    every one of them. A booking they cover for someone else asks on its own ("Cover … for Pat E.")."""
     today = now.date()
     vols = _volunteers(ctx)
     subs = _subs(ctx.plans, staff_id)
     out: list[Todo] = []
-    weeks: dict[date, list[dict]] = {}
+    days: dict[date, list[dict]] = {}
     for ev in to_confirm(ctx, staff_id, now).to_dict("records"):
-        d = ev["start"].date()
         instead = subs.get(str(ev["event_id"]))
         if instead:
             item = _shift(ev, staff_id, today)
             item.key = f"cover-{ev['event_id']}-{staff_id}"
             item.icon = "people"
             # The day is in `when` and the hours in the detail, as for any shift: the title says whose it is.
-            item.title = f"Cover {ev['title']} for {_who(ctx, instead, vols, start=False)}"
+            item.title = f"Cover {_named(ev)} for {_who(ctx, instead, vols, start=False)}"
             item.detail = f"{_event_line(ev)} · you're taking it over"
             out.append(item)
-        elif d <= today + timedelta(days=1):
-            out.append(_shift(ev, staff_id, today))
-        else:
-            weeks.setdefault(rules.week_start(d), []).append(ev)
-    this_week = rules.week_start(today)
-    for week, evs in sorted(weeks.items()):
-        if len(evs) == 1:
-            out.append(_shift(evs[0], staff_id, today))
             continue
-        span = ("later this week" if week == this_week else "next week" if week == this_week + timedelta(days=7)
-                else f"the week of {week:%b} {week.day}")
-        first = evs[0]["start"]
+        days.setdefault(pd.Timestamp(ev["start"]).date(), []).append(ev)
+    rows = [_shift(evs[0], staff_id, today) if len(evs) == 1 else _day_row(evs, staff_id, today)
+            for _d, evs in sorted(days.items())]
+    out += rows
+    if len(rows) >= 2:
+        ids = tuple(i for r in rows for i in r.event_ids)
+        first, last = min(days), max(days)
         out.append(Todo(
-            key=f"shifts-{staff_id}-{week}", title=f"Confirm {len(evs)} shifts {span}",
-            detail=_first_titles(evs, today), due=pd.Timestamp(first).to_pydatetime(),
-            when=f"first one {at_words(evs[0], today)}", urgency=urgency(first.date(), today), count=len(evs),
-            icon="date", action="confirm_all", page="my", label="See them",
-            event_ids=tuple(e["event_id"] for e in evs), staff_id=staff_id))
+            key=f"{ALL_DAYS}{staff_id}", title=f"Confirm all {plural(len(rows), 'day')} at once",
+            detail=f"{plural(len(ids), 'booking')}, {_day_label(first, today)} to {_day_label(last, today)}",
+            # Right after the first day's row (a second after it), so the shortcut is near the top.
+            due=rows[0].due + timedelta(seconds=1) if isinstance(rows[0].due, datetime) else rows[0].due,
+            when="", urgency=rows[0].urgency, count=len(ids), icon="date", action="confirm_all", page="my",
+            label="See them", event_ids=ids, staff_id=staff_id))
     return out
 
 
@@ -432,20 +512,20 @@ def _offers(ctx, staff_id: str, now: datetime) -> list[Todo]:
         line = f"{_short_date(d)}, {_event_line(ev)}"
         due = pd.Timestamp(ev["start"]).to_pydatetime()
         if r["status"] == OFFER_OPEN and offers.still_needed(ev, r["kind"]):
-            out.append(Todo(key=f"offer-{r['id']}", title=f"Pick up {ev['title']}",
+            out.append(Todo(key=f"offer-{r['id']}", title=f"Pick up {_named(ev)}",
                             # The day in `when`, the hours and place in the detail (each fact once).
                             detail=f"{_event_line(ev)} · {offers.NEED_WORDS.get(r['kind'], 'needs someone')}",
                             due=due, when=day_words(d, today), urgency=urgency(d, today), icon="add", action="offer",
                             event_ids=(ev["event_id"],), staff_id=staff_id, offer_id=int(r["id"]),
                             settled=_event_line(ev)))
         elif r["status"] == OFFER_GONE:
-            out.append(Todo(key=f"offer-gone-{r['id']}", title=f"Taken: {ev['title']}",
+            out.append(Todo(key=f"offer-gone-{r['id']}", title=f"Taken: {_named(ev)}",
                             detail=f"{line} · someone else picked it up first", due=due, icon="block", info=True,
                             action="details", label="Details", event_ids=(ev["event_id"],), staff_id=staff_id))
         elif r["status"] in (OFFER_OPEN, OFFER_FILLED):
             # Still open but filled another way since (a published assignment, say), or closed as filled: nobody
             # picked it up, so it isn't "Taken".
-            out.append(Todo(key=f"offer-filled-{r['id']}", title=f"Filled: {ev['title']}",
+            out.append(Todo(key=f"offer-filled-{r['id']}", title=f"Filled: {_named(ev)}",
                             detail=f"{line} · filled another way, so it doesn't need anyone now", due=due,
                             icon="block", info=True, action="details", label="Details",
                             event_ids=(ev["event_id"],), staff_id=staff_id))
@@ -517,7 +597,7 @@ def _declined(ctx, found: list[tuple[dict, dict]], now: datetime, volunteers: bo
                 else f" · note: “{str(r['note']).strip()}”")
         who = "A volunteer" if volunteers else _who(ctx, sid, vols)
         item = Todo(key=f"declined-{eid}-{sid}", title=f"Find {'another volunteer' if volunteers else 'someone else'} "
-                                                       f"for {ev['title']}",
+                                                       f"for {_named(ev)}",
                     detail=f"{who} can't make it{note}", due=pd.Timestamp(ev["start"]).to_pydatetime(),
                     when=at_words(ev, today), urgency=urgency(d, today), icon="needs", event_ids=(eid,))
         if volunteers:
@@ -564,15 +644,15 @@ def _hands(ctx, events: pd.DataFrame, now: datetime, *, volunteers: bool) -> lis
                     event_ids=(str(eid),))
         if volunteers:
             them = "the volunteer" if len(ids) == 1 else f"the {len(ids)} volunteers"
-            item.title = f"Offer {ev['title']} to {them} who can help"
+            item.title = f"Offer {_named(ev)} to {them} who can help"
             item.icon, item.page, item.params = "volunteer", "needs", {"offer": str(eid)}
             item.label = "Offer it to them"
         else:
             if len(ids) == 1:
-                item.title = f"Assign {_who(ctx, ids[0], vols, start=False)} to {ev['title']}"
+                item.title = f"Assign {_who(ctx, ids[0], vols, start=False)} to {_named(ev)}"
                 said = f"{_who(ctx, ids[0], vols)} says they can take it"
             else:
-                item.title = f"Pick who takes {ev['title']}"
+                item.title = f"Pick who takes {_named(ev)}"
                 said = f"{plural(len(ids), 'person', 'people')} say they can take it"
             item.detail = f"{said} · {item.detail}"
             item.icon, item.action, item.page, item.params, item.label = ("teach", "assign", "assign",
@@ -604,6 +684,16 @@ def _not_over(events: pd.DataFrame, now: datetime, days: int) -> pd.DataFrame:
     return act[(act["end"] > pd.Timestamp(now)) & (act["start"].dt.date <= last)]
 
 
+def _nobody_on(ev, st) -> bool:
+    """Nobody to teach it or nobody on it: "No instructor", or a duty or shift with nobody on it, which reads "Needs 1
+    staff" (counts.duty_needs_staff: orange, never "No instructor"); one short of more staff ("Needs 1 more staff") has
+    someone on it."""
+    if st.key == readiness.NO_INSTRUCTOR:
+        return True
+    return (st.rule_id == "need_staff" and "more staff" not in st.label
+            and counts.duty_needs_staff(ev, st.key, st.rule_id))
+
+
 def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: set[str], *,
                    manager: bool) -> list[Todo]:
     """Lessons and programs with nobody to teach them, and duties or shifts with nobody on them. A role that
@@ -618,7 +708,7 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
     sts = ({e["event_id"]: status(e) for e in win.to_dict("records")} if callable(status)
            else readiness.statuses(win, _volunteers(ctx)))
     hits = [e for e in win.sort_values("start").to_dict("records")
-            if sts[e["event_id"]].key == readiness.NO_INSTRUCTOR and e["event_id"] not in skip]
+            if _nobody_on(e, sts[e["event_id"]]) and e["event_id"] not in skip]
     lessons = [e for e in hits if e["event_type"] in TEACH_TYPES]
     others = [e for e in hits if e["event_type"] not in TEACH_TYPES]
     one = "lesson" if lessons and all(e["event_type"] == "individual lesson" for e in lessons) else "program"
@@ -636,10 +726,10 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
                     # One: the day here and its hours in the detail (each fact once).
                     when=f"first one {at_words(group[0], today)}" if len(group) > 1 else day_words(d, today))
         if manager:
-            item.title = (f"Find {who} for {group[0]['title']}" if len(group) == 1
+            item.title = (f"Find {who} for {_named(group[0])}" if len(group) == 1
                           else f"Find {who} for {plural(len(group), noun, nouns)}")
         else:
-            item.title = (f"Check {group[0]['title']}: {lack} yet" if len(group) == 1 else
+            item.title = (f"Check {_named(group[0])}: {lack} yet" if len(group) == 1 else
                           f"Check {plural(len(group), noun, nouns)} with {'no instructor' if lessons is group else 'nobody on them'} {span}")
         if manager and len(group) == 1:
             item.action, item.page, item.params, item.label = ("assign", "assign",
@@ -671,7 +761,7 @@ def _volunteer_spots(ctx, events: pd.DataFrame, now: datetime, *, team: bool) ->
     title = (f"Fill {plural(spots, 'volunteer spot')} within {plural(days, 'day')}" if team
              else f"{plural(spots, 'volunteer spot')} still open within {plural(days, 'day')}")
     # One booking: its day is already in `when`, so the detail is its title alone (each fact once).
-    what = evs[0]["title"] if n == 1 else _first_titles(evs, today)
+    what = _named(evs[0]) if n == 1 else _first_titles(evs, today)
     return Todo(key="vol-spots", title=title, detail=what
                 + ("" if team else " · the volunteer team fills them in HandsOn Connect or offers the urgent ones "
                    "on Home"),
@@ -719,15 +809,17 @@ def _follow_up(ctx, audience: str, team: set[str] | None, today: date) -> list[T
 
 
 def _conflicts(v: pd.DataFrame, today: date, key: str, title: str, detail: str = "") -> Todo | None:
-    """This week's conflicts in one row. Review opens Conflicts on the same week, to review, every rule
-    (?mine=1&from=&to=, conflicts._from_address), where its bottom line counts the ones yours to decide."""
+    """This week's conflicts in one row. Review opens Conflicts on the same week (counts.this_week: today to Sunday),
+    to review, every rule (?range=week&mine=1; from and to too, for a Conflicts page that reads those,
+    conflicts._from_address), where its bottom line counts the ones yours to decide."""
     if v.empty:
         return None
     first = _first_due(v, today)
+    week_first, sunday = counts.this_week(today)
     return Todo(key=key, title=title, detail=detail or _rule_counts(v), due=first,
                 when=f"first one {day_words(first, today)}" if len(v) > 1 else day_words(first, today),
                 urgency=urgency(first, today), count=len(v), icon="warning", page="conflicts", label="Review",
-                params={"mine": "1", "from": today.isoformat(), "to": (today + timedelta(days=6)).isoformat()},
+                params={"range": "week", "mine": "1", "from": week_first.isoformat(), "to": sunday.isoformat()},
                 event_ids=tuple(dict.fromkeys(i for ids in v["event_ids"] for i in ids)))
 
 
@@ -745,8 +837,7 @@ def _manager(ctx, now: datetime, dismissed) -> list[Todo]:
     spots = _volunteer_spots(ctx, scoped, now, team=False)
     out += [spots] if spots else []
     out += _follow_up(ctx, "instructors", avail.team(ctx.snap.staff, ctx.view.programs), today)
-    v = _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), dismissed), today)
-    v = _yours(ctx, v)
+    v = week_conflicts(ctx, ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), today, dismissed)
     found_c = _conflicts(v, today, "conflicts", f"Decide {plural(len(v), 'conflict')} this week")
     out += [found_c] if found_c else []
     return out
@@ -759,7 +850,7 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
     manager's rules, every program; a vehicle, a room or a volunteer spot waits on its own team), and lessons
     with nobody to teach them, only today and tomorrow: every program's whole week would bury the rest."""
     today = now.date()
-    v = _yours(ctx, _this_week(_open_conflicts(ctx.violations, dismissed), today))
+    v = week_conflicts(ctx, ctx.violations, today, dismissed)
     waiting = avail.waiting_for(ctx, now)  # every program: Leadership has no My programs
     out = [t for t in (_approvals(ctx, waiting) if ctx.can("approve") else None,
                        _drafts(waiting, today) if ctx.can("publish") else None) if t is not None]
@@ -775,10 +866,10 @@ def _leadership(ctx, now: datetime, dismissed) -> list[Todo]:
         out += [found] if found else []
         depts = dict(zip(ctx.snap.events["event_id"], ctx.snap.events["department"]))
         by_dept = rest["event_ids"].map(lambda e: depts.get(e[0], "") if len(e) else "").replace("", "Other")
-        counts = by_dept.value_counts()
+        per = by_dept.value_counts()
         # Each program kept with its count by a no-break space: "Ski & Snowboard 3" never leaves its 3 alone.
-        detail = " · ".join(d + "\u00a0" + str(n) for d, n in counts.head(4).items()) + (
-            f" · {plural(len(counts) - 4, 'more program')}" if len(counts) > 4 else "")
+        detail = " · ".join(d + "\u00a0" + str(n) for d, n in per.head(4).items()) + (
+            f" · {plural(len(per) - 4, 'more program')}" if len(per) > 4 else "")
         found = _conflicts(rest, today, "conflicts", f"Decide {plural(len(rest), 'conflict')} this week", detail)
         out += [found] if found else []
     out += _no_instructor(ctx, ctx.snap.events, now, 2, {i for t in covered for i in t.event_ids}, manager=plans)
@@ -835,8 +926,7 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
     Lodge & operations' to decide (rulesettings.yours): Group reservations runs no rule of its own."""
     today = now.date()
     scoped = _scoped(ctx)
-    v = _yours(ctx, _this_week(_open_conflicts(ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff),
-                                               dismissed), today))
+    v = week_conflicts(ctx, ctx.view.scope_violations(ctx.violations, scoped, ctx.snap.staff), today, dismissed)
     out = []
     for rule_id, noun, icon in (("vehicle_double_booked", "vehicle", "vehicle"), ("room_double_booked", "room", "room"),
                                 ("room_closed", "closed", "room")):
@@ -853,7 +943,7 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
                            + (f" and {len(what) - 3} more" if len(what) > 3 else ""))
         found.icon = icon
         out.append(found)
-    turns = groupsplan.turnovers(ctx.snap.events, today, today + timedelta(days=6))
+    turns = groupsplan.turnovers(ctx.snap.events, *counts.this_week(today))  # "this week": today to Sunday
     busy = turns[(turns["out"] + turns["in"]) > 0] if not turns.empty else turns
     if not busy.empty:
         first = busy.iloc[0]["day"]
@@ -870,7 +960,7 @@ def _operations(ctx, now: datetime, dismissed) -> list[Todo]:
         first = evs[0]["start"].date()
         # One booking: its day is already in `when`, so the detail is its title alone (each fact once).
         out.append(Todo(key="holds", title=f"Follow up on {plural(len(evs), 'booking')} on hold or requested",
-                        detail=evs[0]["title"] if len(evs) == 1 else _first_titles(evs, today), due=first,
+                        detail=_named(evs[0]) if len(evs) == 1 else _first_titles(evs, today), due=first,
                         when=_first(len(evs), day_words(first, today)),
                         urgency=urgency(first, today), count=len(evs), icon="waiting", action="details",
                         label="See them", event_ids=tuple(e["event_id"] for e in evs)))
@@ -890,14 +980,26 @@ def program_lines(ctx, day: date, violations: pd.DataFrame | None = None, *, who
     groups and volunteer spots, which their tiles count.
 
     Each booking once, as every page shows it (twins.fold), counted under the status its card shows
-    (ctx.statuses, which reads who is on time off); `violations` are the open conflicts this role looks at (as
-    Home lists them), any day: each line counts its day's."""
+    (ctx.statuses, which reads who is on time off), a lesson whose only instructor is in a draft under no instructor
+    ("(1 with a draft)"); Ski & Snowboard's need people counts the ski team's short shifts too (ski_shifts).
+    `violations` are the open conflicts this role looks at (as Home lists them), any day: each line counts its
+    day's."""
     role = ctx.view.role
     if role not in LINE_ROLES:
         return []
     mine = list(ctx.view.programs) if role == "Program manager" and not whole else []
     return overview.program_lines(ctx.snap.events, ctx.statuses, violations, day, mine or None,
-                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
+                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, spots=ski_shifts(ctx, day))
+
+
+def ski_shifts(ctx, first: date, last: date | None = None) -> pd.DataFrame | None:
+    """The ski team's front- and back-of-house shifts short from `first` to `last` (one day when None), as
+    needs.volunteer_spots lists them (Open needs' Volunteers tab, the ski board's Short line): what Ski & Snowboard's
+    "need people" adds (overview.program_lines' `spots`). None with no volunteer shifts loaded."""
+    vols = getattr(ctx.snap, "ski_volunteers", None)
+    if vols is None or vols.empty:
+        return None
+    return needs_mod.volunteer_spots(None, vols, first, last or first)
 
 
 # ---------------------------------------------------------------------------
@@ -960,7 +1062,7 @@ def items(ctx, now: datetime | None = None, dismissed=frozenset()) -> list[Todo]
 
 def headline(todos: list[Todo]) -> str:
     """'You have 4 things to do. First: send your availability for January, due Fri, Dec 18.'"""
-    work = [t for t in todos if not t.info]
+    work = [t for t in todos if not t.info and not t.key.startswith(ALL_DAYS)]  # "Confirm all" is a shortcut
     if not work:
         return "Nothing to do. You're all set."
     first = work[0]
@@ -1003,4 +1105,4 @@ def next_up(ctx, now: datetime | None = None) -> str:
     if ev is None:
         last = _last_loaded(ctx)
         return f"Nothing else booked through {last:%a %b} {last.day}." if last else "Nothing else booked."
-    return f"Next on your schedule: {ev['title']}, {at_words(ev, now.date())}."
+    return f"Next on your schedule: {_named(ev)}, {at_words(ev, now.date())}."

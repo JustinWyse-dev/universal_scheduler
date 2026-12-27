@@ -410,3 +410,16 @@ def test_a_days_words_in_the_week_strip():
                                         conflicts=0)) == ("Thu 24 · 3 lessons", "Thursday 24: 3 lessons")
     assert overview.week_day_words(dict(day=day, lessons=0, no_instructor=0, need_people=0, ready=0,
                                         conflicts=0)) == ("Thu 24 · No lessons", "Thursday 24: no lessons")
+
+
+def test_a_lesson_whose_only_instructor_is_a_draft_counts_under_no_instructor():
+    """Only a draft puts an instructor on it: it still needs one ("(1 with a draft)", as the ski lines say), never
+    ready; the program line and the week strip say so (cp2 #9)."""
+    evs = events(ev("AR - Winter Session 1", *AT, event_type="session", staff=["pat"],
+                    tags=["draft:staff:pat"], event_id="ar"),
+                 ev("IC - Sample Scout Troop", f"{WED} 09:00", f"{WED} 10:15", staff=["lee"], event_id="ic"))
+    [rec] = overview.program_lines(evs, readiness.statuses(evs), None, DAY, ["Recreation"])
+    assert (rec["lessons"], rec["no_instructor"], rec["with_draft"], rec["ready"]) == (2, 1, 1, 1)
+    assert overview.words(rec) == ("Recreation today: 2 lessons · 1 needs an instructor (1 with a draft) · 1 ready")
+    [day] = overview.week(evs, readiness.statuses(evs), None, DAY, days=1)
+    assert (day["no_instructor"], day["with_draft"], overview.week_day_words(day)[0]) == (1, 1, "Wed 9 · ✕ 1")
