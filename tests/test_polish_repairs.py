@@ -438,9 +438,12 @@ def test_home_and_conflicts_never_split_a_time_a_date_or_a_name(monkeypatch):
     assert texts and [t for t in texts if SPLIT.search(t)] == []
     [meta] = [str(m.value) for m in at.markdown if "rb-meta-text" in str(m.value)]
     assert re.search(rf"covers \w{{3}}{NB}\d+{NB}– \w{{3}}{NB}\d+,{NB}\d{{4}}", meta)  # the header's dates
+    from .test_conflicts_list import pin
+    pin(monkeypatch)  # the sample's own week, so Conflicts has its hits to say
     at = run_page(monkeypatch, "conflicts", "Leadership")
     assert errors(at) == []
-    texts = _texts(at, "rb-attn", "rb-check", "rb-alert", "rb-ok", "rb-cc-", "rb-bluf", "rb-line", "rb-muted")
+    texts = _texts(at, "rb-attn", "rb-check", "rb-alert", "rb-ok", "rb-cr-", "rb-cp-", "rb-cl-", "rb-way", "rb-bluf",
+                   "rb-line", "rb-muted")
     assert len(texts) > 10 and [t for t in texts if SPLIT.search(t)] == []
 
 
@@ -545,11 +548,16 @@ def test_the_ski_tabs_have_short_names_and_old_links_still_open_them(monkeypatch
 
 def test_conflicts_program_lists_wrap_after_a_slash_never_inside_a_word(monkeypatch):
     """At 375px Conflicts' "Fix first" split "Camps/Community/Education" mid-word (layout check, Dec 21): the
-    program lists there and on each card may now wrap after each slash, as every line of names does."""
-    at = run_page(monkeypatch, "conflicts", "Program manager", {"day": "2026-12-08"})
-    assert errors(at) == []
-    page = "\n".join(str(m.value) for m in at.markdown)
-    parts = re.findall(r"<ol class='rb-bluf-list'>.*?</ol>|<div class='rb-cc-meta'>.*?</div>", page, flags=re.S)
+    program lists on each row of the list and on the open conflict may now wrap after each slash, as every line of
+    names does."""
+    from .test_conflicts_list import pin
+    pin(monkeypatch)  # the sample's own week, so Conflicts has its hits to list
+    page = ""
+    for role in ("Program manager", "Lodge & operations"):
+        at = run_page(monkeypatch, "conflicts", role)
+        assert errors(at) == []
+        page += "\n".join(str(m.value) for m in at.markdown)
+    parts = re.findall(r"<p class='rb-cr-2'>.*?</p>|<div class='rb-cp-meta'[^>]*>.*?</div>", page, flags=re.S)
     assert parts and any("/<wbr>" in p for p in parts)
     assert not any(re.search(r"[A-Za-z]{3}/(?!<wbr>)[A-Za-z]{3}", p) for p in parts)
 

@@ -558,7 +558,7 @@ def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeyp
     assert errors(page) == []
     first, last = page.session_state["conf_dates"]
     assert first == TODAY and last <= TODAY + timedelta(days=6)
-    bluf = re.search(r"(\d+) conflicts? (?:is|are) yours to decide", _plain_text(page))
+    bluf = re.search(r"(\d+) yours to decide", _plain_text(page))
     assert bluf and int(bluf.group(1)) == int(said.group(1))
     assert "mine" not in page.query_params  # said once: a later change of dates stays
 

@@ -432,34 +432,36 @@ def test_a_short_bar_names_itself_in_the_empty_time_after_it():
 
 
 # ---------------------------------------------------------------------------
-# Conflicts: the Show choices on a row of their own
+# Conflicts: the kinds on a row of their own, under the bottom line (Wave 16: the Show choices, the dates and the
+# rules picker left; the kinds row and the dates' segmented control took their place)
 # ---------------------------------------------------------------------------
-def test_conflicts_show_choices_have_a_row_of_their_own(monkeypatch):
-    """Beside the dates and the rules, "Not a problem" wrapped to a second row at 1366 wide and less."""
+def test_conflicts_kinds_have_a_row_of_their_own(monkeypatch):
+    """Beside the dates and the rules, "Not a problem" wrapped to a second row at 1366 wide and less: the kinds that
+    filter now sit on a row of their own, never inside a column."""
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
-    assert [s.label for s in at.segmented_control if s.label == "Show"] == ["Show"]
-    assert not [s for col in at.columns for s in col.segmented_control if s.label == "Show"]
+    assert [p.key for p in at.main.pills] == ["conf_kinds"]
+    assert not [p for col in at.columns for p in col.pills]
+    assert not [s for s in at.main.segmented_control if s.label == "Show"]
 
 
-def test_conflicts_draws_its_bottom_line_before_the_filters_under_it(monkeypatch):
+def test_conflicts_draws_its_bottom_line_before_the_kinds_under_it(monkeypatch):
     """Filled in after the filters, the bottom line pushed them and every card down once they were on screen
-    (layout shift 0.48 at 1280x720, 0.96 at 1920 for Leadership). Their choices are read first now, and the
-    bottom line still follows them."""
+    (layout shift 0.48 at 1280x720, 0.96 at 1920 for Leadership). The bottom line is drawn first, then the kinds,
+    and a change of dates redraws it in place."""
     from roundup.views import conflicts
     order: list[str] = []
-    real_bluf, real_dates = conflicts._bluf, ui.date_range_input
-    monkeypatch.setattr(conflicts, "_bluf", lambda *a, **k: (order.append("bottom line"), real_bluf(*a, **k))[1])
-    monkeypatch.setattr(ui, "date_range_input", lambda *a, **k: (order.append("dates"), real_dates(*a, **k))[1])
+    real_bottom, real_kinds = conflicts._bottom, conflicts._kinds_row
+    monkeypatch.setattr(conflicts, "_bottom", lambda *a, **k: (order.append("bottom line"), real_bottom(*a, **k))[1])
+    monkeypatch.setattr(conflicts, "_kinds_row", lambda *a, **k: (order.append("kinds"), real_kinds(*a, **k))[1])
     at = run_page(monkeypatch, "conflicts", LEAD)
-    assert errors(at) == [] and order == ["bottom line", "dates"]
+    assert errors(at) == [] and order == ["bottom line", "kinds"]
 
     def bottom_line() -> str:
         return _text(" ".join(m.value for m in at.markdown if "rb-bluf" in m.value))
-    first, last = date(2026, 12, 21), date(2026, 12, 23)
-    at.date_input(key="conf_dates").set_value((first, last)).run()
-    assert errors(at) == [] and order[-2:] == ["bottom line", "dates"]
-    assert ui.keep_together(f"{first:%b} {first.day}").replace(ui.NBSP, " ") in bottom_line()
+    at.segmented_control(key="conf_range").set_value("week").run()
+    assert errors(at) == [] and order[-2:] == ["bottom line", "kinds"]
+    assert "this week" in bottom_line()
 
 
 # ---------------------------------------------------------------------------

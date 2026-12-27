@@ -1,7 +1,8 @@
 """Conflicts count what is yours to decide (rulesettings.yours: the role that answers for a rule, a program
 manager on its own programs, Leadership on a program manager's rules too). The menu's badge, the bottom line,
-Fix first and To do count by it, and the rest waits on the team that decides it. A rule NAC hasn't confirmed
-names no source on its cards, and a staff member's own check about their hours is said to them. Invented sample
+the list (Yours to decide) and To do count by it, and the rest waits on the team that decides it. A rule NAC
+hasn't confirmed names no source on the open conflict, and a staff member's own check about their hours is said
+to them. Invented sample
 data only; data/raw/ points at an empty folder, and today is pinned to the sample's own week."""
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ from roundup import catalog, data, rules, rulesettings, todo, ui
 from roundup import config as C
 from roundup.views import conflicts
 from tests.conftest import ev, events, person, staff_df
+from tests.test_conflicts_list import (badge, context, due, hits_by_row, line, list_title, mine, open_row,
+                                       pane_title, pick_kind, rows, text)
 from tests.test_pages import errors, run_page
 
 PM, LEAD, STAFF = "Program manager", "Leadership", "Staff member"
@@ -34,55 +37,48 @@ def sample_week(monkeypatch, tmp_path):
 
 
 def _text(markup: str) -> str:
-    return html.unescape(re.sub(r"<[^>]+>", "", markup)).replace(ui.NBSP, " ").replace("\u2060", "")
+    return text(markup)
 
 
 def _line(at) -> str:
-    [line] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
-    return _text(line)
+    return line(at)
 
 
 def _badge(at) -> str:
-    [badge] = [p.proto.label for p in at.get("page_link") if p.proto.label.startswith("Conflicts")]
-    return badge
+    return badge(at)
 
 
-def _context(at, role: str, programs=()) -> ui.Context:
-    """The page's own data, as ui.context() gives it to `role` (the store the run used)."""
-    db = at.session_state["_rb_store_sample"]
-    snap, violations, attention, plans = ui.load_planned("sample", role, db)
-    return ui.Context(snap, violations, attention, ui.View(role=role, departments=list(programs)),
-                      C.SAMPLE_ANCHOR_DATE, db, plans)
+def _context(at, role: str, programs=None) -> ui.Context:
+    return context(at, role, programs)
 
 
 def _due(ctx: ui.Context) -> list[dict]:
-    """The open conflicts the page's default dates hold (today and the next 27 days), worked out here."""
-    first = C.SAMPLE_ANCHOR_DATE
-    last = min(ui.covered_dates(ctx)[1], first + timedelta(days=ui.CONFLICT_DAYS - 1))
-    out = []
-    for r in ctx.scoped_violations.to_dict("records"):
-        reach = r["date"] + timedelta(days=6) if r["rule_id"] in rules.WEEKLY_RULES else r["date"]
-        if (r["severity"] == "conflict" and str(r.get("review_state") or "") not in ("in_hand", "waiting")
-                and reach >= first and r["date"] <= last):
-            out.append(r)
-    return out
+    """The open conflicts the page's default dates hold (today and the next 13 days), worked out here."""
+    return due(ctx)
 
 
 def _mine(ctx: ui.Context, hits: list[dict]) -> list[dict]:
-    return [r for r in hits if rulesettings.answers_for(
-        ctx.view.role, r["rule_id"], rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff), ctx.view.programs)]
+    return mine(ctx, hits)
 
 
 def _listed(at, ctx: ui.Context) -> tuple[list[dict], list[dict]]:
-    """(the hits Fix first lists, the hits Waiting on others lists), found by the cards they link to."""
-    by_anchor = {f"rb-c-{ui.wkey(r['key'])}": r for r in ctx.scoped_violations.to_dict("records")}
-    waiting = [e for e in at.expander if e.label.startswith("Waiting on others")]
-    folded = "".join(m.value for e in waiting for m in e.markdown)
-    lists = [m.value for m in at.markdown if "rb-bluf-list" in m.value and m.value not in folded]
+    """(the hits the list shows with nothing picked, the hits Waiting on others lists)."""
+    by_row = hits_by_row(ctx)
+    first = [by_row[h] for h, _ in rows(at)]
+    waiting: list[dict] = []
+    if "waiting" in [str(o).rsplit(" ", 1)[0] for o in at.pills(key=conflicts.KINDS_KEY).options] or any(
+            str(o).startswith("Waiting on others") for o in at.pills(key=conflicts.KINDS_KEY).options):
+        pick_kind(at, "waiting")
+        waiting = [by_row[h] for h, _ in rows(at)]
+        pick_kind(at, None)
+    return first, waiting
 
-    def hits(markup: str) -> list[dict]:
-        return [by_anchor[a] for a in re.findall(r"href='#(rb-c-[0-9a-f]+)'", markup)]
-    return hits("".join(lists)), hits(folded)
+
+def _wait_counts(words: str) -> list[tuple[str, int]]:
+    found = re.search(r"wait on others \((.+?)\)", words)
+    return [(who, int(n)) for who, n in re.findall(
+        r"(Leadership|Lodge & operations|another program manager|other program managers|program managers|"
+        r"a program manager|the volunteer team) (\d+)", found.group(1))] if found else []
 
 
 # ---------------------------------------------------------------------------
@@ -92,28 +88,27 @@ def test_the_badge_and_the_bottom_line_count_what_is_yours_to_decide(monkeypatch
     at = run_page(monkeypatch, "conflicts", PM, {"programs": "rec"})
     assert errors(at) == []
     ctx = _context(at, PM, REC)
-    due = _due(ctx)
-    mine = _mine(ctx, due)
+    due_ = _due(ctx)
+    mine_ = _mine(ctx, due_)
     # The sample plants hits Leadership and Lodge & operations decide in Recreation's bookings too.
-    assert 0 < len(mine) < len(due)
-    line = _line(at)
-    found = re.search(r"^\S+ (\d+) conflicts? (?:is|are) yours to decide from Dec 7 to \w{3} \d+; (\d+) more "
-                      r"(?:is|are) waiting on (.+?)\. ", line)
-    assert found, line
-    assert int(found.group(1)) == len(mine) == ui.decisions_due(ctx)
-    assert _badge(at) == f"Conflicts ({len(mine)})"
+    assert 0 < len(mine_) < len(due_)
+    words = _line(at)
+    found = re.search(r"^\S+ (\d+) yours to decide in the next 14 days · (\d+) wait on others", words)
+    assert found, words
+    assert int(found.group(1)) == len(mine_) == ui.decisions_due(ctx, conflicts.DAYS)
+    # The menu's badge counts the same way over its own days (ui.CONFLICT_DAYS; the lead makes it conflicts.DAYS).
+    n = ui.decisions_due(ctx)
+    assert _badge(at) == (f"Conflicts ({n})" if n else "Conflicts")
     # Whom the rest wait on, by the catalog's approvers, the most first, and adding up.
     others = int(found.group(2))
-    named = re.findall(r"(Leadership|Lodge & operations|another program manager|other program managers|"
-                       r"the volunteer team) \((\d+)\)", found.group(3))
-    assert named and sum(int(n) for _, n in named) == others
-    assert [int(n) for _, n in named] == sorted((int(n) for _, n in named), reverse=True)
-    assert "Start with" in line
-    [folded] = [e for e in at.expander if e.label.startswith("Waiting on others")]
-    assert folded.label == f"Waiting on others{ui.NBSP}({others})"
+    named = _wait_counts(words)
+    assert named and sum(n for _, n in named) == others
+    assert [n for _, n in named] == sorted((n for _, n in named), reverse=True)
+    pick_kind(at, "waiting")
+    assert list_title(at) == f"Waiting on others{ui.NBSP}({others})".replace(ui.NBSP, " ")
 
 
-def test_fix_first_lists_only_yours_and_the_rest_wait_on_others(monkeypatch):
+def test_the_list_holds_only_yours_and_the_rest_wait_on_others(monkeypatch):
     at = run_page(monkeypatch, "conflicts", PM, {"programs": "rec"})
     assert errors(at) == []
     ctx = _context(at, PM, REC)
@@ -125,22 +120,25 @@ def test_fix_first_lists_only_yours_and_the_rest_wait_on_others(monkeypatch):
     for r in waiting:
         assert not rulesettings.answers_for(PM, r["rule_id"],
                                             rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff), REC), r["key"]
-    md = [m.value for m in at.markdown]
-    assert md.index("<h2 class='rb-h2'>Fix first</h2>") < md.index(next(m for m in md if "rb-bluf-list" in m))
 
 
-def test_no_card_names_a_source_still_to_confirm(monkeypatch):
-    at = run_page(monkeypatch, "conflicts", PM, {"programs": "rec"})
+def test_no_conflict_names_a_source_still_to_confirm(monkeypatch):
+    at = run_page(monkeypatch, "conflicts", LEAD)
     assert errors(at) == []
-    page = [m.value for m in at.markdown]
-    assert not any("TO CONFIRM" in m for m in page)  # the catalog's own marker, anywhere on the page
-    # Cards of the rules NAC has confirmed still say where the rule comes from; none says "Numbers to confirm".
-    cards = [m for m in page if "Rule from:" in m]
-    assert cards and all("Numbers to confirm" not in m for m in cards)
-    hours = [m for m in page if "rb-cc-meta" in m and "Decided by: Leadership" in m]
-    assert hours  # Recreation's own people's hours and days off: cards with no source line under them
-    confirmed = {catalog.rule(r).source for r in rules.RULE_NAMES if catalog.rule(r).status == "confirmed"}
-    assert {re.sub(r"^Rule from: ", "", _text(m)) for m in cards} <= confirmed
+    assert not any("TO CONFIRM" in m.value for m in at.markdown)  # the catalog's own marker, anywhere on the page
+    ctx = _context(at, LEAD)
+    by_row = hits_by_row(ctx)
+    confirmed = {r for r in rules.RULE_NAMES if catalog.rule(r).status == "confirmed"}
+    # A rule NAC has confirmed says where it comes from; one still to confirm (hours, days off) says nothing.
+    yes = next((h for h, _ in rows(at) if by_row[h]["rule_id"] in confirmed), None)
+    no = next(h for h, _ in rows(at) if by_row[h]["rule_id"] not in confirmed)
+    if yes is not None:
+        open_row(at, yes)
+        [src] = [_text(m.value) for m in at.markdown if "Rule from:" in m.value]
+        assert src == f"Rule from: {catalog.rule(by_row[yes]['rule_id']).source}"
+        assert "Numbers to confirm" not in src
+    open_row(at, no)
+    assert errors(at) == [] and not [m for m in at.markdown if "Rule from:" in m.value]
     # The Rules tab says the source isn't confirmed yet, in words, and keeps "Numbers to confirm".
     at.session_state["rs-x-weekly_hours"] = True
     at.run()
@@ -163,15 +161,15 @@ def test_leadership_decides_hours_days_off_and_a_program_managers_rules(monkeypa
     at = run_page(monkeypatch, "conflicts", LEAD)
     assert errors(at) == []
     ctx = _context(at, LEAD)
-    due = _due(ctx)
-    mine = _mine(ctx, due)
-    assert {rulesettings.decider(r["rule_id"]) for r in mine} == {LEAD, PM}
-    assert {"weekly_hours", "days_off"} <= {r["rule_id"] for r in mine}
-    rest = [r for r in due if r not in mine]
+    due_ = _due(ctx)
+    mine_ = _mine(ctx, due_)
+    assert {rulesettings.decider(r["rule_id"]) for r in mine_} == {LEAD, PM}
+    assert {"weekly_hours", "days_off"} <= {r["rule_id"] for r in mine_}
+    rest = [r for r in due_ if r not in mine_]
     assert rest and {rulesettings.decider(r["rule_id"]) for r in rest} <= {LODGE, "Volunteer team"}
-    assert _badge(at) == f"Conflicts ({len(mine)})"
-    assert re.search(rf"\b{len(mine)} conflicts are yours to decide from Dec 7 to \w{{3}} \d+; {len(rest)} more are "
-                     rf"waiting on Lodge & operations \({len(rest)}\)\.", _line(at)), _line(at)
+    words = _line(at)
+    assert re.search(rf"^\S+ {len(mine_)} yours to decide in the next 14 days · {len(rest)} wait on others "
+                     rf"\(Lodge & operations {len(rest)}\)", words), words
     first, waiting = _listed(at, ctx)
     assert first[0]["rule_id"] in rules.WEEKLY_RULES  # Monday's hours and days off come first
     assert all(rulesettings.decider(r["rule_id"]) in (LEAD, PM) for r in first)
@@ -181,12 +179,11 @@ def test_leadership_decides_hours_days_off_and_a_program_managers_rules(monkeypa
 def test_nothing_is_yours_when_you_run_no_rule(monkeypatch):
     at = run_page(monkeypatch, "conflicts", GROUPS)
     assert errors(at) == []
-    line = _line(at)
-    assert re.match(r"^\S+ Nothing is yours to decide from Dec 7 to \w{3} \d+\. \d+ conflicts are waiting on ", line), \
-        line
-    assert "Start with" not in line and _badge(at) == "Conflicts"
-    assert "<h2 class='rb-h2'>Fix first</h2>" not in [m.value for m in at.markdown]
-    assert [e.label for e in at.expander if e.label.startswith("Waiting on others")]
+    words = _line(at)
+    assert re.match(r"^\S+ Nothing is yours to decide in the next 14 days · \d+ wait on others ", words), words
+    assert _badge(at) == "Conflicts"
+    assert list_title(at) == "Yours to decide (0)" and not rows(at)
+    assert [o for o in at.pills(key=conflicts.KINDS_KEY).options if str(o).startswith("Waiting on others")]
 
 
 # ---------------------------------------------------------------------------
@@ -214,20 +211,33 @@ def test_a_staff_members_own_check_is_said_to_them(monkeypatch):
         db.update("availability_patterns", int(pid), PM, "Weekly hours", start_time="05:00", end_time="06:00")
     assert planning.available(planning.Plans.from_store(db), sid, lesson["start"], lesson["end"]) is False
     at.session_state["view_person"] = sid
-    at.session_state["conf_show"] = ["To review", "Checks"]
+    at.session_state[conflicts.KINDS_KEY] = "checks"
     at.run()
     assert errors(at) == []
+    head = f"Check you can do “{lesson['title']}”"
+    h = next(x for x, label in rows(at) if head in label)
+    open_row(at, h)
+    assert errors(at) == []
     page = " ".join(_text(m.value) for m in at.markdown)
-    assert f"Check you can do “{lesson['title']}”" in page
+    assert pane_title(at) == head
     assert "This lesson is outside the hours you gave. Update your weekly hours on My availability or tell your " \
            "program manager." in page
     assert f"outside {name}'s weekly hours" not in page and f"Check with {name}" not in page
     # A planner keeps the rule's own words about the person.
     lead = run_page(monkeypatch, "conflicts", LEAD)
-    lead.session_state["conf_show"] = ["To review", "Checks"]
-    lead.session_state["conf_rules"] = [rules.RULE_NAMES["outside_availability"]]
+    lead.session_state[conflicts.KINDS_KEY] = "checks"
     lead.run()
     assert errors(lead) == []
+    lctx = _context(lead, LEAD)
+    by_row = hits_by_row(lctx)
+    theirs = [x for x, _ in rows(lead) if by_row[x]["rule_id"] == "outside_availability"
+              and by_row[x]["subject"] == name]
+    while not theirs and [b for b in lead.button if b.key == "conf_more"]:
+        lead.button(key="conf_more").click().run()
+        theirs = [x for x, _ in rows(lead) if by_row[x]["rule_id"] == "outside_availability"
+                  and by_row[x]["subject"] == name]
+    assert theirs
+    open_row(lead, theirs[0])
     words = " ".join(_text(m.value) for m in lead.markdown)
     assert f"outside {name}'s weekly hours" in words and "the hours you gave" not in words
 
