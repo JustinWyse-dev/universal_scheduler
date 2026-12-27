@@ -1000,6 +1000,7 @@ GRID_CSS = """<style>
 .rb-bk-why { margin:.1rem 0; line-height:1.35; }
 .rb-bk-prog { margin-top:.45rem; }
 .rb-bk-li { font-weight:600; line-height:1.35; }
+.rb-bk-draft { margin:0 0 .35rem; }
 .rb-bk-card { border-left:4px solid var(--rb-heading); padding:.35rem .7rem; margin:.3rem 0 .4rem;
   background:var(--rb-today); color:var(--rb-ink); line-height:1.4; }
 .rb-bk-print { border:1px solid var(--rb-border); border-radius:6px; padding:.6rem .9rem; margin:.4rem 0;
@@ -1124,8 +1125,8 @@ def draft_lines(placed: pd.DataFrame) -> list[tuple[str, str]]:
 def _draft_list(placed: pd.DataFrame) -> None:
     st.html(GRID_CSS)
     for line, detail in draft_lines(placed):
-        st.markdown(f"<div class='rb-bk-li'>{html.escape(_keep(line))}</div>"
-                    f"<p class='rb-bk-why rb-muted'>{html.escape(_keep(detail))}</p>", unsafe_allow_html=True)
+        st.markdown(f"<div class='rb-bk-draft'><div class='rb-bk-li'>{html.escape(_keep(line))}</div>"
+                    f"<p class='rb-bk-why rb-muted'>{html.escape(_keep(detail))}</p></div>", unsafe_allow_html=True)
 
 
 def _board(placed: pd.DataFrame, days: list) -> None:
