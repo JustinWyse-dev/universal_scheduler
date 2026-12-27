@@ -90,6 +90,18 @@ def test_the_staffing_line_never_counts_below_zero(sample_snapshot):
     at_work = A.working(s.events, s.staff, None, MON, WED, "AR", "day group")
     assert set(at_work) == {MON, TUE, WED} and all(n >= 0 for n in at_work.values())
     assert max(at_work.values()) > 0  # Archery's people have bookings on the sample's weekdays
+    # In use: the pool on another booking during each block, counted from the calendars.
+    assert A.staff_line(6, 2, 3) == "6 working · 3 in use · 2 free"
+    assert A.staff_line(4, 2, 3) == "5 working · 3 in use · 2 free"  # never fewer working than in use and free
+    busy = A.in_use(s.events, s.staff, None, MON, WED, "AR", "day group")
+    assert set(busy) == {(d, b) for d in (MON, TUE, WED) for b in _blocks()}
+    assert all(n >= 0 for n in busy.values()) and max(busy.values()) > 0
+    # One "working" a day: at least the most in use and free together in any of its blocks.
+    rows = pd.DataFrame([_row(MON, free=3), {**_row(MON, free=5), "block": "10:30–11:45 AM"}])
+    day = A.day_working({"day": {MON: 2}, "block": {(MON, "9:00–10:15 AM"): 4, (MON, "10:30–11:45 AM"): 1}}, rows)
+    assert day["day"][MON] == 7
+    assert A._staffing(day, MON, "10:30–11:45 AM", 5) == "7 working · 1 in use · 5 free"
+    assert A._staffing({}, MON, "x", 2) == "2 working · 0 in use · 2 free"
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +176,10 @@ def test_a_one_day_range_puts_the_staffing_under_each_block(monkeypatch, tmp_pat
     assert errors(at) == []
     lines = [_plain(m.value) for m in at.markdown if "rb-bk-sub" in m.value and " working · " in m.value]
     assert lines and all(" in use · " in ln and ln.rstrip("</div>").endswith(" free") for ln in lines)
+    nums = [[int(n) for n in re.findall(r"(\d+) (?:working|in use|free)", ln)] for ln in lines]
+    assert len({w for w, _, _ in nums}) == 1  # one "working" for the day, in every block
+    assert any(busy > 0 for _, busy, _ in nums)  # people on other bookings then are counted, not taken as 0
+    assert all(w >= busy + free for w, busy, free in nums)
 
 
 def test_a_closed_day_cell_says_why(monkeypatch, tmp_path):

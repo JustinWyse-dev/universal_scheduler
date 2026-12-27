@@ -233,21 +233,75 @@ def working(events: pd.DataFrame, staff: pd.DataFrame, plans: planning.Plans | N
     return out
 
 
+def in_use(events: pd.DataFrame, staff: pd.DataFrame, plans: planning.Plans | None, first, last, code: str,
+           booking_type: str) -> dict[tuple[date, str], int]:
+    """How many of the program's qualified people (rules.staff_pool) are on another booking during each of its time
+    blocks from `first` to `last`: {(day, block label): n}. Time off is never a booking, and nobody on time off that
+    day counts. The staffing line's middle number ("4 in use")."""
+    blocks = rules.candidate_blocks(code, booking_type)
+    days = list(pd.date_range(first, last).date)
+    out = {(d, b["label"]): 0 for d in days for b in blocks}
+    pool = (set(rules.staff_pool(staff, code, booking_type)["staff_id"])
+            if staff is not None and not staff.empty else set())
+    if not pool or not blocks:
+        return out
+    act = rules.active(_with_time_off(events, plans, first, last))
+    lo, hi = pd.Timestamp(first), pd.Timestamp(last) + pd.Timedelta(days=1)
+    act = act[(act["start"] < hi) & (act["end"] > lo)]
+    people = rules.explode_staff(act) if not act.empty else pd.DataFrame()
+    if people.empty:
+        return out
+    people = people[people["staff_id"].isin(pool)]
+    off = people[people["event_type"] == "time off"]
+    on = people[people["event_type"] != "time off"]
+    for d in days:
+        day_lo, day_hi = pd.Timestamp(d), pd.Timestamp(d) + pd.Timedelta(days=1)
+        away = set(off.loc[(off["start"] < day_hi) & (off["end"] > day_lo), "staff_id"])
+        for b in blocks:
+            s, e = pd.Timestamp(datetime.combine(d, b["start"])), pd.Timestamp(datetime.combine(d, b["end"]))
+            busy = set(on.loc[(on["start"] < e) & (on["end"] > s), "staff_id"]) - away
+            out[(d, b["label"])] = len(busy)
+    return out
+
+
 @st.cache_data(show_spinner=False, max_entries=32)
 def _working(mode: str, stamp: float, plans_key: str, first, last, code: str, btype: str, _snap=None,
              _plans=None) -> dict:
-    """working on the page's own schedule, once per range, program and plans key (as _find is kept)."""
+    """{"day": working, "block": in_use} on the page's own schedule, once per range, program and plans key (as _find
+    is kept)."""
     snap = _snap if _snap is not None else ui._load(mode, stamp, ui._today_key())[0]
-    return working(snap.events, snap.staff, _plans, first, last, code, btype)
+    return {"day": working(snap.events, snap.staff, _plans, first, last, code, btype),
+            "block": in_use(snap.events, snap.staff, _plans, first, last, code, btype)}
 
 
-def staff_line(working_n: int, free: int) -> str:
+def staff_line(working_n: int, free: int, busy: int | None = None) -> str:
     """"6 working · 4 in use · 2 free": the program's qualified people at work that day, how many of them are on
-    something then (never below 0) and how many could take the group (find_availability's staff free). Someone
-    free for it is qualified and could work then, so the working never reads fewer than the free."""
+    another booking then (`busy`, in_use; without it, the working less the free, never below 0) and how many could
+    take the group (find_availability's staff free). Someone free for it is qualified and could work then, so the
+    working never reads fewer than the in use and the free together."""
     free = max(0, int(free))
-    working_n = max(int(working_n), free)
-    return f"{working_n} working · {working_n - free} in use · {free} free"
+    if busy is None:
+        working_n = max(int(working_n), free)
+        return f"{working_n} working · {working_n - free} in use · {free} free"
+    busy = max(0, int(busy))
+    working_n = max(int(working_n), busy + free)
+    return f"{working_n} working · {busy} in use · {free} free"
+
+
+def day_working(staffing: dict, result: pd.DataFrame) -> dict:
+    """_working's numbers with one "working" a day, the same in each of its time blocks: at least the most in use
+    and free together in any of them (someone free or on a booking is at work), so a day never reads "15 working"
+    in one block and "18 working" in the next."""
+    day, block = dict(staffing.get("day", {})), staffing.get("block", {})
+    for r in result.to_dict("records"):
+        d = r["date"]
+        day[d] = max(int(day.get(d, 0)), int(block.get((d, r["block"]), 0)) + max(0, int(r["staff_free"])))
+    return {"day": day, "block": block}
+
+
+def _staffing(staffing: dict, d: date, block: str, free: int) -> str:
+    """The staffing line for one time block from _working's numbers (an empty dict: none known, all 0)."""
+    return staff_line(staffing.get("day", {}).get(d, 0), free, staffing.get("block", {}).get((d, block), 0))
 
 
 def _closed_word(kind: str, name: str) -> str:
@@ -599,7 +653,8 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
                                           _snap=snap)
     columns = _columns(searched, btype, many)
     cells = grid_cells(result, columns, many=many, size=int(size), closed=closed, blocked=blocked)
-    staffing = {} if many else _working(mode, stamp, key, first, last, code, btype, _snap=snap, _plans=plans)
+    staffing = {} if many else day_working(
+        _working(mode, stamp, key, first, last, code, btype, _snap=snap, _plans=plans), result)
     asked = {"codes": tuple(searched), "size": int(size), "support": support, "btype": btype, "many": many,
              "id": f"{'/'.join(searched)}|{first}|{last}|{int(size)}|{support}|{btype}"}
     _count_line(result, cells, asked)
@@ -687,7 +742,7 @@ def _grid(ctx: ui.Context, cells: dict, columns: list[tuple[str, str]], days: li
                 cell = cells.get((d, k))
                 if cell is not None and not cell["rows"][0].get("started"):
                     col.markdown(f"<div class='rb-bk-sub'>"
-                                 f"{staff_line(staffing.get(d, 0), cell['rows'][0]['staff_free'])}</div>",
+                                 f"{_staffing(staffing, d, k, cell['rows'][0]['staff_free'])}</div>",
                                  unsafe_allow_html=True)
         for d in days:
             with st.container(key=f"bk_day_{d:%Y%m%d}"):
@@ -727,7 +782,7 @@ def _why(ctx: ui.Context, cell: dict, d: date, heading: str, asked: dict, staffi
             st.markdown(f"<p class='rb-bk-why'>{html.escape(_keep(ln))}</p>", unsafe_allow_html=True)
         if not asked["many"] and tone(cell["mark"], cell["word"]) != SHUT:
             st.markdown(f"<p class='rb-bk-why'><b>Staff:</b> "
-                        f"{staff_line(staffing.get(d, 0), first['staff_free'])}</p>", unsafe_allow_html=True)
+                        f"{_staffing(staffing, d, first['block'], first['staff_free'])}</p>", unsafe_allow_html=True)
         for r in (r for r in cell["rows"] if r["mark"] in (OPEN_MARK, ASK_MARK)):
             use = _use_of(ctx, r, asked)
             if asked["many"]:
