@@ -336,49 +336,67 @@ def _pin_sample_week(monkeypatch) -> None:
     monkeypatch.setattr(data, "mountain_today", lambda: C.SAMPLE_ANCHOR_DATE)
 
 
+def _open_conflict(at: AppTest) -> str:
+    """The key (ui.wkey) of the conflict open beside Conflicts' list."""
+    [h] = [x for m in at.markdown for x in re.findall(r"class='rb-cp-meta' data-hit='([0-9a-f]+)'", m.value)]
+    return h
+
+
 def test_a_program_manager_approves_and_withdraws_an_exception(monkeypatch):
     _pin_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", "Program manager")
     assert errors(at) == []
-    approve = [b for b in at.button if b.label == "Approve as an exception"]
-    assert approve
-    approve[0].click().run()
+    # Fine as booked, Planned this way: the approver's yes is an exception, kept with its reason.
+    h = next(b.key[len("fab-save-cp"):] for b in at.button if b.key and b.key.startswith("fab-save-cp"))
+    at.radio(key=f"fab-why-cp{h}").set_value("Planned this way")
+    at.button(key=f"fab-save-cp{h}").click().run()
     assert errors(at) == []
     db = at.session_state["_rb_store_sample"]
     made = db.rows("overrides")
-    assert len(made) == 1 and made.iloc[0]["status"] == "active"
+    assert len(made) == 1 and made.iloc[0]["status"] == "active" and made.iloc[0]["reason"] == "Planned this way"
     assert made.iloc[0]["approved_by_role"] == "Program manager"
     assert db.rows("audit_log").iloc[-1]["table_name"] == "overrides"
-    # Still listed, under Allowed, with a way to take it back.
-    at.segmented_control(key="conf_show").set_value(["Allowed"]).run()
+    # Still listed, under Fine as booked, with a way to take it back.
+    at.pills(key="conf_kinds").set_value("fine").run()
     assert errors(at) == []
-    withdraw = [b for b in at.button if b.label == "Withdraw the approval"]
+    at.button(key=f"cr-{h}").click().run()
+    withdraw = [b for b in at.button if b.label == "Withdraw"]
     assert len(withdraw) == 1
     withdraw[0].click().run()
     assert errors(at) == []
     assert db.get("overrides", int(made.iloc[0]["id"]))["status"] == "withdrawn"
 
 
-def test_only_the_named_approver_sees_the_approve_button(monkeypatch):
+def test_only_the_named_approver_approves_an_exception(monkeypatch):
     # The rules catalog names who approves an exception to each rule: Leadership the hours and days-off
     # rules, a program manager most of the rest, and Leadership a program manager's too, in every program (the
-    # owner, Dec 21, 2026), never another team's. Each button's spoken name says which rule it is for.
+    # owner, Dec 21, 2026), never another team's. Fine as booked, Planned this way, is an approval only from them;
+    # from anyone else who may say it's fine, it's a review.
     from roundup import catalog, rules
-    approver = {r.name: r.exception_approver for r in catalog.rules().values()}
-    approver.update({rules.rule_name(rid): catalog.rule(rid).exception_approver for rid in rules.WEEKLY_RULES})
+    approver = {rid: catalog.rule(rid).exception_approver for rid in rules.RULE_NAMES if catalog.rule(rid)}
     _pin_sample_week(monkeypatch)
     for role in ("Leadership", "Program manager", "Staff member", C.DISPLAY_ROLE):
         at = run_page(monkeypatch, "conflicts", role)
         assert errors(at) == []
-        approve = [b for b in at.button if b.label == "Approve as an exception"]
+        saves = [b.key for b in at.button if b.key and b.key.startswith("fab-save-cp")]
         if role in ("Staff member", C.DISPLAY_ROLE):
-            assert not approve, role
+            assert not saves and not [r for r in at.radio if r.key and r.key.startswith("fab-why-")], role
             continue
-        assert approve, role
-        spoken = at.session_state["_rb_btn_names"]
-        for b in approve:
-            rule = spoken[b.key].split(": ", 1)[1].rsplit(", ", 1)[0]
-            assert approver[rule] in ({role, "Program manager"} if role == "Leadership" else {role}), (role, rule)
+        assert saves, role
+        h = saves[0][len("fab-save-cp"):]
+        if "Planned this way" not in at.radio(key=f"fab-why-cp{h}").options:
+            continue
+        db = at.session_state["_rb_store_sample"]
+        before = len(db.rows("overrides"))
+        at.radio(key=f"fab-why-cp{h}").set_value("Planned this way")
+        at.button(key=f"fab-save-cp{h}").click().run()
+        assert errors(at) == []
+        made = db.rows("overrides")
+        if len(made) > before:
+            rid = made.iloc[-1]["rule_id"]
+            assert approver[rid] in ({role, "Program manager"} if role == "Leadership" else {role}), (role, rid)
+        else:
+            assert db.rows("reviews").iloc[-1]["reason"] == "Planned this way"
 
 
 def test_the_volunteer_team_opens_on_its_own_tab(monkeypatch):

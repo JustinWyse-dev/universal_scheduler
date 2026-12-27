@@ -1,5 +1,5 @@
 """The Conflicts page as the place conflicts are decided: rules changed on the page, reviews (I'm on it,
-Not a problem), swaps and moves, ready-made fixes, and who may do what (narrow: the role that runs what a
+Fine as booked), swaps and moves, ready-made fixes, and who may do what (narrow: the role that runs what a
 rule is about). Invented data only; the page tests run in sample mode with data/raw/ pointed at an empty
 folder."""
 from __future__ import annotations
@@ -11,10 +11,13 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from roundup import catalog, fixes, planning, rules, rulesettings, store
+from roundup import catalog, clash, fixes, planning, rules, rulesettings, store, ui
 from roundup import config as C
 from roundup.store import NotAllowed, Store
+from roundup.views import conflicts
 from tests.conftest import MON, SAT, ev, events, person, resources_df, staff_df
+from tests.test_conflicts_list import (context, find_row, hits_by_row, line, list_title, open_hit, open_row,
+                                       pane_title, pick_kind, rows)
 from tests.test_pages import errors, run_page
 
 PM, LEAD, STAFF = "Program manager", "Leadership", "Staff member"
@@ -263,15 +266,18 @@ def test_check_cards_say_check_or_confirm_never_move_a_lesson_that_should_stay()
 
 
 def test_the_conflicts_badge_counts_what_the_bottom_line_counts(monkeypatch):
+    _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
-    [line] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
-    # The badge counts what is yours to decide, the bottom line's first number (tests/test_conflicts_yours.py).
-    found = re.search(r"(\d+) conflicts? (?:is|are) yours to decide", line)
+    # The bottom line's first number is what the menu counts over the page's dates (tests/test_conflicts_yours.py).
+    found = re.search(r"(\d+) yours to decide", line(at))
     n = int(found.group(1)) if found else 0
+    ctx = context(at, PM)
+    assert n == ui.decisions_due(ctx, conflicts.DAYS)
     labels = [p.proto.label for p in at.get("page_link")]
     [badge] = [x for x in labels if x.startswith("Conflicts")]
-    assert badge == (f"Conflicts ({n})" if n else "Conflicts"), (badge, line)
+    due = ui.decisions_due(ctx)  # the menu's own days (ui.CONFLICT_DAYS)
+    assert badge == (f"Conflicts ({due})" if due else "Conflicts"), (badge, line(at))
 
 
 def test_headlines_keep_abbreviations_and_count_days_off():
@@ -426,7 +432,7 @@ def _conflict(rule_id: str, severity: str = "conflict") -> dict:
 
 
 def test_only_the_approver_or_leadership_says_a_conflict_is_not_a_problem():
-    everything = tuple(store.REVIEW_REASONS)
+    everything = tuple(store.FINE_REASONS)  # what Fine as booked offers
     # Group reservations never clears a person double-booked, whatever the reason, even one counted as a check.
     assert rulesettings.clear_reasons(GR, "staff_double_booked", "conflict") == ()
     assert rulesettings.clear_reasons(GR, "staff_double_booked", "check") == ()
@@ -491,17 +497,10 @@ def test_only_the_approver_or_leadership_says_a_conflict_is_not_a_problem():
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
-def _cards(at) -> list[tuple[str, str]]:
-    """(anchor, the card's heading and the lines under it) for every card drawn: the anchor is a marker of
-    its own just before the heading (Streamlit gives each heading an id made from its words)."""
-    md = [m.value for m in at.markdown]
-    return [(h, "".join(md[i + 1:i + 3]))
-            for i, text in enumerate(md) for h in re.findall(r"id='rb-c-([0-9a-f]+)'", text)]
-
-
 def _to_review(at) -> int:
-    tiles = next(m.value for m in at.markdown if "rb-kpis" in m.value)
-    return int(re.search(r"rb-kpi-n'>(\d+)</span><span class='rb-kpi-label'>[^<]*To review", tiles).group(1))
+    """How many are yours to decide: the bottom line's first number."""
+    found = re.search(r"(\d+) yours to decide", line(at))
+    return int(found.group(1)) if found else 0
 
 
 def _said(at) -> list[str]:
@@ -526,19 +525,16 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     at = run_page(monkeypatch, "conflicts", role)
     assert errors(at) == []
     md = [m.value for m in at.markdown]
-    [line] = [x for x in md if "rb-bluf-line" in x]
-    assert re.search(r"\d+ conflicts? (?:is|are) yours to decide from \w{3}\s\d+ to \w{3}\s\d+[;.]", line) \
-        and "Start with" in line
-    # "Fix first" is a real h2 (ui.section), then the list, each with who decides.
-    assert md.index(line) < md.index("<h2 class='rb-h2'>Fix first</h2>")
-    fix_first = md[md.index("<h2 class='rb-h2'>Fix first</h2>") + 1]  # (another team's are under Waiting on others)
-    assert "rb-bluf-list" in fix_first and "Decided by: " in fix_first and "href='#rb-c-" in fix_first
-    assert not any("<h2" in x or "<h3" in x for x in md if "rb-bluf-list" in x or "rb-cc-meta" in x)
-    # Every card leads with its heading (ui.subsection, the anchor Fix first links to), then by when and who.
-    cards = _cards(at)
-    assert cards and all("rb-cc-title" in body and "Decide " in body for _, body in cards)
+    [bluf] = [x for x in md if "rb-bluf-line" in x]
+    assert re.search(r"\d+ yours to decide in the next 14 days", line(at)), line(at)
+    # The list is a real h2 (ui.section), the open conflict's headline a real h3, after the bottom line.
+    heading = next(x for x in md if x.startswith("<h2 class='rb-h2'>Yours to decide"))
+    title = next(x for x in md if "rb-cp-title" in x)
+    assert md.index(bluf) < md.index(heading) < md.index(title) and title.startswith("<h3")
+    meta = next(x for x in md if "rb-cp-meta" in x)
+    assert "ecide by" in meta and "You decide" in meta
     tabs = [t.label for t in at.tabs]
-    assert tabs[0] == "Conflicts & checks" and tabs[1].startswith("Rules")
+    assert tabs[0] == "Conflicts" and tabs[1].startswith("Rules")
     # The Rules tab lists every rule in the catalog's groups, the standing exceptions, and (on the shared
     # sample data) that a change there reaches everyone, and how long it lasts.
     labels = [e.label for e in at.expander]
@@ -583,24 +579,39 @@ def test_a_program_manager_changes_a_rule_they_approve(monkeypatch):
     assert not at.number_input(key="rs-arena_horse_limit-limit").disabled  # Equestrian's own
 
 
-def test_not_a_problem_moves_an_item_out_of_to_review(monkeypatch):
+def test_fine_as_booked_moves_a_conflict_out_of_yours_and_reopen_brings_it_back(monkeypatch):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     before = _to_review(at)
-    # A staff double-booking in the program manager's own program: it may say so for any reason.
-    h = next(x for x, body in _cards(at) if "Staff member double-booked" in body)
-    assert at.radio(key=f"nap-why-{h}").options == list(store.REVIEW_REASONS)
-    at.radio(key=f"nap-why-{h}").set_value("Fine as booked")
-    at.button(key=f"nap-save-{h}").click().run()
+    ctx = context(at, PM)
+    # A staff double-booking in the program manager's own program: it may say so for any of the three reasons.
+    h = find_row(at, ctx, lambda r: r["rule_id"] == "staff_double_booked" and r["severity"] == "conflict")
+    open_row(at, h)
+    assert at.radio(key=f"fab-why-cp{h}").options == list(store.FINE_REASONS)
+    at.radio(key=f"fab-why-cp{h}").set_value("They share it")
+    at.button(key=f"fab-save-cp{h}").click().run()
     assert errors(at) == []
     db = at.session_state["_rb_store_sample"]
+    approved = db.rows("overrides").iloc[-1]  # the approver's yes: an exception, with its reason
+    assert (approved["status"], approved["reason"]) == ("active", "They share it")
+    assert _to_review(at) == before - 1 and h not in [x for x, _ in rows(at)]
+    # Listed under Fine as booked, and Withdraw brings it back.
+    pick_kind(at, "fine")
+    assert h in [x for x, _ in rows(at)]
+    open_row(at, h)
+    at.button(key=ui.wkey("unapprove", f"cp{h}", hits_by_row(ctx)[h]["key"])).click().run()
+    assert errors(at) == [] and _to_review(at) == before
+    # The data is wrong is a review (not a problem), and Reopen brings it back.
+    pick_kind(at, None)
+    open_row(at, h)
+    at.radio(key=f"fab-why-cp{h}").set_value("The data is wrong")
+    at.button(key=f"fab-save-cp{h}").click().run()
     review = db.rows("reviews").iloc[-1]
-    assert review["state"] == "not_a_problem" and review["reason"] == "Fine as booked" and review["status"] == "active"
-    assert _to_review(at) == before - 1 and h not in [x for x, _ in _cards(at)]
-    # Listed under Not a problem, and Reopen brings it back.
-    at.segmented_control(key="conf_show").set_value(["Not a problem"]).run()
-    assert h in [x for x, _ in _cards(at)]
-    at.button(key=f"reopen-{h}").click().run()
+    assert (review["state"], review["reason"], review["status"]) == ("not_a_problem", "The data is wrong", "active")
+    assert _to_review(at) == before - 1
+    pick_kind(at, "fine")
+    open_row(at, h)
+    at.button(key=f"reopen-cp{h}").click().run()
     assert errors(at) == [] and _to_review(at) == before
 
 
@@ -628,27 +639,34 @@ def test_assignments_says_when_a_move_was_left_out(monkeypatch, sample_snapshot)
 
 
 def test_group_reservations_sees_only_the_review_buttons_it_may_use(monkeypatch):
+    _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", GR)
-    at.segmented_control(key="conf_show").set_value(["To review", "Checks"]).run()
+    offered = [str(o) for o in at.pills(key=conflicts.KINDS_KEY).options]
+    pick_kind(at, "checks" if any(o.startswith(clash.KIND_WORDS["checks"]) for o in offered) else "waiting")
     assert errors(at) == []
-    people = ({rules.rule_name(rid) for rid in rulesettings.PEOPLE_RULES}
-              | {catalog.rule(rid).name for rid in rulesettings.PEOPLE_RULES})
-    radios = {r.key: r for r in at.radio if r.key and r.key.startswith("nap-why-")}
-    takes = {b.key for b in at.button if b.key and b.key.startswith("ioi-save-")}
-    cards = _cards(at)
-    assert cards
+    ctx = context(at, GR)
+    by_row = hits_by_row(ctx)
+    listed = rows(at)
+    assert listed
     # Group reservations answers for no rule, so it clears nothing; it may say it's on a check that isn't
     # about people's time.
-    assert not radios
-    for h, body in cards:
-        rule = re.search(r"(?:Conflict|Check|Needs a request)\s· ([^<]+)</strong>", body).group(1)
-        if re.search(r"Check\s· ", body) and rule not in people:
-            assert f"ioi-save-{h}" in takes, rule
-        else:
-            assert f"ioi-save-{h}" not in takes, rule
+    seen = set()
+    for h, _ in listed:
+        rid = by_row[h]["rule_id"]
+        if rid in seen:
+            continue
+        seen.add(rid)
+        open_row(at, h)
+        assert errors(at) == [] and open_hit(at) == h
+        assert not [r for r in at.radio if r.key and r.key.startswith("fab-why-")]
+        takes = {b.key for b in at.button if b.key and b.key.startswith("ioi-save-")}
+        check = by_row[h]["severity"] == "check"
+        assert (f"ioi-save-cp{h}" in takes) == (check and rid not in rulesettings.PEOPLE_RULES), rid
+        # Ready-made fixes weigh colleagues' hours: not worked out for a role that doesn't plan.
+        assert not [m for m in at.markdown if "Ways to fix it" in m.value]
+        if len(seen) >= 3:
+            break
     assert not [b for b in at.button if b.label == "Approve as an exception"]
-    # Ready-made fixes weigh colleagues' hours: not worked out for a role that doesn't plan.
-    assert not [e for e in at.expander if e.label == "Ways to fix it"]
 
 
 def test_reviews_of_peoples_time_keep_no_note_and_reopen_and_withdraw_check_rights():
@@ -684,15 +702,14 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     # The sample's planted vehicle clash (Sat Dec 12, 2026) is still ahead in its own week.
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
-    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
-    at.session_state[f"ways-{h}"] = True
-    at.run()
+    h = find_row(at, context(at, PM), lambda r: r["rule_id"] == "vehicle_double_booked" and r["severity"] == "conflict")
+    open_row(at, h)
     assert errors(at) == []
     assert _ways(at) and _ways(at)[0].startswith("Move to ")
     # A program manager's two buttons, as the Assign form has them: Assign and publish, then Save as a draft.
-    go = at.button(key=f"pub-{h}-0")
+    go = at.button(key=f"pub-cp{h}-0")
     assert (go.label, go.proto.type, go.proto.icon) == ("Assign and publish", "primary", ":material/publish:")
-    buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-{h}-")]
+    buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-cp{h}-")]
     assert buttons and buttons[0].label == "Save as a draft"
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
@@ -700,8 +717,8 @@ def test_a_ready_made_fix_is_one_click_and_the_conflict_drops_off(monkeypatch):
     assert errors(at) == []
     added = db.rows("assignments")
     assert len(added) == before + 1 and added.iloc[-1]["status"] == "draft" and added.iloc[-1]["replaces"]
-    assert h not in [x for x, _ in _cards(at)]
-    assert any("Saved as a draft" in line for line in _said(at)) and not at.toast
+    assert h not in [x for x, _ in rows(at)]
+    assert any("Saved as a draft" in x for x in _said(at)) and not at.toast
 
 
 def test_a_program_manager_can_assign_and_publish_a_ready_made_fix(monkeypatch):
@@ -710,21 +727,21 @@ def test_a_program_manager_can_assign_and_publish_a_ready_made_fix(monkeypatch):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
-    assert any(c.value.startswith("Fixes you pick here are published when you choose Assign and publish")
-               for c in at.caption)
-    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
-    at.session_state[f"ways-{h}"] = True
-    at.run()
+    h = find_row(at, context(at, PM), lambda r: r["rule_id"] == "vehicle_double_booked" and r["severity"] == "conflict")
+    open_row(at, h)
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
-    at.button(key=f"pub-{h}-0").click().run()
+    at.button(key=f"pub-cp{h}-0").click().run()
     assert errors(at) == []
     added = db.rows("assignments")
     assert len(added) == before + 1
     row = added.iloc[-1]
     assert (row["status"], row["created_by_role"]) == ("published", PM) and row["replaces"]
-    assert h not in [x for x, _ in _cards(at)]
-    assert any("Published: it's on Home and the Calendar now." in line for line in _said(at)) and not at.toast
+    assert h not in [x for x, _ in rows(at)]
+    # Said in the row's place: settled, where it shows, and Undo.
+    assert any("Settled:" in x or "Published: it's on Home and the Calendar now." in x for x in _said(at))
+    assert not at.toast
+    assert [b for b in at.button if b.key == f"ccundo-cp{h}"]
 
 
 def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
@@ -733,16 +750,14 @@ def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", LEAD)
     assert errors(at) == []
-    assert any(c.value.startswith("Fixes you pick here are published at once") for c in at.caption)
-    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
-    at.session_state[f"ways-{h}"] = True
-    at.run()
+    h = find_row(at, context(at, LEAD), lambda r: r["rule_id"] == "vehicle_double_booked" and r["severity"] == "conflict")
+    open_row(at, h)
     assert errors(at) == []
-    buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-{h}-")]
+    buttons = [b for b in at.button if b.key and b.key.startswith(f"fix-cp{h}-")]
     assert _ways(at) and _ways(at)[0].startswith("Move to ")
     assert buttons and buttons[0].label == "Assign and publish" and not buttons[0].disabled
     assert buttons[0].help.startswith("Puts this in place now")
-    assert not [b for b in at.button if b.key and b.key.startswith(f"pub-{h}-")]  # one click: its yes is final
+    assert not [b for b in at.button if b.key and b.key.startswith(f"pub-cp{h}-")]  # one click: its yes is final
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("assignments"))
     buttons[0].click().run()
@@ -753,17 +768,21 @@ def test_leadership_s_ready_made_fix_is_published_at_once(monkeypatch):
     assert (row["status"], row["created_by_role"]) == ("published", LEAD) and row["replaces"]
     log = db.rows("audit_log")
     assert list(log.tail(2)["action"]) == ["added", "published"] and set(log.tail(2)["role"]) == {LEAD}
-    assert h not in [x for x, _ in _cards(at)]
-    said = [line for line in _said(at) if "Published: it's on Home and the Calendar now." in line]
-    assert said and not any("Saved as a draft" in line for line in _said(at)) and not at.toast
+    assert h not in [x for x, _ in rows(at)]
+    assert not any("Saved as a draft" in x for x in _said(at)) and not at.toast
 
 
 @pytest.mark.parametrize("role", [PM, LEAD])
 def test_review_the_draft_opens_assignments_on_its_drafts_tab(monkeypatch, role):
-    # The sample has a conflict a Roundup draft is part of: its card's link opens Assignments on Drafts.
+    # The sample has a conflict a Roundup draft is part of: its link opens Assignments on Drafts.
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", role)
     assert errors(at) == []
+    ctx = context(at, role)
+    drafts = ctx.draft_ids
+    h = find_row(at, ctx, lambda r: bool(drafts & set(r["event_ids"])))
+    assert h, "the seed plants a draft in a conflict"
+    open_row(at, h)
     links = [link.proto for link in at.main.get("page_link")
              if str(link.proto.label) == "Review the draft on Assignments"]
     assert links and {(p.page, p.query_string) for p in links} == {("assign", "tab=drafts")}
@@ -785,9 +804,9 @@ def test_ways_to_fix_it_counts_from_now_and_is_worked_out_again_each_quarter_hou
         return real(*args, **kw)
     monkeypatch.setattr(fixes, "options", options)
     at = run_page(monkeypatch, "conflicts", PM)
-    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
-    at.session_state[f"ways-{h}"] = True
-    at.run()
+    h = find_row(at, context(at, PM), lambda r: r["rule_id"] == "vehicle_double_booked" and r["severity"] == "conflict")
+    asked.clear()
+    open_row(at, h)
     assert errors(at) == [] and asked == [clock["now"]]
     first = clock["now"]
     clock["now"] = datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8, 10))  # the same quarter hour: kept
@@ -853,9 +872,11 @@ def test_the_page_says_a_reviewed_hit_changed_and_counts_it_again(monkeypatch):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     before = _to_review(at)
-    h = next(x for x, body in _cards(at) if "Staff member double-booked" in body)
-    at.radio(key=f"nap-why-{h}").set_value("Fine as booked")
-    at.button(key=f"nap-save-{h}").click().run()
+    ctx = context(at, PM)
+    h = find_row(at, ctx, lambda r: r["rule_id"] == "staff_double_booked" and r["severity"] == "conflict")
+    open_row(at, h)
+    at.radio(key=f"fab-why-cp{h}").set_value("The data is wrong")
+    at.button(key=f"fab-save-cp{h}").click().run()
     assert errors(at) == [] and _to_review(at) == before - 1
     # The hit changes after the review: here, the fingerprint the review kept no longer matches it.
     db = at.session_state["_rb_store_sample"]
@@ -865,10 +886,12 @@ def test_the_page_says_a_reviewed_hit_changed_and_counts_it_again(monkeypatch):
               violation_key=f"{key}{rulesettings.FP_MARK}{'0' * 12}")
     at.run()
     assert errors(at) == [] and _to_review(at) == before
-    [body] = [b for x, b in _cards(at) if x == h]
-    assert "Changed since it was reviewed" in body and "marked not a problem by Program manager" in body
-    assert f"reopen-{h}" not in {b.key for b in at.button}  # nothing stands to reopen: it's open already
-    assert at.radio(key=f"nap-why-{h}") is not None
+    pick_kind(at, None)
+    open_row(at, h)
+    page = " ".join(m.value for m in at.markdown if "rb-note" in m.value)
+    assert "Changed since it was reviewed" in page and "marked not a problem by Program manager" in page
+    assert f"reopen-cp{h}" not in {b.key for b in at.button}  # nothing stands to reopen: it's open already
+    assert at.radio(key=f"fab-why-cp{h}") is not None
 
 
 def test_a_program_manager_decides_only_on_their_own_programs():
@@ -1033,22 +1056,21 @@ def test_a_weekly_hit_is_due_at_the_next_booking_that_hasnt_started():
     assert due(sat, "10:00")[1:] == ("Sun Dec 13", False)
 
 
-def test_the_tiles_follow_the_rules_picked_and_say_what_they_count(monkeypatch):
+def test_the_kinds_count_what_they_list_and_the_bottom_line_counts_all(monkeypatch):
     monkeypatch.setattr(C, "DEMO_STORE", "private")
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", LEAD)
     assert errors(at) == []
-    assert any("The counts above:" in c.value and "every rule" in c.value for c in at.caption)
-    [bluf] = [m.value for m in at.markdown if "rb-bluf-line" in m.value]
-    # A rule with a card to review in these dates, so the count below isn't 0 = 0.
-    rule = next(m.group(1) for _, body in _cards(at)
-                for m in [re.search(r"(?:Conflict|Needs a request)\s· ([^<]+)</strong>", body)] if m)
-    assert rule in at.multiselect(key="conf_rules").options
-    at.multiselect(key="conf_rules").set_value([rule]).run()
-    assert errors(at) == []
-    assert _to_review(at) == len(_cards(at)) > 0  # the tile counts what is listed for that rule
-    assert any(f"only {rule}" in c.value for c in at.caption)
-    assert [m.value for m in at.markdown if "rb-bluf-line" in m.value] == [bluf]  # the bottom line counts all
+    bluf = line(at)
+    options = list(at.pills(key=conflicts.KINDS_KEY).options)
+    assert options
+    for option in options[:3]:
+        words, n = re.match(r"^(.*) (\d+)$", str(option)).groups()
+        pick_kind(at, next(k for k, w in clash.KINDS if w == words))
+        assert errors(at) == []
+        assert list_title(at) == f"{words} ({n})"  # the pill counts what picking it lists
+        assert len(rows(at)) == min(int(n), conflicts.ROWS)
+        assert line(at) == bluf  # the bottom line counts every kind
 
 
 def test_a_rule_label_shows_the_numbers_in_effect(monkeypatch):

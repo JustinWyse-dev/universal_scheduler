@@ -55,13 +55,6 @@ def _said(at) -> list[str]:
             for m in at.markdown if "rb-done" in m.value]
 
 
-def _cards(at) -> list[tuple[str, str]]:
-    """(anchor, heading and the line under it) for every Conflicts card drawn."""
-    md = [m.value for m in at.markdown]
-    return [(h, "".join(md[i + 1:i + 3]))
-            for i, text in enumerate(md) for h in re.findall(r"id='rb-c-([0-9a-f]+)'", text)]
-
-
 def _keys(at) -> set[str]:
     return {b.key for b in at.button if b.key}
 
@@ -99,49 +92,70 @@ def test_what_a_click_did_is_a_quiet_line_in_place_never_a_toast(monkeypatch):
 # ---------------------------------------------------------------------------
 # Conflicts
 # ---------------------------------------------------------------------------
-def test_im_on_it_is_one_run_and_its_line_and_reopen_take_the_cards_place(monkeypatch, runs):
+def _rows(at) -> list[str]:
+    """The keys of the rows Conflicts' list shows, in order."""
+    return [b.key[3:] for b in at.button if b.key and b.key.startswith("cr-")]
+
+
+def _open_key(at) -> str:
+    [h] = [x for m in at.markdown for x in re.findall(r"class='rb-cp-meta' data-hit='([0-9a-f]+)'", m.value)]
+    return h
+
+
+def test_im_on_it_is_one_run_and_its_line_and_reopen_take_the_rows_place(monkeypatch, runs):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
-    h = next(x for x, body in _cards(at) if f"ioi-save-{x}" in _keys(at) and "Conflict" in body)
+    h = next(x for x in _rows(at) if f"ioi-save-cp{x}" in _keys(at)) if any(
+        k.startswith("ioi-save-cp") for k in _keys(at)) else None
+    if h is None:  # the open one takes no "I'm on it": open the next that does
+        for x in _rows(at):
+            at.button(key=f"cr-{x}").click().run()
+            if f"ioi-save-cp{x}" in _keys(at):
+                h = x
+                break
+    assert h
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("reviews"))
-    at.button(key=f"ioi-save-{h}").click().run()
+    _zero(runs)
+    at.button(key=f"ioi-save-cp{h}").click().run()
     assert errors(at) == []
     assert runs == {"rerun": 0, "switch_page": 0, "toast": 0}  # saved in the callback: one run, no toast
     reviews = db.rows("reviews")
     assert len(reviews) == before + 1 and reviews.iloc[-1]["state"] == "in_hand"
-    # In hand isn't shown (Show: To review), so its card left; one line in its place says so, with Reopen there.
-    assert h not in [x for x, _ in _cards(at)]
+    # In hand isn't yours to decide any more, so its row left; one line in its place says so, with Reopen there.
+    assert h not in _rows(at)
     # The hit's heading in bold, then what happened, without saying the heading twice.
     [line] = [x for x in _said(at) if "In hand." in x]
     title = line.removesuffix(" · In hand. It still counts until it's fixed.")
     assert title and title != line and line.count(title) == 1
-    assert f"reopen-{h}" in _keys(at)
-    # Reopen right there: one run, and the card is back, saying so.
-    at.button(key=f"reopen-{h}").click().run()
+    assert f"reopen-j{h}" in _keys(at)
+    # Reopen right there: one run, and the row is back, saying so.
+    at.button(key=f"reopen-j{h}").click().run()
     assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
-    assert h in [x for x, _ in _cards(at)]
-    assert "Reopened: it's back under To review." in _said(at)
+    assert h in _rows(at)
+    assert any("Reopened: it's back to decide." in x for x in _said(at))
 
 
-def test_not_a_problem_without_a_reason_saves_nothing_and_says_so_in_the_popover(monkeypatch, runs):
+def test_fine_as_booked_without_a_reason_saves_nothing_and_says_so_in_the_popover(monkeypatch, runs):
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
-    h = next(x for x, body in _cards(at) if "Staff member double-booked" in body)
+    h = _open_key(at)
+    assert f"fab-save-cp{h}" in _keys(at)
     db = at.session_state["_rb_store_sample"]
-    before = len(db.rows("reviews"))
-    at.button(key=f"nap-save-{h}").click().run()
+    before = len(db.rows("reviews")), len(db.rows("overrides"))
+    _zero(runs)
+    at.button(key=f"fab-save-cp{h}").click().run()
     assert errors(at) == [] and not at.error and runs["rerun"] == 0
-    assert len(db.rows("reviews")) == before and h in [x for x, _ in _cards(at)]
+    assert (len(db.rows("reviews")), len(db.rows("overrides"))) == before and h in _rows(at)
     assert _said(at) == [conflicts.MISSING_WHY]  # in the pop-over, under the choices
-    # With a reason, it saves, and the card's place says what happened, with Reopen.
-    at.radio(key=f"nap-why-{h}").set_value("Fine as booked")
-    at.button(key=f"nap-save-{h}").click().run()
+    # With a reason, it saves, and the row's place says what happened, with Reopen.
+    at.radio(key=f"fab-why-cp{h}").set_value("The data is wrong")
+    at.button(key=f"fab-save-cp{h}").click().run()
     assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
-    assert len(db.rows("reviews")) == before + 1
+    assert len(db.rows("reviews")) == before[0] + 1
     assert conflicts.MISSING_WHY not in _said(at)
-    assert any("Marked not a problem." in line for line in _said(at)) and f"reopen-{h}" in _keys(at)
+    assert any("Fine as booked: The data is wrong." in x for x in _said(at)) and f"reopen-j{h}" in _keys(at)
 
 
 def test_approve_and_withdraw_are_one_run_each_and_undone_where_they_were_done(monkeypatch, runs):
@@ -149,24 +163,24 @@ def test_approve_and_withdraw_are_one_run_each_and_undone_where_they_were_done(m
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", LEAD)
     assert errors(at) == []
-    [approve, *_] = [b for b in at.button if b.label == "Approve as an exception"]
+    h = _open_key(at)  # Monday's hours or days off: Leadership approves those
     db = at.session_state["_rb_store_sample"]
     before = len(db.rows("overrides"))
+    at.radio(key=f"fab-why-cp{h}").set_value("Planned this way")
     _zero(runs)
-    approve.click().run()
+    at.button(key=f"fab-save-cp{h}").click().run()
     assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
     assert len(db.rows("overrides")) == before + 1
-    assert any("Approved as an exception: " in line and "It stays listed under Allowed." in line
-               for line in _said(at))
-    # Allowed isn't shown: the line stands where the card was, with Withdraw the approval beside it.
-    [withdraw] = [b for b in at.button if b.label == "Withdraw the approval"]
+    assert any("Fine as booked: Planned this way." in x and "Withdraw takes it back." in x for x in _said(at))
+    # Fine as booked isn't listed with nothing picked: the line stands where the row was, with Withdraw beside it.
+    [withdraw] = [b for b in at.button if b.label == "Withdraw"]
     withdraw.click().run()
     assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
-    assert any(line.startswith("Withdrawn: ") and "counts as a conflict again." in line for line in _said(at))
-    assert not [b for b in at.button if b.label == "Withdraw the approval"]
+    assert any("Withdrawn: " in x and "counts as a conflict again." in x for x in _said(at))
+    assert not [b for b in at.button if b.label == "Withdraw"]
 
 
-def test_show_more_adds_cards_in_one_run(monkeypatch, runs):
+def test_show_more_adds_rows_in_one_run(monkeypatch, runs):
     _pin_to_the_sample_week(monkeypatch)
     monkeypatch.setenv("ROUNDUP_TEST_PAGE", "conflicts")
     from streamlit.testing.v1 import AppTest
@@ -176,26 +190,26 @@ def test_show_more_adds_cards_in_one_run(monkeypatch, runs):
     at.session_state["view_role"] = PM
     at.session_state["conf_limit"] = 2
     at.run()
-    assert errors(at) == [] and len(_cards(at)) == 2
+    assert errors(at) == [] and len(_rows(at)) == 2
     _zero(runs)
     at.button(key="conf_more").click().run()
     assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
-    assert at.session_state["conf_limit"] == 2 + conflicts.CARDS and len(_cards(at)) > 2
+    assert at.session_state["conf_limit"] == 2 + conflicts.ROWS and len(_rows(at)) > 2
 
 
-def test_a_ready_made_fix_is_one_run_and_said_where_its_card_was(monkeypatch, runs):
+def test_a_ready_made_fix_is_one_run_and_said_where_its_row_was(monkeypatch, runs):
+    from tests.test_conflicts_list import context, find_row
     _pin_to_the_sample_week(monkeypatch)
     at = run_page(monkeypatch, "conflicts", PM)
-    h = next(x for x, body in _cards(at) if "Vehicle double-booked" in body)
-    at.session_state[f"ways-{h}"] = True
-    at.run()
-    [fix, *_] = [b for b in at.button if b.key and b.key.startswith(f"fix-{h}-")]
+    h = find_row(at, context(at, PM), lambda r: r["rule_id"] == "vehicle_double_booked" and r["severity"] == "conflict")
+    at.button(key=f"cr-{h}").click().run()
+    [fix, *_] = [b for b in at.button if b.key and b.key.startswith(f"fix-cp{h}-")]
     _zero(runs)
     fix.click().run()
     assert errors(at) == [] and runs == {"rerun": 0, "switch_page": 0, "toast": 0}
-    assert h not in [x for x, _ in _cards(at)]
+    assert h not in _rows(at)
     [line] = [x for x in _said(at) if "Saved as a draft" in x]
-    assert line.startswith("Vehicle double-booked") or " · " in line  # the card's heading, then what it did
+    assert " · " in line  # the conflict's heading, then what it did
 
 
 def test_a_rule_saved_or_set_back_is_one_run_and_said_under_it(monkeypatch, runs):

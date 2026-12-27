@@ -168,6 +168,7 @@ TABLES: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         ("violation_key", "TEXT NOT NULL", "Violation_Key__c"),
         ("rule_id", "TEXT NOT NULL", "Rule__c"),
         ("details", "TEXT", "Details__c"),                     # plain words: what was approved
+        ("reason", "TEXT", "Reason__c"),                       # Fine as booked: one of FINE_REASONS (blank before)
         ("approved_by_role", "TEXT NOT NULL", "Approved_By_Role__c"),
         ("status", "TEXT NOT NULL DEFAULT 'active'", "Status__c"),  # active | withdrawn
     ]),
@@ -284,7 +285,10 @@ VOLUNTEER = "volunteer"
 DRAFT, PUBLISHED = "draft", "published"
 # A review of a rule hit (Conflicts): someone has it in hand, or it isn't a problem (and why).
 REVIEW_STATES = {"in_hand": "In hand", "not_a_problem": "Not a problem"}
-REVIEW_REASONS = ("Same booking entered twice", "Fine as booked", "Data slip in the source", "Other")
+# Fine as booked (owner question 3, decided Dec 23, 2026): one of three fixed reasons, the only ones offered now. The
+# older reasons stay so reviews saved with them still read.
+FINE_REASONS = ("Planned this way", "They share it", "The data is wrong")
+REVIEW_REASONS = (*FINE_REASONS, "Same booking entered twice", "Fine as booked", "Data slip in the source", "Other")
 NOTE_MAX = 200
 # A shift answer ("I'll be there" / "I can't make it"). Its note is one of a few fixed choices, never free
 # text: free text invites a health or personal reason, which Roundup never keeps. Only planners see it.

@@ -312,16 +312,17 @@ def test_the_conflicts_page_passes_the_ski_sheet_to_ways_to_fix_it(w, needs_page
     card = ui.wkey(hit["key"])
     at = needs_page(PM, {"programs": "ski"}, page="conflicts")
     assert errors(at) == []
-    assert f"id='rb-c-{card}'" in _texts(at)
-    at.session_state[f"ways-{card}"] = True  # its Ways to fix it, opened
-    at.run()
+    # Conflicts lists each hit as a row (Wave 16) and works out Ways to fix it for the one open.
+    from .test_conflicts_list import context, find_row
+    assert find_row(at, context(at, PM), lambda r: r["key"] == hit["key"]) == card
+    at.button(key=f"cr-{card}").click().run()
     assert errors(at) == []
     # Each fix's name on its row (its buttons are the Assign form's: Assign and publish, Save as a draft).
     shown = [_plain(x) for m in at.markdown for x in re.findall(r"<div class='rb-way[^']*'><strong>(.*?)</strong>",
                                                                 m.value)]
     found, _ = fixes.options(hit, w.events, w.staff, w.ctx.snap.resources, w.ctx.plans, today=TODAY, ski=w.ski)
     assert shown and shown == [f.label for f in found]
-    assert len([b for b in at.button if str(b.key).startswith(f"fix-{card}-")]) == len(found)
+    assert len([b for b in at.button if str(b.key).startswith(f"fix-cp{card}-")]) == len(found)
 
 
 def test_fixes_best_fit_for_a_ski_lesson_is_checked_off_and_has_every_free_column(w):

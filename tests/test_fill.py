@@ -337,10 +337,14 @@ def test_conflicts_fix_it_opens_the_pop_up_with_the_hits_ready_made_fixes_first(
     hit = hits.iloc[0].to_dict()
     at = open_as(monkeypatch, "conflicts", PM)
     assert errors(at) == []
-    anchors = [h for m in at.markdown for h in re.findall(r"id='rb-c-([0-9a-f]+)'", m.value)]
-    keys = {ui.wkey("fixit", h, eid): eid for h in anchors for eid in hit["event_ids"]}
+    # Conflicts lists each hit as a row (Wave 16): open the vehicle's, then its Fill it another way.
+    from .test_conflicts_list import context, find_row
+    h = find_row(at, context(at, PM), lambda r: r["key"] == hit["key"])
+    assert h
+    at.button(key=f"cr-{h}").click().run()
+    keys = {ui.wkey("fixit", f"cp{h}", eid): eid for eid in hit["event_ids"]}
     fix = [b for b in at.button if b.key in keys]
-    assert fix and all(b.label == "Fix it" for b in fix)
+    assert fix and all(b.label.startswith("Fill it another way") for b in fix)
     eid = keys[fix[0].key]
     ev = ctx.event(eid)
     fix[0].click().run()

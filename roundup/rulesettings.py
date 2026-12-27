@@ -32,7 +32,7 @@ import pandas as pd
 
 from . import catalog
 from . import config as C
-from .store import NOTE_MAX, REVIEW_REASONS, REVIEW_STATES, NotAllowed, can
+from .store import FINE_REASONS, NOTE_MAX, REVIEW_STATES, NotAllowed, can
 from .store import columns as store_columns
 
 TABLE = "rule_settings"
@@ -359,8 +359,9 @@ def takes_note(rule) -> bool:
 
 
 def clear_reasons(role: str, rule, severity: str, departments=(), mine=()) -> tuple[str, ...]:
-    """The reasons this role may give for "Not a problem" (none: it may not say so)."""
-    return tuple(x for x in REVIEW_REASONS if may_clear(role, rule, severity, x, departments, mine))
+    """The reasons this role may give for "Fine as booked" saved as a review, "not a problem" (none: it may not say
+    so): store.FINE_REASONS, the three Conflicts offers (owner question 3, Dec 23, 2026)."""
+    return tuple(x for x in FINE_REASONS if may_clear(role, rule, severity, x, departments, mine))
 
 
 def may_reopen(role: str, rule, severity: str, reviewed_by: str = "", departments=(), mine=(),
@@ -513,13 +514,35 @@ def reopen(db, role: str, hit: dict, severity: str, departments=(), mine=()) -> 
     return len(rows)
 
 
-def approve(db, role: str, hit: dict, departments=(), mine=()) -> int:
-    """Approve one conflict as an exception: only the role the catalog names (see may_approve)."""
+def approve(db, role: str, hit: dict, departments=(), mine=(), *, reason: str = "") -> int:
+    """Approve one conflict as an exception: only the role the catalog names (see may_approve). `reason`: Fine as
+    booked's (APPROVE_REASONS), kept with it."""
     if not may_approve(role, hit["rule_id"], departments, mine) or hit["severity"] != "conflict":
         raise NotAllowed(f"{role} can't approve an exception to “{hit['rule']}”")
-    return db.add("overrides", role, f"Approved an exception: {hit['rule']} ({_day(hit)})",
+    why = reason if reason in APPROVE_REASONS else ""
+    extra = {"reason": why} if why and "reason" in store_columns("overrides") else {}
+    return db.add("overrides", role, f"{'Fine as booked' if why else 'Approved an exception'}: {hit['rule']} "
+                                     f"({_day(hit)})" + (f": {why}" if why else ""),
                   violation_key=hit["key"], rule_id=hit["rule_id"], details=str(hit["message"])[:300],
-                  approved_by_role=role, status="active")
+                  approved_by_role=role, status="active", **extra)
+
+
+# Fine as booked's reasons that approve the hit as an exception, for the role that approves the rule's exceptions
+# (it stays listed, under Fine as booked); "The data is wrong", and any reason from a role that may only clear, is a
+# review "not a problem" with that reason. Underneath, Roundup records it as it did before (owner question 3).
+APPROVE_REASONS = ("Planned this way", "They share it")
+
+
+def fine_as_booked(db, role: str, hit: dict, reason: str, departments=(), mine=(), note: str = "") -> tuple[str, int]:
+    """Fine as booked, with one of store.FINE_REASONS: ("approved", the override's id) where the role approves the
+    rule's exceptions and the reason is Planned this way or They share it, else ("cleared", the review's id) as
+    review(state="not_a_problem", reason=...). Rights as approve and review."""
+    if reason not in FINE_REASONS:
+        raise NotAllowed(f"Pick why “{hit['rule']}” is fine as booked")
+    if (reason in APPROVE_REASONS and str(hit.get("severity")) == "conflict"
+            and may_approve(role, hit["rule_id"], departments, mine)):
+        return "approved", approve(db, role, hit, departments, mine, reason=reason)
+    return "cleared", review(db, role, hit, "not_a_problem", reason, note, departments, mine)
 
 
 def withdraw(db, role: str, override_id: int, hit: dict, departments=(), mine=()) -> None:

@@ -1,25 +1,32 @@
-"""Conflicts: where conflicts are decided, bottom line up front.
+"""Conflicts: a working list of what breaks NAC's scheduling rules, bottom line up front.
 
-Top to bottom: the bottom line (how many conflicts are yours to decide, which to fix first, and what waits on
-another team: rulesettings.yours, the menu's count too), the dates and filters with the counts, then one card
-per rule hit that leads with what to do, by when and who decides. A staff member's own hit about their hours is
-said to them ("outside the hours you gave"); a rule NAC hasn't confirmed yet names no source on its cards.
-Each card shows the bookings involved ("Fix it" opens the Assign pop-up, views/fill.py, with the person or
-resource in the conflict already picked to be replaced and this hit's ready-made fixes first), ready-made fixes
-worked out from Roundup's own data ("Ways to fix it": a program manager's Assign and publish or Save as a draft,
-as the Assign form has them; Leadership's one click publishes it at once, store.AT_ONCE; a fix that breaks a
-conflict itself only as a draft; roundup/fixes.py), and the review buttons: I'm on it, Not
-a problem, Approve as an exception, Reopen. A review that saw the hit otherwise (other bookings, times or
-numbers) no longer stands: the card says "Changed since it was reviewed" and it counts again. A hit left only
-because a published move hasn't reached a copy of the booking in another system, and gone once that copy has
-the new time too, is in hand, and its card says what's left to change there (fixes.mark_waiting). A move
-that helps but doesn't settle it leaves it to review. The Rules tab changes the rules themselves and lists the
-standing exceptions. Who may press what is narrow, and decided in roundup/rulesettings.py: the role that
-runs what a rule is about (the catalog's exception approver; a program manager on its own programs).
+Top to bottom: the title with Help, the dates (This week, today to Sunday; Next week, Monday to Sunday; Next 14 days,
+today and the 13 after, DAYS; ?range=week|next|14 picks one) and Print for the meeting; the bottom line ("26 yours
+to decide in the next 14 days · 29 wait on others (Lodge & operations 19, Leadership 8, ...)", the menu's number,
+ui.decisions_due over the same days); then the tabs. On Conflicts, one row of kinds that filter (clash.KINDS: People
+on two bookings, Too many in one time block, ..., Checks, Fine as booked, Waiting on others, each with its count;
+nothing picked: "Yours to decide (N)", the hits that are yours to decide, rulesettings.yours) and two panes: the list
+on the left, two lines a row, and the open conflict on the right (hit_pane: what to do, by when, who decides, the
+clash drawn on a time strip, views/clash_view.py, the ways to fix it worked out for that one only, then I'm on it
+and Fine as booked with one of three reasons). On a phone a tap opens the conflict right under its row. Home's
+Conflicts pop-up draws the same pane (hit_pane).
 
-Every change goes through the store (rights checked, kept in the change log). Nothing here writes to
-Outlook or Salesforce: a fix is a Roundup draft until someone publishes it (Assign and publish here, or on
-Assignments; Leadership's are published at once: its yes is the last word).
+Ways to fix it: ready-made fixes from Roundup's own data (roundup/fixes.py; a program manager's Assign and publish
+or Save as a draft, as the Assign form has them; Leadership's one click is published at once, store.AT_ONCE; a fix
+that breaks a conflict itself only as a draft; a move of a booking people signed up for last, a draft only, said in
+words), then Fill it another way (the Assign pop-up, views/fill.py, on the one in the conflict) and Move it (Change
+this booking on When, views/edit.py). Fine as booked records what it did before (owner question 3, decided Dec 23,
+2026): for the role that approves the rule's exceptions, "Planned this way" and "They share it" approve it
+(rulesettings.fine_as_booked: still listed, under Fine as booked); "The data is wrong", or any reason from a role
+that may only clear, is a review "not a problem" with that reason. A review that saw the hit otherwise (other
+bookings, times or numbers) no longer stands: "Changed since it was reviewed", and it counts again. A hit left only
+because a published move hasn't reached a copy of the booking in another system is in hand (fixes.mark_waiting).
+Who may press what is narrow, and decided in roundup/rulesettings.py. The Rules tab changes the rules themselves;
+Holds & requests and Does it match? follow the dates too. Print for the meeting (?print=1) lists My programs'
+conflicts one to a line, for the browser's own print.
+
+Every change goes through the store (rights checked, kept in the change log). Nothing here writes to Outlook or
+Salesforce: a fix is a Roundup draft until someone publishes it.
 """
 from __future__ import annotations
 
@@ -29,31 +36,78 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import catalog, fixes, icons, needs, planning, reconcile, rules, rulesettings, skicover, todo, ui
+from .. import catalog, clash, fixes, icons, planning, reconcile, rules, rulesettings, skicover, todo, ui
 from .. import config as C
+from .. import store as rstore
 from ..store import NOTE_MAX, NotAllowed, publishes_at_once
-from . import assign
+from . import assign, clash_view
 
 PAGE = "conflicts"
 # Typographic marks, drawn as text (never emoji): a conflict, a check, settled, someone has it in hand.
 WARN, INFO, OK, HALF = "⚠︎", "ⓘ", "✔︎", "◐"
-SHOW = ("To review", "In hand", "Checks", "Allowed", "Not a problem")
-SHOW_HELP = ("To review: conflicts nobody has picked up yet. In hand: someone said they're on it (still counted). "
-             "Checks: softer, worth a look. Allowed: exceptions a role approved, or ones the rules catalog "
-             "allows. Not a problem: someone looked and said so (counted nowhere).")
 NOTES = "Everyone who uses Roundup sees notes. Never write health or personal reasons."
-CARDS = 40          # cards drawn at first; "Show more" adds as many again
+DAYS = 14           # Next 14 days: what the page opens on, the menu's count (ui.CONFLICT_DAYS) and Home's
+ROWS = 25           # rows drawn at first; "Show 25 more" adds as many again
+CARDS = ROWS        # the old name
+RANGES = (("week", "This week"), ("next", "Next week"), ("14", f"Next {DAYS} days"))
+RANGE_KEY, CUSTOM, KINDS_KEY, OPEN, LIMIT = "conf_range", "conf_dates", "conf_kinds", "conf_open", "conf_limit"
 FIX_CACHE = "_rb_fix_options"
-FIX_FIRST = 5
-JUST = "_rb_conf_just"  # {hit key: what a click just did to it}: said on its card, or in its place once it left
-VIEW = "_rb_conf_view"  # the dates and filters the cards were drawn with (a line about a click keeps to them)
+JUST = "_rb_conf_just"  # {hit key: what a click just did to it}: said under its row, or in its place once it left
+VIEW = "_rb_conf_view"  # the dates and kind the list was drawn with (a line about a click keeps to them)
 JUST_MAX = 20
+MISSING_WHY = "Pick why it's fine as booked."
+SIGNED_UP = "{n} signed up: ask Salesforce's admin to move it"
+PRINT_CSS = """<style>
+@media print {
+  [data-testid="stSidebar"], [data-testid="stHeader"], header, [data-testid="stToolbar"], .rb-topbar, .rb-strip,
+  [data-testid="stButton"], [data-testid="stPopover"], .st-key-rb_conf_print_back, .st-key-rb_skip,
+  [data-testid="stPageLink"], [data-testid="stDecoration"] { display:none !important; }
+  [data-testid="stMain"] .block-container { padding:0 !important; max-width:none !important; }
+  .rb-print-table { font-size:10pt; }
+}
+</style>"""
+PAGE_CSS = """<style>
+[class*="st-key-rb_cr_"] { position:relative; border-left:4px solid transparent; border-radius:6px;
+  padding:.25rem .5rem .3rem .55rem; margin:0; gap:0 !important; }
+[class*="st-key-rb_cr_"]:has(.rb-cr-on) { border-left-color:var(--rb-heading); background:var(--rb-today); }
+[class*="st-key-rb_cr_"]:hover { background:var(--rb-today); }
+[class*="st-key-rb_cr_"] [data-testid="stElementContainer"], [class*="st-key-rb_cr_"] .stButton,
+[class*="st-key-rb_cr_"] [data-testid="stButton"] { position:static; }
+[class*="st-key-rb_cr_"] [data-testid="stBaseButton-tertiary"] { padding:0 !important; }
+[class*="st-key-rb_cr_"] button { position:static; justify-content:flex-start; text-align:left; min-height:0;
+  padding:0; width:100%; color:var(--rb-ink); font-weight:600; }
+[class*="st-key-rb_cr_"] button > div, [class*="st-key-rb_cr_"] button [data-testid="stMarkdownContainer"] {
+  justify-content:flex-start; text-align:left; width:100%; }
+[class*="st-key-rb_cr_"] button p { text-align:left; font-weight:600; color:var(--rb-ink); }
+[class*="st-key-rb_cr_"] button::after { content:""; position:absolute; inset:0; z-index:1; }
+[class*="st-key-rb_cr_"]:has(button:focus-visible) { outline:2px solid var(--rb-heading); outline-offset:1px; }
+[class*="st-key-rb_cr_"] button:focus-visible { outline:none; box-shadow:none; }
+[class*="st-key-rb_cr_"] > [data-testid="stElementContainer"]:last-child [data-testid="stMarkdownContainer"] {
+  margin-bottom:0 !important; }
+[class*="st-key-rb_cr_"] .rb-cr-2 { color:var(--rb-muted); font-size:.85rem; line-height:1.35; margin:.05rem 0 0 0; }
+.rb-cr-2 .rb-cr-late { color:var(--rb-heading); font-weight:700; }
+.rb-cr-fine { color:var(--rb-muted); }
+h3.rb-cp-title { line-height:1.3 !important; margin:.1rem 0 .35rem 0 !important; padding:0 !important; }
+.rb-pane-label { font-weight:700; color:var(--rb-heading); margin:.5rem 0 .1rem 0; }
+.rb-cp-meta { display:flex; flex-wrap:wrap; gap:.15rem .7rem; color:var(--rb-ink); margin:.05rem 0 .3rem 0; }
+.rb-cp-meta .rb-cr-late { color:var(--rb-heading); font-weight:700; }
+.rb-cp-why { color:var(--rb-muted); font-size:.85rem; margin:.1rem 0 .3rem 0; }
+.st-key-conf_kinds_box [data-testid="stButtonGroup"] > div { row-gap:.3rem; }
+</style>"""
 
 
 def _t(text) -> str:
-    """Words for a card, escaped, that never split a time, a date or a name across lines ("12:45 PM",
+    """Words for the page, escaped, that never split a time, a date or a name across lines ("12:45 PM",
     "Jan 11, 2027", "Harper C.", "Ski & Snowboard") nor start a line with "·" (ui.keep_together)."""
     return html.escape(ui.keep_together(str(text)))
+
+
+def _label(text: str) -> str:
+    """Words for a button's label: Markdown's marks kept as they are (a label is Markdown, never HTML)."""
+    out = str(text)
+    for ch in "\\*_[]#$`~":
+        out = out.replace(ch, "\\" + ch)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -75,8 +129,8 @@ def _events_of(v: dict, ctx: ui.Context) -> list[dict]:
 
 
 def _approver(rule_id: str) -> str:
-    """Who decides the rule's hits ("Decided by"): the catalog's exception approver, and Leadership too for a
-    program manager's rules (rulesettings.answers_for; the owner, Dec 21, 2026)."""
+    """Who decides the rule's hits: the catalog's exception approver, and Leadership too for a program manager's
+    rules (rulesettings.answers_for; the owner, Dec 21, 2026)."""
     who = rulesettings.decider(rule_id)
     return f"{who} or {rulesettings.LEADERSHIP}" if who == rulesettings.PROGRAM_MANAGER else who
 
@@ -89,6 +143,15 @@ def _departments(v: dict, ctx: ui.Context) -> list[str]:
 def _programs(v: dict, ctx: ui.Context) -> str:
     depts = _departments(v, ctx)
     return ui.programs_phrase(depts) if depts else ""
+
+
+def _names(ctx: ui.Context) -> dict:
+    """Staff id -> name of the people a clash may name: volunteers are left out, so they're never named."""
+    staff = ctx.snap.staff
+    if staff is None or staff.empty:
+        return {}
+    keep = staff[staff["role"] != "volunteer"] if "role" in staff.columns else staff
+    return dict(zip(keep["staff_id"].astype(str), keep["name"].astype(str)))
 
 
 def _next_unstarted(v: dict, ctx: ui.Context, today: date, now: datetime) -> tuple[datetime, bool]:
@@ -142,16 +205,6 @@ def _waiting_head(w: dict) -> str:
     return f"Move “{w['title']}” to {_span_words(w['to'])} in {ui.source_name(w['source'])} too"
 
 
-_VERBS = {"Move", "Find", "Check", "Pick", "Give", "Cut", "Use", "Ask", "Add", "Book", "Keep", "Split", "Swap",
-          "Change", "Confirm", "Shift"}
-
-
-def _mid_sentence(text: str) -> str:
-    """An imperative headline after a colon: its verb in lower case ("move one of …")."""
-    first = text.split(" ", 1)[0]
-    return text[0].lower() + text[1:] if first in _VERBS else text
-
-
 # A person's own hit about their hours, said to them (a staff member or volunteer looking at their own): the
 # rule's words (rules.py) are for planners and speak about the person.
 OWN_RULES = ("outside_availability",)
@@ -176,10 +229,37 @@ def _to_you(v: dict, ctx: ui.Context) -> tuple[str, str]:
                                          "My availability or tell your program manager.")
 
 
+def _open_now(r: dict) -> bool:
+    """A conflict still waiting for a decision: not a check, not settled, nobody on it."""
+    return r["severity"] == "conflict" and str(r.get("review_state") or "") not in ("in_hand", fixes.WAITING)
+
+
+def _item(r: dict, ctx: ui.Context, today: date, now: datetime | None, copies=None) -> dict:
+    """One hit with what the page shows about it: its headline, decide-by, whether it's yours to decide and its
+    kind (clash.kind_of)."""
+    r = dict(r)
+    r["bucket"] = _bucket(r)
+    r["head"] = clash.headline(r, ctx.by_id)
+    # A move published in Roundup that a copy in another system hasn't caught up with: say what's left.
+    r["waiting"] = fixes.waiting_on(r, ctx.snap.events, ctx.plans, copies=copies or {}) \
+        if r.get("review_state") == fixes.WAITING else None
+    if r["waiting"]:
+        r["head"] = _waiting_head(r["waiting"])
+    # Said to the person it's about, never put in "message": a review's fingerprint reads that.
+    r["to_you"] = ""
+    if _own(r, ctx):
+        r["head"], r["to_you"] = _to_you(r, ctx)
+    r["due"], r["due_text"], r["overdue"] = _due(r, ctx, today, now)
+    r["anchor"] = f"rb-c-{ui.wkey(r['key'])}"
+    r["yours"] = rulesettings.yours(ctx.view.role, r, _departments(r, ctx), ctx.view.programs)
+    r["kind"] = clash.kind_of(r, r["yours"])
+    return r
+
+
 def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today: date,
            now: datetime | None = None) -> list[dict]:
-    """Hits in the dates, each with its bucket, headline, decide-by and whether it's yours to decide
-    (rulesettings.yours), soonest decide-by first, conflicts before checks, then the most urgent rule."""
+    """Hits in the dates, each with its headline, decide-by, whether it's yours to decide (rulesettings.yours) and
+    its kind, soonest decide-by first, conflicts before checks, then the most urgent rule."""
     if all_v.empty:
         return []
     v = all_v
@@ -190,42 +270,71 @@ def _items(all_v: pd.DataFrame, ctx: ui.Context, first: date, last: date, today:
     v = v[(reach >= first) & (v["date"] <= last)]
     waits = v["review_state"].eq(fixes.WAITING).any() if "review_state" in v.columns else False
     copies = fixes.stale_copies(ctx.snap.events, fixes.published_moves(ctx.snap.events, ctx.plans)) if waits else {}
-    out = []
-    for r in v.to_dict("records"):
-        r["bucket"] = _bucket(r)
-        r["head"] = rules.headline(r, ctx.by_id)
-        # A move published in Roundup that a copy in another system hasn't caught up with: say what's left.
-        r["waiting"] = fixes.waiting_on(r, ctx.snap.events, ctx.plans, copies=copies) \
-            if r.get("review_state") == fixes.WAITING else None
-        if r["waiting"]:
-            r["head"] = _waiting_head(r["waiting"])
-        # Said to the person it's about, never put in "message": a review's fingerprint reads that.
-        r["to_you"] = ""
-        if _own(r, ctx):
-            r["head"], r["to_you"] = _to_you(r, ctx)
-        r["due"], r["due_text"], r["overdue"] = _due(r, ctx, today, now)
-        r["anchor"] = f"rb-c-{ui.wkey(r['key'])}"
-        r["yours"] = rulesettings.yours(ctx.view.role, r, _departments(r, ctx), ctx.view.programs)
-        out.append(r)
+    out = [_item(r, ctx, today, now, copies) for r in v.to_dict("records")]
     urgency = {rid: i for i, rid in enumerate(rules.RULE_URGENCY)}
     rank = {"conflict": 0, "check": 1, "cleared": 2, "approved": 3}
     return sorted(out, key=lambda r: (r["due"], rank.get(r["severity"], 4), urgency.get(r["rule_id"], 99), r["key"]))
 
 
-def _due_words(r: dict, lead: str = "Decide by") -> str:
-    return f"Decide now (due {r['due_text']})" if r["overdue"] else f"{lead} {r['due_text']}"
+def _due_words(r: dict) -> str:
+    return f"Overdue: decide by {r['due_text']}" if r["overdue"] else f"Decide by {r['due_text']}"
 
 
 # ---------------------------------------------------------------------------
-# The bottom line
+# The dates and the bottom line
 # ---------------------------------------------------------------------------
-def _span(first: date, last: date) -> str:
-    """'from Dec 16 to Jan 12' (the menu's count covers every date; this says which ones are meant)."""
-    return f"from {first:%b} {first.day} to {last:%b} {last.day}"
+def _today(ctx: ui.Context) -> date:
+    """The first day the page counts, as the menu's count does (ui.decisions_due): today, inside the dates loaded."""
+    lo, hi = ui.covered_dates(ctx)
+    return min(max(lo, ctx.default_day), hi)
 
 
-def _is_are(n: int) -> str:
-    return "is" if n == 1 else "are"
+def range_dates(ctx: ui.Context, which: str) -> tuple[date, date]:
+    """(first, last) for a choice: "week" today to Sunday, "next" Monday to Sunday, "14" today and the 13 days after
+    (DAYS); the dates To do's Review opened on for "custom"; always inside the dates loaded."""
+    lo, hi = ui.covered_dates(ctx)
+    today = _today(ctx)
+    if which == "custom" and isinstance(st.session_state.get(CUSTOM), (list, tuple)):
+        first, last = st.session_state[CUSTOM][0], st.session_state[CUSTOM][-1]
+    elif which == "week":
+        first, last = today, today + timedelta(days=6 - today.weekday())
+    elif which == "next":
+        first = today + timedelta(days=7 - today.weekday())
+        last = first + timedelta(days=6)
+    else:
+        first, last = today, today + timedelta(days=DAYS - 1)
+    first, last = max(first, lo), min(last, hi)
+    return (first, last) if first <= last else (min(first, hi), min(first, hi))
+
+
+def range_words(which: str, first: date, last: date) -> str:
+    """'this week', 'next week', 'in the next 14 days', or 'from Dec 16 to Dec 22'."""
+    return {"week": "this week", "next": "next week", "14": f"in the next {DAYS} days"}.get(
+        which, f"from {first:%b} {first.day} to {last:%b} {last.day}")
+
+
+def _which() -> str:
+    which = st.session_state.get(RANGE_KEY) or "14"
+    if which == "custom" and not isinstance(st.session_state.get(CUSTOM), (list, tuple)):
+        which = "14"
+    return which if which in ("week", "next", "14", "custom") else "14"
+
+
+def _range_label(which: str) -> str:
+    if which == "custom":
+        got = st.session_state.get(CUSTOM)
+        if isinstance(got, (list, tuple)) and got:
+            a, b = got[0], got[-1]
+            return f"{a:%b} {a.day}–{b:%b} {b.day}" if a.month != b.month else f"{a:%b} {a.day}–{b.day}"
+    return dict(RANGES).get(which, which)
+
+
+def _range_changed() -> None:
+    """Another range picked (a callback): To do's dates go, and the list starts again from its top."""
+    if st.session_state.get(RANGE_KEY) != "custom":
+        st.session_state.pop(CUSTOM, None)
+    for k in (LIMIT, OPEN):
+        st.session_state.pop(k, None)
 
 
 def _decider_words(who: str, n: int, viewer: str) -> str:
@@ -238,102 +347,208 @@ def _decider_words(who: str, n: int, viewer: str) -> str:
     return rulesettings.ROLE_WORDS.get(who, who) or "another team"
 
 
-def _waiting_on(others: list[dict], viewer: str) -> str:
-    """'Leadership (3) and Lodge & operations (2)': whom the hits that aren't yours wait on, the most first."""
+def _tally(others: list[dict]) -> list[tuple[str, int]]:
     counts: dict[str, int] = {}
     for r in others:
         who = rulesettings.decider(r["rule_id"])
         counts[who] = counts.get(who, 0) + 1
-    parts = [f"{_decider_words(who, n, viewer)} ({n})"
-             for who, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
+def _waiting_on(others: list[dict], viewer: str) -> str:
+    """'Leadership (3) and Lodge & operations (2)': whom the hits that aren't yours wait on, the most first."""
+    parts = [f"{_decider_words(who, n, viewer)} ({n})" for who, n in _tally(others)]
     return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
-# Under what comes just before "Waiting on others": the room a heading has above it (Streamlit pulls each text
-# block up by the gap under it, so without it the fold sat against the words).
-BEFORE_FOLD = "margin-bottom:.55rem"
+def _waiting_counts(others: list[dict], viewer: str) -> str:
+    """'Lodge & operations 19, Leadership 8, other program managers 2', the most first."""
+    return ", ".join(f"{_decider_words(who, n, viewer)} {n}" for who, n in _tally(others))
 
 
-def _bluf_list(found: list[dict], drawn: set[str], ctx: ui.Context, before_fold: bool = False) -> str:
-    """The first few hits as a numbered list, each linking to its card (when drawn), with its programs and who
-    decides it; "And N more below." for the rest."""
-    rows = []
-    for r in found[:FIX_FIRST]:
-        when = f"{r['due_text']} (already due)" if r["overdue"] else r["due_text"]
-        what = f"{_t(when)}: {_t(r['head'])}"
-        lead = f"<a href='#{r['anchor']}'>{what}</a>" if r["key"] in drawn else f"<strong>{what}</strong>"
-        about = " · ".join(x for x in (_programs(r, ctx), f"Decided by: {_approver(r['rule_id'])}"
-                                       if _approver(r["rule_id"]) else "") if x)
-        # A program list may wrap after each slash ("Camps/Community/Education"), never inside a word.
-        rows.append(f"<li>{lead}<span class='rb-muted'>{ui.NBSP + '· ' + ui.soft_breaks(_t(about)) if about else ''}"
-                    "</span></li>")
-    n = len(found)
-    more = f"<p class='rb-muted rb-bluf-more'>And {n - FIX_FIRST} more below.</p>" if n > FIX_FIRST else ""
-    body = f"<ol class='rb-bluf-list'>{''.join(rows)}</ol>{more}"
-    return f"<div style='{BEFORE_FOLD}'>{body}</div>" if before_fold else body
+def _mine(items: list[dict]) -> list[dict]:
+    """The conflicts that are yours to decide and still need it: the bottom line's first number, the menu's."""
+    return [r for r in items if r["yours"] and _open_now(r)]
 
 
-def _bluf(items: list[dict], counts: dict[str, int], drawn: set[str], ctx: ui.Context, first: date,
-          last: date) -> None:
-    """Drawn in the box at the top of the page (key rb_bluf): one bold sentence, then "Fix first" (the hits
-    that are yours to decide, rulesettings.yours) and "Waiting on others" (folded: the rest, each with the role
-    that decides it). The first number is the menu's badge (ui.decisions_due)."""
-    to_review = [r for r in items if r["bucket"] == "To review"]
-    held = counts["In hand"]
-    span = _span(first, last)
-    if not to_review:
-        line = f"Nothing needs a decision {span}."
-        if held:
-            line = (f"Nothing new needs a decision {span}. {ui.plural(held, 'conflict')} {_is_are(held)} in hand.")
-        st.markdown(f"<p class='rb-bluf-line rb-bluf-ok'>{OK} {_t(line)}</p>", unsafe_allow_html=True)
-        return
-    mine = [r for r in to_review if r["yours"]]
-    others = [r for r in to_review if not r["yours"]]
-    in_hand = f" {held} more {_is_are(held)} in hand." if held else ""
-    waiting = _waiting_on(others, ctx.view.role) if others else ""
-    if mine:
-        n, top = len(mine), mine[0]
-        start = f"{top['due_text']} (already due)" if top["overdue"] else top["due_text"]
-        line = (f"{ui.plural(n, 'conflict')} {_is_are(n)} yours to decide {span}"
-                + (f"; {len(others)} more {_is_are(len(others))} waiting on {waiting}." if others else ".")
-                + in_hand + f" Start with {start}: {_mid_sentence(top['head'])}.")
-        st.markdown(f"<p class='rb-bluf-line'>{WARN} {_t(line)}</p>", unsafe_allow_html=True)
-        ui.section("Fix first")
-        st.markdown(_bluf_list(mine, drawn, ctx, before_fold=bool(others)), unsafe_allow_html=True)
-    else:
-        line = (f"Nothing is yours to decide {span}. {ui.plural(len(others), 'conflict')} {_is_are(len(others))} "
-                f"waiting on {waiting}." + in_hand)
-        st.markdown(f"<p class='rb-bluf-line' style='{BEFORE_FOLD}'>{INFO} {_t(line)}</p>", unsafe_allow_html=True)
+def _others(items: list[dict]) -> list[dict]:
+    """The conflicts another team decides (in hand or not): "wait on others", the kind Waiting on others."""
+    return [r for r in items if r["kind"] == "waiting"]
+
+
+def bottom_line(items: list[dict], words: str, viewer: str) -> list[str]:
+    """The bottom line's parts: '26 yours to decide in the next 14 days', '29 wait on others (Lodge & operations 19,
+    ...)', '2 in hand'."""
+    mine, others = _mine(items), _others(items)
+    held = [r for r in items if r["yours"] and r["severity"] == "conflict" and not _open_now(r)]
+    if not mine and not others and not held:
+        return [f"Nothing needs a decision {words}."]
+    parts = [f"{len(mine)} yours to decide {words}" if mine else f"Nothing is yours to decide {words}"]
     if others:
-        # The count stays with its words when the label wraps.
-        with st.expander(f"Waiting on others{ui.NBSP}({len(others)})", key="rb_bluf_waiting",
-                         icon=icons.md("waiting")):
-            st.markdown(_bluf_list(others, drawn, ctx), unsafe_allow_html=True)
+        parts.append(f"{len(others)} {'waits' if len(others) == 1 else 'wait'} on others "
+                     f"({_waiting_counts(others, viewer)})")
+    if held:
+        parts.append(f"{len(held)} in hand")
+    return parts
 
 
-def _counts_caption(first: date, last: date, picked: list[str]) -> str:
-    """What the tiles count, in words: the dates, and every rule or only the ones picked."""
-    rules_words = (f"only {picked[0]}" if len(picked) == 1 else f"only the {len(picked)} rules picked") \
-        if picked else "every rule"
-    return f"The counts above: {_span(first, last)}, {rules_words}."
-
-
-def _counts_html(counts: dict[str, int]) -> str:
-    tiles = []
-    for name in SHOW:
-        n = counts[name]
-        cls = ("rb-kpi rb-kpi-alert" if n else "rb-kpi rb-kpi-ok") if name == "To review" else "rb-kpi"
-        mark = (f"{WARN} " if n else f"{OK} ") if name == "To review" else ""
-        tiles.append(f"<div class='{cls}'><span class='rb-kpi-n'>{n}</span>"
-                     f"<span class='rb-kpi-label'>{mark}{html.escape(name)}</span></div>")
-    return f"<div class='rb-kpis'>{''.join(tiles)}</div>"
+def _bottom(items: list[dict], words: str, ctx: ui.Context) -> None:
+    parts = bottom_line(items, words, ctx.view.role)
+    mark = WARN if _mine(items) else (INFO if len(parts) > 1 or parts[0].startswith("Nothing is") else OK)
+    sep = "<br>" if ui.is_phone() and len(parts) > 1 else f"<span class='rb-muted'>{ui.NBSP}· </span>"
+    body = _t(parts[0]) + (sep + f"{ui.NBSP}· ".join(_t(p) for p in parts[1:]) if len(parts) > 1 else "")
+    cls = "rb-bluf-line" + ("" if _mine(items) else " rb-bluf-ok")
+    st.markdown(f"<p class='{cls}'>{mark} {body}</p>", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
-# One card
+# The kinds row and the list
+# ---------------------------------------------------------------------------
+def kind_counts(items: list[dict]) -> dict[str, int]:
+    """Each kind's count (a kind with none is left out): what picking it lists."""
+    counts = {k: 0 for k, _ in clash.KINDS}
+    for r in items:
+        counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+    return {k: n for k, n in counts.items() if n}
+
+
+def listed(items: list[dict], kind: str | None) -> list[dict]:
+    """The list for a kind; nothing picked: the conflicts yours to decide (as many as the bottom line says)."""
+    if not kind:
+        return _mine(items)
+    return [r for r in items if r["kind"] == kind]
+
+
+def _kind_changed() -> None:
+    for k in (LIMIT, OPEN):
+        st.session_state.pop(k, None)
+
+
+def _kinds_row(items: list[dict]) -> str | None:
+    """The kinds that filter, one pick at a time, each with its count; returns the kind picked (None: nothing)."""
+    counts = kind_counts(items)
+    if st.session_state.get(KINDS_KEY) not in counts:
+        st.session_state[KINDS_KEY] = None
+    if not counts:
+        return None
+    with st.container(key="conf_kinds_box"):
+        st.pills("Kinds of conflict", list(counts), selection_mode="single", key=KINDS_KEY,
+                 format_func=lambda k: f"{clash.KIND_WORDS[k]} {counts.get(k, 0)}", label_visibility="collapsed",
+                 on_change=_kind_changed)
+    return st.session_state.get(KINDS_KEY)
+
+
+def _second_line(r: dict, ctx: ui.Context) -> str:
+    """A row's second line: its programs, then by when or where it stands ("Overdue: decide by Tue 4:00 PM" in bold
+    navy; "◐ In hand"; "Lodge & operations decides"; "Fine as booked · Planned this way")."""
+    parts = []
+    progs = _programs(r, ctx)
+    if progs:
+        parts.append(ui.soft_breaks(_t(progs)))
+    sev = r["severity"]
+    if sev in rules.QUIET:
+        parts.append(f"<span class='rb-cr-fine'>{OK} {_t(_fine_words(r, ctx))}</span>")
+    elif r.get("review_state") in ("in_hand", fixes.WAITING):
+        parts.append(f"{HALF} In hand" + (f" ({_t(r['reviewed_by'])})" if r.get("reviewed_by") else ""))
+    elif sev == "check":
+        parts.append(f"{INFO} Check · {_t(_due_words(r).replace('Decide', 'decide', 1))}")
+    elif r["overdue"]:
+        parts.append(f"<span class='rb-cr-late'>{_t(_due_words(r))}</span>")
+    else:
+        parts.append(_t(_due_words(r).replace("Decide", "decide", 1)))
+    if not r["yours"] and sev not in rules.QUIET:
+        who = _approver(r["rule_id"])
+        if who:
+            parts.append(f"{_t(who)} decides")
+    return f"{ui.NBSP}· ".join(parts)
+
+
+def _first_line(r: dict, ctx: ui.Context) -> str:
+    """A row's first line: when, then what ("Wed 12:45 PM · Rowan D. on two lessons")."""
+    when = clash.when_words(r, ctx.by_id)
+    what = r["head"] if r.get("to_you") else clash.what_words(r, ctx.by_id, _names(ctx))
+    return f"{when} · {what}" if when else what
+
+
+def _open_row(key: str) -> None:
+    st.session_state[OPEN] = key
+
+
+def _more() -> None:
+    """Show 25 more (a callback): as many rows again, in the one run the click starts."""
+    st.session_state[LIMIT] = st.session_state.get(LIMIT, ROWS) + ROWS
+
+
+def _row(r: dict, ctx: ui.Context, is_open: bool) -> None:
+    h = ui.wkey(r["key"])
+    first = _first_line(r, ctx)
+    with st.container(key=f"rb_cr_{h}", gap=None):
+        k = f"cr-{h}"
+        st.button(_label(ui.keep_together(first)), key=k, type="tertiary", on_click=_open_row, args=(r["key"],),
+                  width="stretch")
+        ui.name_button(k, f"Open: {first}")
+        st.markdown(f"<p class='rb-cr-2'>{_second_line(r, ctx)}</p>"
+                    + ("<span class='rb-cr-on' aria-hidden='true'></span>" if is_open else ""),
+                    unsafe_allow_html=True)
+
+
+def _open_key(shown: list[dict], just: dict) -> str | None:
+    """The conflict open on the right: the one picked while it's listed; once a fix or an answer took it out, the
+    one now in its place (the next); else the first."""
+    if not shown:
+        return None
+    keys = [r["key"] for r in shown]
+    picked = st.session_state.get(OPEN)
+    if picked in keys:
+        return picked
+    j = just.get(picked) if picked else None
+    if j is not None:
+        return keys[min(j["pos"], len(keys) - 1)]
+    return keys[0]
+
+
+def _list(ctx: ui.Context, shown: list[dict], total: int, title: str, rows: list, open_key: str | None,
+          phone: bool, empty: str) -> None:
+    ui.section(title)
+    if not total and not rows:
+        st.markdown(f"<div class='rb-ok'>{OK} {_t(empty)}</div>", unsafe_allow_html=True)
+        return
+    with st.container(key="rb_conf_list"):
+        for pos, (what, r, j) in enumerate(rows):
+            if what == "row":
+                _row(r, ctx, r["key"] == open_key)
+                if phone and r["key"] == open_key:
+                    with st.container(border=True, key=f"rb_conf_open_{ui.wkey(r['key'])}"):
+                        hit_pane(ctx, r, page=PAGE, key="cp", phone=True)
+            else:
+                _stand_in(j, r, ctx)
+        if total > len(shown):
+            st.button(f"Show {min(ROWS, total - len(shown))} more", key="conf_more", icon=":material/expand_more:",
+                      on_click=_more, help=f"Showing {len(shown)} of {total}, soonest first.")
+
+
+def _rows(in_list: list[dict], shown: list[dict], present: dict[str, dict],
+          just: dict[str, dict]) -> list[tuple[str, dict | None, dict | None]]:
+    """The list in order, as ("row" | "left" | "gone", hit, what a click just did): a row for each hit shown; a
+    stand-in where a click just took a hit out of this list (still a hit, now under another kind); one for a hit a
+    ready-made fix settled (no longer a hit at all), back where its row was."""
+    on = {r["key"] for r in shown}
+    rows: list[tuple[str, dict | None, dict | None]] = [("row", r, just.get(r["key"])) for r in shown]
+    left = [(k, j) for k, j in just.items() if k not in on]
+    by_key = {r["key"]: r for r in in_list}
+    for k, j in sorted(left, key=lambda kj: kj[1]["pos"]):
+        if k in by_key:
+            continue  # still in this list, past the rows shown
+        what = "left" if k in present else "gone"
+        rows.insert(min(j["pos"], len(rows)), (what, present.get(k), j))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# The open conflict
 # ---------------------------------------------------------------------------
 def _fix_kind(rule_id: str) -> str:
-    """Which part of the Assign pop-up "Fix it" opens on (fixes.fix_kind)."""
+    """Which part of the Assign pop-up "Fill it another way" opens on (fixes.fix_kind)."""
     return fixes.fix_kind(rule_id)
 
 
@@ -342,41 +557,16 @@ def _replaces(v: dict, ev: dict, kind: str, ctx: ui.Context) -> str:
     return fixes.replaces_of(v, ev, kind, ctx.snap.staff, ctx.snap.resources)
 
 
-def _fix_it(event_id: str, kind: str, replaces: str, why: str = "", hit: str = "") -> None:
-    """Fix it (a callback): the Assign pop-up over Conflicts (views/fill.py), on the one in the conflict to be
+def _fix_it(event_id: str, kind: str, replaces: str, why: str = "", hit: str = "", page: str = PAGE) -> None:
+    """Fill it another way (a callback): the Assign pop-up (views/fill.py), on the one in the conflict to be
     replaced, why in words, this hit's ready-made fixes for the booking first among its picks."""
-    assign._open_assign(event_id, kind, replaces, why, page=PAGE, hit=hit)
+    assign._open_assign(event_id, kind, replaces, why, page=page, hit=hit)
 
 
-def _evidence(v: dict, ctx: ui.Context, h: str) -> None:
-    kind = _fix_kind(v["rule_id"]) if v["severity"] in ("conflict", "check") else ""
-    for ev in _events_of(v, ctx):
-        eid = ev["event_id"]
-        c1, c2 = st.columns([4, 2.4], vertical_alignment="center", gap="small")
-        c1.markdown(ui.event_line(ev, ctx) + f"<div class='rb-muted' style='font-size:.82rem'>"
-                    f"{_t(ui.source_label(ev))}</div>", unsafe_allow_html=True)
-        with c2.container(horizontal=True, gap="small"):
-            # Never on time off, nor on a closure: the booking in the closed room moves, the closure never does.
-            if kind and ctx.can("assignments") and ev.get("event_type") not in ("time off", rules.CLOSURE):
-                k = ui.wkey("fixit", h, eid)
-                repl = _replaces(v, ev, kind, ctx)
-                st.button("Fix it", key=k, icon=":material/build:", on_click=_fix_it,
-                          args=(eid, kind, repl, fixes.why_of(v, kind, repl, ctx.snap.staff) if repl else "",
-                                str(v["key"])),
-                          help="Opens Assign with the one in this conflict picked to be replaced and the best "
-                               "picks first: pick who or what takes over, then assign and publish it or save it "
-                               "as a draft.")
-                ui.name_button(k, f"Fix it: {ev['title']}")
-            k = ui.wkey("det", h, eid)
-            st.button("Details", key=k, on_click=ui.open_details, args=([eid], PAGE), icon=":material/open_in_new:",
-                      type="tertiary", help=f"Everything about “{ev['title']}”, and who needs to know")
-            ui.name_button(k, f"Details: {ev['title']}")
-            if ev.get("web_link"):
-                where = "Outlook" if ev["source"] == "outlook" else "Salesforce"
-                k = ui.wkey("src", h, eid)
-                st.link_button(f"Open in {where}", ev["web_link"], key=k, type="tertiary",
-                               help=f"Open “{ev['title']}” in {where}")
-                ui.name_button(k, f"Open {ev['title']} in {where}")
+def _move_it(event_id: str, page: str = PAGE) -> None:
+    """Move it (a callback): Change this booking, on When (views/edit.py)."""
+    from . import edit
+    edit.open_edit(event_id, field="when", page=page)
 
 
 def _cached(ctx: ui.Context, ident: tuple, work):
@@ -387,35 +577,38 @@ def _cached(ctx: ui.Context, ident: tuple, work):
              pd.Timestamp(todo.now_for(ctx.snap.mode, ui.today(ctx))).floor("15min"))
     cache = st.session_state.setdefault(FIX_CACHE, {})
     if stamp not in cache:
-        with st.spinner("Working out fixes from who and what is free…"):
-            cache[stamp] = work()
+        cache[stamp] = work()
         while len(cache) > 40:
             cache.pop(next(iter(cache)))
     return cache[stamp]
 
 
-# ---------------------------------------------------------------------------
-# What a click does. Each button's callback runs before the page is drawn, so a click is one run and the
-# page comes back already showing the change; it never draws. What it did is said on the card (or, once the
-# card has left this view, in its place: _stand_in), and a refusal on the card it came from.
-# ---------------------------------------------------------------------------
 def _title(v: dict) -> str:
-    """A card's heading: what to do, or for a settled one what it was."""
+    """The open conflict's heading: what to do, or for a settled one what it was."""
     if v["severity"] in ("approved", "cleared"):
         subject = str(v.get("subject") or "").strip()
         return f"{subject}: {v['rule']}" if subject else v["rule"]
     return v["head"]
 
 
-def _remember(v: dict, h: str, pos: int, kind: str, msg: str, shows: tuple | None = None) -> None:
-    """Keep what a click just did to a hit, for its card or its stand-in, while the dates and filters stay. `shows`:
-    (event ids, staff ids, draft) of a ready-made fix, for the links under its line (_shows)."""
+def _remember(v: dict, h: str, pos: int, kind: str, msg: str, shows: tuple | None = None,
+              undo: list | None = None) -> None:
+    """Keep what a click just did to a hit, for its row or its stand-in, while the dates and kind stay. `shows`:
+    (event ids, staff ids, draft) of a ready-made fix, for the links under its line; `undo`: [(row id, saved row)]
+    that fix added, for its own Undo."""
     just = st.session_state.setdefault(JUST, {})
     just.pop(v["key"], None)  # the newest last
+    pos = _pos_of(v["key"], pos)
     just[v["key"]] = {"h": h, "pos": pos, "kind": kind, "msg": msg, "title": _title(v),
-                      "view": st.session_state.get(VIEW), "shows": shows}
+                      "view": st.session_state.get(VIEW), "shows": shows, "undo": undo or [], "hit": v}
     while len(just) > JUST_MAX:
         just.pop(next(iter(just)))
+
+
+def _pos_of(key: str, pos: int) -> int:
+    """Where a hit stands in the list on screen (VIEW keeps the keys drawn), for its stand-in; `pos` if it isn't."""
+    drawn = st.session_state.get("_rb_conf_drawn") or []
+    return drawn.index(key) if key in drawn else pos
 
 
 def _refused(h: str, e: NotAllowed) -> None:
@@ -432,56 +625,108 @@ def _apply(ctx: ui.Context, f: fixes.Fix, titles: tuple[str, ...], why: str, hit
            pos: int, where: str, publish: bool = False) -> None:
     """Add a fix's rows the same way the Assign pop-up does (a callback): as drafts, or published at once
     (`publish`: Assign and publish, or Leadership's one click, _at_once) through assign.publish_drafts, which
-    closes the offers they fill; never one that breaks a conflict itself. On a card, what it did stays with the
-    card, or in its place if the change settles the hit; elsewhere it's said at `where`."""
+    closes the offers they fill; never one that breaks a conflict itself. What it did stays with the hit's row (or
+    in its place once it's settled), with Undo (none when the publish closed offers people were asked to pick up,
+    which Undo couldn't open again)."""
     role, now = ctx.view.role, bool(publish) and ctx.can("publish") and not f.breaks_conflict
+    closed = 0
     try:
         ids = [ctx.store.add("assignments", role, f"Draft from Conflicts ({why}): {f.label} on {title}",
                              created_by_role=role, status="draft", **row) for row, title in zip(f.rows, titles)]
         if now:
-            assign.publish_drafts(ctx, "assignments", ids, f"Published from Conflicts ({why}): {f.label}")
+            closed = assign.publish_drafts(ctx, "assignments", ids, f"Published from Conflicts ({why}): {f.label}") or 0
     except NotAllowed as e:
         assign.note(str(e), where or f"cc-{h}", ok=False)
         return
     done = f.done.replace(fixes.SAVED, fixes.PUBLISHED) if now else f.done
-    # Where it shows, as links under the line (ui.where_it_shows): the Calendar on its day, the person's week, Open
-    # needs while a need is left; a draft: the Calendar and Review the draft (Assignments → Drafts).
+    if now and f.solves:
+        done = f"Settled: {done[:1].lower() + done[1:]}"
     shows = ([str(r["event_id"]) for r in f.rows], [str(r["value"]) for r in f.rows if r.get("kind") == "staff"],
              not now)
+    undo = [] if closed else [(i, rstore.saved_row(ctx.store.get("assignments", i))) for i in ids]
     if hit is not None:
-        _remember(hit, h, pos, "fix", done, shows)
+        _remember(hit, h, pos, "fix", done, shows, undo)
     else:
         assign.note(done, where, shows=shows)
+
+
+def _undo_fix(ctx: ui.Context, key: str) -> None:
+    """Undo (a callback): take back the rows a ready-made fix just added, only as they were saved
+    (store.saved_row); one changed or taken back since is left alone, and it says there's nothing to undo."""
+    j = st.session_state.get(JUST, {}).get(key)
+    if not j or not j.get("undo"):
+        return
+    gone = []
+    try:
+        for rid, expect in j["undo"]:
+            if ctx.store.remove("assignments", int(rid), ctx.view.role, f"Undone from Conflicts: {j['title']}",
+                                expect=expect):
+                gone.append(int(rid))
+    except NotAllowed as e:
+        assign.note(str(e), f"cc-{j['h']}", ok=False)
+        return
+    j["undo"], j["shows"] = [], None
+    if gone:
+        assign.forget_undone(gone)
+        j["kind"], j["msg"] = "undone", "Undone: it's back as it was."
+    else:
+        j["kind"], j["msg"] = "undone", assign.NOTHING_TO_UNDO
+
+
+def _signed_up(ev: dict | None, ctx: ui.Context) -> int:
+    """How many people signed up for a booking (its own sign-ups, or its Salesforce twin's: ctx.with_sign_ups)."""
+    if ev is None:
+        return 0
+    evs = ctx.snap.events
+    frame = ctx.with_sign_ups(evs[evs["event_id"] == ev["event_id"]]) if hasattr(ctx, "with_sign_ups") else None
+    row = frame.iloc[0] if frame is not None and not frame.empty else ev
+    n = row.get("booked") if hasattr(row, "get") else None
+    try:
+        return int(n) if n is not None and not pd.isna(n) and int(n) > 0 else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _moves_signed_up(f: fixes.Fix, ctx: ui.Context) -> int:
+    """People signed up for a booking this fix moves (0: it moves none, or nobody signed up)."""
+    return max((_signed_up(ctx.by_id.get(r["event_id"]), ctx) for r in f.rows if r.get("kind") == planning.MOVE),
+               default=0)
+
+
+def order_ways(found: list[fixes.Fix], ctx: ui.Context) -> list[tuple[fixes.Fix, int]]:
+    """The fixes best first, each with the people signed up for a booking it moves; a move of a booking people
+    signed up for goes last (it's never one click: Salesforce's admin moves it)."""
+    marked = [(f, _moves_signed_up(f, ctx)) for f in found]
+    return [x for x in marked if not x[1]] + [x for x in marked if x[1]]
 
 
 def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: str, hit: dict | None = None,
           pos: int = 0, where: str = "") -> None:
     """The ready-made fixes, best first: a button each, what it changes and what it would break. `hit`: the
-    card's own hit (what a fix did is said on the card); otherwise it's said at `where`."""
+    conflict's own hit (what a fix did is said under its row); otherwise it's said at `where`."""
     if not found:
         st.markdown(f"<div class='rb-attn rb-attn-check'><span class='rb-kind'>{INFO} No ready-made fix.</span> "
                     f"{html.escape(words)}</div>", unsafe_allow_html=True)
         return
     can = ctx.can("assignments") and ctx.store is not None
-    st.caption("Worked out from what Roundup holds: who's free and qualified, hours, days off, vehicles, rooms, "
-               "horses and time blocks. " + (
-                   "Each one is published as you pick it, in Roundup only (one that would break a conflict itself "
-                   "is saved as a draft)." if publishes_at_once(ctx.view.role) else
-                   "Assign and publish puts one in place now, in Roundup only; Save as a draft keeps it for "
-                   "Assignments → Drafts (one that would break a conflict itself is only a draft)."))
     if not can:
         st.caption(f"Viewing as {ctx.view.role}: a program manager or Leadership puts these in place.")
-    for i, f in enumerate(found):
-        best = i == 0 and f.solves and not f.breaks
+    for i, (f, signed) in enumerate(order_ways(found, ctx)):
+        best = i == 0 and f.solves and not f.breaks and not signed
         k = f"fix-{key}-{i}"
         titles = tuple(ctx.by_id[r["event_id"]]["title"] if r["event_id"] in ctx.by_id else r["event_id"]
                        for r in f.rows)
         args = (ctx, f, titles, why, hit, key, pos, where)
         # The same buttons as the Assign form (assign.save_buttons): a program manager's Assign and publish and
         # Save as a draft; Leadership's one click is published at once (store.AT_ONCE); a draft only when the fix
-        # breaks a conflict itself.
-        with ui.decision_row(_way_html(f, best), f"way-{key}-{i}"):
-            if f.breaks_conflict or not ctx.can("publish"):
+        # breaks a conflict itself, or moves a booking people signed up for.
+        with ui.decision_row(_way_html(f, best, signed), f"way-{key}-{i}"):
+            if signed:
+                st.button("Save as a draft", key=k, icon=":material/edit_note:", disabled=not can, on_click=_apply,
+                          args=(*args, False), help="Make the change request on Prepare files: Salesforce's admin "
+                                                    "moves a booking people signed up for.")
+                ui.name_button(k, f"Save as a draft: {f.label}, {why}")
+            elif f.breaks_conflict or not ctx.can("publish"):
                 label = "Add as a draft anyway" if f.breaks_conflict else "Add as a draft"
                 st.button(label, key=k, type="secondary", icon=":material/add:", disabled=not can, on_click=_apply,
                           args=(*args, False), help="Drafts show only to people who plan; publish them on "
@@ -503,9 +748,9 @@ def _ways(found: list[fixes.Fix], words: str, ctx: ui.Context, key: str, why: st
 AT_ONCE_HELP = "Puts this in place now: on everyone's Home and the Calendar. Nothing changes in Outlook or Salesforce."
 
 
-def _way_html(f: fixes.Fix, best: bool) -> str:
+def _way_html(f: fixes.Fix, best: bool, signed: int = 0) -> str:
     """One ready-made fix in words: what it is ("Move to Van 14", the first that settles it and breaks nothing
-    marked Best fit), what it changes, then what it would break."""
+    marked Best fit), what it changes, then what it would break; a move of a booking people signed up for says so."""
     if f.breaks:
         sort = "a conflict" if f.breaks_conflict else "a check"
         breaks = f"{WARN if f.breaks_conflict else INFO} What it would break: {', '.join(f.breaks)} ({sort})."
@@ -513,9 +758,11 @@ def _way_html(f: fixes.Fix, best: bool) -> str:
         breaks = f"{OK} What it would break: nothing."
     partial = "" if f.solves else f" {INFO} It helps, but doesn't settle this on its own."
     mark = f"<span class='rb-muted'>{ui.NBSP}· Best{ui.NBSP}fit</span>" if best else ""
+    who = (f"<div><strong>{INFO} {html.escape(SIGNED_UP.format(n=ui.plural(signed, 'person', 'people')))}"
+           "</strong></div>") if signed else ""
     return (f"<div class='rb-way{' rb-way-best' if best else ''}'><strong>{html.escape(ui.keep_together(f.label))}"
-            f"</strong>{mark}<div>{html.escape(f.changes)}</div>"
-            f"<span class='rb-way-breaks'>{html.escape(breaks + partial)}</span></div>")
+            f"</strong>{mark}<div>{html.escape(ui.keep_together(f.changes))}</div>{who}"
+            f"<span class='rb-way-breaks'>{html.escape(ui.keep_together(breaks + partial))}</span></div>")
 
 
 def _sees_fixes(ctx: ui.Context) -> bool:
@@ -523,18 +770,49 @@ def _sees_fixes(ctx: ui.Context) -> bool:
     return ctx.can("assignments") or ctx.view.role == rulesettings.LEADERSHIP
 
 
-def _ways_to_fix(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
+def _ways_to_fix(v: dict, ctx: ui.Context, h: str, pos: int = 0, page: str = PAGE) -> None:
+    """Ways to fix it, for this one conflict only (worked out when it's open, kept in FIX_CACHE): the ready-made
+    fixes, then Fill it another way and Move it."""
     if not _sees_fixes(ctx):
         return
-    box = st.expander("Ways to fix it", icon=":material/auto_fix_high:", key=f"ways-{h}", on_change="rerun")
-    with box:
-        if not box.open:
-            return  # worked out only when someone opens it
-        # A ski sheet lesson's swaps and adds come from its Who could cover lists (skicover: checked off for it).
-        found, words = _cached(ctx, ("hit", v["key"]), lambda: fixes.options(
-            v, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx),
-            ski=skicover.inputs(ctx.snap), now=todo.now_for(ctx.snap.mode, ui.today(ctx))))
-        _ways(found, words, ctx, h, v["rule"], hit=v, pos=pos)
+    st.markdown("<p class='rb-pane-label'>Ways to fix it</p>", unsafe_allow_html=True)
+    # A ski sheet lesson's swaps and adds come from its Who could cover lists (skicover: checked off for it).
+    found, words = _cached(ctx, ("hit", v["key"]), lambda: fixes.options(
+        v, ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, today=ui.today(ctx),
+        ski=skicover.inputs(ctx.snap), now=todo.now_for(ctx.snap.mode, ui.today(ctx))))
+    _ways(found, words, ctx, h, v["rule"], hit=v, pos=pos)
+    _other_ways(v, ctx, h, page)
+
+
+def _other_ways(v: dict, ctx: ui.Context, h: str, page: str) -> None:
+    """Fill it another way (the Assign pop-up, on the one in the conflict) and Move it (Change this booking, on
+    When), for each booking they can change; never on time off or a closure."""
+    if not (ctx.can("assignments") and ctx.store is not None):
+        return
+    from . import edit
+    kind = _fix_kind(v["rule_id"])
+    evs = [e for e in _events_of(v, ctx) if e.get("event_type") not in ("time off", rules.CLOSURE)]
+    several = len(evs) > 1
+    with st.container(horizontal=True, gap="small", key=f"ccother-{h}"):
+        for ev in evs:
+            eid, short = ev["event_id"], rules._short_title(ev)
+            tail = f": {short}" if several else ""
+            if kind:
+                k = ui.wkey("fixit", h, eid)
+                repl = _replaces(v, ev, kind, ctx)
+                st.button(_label("Fill it another way" + tail), key=k, icon=":material/person_search:",
+                          on_click=_fix_it,
+                          args=(eid, kind, repl, fixes.why_of(v, kind, repl, ctx.snap.staff) if repl else "",
+                                str(v["key"]), page),
+                          help="Opens Fill this booking with the one in this conflict picked to be replaced and the "
+                               "best picks first.")
+                ui.name_button(k, f"Fill it another way: {ev['title']}")
+            if edit.can_change(ctx, ev) and edit.fields_for(ev).get("when") == edit.EDITS:
+                k = ui.wkey("moveit", h, eid)
+                st.button(_label("Move it" + tail), key=k, icon=":material/schedule:", on_click=_move_it,
+                          args=(eid, page), help="Opens Change this booking on its time: see what a new time fixes "
+                                                 "and breaks before you save it.")
+                ui.name_button(k, f"Move it: {ev['title']}")
 
 
 def _review_line(v: dict) -> str:
@@ -560,7 +838,7 @@ def _review_line(v: dict) -> str:
                 f"{html.escape(was + (f', {at}' if at else ''))}. Its bookings, times or numbers are different "
                 "now, so it counts again until someone looks at it.</span></div>")
     note = v.get("review_note") or ""
-    head = f"{HALF} In hand" if state == "in_hand" else f"{OK} Not a problem"
+    head = f"{HALF} In hand" if state == "in_hand" else f"{OK} Fine as booked"
     tail = " · ".join(x for x in (v.get("reviewed_by") or "", at, note) if x)
     return f"<div class='rb-note'><span><strong>{head}:</strong> {html.escape(tail)}</span></div>"
 
@@ -573,26 +851,36 @@ def _stamp(text) -> str:
     return f"{t:%b} {t.day}, {rules.fmt_time(t)}"
 
 
-def _approval_id(ctx: ui.Context, key: str) -> int | None:
+def _approval(ctx: ui.Context, key: str) -> dict | None:
     ok = ctx.plans.overrides if ctx.plans is not None else pd.DataFrame()
-    if ok.empty:
+    if ok is None or ok.empty:
         return None
     hit = ok[(ok["violation_key"] == key) & (ok["status"] == "active")]
-    return int(hit.iloc[0]["id"]) if not hit.empty else None
+    return hit.iloc[-1].to_dict() if not hit.empty else None
+
+
+def _approval_id(ctx: ui.Context, key: str) -> int | None:
+    found = _approval(ctx, key)
+    return int(found["id"]) if found is not None else None
+
+
+def _fine_words(v: dict, ctx: ui.Context) -> str:
+    """'Fine as booked · Planned this way (Program manager)': why a settled hit is fine, and who said so."""
+    if v["severity"] == "approved":
+        found = _approval(ctx, v["key"])
+        reason = str((found or {}).get("reason") or "").strip() if found is not None else ""
+        reason = "" if reason.lower() == "nan" else reason
+        who = v.get("approved_by") or ""
+        return " · ".join(x for x in ("Fine as booked", reason or "Allowed", f"({who})" if who else "") if x) \
+            .replace(" · (", " (")
+    note = str(v.get("review_note") or "").strip()
+    who = v.get("reviewed_by") or ""
+    return " · ".join(x for x in ("Fine as booked", note) if x) + (f" ({who})" if who else "")
 
 
 def _scope(v: dict, ctx: ui.Context) -> dict:
     """What the rights checks need about a hit: its programs and the viewer's own (rulesettings.py)."""
     return {"departments": _departments(v, ctx), "mine": ctx.view.programs}
-
-
-def _approve(store, role: str, v: dict, scope: dict, h: str, pos: int) -> None:
-    try:
-        rulesettings.approve(store, role, v, **scope)
-    except NotAllowed as e:
-        _refused(h, e)
-        return
-    _remember(v, h, pos, "approved", f"Approved as an exception: {v['rule']}. It stays listed under Allowed.")
 
 
 def _withdraw(store, role: str, rid: int, v: dict, scope: dict, h: str, pos: int) -> None:
@@ -604,28 +892,33 @@ def _withdraw(store, role: str, rid: int, v: dict, scope: dict, h: str, pos: int
     _remember(v, h, pos, "withdrawn", f"Withdrawn: {v['rule']} counts as a conflict again.")
 
 
-MISSING_WHY = "Pick why it's not a problem."
-
-
-def _review(store, role: str, v: dict, scope: dict, state: str, h: str, pos: int, noted: bool) -> None:
-    """I'm on it, or Not a problem: reads the pop-over's choice and note as they are at the click. Not a problem
-    without a reason saves nothing, and the pop-over says so (it stays open)."""
-    ss = st.session_state
-    reason = ""
-    if state == "not_a_problem":
-        reason = ss.get(f"nap-why-{h}") or ""
-        if not reason:
-            ss[f"nap-miss-{h}"] = True
-            return
-    note = str(ss.get(f"{'ioi' if state == 'in_hand' else 'nap'}-note-{h}") or "") if noted else ""
+def _review(store, role: str, v: dict, scope: dict, state: str, h: str, pos: int, noted: bool, base: str) -> None:
+    """I'm on it: reads the pop-over's note as it is at the click."""
+    note = str(st.session_state.get(f"ioi-note-{base}") or "") if noted else ""
     try:
-        rulesettings.review(store, role, v, state, reason, note, **scope)
+        rulesettings.review(store, role, v, state, "", note, **scope)
     except NotAllowed as e:
         _refused(h, e)
         return
-    # The card's heading (or the stand-in's, in bold before it) already says which hit: not repeated here.
-    _remember(v, h, pos, state, "In hand. It still counts until it's fixed." if state == "in_hand"
-              else "Marked not a problem. It's under Show → Not a problem; Reopen brings it back.")
+    _remember(v, h, pos, state, "In hand. It still counts until it's fixed.")
+
+
+def _fine(store, role: str, v: dict, scope: dict, h: str, pos: int, noted: bool, base: str) -> None:
+    """Fine as booked (a callback): reads the pop-over's reason and note at the click. Without a reason it saves
+    nothing, and the pop-over says so (it stays open)."""
+    ss = st.session_state
+    reason = ss.get(f"fab-why-{base}") or ""
+    if not reason:
+        ss[f"fab-miss-{base}"] = True
+        return
+    note = str(ss.get(f"fab-note-{base}") or "") if noted else ""
+    try:
+        how, _ = rulesettings.fine_as_booked(store, role, v, reason, note=note, **scope)
+    except NotAllowed as e:
+        _refused(h, e)
+        return
+    back = "Withdraw takes it back." if how == "approved" else "Reopen brings it back."
+    _remember(v, h, pos, how, f"Fine as booked: {reason}. It's listed under Fine as booked; {back}")
 
 
 def _note(key: str, noted: bool, placeholder: str = "") -> str:
@@ -652,222 +945,203 @@ def _reopen(store, role: str, v: dict, was: str, scope: dict, h: str, pos: int) 
     except NotAllowed as e:
         _refused(h, e)
         return
-    _remember(v, h, pos, "reopened", "Reopened: it's back under To review.")
+    _remember(v, h, pos, "reopened", "Reopened: it's back to decide.")
 
 
-def _withdraw_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) -> None:
-    """Withdraw an approved exception: only the role that may approve it."""
+def _withdraw_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict, base: str = "") -> None:
+    """Withdraw an approval (Fine as booked: Planned this way or They share it): only the role that may approve it."""
     rid_ = _approval_id(ctx, v["key"])
     if rid_ is None or not rulesettings.may_approve(ctx.view.role, v["rule_id"], **scope):
         return
-    ui.action_button("undo", "Withdraw the approval", ui.wkey("unapprove", v["key"]),
-                     f"Withdraw the approval: {v['rule']}, {_when(v)}", on_click=_withdraw,
-                     args=(ctx.store, ctx.view.role, rid_, v, scope, h, pos))
+    ui.action_button("undo", "Withdraw", ui.wkey("unapprove", base or h, v["key"]),
+                     f"Withdraw: {v['rule']}, {_when(v)}", on_click=_withdraw,
+                     args=(ctx.store, ctx.view.role, rid_, v, scope, h, pos),
+                     help="It counts as a conflict again. The change log keeps who approved and withdrew it.")
 
 
-def _reopen_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict) -> None:
+def _reopen_button(v: dict, ctx: ui.Context, h: str, pos: int, scope: dict, base: str = "") -> None:
     """Reopen a review that still stands, for a role that may (rulesettings.may_reopen)."""
     rid, sev = v["rule_id"], v["severity"]
     raw = v.get("review_state") or ""
     state = raw if raw in rulesettings.REVIEW_STATES else ""
-    # A hit marked not a problem no longer says whether it was a conflict or a check: its rule does.
+    # A hit marked fine as booked no longer says whether it was a conflict or a check: its rule does.
     was = sev if sev != "cleared" else catalog.state(rid)["severity"]
     if not state or not rulesettings.may_reopen(ctx.view.role, rid, was, v.get("reviewed_by") or "", **scope,
                                                 state=state):
         return
-    ui.action_button("undo", "Reopen", f"reopen-{h}", f"Reopen: {v['rule']}, {_when(v)}", on_click=_reopen,
+    ui.action_button("undo", "Reopen", f"reopen-{base or h}", f"Reopen: {v['rule']}, {_when(v)}", on_click=_reopen,
                      args=(ctx.store, ctx.view.role, v, was, scope, h, pos),
-                     help="Back under To review: the review is kept in the change log.")
+                     help="Back to decide: the review is kept in the change log.")
 
 
-def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0) -> None:
-    """Approve as an exception, I'm on it, Not a problem, Reopen: each only for a role that may
-    (rulesettings.py: the role that answers for the rule, on its own programs; see may_clear for the rest)."""
+def fine_reasons(role: str, v: dict, scope: dict) -> tuple[str, ...]:
+    """The reasons this role may give for Fine as booked (none: it may not say so): Planned this way and They share
+    it where it approves the rule's exceptions, or may clear the hit; The data is wrong where it may clear it."""
+    rid, sev = v["rule_id"], v["severity"]
+    if sev not in ("conflict", "check"):
+        return ()
+    approves = sev == "conflict" and rulesettings.may_approve(role, rid, **scope)
+    clears = set(rulesettings.clear_reasons(role, rid, sev, **scope))
+    return tuple(x for x in rstore.FINE_REASONS if x in clears or (approves and x in rulesettings.APPROVE_REASONS))
+
+
+def _actions(v: dict, ctx: ui.Context, h: str, pos: int = 0, base: str = "") -> None:
+    """I'm on it and Fine as booked (each only for a role that may: rulesettings.py), and on a settled one Reopen or
+    Withdraw."""
     if ctx.store is None:
         return
+    base = base or h
     role, rid, sev = ctx.view.role, v["rule_id"], v["severity"]
     scope = _scope(v, ctx)
     open_ = sev in ("conflict", "check")
-    # A review that still stands ("changed": it saw the hit otherwise; "waiting": a published move is in hand).
     raw = v.get("review_state") or ""
     state = raw if raw in rulesettings.REVIEW_STATES else ""
-    reasons = rulesettings.clear_reasons(role, rid, sev, **scope) if open_ else ()
+    reasons = fine_reasons(role, v, scope) if open_ and raw != fixes.WAITING else ()
     noted = rulesettings.takes_note(rid)
-    with st.container(horizontal=True, gap="small", key=f"ccact-{h}"):
-        # The yes first, as on every page (ui.action_button): Approve as an exception, then the reviews.
-        if sev == "conflict" and rulesettings.may_approve(role, rid, **scope):
-            ui.action_button("approve", "Approve as an exception", ui.wkey("approve", v["key"]),
-                             f"Approve as an exception: {v['rule']}, {_when(v)}", on_click=_approve,
-                             args=(ctx.store, role, v, scope, h, pos),
-                             help="It stays listed, under Allowed, and stops counting as a conflict. The change log "
-                                  "keeps who approved it. Nothing changes in Outlook or Salesforce." + _shared(ctx))
+    with st.container(horizontal=True, gap="small", key=f"ccact-{base}"):
         if open_ and state != "in_hand" and raw != fixes.WAITING and rulesettings.may_take_on(role, rid, sev, **scope):
             with st.popover("I'm on it", icon=":material/pan_tool:"):
-                _note(f"ioi-note-{h}", noted, "For example: asking the pool for cover")
-                st.button("Save", key=f"ioi-save-{h}", type="primary", on_click=_review,
-                          args=(ctx.store, role, v, scope, "in_hand", h, pos, noted))
+                _note(f"ioi-note-{base}", noted, "For example: asking the pool for cover")
+                st.button("Save", key=f"ioi-save-{base}", type="primary", on_click=_review,
+                          args=(ctx.store, role, v, scope, "in_hand", h, pos, noted, base))
         if reasons:
-            with st.popover("Not a problem", icon=":material/thumb_up:"):
-                st.radio("Why it's not a problem", reasons, index=None, key=f"nap-why-{h}")
-                if st.session_state.pop(f"nap-miss-{h}", False):
+            with st.popover("Fine as booked", icon=":material/thumb_up:"):
+                st.radio("Why it's fine as booked", reasons, index=None, key=f"fab-why-{base}")
+                if st.session_state.pop(f"fab-miss-{base}", False):
                     st.markdown(assign.done_html(MISSING_WHY, ok=False), unsafe_allow_html=True)
-                _note(f"nap-note-{h}", noted)
-                st.caption("It stays listed under Show → Not a problem and counts nowhere." + _shared(ctx))
-                st.button("Save", key=f"nap-save-{h}", type="primary", on_click=_review,
-                          args=(ctx.store, role, v, scope, "not_a_problem", h, pos, noted))
+                _note(f"fab-note-{base}", noted)
+                st.caption("It stays listed under Fine as booked and counts nowhere." + _shared(ctx))
+                st.button("Save", key=f"fab-save-{base}", type="primary", on_click=_fine,
+                          args=(ctx.store, role, v, scope, h, pos, noted, base))
         if sev == "approved":
-            _withdraw_button(v, ctx, h, pos, scope)
-        _reopen_button(v, ctx, h, pos, scope)
+            _withdraw_button(v, ctx, h, pos, scope, base)
+        _reopen_button(v, ctx, h, pos, scope, base)
 
 
-# What a click leaves a hit as, for its line to still be true: In hand, Not a problem, Allowed; withdrawn,
-# anything but Allowed; reopened, open again. A ready-made fix's line holds as long as there's a line to show.
-_AFTER = {"in_hand": ("In hand",), "not_a_problem": ("Not a problem",), "approved": ("Allowed",),
-          "withdrawn": ("To review", "Checks", "In hand"), "reopened": ("To review", "Checks")}
+# What a click leaves a hit as, for its line to still be true: in hand, fine as booked; withdrawn or reopened,
+# open again. A ready-made fix's line holds as long as there's a line to show.
+_AFTER = {"in_hand": lambda r: r.get("review_state") in ("in_hand", fixes.WAITING),
+          "not_a_problem": lambda r: r["severity"] == "cleared", "cleared": lambda r: r["severity"] == "cleared",
+          "approved": lambda r: r["severity"] == "approved",
+          "withdrawn": lambda r: r["severity"] != "approved", "reopened": lambda r: r["severity"] in ("conflict", "check")}
 
 
 def _holds(j: dict, r: dict | None) -> bool:
     if r is None:
-        return j["kind"] == "fix"
-    return j["kind"] not in _AFTER or r["bucket"] in _AFTER[j["kind"]]
+        return j["kind"] in ("fix", "undone")
+    test = _AFTER.get(j["kind"])
+    return test is None or test(r)
 
 
-def _said(j: dict | None, ctx: ui.Context | None = None, draft: bool = False) -> None:
-    """What a click just did, on the card it was made on (between its buttons and "Rule from"), with the links to
-    where a ready-made fix shows (_shows). `draft`: the card links to its draft already."""
+def _said(j: dict | None, ctx: ui.Context | None = None) -> None:
+    """What a click just did, under the row or in the pane it was made in, with the links to where a ready-made fix
+    shows and its Undo."""
     if j is not None:
         st.markdown(assign.done_html(j["msg"]), unsafe_allow_html=True)
-        _shows(j, ctx, skip=("assign",) if draft else ())
+        _shows(j, ctx)
 
 
-def _shows(j: dict, ctx: ui.Context | None, skip=()) -> None:
-    """Under what a ready-made fix did: where it shows now (ui.where_it_shows, from the schedule with it in): "See it
-    on the Calendar (Thu Dec 31)", the person's week, Open needs while a need is left, or for a draft "Review the
-    draft". Links to the pages in `skip` are left out."""
-    if ctx is not None and j.get("shows"):
-        links = [x for x in ui.where_it_shows(ctx, *j["shows"]) if x[1] not in skip]
-        ui.draw_links(links, f"cc-{j['h']}")
+def _shows(j: dict, ctx: ui.Context | None) -> None:
+    """Under what a ready-made fix did: where it shows now (ui.where_it_shows: "See it on the Calendar (Thu Dec
+    31)", the person's week, Open needs while a need is left, or for a draft "Review the draft"), then its Undo."""
+    if ctx is None:
+        return
+    if j.get("shows"):
+        ui.draw_links(ui.where_it_shows(ctx, *j["shows"]), f"cc-{j['h']}")
+    if j.get("undo") and ctx.store is not None:
+        hit_key = (j.get("hit") or {}).get("key")
+        if hit_key:
+            ui.action_button("undo", "Undo", f"ccundo-{j['h']}", f"Undo: {j['title']}", on_click=_undo_fix,
+                             args=(ctx, hit_key))
 
 
 def _stand_in(j: dict, r: dict | None, ctx: ui.Context) -> None:
-    """In place of a card a click just took out of this view (decided, or settled by a fix): one line saying
-    what happened, with Reopen or Withdraw the approval where the role may, so it's undone where it was done.
-    No anchor: "Fix first" links only to cards."""
+    """In place of a row a click just took out of this list (decided, or settled by a fix): one line saying what
+    happened, with Undo, Reopen or Withdraw where the role may, so it's undone where it was done."""
     with st.container(border=True, key=f"ccjust-{j['h']}"):
         st.markdown(f"<div class='rb-ok rb-done'>{icons.icon('ok')}<span><strong>{_t(j['title'])}"
                     f"</strong> · {_t(j['msg'])}</span></div>", unsafe_allow_html=True)
-        _shows(j, ctx)  # a ready-made fix: where it shows now
-        if r is not None and ctx.store is not None and j["kind"] in ("in_hand", "not_a_problem", "approved"):
+        _shows(j, ctx)
+        if r is not None and ctx.store is not None and j["kind"] in ("in_hand", "not_a_problem", "cleared",
+                                                                     "approved"):
             with st.container(horizontal=True, gap="small", key=f"ccjustact-{j['h']}"):
                 scope = _scope(r, ctx)
                 if r["severity"] == "approved":
-                    _withdraw_button(r, ctx, j["h"], j["pos"], scope)
-                _reopen_button(r, ctx, j["h"], j["pos"], scope)
+                    _withdraw_button(r, ctx, j["h"], j["pos"], scope, f"j{j['h']}")
+                _reopen_button(r, ctx, j["h"], j["pos"], scope, f"j{j['h']}")
 
 
-def _card(v: dict, ctx: ui.Context, pos: int = 0, j: dict | None = None) -> None:
-    """One hit. `pos`: its place in the list (a stand-in takes it if a click moves the hit out of this view);
-    `j`: what a click just did to it, said under its buttons."""
-    h = v["anchor"].removeprefix("rb-c-")
-    sev = v["severity"]
-    tag = {"conflict": f"{WARN} Conflict", "check": f"{INFO} Check",
-           "approved": f"{OK} Allowed" + (f" ({v['approved_by']})" if v.get("approved_by") else ""),
-           "cleared": f"{OK} Not a problem"}.get(sev, sev)
-    if v["request_only"] and sev == "conflict":
+def _meta(r: dict, ctx: ui.Context) -> str:
+    """'Decide by Wed 12:15 PM · You decide' (or '... · Lodge & operations decides'), the kind of hit and its rule."""
+    sev = r["severity"]
+    parts = []
+    if sev in rules.QUIET:
+        parts.append(f"<span>{OK} {_t(_fine_words(r, ctx))}</span>")
+    else:
+        due = _due_words(r)
+        parts.append(f"<span class='rb-cr-late'>{icons.icon('time')}{_t(due)}</span>" if r["overdue"]
+                     else f"<span>{icons.icon('time')}{_t(due)}</span>")
+        who = "You decide" if r["yours"] else (f"{_approver(r['rule_id'])} decides" if _approver(r["rule_id"]) else "")
+        if who:
+            parts.append(f"<span>{icons.icon('person')}{_t(who)}</span>")
+    tag = {"conflict": f"{WARN} Conflict", "check": f"{INFO} Check"}.get(sev, "")
+    if r.get("request_only") and sev == "conflict":
         tag = f"{WARN} Needs a request"
-    waiting = v.get("waiting")
-    if waiting:  # fixed in Roundup and published: not unsolved, only waiting for another system to catch up
-        tag = f"{HALF} Waiting for {ui.source_name(waiting['source'])}"
-    cls = "rb-check" if waiting else {"conflict": "rb-alert", "approved": "rb-ok",
-                                      "cleared": "rb-ok"}.get(sev, "rb-check")
-    approver = _approver(v["rule_id"])
-    # A settled card (Allowed, Not a problem) has no "Decide by" and no order to act: it says what it was.
-    settled = sev in ("approved", "cleared")
-    meta = [] if settled else [f"<span>{icons.icon('time')}<b>{_t(_due_words(v))}</b></span>"]
-    progs = _programs(v, ctx)
+    if r.get("waiting"):
+        tag = f"{HALF} Waiting for {ui.source_name(r['waiting']['source'])}"
+    rule = f"{tag}{ui.NBSP}· {r['rule']}" if tag else r["rule"]
+    parts.append(f"<span class='rb-muted'>{_t(rule)}{ui.NBSP}· {_t(_when(r))}</span>")
+    progs = _programs(r, ctx)
     if progs:
-        meta.append(f"<span>{ui.soft_breaks(_t(progs))}</span>")
-    if approver:
-        meta.append(f"<span>{icons.icon('person')}Decided by: {_t(approver)}</span>")
-    draft = bool(ctx.draft_ids & set(v["event_ids"]))
-    with st.container(border=True, key=f"cc-{h}"):
-        ui.anchor_marker(v["anchor"])  # where "Fix first" jumps to
-        ui.subsection(ui.keep_together(_title(v)), style="rb-cc-title")
-        st.markdown((f"<div class='rb-cc-meta'>{' '.join(meta)}</div>" if meta else "")
-                    + f"<div class='{cls}'><strong>{tag}{ui.NBSP}· {_t(v['rule'])}</strong>"
-                    f"<span class='rb-muted'>{ui.NBSP}· {_t(_when(v))}</span>"
-                    + (f" {ui.status_badge('draft')}<span class='rb-muted'> a Roundup draft is involved</span>"
-                       if draft else "")
-                    + f"<br>{_t(v.get('to_you') or v['message'])}</div>" + _review_line(v), unsafe_allow_html=True)
-        # Said to the person it's about, the words already say what to do: no planner's fix about them.
-        rec = "" if v.get("to_you") else str(v.get("recommendation") or "").strip()
-        if rec and not settled and not waiting and rec.rstrip(".") != v["head"]:
-            st.markdown(f"**Suggested fix:** {ui._md(ui.keep_together(rec))}")
-        if draft and ui.PAGES.get("assign") is not None:
-            st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:",
-                         query_params={"tab": "drafts"})  # opens on its Drafts tab
-        if v["event_ids"]:
-            _evidence(v, ctx, h)
-        if sev in ("conflict", "check") and not waiting:
-            _ways_to_fix(v, ctx, h, pos)
-        _actions(v, ctx, h, pos)
-        _said(j, ctx, draft)
-        assign.show_done(f"cc-{h}")  # a refusal, said where it was asked
-        # Where the rule comes from, only once NAC has confirmed it: a rule still to confirm says so on the Rules
-        # tab, not on every card.
-        r = catalog.rule(v["rule_id"])
-        if r is not None and r.status == "confirmed":
-            st.markdown(f"<div class='rb-muted' style='font-size:.82rem'>Rule from: {html.escape(r.source)}</div>",
-                        unsafe_allow_html=True)
+        parts.append(f"<span class='rb-muted'>{ui.soft_breaks(_t(progs))}</span>")
+    return f"<div class='rb-cp-meta' data-hit='{ui.wkey(r['key'])}'>{''.join(parts)}</div>"
 
 
-def _more() -> None:
-    """Show more (a callback): as many cards again, in the one run the click starts."""
-    st.session_state["conf_limit"] = st.session_state.get("conf_limit", CARDS) + CARDS
+def _as_item(hit, ctx: ui.Context) -> dict:
+    """A hit as the page lists it (its headline, decide-by and kind), from a rules row (Home's pop-up passes one)."""
+    r = dict(hit) if not isinstance(hit, dict) else hit
+    if "kind" in r and "head" in r and "due_text" in r:
+        return r
+    today = ui.today(ctx)
+    return _item(r, ctx, today, todo.now_for(ctx.snap.mode, today))
 
 
-def _rows(in_rules: list[dict], wanted: list[dict], shown: list[dict], present: set[str],
-          just: dict[str, dict]) -> list[tuple[str, dict | None, dict | None]]:
-    """The list in order, as ("card" | "left" | "gone", hit, what a click just did): a card for each hit shown;
-    a stand-in where a click just took a hit out of this view (still a hit, now under another Show choice); one
-    for a hit a ready-made fix settled (no longer a hit at all), back where its card was. Nothing past the
-    cards "Show more" holds back."""
-    on = {r["key"] for r in shown}
-    held_back = {r["key"] for r in wanted} - on
-    rows: list[tuple[str, dict | None, dict | None]] = []
-    for r in in_rules:
-        j = just.get(r["key"])
-        if r["key"] in on:
-            rows.append(("card", r, j))
-        elif r["key"] in held_back:
-            break
-        elif j is not None:
-            rows.append(("left", r, j))
-    for j in sorted((j for k, j in just.items() if k not in present), key=lambda j: j["pos"]):
-        rows.insert(min(j["pos"], len(rows)), ("gone", None, j))
-    return rows
-
-
-def _cards(rows: list[tuple[str, dict | None, dict | None]], shown: list[dict], total: int, ctx: ui.Context,
-           show: list[str]) -> None:
-    ui.section(f"{', '.join(show)}: {ui.plural(total, 'item')}")
-    if not total:
-        if "To review" in show:
-            st.markdown(f"<div class='rb-ok'>{OK} Nothing to review in these dates and this view.</div>",
-                        unsafe_allow_html=True)
-        else:
-            st.info("Nothing here in these dates. Pick another Show choice above.")
-    if shown:
-        by_rule = pd.Series([r["rule"] for r in shown]).value_counts()
-        st.caption(" · ".join(f"{r}: {n}" for r, n in by_rule.items()))
-    for pos, (what, v, j) in enumerate(rows):
-        if what == "card":
-            _card(v, ctx, pos, j)
-        else:
-            _stand_in(j, v, ctx)
-    if total > len(shown):
-        st.caption(f"Showing {len(shown)} of {total}, soonest first. Narrow the dates or rules, or show more.")
-        st.button("Show more", key="conf_more", icon=":material/expand_more:", on_click=_more)
+def hit_pane(ctx: ui.Context, hit, *, page: str, key: str, phone: bool = False) -> None:
+    """The open conflict: what to do (an h3), by when and who decides, the clash drawn (a phone gets it as a short
+    list), Ways to fix it for this one only, then I'm on it and Fine as booked for the roles that may give them.
+    Conflicts draws it on the right (under the row on a phone) and Home's Conflicts pop-up draws it too (`page`:
+    "home"); inside a pop-up it opens no pop-up of its own: a click on Fill it another way, Move it or a booking
+    opens that pop-up in this one's place. Every widget is keyed from `key`."""
+    if page != PAGE and ui.pop_up_open():
+        st.rerun()  # a click here opened Fill this booking, Change this booking or Details: one pop-up at a time
+    r = _as_item(hit, ctx)
+    h = ui.wkey(r["key"])
+    base = f"{key}{h}"
+    pos = (st.session_state.get(JUST, {}).get(r["key"]) or {}).get("pos", 0)
+    ui.subsection(ui.keep_together(_title(r)), style="rb-cp-title")
+    st.markdown(_meta(r, ctx) + _review_line(r), unsafe_allow_html=True)
+    if ctx.draft_ids & set(r["event_ids"]) and ui.PAGES.get("assign") is not None:
+        st.markdown(f"<p class='rb-cp-why'>{ui.status_badge('draft')} A Roundup draft is involved.</p>",
+                    unsafe_allow_html=True)
+        st.page_link(ui.PAGES["assign"], label="Review the draft on Assignments", icon=":material/edit_note:",
+                     query_params={"tab": "drafts"})
+    c = clash.clash_of(r, ctx.by_id, _names(ctx), ctx.snap.resources)
+    clash_view.draw(c, phone=phone)
+    words = r.get("to_you") or r["message"]
+    if words:
+        st.markdown(f"<p class='rb-cp-why'>{_t(words)}</p>", unsafe_allow_html=True)
+    if r["severity"] in ("conflict", "check") and not r.get("waiting"):
+        _ways_to_fix(r, ctx, base, pos, page)
+    _actions(r, ctx, h, pos, base)
+    j = st.session_state.get(JUST, {}).get(r["key"])
+    if j is not None and j.get("view") == st.session_state.get(VIEW):
+        _said(j, ctx)
+    assign.show_done(f"cc-{h}")  # a refusal, said where it was asked
+    # Where the rule comes from, only once NAC has confirmed it: a rule still to confirm says so on the Rules tab.
+    rule = catalog.rule(r["rule_id"])
+    if rule is not None and rule.status == "confirmed":
+        st.markdown(f"<div class='rb-muted' style='font-size:.82rem'>Rule from: {html.escape(rule.source)}</div>",
+                    unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1102,6 +1376,7 @@ def _rules_tab(ctx: ui.Context) -> None:
     _standing_exceptions()
 
 
+
 # ---------------------------------------------------------------------------
 # The other tabs
 # ---------------------------------------------------------------------------
@@ -1111,40 +1386,6 @@ def _pending(ctx: ui.Context, first, last, estimates: bool = False) -> pd.DataFr
     wanted = [s for s in C.PENDING_STATUSES if estimates or s != "estimate"]
     return ev[ev["status"].isin(wanted)].sort_values("start")
 
-
-def agenda_markdown(ctx: ui.Context, items: list[dict], pending: pd.DataFrame, attention: pd.DataFrame,
-                    first, last, include_checks: bool) -> str:
-    lines = [f"# Scheduling meeting agenda: {first:%b} {first.day} – {last:%b} {last.day}, {last:%Y}", "",
-             f"Generated {datetime.now():%b %d, %Y %I:%M %p} from {C.APP_NAME} "
-             f"(data as of {ui.fmt_stamp(ctx.snap.refreshed_at)}; view: {ctx.view.label}).", ""]
-    conflicts = [r for r in items if r["severity"] == "conflict"]
-    lines += [f"## 1. Conflicts to resolve ({len(conflicts)})", ""]
-    for r in conflicts:
-        who = _approver(r["rule_id"])
-        held = f" *In hand: {r['reviewed_by']}.*" if r.get("review_state") == "in_hand" else ""
-        if r.get("waiting"):
-            held = f" *Moved in Roundup; waiting for {ui.source_name(r['waiting']['source'])} to catch up.*"
-        lines.append(f"- **{_due_words(r)} · {r['head']}** ({r['rule']}" + (f"; decided by {who}" if who else "")
-                     + f"): {r['message']}{held}")
-    if not conflicts:
-        lines.append("- None.")
-    lines += ["", f"## 2. Holds, requests and drafts awaiting a decision ({len(pending)})", ""]
-    for e in pending.to_dict("records"):
-        lines.append(f"- {ui.when_text(pd.Series(e))} · **{C.STATUSES[e['status']]['label']}** · {e['title']} "
-                     f"({e['department']})")
-    if pending.empty:
-        lines.append("- None.")
-    lines += ["", f"## 3. Needs attention ({len(attention)})", ""]
-    for a in attention.to_dict("records"):
-        lines.append(f"- {a['date']:%a %b} {a['date'].day} · {a['title']}: {a['reason']}")
-    if attention.empty:
-        lines.append("- None.")
-    if include_checks:
-        checks = [r for r in items if r["severity"] == "check"]
-        lines += ["", f"## 4. Checks (worth a look, {len(checks)})", ""]
-        lines += [f"- {_when(r)} · {r['rule']}: {r['message']}" for r in checks]
-    lines += ["", "---", f"{C.ORG_NAME} · {C.FOOTER_LINE}"]
-    return "\n".join(lines)
 
 
 def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
@@ -1177,68 +1418,60 @@ def _reconcile(ctx: ui.Context, found: pd.DataFrame) -> None:
         ui.name_button(key, f"Details: {r['title']}")
 
 
-def _needs_person(ev: dict | None, ctx: ui.Context) -> bool:
-    """A booking that still needs an instructor or staff, and isn't Salesforce's copy of a ski lesson (the
-    ski sheet names its instructor)."""
-    if ev is None or ev["event_id"] in ctx.ski_duplicates:
-        return False
-    return any(kind in ("instructor", "staff") for kind, _, _ in needs.needs_of(ev))
+
+# ---------------------------------------------------------------------------
+# Print for the meeting
+# ---------------------------------------------------------------------------
+def _print_on() -> None:
+    st.query_params["print"] = "1"
 
 
-def _attention(ctx: ui.Context, attention: pd.DataFrame) -> None:
-    ui.section("Needs attention")  # the h2 its "Ways to fix it" h3s sit under
-    assign.show_done("attn", ctx)  # what a ready-made fix below just added (its booking may have left the list)
-    if attention.empty:
-        st.info("Nothing is flagged as not staffed, overbooked or missing from the ski sheet in this range.")
+def _print_off() -> None:
+    if "print" in st.query_params:
+        del st.query_params["print"]
+
+
+def print_rows(items: list[dict], ctx: ui.Context) -> pd.DataFrame:
+    """My programs' conflicts (every program's with none picked), one to a line: when, what to do, by when, who
+    decides; yours first."""
+    mine = set(ctx.view.programs or ())
+    found = [r for r in items if r["severity"] == "conflict"
+             and (not mine or set(_departments(r, ctx)) & mine or (not _departments(r, ctx) and r["yours"]))]
+    found = sorted(found, key=lambda r: (not r["yours"], r["due"]))
+    return pd.DataFrame({
+        "When": [clash.when_words(r, ctx.by_id) for r in found],
+        "What to do": [ui.keep_together(r["head"]) for r in found],
+        "Decide by": [r["due_text"] + (" (overdue)" if r["overdue"] else "") for r in found],
+        "Who decides": ["You" if r["yours"] else (_approver(r["rule_id"]) or "Another team") for r in found],
+    }, columns=["When", "What to do", "Decide by", "Who decides"])
+
+
+def _print_page(ctx: ui.Context, items: list[dict], words: str) -> None:
+    """?print=1: the bottom line, then My programs' conflicts one to a line, for the browser's own print (the
+    sidebar, the header and every button left off the paper)."""
+    st.html(PRINT_CSS)
+    st.button("Back to Conflicts", key="rb_conf_print_back", icon=":material/arrow_back:", on_click=_print_off)
+    progs = list(ctx.view.programs or ())
+    scope = f"My programs: {ui.programs_phrase(progs, limit=6)}" if progs else "Every program"
+    st.markdown(f"<p class='rb-muted'>{_t(scope)} · {_t(words)}. Print it with your browser's Print (Ctrl+P on a "
+                "computer).</p>", unsafe_allow_html=True)
+    _bottom(items, words, ctx)
+    table = print_rows(items, ctx)
+    if table.empty:
+        st.markdown(f"<div class='rb-ok'>{OK} No conflicts {_t(words)}.</div>", unsafe_allow_html=True)
         return
-    st.caption("Open one to see the booking and, when it needs a person, who is free to add.")
-    for i, a in enumerate(attention.to_dict("records")):
-        ev = ctx.by_id.get(a["event_id"])
-        key = ui.wkey("attn", a["event_id"], a["reason"], i)
-        box = st.expander(f"{INFO} {a['date']:%a %b} {a['date'].day} · {a['title']}: {a['reason']}",
-                          key=f"attn-{key}", on_change="rerun")
-        with box:
-            if not box.open or ev is None:
-                continue
-            if not _sees_fixes(ctx):
-                st.caption("A program manager or Leadership can add someone from here.")
-            elif _needs_person(ev, ctx):
-                ui.subsection("Ways to fix it")
-                found = _cached(ctx, ("add", a["event_id"]), lambda ev=ev: fixes.judge_adds(
-                    ev, fixes.add_options(ev, ctx.snap.events, ctx.snap.staff, ctx.plans,
-                                          ski=skicover.inputs(ctx.snap)), ctx.snap.events,
-                    ctx.snap.staff, ctx.snap.resources, ctx.plans))
-                _ways(found, fixes.NONE_WORDS["person"], ctx, key, a["title"], where="attn")
-            ui.event_detail(ctx.event(a["event_id"]), ctx, key=f"attn{i}")
+    st.markdown(ui.table_html(table, "Conflicts for the meeting", cls="rb-print-table"), unsafe_allow_html=True)
+
+
 
 
 # ---------------------------------------------------------------------------
 # The page
 # ---------------------------------------------------------------------------
-def _keep_choices_valid(rule_names: list[str]) -> None:
-    """Forget a remembered choice that isn't offered any more (older Show words, rules no longer hit)."""
-    show = st.session_state.get("conf_show")
-    if show is not None and any(s not in SHOW for s in show):
-        del st.session_state["conf_show"]
-    picked = st.session_state.get("conf_rules")
-    if picked and any(p not in rule_names for p in picked):
-        st.session_state["conf_rules"] = [p for p in picked if p in rule_names]
-
-
-def _chosen(ctx: ui.Context) -> tuple[date, date, list[str], list[str]]:
-    """The dates, rules and Show choices the filters will give this run, read from their state before they're
-    drawn (as ui.date_range_input, the Rules list and the Show choices give them), so the bottom line above them
-    can be drawn first."""
-    first, last = ui.date_range_value(ctx, ui.CONFLICT_DAYS, "conf_dates")
-    picked = list(st.session_state.get("conf_rules") or [])
-    show = list(st.session_state.get("conf_show", ["To review"]) or ["To review"])
-    return first, last, picked, show
-
-
 def _from_address(ctx: ui.Context) -> None:
     """?mine=1&from=<date>&to=<date> (To do's "Decide 12 conflicts this week", todo._conflicts): the page opens on
-    those dates (inside the ones loaded), to review, every rule, once; its bottom line then counts the conflicts
-    yours to decide in them, as To do did. The address is cleared, so a later change of dates stays."""
+    those dates (inside the ones loaded), on the conflicts yours to decide, once; its bottom line then counts them,
+    as To do did. The address is cleared, so a later change of dates stays."""
     if st.query_params.get("mine") != "1":
         return
     try:
@@ -1251,128 +1484,140 @@ def _from_address(ctx: ui.Context) -> None:
             del st.query_params[k]
     lo, hi = ui.covered_dates(ctx)
     if first is not None and last is not None and max(first, lo) <= min(last, hi):
-        st.session_state["conf_dates"] = (max(first, lo), min(last, hi))
-    st.session_state["conf_show"] = ["To review"]
-    st.session_state["conf_rules"] = []
-    st.session_state.pop("conf_limit", None)
+        st.session_state[CUSTOM] = (max(first, lo), min(last, hi))
+        st.session_state[RANGE_KEY] = "custom"
+    st.session_state[KINDS_KEY] = None
+    for k in (LIMIT, OPEN):
+        st.session_state.pop(k, None)
 
 
-def _bluf_for(items: list[dict], chosen: tuple, ctx: ui.Context) -> None:
-    """The bottom line for these choices: every rule counted (as the menu's badge), Fix first from the cards the
-    filters show."""
-    first, last, picked, show = chosen
-    counts = {name: sum(1 for r in items if r["bucket"] == name) for name in SHOW}
-    wanted = [r for r in items if (not picked or r["rule"] in picked) and r["bucket"] in show]
-    shown = wanted[:st.session_state.get("conf_limit", CARDS)]
-    _bluf(items, counts, {r["key"] for r in shown}, ctx, first, last)
+def _range_address() -> None:
+    """?range=week|next|14 picks the dates, once (the address is cleared, so a later pick stays)."""
+    got = st.query_params.get("range")
+    if got is None:
+        return
+    del st.query_params["range"]
+    which = str(got) if str(got) in ("week", "next", "14") else ""
+    if which:
+        st.session_state[RANGE_KEY] = which
+        st.session_state.pop(CUSTOM, None)
+        for k in (LIMIT, OPEN):
+            st.session_state.pop(k, None)
+
+
+def _toolbar(printing: bool) -> None:
+    """The title with Help, then the dates and Print for the meeting, in one row that wraps only where it must."""
+    from .. import help as page_help  # help.py imports ui, so not at the top
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="rb_conf_bar"):
+        with page_help.title_row("rb_title_conflicts"):
+            st.markdown("<h1>Conflicts</h1>", unsafe_allow_html=True, anchors=False)
+            page_help.button(PAGE)
+        if printing:
+            return
+        options = [k for k, _ in RANGES] + (["custom"] if st.session_state.get(RANGE_KEY) == "custom" else [])
+        st.segmented_control("Dates", options, key=RANGE_KEY, format_func=_range_label, required=True,
+                             label_visibility="collapsed", on_change=_range_changed, width="content")
+        st.button("Print for the meeting", key="conf_print", icon=":material/print:", on_click=_print_on,
+                  help="A page for the scheduling meeting: My programs' conflicts, one to a line, ready for your "
+                       "browser's Print.")
 
 
 def render(ctx: ui.Context) -> None:
-    from .. import help as page_help  # help.py imports ui, so not at the top
-    # Help beside the title, as on every other page; the title stays the page's name (the menu's word).
-    with page_help.title_row("rb_title_conflicts"):
-        st.markdown("<h1>Conflicts</h1>", unsafe_allow_html=True, anchors=False)
-        page_help.button(PAGE)
+    st.html(PAGE_CSS)
+    printing = st.query_params.get("print") == "1"
     if ctx.view.role in ui.PERSONAL_ROLES and not ctx.view.staff_id:
+        _toolbar(True)
         # Signed in, but Roundup can't match them to a schedule: no colleague's hits (ui.View.scope), and why.
         from .my_schedule import UNMATCHED
         st.info(UNMATCHED, icon=":material/link_off:")
         return
-    assign.show_done()
-    if "conf_dates" not in st.session_state:  # the page opened afresh: what was decided here before is old news
-        st.session_state.pop(JUST, None)
     _from_address(ctx)
-    bluf = st.container(key="rb_bluf")  # the bottom line, above the filters it follows
-    all_v = ctx.scoped_violations
-    rule_names = sorted(set(all_v["rule"])) if not all_v.empty else []
-    _keep_choices_valid(rule_names)
+    _range_address()
+    st.session_state.setdefault(RANGE_KEY, "14")
+    if st.session_state.get(RANGE_KEY) == "custom" and not isinstance(st.session_state.get(CUSTOM), (list, tuple)):
+        st.session_state[RANGE_KEY] = "14"
+    _toolbar(printing)
+    which = _which()
+    first, last = range_dates(ctx, which)
+    words = range_words(which, first, last)
     today = ui.today(ctx)
     now = todo.now_for(ctx.snap.mode, today)
-    # The filters' choices are read before they're drawn, so the bottom line is drawn first: filled in after them,
-    # it pushed them (and everything under them) down once they were on screen.
-    chosen = _chosen(ctx)
-    items = _items(all_v, ctx, chosen[0], chosen[1], today, now)
-    with bluf:
-        _bluf_for(items, chosen, ctx)
-    c = st.columns([2, 3])
-    with c[0]:
-        first, last = ui.date_range_input("Dates", ctx, default_days=ui.CONFLICT_DAYS, key="conf_dates")
-    picked = c[1].multiselect("Rules", rule_names, key="conf_rules")
-    # A row of its own: beside the dates and the rules its five choices wrapped, "Not a problem" alone on a second
-    # row, at 1366 wide and less.
-    show = st.segmented_control("Show", list(SHOW), selection_mode="multi", default=["To review"],
-                                key="conf_show", help=SHOW_HELP) or ["To review"]
-    st.caption("Fixes you pick here are published at once, in Roundup only (one that would break a conflict itself "
-               "is saved as a draft). Nothing here changes Outlook or Salesforce." if publishes_at_once(ctx.view.role)
-               else "Fixes you pick here are published when you choose Assign and publish, or kept as drafts for "
-                    "Assignments, in Roundup only. Nothing here changes Outlook or Salesforce.")
+    items = _items(ctx.scoped_violations, ctx, first, last, today, now)
+    if printing:
+        _print_page(ctx, items, words)
+        return
+    assign.show_done()
+    if VIEW not in st.session_state:  # the page opened afresh: what was decided here before is old news
+        st.session_state.pop(JUST, None)
+    with st.container(key="rb_bluf"):
+        _bottom(items, words, ctx)
 
-    if (first, last) != chosen[:2]:  # never expected: the dates drawn aren't the ones their state said
-        items = _items(all_v, ctx, first, last, today, now)
-    # The bottom line counts every rule (as the menu's badge does); the tiles follow the Rules picked too.
-    in_rules = [r for r in items if not picked or r["rule"] in picked]
-    wanted = [r for r in in_rules if r["bucket"] in show]
-    shown = wanted[:st.session_state.get("conf_limit", CARDS)]
-    # What clicks just did, kept while these dates and filters stay and while it's still true of its hit.
-    view = (first, last, tuple(show), tuple(picked))
-    by_key = {r["key"]: r for r in items}
-    just = {k: j for k, j in st.session_state.get(JUST, {}).items()
-            if j.get("view") == view and _holds(j, by_key.get(k))}
-    st.session_state[JUST], st.session_state[VIEW] = just, view
-    rows = _rows(in_rules, wanted, shown, set(by_key), just)
-    st.markdown(_counts_html({name: sum(1 for r in in_rules if r["bucket"] == name) for name in SHOW}),
-                unsafe_allow_html=True)
-    st.caption(_counts_caption(first, last, picked))
-
-    with_estimates = st.session_state.get("conf_estimates", False)
-    pending = _pending(ctx, first, last, with_estimates)
-    attention = ctx.attention[(ctx.attention["date"] >= first) & (ctx.attention["date"] <= last)]
-    attention = attention[attention["event_id"].isin(ctx.events["event_id"])]
+    pending = _pending(ctx, first, last, st.session_state.get("conf_estimates", False))
     found = reconcile.build(ctx.snap.events, (first, last))
     if not found.empty and ctx.view.role != "Leadership":
         found = found[found["event_id"].isin(ctx.events["event_id"])]
     n_rules = len(rulesettings.overrides(ctx.plans))
-    tabs = st.tabs(["Conflicts & checks", f"Rules ({n_rules} changed)" if n_rules else "Rules",
-                    f"Pending holds & requests ({len(pending)})" if len(pending) else "Pending holds & requests",
-                    f"Needs attention ({len(attention)})" if len(attention) else "Needs attention",
-                    f"Salesforce vs calendar ({len(found)})" if len(found) else "Salesforce vs calendar",
-                    "Meeting agenda"])
+    tabs = st.tabs(["Conflicts", f"Rules ({n_rules} changed)" if n_rules else "Rules",
+                    f"Holds & requests ({len(pending)})" if len(pending) else "Holds & requests",
+                    f"Does it match? ({len(found)})" if len(found) else "Does it match?"])
     with tabs[0]:
-        _cards(rows, shown, len(wanted), ctx, show)
+        _conflicts_tab(ctx, items, first, last, words)
     with tabs[1]:
         _rules_tab(ctx)
     with tabs[2]:
-        st.toggle("Include Salesforce group estimates", key="conf_estimates",
-                  help="Future group opportunities from Salesforce (estimated from group size × days), not bookings.")
-        if pending.empty:
-            st.info("No holds, requests or drafts in this range.")
-        else:
-            st.caption("Booking priority: 1 sessions · 2 camps, community, overnight and adventure groups · "
-                       "3 day groups · 4 individual lessons.")
-            table = pd.DataFrame({
-                "Status": pending["status"].map(ui.status_text),
-                "When": pending.apply(ui.when_text, axis=1),
-                "Title": pending["title"], "Department": pending["department"],
-                "Priority": pending.apply(lambda e: rules.booking_priority(e) or "", axis=1).astype(str),
-                "Source": pending.apply(ui.source_label, axis=1), "Link": pending["web_link"],
-            })
-            ui.event_table(table, pending["event_id"], "pending", PAGE, headings=pending["title"],
-                           column_config={"Link": st.column_config.LinkColumn("Link", display_text="Open")})
-            ui.downloads(pending, ctx, "pending", key="pending")
+        _holds_tab(ctx, pending)
     with tabs[3]:
-        _attention(ctx, attention)
-    with tabs[4]:
         _reconcile(ctx, found)
-    with tabs[5]:
-        include_checks = st.checkbox("Include checks in the agenda", key="agenda_checks")
-        agenda_items = [r for r in items if not picked or r["rule"] in picked]
-        md = agenda_markdown(ctx, agenda_items, pending, attention, first, last, include_checks)
-        st.download_button("Download agenda (.md)", md.encode("utf-8"),
-                           file_name=f"scheduling-agenda-{first:%Y%m%d}.md", mime="text/markdown",
-                           key="agenda_dl", on_click="ignore")
-        with st.container(border=True):
-            # On the page the agenda sits under the page's own title, so its headings move down a level.
-            shown_md = "\n".join(("#" + line) if line.startswith("#") else line for line in md.splitlines())
-            st.markdown(shown_md.replace("$", "\\$"))
-    ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
-    ui.show_details(ctx, PAGE)  # the one pop-up: Details, or Assign from Fix it (views/fill.py)
+    ui.board_clicks(PAGE)  # once: a booking on the strip, or a person's day in the Assign pop-up, opens Details
+    ui.show_details(ctx, PAGE)  # the one pop-up: Details, Fill this booking or Change this booking
+
+
+def _conflicts_tab(ctx: ui.Context, items: list[dict], first: date, last: date, words: str) -> None:
+    """The kinds row, then the list beside the open conflict (on a phone, the conflict under its row)."""
+    phone = ui.is_phone()
+    kind = _kinds_row(items)
+    in_list = listed(items, kind)
+    shown = in_list[:st.session_state.get(LIMIT, ROWS)]
+    view = (first, last, kind or "")
+    by_key = {r["key"]: r for r in items}
+    just = {k: j for k, j in st.session_state.get(JUST, {}).items()
+            if j.get("view") == view and _holds(j, by_key.get(k))}
+    st.session_state[JUST], st.session_state[VIEW] = just, view
+    st.session_state["_rb_conf_drawn"] = [r["key"] for r in shown]
+    rows = _rows(in_list, shown, by_key, just)
+    open_key = _open_key(shown, just)
+    title = (f"{clash.KIND_WORDS[kind]}{ui.NBSP}({len(in_list)})" if kind
+             else f"Yours to decide{ui.NBSP}({len(in_list)})")
+    others = len(items) - len(in_list)
+    empty = (f"Nothing is yours to decide {words}." + (" Pick a kind above to see the rest." if others else "")
+             if not kind else f"Nothing here {words}.")
+    if phone:
+        _list(ctx, shown, len(in_list), title, rows, open_key, True, empty)
+        return
+    left, right = st.columns([2, 3], gap="medium")
+    with left:
+        _list(ctx, shown, len(in_list), title, rows, open_key, False, empty)
+    with right:
+        if open_key is not None:
+            with st.container(border=True, key="rb_conf_pane"):
+                hit_pane(ctx, by_key[open_key], page=PAGE, key="cp")
+
+
+def _holds_tab(ctx: ui.Context, pending: pd.DataFrame) -> None:
+    st.toggle("Include Salesforce group estimates", key="conf_estimates",
+              help="Future group opportunities from Salesforce (estimated from group size × days), not bookings.")
+    if pending.empty:
+        st.info("No holds, requests or drafts in these dates.")
+        return
+    st.caption("Booking priority: 1 sessions · 2 camps, community, overnight and adventure groups · "
+               "3 day groups · 4 individual lessons.")
+    table = pd.DataFrame({
+        "Status": pending["status"].map(ui.status_text),
+        "When": pending.apply(ui.when_text, axis=1),
+        "Title": pending["title"], "Department": pending["department"],
+        "Priority": pending.apply(lambda e: rules.booking_priority(e) or "", axis=1).astype(str),
+        "Source": pending.apply(ui.source_label, axis=1), "Link": pending["web_link"],
+    })
+    ui.event_table(table, pending["event_id"], "pending", PAGE, headings=pending["title"],
+                   column_config={"Link": st.column_config.LinkColumn("Link", display_text="Open")})
+    ui.downloads(pending, ctx, "pending", key="pending")
