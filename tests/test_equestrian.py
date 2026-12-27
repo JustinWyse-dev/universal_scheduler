@@ -361,6 +361,23 @@ def test_todays_lessons_needing_volunteers_show_their_whole_day(monkeypatch, tmp
     assert labels and set(labels) <= {"Ask the volunteer team", "See where it stands"}
 
 
+def test_a_lessons_volunteer_state_counts_only_an_offer_someone_may_still_take(monkeypatch):
+    """"Offered to volunteers" only while someone asked may still take it: an offer partly taken with nobody left
+    to ask is over, so the lesson offers its button again."""
+    from types import SimpleNamespace
+
+    from roundup import offers, signoffs
+    from roundup.views import programs
+
+    ctx = SimpleNamespace(plans=None)
+    monkeypatch.setattr(signoffs, "rows", lambda plans: pd.DataFrame())
+    for state, said in [("open", "Offered to volunteers"), ("part", ""), ("taken", ""), ("withdrawn", "")]:
+        monkeypatch.setattr(offers, "batches", lambda plans, s=state: [
+            {"event_id": "eq-1", "kind": "volunteers", "state": s}])
+        assert programs._vol_state(ctx, "eq-1") == said, state
+    assert programs._vol_state(ctx, "eq-2") == ""
+
+
 @pytest.mark.parametrize("role,verb", [("Program manager", "Ask the volunteer team"), ("Volunteer team", "Offer it")])
 def test_a_lesson_short_of_volunteers_asks_the_team_or_offers_it_in_place(monkeypatch, tmp_path, role, verb):
     """Volunteer spots: a program manager's lesson short of volunteers gets Ask the volunteer team, the volunteer

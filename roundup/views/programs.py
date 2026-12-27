@@ -2002,7 +2002,8 @@ def _vol_state(ctx: ui.Context, event_id: str) -> str:
     volunteer team' (an ask waiting for their yes), or '' (nobody asked yet)."""
     from .. import offers, signoffs
     for b in offers.batches(ctx.plans):
-        if b["event_id"] == str(event_id) and b["kind"] == "volunteers" and b["state"] in ("open", "part"):
+        # Only an offer someone may still take: one partly taken with nobody left to ask ("part") is over
+        if b["event_id"] == str(event_id) and b["kind"] == "volunteers" and b["state"] == "open":
             return "Offered to volunteers"
     asks = signoffs.rows(ctx.plans)
     if not asks.empty:
