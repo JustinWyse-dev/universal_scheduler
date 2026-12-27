@@ -427,6 +427,36 @@ def rank_key(p: dict, mine=(), home: str = "") -> tuple:
             bool(home) and dept != home, str(p.get("name") or ""))
 
 
+# Who teaches a lesson best (fit_key; owner question 1, decided Dec 23, 2026): instructors first, then the
+# program's other staff, interns last (they assist). Volunteers never reach these lists.
+ROLE_TIER = {"instructor": 0, "group facilitator": 1, "program specialist": 1, "manager": 1, "intern": 2}
+OTHER_TIER = 1  # any other role: one of the program's other staff
+ASSISTS_TIER = ROLE_TIER["intern"]
+# Instructor levels (config.INSTRUCTOR_LEVELS), highest first; no level on file comes after every level.
+LEVEL_ORDER = {lv: i for i, lv in enumerate(reversed(C.INSTRUCTOR_LEVELS))}
+NO_LEVEL = len(LEVEL_ORDER)
+
+
+def role_tier(role) -> int:
+    """0 for an instructor, 2 for an intern (who assists on a lesson), 1 for anyone else on staff."""
+    return ROLE_TIER.get(str(role or "").strip().lower(), OTHER_TIER)
+
+
+def level_order(level) -> int:
+    """A level's place, highest first ('Lead' 0 ... 'In training' 4); NO_LEVEL with none on file."""
+    return LEVEL_ORDER.get(str(level or "").strip(), NO_LEVEL)
+
+
+def fit_key(p: dict, *, lesson: bool, mine=(), home: str = "") -> tuple:
+    """The one order of people for a booking (fixes.rank_people). For a lesson, whoever is qualified to teach it
+    comes first: the role's tier (an instructor, then the program's other staff, then an intern), then the level on
+    file, highest first, then rank_key. For anything else (a staff shift, a duty): rank_key alone, unchanged. `p` is
+    one of who_is_free's rows, with its 'level' when one is on file."""
+    if not lesson:
+        return rank_key(p, mine, home)
+    return (role_tier(p.get("role")), level_order(p.get("level")), *rank_key(p, mine, home))
+
+
 def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp,
                 code: str = "", plans=None, *, buffers: tuple[int, int] = (0, 0)) -> pd.DataFrame:
     """Qualified people who could take start–end without breaking a staff rule.

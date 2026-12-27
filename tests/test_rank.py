@@ -108,11 +108,29 @@ def test_every_list_starts_with_the_same_person():
     assert fixes.cover(b1, evs, crew(), plans, mine=("Adventure",))[0][0]["staff_id"] == first
 
 
+def test_best_add_s_first_person_for_a_lesson_is_an_instructor_when_one_is_free():
+    """Owner question 1 (decided Dec 23, 2026): an intern at work no longer leads a lesson's picks; a free instructor
+    does, even one not working that day, and the intern is listed last as one who assists."""
+    crew_ = staff_df(person("ivy", role="intern", name="Ivy Intern", max_hours=29), person("zed", name="Zed Zinnia"))
+    evs = events(ev("PB - Test Group", start=f"{WED} 14:15", end=f"{WED} 15:30", notes="NOT STAFFED", event_id="b1"),
+                 ev("Front desk", start=f"{WED} 08:00", end=f"{WED} 17:00", staff=["ivy"], event_type="staff shift",
+                    event_id="shift", code=""))
+    b1 = evs[evs["event_id"] == "b1"].iloc[0].to_dict()
+    fit = fixes.best_add(b1, evs, crew_, resources_df(), planning.Plans())
+    assert fit is not None and fit[2]["staff_id"] == "zed" and fit[2]["role"] == "instructor"
+    ranked = fixes.rank_people(b1, evs, crew_, planning.Plans())
+    assert _ids(ranked) == ["zed", "ivy"] and ranked[-1]["role_words"] == "Intern · assists"
+    assert fixes.cover(b1, evs, crew_, planning.Plans())[0][0]["staff_id"] == "zed"
+
+
 def test_the_why_line_says_where_they_are_their_usual_hours_and_their_week():
     b1, evs = _booking()
     ash = fixes.rank_people(b1, evs, crew(), planning.Plans())[0]
     limit = rules.hour_limit(crew().set_index("staff_id").loc["ash"].to_dict())
-    assert ash["why"] == f"At work and free · {ash['hours_this_week']:g} of {float(limit):g} hours this week"
+    # Led by who they are; the booking is on Wednesday, December 9, a week before Utah's pinned today, so its
+    # hours are the week of Monday, December 7 (cp2 #14).
+    assert ash["why"] == (f"Instructor · at work and free · {ash['hours_this_week']:g} of {float(limit):g} hours "
+                          "in the week of Mon Dec 7")
     assert fixes.why_line({"status": needs.AT_WORK, "usual": needs.USUAL_YES, "hours_this_week": 22.0}, 40) == (
         "At work and free · usually works then · 22 of 40 hours this week")
     assert fixes.why_line({"status": needs.OFF_SHIFT, "usual": needs.USUAL_NO, "hours_this_week": 1.0}) == (
