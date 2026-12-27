@@ -56,7 +56,7 @@ SOURCE_WORDS = "Where this comes from"
 CSS = """
 .rb-dt-label { font-weight:700; color:var(--rb-heading); margin:.55rem 0 .1rem 0; font-size:.95rem; }
 .rb-dt-kind { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; margin:.35rem 0 .1rem 0; }
-.rb-dt-changed { color:var(--rb-heading); font-weight:600; white-space:nowrap; }
+.rb-dt-changed { color:var(--rb-heading); font-weight:600; }
 .rb-dt-why { color:var(--rb-ink); }
 .rb-fixbox.rb-fixbox-conflict { border-left:6px dashed var(--st-conflict-border); }
 .rb-dt-hist { list-style:none; margin:0 0 .3rem 0; padding:0; }
@@ -116,19 +116,25 @@ def conflict_hits(ctx: ui.Context, ev, planner: bool) -> tuple[pd.DataFrame, pd.
 # What restates a need the status line already says: a check that volunteers are still needed, and a "needs
 # attention" item about no instructor or too few staff (rules.needs_attention). Never said twice.
 SAME_NEED_RULES = {"need_volunteers": ("volunteer_unfilled",)}
+TIME_OFF_RULE = "on_time_off"
+TIME_OFF_SAYS = ("need_instructor", "need_staff")  # a status whose why names who on it is on time off
 SAME_NEED_WORDS = {"need_instructor": ("no instructor", "not staffed"),
                    "need_staff": ("not staffed", "expected staff")}
 
 
 def without_same_need(st_: readiness.Status, v: pd.DataFrame, a: pd.DataFrame,
-                      volunteers: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
+                      volunteers: int = 0, away: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The hits and "needs attention" items left once those that say again what the status line says are dropped
-    (`volunteers`: spots still open, which the Volunteering row counts whatever the status)."""
+    (`volunteers`: spots still open, which the Volunteering row counts whatever the status; `away`: someone on it
+    is on time off then, so a booking short of an instructor or staff says so in its status line ("✕ No instructor ·
+    Wren G. is on time off then"), and the time-off conflict isn't said again: the best fit takes their place)."""
     rules_ = set(SAME_NEED_RULES.get(st_.rule_id, ()))
     if volunteers:
         rules_.add("volunteer_unfilled")
     if rules_ and not v.empty:
         v = v[~(v["rule_id"].isin(rules_) & (v["severity"] == "check"))]
+    if away and st_.rule_id in TIME_OFF_SAYS and not v.empty:
+        v = v[v["rule_id"] != TIME_OFF_RULE]
     said = SAME_NEED_WORDS.get(st_.rule_id, ())
     if said and not a.empty:
         a = a[~a["reason"].str.lower().map(lambda r: any(w in r for w in said))]
@@ -252,7 +258,8 @@ def status_html(ctx: ui.Context, ev, lines: list[str]) -> str:
         said = []
         for b in bits:
             if b == ui.CHANGED_LABEL:
-                said.append(f"<span class='rb-dt-changed'>{html.escape(b)}</span>")
+                # The mark keeps to its first word; the words wrap between them in a narrow pop-up.
+                said.append(f"<span class='rb-dt-changed'>{html.escape(b.replace(' ', ui.NBSP, 1))}</span>")
             else:
                 said.append(f"<span class='rb-muted'>{html.escape(ui.keep_together(b))}</span>")
         rows.append(f"<div class='rb-fixbox-head'>{head}{' '.join(said)}</div>")
@@ -358,7 +365,8 @@ def _conflict_fix(ctx: ui.Context, hit: dict, key: str, where: str) -> None:
         assign.show_done(where)
         return
     best = named_fix(ctx, conflicts_view.order_ways(found, ctx)[0][0], hit)
-    conflicts_view._ways([best], said, ctx, ui.wkey("dt", key, hit["key"]), str(hit.get("rule") or ""),
+    # The keys carry the booking too: a list of several bookings (ui.event_expanders) can show two with one hit.
+    conflicts_view._ways([best], said, ctx, ui.wkey("dt", key, where, hit["key"]), str(hit.get("rule") or ""),
                          where=where)
     assign.show_done(where)
 
@@ -787,7 +795,8 @@ def draw(ctx: ui.Context, ev, *, key: str = "", page: str = "", fit: bool = True
     _back(ctx, ev, key)
     planner = ui.plans_here(ctx)
     v, a = conflict_hits(ctx, ev, planner)
-    v, a = without_same_need(ctx.status(ev), v, a, volunteers=_volunteers_open(ev))
+    from .. import away as away_mod
+    v, a = without_same_need(ctx.status(ev), v, a, volunteers=_volunteers_open(ev), away=bool(away_mod.who(ev)))
     conflicts = _open_conflicts(v)
     ski_conflict = False
     if planner:
@@ -832,7 +841,7 @@ def row_words(ctx: ui.Context, ev) -> str:
     if ev["event_id"] in ctx.conflict_ids:
         bits.append(f"\u26a0\ufe0e{ui.NBSP}Conflict")
     # Whole: no line starts with "·", and a day, a time or a name never splits (ui.keep_together).
-    return ui.keep_together(" · ".join(b for b in bits if b))
+    return ui.soft_breaks(ui.keep_together(" · ".join(b for b in bits if b)), mark=ui.ZWSP)  # a/b/c may wrap
 
 
 DAY_RE = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[\s\u00a0][A-Z][a-z]{2}[\s\u00a0]\d{1,2}[\s\u00a0]· ")

@@ -401,3 +401,34 @@ def test_a_fix_that_settled_the_conflict_says_so_where_it_was_done(page, ctx):
     text = said(page("Program manager", state))
     assert "Settled: the room moved" in text
     assert text.index("data-part='status'") < text.index("Settled: the room moved") < text.index("data-part='facts'")
+
+
+def test_a_lesson_short_for_time_off_says_it_once():
+    """"✕ No instructor · Wren G. is on time off then" says the time off: the time-off conflict isn't listed again
+    under What to do (the best fit takes their place); another conflict still is, and without the away mark the
+    time-off hit stays."""
+    st_ = SimpleNamespace(rule_id="need_instructor")
+    v = pd.DataFrame([{"rule_id": details.TIME_OFF_RULE, "severity": "conflict", "key": "a"},
+                      {"rule_id": "room_closed", "severity": "conflict", "key": "b"}])
+    a = pd.DataFrame(columns=["reason"])
+    kept, _ = details.without_same_need(st_, v, a, away=True)
+    assert list(kept["key"]) == ["b"]
+    assert list(details.without_same_need(st_, v, a, away=False)[0]["key"]) == ["a", "b"]
+    assert list(details.without_same_need(SimpleNamespace(rule_id="ready"), v, a, away=True)[0]["key"]) == ["a", "b"]
+
+
+def test_a_list_row_wraps_after_a_slash_and_the_changed_mark_wraps_between_words(ctx):
+    df = events(ev("Camps/Community/Education day", start="2026-12-17 09:00", end="2026-12-17 10:00",
+                   event_type="camp", program_code=""))
+    said = details.row_words(ctx, df.iloc[0])
+    assert "Camps/\u200bCommunity/\u200bEducation" in said and details.DAY_RE.match(said)
+    assert "white-space:nowrap" not in re.search(r"\.rb-dt-changed \{[^}]*\}", details.CSS).group(0)
+    e = pd.Series(next(x for x in ctx.by_id.values() if ctx.status(pd.Series(x)).key == readiness.READY))
+    drawn = details.status_html(ctx, e, [f"{ctx.status(e).chip} · {ui.CHANGED_LABEL}"])
+    assert f"\u270e{ui.NBSP}Changed in Roundup" in html.unescape(drawn)
+
+
+def test_several_details_in_one_run_with_one_hit_on_two_bookings(page):
+    """A page that lists several bookings' Details in one run (ui.event_expanders: Staff & hours' week) can show two
+    bookings one conflict is about: each one's best fix has its own keys (a shared key stopped the page)."""
+    page("Leadership", {"staff_week": date(2026, 12, 7)}, url="staff")

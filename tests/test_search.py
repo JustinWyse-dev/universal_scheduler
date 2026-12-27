@@ -672,3 +672,21 @@ def test_a_vehicles_bookings_each_lead_with_their_day(monkeypatch, pinned, sampl
     said = " ".join(m.value for m in box.markdown)
     assert "data-part='status'" in said
     assert any(b.label.startswith("Back to the") for b in box.button)
+
+
+def test_a_result_wraps_after_a_slash_never_mid_word(monkeypatch, pinned):
+    """A result's words ("Camp · Camps/Community/Education · ...") may wrap after a slash between names, never
+    inside a word: a phone with extra-large text split "Educ|ation" (ui.soft_breaks)."""
+    import re
+    at = run_page(monkeypatch, "find", PM)
+    for q in ("winter club", "camp"):
+        at.text_input(key="find_q").input(q).run()
+        slashed = [b.label for b in _rows(at) if re.search(r"[A-Za-z]{3}/[A-Za-z]{3}", b.label.replace("\u200b", ""))]
+        if slashed:
+            break
+    else:
+        pytest.skip("no result in the sample has words joined by a slash")
+    assert errors(at) == []
+    for label in slashed:
+        assert not re.search(r"[A-Za-z]{3}/[A-Za-z]{3}", label), label
+        assert "/\u200b" in label, label

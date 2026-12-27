@@ -197,7 +197,8 @@ def _row(i: int, r: search.Result, viewer: search.Viewer, today) -> None:
         st.markdown(f"<div class='rb-find-still'>{icons.icon(ICONS[name])}<span><strong>{html.escape(r.title)}"
                     f"</strong>{html.escape(r.what)} · {html.escape(r.detail)}</span></div>", unsafe_allow_html=True)
         return
-    label = f"**{ui._md(r.title)}** {ui._md(r.what)} · {ui._md(r.detail)}"
+    # "Camps/Community/Education" may wrap after a slash, never mid-word (ui.soft_breaks).
+    label = ui.soft_breaks(f"**{ui._md(r.title)}** {ui._md(r.what)} · {ui._md(r.detail)}", mark=ui.ZWSP)
     st.button(label, key=f"rb_find_r{i}_{ui.wkey(r.kind, r.key, r.day)}", icon=_icon(r), width="stretch",
               on_click=_pick, args=(r, viewer, today), help=_hint(r, viewer))
 
