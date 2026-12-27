@@ -98,20 +98,34 @@ def words(page: str) -> str:
 
 
 def red_band(page: str) -> list[str]:
-    """The red band's lines, in words."""
+    """The red band's lines, in words: a line a day, then "+ N more days" (drawn under the band's heading)."""
     found = re.search(r"<section class='tv-days'[^>]*>(.*?)</section>", page, flags=re.S)
-    return [words(li) for li in re.findall(r"<li[^>]*>(.*?)</li>", found.group(1), flags=re.S)] if found else []
+    if not found:
+        return []
+    more = re.findall(r"<p class='tv-more'>(.*?)</p>", found.group(1), flags=re.S)
+    lines = re.findall(r"<li[^>]*>(.*?)</li>", found.group(1), flags=re.S)
+    return [words(li) for li in lines] + [words(m) for m in more]
 
 
 def wait_line(page: str) -> str:
-    """The line of days with lessons requested, in words."""
+    """The line of days with lessons requested, in words, after its label (tv.WAIT_LABEL)."""
     found = re.search(r"<section class='tv-wait'[^>]*>(.*?)</section>", page, flags=re.S)
-    return words(found.group(1)) if found else ""
+    return words(found.group(1)).removeprefix(tv.WAIT_LABEL).strip() if found else ""
 
 
 def page_rows(page: str) -> list[int]:
-    """How many lessons each page of the board holds."""
-    return [len(re.findall(r"role='row' style=", part)) for part in page.split("<section class='tv-page'")[1:]]
+    """How many lessons each page of the board holds (the ski board's lineup: a line a lesson)."""
+    return [len(re.findall(r"class='tv-row", part)) for part in page.split("<section class='tv-page")[1:]]
+
+
+def page_units(page: str) -> tuple[int, list[int]]:
+    """(the page grid's sixteenths of a row, what each page's headings and lines take of them)."""
+    grid = int(re.search(r"--tv-units:(\d+)", page).group(1))
+    used = [len(re.findall(r"class='tv-group", part)) * tv.HEAD_UNITS
+            + len(re.findall(r"class='tv-row", part)) * tv.LINE_UNITS
+            + len(re.findall(r"class='tv-rest", part)) * tv.LINE_UNITS
+            for part in page.split("<section class='tv-page")[1:]]
+    return grid, used
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +191,7 @@ def test_only_the_ski_sheets_lessons_are_on_the_board_and_the_ones_with_no_instr
     shown = tv_view.wall(snapshot(df, rows), planning.Plans(), NOW, ski=True)
     said = words(shown.html)
     assert [r.event_id for r in shown.board.rows] == [r.event_id for r in board.rows]
-    assert said.count("✕ No instructor") == 2 and "Offsite Deer Valley" in said and "Equipment lesson" in said
+    assert said.count("✕ Needs an instructor") == 2 and "Deer Valley Offsite" in said and "Equipment lesson" in said
     for other in ("Team Flyers", "Training", "Nordic", "P.Q.", "Sled", "Competition", "Lodge", "Riding", "R.S.",
                   "Shifts to pick up", "volunteer"):
         assert other.lower() not in said.lower(), other
@@ -251,7 +265,8 @@ def test_the_red_band_lists_its_soonest_days_then_how_many_more(monkeypatch):
     board = tv.ski_board(df, crew(), NOW, rows)
     assert len(board.days) == 6
     lines = [skidays.line_words(line) for line in board.days]
-    assert red_band(tv_view.board_html(board, as_of="", now=NOW)) == [*lines[:C.SKI_TV_RED_LINES], "+ 2 more days"]
+    more = f"+ {6 - C.SKI_TV_RED_LINES} more days"
+    assert red_band(tv_view.board_html(board, as_of="", now=NOW)) == [*lines[:C.SKI_TV_RED_LINES], more]
     monkeypatch.setattr(C, "SKI_TV_RED_LINES", 2)
     assert red_band(tv_view.board_html(board, as_of="", now=NOW)) == [*lines[:2], "+ 4 more days"]
     monkeypatch.setattr(C, "SKI_TV_RED_LINES", 5)
@@ -284,14 +299,14 @@ def test_the_waitlist_line_counts_lessons_requested_soonest_first_up_to_its_cap(
         (DAY0, 3), (after(2), 1), (after(5), 6), (after(9), 4), (after(13), 2)]
     board = tv.ski_board(df, crew(), NOW, sheet())
     page = tv_view.board_html(board, as_of="", now=NOW)
-    assert wait_line(page) == ("Mon Dec 7 · 3 lessons requested · Wed Dec 9 · 1 lesson requested · "
-                               "Sat Dec 12 · 6 lessons requested · + 2 more days")
-    assert "waitlist" not in words(page).lower() and "people" not in words(page).lower()
+    assert wait_line(page) == ("Mon Dec 7 · 3 lessons · Wed Dec 9 · 1 lesson · Sat Dec 12 · 6 lessons · "
+                               "+ 2 more days")
+    assert words(page).count("Lessons requested (waitlist):") == 1 and "people" not in words(page).lower()
     # No line starts with "·": each day's words stay together, and a "·" stays with the day before it.
-    assert re.search(r"<section class='tv-wait'[^>]*><span>Mon Dec 7 · 3 lessons requested</span>&nbsp;· <span>",
-                     page)
+    assert re.search(r"<section class='tv-wait'[^>]*><b>Lessons requested \(waitlist\):</b> "
+                     r"<span>Mon Dec 7 · 3 lessons</span>&nbsp;· <span>", page)
     monkeypatch.setattr(C, "SKI_TV_WAITLIST_SHOWN", 1)
-    assert wait_line(tv_view.board_html(board, as_of="", now=NOW)) == "Mon Dec 7 · 3 lessons requested · + 4 more days"
+    assert wait_line(tv_view.board_html(board, as_of="", now=NOW)) == "Mon Dec 7 · 3 lessons · + 4 more days"
     monkeypatch.setattr(C, "SKI_TV_WAITLIST_DAYS", False)
     off = tv.ski_board(df, crew(), NOW, sheet())
     page = tv_view.board_html(off, as_of="", now=NOW)
@@ -351,14 +366,15 @@ def _plain(i: int) -> tv.Row:
                   C.SKI_DEFAULT_LOCATION, False, False, section="Ski")
 
 
-def _band_rows(page: str) -> int:
-    """What the bands take of a page, in lesson rows, counted from what is drawn: the stale banner and the note
-    under the clock one each; the red band and the waitlist line max(1, ceil(lines x C.SKI_TV_BAND_LINE_ROWS)),
-    a red band line a day (each fits one) and the waitlist line taking two at most."""
-    taken = sum(1 for mark in ("class='tv-stale'", "class='tv-note'", "class='tv-shifts'") if mark in page)
-    lines = len(red_band(page))
-    taken += max(1, math.ceil(lines * C.SKI_TV_BAND_LINE_ROWS)) if lines else 0
-    taken += max(1, math.ceil(2 * C.SKI_TV_BAND_LINE_ROWS)) if wait_line(page) else 0
+def _band_units(page: str) -> int:
+    """What the bands take of a page, in sixteenths of a row (tv.ROW_UNITS), counted from what is drawn: the stale
+    banner and the note under the clock a row each; the red band and the waitlist line what their lines take
+    (tv.band_units), a red band line a day (each fits one) and the waitlist line two at most."""
+    taken = tv.ROW_UNITS * sum(1 for mark in ("class='tv-stale'", "class='tv-note'", "class='tv-shifts'")
+                               if mark in page)
+    lines = len([x for x in red_band(page) if not x.startswith("+ ")])
+    taken += tv.band_units(max(lines, 2) if any(x.startswith("+ ") for x in red_band(page)) else lines)
+    taken += tv.band_units(2) if wait_line(page) else 0
     return taken
 
 
@@ -382,35 +398,36 @@ def test_a_day_at_one_resort_is_one_line_of_the_red_band_and_two_resorts_may_tak
     assert tv.DAY_CHARS < len(skidays.line_words(two)) <= 86 and tv.red_lines([two], 1) == 2
     many = skidays.DayLine(after(3), 12, {"AM": 6, "PM": 6}, {"DV": 2, "CY": 1, "PCM": 1}, tuple("abcdefghijkl"), 0)
     assert len(skidays.line_words(many)) > tv.DAY_CHARS and tv.red_lines([many], 1) == 2
-    assert tv.red_lines([one, many, one], 3) == 4 and tv.red_lines([one] * 6, 4) == 5  # and "+ 2 more days"
+    assert tv.red_lines([one, many, one], 3) == 4
+    # "+ 2 more days" sits under the band's heading: no line of its own beside two days or more, one beside one.
+    assert tv.red_lines([one] * 6, 4) == 4 and tv.red_lines([one] * 6, 1) == 2 and tv.red_lines([one], 1) == 1
 
 
 def test_a_page_holds_its_bands_and_at_least_four_lessons():
     days, page = _crowded()
-    counts, taken = page_rows(page), _band_rows(page)
-    assert "class='tv-stale'" in page and sum(counts) == 20
-    assert all(n + taken <= C.TV_ROWS_PER_PAGE for n in counts)  # a plain lesson weighs one row
-    assert counts[0] == C.TV_ROWS_PER_PAGE - taken >= C.SKI_TV_MIN_ROWS
-    assert all(n == counts[0] for n in counts[:-1]) and f"--tv-units:{2 * counts[0]}" in page
+    (grid, used), taken = page_units(page), _band_units(page)
+    assert "class='tv-stale'" in page
+    assert grid == round(tv.ROW_UNITS * C.TV_ROWS_PER_PAGE) - taken  # the page's grid is what the bands leave
+    assert all(u <= grid for u in used)  # a heading and its one-line lessons never run past it
+    assert grid >= C.SKI_TV_MIN_ROWS * tv.ROW_UNITS and page_rows(page)[0] >= C.SKI_TV_MIN_ROWS  # room for lessons
     assert red_band(page)[0] == skidays.line_words(days[0])  # the soonest day stays on the band
 
 
-@pytest.mark.parametrize("per_page, note, shown, wait, rows", [
-    (None, "", 4, True, 4),                     # 9 rows: everything, and four lessons a page
-    (None, tv_view.PRIVATE_NOTE, 4, False, 4),  # a note under the clock too: the waitlist line goes first
-    (7, "", 3, False, 4),                       # then the red band shortens a day at a time
-    (5, "", 1, False, 3),                       # never below one day and how many more
+@pytest.mark.parametrize("per_page, note, shown, wait", [
+    (None, "", 4, True),                     # 9 rows: everything
+    (None, tv_view.PRIVATE_NOTE, 4, True),   # a note under the clock too: still room for both
+    (7, "", 4, False),                       # the waitlist line goes first
+    (6, "", 2, False),                       # then the red band shortens a day at a time
+    (5, "", 1, False),                       # never below one day and how many more
 ])
-def test_the_waitlist_line_goes_first_then_the_red_band_shortens(monkeypatch, per_page, note, shown, wait, rows):
+def test_the_waitlist_line_goes_first_then_the_red_band_shortens(monkeypatch, per_page, note, shown, wait):
     monkeypatch.setattr(C, "SKI_TV_BAND_LINE_ROWS", 0.5)  # a band line weighs half a lesson row
     monkeypatch.setattr(C, "SKI_TV_RED_LINES", 4)
     monkeypatch.setattr(C, "SKI_TV_MIN_ROWS", 4)
     monkeypatch.setattr(C, "TV_ROWS_PER_PAGE", per_page or 9)
     days, page = _crowded(note=note)
-    counts, taken = page_rows(page), _band_rows(page)
-    assert all(n + taken <= C.TV_ROWS_PER_PAGE for n in counts)
-    assert counts[0] == rows == C.TV_ROWS_PER_PAGE - taken and f"--tv-units:{2 * rows}" in page
-    assert all(n >= rows for n in counts[:-1])
+    (grid, used), taken = page_units(page), _band_units(page)
+    assert grid == round(tv.ROW_UNITS * C.TV_ROWS_PER_PAGE) - taken and all(u <= grid for u in used)
     assert red_band(page) == [skidays.line_words(d) for d in days[:shown]] + [f"+ {6 - shown} more days"]
     assert bool(wait_line(page)) is wait
     if wait:
@@ -455,8 +472,8 @@ def test_the_wall_never_shows_a_discipline_a_number_a_support_need_or_a_voluntee
     shown = tv_view.wall(snapshot(df, rows), planning.Plans(), NOW, ski=True)
     said = words(shown.html)
     drawn = re.sub(r"<script>.*?</script>|<style>.*?</style>", " ", shown.html, flags=re.S)
-    assert "Ari Alder" in said and "E.E." in said and "Q.R." in said and "Equipment lesson" in said
-    assert "Tue Dec 8 · 2 lessons requested" in said  # Tuesday's, counted
+    assert "Ari A." in said and "E.E." in said and "Q.R." in said and "Equipment lesson" in said
+    assert "Lessons requested (waitlist): Tue Dec 8 · 2 lessons" in said  # Tuesday's, counted
     for seeded in SEEDED:
         assert seeded.lower() not in drawn.lower(), seeded
     assert "volunteer" not in said.lower()
@@ -583,6 +600,6 @@ def test_the_red_band_and_an_offsite_lesson_say_the_resort_by_name(monkeypatch, 
     board = _board(at)
     band = red_band(board)
     assert any(line.startswith("Tue Dec 8 ·") and line.endswith("· Deer Valley 1") for line in band), band
-    rows = [words(chunk.split("</section>")[0]) for chunk in re.split(r"(?=<div class='tv-row)", board)[1:]]
-    assert any("Offsite Deer Valley" in r for r in rows), rows
+    heads = [words(chunk.split("</div>")[0]) for chunk in re.split(r"(?=<div class='tv-group)", board)[1:]]
+    assert any(re.fullmatch(r"\d+:\d\d [AP]M · Deer Valley Offsite.*", h) for h in heads), heads
     assert RESORT_CODE.findall(words(board)) == [], words(board)

@@ -392,7 +392,7 @@ SKI_POSTED_DAYS = 14
 SKI_TV_WAITLIST_DAYS = True        # a quieter line under the band: the days with lessons requested
 SKI_TV_ROLLOVER = False            # on: once Utah's clock passes SKI_TV_ROLLOVER_AT, show the next day with lessons
 SKI_TV_ROLLOVER_AT = time(15, 30)  # TO CONFIRM
-SKI_TV_RED_LINES = 4               # days that need an instructor: at most this many, then "+ N more days"
+SKI_TV_RED_LINES = 3               # days that need an instructor: at most this many, then "+ N more days"
 SKI_TV_WAITLIST_SHOWN = 3          # days with lessons requested: at most this many, then "+ N more days"
 SKI_TV_MIN_ROWS = 4                # lesson rows each page keeps, however many band lines there are
 SKI_TV_BAND_LINE_ROWS = 0.5        # a band line weighs half a lesson row (TO CONFIRM on the 1920x1080 board)
@@ -440,6 +440,8 @@ SKI_SF_RECORD_URL = (SALESFORCE_BASE_URL.strip().rstrip("/") + "/lightning/r/{id
 # program in the lobby) and "View as: Display (TV board)". Built for 1920x1080, read from 4-5 m away. TO CONFIRM
 # with the Ski & Snowboard team: the TV's browser and resolution, and how long each page should stay up.
 TV_PAGE_SECONDS = 12        # each page of the day stays up this long
+TV_MAX_PAGES = 3            # at most this many pages; the last one's last line sums up the rest (TO CONFIRM on the
+                            # lobby screen): "This afternoon: 13 more lessons"
 TV_ROWS_PER_PAGE = 9        # plain lessons per page at 32px+ text on a 1080-pixel-tall screen (tv.weight: a lesson
                             # with more lines counts for more; each band above or below the lessons takes one off)
 TV_REFRESH_SECONDS = 15     # reload the schedule (and Roundup's published plans) every 15 seconds

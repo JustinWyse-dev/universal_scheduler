@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from roundup import config as C
-from roundup import data, needs, offers, rules, tv, ui
+from roundup import data, needs, offers, people, rules, tv, ui
 from roundup import store as rstore
 from roundup.views import offer as offer_view
 from roundup.views import tv as tv_view
@@ -105,20 +105,21 @@ def test_a_published_assignment_reaches_the_wall_at_its_next_refresh_and_a_draft
     assert found, "no lesson on the wall with no instructor and someone free to teach it"
     target, who = found[0]
     name = snap.staff.set_index("staff_id").loc[who, "name"]
+    shown_as = people.short_name(name)  # the wall names an instructor by first name and initial
     [row] = _row(shown, target)
-    assert "No instructor" in row and name not in row
+    assert tv.NEEDS_INSTRUCTOR in row and shown_as not in row
     draft = db.add("assignments", PM, f"Draft: {name} on {target.lesson}", event_id=target.event_id,
                    kind="staff", value=who, status="draft", created_by_role=PM)
     shown = _refresh(at, clock)
     [row] = _row(shown, target)
-    assert "No instructor" in row and name not in row and "Just updated" not in row  # a draft never reaches it
+    assert tv.NEEDS_INSTRUCTOR in row and shown_as not in row and "Just updated" not in row  # a draft never reaches it
     clock[0] += timedelta(minutes=2)
     db.publish(PM, "assignments", [draft], "Published")
     published = rules.fmt_time(clock[0])
     assert f"Last change in Roundup {published}" not in shown
     shown = _refresh(at, clock)
     [row] = _row(shown, target)
-    assert name in row and "No instructor" not in row and "Just updated" in row
+    assert shown_as in row and tv.NEEDS_INSTRUCTOR not in row and "Just updated" in row
     assert f"Last change in Roundup {published}" in shown
     assert opened == ["sample"] * 3
 
