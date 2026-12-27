@@ -299,14 +299,17 @@ def test_every_source_says_where_it_stops_in_sample_mode(sample_snapshot):
     window_end = date.fromisoformat(snap.window[1])
     assert ends["outlook"] == ends["sf:offerings"] == ends["sf:gomeddo_reservations"] == window_end
     assert ends["ski"] == max(skisync.sheet_days(snap.events))
-    assert ends["equestrian"] == pd.to_datetime(snap.eq_rows["date"]).max().date()
+    last_lesson = pd.to_datetime(snap.eq_rows["date"]).max().date()
+    # The session sheet has a tab per Monday-to-Sunday week: it covers to its last tab's Sunday.
+    assert ends["equestrian"] == last_lesson - timedelta(days=last_lesson.weekday()) + timedelta(days=6)
+    assert ends["equestrian"].weekday() == 6
     assert ends["handson"] is None  # HandsOn Connect comes in as a drop in data/raw/manual/: real data only
     assert data.source_ends(snap)["equestrian"] == ends["equestrian"]
 
 
 def _real_copy(folder: Path) -> data.Snapshot:
     """A real-mode copy, all invented: Outlook and Salesforce read to Jan 10, the ski sheet to Fri Dec 18, the
-    session sheet to Sat Dec 19, and a HandsOn Connect export with shifts to Tue Dec 22."""
+    session sheet to Sun Dec 20 (its last lesson Sat Dec 19), and a HandsOn Connect export with shifts to Tue Dec 22."""
     drops = folder / "manual"
     drops.mkdir(parents=True)
     export = drops / "handson_shifts.csv"
@@ -338,7 +341,7 @@ def test_every_source_says_where_it_stops_in_real_mode(tmp_path):
     assert {k: times[k].covers_to for k in ("outlook", "sf:offerings", "sf:gomeddo_reservations", "ski",
                                             "equestrian", "handson")} == {
         "outlook": date(2027, 1, 10), "sf:offerings": date(2027, 1, 10), "sf:gomeddo_reservations": date(2027, 1, 10),
-        "ski": date(2026, 12, 18), "equestrian": date(2026, 12, 19), "handson": date(2026, 12, 22)}
+        "ski": date(2026, 12, 18), "equestrian": date(2026, 12, 20), "handson": date(2026, 12, 22)}
     assert times["handson"].as_of == "2026-12-15T05:00" and not times["handson"].stale
 
 
@@ -356,8 +359,9 @@ def test_a_copy_with_other_events_works_out_its_own_ends(tmp_path):
 def test_one_plain_line_says_where_the_data_stops(tmp_path):
     snap = _real_copy(tmp_path / "raw")
     assert data.where_data_stops(snap, ["equestrian"], date(2026, 12, 19)) == ""
+    assert data.where_data_stops(snap, ["equestrian"], date(2026, 12, 20)) == ""  # the last tab's Sunday
     assert data.where_data_stops(snap, ["equestrian"], date(2026, 12, 27)) == \
-        "The session sheet ends Sat Dec 19; later weeks aren't on it yet."
+        "The session sheet ends Sun Dec 20; later weeks aren't on it yet."
     # Several stop before the end of the answer: the first to stop is the one named.
     assert data.where_data_stops(snap, ["outlook", "equestrian", "ski"], date(2027, 2, 1)) == \
         "The ski sheet ends Fri Dec 18; later days aren't on it yet."
@@ -423,5 +427,80 @@ def test_an_equestrian_day_past_the_sheet_says_the_sheet_isnt_out_yet(monkeypatc
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": "equestrian", "day": "2026-12-23"})
     assert errors(at) == []
     text = _texts(at)
-    assert "The session sheet ends Sat Dec 19; later weeks aren't on it yet." in text
+    assert "The session sheet ends Sun Dec 20; later weeks aren't on it yet." in text
     assert "No sheet yet for this day." in text and "Nothing on the session sheet for" not in text
+
+
+# ---------------------------------------------------------------------------
+# A program with nothing on it says why: out of season, or nothing booked (CALENDARS' optional "seasons")
+# ---------------------------------------------------------------------------
+WINTER_DAY, SUMMER_DAY = date(2026, 12, 15), date(2026, 7, 14)
+MOAB_LINE = ("Moab Rafting runs in spring, summer and fall (Apr\u00a016 to Nov\u00a024): nothing is booked in "
+             "winter.")
+
+
+def test_moab_rafting_runs_spring_to_fall_and_no_other_calendar_has_seasons():
+    assert C.CALENDARS["moab"]["seasons"] == ("Spring", "Summer", "Fall")
+    assert [k for k, c in C.CALENDARS.items() if c.get("seasons")] == ["moab"]
+
+
+def test_an_empty_program_out_of_season_says_so_on_a_winter_day():
+    assert programs._program_label("moab", {}, WINTER_DAY) == "Moab Rafting · out of season"
+    assert programs._program_label("moab", {"moab": 3}, WINTER_DAY) == "Moab Rafting"  # something on it: its name
+
+
+def test_an_empty_program_in_season_says_nothing_booked():
+    assert programs._program_label("moab", {}, SUMMER_DAY) == "Moab Rafting · nothing booked"
+    assert programs._program_label("rec", {}, WINTER_DAY) == f"{C.CALENDARS['rec']['label']} · nothing booked"
+    assert not any(" · empty" in programs._program_label(k, {}, d) for k in C.CALENDARS
+                   for d in (WINTER_DAY, SUMMER_DAY))
+
+
+def test_a_calendar_with_no_seasons_is_never_out_of_season():
+    # One day in each season, the turn of the year and both ends of Winter included.
+    days = [date(2026, m, d) for m, d in ((1, 1), (4, 15), (4, 16), (5, 31), (6, 1), (8, 31), (9, 1), (11, 24),
+                                          (11, 25), (12, 31))]
+    for key, cal in C.CALENDARS.items():
+        if cal.get("seasons"):
+            continue
+        assert not programs._out_of_season(key, days), key
+        assert not any("out of season" in programs._program_label(key, {}, d) for d in days), key
+    assert not programs._out_of_season("no-such-calendar", days)
+
+
+def test_moabs_empty_week_out_of_season_says_when_it_runs():
+    assert programs._season_line("moab", WINTER_DAY) == MOAB_LINE
+    # Built from config.SEASONS, never from literals: move Spring's start and the line follows.
+    moved = [("Spring", (4, 1), (5, 31)) if s[0] == "Spring" else s for s in C.SEASONS]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(C, "SEASONS", moved)
+        assert "(Apr\u00a01 to Nov\u00a024)" in programs._season_line("moab", SUMMER_DAY)
+        assert programs._season_line("moab", SUMMER_DAY).endswith("nothing is booked in summer.")
+
+
+def test_a_seasonal_program_round_the_turn_of_the_year_gives_one_span(monkeypatch):
+    monkeypatch.setitem(C.CALENDARS, "moab", {**C.CALENDARS["moab"], "seasons": ("Fall", "Winter")})
+    assert programs._season_line("moab", SUMMER_DAY) == \
+        "Moab Rafting runs in fall and winter (Sep\u00a01 to Apr\u00a015): nothing is booked in summer."
+    monkeypatch.setitem(C.CALENDARS, "moab", {**C.CALENDARS["moab"], "seasons": ("Spring", "Fall")})
+    assert programs._season_line("moab", SUMMER_DAY) == \
+        "Moab Rafting runs in spring and fall: nothing is booked in summer."  # not one run: no dates
+
+
+def test_moab_rafting_in_winter_says_out_of_season_on_the_page(monkeypatch):
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": "moab", "day": WINTER_DAY.isoformat()})
+    assert errors(at) == []
+    assert MOAB_LINE in [i.value for i in at.info]
+    assert "Nothing on Moab Rafting this week." not in _texts(at)
+    options = at.selectbox(key="prog_pick").options
+    assert "Moab Rafting · out of season" in options
+    # A program in season with nothing that week still says so in the picker's own words.
+    assert not [o for o in options if o.endswith("out of season") and not o.startswith("Moab Rafting")]
+
+
+def test_an_in_season_empty_week_keeps_its_line(monkeypatch):
+    monkeypatch.setitem(C.CALENDARS, "moab", {k: v for k, v in C.CALENDARS["moab"].items() if k != "seasons"})
+    at = run_page(monkeypatch, "programs", "Leadership", {"cal": "moab", "day": WINTER_DAY.isoformat()})
+    assert errors(at) == []
+    assert "Nothing on Moab Rafting this week." in [i.value for i in at.info]
+    assert "Moab Rafting · nothing this week" in at.selectbox(key="prog_pick").options

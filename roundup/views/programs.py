@@ -191,8 +191,38 @@ def _go_cal(key: str) -> None:
     st.session_state["prog_cal"] = key
 
 
-def _program_label(key: str, counts: dict[str, int]) -> str:
-    return calendars.label(key) + ("" if counts.get(key) else " · empty")
+def _out_of_season(key: str, days) -> bool:
+    """True when the program runs only in some seasons (CALENDARS' optional "seasons") and none of `days` falls in
+    one, by rules.season_for (which judges a sample-world day on its template day). A calendar with no "seasons"
+    runs all year, so it is never out of season."""
+    runs = C.CALENDARS.get(key, {}).get("seasons")
+    return bool(runs) and all(rules.season_for(d) not in runs for d in days)
+
+
+def _program_label(key: str, counts: dict[str, int], day: date) -> str:
+    """A program's name, with " · out of season" or " · nothing booked" when the loaded schedule has nothing on it."""
+    if counts.get(key):
+        return calendars.label(key)
+    return calendars.label(key) + (" · out of season" if _out_of_season(key, [day]) else " · nothing booked")
+
+
+def _season_line(key: str, day: date) -> str:
+    """An empty week out of season, in words: "Moab Rafting runs in spring, summer and fall (Apr 16 to Nov 24):
+    nothing is booked in winter." From CALENDARS[key]["seasons"] and config.SEASONS: the first season's start to the
+    last one's end, going round the year (Winter runs Nov 25 to Apr 15); no dates when its seasons aren't one run."""
+    runs = C.CALENDARS[key]["seasons"]
+    order = [s for s in C.SEASONS if s[0] in runs]
+    names = [s[0] for s in C.SEASONS]
+    firsts = [i for i, n in enumerate(names) if n in runs and names[i - 1] not in runs]
+    span = ""
+    if len(firsts) == 1:  # one run of seasons: from its first season's start to its last one's end
+        order = [C.SEASONS[(firsts[0] + j) % len(names)] for j in range(len(order))]
+        (sm, sd), (em, ed) = order[0][1], order[-1][2]
+        first = ui.keep_together(f"{date(2000, sm, sd):%b} {sd}")  # each date whole ("Apr 16")
+        span = f" ({first} to {ui.keep_together(f'{date(2000, em, ed):%b} {ed}')})"
+    words = [s[0].lower() for s in order]
+    when = ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else words[0]
+    return f"{calendars.label(key)} runs in {when}{span}: nothing is booked in {rules.season_for(day).lower()}."
 
 
 def _programs_for(ctx: ui.Context) -> list[str]:
@@ -245,9 +275,12 @@ def _program_choice(key: str, words: dict[str, str]) -> str:
 
 
 def _picker_words(ctx: ui.Context, monday: date, keys: list[str]) -> dict[str, str]:
-    """Each program's worst count for the week shown (_worst_words), worked out once per run."""
+    """Each program's worst count for the week shown (_worst_words), worked out once per run; "out of season" for a
+    program with nothing that week that doesn't run then (_out_of_season)."""
     week = _week_records(ctx, monday)
-    return {k: _worst_words([e for e in week if k in (e.get("cals") or ())], ctx) for k in keys}
+    days = [monday + timedelta(days=i) for i in range(7)]
+    out = {k: _worst_words([e for e in week if k in (e.get("cals") or ())], ctx) for k in keys}
+    return {k: "out of season" if w == "nothing this week" and _out_of_season(k, days) else w for k, w in out.items()}
 
 
 # The program picked, with its count, wraps between words inside the box instead of being cut short.
@@ -281,7 +314,7 @@ def _side_list(ctx: ui.Context, cal: str) -> None:
     """Every program down the side, grouped like "My calendars" on Calendar (the toolbar's Program picker took its
     place on a computer; the same programs, _programs_for). Each row is one large button with its calendar's color;
     the program showing is filled and ticked."""
-    counts = ui.calendar_counts(ctx.snap.events)
+    counts, day = ui.calendar_counts(ctx.snap.events), ui.current_day(ctx)
     allowed = set(_programs_for(ctx))
     st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
     st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
@@ -291,7 +324,7 @@ def _side_list(ctx: ui.Context, cal: str) -> None:
             continue
         st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
         for k in keys:
-            st.button(_program_label(k, counts), key=f"prognav_{k}", on_click=_go_cal, args=(k,), width="stretch")
+            st.button(_program_label(k, counts, day), key=f"prognav_{k}", on_click=_go_cal, args=(k,), width="stretch")
     k = html.escape(cal)
     # The program showing: filled with its color, bold and ticked (the tick is also read out).
     st.html(f"<style>.st-key-prognav_{k} button {{ background: var(--fill) !important; "
@@ -3060,8 +3093,9 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
         evs = evs[~evs["event_type"].isin(C.SHIFT_LIKE_TYPES)]
     if not show_cancelled:
         evs = evs[evs["status"] != "cancelled"]
-    if evs.empty:
-        st.info(f"Nothing on {calendars.label(cal)} this week.")
+    if evs.empty:  # out of season, the week says when the program runs (_season_line)
+        st.info(_season_line(cal, days[0]) if _out_of_season(cal, days)
+                else f"Nothing on {calendars.label(cal)} this week.")
         if phone:
             _week_switches(cal)
         return

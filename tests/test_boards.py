@@ -3,7 +3,7 @@ volunteers on Program schedules, and the program managers' privacy settings (rou
 
 Invented data only. Page tests run the committed sample with data/raw/ pointed at an empty folder and Utah's clock
 pinned to Mon Dec 7, 2026 (the sample's ski sheet covers Mon Dec 7 to Sun Dec 20, its Equestrian session sheet ends
-Sat Dec 19). A board drawn for Home runs in a small script of its own (AppTest.from_function): the app's own context
+Sun Dec 20). A board drawn for Home runs in a small script of its own (AppTest.from_function): the app's own context
 (ui.context, the sidebar's "View as", the store and the plans), the board, then Details for the page it was given.
 """
 from __future__ import annotations
