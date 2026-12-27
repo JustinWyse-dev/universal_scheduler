@@ -175,19 +175,18 @@ def test_a_shift_card_says_all_day_for_a_booking_that_takes_the_day():
 
 
 def test_marking_out_says_what_it_did_in_real_plurals():
-    assert callout.marked_words("Pat E.", 3) == "Marked Pat E. out of 3 shifts. Each now needs someone: find cover below."
-    assert callout.marked_words("Pat E.", 1, off_days=2) == ("Marked Pat E. out of 1 shift. It now needs someone: find "
-                                                             "cover below. Time off added for 2 days.")
-    # Counted from what each shift needs now, as its card says it: some still have someone on them.
-    assert callout.marked_words("Pat E.", 2, 2) == ("Marked Pat E. out of 4 shifts. 2 need someone: find cover below. "
-                                                    "2 still have someone on them.")
+    """One line, counted as the cover plan under it lists the shifts (cp2 #31)."""
+    assert callout.marked_words("Pat E.", 3) == "Marked Pat E. out of 3 shifts · 3 need someone"
+    assert callout.marked_words("Pat E.", 1, off_days=2) == ("Marked Pat E. out of 1 shift · 1 needs someone · "
+                                                             "Time off added for 2 days.")
+    # Counted from what each shift needs now, as its row says it: some still have someone on them.
+    assert callout.marked_words("Pat E.", 2, 2) == "Marked Pat E. out of 4 shifts · 2 need someone · 2 still have someone"
     assert callout.marked_words("Pat E.", 1, 1, spare=1) == (
-        "Marked Pat E. out of 3 shifts. 1 needs someone: find cover below. 1 still has someone on it. "
-        "1 needs nobody else.")
-    assert callout.marked_words("Pat E.", 0, 1) == "Marked Pat E. out of 1 shift. It still has someone on it."
-    assert callout.marked_words("Pat E.", 0, 2, off_days=1) == ("Marked Pat E. out of 2 shifts. Each still has someone "
-                                                                "on it. Time off added.")
-    assert callout.marked_words("Pat E.", 0, spare=2) == "Marked Pat E. out of 2 shifts. Nobody else is needed on them."
+        "Marked Pat E. out of 3 shifts · 1 needs someone · 1 still has someone · 1 needs nobody else")
+    assert callout.marked_words("Pat E.", 0, 1) == "Marked Pat E. out of 1 shift · 1 still has someone"
+    assert callout.marked_words("Pat E.", 0, 2, off_days=1) == ("Marked Pat E. out of 2 shifts · 2 still have someone · "
+                                                                "Time off added.")
+    assert callout.marked_words("Pat E.", 0, spare=2) == "Marked Pat E. out of 2 shifts · 2 need nobody else"
     assert callout.covered_words(["Sky L."]) == "Covered: Sky L. is on it."
     assert callout.covered_words(["Sky L.", "Lark P."]) == "Covered: Sky L. and Lark P. are on it."
 
@@ -206,8 +205,8 @@ def test_marking_out_counts_what_each_shift_needs_once_they_are_off_it():
     ctx = context(db, PM, programs=["Recreation"], evs=evs, staff=crew())
     assert callout.staffing_need(ctx.by_id["m"]) == "instructor" and callout.staffing_need(ctx.by_id["a"]) == ""
     assert callout.marked_counts(ctx, ["m", "a", "meet"]) == (1, 1, 1)
-    assert callout.marked_words("Pat E.", *callout.marked_counts(ctx, ["m", "a"])) == (
-        "Marked Pat E. out of 2 shifts. 1 needs someone: find cover below. 1 still has someone on it.")
+    assert callout.marked_words("Pat E.", *callout.marked_counts(ctx, ["m", "a"])[:2]) == (
+        "Marked Pat E. out of 2 shifts · 1 needs someone · 1 still has someone")
 
 
 def test_a_day_already_off_is_said_under_the_pickers_and_left_out_of_the_time_off_box():
@@ -521,14 +520,17 @@ def test_mark_them_out_then_assign_and_publish_from_the_page(monkeypatch, sample
     assert new["note"].isna().all()
     off = db.rows("availability_exceptions").iloc[off_before:]
     assert set(off["staff_id"]) == {sid} and sorted(off["day"]) == want
-    said = _texts(at)
-    assert re.search(r"Marked .+ out of \d+ shifts\. Each now needs someone: find cover below\. "
+    said = _texts(at).replace("\u00a0", " ")
+    n = len(new)
+    line = re.search(rf"Marked .+ out of {n} shifts · (\d+) needs? someone( · .+)? · "
                      + re.escape(assign.time_off_done(True, len(want))), said)
+    assert line
     # Out of every shift then: nothing left to mark them out of.
     assert not [b for b in at.button if b.key == "callout_mark"] and not at.checkbox
-    assert "Find cover" in said and "Not free then:" in " ".join(e.label for e in at.expander)
-    # Assign beside the first person free for the first shift: the check opens under their name (their day, what
-    # putting them on it breaks, the Assign form's buttons), then Assign and publish there.
+    labels = " ".join(e.label for e in at.expander)
+    assert said.count("rb-plan-head") == int(line.group(1)) and ("Everyone else free then (" in labels or "Not free then:" in labels)
+    # Assign beside the first shift's best fit: the check opens under their name (their day, what putting them on
+    # it breaks, the Assign form's buttons), then Assign and publish there.
     assign_btn = next(b for b in at.button if b.label == "Assign")
     assign_btn.click().run()
     assert errors(at) == []
