@@ -1438,3 +1438,48 @@ def test_the_wall_leaves_the_snapshot_every_page_shares_as_it_was(sample_snapsho
     # What it keeps for the next refresh (tv.track): the same schedule again changes nothing.
     again = tv_view.wall(snap, plans, now + timedelta(seconds=15), seen=first.picture)
     assert not again.changes.rows and not again.changes.shifts and not again.changes.filled
+
+
+# ---------------------------------------------------------------------------
+# Names, not codes (roundup/words.py)
+# ---------------------------------------------------------------------------
+def test_the_lobby_board_says_programs_and_kinds_in_words(monkeypatch, tmp_path):
+    """?board=tv on a sample weekday: each row's program word is the calendar's name in full ("Recreation", never
+    "Rec"), no kind of booking by its code ("GF shift") and no program or resort code alone; its rows' text changed,
+    so tv.PICTURE went up (a wall left up across the update marks nothing)."""
+    import html as html_mod
+
+    from roundup import data
+
+    from .test_pages import _board, errors, run_page
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))
+    at = run_page(monkeypatch, "home", query={"board": "tv"})
+    assert errors(at) == []
+    board = _board(at)
+    progs = [html_mod.unescape(re.sub(r"<[^>]+>", "", p)) for p in re.findall(r"<span class='tv-prog'>(.*?)</span>",
+                                                                             board, flags=re.S)]
+    assert "Recreation" in progs and "Rec" not in progs, progs
+    shown = " ".join(html_mod.unescape(re.sub(r"<script>.*?</script>|<style>.*?</style>|<[^>]+>", " ", board,
+                                              flags=re.S)).split())
+    assert "GF shift" not in shown
+    codes = sorted({*C.PROGRAMS, *C.SKI_RESORTS}, key=len, reverse=True)
+    assert re.findall(r"(?<![\w-])(" + "|".join(codes) + r")(?![\w-])", shown) == [], shown
+    assert tv.PICTURE == 4
+
+
+def test_a_lesson_s_title_and_place_read_in_words_on_the_lobby_board():
+    """A title that starts with its program code reads in words ("Archery · Winter Session 1"), and an offsite
+    lesson at a resort says the resort's name, never 'DV'."""
+    assert tv.label({"title": "AR - Morning Club", "event_type": "training", "program_code": "AR"})[0] == (
+        "Archery · Morning Club")
+    assert tv.label({"title": "AR - Teen Night", "event_type": "meeting", "program_code": "AR"})[0] == (
+        "Archery · Teen Night")
+    assert tv.label({"title": "EAL · S.E.S.", "event_type": "session", "program_code": ""}) == (
+        "Equine Assisted Learning", "S.E.S.")  # the session sheet's program code, in words
+    off = ev("SKI - Offsite day", "2026-12-12T09:00", "2026-12-12T11:00", event_type="session", program_code="SKI",
+             notes="At Deer Valley")
+    board = tv.build_day(events(off), staff_df(), DAY, datetime(2026, 12, 12, 7, 0))
+    assert [(r.where, r.offsite) for r in board.rows] == [("Deer Valley", True)]

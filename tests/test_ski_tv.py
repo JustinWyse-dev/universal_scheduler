@@ -231,7 +231,7 @@ def test_the_red_band_is_the_posted_windows_days_that_need_an_instructor():
     assert [line.day for line in board.days] == [after(1), after(3), after(13)]
     page = tv_view.board_html(board, as_of="", now=NOW)
     assert "✕ Days that need an instructor" in words(page)
-    assert red_band(page) == ["Tue Dec 8 · 2 lessons need an instructor · AM 1, PM 1 · DV 1",
+    assert red_band(page) == ["Tue Dec 8 · 2 lessons need an instructor · AM 1, PM 1 · Deer Valley 1",
                               "Thu Dec 10 · 1 lesson needs an instructor · PM 1",
                               "Sun Dec 20 · 1 lesson needs an instructor · AM 1"]
     assert "Wed Dec 9" not in words(page) and "Dec 21" not in words(page)
@@ -240,7 +240,7 @@ def test_the_red_band_is_the_posted_windows_days_that_need_an_instructor():
 def test_a_lesson_that_is_over_leaves_the_band():
     df, rows = fortnight()
     midday = tv.ski_board(df, crew(), datetime(2026, 12, 8, 13, 0), rows)
-    assert skidays.line_words(midday.days[0]) == "Tue Dec 8 · 1 lesson needs an instructor · PM 1 · DV 1"
+    assert skidays.line_words(midday.days[0]) == "Tue Dec 8 · 1 lesson needs an instructor · PM 1 · Deer Valley 1"
     evening = tv.ski_board(df, crew(), datetime(2026, 12, 8, 16, 0), rows)
     assert [line.day for line in evening.days] == [after(3), after(13), after(14)]  # its window starts Tue now
 
@@ -364,20 +364,25 @@ def _band_rows(page: str) -> int:
 
 def _crowded(**kw) -> tuple[list, str]:
     """A board of 20 plain lessons with the stale banner on, 6 days that need an instructor and 14 waitlist days."""
-    days = [skidays.DayLine(after(d), 3, {"AM": 2, "PM": 1}, {"DV": 1}, ("a", "b", "c"), 0) for d in range(1, 7)]
+    # Canyons: each day's line fits one line of the band (tv.DAY_CHARS), so each weighs one.
+    days = [skidays.DayLine(after(d), 3, {"AM": 2, "PM": 1}, {"CY": 1}, ("a", "b", "c"), 0) for d in range(1, 7)]
     board = tv.Board(DAY0, [_plain(i) for i in range(20)], [], ski=True, days=days,
                      waitlist=[(after(d), 6) for d in range(14)])
     return days, tv_view.board_html(board, as_of="", now=NOW, stale_minutes=200, **kw)
 
 
-def test_a_day_at_two_resorts_is_one_line_of_the_red_band():
+def test_a_day_at_one_resort_is_one_line_of_the_red_band_and_two_resorts_may_take_two():
     """A red band line holds 86 characters on a 16:9 TV and 70 on the narrowest board that pages, so a day with
-    lessons at two resorts is one line and weighs one; a longer one counts as two, never less than it takes."""
+    lessons at one resort is one line and weighs one; a longer one (two resorts by name, "Deer Valley 1, Canyons 1")
+    counts as two, never less than it takes."""
+    one = skidays.DayLine(after(3), 3, {"AM": 1, "PM": 2}, {"CY": 1}, ("a", "b", "c"), 0)
+    assert 60 < len(skidays.line_words(one)) <= tv.DAY_CHARS and tv.red_lines([one], 1) == 1
     two = skidays.DayLine(after(3), 3, {"AM": 1, "PM": 2}, {"DV": 1, "CY": 1}, ("a", "b", "c"), 0)
-    assert 64 < len(skidays.line_words(two)) <= tv.DAY_CHARS and tv.red_lines([two], 1) == 1
+    assert skidays.line_words(two).endswith("· Deer Valley 1, Canyons 1")
+    assert tv.DAY_CHARS < len(skidays.line_words(two)) <= 86 and tv.red_lines([two], 1) == 2
     many = skidays.DayLine(after(3), 12, {"AM": 6, "PM": 6}, {"DV": 2, "CY": 1, "PCM": 1}, tuple("abcdefghijkl"), 0)
     assert len(skidays.line_words(many)) > tv.DAY_CHARS and tv.red_lines([many], 1) == 2
-    assert tv.red_lines([two, many, two], 3) == 4 and tv.red_lines([two] * 6, 4) == 5  # and "+ 2 more days"
+    assert tv.red_lines([one, many, one], 3) == 4 and tv.red_lines([one] * 6, 4) == 5  # and "+ 2 more days"
 
 
 def test_a_page_holds_its_bands_and_at_least_four_lessons():
@@ -555,3 +560,29 @@ def test_the_ski_board_on_its_own_address_shows_today_whatever_the_address_says(
     assert "Monday, December 7" in board and "Saturday, December 19" not in board
     assert "Days that need an instructor" in board and "class='tv-wait'" in board
     assert "Shifts to pick up" not in board and "Sample data" in board
+
+
+# ---------------------------------------------------------------------------
+# Resorts by name, never a code alone (roundup/words.py)
+# ---------------------------------------------------------------------------
+RESORT_CODE = re.compile(r"(?<![\w-])(" + "|".join(sorted(C.SKI_RESORTS, key=len, reverse=True)) + r")(?![\w-])")
+
+
+def test_the_red_band_and_an_offsite_lesson_say_the_resort_by_name(monkeypatch, tmp_path):
+    """?board=ski-tv on the sample's Tue Dec 8: the red band's line for the day ends 'Deer Valley 1' and the lesson
+    there says 'Deer Valley'; no resort's code alone anywhere on the board."""
+    from roundup import data
+
+    from .test_pages import _board, errors, run_page
+    monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(C, "DATA_MODE", "sample")
+    monkeypatch.setattr(C, "SF_MODE", "")
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))
+    at = run_page(monkeypatch, "home", query={"board": "ski-tv"})
+    assert errors(at) == []
+    board = _board(at)
+    band = red_band(board)
+    assert any(line.startswith("Tue Dec 8 ·") and line.endswith("· Deer Valley 1") for line in band), band
+    rows = [words(chunk.split("</section>")[0]) for chunk in re.split(r"(?=<div class='tv-row)", board)[1:]]
+    assert any("Offsite Deer Valley" in r for r in rows), rows
+    assert RESORT_CODE.findall(words(board)) == [], words(board)

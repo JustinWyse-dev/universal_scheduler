@@ -380,9 +380,19 @@ SETTING = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b[a-z][a-z0-9]*(?:_[a-
 NAMED = [form.format(code=code, name=p["name"]) for code, p in C.PROGRAMS.items()
          for form in ("{name} ({code})", "{code} · {name}")]
 EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
-# Codes Roundup still writes on a page, each to be fixed with ui.program_words: (page, words beside the code). The
-# scan fails on an entry no page needs any more, so each comes off this list with its fix. None are left.
-NOT_YET: set[tuple[str, str]] = set()
+# Codes Roundup still writes on a page, each to be fixed with ui.program_words or roundup/words.py: (page, words beside
+# the code). The scan fails on an entry no page needs any more, so each comes off this list with its fix.
+# - ("calendar-cards", ""): the Calendar's cards (the event list calendar_view hands its calendar component) still say
+#   "Offsite · DV" (readiness.place, the lead's L1a) and other codes: calendar package, Wave 17.
+# - (page, PLACEHOLDER): a picker on that page still shows Streamlit's own "Choose options" or "Choose an option"
+#   (Dec 26, 2026: the Calendar's More filters, Conflicts' Rules, Staff & hours' Department and Role, Prepare files'
+#   Blackout days, My availability's dates you can't make it), for each page's own package to give words of its own.
+PLACEHOLDER = "Choose options"
+NOT_YET: set[tuple[str, str]] = {("calendar-cards", ""),
+                                 *((page, PLACEHOLDER) for page in ("calendar", "conflicts", "staff", "prepare",
+                                                                    "my-availability"))}
+# Streamlit's own words in an empty picker ("Choose options", "Choose an option"): a picker says what it picks.
+STREAMLIT_PLACEHOLDERS = ("Choose options", "Choose an option", "Choose or add options", "Choose or add an option")
 # The roles that plan read where the data's folder is, beside its mode on About the data (health._admin_words); a
 # staff member or volunteer never does, so for them the scan finds it.
 FOR_PLANNERS = {("health", "Folder: ")}
@@ -535,16 +545,48 @@ def test_program_words_name_each_program_in_full_with_its_code_once():
     assert ui.program_words(["XYZ"]) == "XYZ" and ui.program_words([]) == ""
 
 
+def placeholders(at) -> list[str]:
+    """The pickers that show Streamlit's own words for an empty choice: a select box or multiselect with nothing
+    picked and no placeholder of its own (Streamlit then shows "Choose an option" or "Choose options"), or one whose
+    placeholder is those words. Each as its label."""
+    out = []
+    for kind in ("selectbox", "multiselect"):
+        for w in at.get(kind):
+            own = str(getattr(w.proto, "placeholder", "") or "").strip()
+            empty = w.value is None or (kind == "multiselect" and not list(w.value))
+            if own in STREAMLIT_PLACEHOLDERS or (empty and not own and list(w.options)):
+                out.append(w.label)
+    return out
+
+
+def test_the_placeholder_check_finds_streamlit_s_own_words(monkeypatch):
+    """The "Choose options" check itself, on a page that picks nothing yet: Someone's schedule as a planner starts
+    with no person picked, and says so in its own words ("Pick a person"), so it shows no Streamlit placeholder."""
+    at = run_page(monkeypatch, "my", "Program manager")
+    assert errors(at) == []
+    pickers = [w for kind in ("selectbox", "multiselect") for w in at.get(kind)]
+    assert any(w.value is None for w in pickers)  # an empty picker is there...
+    assert placeholders(at) == []                 # ...with words of its own
+
+
 def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_words):
     """Every page as every role: no program, department or resort code on its own, and no setting's name, file,
-    folder or module (the administrator's box on About the data is the one place for those)."""
+    folder or module (the administrator's box on About the data is the one place for those). And no picker shows
+    Streamlit's own "Choose options" or "Choose an option" (NOT_YET lists the pages that still do)."""
     codes, settings, used = [], [], set()
+    empty, waiting = [], {k for k in NOT_YET if k[1] == PLACEHOLDER}
+    not_yet = {k for k in NOT_YET if k[0] in SCAN_PAGES and k[1] != PLACEHOLDER}
     for role in SCAN_ROLES:
         for page in SCAN_PAGES:
             at = run_page(monkeypatch, page, role)
             assert errors(at) == [], (page, role)
+            for label in placeholders(at):
+                if (page, PLACEHOLDER) in waiting:
+                    used.add((page, PLACEHOLDER))
+                else:
+                    empty.append(f"{page} as {role}: {label!r}")
             for text in dict.fromkeys(page_words(at)):
-                known = {k for k in NOT_YET if k[0] == page and k[1] in text}
+                known = {k for k in not_yet if k[0] == page and k[1] in text}
                 found = codes_in(text, data_words)
                 if found and known:
                     used |= known
@@ -558,7 +600,59 @@ def test_no_page_shows_a_code_or_a_setting_name_for_any_role(monkeypatch, data_w
                     settings.append(f"{page} as {role}: {hit} in {text[:160]!r}")
     assert codes == []
     assert settings == []
-    assert (NOT_YET | FOR_PLANNERS) - used == set(), "fixed: take these off NOT_YET"
+    assert empty == [], "a picker shows Streamlit's own placeholder: give it words of its own"
+    assert (not_yet | waiting | FOR_PLANNERS) - used == set(), "fixed: take these off NOT_YET"
+
+
+def _cards_seen(monkeypatch) -> list[dict]:
+    """Every card the Calendar hands its calendar component in one run, as the component gets them."""
+    from roundup.views import calendar_view as cv
+    seen: list[dict] = []
+    real = cv.calendar
+
+    def spy(*args, **kwargs):
+        if str(kwargs.get("key", "")).startswith("fc-"):
+            seen.extend(kwargs.get("events") or [])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cv, "calendar", spy)
+    return seen
+
+
+def _card_words(card: dict) -> list[str]:
+    return _shown_words(str(card.get("title") or "").replace("\n", " "))
+
+
+def test_ski_lessons_and_both_tv_boards_show_no_code_alone(monkeypatch, data_words):
+    """Ski lessons as a staff member and as a program manager, ?board=tv and ?board=ski-tv, on a sample weekday
+    with lessons offsite: no program, department or resort code on its own ("Offsite at Deer Valley", "Deer Valley
+    1"), and no setting's name. The Calendar's cards (the event list it hands its component) are scanned too; they
+    are on NOT_YET until the calendar package (Wave 17)."""
+    from datetime import datetime
+
+    from .test_pages import _board
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))
+    found, shown = [], 0
+    for page, role, query in (("ski-instructor", "Staff member", {"day": "2026-12-08"}),
+                              ("ski-instructor", "Program manager", {"day": "2026-12-08"}),
+                              ("home", None, {"board": "tv"}), ("home", None, {"board": "ski-tv"})):
+        at = run_page(monkeypatch, page, role, query)
+        assert errors(at) == [], (page, role, query)
+        texts = list(dict.fromkeys([*page_words(at), *_shown_words(_board(at))]))
+        shown += any("Deer Valley" in t for t in texts)
+        found += [f"{page} {query} as {role}: {codes_in(t, data_words)} in {t[:160]!r}" for t in texts
+                  if codes_in(t, data_words) or settings_in(t)]
+    assert found == []
+    assert shown == 4  # each of them says the resort by name
+    # The Calendar's cards: a week with offsite ski lessons, as Leadership.
+    cards = _cards_seen(monkeypatch)
+    at = run_page(monkeypatch, "calendar", "Leadership", {"day": "2026-12-08"})
+    assert errors(at) == [] and cards
+    left = [w for c in cards for w in _card_words(c) if codes_in(w, data_words)]
+    if ("calendar-cards", "") in NOT_YET:
+        assert left, "fixed: take ('calendar-cards', '') off NOT_YET"
+    else:
+        assert left == []
 
 
 # ---------------------------------------------------------------------------

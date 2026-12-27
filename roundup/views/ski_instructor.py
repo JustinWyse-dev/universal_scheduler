@@ -22,7 +22,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import auth, away, data, planning, readiness, skicover, skidays, ui
+from .. import auth, away, data, planning, readiness, skicover, skidays, ui, words
 from .. import config as C
 from .. import help as page_help
 from ..rules import fmt_range
@@ -129,14 +129,14 @@ def days_html(lines: list[skidays.DayLine]) -> str:
 
 
 def offsite(code) -> str:
-    """'Offsite at DV' for a lesson or request at another resort; '' at the home mountain."""
-    code = "" if code is None or (not isinstance(code, str) and pd.isna(code)) else str(code).strip()
-    return f"Offsite at {code}" if code else ""
+    """'Offsite at Deer Valley' for a lesson or request at another resort (words.offsite: the resort's name, never
+    its code alone); '' at the home mountain."""
+    return words.offsite(code)
 
 
 def request_words(row: dict) -> str:
-    """'Sat Dec 12 · AM · Single', 'Sun Dec 13 · All day · Offsite at PCM · Single': day, half, resort, section.
-    Never who asked or why."""
+    """'Sat Dec 12 · AM · Single', 'Sun Dec 13 · All day · Offsite at Park City Mountain · Single': day, half,
+    resort, section. Never who asked or why."""
     day = row["day"]
     bits = [f"{day:%a %b} {day.day}", str(row.get("half") or "") or "All day", offsite(row.get("resort")),
             str(row.get("section") or "")]

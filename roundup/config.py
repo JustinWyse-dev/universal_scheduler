@@ -523,7 +523,7 @@ TIME_BLOCK_EXEMPT_SOURCES = ("school_district", "equestrian_schedule")
 # changing one.
 CALENDAR_FAMILIES: dict[str, dict[str, str]] = {
     "snow": {"label": "Ski, snowboard & competition", "light": "#015591", "dark": "#1E66C2"},
-    "rec": {"label": "Rec", "light": "#8E1B5C", "dark": "#A44883"},
+    "rec": {"label": "Recreation", "light": "#8E1B5C", "dark": "#A44883"},
     "adventure": {"label": "Adventure & rafting", "light": "#829E58", "dark": "#34893B"},
     "equestrian": {"label": "Equestrian", "light": "#804810", "dark": "#B19F3C"},
     "community": {"label": "Camps, community & groups", "light": "#7368D4", "dark": "#9087F6"},
@@ -532,7 +532,7 @@ CALENDAR_FAMILIES: dict[str, dict[str, str]] = {
     "other": {"label": "Other", "light": GREY, "dark": "#9A9B9E"},
 }
 CALENDARS: dict[str, dict] = {
-    "rec": {"label": "Rec", "group": "Programs", "family": "rec", "view": "week"},
+    "rec": {"label": "Recreation", "group": "Programs", "family": "rec", "view": "week"},
     "ski": {"label": "Ski & Snowboard", "group": "Programs", "family": "snow", "view": "ski", "tag": "Ski"},
     "competition": {"label": "Competition", "group": "Programs", "family": "snow", "view": "week"},
     "adventure": {"label": "Adventure", "group": "Programs", "family": "adventure", "view": "week"},
