@@ -540,8 +540,8 @@ def test_the_page_leads_with_the_bottom_line(monkeypatch, role):
     labels = [e.label for e in at.expander]
     for ids in rulesettings.GROUPS.values():
         for rid in ids:
-            r = catalog.rule(rid)  # a ski rule leads with its label, as About the data writes it ("SKI-PREF-01 · ...")
-            assert any(x.startswith(f"{r.label} · {r.name}" if r.label else r.name) for x in labels), rid
+            # Each rule a sentence (tests/test_conflict_rules.py), then its Details under its name.
+            assert f"Details · {rules.rule_name(rid)}" in labels, rid
     assert "<h2 class='rb-h2'>Standing exceptions</h2>" in md
     standing = next(x for x in md if "rb-standing" in x)
     assert all(html.escape(a.description) in standing for a in catalog.allowed())
@@ -574,7 +574,8 @@ def test_a_program_manager_changes_a_rule_they_approve(monkeypatch):
         at.session_state[f"rs-x-{rid}"] = True
     at.run()
     assert not [b for b in at.button if b.key in ("rs-weekly_hours-save", "rs-staff_double_booked-save")]
-    assert at.number_input(key="rs-weekly_hours-hourly_max").disabled
+    # Leadership's number reads as text in its sentence: no box (tests/test_conflict_rules.py).
+    assert not [n for n in at.number_input if n.key == "rs-weekly_hours-hourly_max"]
     assert at.toggle(key="rs-staff_double_booked-on").disabled
     assert not at.number_input(key="rs-arena_horse_limit-limit").disabled  # Equestrian's own
 
@@ -1086,8 +1087,8 @@ def test_a_rule_label_shows_the_numbers_in_effect(monkeypatch):
     assert _said(at) == ["Saved: “Fewer than 3 days off”. Every page uses it now."] and not at.toast
     at.run()
     assert errors(at) == []
-    assert any(e.label.startswith("Fewer than 3 days off · ") for e in at.expander)
-    assert not any(e.label.startswith("Fewer than 2 days off") for e in at.expander)
+    assert "Details · Fewer than 3 days off" in [e.label for e in at.expander]
+    assert not any("Fewer than 2 days off" in e.label for e in at.expander)
     # Its description still gives NAC's numbers ("at least two days off"): it says so, and points to the change.
     at.session_state["rs-x-days_off"] = True
     at.run()

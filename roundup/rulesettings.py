@@ -26,7 +26,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 
 import pandas as pd
 
@@ -412,6 +412,225 @@ def who_may_change(rule) -> str:
         return ("A program manager for every program" if covers is None
                 else f"A program manager for {' and '.join(sorted(covers))}")
     return ROLE_WORDS.get(approver, approver)[:1].upper() + ROLE_WORDS.get(approver, approver)[1:]
+
+
+def change_words(rule) -> str:
+    """Who changes a rule, as the Rules tab says it under the rule's sentence: "Program managers change this",
+    "Program managers for Equestrian change this", "Leadership changes this", "The volunteer team changes this";
+    "" for a rule nobody changes here (FIXED says why)."""
+    r = _rule(rule)
+    if r is None or r.id in FIXED:
+        return ""
+    approver = r.exception_approver or LEADERSHIP
+    if approver == PROGRAM_MANAGER:
+        covers = rule_departments(r)
+        return ("Program managers change this" if covers is None
+                else f"Program managers for {' and '.join(sorted(covers))} change this")
+    words = ROLE_WORDS.get(approver, approver)
+    return f"{words[:1].upper()}{words[1:]} changes this"
+
+
+# ---------------------------------------------------------------------------
+# A rule's sentence with its numbers in words (the Rules tab; a box takes a number's place for a role that may
+# change it)
+# ---------------------------------------------------------------------------
+def _and(items: list[str]) -> str:
+    items = [x for x in items if x]
+    if len(items) < 2:
+        return items[0] if items else "none"
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def setting_words(rule_id: str, key: str, value) -> str:
+    """One setting as it reads inside its rule's sentence, its unit left to the sentence: '41', '30 to 40', 'Winter 2,
+    Spring 2, Summer 6, Fall 6', '4:00 PM', 'Cycling and Mountain Biking', 'Indoor Arena'."""
+    f = field(rule_id, key)
+    if f.kind == "range" and isinstance(value, (list, tuple)) and len(value) == 2:
+        return f"{value[0]} to {value[1]}"
+    if f.kind == "per_season" and isinstance(value, dict):
+        return ", ".join(f"{s} {value[s]}" for s in choices("seasons") if s in value)
+    if f.kind == "time":
+        return _clock(value)
+    if isinstance(value, (list, tuple)):
+        if f.kind == "programs":
+            return _and([C.PROGRAMS[x]["name"] if x in C.PROGRAMS else str(x) for x in value])
+        return _and([str(x) for x in value])
+    return str(value)
+
+
+def unit_after(rule_id: str, key: str, value, text: str) -> str:
+    """The words after a number in a sentence, with its unit singular for 1 ("fewer than 1 day off", "more than 1
+    lesson in a day"): the unit's first appearance within the next three words."""
+    f = field(rule_id, key)
+    if f.kind != "int" or not f.unit.endswith("s") or value != 1:
+        return text
+    words = text.split(" ")
+    for i, w in enumerate(words[:4]):
+        if w == f.unit:
+            words[i] = f.unit[:-1]
+            break
+    return " ".join(words)
+
+
+def sentence_words(rule_id: str, values: dict | None = None) -> str:
+    """The rule's sentence with its numbers in words ("Flag hourly staff booked more than 41 hours in a week."):
+    `values` (key -> value) first, else the setting as it runs now. A box's spoken label and the sentence as text."""
+    out, before = [], None
+    for part in catalog.sentence(rule_id):
+        if part.kind == "setting":
+            value = (values or {}).get(part.value, catalog.setting(rule_id, part.value))
+            out.append(setting_words(rule_id, part.value, value))
+            before = (part.value, value)
+        else:
+            out.append(unit_after(rule_id, *before, part.value) if before else part.value)
+            before = None
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# What a new number would do (the Rules tab's preview): that one rule's check over this week, with the number in
+# the box and with the saved one
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Preview:
+    now: int          # flagged with the rule as saved
+    then: int         # flagged with the numbers in the boxes
+    one: str          # what one hit is ("person"), and more than one ("people")
+    many: str
+    when: str = "this week"
+
+    def words(self) -> str:
+        """'This would flag 3 more people this week.', '... 2 fewer bookings ...', 'No change this week.'"""
+        d = self.then - self.now
+        if d == 0:
+            return f"No change {self.when}."
+        n = abs(d)
+        return f"This would flag {n} {'more' if d > 0 else 'fewer'} {self.one if n == 1 else self.many} {self.when}."
+
+
+# rule id -> (the check in rules.CHECKS that flags it, what it counts: "subject" (each person or horse once),
+# "bookings" (each booking once) or "hits", and its words for one and for more than one)
+PREVIEW_CHECKS: dict[str, tuple[str, str, str, str]] = {
+    "bike_sharing": ("check_bike_sharing", "hits", "overlap", "overlaps"),
+    "block_capacity": ("check_block_capacity", "hits", "time block", "time blocks"),
+    "weekdays_only": ("check_weekdays_only", "bookings", "booking", "bookings"),
+    "weekly_hours": ("check_weekly_hours", "subject", "person", "people"),
+    "days_off": ("check_days_off", "subject", "person", "people"),
+    "specialist_hours": ("check_specialist_hours", "subject", "program specialist", "program specialists"),
+    "staffable_capacity": ("check_staffable_capacity", "bookings", "lesson", "lessons"),
+    "horse_work_limit": ("check_horses", "subject", "horse", "horses"),
+    "arena_horse_limit": ("check_arena_horse_limit", "bookings", "lesson", "lessons"),
+    "lodge_turnover": ("check_lodge_turnover", "hits", "day", "days"),
+    "volunteer_unfilled": ("check_volunteer_unfilled", "bookings", "booking", "bookings"),
+}
+# The ski settings no check in rules.CHECKS reads: what each flags, worked out by skicover's own functions.
+PREVIEW_SKI = {"ski_pref_01": ("participant", "participants", "in the next two weeks"),
+               "ski_pref_03": ("instructor", "instructors", "this week"),
+               "ski_request_notice": ("request", "requests", "this week")}
+
+
+def _trial(rule_id: str, settings: dict, enabled: bool) -> dict:
+    """The rules in effect here with one rule as in its boxes (only what differs from the catalog, as overrides)."""
+    r = catalog.rule(rule_id)
+    out = dict(catalog.overrides())
+    changed = {}
+    for k, v in (settings or {}).items():
+        v = clean(rule_id, k, v)
+        if v is not None and not same(rule_id, k, v, r.settings.get(k)):
+            changed[k] = v
+    sev = (out.get(rule_id) or {}).get("severity", "")
+    if enabled and not changed and not sev:
+        out.pop(rule_id, None)
+    else:
+        out[rule_id] = {"enabled": bool(enabled), "severity": sev, "settings": changed}
+    return out
+
+
+def _count(rule_id: str, found: list, first, last, how: str, starts: dict) -> int:
+    """The hits of `rule_id` that touch `first`..`last` (a hit dated then, or with a booking that starts then,
+    `starts`: event id -> its day; a weekly hit with no booking of its own, dated on its Monday, when its week is
+    this one), counted `how`."""
+    from . import rules
+    monday = rules.week_start(first)
+    kept = []
+    for v in found:
+        if v.rule_id != rule_id:
+            continue
+        d = v.date.date() if isinstance(v.date, datetime) else v.date
+        if v.event_ids:
+            if first <= d <= last or any(first <= starts.get(e, first - timedelta(days=1)) <= last
+                                         for e in v.event_ids):
+                kept.append(v)
+        elif monday <= d <= last and (d >= first or rule_id in rules.WEEKLY_RULES):
+            kept.append(v)
+    if how == "subject":
+        return len({v.subject for v in kept})
+    if how == "bookings":
+        return len({e for v in kept for e in v.event_ids})
+    return len(kept)
+
+
+def preview(rule_id: str, settings: dict, enabled: bool, *, events: pd.DataFrame, staff: pd.DataFrame,
+            resources: pd.DataFrame, plans=None, today=None, ski_rows: pd.DataFrame | None = None,
+            coverage: pd.DataFrame | None = None) -> Preview | None:
+    """How many this rule flags this week (today to Sunday) with `settings` and `enabled` as in its boxes, against
+    the rule as it runs now (catalog.overrides(): the saved change, or NAC's number). Only that one rule's check,
+    only over this week's bookings, so it stays quick. None for a rule Roundup can't count ahead (one no check in
+    rules.CHECKS or skicover counts, such as the Deer Valley change, which needs the ski sheet's copies)."""
+    from . import counts, rules
+    if today is None or events is None or catalog.rule(rule_id) is None:
+        return None
+    first, last = counts.this_week(today)
+    if rule_id in PREVIEW_SKI:
+        return _preview_ski(rule_id, settings, enabled, events, staff, first, ski_rows, coverage)
+    if rule_id not in PREVIEW_CHECKS:
+        return None
+    name, how, one, many = PREVIEW_CHECKS[rule_id]
+    check = next((c for c in rules.CHECKS if c.name == name), None)
+    if check is None or (check.plans_only and plans is None):
+        return None
+    monday = rules.week_start(first)
+    if events.empty:
+        week = events
+    else:
+        week = events[(events["end"].dt.date >= monday) & (events["start"].dt.date <= last)]
+    starts = dict(zip(week["event_id"], week["start"].dt.date)) if not week.empty else {}
+
+    def flagged(overrides: dict) -> int:
+        with catalog.using(overrides):
+            if not catalog.state(rule_id)["enabled"]:
+                return 0
+            given = {"staff": staff, "resources": resources, "plans": plans, "today": first}
+            if "summary" in check.reads:
+                given["summary"] = rules.staff_week_summary(week, staff, [monday])
+            return _count(rule_id, check.live(week, *(given[x] for x in check.reads)), first, last, how, starts)
+    return Preview(flagged(catalog.overrides()), flagged(_trial(rule_id, settings, enabled)), one, many)
+
+
+def _preview_ski(rule_id: str, settings: dict, enabled: bool, events, staff, first, ski_rows, coverage):
+    from . import counts, rules, skicover, skidays
+    one, many, when = PREVIEW_SKI[rule_id]
+    _, last = counts.this_week(first)
+    if rule_id == "ski_request_notice":
+        if coverage is None or coverage.empty or "day" not in coverage.columns:
+            return None
+        days = pd.to_datetime(coverage["day"], errors="coerce").dt.date
+        found = coverage[(days >= first) & (days <= last)]
+
+        def flagged(overrides: dict) -> int:
+            with catalog.using(overrides):
+                return len(skicover.short_notice(found))
+    else:
+        if ski_rows is None or ski_rows.empty:
+            return None
+        lessons = skidays.lessons(events, ski_rows, staff=staff)
+
+        def flagged(overrides: dict) -> int:
+            with catalog.using(overrides):
+                if rule_id == "ski_pref_01":
+                    return len(skicover.consistency(lessons, first, first + timedelta(days=13)))
+                return len(skicover.workload(skicover.week_counts(lessons, rules.week_start(first))))
+    return Preview(flagged(catalog.overrides()), flagged(_trial(rule_id, settings, enabled)), one, many, when)
 
 
 # ---------------------------------------------------------------------------

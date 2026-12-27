@@ -395,7 +395,8 @@ def test_no_needs_attention_tab_and_the_print_page_has_one_h1_and_no_download(mo
     at = run_page(monkeypatch, "conflicts", PM)
     assert errors(at) == []
     labels = [t.label for t in at.tabs]
-    assert [re.sub(r" \(.*\)$", "", x) for x in labels] == ["Conflicts", "Rules", "Holds & requests", "Does it match?"]
+    # Does it match? left for each program's page (Wave 18, tests/test_conflict_rules.py).
+    assert [re.sub(r" \(.*\)$", "", x) for x in labels] == ["Conflicts", "Rules", "Holds & requests"]
     assert not [x for x in labels if "Needs attention" in x or "agenda" in x.lower()]
     assert at.button(key="conf_print").label == "Print for the meeting"
     at.button(key="conf_print").click().run()

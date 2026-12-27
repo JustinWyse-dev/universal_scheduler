@@ -32,6 +32,50 @@ def test_problems_names_what_is_wrong(tmp_path):
         assert word in found
 
 
+def test_every_rule_with_a_number_reads_as_a_sentence_with_its_settings_in_it():
+    """Conflicts > Rules reads each rule as a sentence with a box where its number goes (catalog.sentence)."""
+    for r in catalog.rules().values():
+        if any(catalog.numeric(v) for v in r.settings.values()):
+            assert r.sentence, r.id
+        if not r.sentence:
+            continue
+        keys = [p.value for p in catalog.sentence(r.id) if p.kind == "setting"]
+        assert keys and set(keys) <= set(r.settings), r.id  # every placeholder is one of its settings
+        assert len(keys) == len(set(keys)), r.id
+        text = "".join(p.value for p in catalog.sentence(r.id) if p.kind == "text")
+        assert "{" not in text and "}" not in text and "_" not in text, r.id
+        assert text.startswith(("Flag ", "Prepare files ")) and text.rstrip().endswith((".", ")")), r.id
+        # Plain words: no program code, no ski label, never "TO CONFIRM".
+        assert not (r.label and r.label in text), r.id
+        assert not re.search(r"\b(?:%s)\b" % "|".join(map(re.escape, C.PROGRAMS)), text), r.id
+        assert "TO CONFIRM" not in text.upper(), r.id
+    # Every setting a sentence holds as a box has a field to edit it with.
+    for r in catalog.rules().values():
+        for p in catalog.sentence(r.id):
+            if p.kind == "setting":
+                assert rulesettings.field(r.id, p.value).kind != "fixed" or r.id in rulesettings.FIXED \
+                    or p.value == "arena", (r.id, p.value)
+
+
+def test_problems_names_a_sentence_that_is_wrong(tmp_path):
+    bad = tmp_path / "sentences.toml"
+    rule = ('[[rule]]\nid = "{id}"\nname = "Made up"\ndescription = "x"\nsource = "here"\n'
+            'exception_approver = "Leadership"\nstatus = "confirmed"\n{more}\n')
+    bad.write_text("".join(rule.format(id=i, more=m) for i, m in (
+        ("no_sentence", "[rule.settings]\nmost = 3"),
+        ("wrong_key", 'sentence = "Flag more than {least} things."\n[rule.settings]\nmost = 3'),
+        ("stray_brace", 'sentence = "Flag more than {most} things}."\n[rule.settings]\nmost = 3'),
+        ("fine", 'sentence = "Flag more than {most} things."\n[rule.settings]\nmost = 3'),
+        ("words_only", '[rule.settings]\ncodes = ["AR"]'))), encoding="utf-8")
+    found = catalog.problems(bad)
+    assert found == ["no_sentence: a rule with a number to set needs a sentence",
+                     "wrong_key: the sentence names 'least', which isn't one of its settings",
+                     "stray_brace: the sentence has a brace that isn't around a setting's key"]
+    assert catalog.sentence("fine", bad) == [catalog.Part("text", "Flag more than "), catalog.Part("setting", "most"),
+                                             catalog.Part("text", " things.")]
+    assert catalog.sentence("words_only", bad) == [catalog.Part("text", "x")]
+
+
 def test_config_reads_its_rule_numbers_from_the_catalog():
     assert C.HOURLY_MAX_WEEKLY_HOURS == catalog.setting("weekly_hours", "hourly_max", None)
     assert C.MIN_DAYS_OFF_PER_WEEK == catalog.setting("days_off", "min_per_week", None)
