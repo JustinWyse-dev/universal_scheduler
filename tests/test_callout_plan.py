@@ -238,14 +238,28 @@ class SimpleCtx:
         return self._names.get(str(sid), str(sid))
 
 
-def test_without_store_batches_the_writes_still_happen_and_no_undo_is_drawn(monkeypatch):
-    monkeypatch.delattr(store.Store, "undo_batch", raising=False)
-    monkeypatch.delattr(store.Store, "batch", raising=False)
+class _OlderStore:
+    """A store from before Store.batch and Store.undo_batch: every other name passes through to the real one. (The
+    store's own writes may open a batch themselves once it has them, so its class is never stripped of them.)"""
+
+    def __init__(self, db):
+        self._db = db
+
+    def __getattr__(self, name):
+        if name in ("batch", "undo_batch"):
+            raise AttributeError(name)
+        return getattr(self._db, name)
+
+
+def test_without_store_batches_the_writes_still_happen_and_no_undo_is_drawn():
     db = fresh()
-    got, batch = callout.in_one_batch(db, lambda: db.decline_shifts(PM, "", "pat-ember", ["m"]))
+    older = _OlderStore(db)
+    got, batch = callout.in_one_batch(older, lambda: db.decline_shifts(PM, "", "pat-ember", ["m"]))
     assert got and batch is None
+    assert not db.rows("confirmations").empty  # the write happened
     ctx = context(db, PM, programs=["Recreation"], evs=week(), staff=crew())
-    assert not callout.can_undo(ctx, batch)
+    ctx.store = older
+    assert not callout.can_undo(ctx, batch) and not callout.can_undo(ctx, "a-batch-id")
 
 
 def test_one_click_is_one_batch_and_its_undo_takes_back_the_shifts_and_the_time_off(batches):
@@ -266,6 +280,25 @@ def test_one_click_is_one_batch_and_its_undo_takes_back_the_shifts_and_the_time_
     left = db.rows("confirmations")
     assert left[left["status"] == "active"].empty
     assert st.session_state[callout.MARKED]["words"] == "Undone: Pat E. is back on 3 shifts."
+
+
+def test_time_off_for_someone_outside_my_programs_is_asked_for_in_the_batch_and_undo_takes_the_request_back(batches):
+    """A program manager marking out someone outside My programs: the time off is a waiting request, never approved at
+    once, in the same batch as the answers, and Undo takes the request back with them."""
+    db = fresh()
+    ctx = context(db, PM, programs=["Equestrian"], evs=week(), staff=crew())
+    st.session_state[callout.OFF] = True
+    callout._mark_out(ctx, "pat-ember", ["m", "a", "f"], [THU, FRI])
+    found = st.session_state[callout.MARKED]
+    off = db.rows("availability_exceptions")
+    assert len(off) == 2 and set(off["status"]) == {"proposed"} and found["outside"] and found["off"] == 2
+    answers, asked = batches(db, "confirmations"), batches(db, "availability_exceptions")
+    assert len(set(answers.values()) | set(asked.values())) == 1
+    ctx = context(db, PM, programs=["Equestrian"], evs=week(), staff=crew())
+    assert "asked for" in callout.done_words(callout._frozen_plan(ctx, "pat-ember")).lower()
+    callout._undo_mark(ctx)
+    left = db.rows("availability_exceptions")
+    assert left.empty or left[left["status"].isin(["proposed", "approved"])].empty
 
 
 # ---------------------------------------------------------------------------
