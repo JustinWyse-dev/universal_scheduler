@@ -338,40 +338,42 @@ def test_a_planners_picker_starts_empty_with_their_own_programs_first(monkeypatc
 
 
 # ---------------------------------------------------------------------------
-# Team availability: Coverage starts today or on the request's first day (A1-10)
+# Team availability: Coverage starts on this week's Monday or on the request's first day (A1-10)
 # ---------------------------------------------------------------------------
 def _board_days(at) -> list[str]:
     [board] = [m.value for m in at.markdown if "rb-cov" in m.value and "<table" in m.value]
     return re.findall(r"<th scope='row' class='rb-name'>([^<]+)</th>", board)
 
 
-def test_coverage_starts_on_the_requests_first_day_or_today_and_says_when_nothing_is_on_file(monkeypatch, pinned):
+def test_coverage_starts_on_the_requests_first_day_or_this_week_and_says_when_nothing_is_on_file(monkeypatch, pinned):
     from roundup import data
-    at = run_page(monkeypatch, "team", "Volunteer team")
+    at = open_as(monkeypatch, "team", "Volunteer team", team_tabs="Coverage")  # only the open tab is drawn
     assert errors(at) == []
     db, today = _store(at), _today()
     reqs = db.rows("availability_requests")
     req = reqs[(reqs["audience"] == "volunteers") & (reqs["status"] == "open")].iloc[0]
     first = planning._d(req["first_day"])
     assert first > today and _board_days(at)[0] == f"{first:%a %b} {first.day}"
-    assert any(req["title"] in _plain(c.value) for c in at.caption)  # why it doesn't start today
-    # The request closed: from today, never a day already past. Nobody has anything on file for these dates,
-    # so no grid of zeros ("nobody free") but a plain line and a way to ask.
+    assert any(req["title"] in _plain(c.value) for c in at.caption)  # why it doesn't start this week
+    # The request closed: from this week's Monday. Nobody has anything on file for these dates, so no grid of
+    # zeros ("nobody free") but a plain line and a way to ask.
     db.update("availability_requests", int(req["id"]), "Volunteer team", "Closed", status="closed")
     at.run()
     assert errors(at) == []
     staff = data.load_snapshot("sample").staff
     vols = list(staff.loc[staff["role"] == "volunteer", "staff_id"])
-    cov = avail.coverage(_plans(at), vols, today, today + timedelta(days=13))
+    monday = today - timedelta(days=today.weekday())
+    cov = avail.coverage(_plans(at), vols, monday, monday + timedelta(days=13))
     assert all(set(vols) <= set(found) for found in cov["unknown_ids"])
     assert not [m for m in at.markdown if "rb-cov" in m.value and "<table" in m.value]
     assert any("No volunteer has sent availability for these dates yet." in m.value for m in at.markdown)
-    # Weekly hours counts volunteers' regular weeks, never names them, and asks the same way.
+    # By person counts volunteers' regular weeks, never names them, and asks the same way.
+    at.segmented_control(key="team_cov_view").set_value("By person").run()
+    assert errors(at) == []
     have = avail.with_regular_week(_plans(at), vols, today)
     line = f"{len(have)} of {len(vols)} volunteers" if have else "No volunteer has a regular week on file yet."
     assert any(line in _plain(m.value) for m in at.markdown)
-    assert at.button(key="team_wk_ask")
-    at.button(key="team_cov_ask").click().run()
+    at.button(key="team_wk_ask").click().run()
     assert errors(at) == []
     assert (at.session_state["team_tabs"], at.session_state["team_ask_open"], at.session_state["team_ask_who"]) == \
         ("Requests", True, "Volunteers")
@@ -385,13 +387,18 @@ def test_coverage_says_why_it_starts_later_with_one_period():
     assert "Jan\u00a018" in ta.from_line(date(2027, 1, 18), "x")  # a date never splits across two lines
 
 
-def test_coverage_never_starts_on_a_day_already_past(monkeypatch, pinned):
-    at = run_page(monkeypatch, "team", PM, query={"day": "2026-12-07"})
+def test_coverage_starts_on_this_weeks_monday(monkeypatch, pinned):
+    """Coverage shows the whole week it is in: from this week's Monday (the day picked, if later, its week's), or
+    an open request's first day when that comes later."""
+    at = open_as(monkeypatch, "team", PM, query={"day": "2026-12-07"}, team_tabs="Coverage")
     assert errors(at) == []
     days = _board_days(at)
     today = _today()
+    monday = today - timedelta(days=today.weekday())
     reqs = _store(at).rows("availability_requests")
-    assert days and all(d != f"{today - timedelta(days=1):%a %b} {(today - timedelta(days=1)).day}" for d in days)
+    assert days
     first = days[0]
-    assert first == f"{today:%a %b} {today.day}" or any(
+    assert first == f"{monday:%a %b} {monday.day}" or any(
         first == f"{planning._d(d):%a %b} {planning._d(d).day}" for d in reqs["first_day"])
+    week_ago = monday - timedelta(days=1)
+    assert f"{week_ago:%a %b} {week_ago.day}" not in days  # never the week before
