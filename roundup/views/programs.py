@@ -38,12 +38,16 @@ import streamlit as st
 from .. import calendars
 from .. import config as C
 from .. import help as page_help
+from .. import access
 from .. import (catalog, data, eqsync, groupsplan, icons, people, planning, readiness, rules, skicover, skidays,
                 skiseason, skisync, twins, ui)
 from ..sources import equestrian, ski
 from .prepare import reader as sf_reader
 
 PAGE = "programs"
+# calendar_view.chip_counts' keys -> the chip names Home's views/chips.py uses.
+_CHIP_NAMES = {readiness.NO_INSTRUCTOR: "no_instructor", readiness.NEEDS: "need_people", "conflict": "conflicts",
+               readiness.UNKNOWN: "staffing_unknown", readiness.READY: "ready"}
 NOON, HALF_PAST = time(12, 0), time(12, 30)
 
 
@@ -188,24 +192,98 @@ def _program_label(key: str, counts: dict[str, int]) -> str:
     return calendars.label(key) + ("" if counts.get(key) else " · empty")
 
 
-def _selector(ctx: ui.Context, cal: str) -> None:
-    """On a phone: one drop-down (a list of programs would fill the screen)."""
+def _programs_for(ctx: ui.Context) -> list[str]:
+    """The programs this role may open on Program schedules, grouped as "My calendars" on Calendar: every one but
+    "other", and for a staff member or volunteer none of _PLANNER_CALS (_may_open). The toolbar's Program picker
+    and the side list both list exactly these."""
+    return [k for keys in calendars.groups().values() for k in keys if k != "other" and _may_open(ctx, k)]
+
+
+# The order a week's worst count is told in (the chips' order): no instructor, needs people, a conflict, staffing
+# unknown; only ready left reads "all ready".
+_WORST_ORDER = ("no_instructor", "need_people", "conflicts", "staffing_unknown")
+
+
+def _week_records(ctx: ui.Context, monday: date) -> list[dict]:
+    """The bookings a program's week board shows by default for this week, every program at once: each booking once
+    (ctx.fold_ski), no staff shifts, nothing cancelled, and a staff member's or volunteer's own time off only."""
+    evs = ctx.fold_ski(ui.in_range(ctx.snap.events, monday, monday + timedelta(days=6)))
+    if evs.empty:
+        return []
+    evs = evs[~evs["event_type"].isin(C.SHIFT_LIKE_TYPES) & (evs["status"] != "cancelled")]
+    return _own_time_off_only(ctx, evs).to_dict("records")
+
+
+def _chip_numbers(records: list[dict], ctx: ui.Context) -> dict[str, int]:
+    """The chips' counts (calendar_view.chip_counts, the Calendar's own) under Home's chip names (views/chips.py):
+    no_instructor, need_people, conflicts, staffing_unknown, ready."""
+    from . import calendar_view as cv
+    got = cv.chip_counts(records, ctx)
+    return {name: int(got.get(key, 0)) for key, name in _CHIP_NAMES.items()}
+
+
+def _worst_words(records: list[dict], ctx: ui.Context) -> str:
+    """A program's worst count for the week, in the chips' words: "✕ 1 needs an instructor", "! 2 need people",
+    "✓ all ready"; "" when nothing on it is a staffed program, "nothing this week" when it holds nothing."""
+    from . import chips
+    if not records:
+        return "nothing this week"
+    n = _chip_numbers(records, ctx)
+    kind = next((k for k in _WORST_ORDER if n.get(k)), "")
+    if kind:
+        return chips.label(kind, n[kind])
+    return "✓ all ready" if n.get("ready") else ""
+
+
+def _program_choice(key: str, words: dict[str, str]) -> str:
+    """A choice in the Program picker: "Recreation · ✕ 1 needs an instructor", "Equestrian · ✓ all ready"."""
+    said = words.get(key, "")
+    return calendars.label(key) + (f" · {said}" if said else "")
+
+
+def _picker_words(ctx: ui.Context, monday: date, keys: list[str]) -> dict[str, str]:
+    """Each program's worst count for the week shown (_worst_words), worked out once per run."""
+    week = _week_records(ctx, monday)
+    return {k: _worst_words([e for e in week if k in (e.get("cals") or ())], ctx) for k in keys}
+
+
+# The program picked, with its count, wraps between words inside the box instead of being cut short.
+PICKER_CSS = """<style>
+.st-key-prog_pick [data-baseweb="select"] > div > div:first-child,
+.st-key-prog_pick [data-baseweb="select"] > div > div:first-child * { white-space: normal !important;
+  overflow: visible !important; text-overflow: clip !important; overflow-wrap: normal; word-break: normal; }
+.st-key-prog_pick [data-baseweb="select"] > div { height: auto !important; min-height: 2.5rem; }
+</style>"""
+
+
+def _program_picker(ctx: ui.Context, cal: str, monday: date | None = None) -> None:
+    """The Program picker: one drop-down of the programs this role may open (_programs_for), each with its worst
+    count for the week shown. In the toolbar on a computer, in place of the side list (so seven days fit across
+    beside the menu at 1366 px); above the page on a phone."""
     if st.session_state.get("prog_pick") != cal:
         st.session_state["prog_pick"] = cal
-    counts = ui.calendar_counts(ctx.snap.events)
-    keys = [k for k in C.CALENDARS if k not in ("other",) and _may_open(ctx, k)]
-    st.selectbox("Program", keys, key="prog_pick", on_change=_picked_cal,
-                 format_func=lambda k: _program_label(k, counts))
+    keys = _programs_for(ctx)
+    words = _picker_words(ctx, monday or _week(ctx), keys)
+    st.selectbox("Program", keys, key="prog_pick", on_change=_picked_cal, label_visibility="collapsed",
+                 format_func=lambda k: _program_choice(k, words), width=340)
+    st.html(PICKER_CSS)
+
+
+def _selector(ctx: ui.Context, cal: str) -> None:
+    """On a phone: one drop-down (a list of programs would fill the screen)."""
+    _program_picker(ctx, cal)
 
 
 def _side_list(ctx: ui.Context, cal: str) -> None:
-    """On a computer: every program down the side, grouped like "My calendars" on Calendar. Each row is
-    one large button with its calendar's color; the program showing is filled and ticked."""
+    """Every program down the side, grouped like "My calendars" on Calendar (the toolbar's Program picker took its
+    place on a computer; the same programs, _programs_for). Each row is one large button with its calendar's color;
+    the program showing is filled and ticked."""
     counts = ui.calendar_counts(ctx.snap.events)
+    allowed = set(_programs_for(ctx))
     st.markdown('<div class="rb-calhead">Programs</div>', unsafe_allow_html=True)
     st.markdown("<p class='rb-pagehint'>Each one is laid out the way its team works.</p>", unsafe_allow_html=True)
     for group, keys in calendars.groups().items():
-        keys = [k for k in keys if k != "other" and _may_open(ctx, k)]
+        keys = [k for k in keys if k in allowed]
         if not keys:
             continue
         st.markdown(f'<div class="rb-calgroup">{html.escape(group)}</div>', unsafe_allow_html=True)
@@ -243,6 +321,8 @@ def _week_bar(ctx: ui.Context, monday: date, cal: str, last: date | None = None)
         ui.name_button("prog_next", f"Next week: {why[0].lower()}{why[1:]}")
     # A row that wraps on a narrow screen (st.columns would stack every button on its own line).
     with st.container(key="prog_toolbar", horizontal=True, vertical_alignment="center", gap="small"):
+        if not ui.is_phone():  # a phone has the picker above the page (_selector)
+            _program_picker(ctx, cal, monday)
         st.button("Today", key="prog_today", on_click=ui.set_day, args=(today,),
                   help=f"Go to the week of {today:%A, %B} {today.day}")
         st.button("", key="prog_prev", on_click=_step, args=(-1,), icon=":material/chevron_left:",
@@ -434,13 +514,6 @@ def _halves(ev) -> list[str]:
     if ev["end"].date() > ev["start"].date() or (e > NOON and (s >= NOON or e > HALF_PAST)):
         out.append("PM")
     return out
-
-
-def _tailor_note(cal: str) -> None:
-    if C.CALENDARS.get(cal, {}).get("view", "week") != "week":
-        return  # it has a view of its own; the week is one of its tabs
-    st.caption(f"{calendars.label(cal)} uses the standard week. If the team keeps its own sheet (as Ski & "
-               "Snowboard does), a view shaped like it can be added.")
 
 
 # ---------------------------------------------------------------------------
@@ -908,7 +981,8 @@ def _ski_week(ctx: ui.Context, days: list[date], today: date) -> None:
                                heading=f"{ctx.staff_name(sid)} · {d:%a %b} {d.day}", ctx=ctx, marks_only=True))
         rows.append((ctx.staff_name(sid), cells))
     st.html(SKI_CSS)
-    _board("Instructor", [_day_head(d, today) for d in days], rows, cls="rb-skiweek")
+    board_fold(days, today, "ski",
+               lambda: _board("Instructor", [_day_head(d, today) for d in days], rows, cls="rb-skiweek rb-fold"))
     st.caption("Each cell reads AM | PM. L = lesson, T = training, S = team or session, + = more than one, "
                "· = on shift with nothing assigned, F = flex (on call), Off = off, — = not scheduled. A mark says "
                "what one of that day's bookings still needs: ✕ an instructor, ! people, ? staffing unknown, "
@@ -1570,8 +1644,26 @@ def view_school(ctx: ui.Context, cal: str, days: list[date], today: date) -> Non
 _EQ_KINDS = {"private": "Private", "group lesson": "Group lesson", "group": "Group", "eal": "EAL"}
 _EQ_STATUS = {"times differ": "⚠︎ Times differ", "only in Outlook": "⚠︎ Only in Outlook",
               "only on the sheet": "ⓘ Only on the sheet", "same": "✔︎ Same"}
+# The same comparison on the Week's cards: a check (ⓘ), never a conflict's ⚠︎.
+_EQ_CHECKS = {"times differ": "ⓘ Times differ", "only in Outlook": "ⓘ Only in Outlook"}
 _ROLE_SHORT = {"Leader": "Leaders", "Sidewalker": "Sidewalkers", "Spotter": "Spotters",
                "Leader shadow": "Shadows", "Sidewalker shadow": "Shadows", "EAL assist": "EAL assists"}
+
+
+def _eq_checks(ctx: ui.Context) -> dict[str, str]:
+    """event id -> "ⓘ Times differ" or "ⓘ Only in Outlook" for the lessons the sheet and the NAC Equestrian Outlook
+    calendar don't agree on (Snapshot.eq_sync), for the Week's cards."""
+    sync = ctx.snap.eq_sync
+    if sync is None or sync.empty:
+        return {}
+    out: dict[str, str] = {}
+    for status, sheet_id, outlook_id in zip(sync["status"], sync["sheet_event_id"], sync["outlook_event_id"]):
+        words = _EQ_CHECKS.get(status)
+        if words:
+            for i in (sheet_id, outlook_id):
+                if isinstance(i, str) and i:
+                    out[i] = words
+    return out
 
 
 def _px(n: int) -> int:
@@ -1698,7 +1790,8 @@ def _eq_horses(ctx: ui.Context, days: list[date], today: date) -> None:
                                   ids=[e["event_id"]], ctx=ctx) for e in hits)
             cells.append(cell)
         rows.append((horse, [*cells, f"<strong>{total}</strong>"]))
-    _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week")
+    board_fold(days, today, "horses",
+               lambda: _board("Horse", [_day_head(d, today) for d in days], rows, totals="Week", cls="rb-fold"))
     st.caption("One row per horse on the session sheet; click a lesson to open it. \"Out\" is a day the horse "
                "rests, sees the vet or farrier, or is retired (Assignments → Horses); ⚠︎ marks a lesson it is "
                "still booked for. A horse in two lessons at once shows on Conflicts. The daily and weekly lesson "
@@ -1936,7 +2029,7 @@ def view_equestrian(ctx: ui.Context, cal: str, days: list[date], today: date) ->
         picked = st.session_state.get("eq_day") or day
         eq_day_sheet(ctx, picked)
     with tabs["Week"]:
-        view_week(ctx, cal, days, today)
+        view_week(ctx, cal, days, today, checks=_eq_checks(ctx))
     with tabs["Horses"]:
         _eq_horses(ctx, days, today)
     if "Volunteer spots" in tabs:  # never a volunteer's (_VOLUNTEER_HIDDEN)
@@ -1989,7 +2082,8 @@ def _lodge_rooms(ctx: ui.Context, days: list[date], today: date) -> None:
         nights.append(sum(1 for _, cells in rows if cells[i]))
     rows.append(("Booked", [f"<strong>{n}</strong> <span class='rb-muted'>of {len(rooms)}</span>" for n in nights],
                  "rb-total"))
-    _board("Lodge room", [f"{_day_head(d, today)} night" for d in days], rows)
+    board_fold(days, today, "lodge",
+               lambda: _board("Lodge room", [f"{_day_head(d, today)} night" for d in days], rows, cls="rb-fold"))
     st.caption("One cell per room per night (who is in the room at 8 PM); a hold or request says so, and ⚠︎ marks "
                "a room with two stays that night. From GoMeddo via Metabase; guest names are never pulled.")
 
@@ -2238,6 +2332,7 @@ def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> No
         summary = rules.staff_week_summary(evs, ctx.snap.staff[ctx.snap.staff["staff_id"].isin(interns)],
                                            weeks=[days[0]])
         hours = {r["staff_id"]: r for r in summary.to_dict("records")}
+        plans = _plans(ctx)  # only the roles that plan see each intern's weekly hours
         recs = evs.to_dict("records")
         rows, duties = [], 0
         for sid in interns:
@@ -2255,16 +2350,21 @@ def view_interns(ctx: ui.Context, cal: str, days: list[date], today: date) -> No
                     out.append(_cell(e["title"], e["cal"], "rb-open" if duty else "",
                                      f"duty · {when}" if duty else when, ids=[e["event_id"]], ctx=ctx))
                 cells.append("".join(out))
+            if not plans:  # a staff member or volunteer: no one's hours (privacy.py)
+                rows.append((ctx.staff_name(sid), cells))
+                continue
             h = hours.get(sid, {})
             limit, worked = h.get("limit"), h.get("hours", 0)
             flag = limit is not None and pd.notna(limit) and worked > limit
             total = (f"<strong>{'⚠︎ ' if flag else ''}{worked:g} h</strong>"
                      + (f" <span class='rb-muted'>of {limit:g}</span>" if limit is not None and pd.notna(limit) else ""))
             rows.append((ctx.staff_name(sid), [*cells, total]))
-        _board("Intern", [_day_head(d, today) for d in days], rows, totals="Hours")
+        board_fold(days, today, "interns", lambda: _board("Intern", [_day_head(d, today) for d in days], rows,
+                                                           totals="Hours" if plans else "", cls="rb-fold"))
         st.caption("Every shift, program and duty each intern is on this week, from any calendar; click one to "
-                   "open it. Duties (administrivia, meetings, trainings) have a dotted edge and say \"duty\". "
-                   "Hours count toward each intern's weekly limit; days off and limits are checked on Conflicts.")
+                   "open it. Duties (administrivia, meetings, trainings) have a dotted edge and say \"duty\"."
+                   + (" Hours count toward each intern's weekly limit; days off and limits are checked on Conflicts."
+                      if plans else ""))
 
 
 def view_vehicles(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
@@ -2356,26 +2456,61 @@ def _plain(text: str) -> str:
     return str(text).replace("*", "").replace("_", " ").replace("[", "(").replace("]", ")").replace("$", "")
 
 
-def _card_label(ev: dict, ctx: ui.Context) -> str:
+def _card_label(ev: dict, ctx: ui.Context, *, vehicles: dict[str, str] | None = None,
+                checks: dict[str, str] | None = None) -> str:
+    """A week card's words, status first, as the Calendar's cards say it: "✕ No instructor · **10:30 AM** Pickleball ·
+    Winter Session 1 · 6 of 8 signed up", "! Needs 1 more staff · **9:00 AM** Archery · Morning Group · Sawyer T.";
+    one status a card, and a conflict beside it ("⚠︎ Conflict", or "⚠︎ Conflict: Bus 05 is double-booked" for a
+    vehicle it rides in), never "Ready" and "Conflict" together. The booking in words (readiness.named_title); who
+    teaches by first name and initial; volunteers counted, never named; sign-ups said as sign-ups. `vehicles`: the
+    vehicle a booking's double-booking is about, by event id (_vehicle_hits); `checks`: a check's words by event id
+    ("ⓘ Times differ", Equestrian's Week). A bare context (no statuses, some tests') gives the time and title only."""
     # The time holds together ("10:30 AM", "All day"): a narrow day wraps the label between words only.
     when = "All day" if ev["all_day"] else rules.fmt_time(ev["start"])
-    bits = [f"**{when.replace(' ', NBSP)}** {_plain(ev['title'])}"]
+    head = f"**{when.replace(' ', NBSP)}**"
     if ev["status"] != "confirmed":
-        bits[0] = f"{ui.status_text(ev['status'])} · {bits[0]}"
-    seen = ui.glance(ev, ctx, style="md")  # icons in Streamlit's own syntax; short names need no escaping
-    if seen:
-        bits.append(seen)
-    short = _staff_gap(ev, ctx)
-    if short:
-        bits.append(short)
-    return " · ".join(bits)
+        head = f"{ui.status_text(ev['status'])} · {head}"
+    if not callable(getattr(ctx, "status", None)):
+        return f"{head} {_plain(ev['title'])}"
+    st_ = ctx.status(ev)
+    bits = readiness.card_bits(ev, ui.who(ev, ctx), st_, vol_names=False, roster=getattr(ctx, "roster", None),
+                               named=True)
+    title, rest = bits[0], bits[1:]
+    if st_.applies and rest:
+        rest = rest[1:]  # the status: said first, below
+    rest = [_signed_up(b) for b in rest]
+    eid = ev.get("event_id")
+    veh = (vehicles or {}).get(eid, "")
+    conflict = bool(veh) or eid in (getattr(ctx, "conflict_ids", None) or set())
+    lead = []
+    if st_.applies and not (conflict and st_.key == readiness.READY):
+        lead.append(st_.chip)
+    gap = "" if st_.rule_id == "need_staff" else _staff_gap(ev, ctx)
+    tail = [gap] if gap else []
+    if conflict:
+        tail.append(f"\u26a0\ufe0e Conflict: {veh} is double-booked" if veh else "\u26a0\ufe0e Conflict")
+    if (checks or {}).get(eid):
+        tail.append(checks[eid])
+    if ui.changes(ctx, ev):
+        tail.append(ui.CHANGED_LABEL)
+    return " · ".join([*(_plain(x) for x in lead), f"{head} {_plain(title)}", *(_plain(x) for x in [*rest, *tail])])
+
+
+_BARE_SIGNUPS = re.compile(r"(\d+ of \d+)( \+\d+ waitlist)?")
+
+
+def _signed_up(bit: str) -> str:
+    """A booking's sign-ups say what they count: "6 of 8" -> "6 of 8 signed up" ("+2 waitlist" kept after it)."""
+    found = _BARE_SIGNUPS.fullmatch(bit)
+    return f"{found.group(1)} signed up{found.group(2) or ''}" if found else bit
 
 
 def _staff_gap(ev: dict, ctx) -> str:
-    """"⚠︎ 1 of 3 staff" when Salesforce expects more staff than a booking has: its own numbers, or, on a row
-    that shows a Salesforce twin, the twin's, counting who teaches on the row (twins.staff_short)."""
+    """"! Needs 1 more staff" when Salesforce expects more staff than a booking has: its own numbers, or, on a row
+    that shows a Salesforce twin, the twin's, counting who teaches on the row (twins.staff_short). Orange means it
+    needs people (⚠︎ is only a conflict)."""
     if pd.notna(ev["staff_expected"]) and pd.notna(ev["staff_assigned"]) and ev["staff_assigned"] < ev["staff_expected"]:
-        return f"⚠︎ {int(ev['staff_assigned'])} of {int(ev['staff_expected'])} staff"
+        return _more_staff(int(ev["staff_expected"]) - int(ev["staff_assigned"]))
     hidden = (getattr(ctx, "twin_pairs", None) or {}).get(ev.get("event_id"), ())
     if not hidden:
         return ""
@@ -2384,9 +2519,29 @@ def _staff_gap(ev: dict, ctx) -> str:
     for twin in (by_id[h] for h in hidden if h in by_id):
         short = twins.staff_short(twin, teaching)
         if short:
-            expected = int(twin["staff_expected"])
-            return f"⚠︎ {expected - short} of {expected} staff"
+            return _more_staff(int(short))
     return ""
+
+
+def _more_staff(n: int) -> str:
+    return f"! Needs {n} more staff"
+
+
+def _vehicle_hits(ctx: ui.Context, records: list[dict]) -> dict[str, str]:
+    """event id -> the vehicle ("Bus 05") an open double-booking is about, for each booking on the board that is in
+    the hit or rides on a vehicle trip that is (rules.same_trip): the program's own card says it."""
+    v = ui.active_violations(ctx)
+    if v is None or v.empty:
+        return {}
+    v = v[v["rule_id"] == "vehicle_double_booked"]
+    out: dict[str, str] = {}
+    by_id = ctx.by_id
+    for subject, ids in zip(v["subject"], v["event_ids"]):
+        trips = [by_id[i] for i in ids if i in by_id and by_id[i].get("event_type") == "vehicle"]
+        for e in records:
+            if e["event_id"] in ids or any(rules.same_trip(t, e) for t in trips):
+                out.setdefault(e["event_id"], str(subject))
+    return out
 
 
 def _flag(status: str) -> str:
@@ -2394,42 +2549,307 @@ def _flag(status: str) -> str:
 
 
 NBSP = "\u00a0"
-# The week, day by day. Each day keeps at least 9rem (a card's words never break inside a word): seven across
-# when they fit, else four then three, two a row, or one under another on a narrow phone. Things running
-# this week are tiles of one height a row. Scoped to the board (st-key-rb_week), and !important where
+# The week, day by day. Each day keeps at least 7.5rem (a card's words never break inside a word): seven across
+# when they fit (1366 px beside the menu), else four then three, two a row, or one under another on a narrow phone.
+# Things running this week are tiles of one height a row. Scoped to the board (st-key-rb_week), and !important where
 # Streamlit's own column sizes or the app's button labels would win.
-WEEK_CSS = """<style>
-.st-key-rb_week_days { container-type: inline-size; }
-.st-key-rb_week_days [data-testid="stHorizontalBlock"] { display: grid !important;
-  grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1rem .5rem !important; }
-.st-key-rb_week_days [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { width: auto !important;
-  min-width: 0 !important; max-width: none !important; flex: none !important; }
-@container (max-width: 66rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
-  grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container (max-width: 37.5rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 18.5rem) { .st-key-rb_week_days [data-testid="stHorizontalBlock"] {
-  grid-template-columns: minmax(0, 1fr); } }
-.st-key-rb_week .rb-dayhead { flex-wrap: wrap; row-gap: 0; }
-.st-key-rb_week .rb-dayhead .rb-muted, .st-key-rb_week .rb-empty { white-space: nowrap; }
+WEEK_7_REM, WEEK_4_REM, WEEK_2_REM = 55.5, 37.5, 18.5  # the widths (in rem, so text-sized) under which fewer fit
+WEEK_CSS = f"""<style>
+.st-key-rb_week_days {{ container-type: inline-size; }}
+.st-key-rb_week_days [data-testid="stHorizontalBlock"] {{ display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1rem .5rem !important; }}
+.st-key-rb_week_days [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{ width: auto !important;
+  min-width: 0 !important; max-width: none !important; flex: none !important; }}
+@container (max-width: {WEEK_7_REM}rem) {{ .st-key-rb_week_days [data-testid="stHorizontalBlock"] {{
+  grid-template-columns: repeat(4, minmax(0, 1fr)); }} }}
+@container (max-width: {WEEK_4_REM}rem) {{ .st-key-rb_week_days [data-testid="stHorizontalBlock"] {{
+  grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+@container (max-width: {WEEK_2_REM}rem) {{ .st-key-rb_week_days [data-testid="stHorizontalBlock"] {{
+  grid-template-columns: minmax(0, 1fr); }} }}
+.st-key-rb_week .rb-dayhead {{ flex-wrap: wrap; row-gap: 0; }}
+.st-key-rb_week .rb-dayhead .rb-muted, .st-key-rb_week .rb-empty {{ white-space: nowrap; }}
 .st-key-rb_week [class*="st-key-evb-"] [data-testid="stButton"] button p,
-.st-key-rb_week [class*="st-key-evb-"] button [data-testid="stMarkdownContainer"] p {
-  overflow-wrap: normal !important; word-break: normal !important; hyphens: manual !important; }
-.st-key-rb_week_span { display: grid !important; gap: .5rem !important; align-items: stretch;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
-.st-key-rb_week_span > div { width: auto !important; min-width: 0 !important; margin: 0 !important; height: 100%; }
+.st-key-rb_week [class*="st-key-evb-"] button [data-testid="stMarkdownContainer"] p {{
+  overflow-wrap: normal !important; word-break: normal !important; hyphens: manual !important; }}
+.st-key-rb_week_span {{ display: grid !important; gap: .5rem !important; align-items: stretch;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }}
+.st-key-rb_week_span > div {{ width: auto !important; min-width: 0 !important; margin: 0 !important; height: 100%; }}
 .st-key-rb_week_span [data-testid="stButton"], .st-key-rb_week_span [data-testid="stButton"] > div,
-.st-key-rb_week_span [data-testid="stButton"] button { height: 100%; }
+.st-key-rb_week_span [data-testid="stButton"] button {{ height: 100%; }}
+.st-key-rb_week .rb-wkhead {{ padding: .15rem .3rem .25rem; border-radius: 6px; border: 2px solid transparent; }}
+.st-key-rb_week .rb-wkhead.rb-wk-today {{ border-color: var(--rb-heading); }}
+.st-key-rb_week .rb-wkhead .rb-dayhead {{ border-bottom: none; }}
+.st-key-rb_week .rb-wk-today .rb-dayhead {{ color: var(--rb-heading); }}
+.st-key-rb_week .rb-dayline {{ font-size: .78rem; line-height: 1.35; color: var(--rb-muted); white-space: normal;
+  overflow-wrap: normal; word-break: normal; }}
+.st-key-prog_chips_row p.rb-chips-head, .st-key-prog_need_strip p.rb-chips-head {{ margin: 0; font-weight: 700;
+  color: var(--rb-heading); white-space: nowrap; }}
+.st-key-prog_need_strip button p {{ white-space: normal !important; overflow-wrap: normal; word-break: normal;
+  text-align: left; }}
+[class*="st-key-prog_early_"] button {{ min-height: 0 !important; }}
 </style>"""
 
 
-def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = ()) -> None:
+def view_week(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...] = (), *,
+              checks: dict[str, str] | None = None) -> None:
     st.html(WEEK_CSS)
     with st.container(key="rb_week"):
-        _week_board(ctx, cal, days, today, sources)
+        _week_board(ctx, cal, days, today, sources, checks=checks)
 
 
-def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...]) -> None:
+# ---------------------------------------------------------------------------
+# Today on the first screen: the days before today's row fold away
+# ---------------------------------------------------------------------------
+EARLY_KEY = "prog_early"  # this session's "Earlier this week · Show" (one choice for every board)
+
+
+def _toggle_early() -> None:
+    st.session_state[EARLY_KEY] = not st.session_state.get(EARLY_KEY, False)
+
+
+def _days_said(first: date, last: date) -> str:
+    return f"{first:%a}" if first == last else f"{first:%a}\u2013{last:%a}"
+
+
+def early_label(days: list[date], upto: int, shown: bool) -> str:
+    """"Earlier this week (Mon–Thu) · Show" (or "· Hide" once shown): the days before today's row."""
+    return f"Earlier this week ({_days_said(days[0], days[upto - 1])}) · {'Hide' if shown else 'Show'}"
+
+
+def fold_rows(days: list[date], today: date) -> dict[int, int]:
+    """Days to a row (4, 2 or 1, as WEEK_CSS lays a week out when seven don't fit) -> how many days come before
+    the row that holds today. Only this week folds (a week other than this one shows every day); a layout whose
+    first row holds today folds nothing, so it isn't listed."""
+    if today not in days:
+        return {}
+    t = days.index(today)
+    return {n: (t // n) * n for n in (4, 2, 1) if (t // n) * n}
+
+
+def _fold_week(days: list[date], today: date) -> None:
+    """The week's grid when seven days don't fit one row: the rows start with the row that holds today, and the
+    days before it fold under one quiet toggle, remembered for the session. Which row holds today depends on the
+    room the grid has (WEEK_CSS's container queries), so each layout has its own toggle and rule, and only the one
+    for the room there is shows. Days keep their order inside each row."""
+    rows = fold_rows(days, today)
+    if not rows:
+        return
+    shown = bool(st.session_state.get(EARLY_KEY))
+    ranges = {4: f"({WEEK_4_REM}rem < width <= {WEEK_7_REM}rem)", 2: f"({WEEK_2_REM}rem < width <= {WEEK_4_REM}rem)",
+              1: f"(width <= {WEEK_2_REM}rem)"}
+    css = []
+    for n, upto in rows.items():
+        st.button(early_label(days, upto, shown), key=f"prog_early_{n}", type="tertiary", on_click=_toggle_early,
+                  icon=":material/expand_less:" if shown else ":material/expand_more:")
+        css.append(f".st-key-prog_early_{n} {{ display: none !important; }}")
+        hide = ("" if shown else f" .st-key-rb_week_days [data-testid=\"stHorizontalBlock\"] > "
+                f"[data-testid=\"stColumn\"]:nth-child(-n+{upto}) {{ display: none !important; }}")
+        css.append(f"@container {ranges[n]} {{ .st-key-prog_early_{n} {{ display: block !important; }}{hide} }}")
+    st.html("<style>" + "\n".join(css) + "</style>")
+
+
+# How wide (in rem, so text-sized) each board of seven day columns must be to show its whole week without scrolling
+# sideways; narrower, the days before today fold (board_fold).
+BOARD_FITS_REM = {"interns": 72, "lodge": 56, "ski": 56, "horses": 56}
+
+
+def board_fold(days: list[date], today: date, key: str, draw=None) -> None:
+    """A program board of seven day columns (Lodge, Interns, the ski Week), drawn by `draw` in a box of its own: where
+    the box is too narrow for the whole week (BOARD_FITS_REM; a phone, where each row is a card of its days, or larger
+    text), the days before today fold under the same toggle as the week's, so today is on the first screen. Today's
+    column is marked in navy at any width. Only this week; a week other than this one shows every day."""
+    box = f"rb_foldbox_{key}"
+    with st.container(key=box):
+        if today in days:
+            _board_fold_parts(days, today, key, box)
+        if draw is not None:
+            draw()
+
+
+def _board_fold_parts(days: list[date], today: date, key: str, box: str) -> None:
+    t = days.index(today)
+    scope = f".st-key-{box}"
+    css = [f"{scope} {{ container-type: inline-size; }}",
+           f"{scope} .rb-board thead th:nth-child({t + 2}) {{ color: var(--rb-heading) !important; "
+           f"box-shadow: inset 0 -3px 0 var(--rb-heading); }}",
+           f"{scope} .rb-board tbody tr > td:nth-child({t + 2})::before {{ color: var(--rb-heading) !important; }}"]
+    if t:
+        shown = bool(st.session_state.get(EARLY_KEY))
+        k = f"prog_early_b_{key}"
+        st.button(early_label(days, t, shown), key=k, type="tertiary", on_click=_toggle_early,
+                  icon=":material/expand_less:" if shown else ":material/expand_more:")
+        css.append(f".st-key-{k} {{ display: none !important; }}")
+        hide = ("" if shown else f" {scope} .rb-board thead th:nth-child(-n+{t + 1}):not(:first-child), "
+                f"{scope} .rb-board tbody tr:not(.rb-section) > td:nth-child(-n+{t + 1}) {{ display: none !important; }}")
+        css.append(f"@container (max-width: {BOARD_FITS_REM.get(key, 56)}rem) {{ .st-key-{k} {{ display: block "
+                   f"!important; }}{hide} }}")
+    st.html("<style>" + "\n".join(css) + "</style>")
+
+
+# ---------------------------------------------------------------------------
+# The chips, the strip, the days
+# ---------------------------------------------------------------------------
+CHIPS_KEY, SHOW_KEY = "prog_chips", "prog_show"
+
+
+def _picked_chips() -> None:
+    st.session_state[SHOW_KEY] = list(st.session_state.get(f"{CHIPS_KEY}_pick") or [])
+
+
+def _show_all_chips() -> None:
+    st.session_state[SHOW_KEY] = []
+
+
+def _week_chips(ctx: ui.Context, records: list[dict], cal: str, days: list[date], today: date) -> set[str]:
+    """The chips row under the toolbar: "This week:" then a chip per count above 0 (calendar_view.chip_counts' counts,
+    in Home's chips' words, order and look: chips.label, chips.ORDER, chips.css), and "Show all" once some are
+    picked. Picking chips keeps only their cards on the board (session key prog_show); a zero is quiet and can't be
+    picked. Returns the calendar_view chip keys picked (calendar_view.only filters by them)."""
+    from . import chips
+    order = getattr(chips, "ORDER", chips.KINDS)
+    paint = getattr(chips, "css", None) or chips._css
+    n = _chip_numbers(records, ctx)
+    kinds = [k for k in order if n.get(k)]
+    if st.session_state.get(f"{SHOW_KEY}_for") != cal:  # another program starts with nothing picked
+        st.session_state[f"{SHOW_KEY}_for"] = cal
+        st.session_state[SHOW_KEY] = []
+    picked = [k for k in (st.session_state.get(SHOW_KEY) or []) if k in kinds]
+    st.session_state[SHOW_KEY] = picked
+    st.session_state[f"{CHIPS_KEY}_pick"] = list(picked)  # the chips start from the remembered choice
+    said = "This week:" if today in days else f"Week of {days[0]:%b} {days[0].day}:"
+    with st.container(key="prog_chips_row", horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown(f"<p class='rb-chips-head'>{html.escape(said)}</p>", unsafe_allow_html=True, width="content")
+        if kinds:
+            st.pills("Show only", kinds, selection_mode="multi", key=f"{CHIPS_KEY}_pick", on_change=_picked_chips,
+                     format_func=lambda k: chips.label(k, n[k]), label_visibility="collapsed")
+            if picked:
+                st.button("Show all", key="prog_show_all", type="tertiary", on_click=_show_all_chips,
+                          icon=":material/close:", help="Show every card again")
+        else:
+            st.markdown("<p class='rb-muted' style='margin:0'>nothing that needs staff</p>", unsafe_allow_html=True,
+                        width="content")
+    if kinds:
+        st.html(paint(CHIPS_KEY, kinds))
+    return {key for key, name in _CHIP_NAMES.items() if name in picked}
+
+
+def _find_someone(event_id: str) -> None:
+    """Find someone on the strip: Fill this booking (fill.open_fill), else the Assign pop-up it grew from."""
+    from . import assign, fill
+    opener = getattr(fill, "open_fill", None)
+    if callable(opener):
+        opener(event_id, "staff", page=PAGE)
+    else:
+        assign._open_assign(event_id, "staff", page=PAGE)
+
+
+STRIP_MOST = 6  # bookings named on the needs-an-instructor strip before "+ N more"
+
+
+def _needs_strip(ctx: ui.Context, records: list[dict], today: date) -> None:
+    """"✕ Needs an instructor:" and a button per booking this week still to come that nobody teaches ("Pickleball ·
+    Winter Session 1, Tue 10:30 AM · Find someone"), which opens Fill this booking for a role that assigns, else its
+    Details. Nothing when every booking has someone."""
+    from ..todo import now_for
+    now = pd.Timestamp(now_for(ctx.snap.mode, today))
+    need = sorted((e for e in records if e["status"] != "cancelled" and pd.Timestamp(e["end"]) > now
+                   and ctx.status(e).applies and ctx.status(e).key == readiness.NO_INSTRUCTOR),
+                  key=lambda e: e["start"])
+    if not need:
+        return
+    assigns = ctx.can("assignments") and getattr(ctx, "store", None) is not None
+    with st.container(key="prog_need_strip", horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown("<p class='rb-chips-head'>✕ Needs an instructor:</p>", unsafe_allow_html=True, width="content")
+        for e in need[:STRIP_MOST]:
+            start = pd.Timestamp(e["start"])
+            when = f"{start:%a}" + ("" if e["all_day"] else f" {rules.fmt_time(start)}")
+            what = f"{readiness.named_title(e)}, {when}"
+            key = f"prog_find_{ui.wkey(e['event_id'])}"
+            if assigns:
+                st.button(_plain(f"{what} · Find someone"), key=key, on_click=_find_someone, args=(e["event_id"],))
+            else:
+                st.button(_plain(what), key=key, on_click=ui.open_details, args=([e["event_id"]], PAGE))
+        if len(need) > STRIP_MOST:
+            st.markdown(f"<p class='rb-muted' style='margin:0'>+ {len(need) - STRIP_MOST} more: pick the ✕ chip to "
+                        "see them all</p>", unsafe_allow_html=True, width="content")
+
+
+_LEVEL_MARK = {"red": "✕", "orange": "!", "conflict": "\u26a0\ufe0e", "ok": "✓"}
+
+
+def _day_line_words(line, count: int) -> str:
+    """The line under a day's name ("6 lessons · ✕ 1 needs an instructor", "✓ All ready"), each mark held to its
+    number and first word; a day of other bookings only counts them."""
+    from . import calendar_view as cv
+    parts = line.parts() if line is not None else []
+    if not parts:
+        return ui.plural(count, "booking") if count else ""
+    glue = getattr(cv, "_glued", lambda p: p)
+    return " · ".join(glue(p) for p in parts)
+
+
+def _day_heading(d: date, today: date, line, count: int) -> str:
+    """A day's header: the day ("Tue Dec 22") over its summary; today's outlined in navy (never orange)."""
+    cls = "rb-wkhead rb-wk-today" if d == today else "rb-wkhead"
+    said = "<span class='rb-sr'>, today</span>" if d == today else ""
+    words = _day_line_words(line, count)
+    under = f"<div class='rb-dayline'>{html.escape(words)}</div>" if words else ""
+    return (f"<div class='{cls}'><div class='rb-dayhead'>{d:%a} {d:%b}{NBSP}<b>{d.day}</b>{said}</div>"
+            f"{under}</div>")
+
+
+def _set_week_day() -> None:
+    picked = st.session_state.get("prog_wk_day")
+    if picked:
+        ui.set_day(picked)
+
+
+def _phone_day(ctx: ui.Context, days: list[date], today: date, lines: dict) -> date:
+    """On a phone, one day at a time: seven day buttons across, each with its worst mark ("✕ Tue"), the shared day
+    picked (today, when it is in the week). Returns the day to draw."""
+    shared = ui.current_day(ctx)
+    day = shared if shared in days else (today if today in days else days[0])
+    if st.session_state.get("prog_wk_day") != day:
+        st.session_state["prog_wk_day"] = day
+
+    def said(d: date) -> str:
+        mark = _LEVEL_MARK.get(getattr(lines.get(d), "level", ""), "")
+        return f"{mark}{NBSP}{d:%a}" if mark else f"{d:%a}"
+
+    st.segmented_control("Day", days, key="prog_wk_day", required=True, label_visibility="collapsed",
+                         on_change=_set_week_day, format_func=said)
+    return st.session_state.get("prog_wk_day") or day
+
+
+def _cards(ctx: ui.Context, day: pd.DataFrame, d: date, vehicles: dict[str, str], checks: dict[str, str] | None) -> None:
+    if day.empty:
+        st.markdown("<div class='rb-muted rb-empty'>Nothing</div>", unsafe_allow_html=True)
+    for ev in day.head(40).to_dict("records"):
+        home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
+        # The note lines as Details shows them (people.shown_notes): nobody who said they can't make it is
+        # named back on, and volunteers only where they may be named.
+        notes = people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
+        conflict = ev["event_id"] in ctx.conflict_ids or ev["event_id"] in vehicles
+        st.button(_card_label(ev, ctx, vehicles=vehicles, checks=checks),
+                  key=f"evb-{home}-{_flag(ev['status'])}-{ui.status_flag(ctx.status(ev), conflict)}-"
+                      f"{ui.wkey(d, ev['event_id'])}",
+                  on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch",
+                  help=" · ".join(x for x in [ev["title"], ev["location"], notes] if x))
+    if len(day) > 40:
+        st.caption(f"+{len(day) - 40} more: see Calendar.")
+
+
+def _week_switches(cal: str) -> tuple[bool, bool]:
+    """Include staff shifts, Include cancelled: a row that wraps, each switch keeping its whole label."""
+    with st.container(key="rb_week_toggles", horizontal=True, gap="medium", vertical_alignment="center"):
+        shifts = st.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
+        cancelled = st.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
+    return shifts, cancelled
+
+
+def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, sources: tuple[str, ...], *,
+                checks: dict[str, str] | None = None) -> None:
+    from . import calendar_view as cv
     # Each booking once: a Salesforce class on the session that staffs it, with its sign-ups (ui.Context.fold_ski).
     evs = ctx.fold_ski(ui.in_range(ctx.snap.events, days[0], days[-1]))
     # astype(bool): an empty week's mask would otherwise be read as a list of columns
@@ -2437,57 +2857,70 @@ def _week_board(ctx: ui.Context, cal: str, days: list[date], today: date, source
     if sources:
         evs = evs[evs["source"].isin(sources)]
     evs = _own_time_off_only(ctx, evs)  # a staff member or volunteer: their own time off only
-    # A row that wraps: each switch keeps its whole label, side by side when they fit.
-    with st.container(key="rb_week_toggles", horizontal=True, gap="medium", vertical_alignment="center"):
-        show_shifts = st.toggle("Include staff shifts", key=f"prog_shifts_{cal}", value=False)
-        show_cancelled = st.toggle("Include cancelled", key=f"prog_cancelled_{cal}", value=False)
+    phone = ui.is_phone()
+    if phone:  # the switches go under the day's cards, so the first card is on the first screen (_week_switches)
+        show_shifts = bool(st.session_state.get(f"prog_shifts_{cal}", False))
+        show_cancelled = bool(st.session_state.get(f"prog_cancelled_{cal}", False))
+    else:
+        show_shifts, show_cancelled = _week_switches(cal)
     if not show_shifts:
         evs = evs[~evs["event_type"].isin(C.SHIFT_LIKE_TYPES)]
     if not show_cancelled:
         evs = evs[evs["status"] != "cancelled"]
     if evs.empty:
         st.info(f"Nothing on {calendars.label(cal)} this week.")
-        _tailor_note(cal)
+        if phone:
+            _week_switches(cal)
         return
-    # Things that run for days (a 9-week session, an intern week) show once, above the days.
-    span = evs[(evs["end"] - evs["start"]) > pd.Timedelta(hours=24)].sort_values("start")
     week_all = evs
+    records = week_all.to_dict("records")
+    picked = _week_chips(ctx, records, cal, days, today)
+    if not phone:  # on a phone the strip goes under the day's cards, so the first card is on the first screen
+        _needs_strip(ctx, records, today)
+    vehicles = _vehicle_hits(ctx, records)
+    # Things that run for days (a 9-week session, an intern week) show once, above the days: each day's line counts
+    # the cards under it.
+    long = (week_all["end"] - week_all["start"]) > pd.Timedelta(hours=24)
+    by_day = week_all[~long]
+    lines = cv.day_lines(by_day.to_dict("records"), days[0], days[-1], ctx)
+    evs = cv.only(evs, picked, ctx)  # the chips picked: only their cards
+    span = evs[(evs["end"] - evs["start"]) > pd.Timedelta(hours=24)].sort_values("start")
     evs = evs[~evs["event_id"].isin(span["event_id"])]
-    if not span.empty:
-        st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
-        with st.container(key="rb_week_span"):
-            for ev in span.head(12).to_dict("records"):
-                last = (ev["end"] - pd.Timedelta(seconds=1)).date()
-                label = (f"**{ev['start']:%b}{NBSP}{ev['start'].day}{NBSP}– {last:%b}{NBSP}{last.day}** "
-                         f"{_plain(ev['title'])}")
-                home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
-                st.button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
-                          on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
-        if len(span) > 12:
-            st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
-    with st.container(key="rb_week_days"):
-        cols = st.columns(7, gap="small")
-    for col, d in zip(cols, days):
-        day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
-        with col:
-            cls = "rb-dayhead rb-is-today" if d == today else "rb-dayhead"
-            st.markdown(f"<div class='{cls}'>{d:%a} <b>{d.day}</b>"
-                        f"<span class='rb-muted'>{len(day) if len(day) else ''}</span></div>", unsafe_allow_html=True)
-            if day.empty:
-                st.markdown("<div class='rb-muted rb-empty'>Nothing</div>", unsafe_allow_html=True)
-            for ev in day.head(40).to_dict("records"):
-                home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
-                # The note lines as Details shows them (people.shown_notes): nobody who said they can't make it is
-                # named back on, and volunteers only where they may be named.
-                notes = people.shown_notes(ev, ctx.roster, ctx.volunteer_names_ok, plans=ctx.plans)
-                st.button(_card_label(ev, ctx), key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey(d, ev['event_id'])}",
-                          on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch",
-                          help=" · ".join(x for x in [ev["title"], ev["location"], notes] if x))
-            if len(day) > 40:
-                st.caption(f"+{len(day) - 40} more: see Calendar.")
-    st.caption(f"Click a card for details. Who: {people.LEGEND_MD}. Striped with a dashed outline = on hold or "
-               "requested. ⚠︎ = fewer staff than expected.")
-    _tailor_note(cal)
+    def running() -> None:  # things that run for days: above the days on a computer, under the day on a phone
+        if not span.empty:
+            st.markdown("<div class='rb-allday-label'>Running this week</div>", unsafe_allow_html=True)
+            with st.container(key="rb_week_span"):
+                for ev in span.head(12).to_dict("records"):
+                    last = (ev["end"] - pd.Timedelta(seconds=1)).date()
+                    label = (f"**{ev['start']:%b}{NBSP}{ev['start'].day}{NBSP}– {last:%b}{NBSP}{last.day}** "
+                             f"{_plain(readiness.named_title(ev))}")
+                    home = ev["cal"] if ev["cal"] in C.CALENDARS else "other"
+                    st.button(label, key=f"evb-{home}-{_flag(ev['status'])}-{ui.wkey('span', ev['event_id'])}",
+                              on_click=ui.open_details, args=([ev["event_id"]], PAGE), width="stretch")
+            if len(span) > 12:
+                st.caption(f"+{len(span) - 12} more running this week: see Calendar, or download the week below.")
+
+    if not phone:
+        running()
+    counts = {d: len(ui.on_day(by_day, d)) for d in days}
+    if ui.is_phone():
+        d = _phone_day(ctx, days, today, lines)
+        with st.container(key="rb_week_day"):
+            st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
+            _cards(ctx, ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True]), d, vehicles,
+                   checks)
+        _needs_strip(ctx, records, today)
+        running()
+        _week_switches(cal)
+    else:
+        with st.container(key="rb_week_days"):
+            _fold_week(days, today)
+            cols = st.columns(7, gap="small")
+        for col, d in zip(cols, days):
+            day = ui.on_day(evs, d).sort_values(["all_day", "start"], ascending=[False, True])
+            with col:
+                st.markdown(_day_heading(d, today, lines.get(d), counts[d]), unsafe_allow_html=True)
+                _cards(ctx, day, d, vehicles, checks)
     with st.expander("Download this week", icon=":material/download:"):
         ui.downloads(week_all.sort_values("start"), ctx, f"{cal}-{days[0]:%Y%m%d}", key=f"prog-{cal}")
 
@@ -2501,9 +2934,7 @@ def render(ctx: ui.Context) -> None:
     cal = _current_cal(ctx)
     phone = ui.is_phone()
     ui.board_clicks(PAGE)
-    if phone:
-        st.markdown("<p class='rb-pagehint'>Pick a program. Each one is laid out the way its team works.</p>",
-                    unsafe_allow_html=True)
+    if phone:  # the picker first; the week's own toolbar follows (today's cards stay on the first screen)
         _selector(ctx, cal)
     today = ui.today(ctx)
     vkey = C.CALENDARS[cal].get("view", "week")
@@ -2511,17 +2942,15 @@ def render(ctx: ui.Context) -> None:
     view = VIEWS[vkey]
     if view is view_school:  # a term, not a week: the program's name as the title, Help beside it
         days = []
+        if not phone:
+            _program_picker(ctx, cal)
         with page_help.title_row("prog_term_title"):  # styled as prog_title, but no toolbar to sit above
             page_help.title_beside(PAGE, _page_name(cal), calendars.label(cal))
     else:
         days = _week_bar(ctx, _week(ctx), cal, _data_end(ctx, vkey))
-    if phone:
-        main = st.container()
-    else:
-        # Like Calendar: the list of programs down the side, the schedule beside it.
-        rail, main = st.columns([1.05, 4], gap="medium")
-        with rail:
-            _side_list(ctx, cal)
+    # The schedule takes the page's whole width: on a computer the Program picker sits in the toolbar (_week_bar), so
+    # a week has seven days across beside the menu at 1366 px.
+    main = st.container()
     with main:
         if days:  # a week that reaches past where this program's data stops says so, once
             _stops_note(data.where_data_stops(ctx.snap, _VIEW_SOURCES.get(vkey, ()), days[-1]))
