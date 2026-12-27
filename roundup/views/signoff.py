@@ -7,9 +7,12 @@ bookings", signoffs.count_words) for a role with the "sign_off" right (only the 
 has it; anyone else gets nothing): on the volunteer team's Home (views/team_home.py), first under the toolbar, and
 on Open needs' Volunteers tab. It lists signoffs.to_sign_off: every ask a program manager or Leadership made that
 still waits, and Roundup's own suggestions (spots short within needs.soon_days() days that nobody has offered yet),
-soonest first under day headings. Each row is a ui.decision_row:
+soonest first under day headings. Each row is a ui.decision_row: the booking in words, its seats (the coverage
+board's look, team_home.seats_html: '2 of 3'), its time and who asked (signoffs.asker_words: 'Asked by the Equestrian
+program manager', 'Roundup: short within 3 days'); on a phone, a card with a full-width Approve.
 
-- Approve: the spot goes to every volunteer free then (store.Store.sign_off), at the top of their Home.
+- Approve: 'Approve: offer to 12 volunteers' (free_ids' count; 'Approve: no volunteer is free then' can't be
+  pressed): the spot goes to every volunteer free then (store.Store.sign_off), at the top of their Home.
 - Decline, on an ask only: the team's no (store.Store.decline_ask); the asker reads it on Home.
 - Not now: set aside until tomorrow (store.Store.set_aside).
 
@@ -38,6 +41,14 @@ HOME_SHOWN = 5  # rows on Home; the Volunteers tab on Open needs lists them all
 WINDOW_DAYS = 14  # the spots looked at, as Open needs' Volunteers tab looks at them (asks reach no further)
 ASKERS = {"Program manager": "Asked by a program manager", "Leadership": "Asked by Leadership"}
 SEEN = "_rb_signoff_seen"  # each row's place (its time) from the last run, so an answered row keeps it
+# The seats sit on their own line between the title and the time (the coverage board's look, team_home.seats_html);
+# on a phone each spot is a card.
+CSS = """
+.rb-signoff-seats .rb-seats-row { margin:.2rem 0; }
+@media (max-width: 640px) {
+  [class*="st-key-rb_signoff_"] { border:1px solid var(--rb-border); border-radius:8px; padding:.5rem .7rem; }
+}
+"""
 
 
 def _list(key: str) -> str:
@@ -92,26 +103,55 @@ def free_words(n: int) -> str:
 
 
 def asker_words(row: dict, soon: int) -> str:
-    """Who asked, as a role ('Asked by a program manager'), or why Roundup lists it ('Short within 3 days')."""
+    """Who asked, as a role ('Asked by a program manager'), or why Roundup lists it ('Short within 3 days'). Kept for
+    older callers: the rows say it as signoffs.asker_words does ('Asked by the Equestrian program manager')."""
     role = str(row.get("asked_by_role") or "")
     if not role:
         return f"Short within {ui.plural(soon, 'day')}"
     return ASKERS.get(role, f"Asked by {role}")
 
 
+def seats_of(ctx: ui.Context, row: dict, ev) -> tuple[int, int]:
+    """(the volunteers on it, the seats it has in all), as the coverage board counts them (seats.rows): the
+    volunteers its cards count, and the spots still open (at least the spots asked for)."""
+    from .. import seats
+    have = seats._have(ev, ctx.roster)
+    return have, have + max(int(offers.still_needed(ev, signoffs.KIND)), int(row.get("spots") or 1))
+
+
+def _title(ev) -> str:
+    """The booking in words, as Home's pictures name it (readiness.named_title: "Archery · Morning Group")."""
+    from .. import readiness
+    named = getattr(readiness, "named_title", None)
+    return str(named(ev)) if named is not None else str(ev["title"])
+
+
 def row_html(ctx: ui.Context, row: dict, ev, n_free: int, soon: int) -> str:
-    """One spot's words: '! Urgent', the title, then its time, program, spots, how many volunteers are free then and
-    who asked. HTML; it wraps between words (ui.keep_together keeps a time whole)."""
-    parts = [_time(ev), str(ev.get("department") or ""), ui.plural(int(row["spots"]), "spot"), free_words(n_free)]
+    """One spot's words: '! Urgent' and the booking in words, then its seats ('●●○ 2 of 3', the coverage board's
+    look, read out as '2 of 3 volunteer spots filled'), then its time, program and who asked ('Asked by the Equestrian
+    program manager', 'Roundup: short within 3 days'). How many volunteers are free then is on Approve itself
+    (`n_free` stays for older callers). HTML; it wraps between words (ui.keep_together keeps a time whole)."""
+    from . import team_home
+    have, need = seats_of(ctx, row, ev)
+    asked = signoffs.asker_words(row, ev, soon)
+    dept = str(ev.get("department") or "")
+    parts = [_time(ev), "" if dept and f" {dept} " in f" {asked} " else dept]  # each fact once
     # One line run through ui.keep_together, so a time stays whole and no line starts with "·".
-    who = html.escape(ui.keep_together(asker_words(row, soon)))
-    meta = ui.soft_breaks(html.escape(ui.keep_together(" · ".join([p for p in parts if p] + [asker_words(row, soon)]))))
+    who = html.escape(ui.keep_together(asked))
+    meta = ui.soft_breaks(html.escape(ui.keep_together(" · ".join([p for p in parts if p] + [asked]))))
     if meta.endswith(who):  # who asked stands out
         meta = f"{meta[:-len(who)]}<span class='rb-todo-when'>{who}</span>"
     return (f"<div class='rb-todo'><div class='rb-todo-text'><div class='rb-todo-title'>"
             f"<span class='rb-st rb-st-needs'><span aria-hidden='true'>!</span>Urgent</span> "
-            f"{ui.soft_breaks(html.escape(str(ev['title'])))}</div>"
+            f"{ui.soft_breaks(html.escape(_title(ev)))}</div>"
+            f"<div class='rb-signoff-seats'>{team_home.seats_html(have, need)}</div>"
             f"<div class='rb-todo-meta'>{meta}</div></div></div>")
+
+
+def approve_label(n: int) -> str:
+    """Approve says how many volunteers it goes to: 'Approve: offer to 12 volunteers', 'Approve: offer to 1
+    volunteer'; with nobody free then, 'Approve: no volunteer is free then' (and it can't be pressed)."""
+    return f"Approve: offer to {ui.plural(n, 'volunteer')}" if n else "Approve: no volunteer is free then"
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +226,8 @@ def panel(ctx: ui.Context, key: str, page: str = "") -> None:
         if k not in places and k in seen:
             places[k] = seen[k]
     st.session_state.setdefault(SEEN, {})[key] = places
+    from . import team_home
+    st.html(f"<style>{team_home.CSS}{CSS}</style>")  # the coverage board's seats, here too
     with st.container(key=f"rb_hold_signoff_{key}"):
         listed = [r for r, _ in found]
         (ui.section if key == "home" else ui.subsection)(signoffs.heading(listed))
@@ -219,20 +261,29 @@ def panel(ctx: ui.Context, key: str, page: str = "") -> None:
 
 
 def _row(ctx: ui.Context, r: dict, ev, k: str, key: str, page: str, today: date, soon: int, d) -> None:
-    """One spot: its words, then Approve, Decline (an ask only) and Not now, then Details. A refusal just given
-    (`d`) shows under the words."""
+    """One spot: its words, then Approve (saying how many volunteers it goes to), Decline (an ask only) and Not
+    now, then Details. A refusal just given (`d`) shows under the words. On a phone it is a card: the words, a
+    full-width Approve, then the others."""
     ids = free_ids(ctx, ev)
     words = _words(ev, r["date"])
     note = answer.done_html(d.ok, d.words) if d is not None else ""
-    acts = ui.decision_row(row_html(ctx, r, ev, len(ids), soon) + note, f"signoff_{key}_{k}")
+    row = row_html(ctx, r, ev, len(ids), soon) + note
     role, eid, spot = ctx.view.role, str(r["event_id"]), (_list(key), k)
     title = str(ev["title"])
+    approve = dict(disabled=not ids, on_click=_approve, args=(ctx.store, role, eid, ids, int(r["spots"]), words, spot),
+                   help="Offers it to every volunteer free then, at the top of their Home." if ids
+                   else "No volunteers are free then.")
+    if ui.is_phone():
+        st.markdown(row, unsafe_allow_html=True)
+        ui.action_button("approve", approve_label(len(ids)), f"{k}-{key}-ok", f"Approve: offer {words} to volunteers",
+                         width="stretch", **approve)
+        acts = st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_decide_signoff_{key}_{k}")
+    else:
+        acts = ui.decision_row(row, f"signoff_{key}_{k}")
     with acts:
-        ui.action_button("approve", "Approve", f"{k}-{key}-ok", f"Approve: offer {words} to volunteers",
-                         disabled=not ids, on_click=_approve,
-                         args=(ctx.store, role, eid, ids, int(r["spots"]), words, spot),
-                         help="Offers it to every volunteer free then, at the top of their Home." if ids
-                         else "No volunteers are free then.")
+        if not ui.is_phone():
+            ui.action_button("approve", approve_label(len(ids)), f"{k}-{key}-ok",
+                             f"Approve: offer {words} to volunteers", **approve)
         if r.get("ask_id") is not None:
             ui.action_button("decline", "Decline", f"{k}-{key}-no", f"Decline: {words}", on_click=_decline,
                              args=(ctx.store, role, int(r["ask_id"]), str(r["asked_by_role"]), words, spot),

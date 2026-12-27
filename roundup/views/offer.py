@@ -39,6 +39,15 @@ ASKED = "Asked the volunteer team to offer it. It's on their Home now; they deci
 ASK_STATES = {signoffs.WAITING: "asked", signoffs.SET_ASIDE: "set_aside", signoffs.DECLINED: "declined",
               signoffs.FILLED: "filled"}
 ASK_PREFIX = "ask-"  # an ask's key among the offers on Home ("ask-<id>"), never an offer's
+# What the offer pop-up just did for a volunteer spot, so it says it as one done line with its Withdraw beside it:
+# {"event_id", "kind", "batch" (the offer just made) or "ask" (the ask's id), "n" (volunteers asked)}.
+JUST = "_rb_offer_just"
+ASKED_LINE = "Asked the volunteer team"
+
+
+def offered_line(n: int) -> str:
+    """The done line after offering a volunteer spot: 'Offered to 12 volunteers free then' (counted, never named)."""
+    return f"Offered to {asked_words(n, 'volunteers')} free then"
 
 
 def _name(ctx: ui.Context, staff_id: str) -> str:
@@ -97,6 +106,8 @@ def _offer(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, ev
         _say(False, "Everyone picked has already been asked and hasn't answered yet.")
         return
     st.session_state.pop(f"{key}-people", None)
+    if kind == "volunteers":  # the pop-up says it as one line with Withdraw beside it (offer_form)
+        st.session_state[JUST] = {"event_id": str(ev_id), "kind": kind, "batch": str(batch), "n": len(ids)}
     _say(True, f"Offered {title or words} to {asked_words(len(ids), kind)}. It's at the top "
                "of their Home now; the first to confirm gets it.")
 
@@ -113,10 +124,11 @@ def _withdraw(store: rstore.Store, role: str, batch: str, words: str, spot: tupl
 def _ask_team(store: rstore.Store, role: str, ev_id: str, kind: str, spots: int, words: str) -> None:
     """A program manager or Leadership asks the volunteer team to offer a volunteer spot: it waits for their yes."""
     try:
-        store.ask_to_offer(role, ev_id, kind, spots=spots, summary=f"Asked the volunteer team to offer {words}")
+        ask = store.ask_to_offer(role, ev_id, kind, spots=spots, summary=f"Asked the volunteer team to offer {words}")
     except rstore.NotAllowed as e:
         _say(False, str(e))
         return
+    st.session_state[JUST] = {"event_id": str(ev_id), "kind": kind, "ask": int(ask)}  # offer_form's done line
     _say(True, ASKED)
 
 
@@ -133,7 +145,7 @@ def _withdraw_ask(store: rstore.Store, role: str, ask_id: int, words: str, spot:
 
 
 def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, fresh: list[str],
-              out: bool) -> None:
+              out: bool, just: dict | None = None) -> None:
     """For a role whose volunteer offer waits for the volunteer team (rstore.needs_sign_off): where its ask stands,
     with Withdraw the ask while it waits, or one button that asks the team. Nothing to ask while the spot is out to
     volunteers already (`out`: its offer is said above)."""
@@ -145,6 +157,16 @@ def _ask_form(ctx: ui.Context, ev, kind: str, count: int, key: str, words: str, 
     # nobody and waits for no one: asking makes it this role's ask).
     waiting = [r for r in found.to_dict("records") if r["state"] in signoffs.OPEN
                and (signoffs.asker(r) or signoffs.state(r, today) == signoffs.SET_ASIDE)]
+    if waiting and just is not None and just.get("ask") == int(waiting[-1]["id"]):
+        # Just asked: one done line, "✓ Asked the volunteer team", with Withdraw beside it.
+        r = waiting[-1]
+        able = rstore.may_withdraw_ask(role, signoffs.asker(r))
+        with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_offer_done_{key}"):
+            st.markdown(answer.done_html(True, ASKED_LINE), unsafe_allow_html=True, width="content")
+            if able:
+                ui.action_button("undo", "Withdraw", f"{key}-ask-wd", f"Withdraw the ask: {words}",
+                                 on_click=_withdraw_ask, args=(ctx.store, role, int(r["id"]), words))
+        return
     if waiting:
         r = waiting[-1]
         st.markdown(f"<div class='rb-note'>{icons.icon('waiting')}<span>"
@@ -179,7 +201,9 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
         st.caption("This is still a draft, and people only see what's published. Publish it on Assignments "
                    "first, then offer it.")
         return
-    answer.show_done()
+    just = _just_here(ev, kind)  # a volunteer offer or ask just made here: said below, with its Withdraw
+    if just is None:
+        answer.show_done()
     role = ctx.view.role
     words = f"{ev['title']}, {_when(ev)}"
     volunteers = kind == "volunteers"
@@ -192,6 +216,9 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
     for b in offers.batches(ctx.plans):
         if b["event_id"] == str(ev["event_id"]) and b["kind"] == kind and b["state"] in ("open", "part"):
             out = True
+            if just is not None and just.get("batch") == b["batch"]:
+                _offered_done(ctx, b, key, words, int(just.get("n") or len(b["asked"])))
+                continue
             team = ask and b["state"] == "open" and b["offered_by_role"] != role  # the volunteer team's yes
             said = (signoffs.words({"state": signoffs.OFFERED}, len(b["asked"])) if team
                     else offers.status_words(b, lambda s: _name(ctx, s)))
@@ -202,7 +229,7 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
                                  f"Withdraw the offer: {words}", on_click=_withdraw,
                                  args=(ctx.store, role, b["batch"], words))
     if ask:
-        _ask_form(ctx, ev, kind, count, key, words, fresh, out)
+        _ask_form(ctx, ev, kind, count, key, words, fresh, out, just)
         return
     who = "volunteers" if volunteers else "people"
     if not fresh and not volunteers:
@@ -236,6 +263,28 @@ def offer_form(ctx: ui.Context, ev, kind: str, count: int, key: str) -> None:
               on_click=_offer, args=(ctx.store, ctx.view.role, str(ev["event_id"]), kind, spots, fresh, key, words,
                                      str(ev["title"])))
     ui.name_button(k, f"{label}: {words}")
+
+
+def _just_here(ev, kind: str) -> dict | None:
+    """What the pop-up just did for this booking's volunteer spot (JUST), taken so it shows once, with the done line
+    answer.say kept (said here in its place). None for anything else."""
+    just = st.session_state.get(JUST)
+    if not just or just.get("event_id") != str(ev["event_id"]) or just.get("kind") != kind:
+        return None
+    st.session_state.pop(JUST, None)
+    st.session_state.pop(answer.DONE, None)
+    return just
+
+
+def _offered_done(ctx: ui.Context, b: dict, key: str, words: str, n: int) -> None:
+    """The done line after offering a volunteer spot: '✓ Offered to 12 volunteers free then', with Withdraw beside
+    it where this role may take it back (store.may_withdraw_offer)."""
+    able = b["open"] and rstore.may_withdraw_offer(ctx.view.role, b["kind"], b["offered_by_role"])
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_offer_done_{key}"):
+        st.markdown(answer.done_html(True, offered_line(n)), unsafe_allow_html=True, width="content")
+        if able:
+            ui.action_button("undo", "Withdraw", ui.wkey("offer-wd", b["batch"]), f"Withdraw the offer: {words}",
+                             on_click=_withdraw, args=(ctx.store, ctx.view.role, b["batch"], words))
 
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,10 @@ a row too, asked by nobody. Instructor and staff offers don't change, and offers
 - `rows(plans)`: the asks (Plans.offer_asks); `state(row, today)`: where one stands today (a set-aside counts only
   on its own day, then it waits again); `asks_by(plans, role)`: a role's own asks.
 - `words(row, n)`: where an ask stands, in the words Home's "Shifts you offered" and the offer pop-up show.
+- `asker_words(ask, ev)`: who asked, 'Asked by the Equestrian program manager', 'Asked by Leadership', or for
+  Roundup's own suggestion 'Roundup: short within 3 days'; `stands_words(...)`: where a spot on Open needs'
+  Volunteers tab stands, 'Offered to 12 volunteers · no answer yet', 'Taken by a volunteer', '2 volunteers said they
+  can help'.
 - `heading(found)` and `count_words(found)`: the list's heading, "Urgent spots to offer (11)" (bookings), and the line
   under it, "17 spots on 11 bookings".
 - `to_sign_off(...)`: the volunteer team's list (views/signoff.py, on its Home and Open needs' Volunteers tab):
@@ -102,6 +106,76 @@ def words(row, n: int = 0) -> str:
     if found == WITHDRAWN:
         return "Withdrawn"
     return "Asked · waiting for the volunteer team"
+
+
+def _department(ev) -> str:
+    """The booking's program as a program manager answers for it: its department ("Equestrian"), else its
+    program code in words (words.program); '' when neither is known."""
+    if ev is None:
+        return ""
+    dept = str(ev.get("department") or "").strip()
+    if dept and dept != "Unassigned":
+        return dept
+    from . import words as said
+    return said.program(ev.get("program_code"))
+
+
+def asker_words(ask, ev=None, soon: int | None = None) -> str:
+    """Who asked for a spot to go out, or why Roundup lists it: 'Asked by the Equestrian program manager' (a program
+    manager's ask, named by the booking's program), 'Asked by Leadership', and for Roundup's own suggestion (nobody
+    asked) 'Roundup: short within 3 days' (`soon`: needs.soon_days()). The asker is always a role, never a person."""
+    role = asker(ask)
+    if not role:
+        if soon is None:
+            from .needs import soon_days
+            soon = soon_days()
+        n = int(soon)
+        return f"Roundup: short within {n} {'day' if n == 1 else 'days'}"
+    if role == "Program manager":
+        dept = _department(ev)
+        return f"Asked by the {dept} program manager" if dept else "Asked by a program manager"
+    if role == "Leadership":
+        return "Asked by Leadership"
+    return f"Asked by {role}"
+
+
+def _volunteers(n: int) -> str:
+    return "a volunteer" if n == 1 else f"{n} volunteers"
+
+
+def stands_words(state_: str, batch: dict | None = None, *, asked: str = "", hands: int = 0) -> str:
+    """Where a volunteer spot stands, for Open needs' Volunteers tab (one row of seats.rows; `state_` is its state:
+    "open", "offered", "asked" or "filled"). `batch`: the newest offer of it to volunteers (offers.batches), if any;
+    `asked`: who asked, in asker_words' words; `hands`: how many volunteers said they can help (store table
+    help_offers). Volunteers are only ever counted:
+
+    - offered: 'Offered to 12 volunteers · no answer yet', 'Offered to 12 volunteers · taken by a volunteer · 1 said
+      no thanks';
+    - asked: 'Asked by the Equestrian program manager' (with '· 2 volunteers said they can help' when hands are up);
+    - filled: 'Taken by a volunteer' when an offer filled it, else 'Filled';
+    - open: '2 volunteers said they can help', else ''."""
+    taken = len((batch or {}).get("taken") or [])
+    passed = len((batch or {}).get("passed") or [])
+    up = f"{_volunteers(hands)} said they can help" if hands else ""
+    if up:
+        up = up[0].upper() + up[1:]
+    if state_ == "filled":
+        return f"Taken by {_volunteers(taken)}" if taken else "Filled"
+    if state_ == "offered" and batch is not None:
+        parts = [f"Offered to {len(batch.get('asked') or [])} "
+                 f"{'volunteer' if len(batch.get('asked') or []) == 1 else 'volunteers'}"]
+        if taken:
+            parts.append(f"taken by {_volunteers(taken)}")
+        if passed:
+            parts.append(f"{passed} said no thanks")
+        if not taken and not passed:
+            parts.append("no answer yet")
+        return " \u00b7 ".join(parts)
+    if state_ == "offered":
+        return "Offered"
+    if state_ == "asked":
+        return " \u00b7 ".join(p for p in (asked or "Asked", up[:1].lower() + up[1:] if up else "") if p)
+    return up
 
 
 def count_words(found: list[dict]) -> str:

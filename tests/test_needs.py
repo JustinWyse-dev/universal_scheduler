@@ -818,18 +818,25 @@ def test_the_ski_sheets_link_says_where_it_lands(needs_page):
 
 
 def test_the_volunteer_team_sees_every_short_spot_once_and_no_volunteer_names(needs_page, sample_snapshot):
+    from roundup.views import needs as page
     at = needs_page(VT)
     assert errors(at) == []
-    (table,) = [d.value for d in at.main.dataframe]
+    _buttons(at, "Show all")[0].click().run()  # How soon opens on Today and Tomorrow: every row
+    assert errors(at) == []
+    tab = _tab(at, "Volunteers")
+    words = [html.unescape(re.sub(r"<[^>]+>", " ", m.value)).replace("\u00a0", " ") for m in tab.markdown]
     short = skiseason.short(sample_snapshot.ski_volunteers, TODAY, TODAY + timedelta(days=13))
-    ski = table[table["What"].str.startswith(("Front of house:", "Back of house:"))]
-    assert len(ski) == len(short) and int(ski["Spots to fill"].sum()) == int(short["short"].sum())
-    assert "Volunteer spots to fill · Wed Dec 16 to Tue Dec 29" in " ".join(m.value for m in at.main.markdown)
-    shown = " ".join([m.value for m in at.main.markdown] + [c.value for c in at.main.caption]
-                     + [str(o) for s in at.main.selectbox for o in s.options] + [table.to_string()])
+    # One row per ski shift short, in the one list (its own words, never a second table or note).
+    ski = [w for w in words if re.match(r"\s*Ski (front|back) of house \u00b7 ", w)]
+    assert len(ski) == len(short)
+    assert "Volunteer spots to fill \u00b7 Wed Dec 16 to Tue Dec 29" in " ".join(words)
+    assert not [d for d in at.main.dataframe]  # seats, not a table
+    shown = " ".join(words + [c.value for c in at.main.caption] + [b.label for b in at.button]
+                     + [str(o) for s in at.main.selectbox for o in s.options])
     staff = sample_snapshot.staff
     vols = [n for n in staff.loc[staff["role"] == "volunteer", "name"] if n]
     assert vols and not [n for n in vols if n in shown or people.short_name(n) in shown]  # "Sam R." too
+    assert page.VOL_HEADS == ("Time", "Booking or shift", "Seats", "Where it stands", "Next step")
 
 
 def test_whos_free_never_says_ask_the_none_at_work_first():
