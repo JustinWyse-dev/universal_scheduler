@@ -90,11 +90,16 @@ def test_no_card_says_its_status_by_color_alone(view, key):
     st_ = ctx.status(e)
     assert st_.key == key
     card = cv._fc_event(e, ctx, False, ui.LIGHT, view)
-    # The status's mark and the conflict's mark are in the card's own text, whatever its colors.
-    assert st_.icon in card["title"] and WARN in card["title"]
+    # The status's mark and the conflict's mark are in the card's own text, whatever its colors: the conflict's
+    # beside the status's ("✕ ⚠︎ ..."), one status, never "Ready" beside "Conflict".
+    assert f"{st_.icon} {WARN}" in card["title"]
     if view != "Month":  # Month has room for one short line: the marks, then the program
         words = "NO INSTRUCTOR" if key == NO_INSTRUCTOR else st_.label
-        assert words in card["title"] and f"{WARN} Conflict" in card["title"]
+        assert "Conflict" in card["title"]
+        if key == READY:
+            assert "Ready" not in card["title"]
+        else:
+            assert words in card["title"]
     assert f"rb-st-{key}" in card["classNames"] and "rb-conflict" in card["classNames"]
 
 
@@ -138,15 +143,17 @@ def test_hover_text_is_one_short_rule_per_card_and_never_on_cancelled_cards():
     assert cv._peek_class("x") not in cv._peeks_css([gone], FakeCtx(), "Week", ui.LIGHT)
 
 
-def test_hover_text_opens_on_hover_only_and_the_pointer_can_move_onto_it():
-    # WCAG 1.4.13: keyboard focus opens nothing over the next day (Enter opens Details, with the same words),
-    # and the pointer can move from a card onto its hover text without it closing: the text takes the
-    # pointer and touches its card, so there is no gap to cross.
+def test_hover_text_opens_on_hover_only_and_never_takes_the_pointer():
+    # Keyboard focus opens nothing over the next day (Enter opens Details, with the same words). cp2 #22: a
+    # Saturday's hover text opens over Thursday's and Friday's cards, so it never takes the pointer (a press or a
+    # drop there reaches the card under it, never grabs the Saturday card), and it is hidden while a card is dragged.
     css = cv._peeks_css([ev()], FakeCtx(), "Week", ui.LIGHT)
-    assert "focus" not in css and "pointer-events: none" not in css
+    assert ":focus" not in css
     drawn = css.split("}")[0]
-    assert "pointer-events: auto" in drawn and "left: calc(100% - 2px)" in drawn
-    assert "{ left: auto; right: calc(100% - 2px); }" in css  # the last days open to the left, touching too
+    assert "pointer-events: none" in drawn and "pointer-events: auto" not in css and "left: calc(100% - 2px)" in drawn
+    assert "{ left: auto; right: calc(100% - 2px); }" in css  # the last days open to the left, touching
+    assert ".fc-event:is(.fc-event-dragging, .fc-event-resizing, .fc-event-mirror)" in css
+    assert "{ content: none !important; display: none !important; }" in css
 
 
 def test_hover_text_is_only_written_for_the_days_on_screen():
@@ -176,12 +183,11 @@ def test_cards_wrap_between_words_and_show_whole_lines():
     assert "min-width: calc" not in fit and f"height: {cv.FIT_SLOT_EM}em" in fit
 
 
-def test_a_short_card_keeps_its_program_and_status():
-    css = cv._tag_css()
-    assert ".fc-timegrid-event-short .fc-event-title::before { display: inline; }" in css
-    for key in C.CALENDARS:
-        assert f".fc-timegrid-event-short.rb-cal-{key} .fc-event-title::before" in css
-    # The status is the card's first line, so it is what a one-line card shows after its program.
+def test_a_short_card_keeps_its_status_and_no_card_has_a_calendar_tag():
+    css = cv._short_css()
+    assert ".fc-timegrid-event-short .fc-event-time { display: none; }" in css
+    assert "::before" not in css and "REC" not in css.upper().replace("RB-", "")
+    # The status is the card's first line, so it is what a one-line card shows.
     short = cv._fc_event(ev(hours=(9, 9.5), notes="Volunteers: 1 more needed"), FakeCtx(), False, ui.LIGHT, "Week")
     assert short["title"].split(cv.LINE_BREAK)[0] == "! Needs 1 volunteer"
     opts = cv._options(FakeCtx(), "Week", TUE.date())
@@ -323,7 +329,7 @@ def test_a_changed_card_is_marked_and_its_hover_text_says_what_changed():
     draft = ev(tags=["draft", "draft:staff:s-sawyer"])
     card = cv._fc_event(draft, ctx, False, ui.LIGHT, "Week")
     assert "rb-draft" in card["classNames"] and "rb-changed" not in card["classNames"]
-    assert "✎ Draft" in card["title"] and "Changed in Roundup" not in cv.peek_text(draft, ctx)
+    assert "✎\u00a0Draft" in card["title"] and "Changed in Roundup" not in cv.peek_text(draft, ctx)
     assert list(cv.only(pd.DataFrame([ev(), ev("e2"), draft]), {cv.CHANGED}, ctx)["event_id"]) == ["e1"]
     # A room on it that its place doesn't name shows on the card and in its hover text.
     roomy = ev("e3", rooms=["Board Room"])
@@ -350,20 +356,22 @@ def test_picking_chips_shows_only_those_cards():
 
 def test_each_chip_looks_like_the_cards_it_counts():
     css = cv.legend_css([NO_INSTRUCTOR, "conflict", READY, CANCELLED])
-    # Streamlit's pill buttons carry no id, so each chip is found by its place in the row.
+    # Streamlit's pill buttons carry no id, so each chip is found by its place in the row; Home's one chip look
+    # (views/chips.css) draws the five kinds both share.
     assert "[id" not in css
-    assert (".st-key-cal_chips button:nth-of-type(1) { background: var(--st-no_instructor-fill) !important; "
-            "color: var(--st-no_instructor-text) !important; border: 2px solid var(--st-no_instructor-border)") in css
-    assert "button:nth-of-type(2) { background: var(--st-conflict-fill)" in css
+    box = f".st-key-{cv.LEGEND_KEY}"
+    assert (f"{box} button:nth-of-type(1) {{ background:var(--st-no_instructor-fill) !important; "
+            "color:var(--st-no_instructor-text) !important; border:2px solid var(--st-no_instructor-border)") in css
+    assert "button:nth-of-type(2) { background:var(--st-conflict-fill)" in css
     assert "2px dashed var(--st-conflict-border)" in css
-    assert "button:nth-of-type(3) { background: var(--st-ready-fill)" in css and "2px solid var(--st-ready-border)" in css
-    assert "button:nth-of-type(4) { background: var(--st-cancelled-fill)" in css
+    assert "button:nth-of-type(3) { background:var(--st-ready-fill)" in css and "2px solid var(--st-ready-border)" in css
+    assert "button:nth-of-type(4) { background:var(--st-cancelled-fill)" in css
     assert "2px solid var(--st-cancelled-mark)" in css and "nth-of-type(5)" not in css
     assert "button[data-selected]" in css  # a picked chip gets a ring, not only a color
     assert set(cv.CHIP_LOOK) == set(cv.CHIPS)
     changed = cv.legend_css([READY, cv.CHANGED])
-    assert ("button:nth-of-type(2) { background: var(--st-changed-fill) !important; color: var(--st-changed-text) "
-            "!important; border: 2px solid var(--st-changed-border)") in changed
+    assert ("button:nth-of-type(2) { background:var(--st-changed-fill) !important; color:var(--st-changed-text) "
+            "!important; border:2px solid var(--st-changed-border)") in changed
     assert "--st-changed-fill:#E6ECF0;" in theme.css_vars(False, False, ui.LIGHT["card"], ui.LIGHT["ink"])
 
 
