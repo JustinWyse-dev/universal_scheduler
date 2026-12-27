@@ -402,6 +402,9 @@ def _open(monkeypatch, role, query=None, **state):
         at.session_state[k] = v
     for k, v in (query or {}).items():
         at.query_params[k] = v
+    if "day" in (query or {}):
+        from roundup import ui
+        at.session_state[ui.RUNS_KEY] = 1  # a link inside a session: a day gone by opens (tests/test_today.py)
     at.run()
     assert errors(at) == []
     return at

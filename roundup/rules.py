@@ -1278,7 +1278,11 @@ def check_two_departments(events: pd.DataFrame, staff: pd.DataFrame) -> list[Vio
             staffed = active(events)
             staffed = staffed[staffed["staff"].apply(len) > 0]
         mine = staffed["start"][[p["staff_id"] in ids for ids in staffed["staff"]]]
-        d = mine.min().date() if not mine.empty else date.today()
+        if mine.empty:
+            from .data import mountain_today  # Utah's today, never the server's own date
+            d = mountain_today()
+        else:
+            d = mine.min().date()
         out.append(Violation(
             "two_departments", RULE_NAMES["two_departments"], d, (), p["name"],
             f"“{p['name']}” ({p['department']}) may be {m['name']} ({m['department']}). If so, their hours are "

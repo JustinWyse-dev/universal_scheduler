@@ -874,8 +874,9 @@ def available(plans: Plans, staff_id: str, start: pd.Timestamp, end: pd.Timestam
 def pattern_text(plans: Plans, staff_id: str, on: date | None = None) -> dict[int, str]:
     """{weekday: "8:00 AM–4:00 PM"} for the person's approved weekly hours in effect on `on` (default
     today; if they only start later, the first ones that will be)."""
+    from .data import mountain_today
     from .rules import fmt_range
-    on = on or date.today()
+    on = on or mountain_today()  # Utah's today, never the server's own date
     pats = _approved(plans.availability_patterns)
     if pats.empty:
         return {}

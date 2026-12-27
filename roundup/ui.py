@@ -949,6 +949,7 @@ def context() -> Context:
     the data source tucked into an expander. Containers keep that order even
     though the data source has to be read first.
     """
+    count_run()  # before anything reads the shared day: tells a fresh visit from a link inside the session
     view_box = st.sidebar.container()
     settings_box = st.sidebar.container()
     with settings_box:
@@ -4234,17 +4235,57 @@ def event_expanders(events: pd.DataFrame, ctx: Context, key: str, limit: int = 1
 # kept in the address (?day=YYYY-MM-DD) so Back, refresh and shared links work.
 # ---------------------------------------------------------------------------
 DAY_KEY = "rb_day"
+# Roundup opens on today (owner, Dec 26, 2026), by Utah's clock, never the server's (tests/test_today.py):
+# - TODAY_KEY: the today the session's day last followed. While the day is still that today, the session hasn't
+#   picked a day (the arrows, Today aside, a date picker, a week strip day, a link or an address with another day
+#   all set DAY_KEY to something else), so after midnight in Utah its next run shows the new today.
+# - HAD_KEY: a fresh visit whose address named a day gone by (a tab restored days later, a bookmark, an old link)
+#   opens on today instead and offers that day once (had_day_line).
+# - RUNS_KEY: full runs of this session so far (count_run, from context()), so a fresh visit is told apart from a
+#   link followed inside the session, which opens any day, past days included.
+TODAY_KEY = "_rb_day_today"
+HAD_KEY = "_rb_day_had"
+RUNS_KEY = "_rb_runs"
+
+
+def count_run() -> None:
+    """context() calls it first, once per full run."""
+    st.session_state[RUNS_KEY] = st.session_state.get(RUNS_KEY, 0) + 1
+
+
+def _fresh_visit() -> bool:
+    """This session's first run, with no day of its own yet."""
+    return DAY_KEY not in st.session_state and st.session_state.get(RUNS_KEY, 0) <= 1
 
 
 def current_day(ctx: Context) -> date:
+    """The day Home, the Calendar and Program schedules show: today unless the session picked another. A fresh
+    visit never opens in the past (an address's day gone by is offered instead, had_day_line); a day to come in
+    the address opens, so a shared link to it still works."""
+    now = ctx.default_day
     asked = st.query_params.get("day")
     if asked and asked != st.session_state.get("_rb_day_qp"):
+        fresh = _fresh_visit()
         st.session_state["_rb_day_qp"] = asked
         try:
-            st.session_state[DAY_KEY] = date.fromisoformat(asked)
+            day = date.fromisoformat(asked)
         except ValueError:
-            pass
-    return st.session_state.setdefault(DAY_KEY, ctx.default_day)
+            day = None
+        if day is not None and fresh and day < now:
+            st.session_state[HAD_KEY] = day
+        elif day is not None:
+            st.session_state[DAY_KEY] = day
+    if DAY_KEY not in st.session_state or st.session_state[DAY_KEY] == st.session_state.get(TODAY_KEY):
+        st.session_state[DAY_KEY] = now  # not picked: follows the clock past midnight
+    st.session_state[TODAY_KEY] = now
+    if HAD_KEY in st.session_state and st.session_state[DAY_KEY] != now:
+        del st.session_state[HAD_KEY]  # the day changed: the offer has gone
+    return st.session_state[DAY_KEY]
+
+
+def _session_today() -> date:
+    """The today current_day last saw (Utah's, or the sample's), else Utah's: never the server's own date."""
+    return st.session_state.get(TODAY_KEY) or data.mountain_today()
 
 
 def set_day(day: date) -> None:
@@ -4252,14 +4293,44 @@ def set_day(day: date) -> None:
 
 
 def shift_day(days: int) -> None:
-    st.session_state[DAY_KEY] = st.session_state.get(DAY_KEY, date.today()) + timedelta(days=days)
+    st.session_state[DAY_KEY] = st.session_state.get(DAY_KEY, _session_today()) + timedelta(days=days)
 
 
 def keep_day_in_address(day: date) -> None:
+    """The address names the day only when it isn't today, so a bookmark or a tab reopened later opens on that
+    day's today; another day stays in it, for Back, refresh and shared links."""
     iso = day.isoformat()
     st.session_state["_rb_day_qp"] = iso
-    if st.query_params.get("day") != iso:
+    if day == st.session_state.get(TODAY_KEY):
+        if "day" in st.query_params:
+            del st.query_params["day"]
+    elif st.query_params.get("day") != iso:
         st.query_params["day"] = iso
+
+
+def day_words(day: date) -> str:
+    """"Wed Dec 23", kept on one line."""
+    return keep_together(f"{day:%a %b} {day.day}")
+
+
+def _open_had(day: date) -> None:
+    set_day(day)
+    st.session_state.pop(HAD_KEY, None)
+
+
+def had_day_line(ctx: Context, page: str) -> None:
+    """Under a page's title, after a fresh visit opened on today in place of a day gone by: "You had Wed Dec 23
+    open." and a quiet "Open Wed Dec 23" that goes there. Gone once the day changes or it is used."""
+    had = st.session_state.get(HAD_KEY)
+    if had is None or current_day(ctx) != ctx.default_day:
+        return
+    with st.container(key=f"rb_had_day_{page}", horizontal=True, vertical_alignment="center", gap="small"):
+        st.caption(f"You had {day_words(had)} open.", width="content")
+        # Drawn as the quiet partner of a decision (ACTIONS["undo"]: tertiary, undo's icon), since it takes back
+        # opening on today; not a decision itself, so not ui.action_button (tests/test_actions.py).
+        kind, icon = ACTIONS["undo"]
+        st.button(f"Open {day_words(had)}", key=f"rb_had_open_{page}", type=kind, icon=icon, on_click=_open_had,
+                  args=(had,), help="Go back to the day this address had open")
 
 
 def today(ctx: Context) -> date:
@@ -4298,13 +4369,33 @@ def keep_dates_inside(key: str, lo: date, hi: date) -> None:
         del st.session_state[key]
 
 
+_RANGE_DEFAULTS = "_rb_range_defaults"
+
+
+def _range_default(ctx: Context, default_days: int, key: str = "") -> tuple[date, date]:
+    """A date range's first choice: today (Utah's, or the sample's) and the `default_days` - 1 days after it, inside
+    the dates covered. A range nobody changed follows the clock: after midnight its remembered choice, still the
+    first choice of an earlier day, is forgotten, so it starts on the new today."""
+    lo, hi = covered_dates(ctx)
+    first = min(max(lo, ctx.default_day), hi)
+    last = min(hi, first + timedelta(days=default_days - 1))
+    if key:
+        seen = st.session_state.setdefault(_RANGE_DEFAULTS, {})
+        before = seen.get(key)
+        if before is not None and before != (first, last) and key in st.session_state:
+            kept = st.session_state[key]
+            if isinstance(kept, (list, tuple)) and tuple(kept) == before:
+                del st.session_state[key]
+        seen[key] = (first, last)
+    return first, last
+
+
 def date_range_value(ctx: Context, default_days: int = 7, key: str = "") -> tuple[date, date]:
     """What date_range_input(..., key) gives this run, read before it's drawn, so a part of the page above it that
     follows its dates can be drawn first: the choice remembered under `key` while it's inside the dates covered,
     else the default range."""
     lo, hi = covered_dates(ctx)
-    first = min(max(lo, ctx.default_day), hi)
-    last = min(hi, first + timedelta(days=default_days - 1))
+    first, last = _range_default(ctx, default_days, key)
     if key:
         keep_dates_inside(key, lo, hi)
         picked = st.session_state.get(key)
@@ -4315,8 +4406,7 @@ def date_range_value(ctx: Context, default_days: int = 7, key: str = "") -> tupl
 
 def date_range_input(label: str, ctx: Context, default_days: int = 7, key: str = "") -> tuple[date, date]:
     lo, hi = covered_dates(ctx)
-    first = min(max(lo, ctx.default_day), hi)
-    last = min(hi, first + timedelta(days=default_days - 1))
+    first, last = _range_default(ctx, default_days, key)
     if key:
         keep_dates_inside(key, lo, hi)
     picked = st.date_input(label, value=(first, last), min_value=lo, max_value=hi, key=key, format="MM/DD/YYYY",
@@ -4361,7 +4451,7 @@ def downloads(events: pd.DataFrame, ctx: Context, name: str, key: str) -> None:
     shown = export_frame(events, ctx)
     out = events_for_csv(shown)
     out["staff"] = shown["staff"].apply(lambda ids: "; ".join(ctx.staff_name(s) for s in ids))
-    stamp = datetime.now().strftime("%Y%m%d")
+    stamp = data.mountain_now().strftime("%Y%m%d")
     c1, c2, c3 = st.columns([1, 1, 3])
     c1.download_button("Download CSV", out[EXPORT_COLUMNS].to_csv(index=False).encode("utf-8"),
                        file_name=f"roundup-{name}-{stamp}.csv", mime="text/csv", key=f"csv-{key}", on_click="ignore",

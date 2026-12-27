@@ -121,7 +121,7 @@ def test_the_page_hands_its_clicks_to_callbacks(monkeypatch):
     assert key == main["key"] and key.endswith("-0") and isinstance(blocks, dict)  # the nonce ends the key
     assert any(k.startswith("day-") for k in blocks)  # the days' "to fix" chips open their lists
     assert mini["on_change"].func is cv._mini_clicked and mini["on_change"].args == (mini["key"],)
-    assert any(h.proto.body == cv.HOLD_CSS for h in at.get("html"))
+    assert any(h.proto.body.startswith(cv.HOLD_CSS) for h in at.get("html"))
 
 
 def test_a_calendar_drawn_again_keeps_its_box():

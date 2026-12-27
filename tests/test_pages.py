@@ -36,6 +36,8 @@ def run_page(monkeypatch, page: str, role: str | None = None, query: dict | None
         at.session_state["view_role"] = role
     for k, v in (query or {}).items():
         at.query_params[k] = v
+    if "day" in (query or {}):
+        at.session_state[ui.RUNS_KEY] = 1  # a link inside a session: a day gone by opens (tests/test_today.py)
     at.run()
     return at
 
@@ -498,6 +500,10 @@ def open_as(monkeypatch, page: str, role: str, query: dict | None = None, **stat
         at.session_state[k] = v
     for k, v in (query or {}).items():
         at.query_params[k] = v
+    if "day" in (query or {}):
+        # As a link followed inside a session: its day opens, a day gone by too. A fresh visit opens on today
+        # instead (tests/test_today.py).
+        at.session_state[ui.RUNS_KEY] = 1
     at.run()
     return at
 

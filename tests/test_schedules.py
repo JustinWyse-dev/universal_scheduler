@@ -312,7 +312,8 @@ def test_starting_day_is_today_inside_the_window(monkeypatch):
 def test_starting_day_ignores_far_ahead_bookings_once_the_window_has_passed(monkeypatch):
     from roundup import data
     monkeypatch.setattr(data, "mountain_today", lambda: date(2031, 5, 1))
-    assert data.app_today(_two_events(), "real", ("2031-02-24", "2031-03-31")) == date(2031, 3, 31)
+    # Real data opens on today in Utah even past where its copy stops (owner, Dec 26, 2026: never a day gone by).
+    assert data.app_today(_two_events(), "real", ("2031-02-24", "2031-03-31")) == date(2031, 5, 1)
     monkeypatch.setattr(C, "SAMPLE_ANCHOR_DATE", date(2031, 3, 3))
     assert data.app_today(_two_events(), "sample", ("2031-02-24", "2031-03-31")) == date(2031, 3, 3)
 

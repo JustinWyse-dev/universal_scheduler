@@ -559,7 +559,13 @@ def hours(rows: list[Row], proposed=None) -> tuple[int, int]:
     prop = proposal(proposed)
     if prop is None:
         prop = next((r.proposed for r in rows if r.proposed is not None), None)
-    day = rows[0].day if rows else (prop.start.date() if prop is not None else date.today())
+    if rows:
+        day = rows[0].day
+    elif prop is not None:
+        day = prop.start.date()
+    else:  # nothing on it at all: today in Utah, never the server's own date
+        from .data import mountain_today
+        day = mountain_today()
     records = []
     for r in rows:
         for b in [*r.blocks, *r.cant]:
