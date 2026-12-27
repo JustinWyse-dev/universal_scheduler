@@ -336,6 +336,17 @@ def test_f_mine_with_no_key_lists_this_roles_rows_in_my_programs():
                              now=NOW)["event_id"]) == ["third"]
 
 
+def test_f_a_duty_this_role_added_with_no_program_stays_in_its_changes():
+    """A duty added with no program is a booking of no department once the schedule has it: it is still this role's
+    change, under My programs too (it vanished from Your changes once the duty was on the schedule)."""
+    db = fresh()
+    rid = db.add("duties", PM, "Added Opening shift", title="Opening", kind="opening", day="2026-12-17",
+                 start_time="07:30", end_time="08:00")
+    schedule = {**by_id(), f"duty-{rid}": {"event_id": f"duty-{rid}", "department": "", "start": "2026-12-17 07:30"}}
+    rows = changes.mine(read(db), role=PM, programs=["Recreation"], events_by_id=schedule, now=NOW)
+    assert list(rows["event_id"]) == [f"duty-{rid}"]
+
+
 def test_check_ins_are_in_no_list():
     db = fresh()
     db.add("check_ins", LEAD, "Checked in an instructor", check=False, day="2026-12-16", program="Ski & Snowboard",

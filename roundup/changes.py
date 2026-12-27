@@ -117,8 +117,9 @@ def mine(log: pd.DataFrame, *, role: str, by_key: str = "", programs=(), events_
     """Your changes, newest first. With `by_key` (someone signed in): the lines that person made, whatever role they
     made them as. With none: this role's lines; for a role with My programs picked (never Leadership, whose programs
     are every one), only those about a booking in them (a line about no booking, time off say, stays: this role made
-    it). `events_by_id`: the schedule's bookings (each with "department"); `log` as attach gives it (a log without
-    "event_id" keeps every line of the role)."""
+    it, and so does one about a booking of no program, a duty added with none). `events_by_id`: the schedule's
+    bookings (each with "department"); `log` as attach gives it (a log without "event_id" keeps every line of the
+    role)."""
     log = _window(log, since, now)
     if log.empty:
         return log
@@ -128,9 +129,10 @@ def mine(log: pd.DataFrame, *, role: str, by_key: str = "", programs=(), events_
     log = log[log["role"].astype(str) == str(role)]
     progs = {str(p) for p in (programs or ())}
     if progs and role != LEADERSHIP and events_by_id is not None and "event_id" in log.columns:
-        def in_programs(eid) -> bool:
+        def in_programs(eid) -> bool:  # a booking of no program (a duty added with none, say) is this role's too
             ev = events_by_id.get(str(eid)) if eid else None
-            return ev is None or str(ev.get("department") or "") in progs
+            dept = "" if ev is None else str(ev.get("department") or "").strip()
+            return not dept or dept in progs
         log = log[log["event_id"].map(in_programs)]
     return log
 
