@@ -34,7 +34,14 @@ TABLE_WORDS = {"assignments": ("assignment", "assignments"), "confirmations": ("
                "shift_offers": ("offer", "offers"), "help_offers": ("hand up", "hands up"),
                "offer_asks": ("ask to the volunteer team", "asks to the volunteer team"), "duties": ("duty", "duties"),
                "availability_patterns": ("weekly hours", "weekly hours"), "reviews": ("review", "reviews"),
-               "overrides": ("exception", "exceptions"), "rule_settings": ("rule setting", "rule settings")}
+               "overrides": ("exception", "exceptions"), "rule_settings": ("rule setting", "rule settings"),
+               "availability_requests": ("availability request", "availability requests"),
+               "availability_responses": ("availability answer", "availability answers"),
+               "horses": ("horse", "horses"), "horse_unavailable": ("day a horse is out", "days a horse is out"),
+               "volunteer_needs": ("volunteer need", "volunteer needs"),
+               "change_requests": ("change request", "change requests"),
+               "export_batches": ("file", "files"), "staff_levels": ("instructor level", "instructor levels"),
+               "privacy_settings": ("privacy setting", "privacy settings")}
 # What a log line's own words start with when they only say which step it was: shown without it.
 STEP_WORDS = ("Draft: ", "Published: ")
 
@@ -204,6 +211,13 @@ def may_undo(row: dict, role: str, by_key: str = "", now=None, events_by_id=None
     return bool(why) and all(w in ("", rstore.NOTHING_LEFT) for w in why) and "" in why
 
 
+def _record(row: dict) -> tuple:
+    """The row an audit line changed: (table, record id), or the line itself when it names no row (two change
+    requests asked for at once are two changes, not one)."""
+    rid = _rid(row.get("record_id"))
+    return (str(row.get("table_name")), rid if rid is not None else ("line", _rid(row.get("id"))))
+
+
 def _same_start(a: str, b: str) -> bool:
     """Do two log lines' words start the same (their first word: "Published", "Added")?"""
     return (a.split() or [""])[0] == (b.split() or [""])[0]
@@ -218,7 +232,7 @@ def _summary(rows: list[dict]) -> str:
     # In the order they were written: a mark-out reads by its first "can't make it", not its last day of time off.
     said = list(dict.fromkeys(_text(r.get("summary")).strip() for r in reversed(heads)
                               if _text(r.get("summary")).strip()))
-    records = {(str(r.get("table_name")), _rid(r.get("record_id"))) for r in heads}
+    records = {_record(r) for r in heads}
     if len(said) <= 1:
         return said[0] if said else ""
     tables = Counter(t for t, _ in records)
@@ -282,6 +296,6 @@ def lines(rows) -> list[dict]:
         out.append({"id": int(head["id"]), "at": pd.Timestamp(head["at"]), "role": str(head.get("role") or ""),
                     "batch": _text(head.get("batch")), "summary": _summary(g), "table_name": str(head.get("table_name")),
                     "action": str(head.get("action") or ""), "event_id": eids[0] if eids else "", "event_ids": eids,
-                    "rows": g, "count": len({(str(r.get("table_name")), _rid(r.get("record_id"))) for r in g}),
+                    "rows": g, "count": len({_record(r) for r in g}),
                     "undo": undo, "by_admin": head.get("by_admin")})
     return out

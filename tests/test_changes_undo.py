@@ -421,6 +421,22 @@ def test_h_older_lines_with_no_batch_fold_by_role_minute_and_words():
     assert found[1]["undo"] is None  # no one click to take back
 
 
+def test_h_older_lines_that_name_no_row_are_counted_one_each_in_words():
+    """Two change requests asked for in one minute (lines with no record id, as the sample's seed holds) are two
+    changes, said in words: never "Added 1 change requests"."""
+    at = "2026-12-16T06:30:00"
+    log = pd.DataFrame([
+        {"id": i, "at": at, "role": PM, "action": "added", "table_name": "change_requests", "record_id": None,
+         "summary": f"Asked for a staff swap on {name}", "batch": None, "event_id": ""}
+        for i, name in ((1, "A"), (2, "B"))])
+    found = changes.lines(log)
+    assert [(x["summary"], x["count"]) for x in found] == [("Added 2 change requests", 2)]
+
+
+def test_every_table_has_words():
+    assert {t for t in rstore.TABLES if t not in ("audit_log", *rstore.QUIET_TABLES)} <= set(changes.TABLE_WORDS)
+
+
 def test_everyone_never_carries_the_key():
     db = fresh()
     assign_staff(db.as_person("k1"))
