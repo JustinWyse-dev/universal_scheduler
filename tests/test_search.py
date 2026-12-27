@@ -634,3 +634,38 @@ def test_a_code_typed_finds_its_thing_and_the_result_reads_in_words():
     assert ("booking", "Archery · Sample Rehab Partners") in [(r.kind, r.title) for r in archery]
     gf = [r for r in find_as("GF", lead, evs=evs, res=res) if r.key == "gf"]
     assert [r.title for r in gf] == ["Sample Veterans Retreat"] and gf[0].what.startswith("Group facilitator shift")
+
+
+def test_a_vehicles_bookings_each_lead_with_their_day(monkeypatch, pinned, sample_snapshot):
+    """cp2 #30: a horse, room or vehicle opens its bookings as a list (views/details.many) whose every row starts with
+    its day ("Thu Dec 17 · 8:00 AM · ..."), so bookings on different days never read as one; a row opens that
+    booking's Details in the pop-up's place."""
+    import re
+
+    from roundup.views import details
+    at = run_page(monkeypatch, "find", PM)
+    assert errors(at) == []
+    res = sample_snapshot.resources
+    # A vehicle first (cp2 #30's own case), then a room: the first with two bookings in the next 7 days.
+    for name in [*res.loc[res["resource_type"] == "vehicle", "name"].sort_values(),
+                 *res.loc[res["resource_type"] == "room", "name"].sort_values()]:
+        at.text_input(key="find_q").input(str(name)).run()
+        [row] = [b for b in _rows(at) if b.label.startswith(f"**{name}**")] or [None]
+        many = re.search(r"([2-9]|\d\d+) [a-z]+s in the next 7 days", row.label if row else "")
+        if many:
+            break
+    else:
+        pytest.skip("no vehicle or room in the sample has two bookings in a week")
+    row.click().run()
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    rows = [b for b in box.button if b.help == "Open its details"]
+    assert len(rows) == int(many.group(1))
+    for b in rows:
+        assert details.DAY_RE.match(b.label.replace("\\", "")), b.label
+    rows[0].click().run()
+    assert errors(at) == []
+    [box] = at.get("dialog")
+    said = " ".join(m.value for m in box.markdown)
+    assert "data-part='status'" in said
+    assert any(b.label.startswith("Back to the") for b in box.button)
