@@ -117,6 +117,12 @@ def lodge_hits(ctx: ui.Context) -> pd.DataFrame:
     return v[v["rule_id"].isin(ui.LODGE_RULES)] if not v.empty else v
 
 
+def _plan(ctx: ui.Context):
+    """The Big Picture plan (a Program stay is named by its one planned group, resday.stay_words), or None."""
+    plan = getattr(ctx.snap, "big_picture", None)
+    return plan if plan is not None and not plan.empty else None
+
+
 def _counts():
     """roundup/counts.py (Wave 16's counts package) when it is there, else None."""
     try:
@@ -454,16 +460,33 @@ def _stay_words(b: dict, day: date) -> str:
 # ---------------------------------------------------------------------------
 # The rail: This week, Tomorrow
 # ---------------------------------------------------------------------------
-def week_lines(hits: pd.DataFrame, day: date, today: date) -> list[dict]:
+def week_lines(hits: pd.DataFrame, day: date, today: date, turns: pd.DataFrame | None = None) -> list[dict]:
     """This week's lodge-rule hits (from the day shown, or today when later, to Sunday) by kind: one line each,
-    '⚠︎ 4 double-booked rooms, the first tomorrow', '⚠︎ 1 double-booked vehicle, Sat', with the hits' keys."""
+    '⚠︎ 4 double-booked rooms, the first tomorrow', '⚠︎ 1 double-booked vehicle, Sat', with the hits' keys. A day
+    whose turnovers are over the limit is a check, said as the boards say it (resday.turnover_line, from `turns`,
+    groupsplan.turnovers): 'ⓘ Sat Dec 26: 26 rooms turn over · 1 more than housekeeping can turn in 6 hours'. The
+    turnover check is never in the conflict count's hits (counts.open_conflicts counts conflicts only), so with `turns`
+    each day over the limit says so whether or not its hit is in `hits`; a line's "ids" are that day's stays, for
+    Details when no hit of the day is in `hits`."""
     first, sunday = this_week(day, today)
-    if hits.empty or first > sunday:
+    if first > sunday or (hits.empty and turns is None):
         return []
-    v = hits[(hits["date"] >= first) & (hits["date"] <= sunday)]
+    v = hits[(hits["date"] >= first) & (hits["date"] <= sunday)] if not hits.empty else hits
+    rows = {pd.Timestamp(r["day"]).date(): r for r in turns.to_dict("records")} if turns is not None else {}
     out = []
     for rule, one, many in WEEK_KINDS:
-        mine = v[v["rule_id"] == rule].sort_values("date")
+        mine = v[v["rule_id"] == rule].sort_values("date") if not v.empty else v
+        if rule == "lodge_turnover":
+            said = {d: list(g["key"]) for d, g in mine.groupby("date", sort=True)} if not mine.empty else {}
+            over = {d for d, r in rows.items() if first <= d <= sunday and resday.turnover_line(r).startswith(
+                resday.CHECK)}
+            for d in sorted(over | set(said)):
+                r = rows.get(d)
+                words = (resday.turnover_line(r) if r is not None and r.get("out")
+                         else f"{resday.CHECK} {d:%a %b} {d.day}: more rooms turn over than housekeeping can turn")
+                out.append({"rule": f"{rule}-{d.isoformat()}", "words": words, "keys": said.get(d, []), "day": d,
+                            "ids": list(r.get("event_ids") or []) if r is not None else []})
+            continue
         if mine.empty:
             continue
         n = len(mine)
@@ -477,15 +500,21 @@ def week_lines(hits: pd.DataFrame, day: date, today: date) -> list[dict]:
 def _this_week(ctx: ui.Context, hits: pd.DataFrame, day: date) -> None:
     st.markdown(f"<div class='rb-rail-head'>{icons.icon('date')}This week</div>", unsafe_allow_html=True)
     with st.container(key="rb_lodge_week_lines"):
-        lines = week_lines(hits, day, ui.today(ctx))
+        first, sunday = this_week(day, ui.today(ctx))
+        turns = groupsplan.turnovers(ctx.events, first, sunday) if first <= sunday else None
+        lines = week_lines(hits, day, ui.today(ctx), turns)
         if not lines:
             st.markdown(f"<div class='rb-ok'>{icons.icon('ok')}Nothing double-booked this week.</div>",
                         unsafe_allow_html=True)
         for ln in lines:
             key = f"lodge-week-{ln['rule']}"
-            st.button(ui._md(ln["words"]), key=key, type="tertiary",
-                      on_click=home._open_conflicts,
-                      args=(day.isoformat(), ln["keys"], "", f"This week: {ln['words'].removeprefix(WARN + ' ')}"))
+            said = ln["words"].removeprefix(WARN + " ").removeprefix(resday.CHECK + " ")
+            if ln["keys"] or not ln.get("ids"):
+                click = {"on_click": home._open_conflicts, "args": (day.isoformat(), ln["keys"], "", f"This week: {said}")}
+            else:  # a turnover check the conflict count leaves out: that day's stays in Details
+                d = ln["day"]
+                click = {"on_click": ui.open_details, "args": (ln["ids"], PAGE, f"{d:%a %b} {d.day} · turnovers")}
+            st.button(ui._md(ui.keep_together(ln["words"])), key=key, type="tertiary", **click)
 
 
 def _tomorrow(ctx: ui.Context, day: date, open_conf: pd.DataFrame, sets: dict) -> None:
@@ -494,8 +523,17 @@ def _tomorrow(ctx: ui.Context, day: date, open_conf: pd.DataFrame, sets: dict) -
     st.markdown(f"<div class='rb-rail-head'>{icons.icon('date')}{head}</div>", unsafe_allow_html=True)
     conf = open_conf[open_conf["severity"] == "conflict"] if not open_conf.empty else open_conf
     st.markdown(home.counts_html(home.next_day_tiles(ctx, ctx.events, nxt, conf), nxt, sets), unsafe_allow_html=True)
+    turn = tomorrow_turnover(ctx, nxt)
+    if turn:  # the boards' own turnover line (resday.turnover_line), never other words for it
+        st.markdown(f"<p class='rb-lg-line'>{html.escape(ui.keep_together(turn))}</p>", unsafe_allow_html=True)
     st.button(f"Open {head.lower() if head == 'Tomorrow' else head}", key="lodge_open_next", type="tertiary",
               icon=":material/arrow_forward:", on_click=ui.set_day, args=(nxt,))
+
+
+def tomorrow_turnover(ctx: ui.Context, nxt: date) -> str:
+    """The next day's turnover line (resday.turnover_line), "" when no lodge room checks out then."""
+    rows = groupsplan.turnovers(ctx.events, nxt, nxt).to_dict("records")
+    return resday.turnover_line(rows[0]) if rows and rows[0]["out"] else ""
 
 
 # ---------------------------------------------------------------------------
@@ -559,7 +597,7 @@ def render(ctx: ui.Context) -> None:
     _count_line(ctx, day, counts(ctx, day, hits))
     window = ui.in_range(ctx.events, day - timedelta(days=1), day)
     lanes = resday.lanes(window, ctx.snap.resources, day, turnovers=groupsplan.turnovers(ctx.events, day, day),
-                         hits=hits, now=_now(ctx), status_of=ctx.status)
+                         hits=hits, now=_now(ctx), status_of=ctx.status, plan=_plan(ctx))
     free = resday.free(ctx.snap.resources, lanes)
     items = _fix_items(ctx, day)
     if ui.is_phone():

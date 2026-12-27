@@ -117,6 +117,19 @@ def by_night(plan: pd.DataFrame, events: pd.DataFrame, first: date, last: date) 
     return pd.DataFrame(rows, columns=NIGHT_COLUMNS)
 
 
+def plan_group(plan: pd.DataFrame, night: date) -> str | None:
+    """The one group with lodge rooms on the Big Picture plan on `night` (staying from its first day up to, not
+    including, its last, as by_night counts nights), or None when no group or more than one is planned then: a
+    lodge reservation never names its group, so only one planned group is a safe match."""
+    p = plan_frame(plan)
+    if p.empty:
+        return None
+    night = pd.Timestamp(night).date()
+    on = p[(p["first_day"] <= night) & (p["last_day"] > night) & (p["lodge_rooms"].fillna(0) > 0)]
+    groups = list(dict.fromkeys(str(g).strip() for g in on["group"] if str(g).strip()))
+    return groups[0] if len(groups) == 1 else None
+
+
 def turnovers(events: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
     """Each day's lodge rooms out, in and turning the same day, against housekeeping's capacity: the rooms it turns
     in its window before check-in (rules.turnover_limit, the lodge_turnover rule's own number)."""
