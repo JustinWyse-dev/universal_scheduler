@@ -90,8 +90,9 @@ def test_the_staffing_line_never_counts_below_zero(sample_snapshot):
     at_work = A.working(s.events, s.staff, None, MON, WED, "AR", "day group")
     assert set(at_work) == {MON, TUE, WED} and all(n >= 0 for n in at_work.values())
     assert max(at_work.values()) > 0  # Archery's people have bookings on the sample's weekdays
-    # In use: the pool on another booking during each block, counted from the calendars.
-    assert A.staff_line(6, 2, 3) == "6 working · 3 in use · 2 free"
+    # In use is the working less the free, never fewer than the pool on another booking during the block (counted
+    # from the calendars), so the three numbers always add up.
+    assert A.staff_line(6, 2, 3) == "6 working · 4 in use · 2 free"
     assert A.staff_line(4, 2, 3) == "5 working · 3 in use · 2 free"  # never fewer working than in use and free
     busy = A.in_use(s.events, s.staff, None, MON, WED, "AR", "day group")
     assert set(busy) == {(d, b) for d in (MON, TUE, WED) for b in _blocks()}
@@ -100,7 +101,7 @@ def test_the_staffing_line_never_counts_below_zero(sample_snapshot):
     rows = pd.DataFrame([_row(MON, free=3), {**_row(MON, free=5), "block": "10:30–11:45 AM"}])
     day = A.day_working({"day": {MON: 2}, "block": {(MON, "9:00–10:15 AM"): 4, (MON, "10:30–11:45 AM"): 1}}, rows)
     assert day["day"][MON] == 7
-    assert A._staffing(day, MON, "10:30–11:45 AM", 5) == "7 working · 1 in use · 5 free"
+    assert A._staffing(day, MON, "10:30–11:45 AM", 5) == "7 working · 2 in use · 5 free"
     assert A._staffing({}, MON, "x", 2) == "2 working · 0 in use · 2 free"
 
 
@@ -179,7 +180,7 @@ def test_a_one_day_range_puts_the_staffing_under_each_block(monkeypatch, tmp_pat
     nums = [[int(n) for n in re.findall(r"(\d+) (?:working|in use|free)", ln)] for ln in lines]
     assert len({w for w, _, _ in nums}) == 1  # one "working" for the day, in every block
     assert any(busy > 0 for _, busy, _ in nums)  # people on other bookings then are counted, not taken as 0
-    assert all(w >= busy + free for w, busy, free in nums)
+    assert all(w == busy + free for w, busy, free in nums)  # the three numbers add up
 
 
 def test_a_closed_day_cell_says_why(monkeypatch, tmp_path):
@@ -193,6 +194,20 @@ def test_a_closed_day_cell_says_why(monkeypatch, tmp_path):
     assert head and "Closed: Christmas Day" in head[0]
     # Its reason says it once: never "Closed: Christmas Day." again under the same words.
     assert not [m for m in at.markdown if "rb-bk-why'" in m.value and "Christmas Day" in m.value]
+
+
+def test_a_picked_cell_stays_picked_after_a_visit_to_the_other_tab(monkeypatch, tmp_path):
+    """Booking works out only its open tab; coming back to Find a time keeps the cell picked and its reason open
+    (in place of the old table's Show filter, test_perf's test_booking_keeps_what_find_a_time_shows_...)."""
+    at = _page(monkeypatch, tmp_path)
+    block = next(b for b in _blocks() if _plain(_cell(at, MON, b).label).startswith("✓ Open"))
+    _cell(at, MON, block).click().run()
+    for tab in (GROUP_TAB, "Find a time"):
+        at.session_state["booking_tab"] = tab
+        at.run()
+    assert errors(at) == []
+    assert "_on_" in str(_cell(at, MON, block).key)
+    assert [m for m in at.markdown if "rb-bk-why-head" in m.value and block in _plain(m.value)]
 
 
 def _use_first_open(at: AppTest, d: date = MON) -> str:
@@ -282,3 +297,27 @@ def test_find_use_copy_and_print_change_nothing_in_the_store(monkeypatch, tmp_pa
     at.button(key="bk_print").click().run()
     assert errors(at) == []
     assert _store(at).version() == before
+
+
+# ---------------------------------------------------------------------------
+# Build a group schedule with lists on: a line an activity, never a table that scrolls sideways
+# ---------------------------------------------------------------------------
+def test_draft_lines_say_each_activity_in_words():
+    placed = pd.DataFrame([
+        {**_row(TUE), "program": "Archery", "status": "Request only", "staff_needed": 2, "staff_free": 3,
+         "note": "Shares the range."},
+        {**_row(MON), "program": "Indoor Climbing", "status": "Open", "staff_needed": 1, "staff_free": 4, "note": ""}])
+    assert A.draft_lines(placed) == [
+        ("✎ Mon Dec 14 · 9:00–10:15 AM · Indoor Climbing", "Needs 1 staff member · 4 qualified free"),
+        ("✎ Tue Dec 15 · 9:00–10:15 AM · Archery · ? By request", "Needs 2 staff · 3 qualified free · Shares the range.")]
+
+
+def test_the_group_draft_with_lists_on_is_lines_not_a_table(monkeypatch, tmp_path):
+    needs = pd.DataFrame([{"Program": "Indoor Climbing (IC)", "How many": 2, "When": "Any time"}])
+    at = _page(monkeypatch, tmp_path, rb_access=access.Settings(show="lists"), booking_tab=GROUP_TAB,
+               gb_preset="day-camp-week", gb_needs=needs, gb_dates=(MON, TUE), gb_weekdays=True)
+    assert errors(at) == []
+    lines = [_plain(m.value) for m in at.markdown if "rb-bk-li" in m.value and "✎ " in m.value]
+    assert lines and all("Indoor Climbing" in ln and "qualified free" in ln for ln in lines)
+    # No table to scroll sideways or cut its words (the form's own table of what the group needs aside).
+    assert not [d for d in at.dataframe if not str(d.key or "").startswith("gb_editor")]

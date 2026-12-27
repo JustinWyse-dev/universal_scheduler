@@ -31,8 +31,6 @@ from ..schema import normalize_events
 PAGE = "availability"
 GROUP_TAB = "Build a group schedule"
 
-_STATUS_ICON = {"Open": "✔︎ Open", "Request only": "? Request only", "Blocked": "✖ Blocked"}
-
 # Find a time's grid. A cell's tone (its look) from its mark and word: open (quiet, ✓), by request (?), closed or
 # out of season or already started (grey words), and not open (plain words: nothing is booked yet, so nobody is
 # short; never orange, never ✕ or ⚠︎).
@@ -275,17 +273,13 @@ def _working(mode: str, stamp: float, plans_key: str, first, last, code: str, bt
 
 
 def staff_line(working_n: int, free: int, busy: int | None = None) -> str:
-    """"6 working · 4 in use · 2 free": the program's qualified people at work that day, how many of them are on
-    another booking then (`busy`, in_use; without it, the working less the free, never below 0) and how many could
-    take the group (find_availability's staff free). Someone free for it is qualified and could work then, so the
-    working never reads fewer than the in use and the free together."""
+    """"6 working · 4 in use · 2 free": the program's qualified people at work that day, how many of them can't take
+    the group then (the working less the free, never below 0) and how many could (find_availability's staff free).
+    Someone free for it, or on another booking then (`busy`, in_use), is at work, so the working never reads fewer
+    than those two together, and the three numbers always add up."""
     free = max(0, int(free))
-    if busy is None:
-        working_n = max(int(working_n), free)
-        return f"{working_n} working · {working_n - free} in use · {free} free"
-    busy = max(0, int(busy))
-    working_n = max(int(working_n), busy + free)
-    return f"{working_n} working · {busy} in use · {free} free"
+    working_n = max(int(working_n), max(0, int(busy or 0)) + free)
+    return f"{working_n} working · {working_n - free} in use · {free} free"
 
 
 def day_working(staffing: dict, result: pd.DataFrame) -> dict:
@@ -1113,6 +1107,27 @@ def _day_head(d) -> str:
     return f"<div class='rb-dayhead'><span>{d:%a} {d:%b}&nbsp;<b>{d.day}</b></span></div>"
 
 
+def draft_lines(placed: pd.DataFrame) -> list[tuple[str, str]]:
+    """The group's draft as (line, detail) a placed activity, in time order: "✎ Mon Dec 21 · 9:00–10:15 AM ·
+    Archery" ("· ? By request" when it needs a manager's OK first), then "Needs 2 staff · 3 qualified free" and its
+    note. Lists on, or a phone with lists: words that wrap, never a table that scrolls sideways or cuts them."""
+    out = []
+    for p in placed.sort_values("start").to_dict("records"):
+        ask = " · ? By request" if p["status"] == "Request only" else ""
+        line = f"✎ {_day_words(p['date'])} · {p['block']} · {p['program']}{ask}"
+        detail = (f"Needs {ui.plural(int(p['staff_needed']), 'staff member', 'staff')} · "
+                  f"{int(p['staff_free'])} qualified free" + (f" · {p['note']}" if p["note"] else ""))
+        out.append((line, detail))
+    return out
+
+
+def _draft_list(placed: pd.DataFrame) -> None:
+    st.html(GRID_CSS)
+    for line, detail in draft_lines(placed):
+        st.markdown(f"<div class='rb-bk-li'>{html.escape(_keep(line))}</div>"
+                    f"<p class='rb-bk-why rb-muted'>{html.escape(_keep(detail))}</p>", unsafe_allow_html=True)
+
+
 def _board(placed: pd.DataFrame, days: list) -> None:
     for i in range(0, len(days), 7):
         week = days[i:i + 7]
@@ -1228,12 +1243,7 @@ def _group_schedule(ctx: ui.Context, shown: bool = True) -> None:
         return
     ui.subsection(f"Draft for {name}")
     if ui.use_lists():
-        view = placed.assign(Day=placed["date"].apply(lambda d: f"{d:%a %b} {d.day}"),
-                             Status=placed["status"].map(_STATUS_ICON))
-        st.dataframe(view[["Day", "block", "program", "Status", "staff_needed", "staff_free", "note"]],
-                     hide_index=True, column_config={
-                         "block": "Block", "program": "Program", "staff_needed": "Staff needed",
-                         "staff_free": "Qualified staff free", "note": st.column_config.TextColumn("Notes", width="large")})
+        _draft_list(placed)
     else:
         _board(placed, days)
     st.caption("✎ = draft, not booked. ? Request only = needs a manager's OK first. To book it, enter each activity "
