@@ -116,6 +116,25 @@ def test_lessons_joins_each_lesson_on_the_grid_to_its_event_soonest_first():
     assert (pm["staff"], pm["instructor"], pm["need"]) == ([], "", "none")
 
 
+def test_a_lessons_start_is_its_events_whatever_the_sheet_wrote():
+    """The ski sheet's time everywhere: sources/ski.py starts each lesson's event at its row's own start, so the
+    sheet's lessons start when their events do (a row with no start time: its event's start, the half day's)."""
+    from roundup.sources import ski
+    rows = pd.DataFrame([{**row("x", THU, "PM", instructor="Ash Sample"), "start": "13:00", "title": "Ski lesson · Q.R.",
+                          "lesson_type": "Equipment", "location": C.SKI_DEFAULT_LOCATION, "status": "confirmed"},
+                         {**row("y", THU, "AM", instructor="Ash Sample"), "start": "", "title": "Ski lesson · S.T.",
+                          "lesson_type": "Ski", "location": C.SKI_DEFAULT_LOCATION, "status": "confirmed"}])
+    found, ids = ski.events_from_rows(rows[list(SHEET_COLUMNS)], row_ids=True)
+    got = skidays.lessons(found, rows.assign(event_id=ids))
+    by_id = found.set_index("event_id")
+    assert len(got) == 2
+    for les in got.to_dict("records"):
+        assert les["start"] == by_id.loc[les["event_id"], "start"]
+    assert sorted(got["start"].dt.strftime("%H:%M")) == ["09:00", "13:00"]
+    assert set(got["lesson_type"]) == {"Equipment", "Ski"}
+    assert by_id.loc[ids[0], "title"] == "Equipment lesson · Q.R."
+
+
 def test_nothing_to_join_gives_the_columns_and_no_rows():
     empty = skidays.lessons(events(lesson("a")), sheet())
     assert empty.empty and list(empty.columns) == skidays.COLUMNS

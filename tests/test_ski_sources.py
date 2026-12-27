@@ -229,6 +229,35 @@ def test_each_row_carries_the_id_of_the_event_it_made():
         assert by_id.loc[ids[i], "event_type"] == kinds[row["kind"]], row["kind"]
 
 
+def test_each_lessons_event_starts_at_its_rows_start_and_says_its_type():
+    """The sheet's time everywhere (owner, Dec 23, 2026): a lesson's event starts at its row's own start (a time in
+    its cell or over its group), else at its half day's, and its title's kind is its section-level type. The row
+    keeps its own title (the event id and the check-in key are made from it)."""
+    rows = _rows()
+    events, ids = ski.events_from_rows(rows, row_ids=True)
+    by_id = events.set_index("event_id")
+    want = {("T.A.", "AM"): ("09:30", "Equipment lesson · T.A.", "Ski lesson · T.A."),
+            ("P.B.", "PM"): ("13:00", "Equipment lesson · P.B.", "Ski lesson · P.B."),
+            ("Q.C.", "AM"): ("10:00", "Ski lesson · Q.C.", "Ski lesson · Q.C."),
+            ("R.D.", "PM"): (C.SKI_HALF_DAYS["PM"][0].strftime("%H:%M"), "Snowboard lesson · R.D.",
+                             "Snowboard lesson · R.D."),
+            ("S.E.", "AM"): ("09:00", "Ski lesson · S.E.", "Ski lesson · S.E.")}
+    for (initials, half), (start, title, row_title) in want.items():
+        [i] = rows.index[(rows["initials"] == initials) & (rows["half"] == half) & (rows["below_grid"] != "1")]
+        lesson = by_id.loc[ids[i]]
+        assert lesson["start"].strftime("%H:%M") == start, initials
+        assert lesson["end"].time() == C.SKI_HALF_DAYS[half][1], initials
+        assert (lesson["title"], rows.loc[i, "title"]) == (title, row_title), initials
+
+
+def test_lesson_title_says_the_type_and_leaves_anything_else_alone():
+    assert ski.lesson_title("Ski lesson · N.H.", "Equipment") == "Equipment lesson · N.H."
+    assert ski.lesson_title("Session lesson · A.W. & B.X.", "Session") == "Session lesson · A.W. & B.X."
+    assert ski.lesson_title("Ski lesson", "Snowboard") == "Snowboard lesson"
+    assert ski.lesson_title("Ski lesson · N.H.", "") == "Ski lesson · N.H."
+    assert ski.lesson_title("Team Flyers AM", "Ski") == "Team Flyers AM"
+
+
 # ---------------------------------------------------------------------------
 # Participant keys (roundup/skikey.py)
 # ---------------------------------------------------------------------------

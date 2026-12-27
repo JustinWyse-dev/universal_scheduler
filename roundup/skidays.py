@@ -12,6 +12,9 @@ lessons.
   when the instructor it replaces is on time off then: otherwise published plans still have them on it.
 - `day_lines(lessons, first, last)` and `line_words(line)`: one line per day with a lesson that needs an
   instructor, soonest first ("Thu Dec 31 · 3 lessons need an instructor · AM 2, PM 1 · DV 1").
+- `salesforce_start(ev, snap)` and `salesforce_line(ev, snap)`: when Salesforce has a sheet lesson at another time,
+  that time ("Salesforce says 12:30 PM."), for Details only. Every page shows the sheet's time (owner, Dec 23,
+  2026; sources/ski.lesson_window), and the Audit keeps showing both as a check.
 
 Nothing else makes a day need an instructor: a lesson short only of volunteers isn't listed. A volunteer is never
 an instructor here, and never named.
@@ -29,7 +32,8 @@ import pandas as pd
 from . import away as away_mod
 from . import config as C
 from . import needs as needs_mod
-from . import planning, readiness
+from . import planning, readiness, skiaudit, skisync
+from .rules import fmt_time
 from .skischema import LESSON_COLUMNS
 from .sources.common import staff_id_for
 from .theme import NO_INSTRUCTOR
@@ -318,3 +322,93 @@ def line_words(line: DayLine) -> str:
     if line.by_resort:
         words.append(", ".join(f"{resort_words(code)} {k}" for code, k in line.by_resort.items()))
     return " · ".join(words)
+
+
+# ---------------------------------------------------------------------------
+# Salesforce's time for a sheet lesson (Details only)
+# ---------------------------------------------------------------------------
+SHEET_SOURCE = "ski_schedule"
+# How skiaudit paired a lesson whose booking belongs on it: the same half day, another half day, another day.
+_PAIRED = ("exact", "half", "day")
+
+
+def _is_sheet_lesson(ev) -> bool:
+    return ev is not None and str(ev.get("source") or "") == SHEET_SOURCE and ev.get("event_type") in LESSON_TYPES
+
+
+def _booked_start(ev, snap) -> pd.Timestamp | None:
+    """The start of the Salesforce booking skiaudit pairs with this sheet lesson (by day, half day and participant
+    key; never a booking that doesn't belong or one it can't tell apart), or None. Only with Salesforce's ski
+    bookings loaded, which is only where lesson-by-lesson matching is on."""
+    rows, books = getattr(snap, "ski_rows", None), getattr(snap, "ski_bookings", None)
+    fields = frozenset(getattr(snap, "ski_bookings_fields", frozenset()) or ())
+    if rows is None or rows.empty or books is None or books.empty or "start" not in fields:
+        return None
+    day = _day(ev["start"])
+    mine = rows[rows["date"].astype(str).str[:10] == day.isoformat()]
+    if mine.empty:
+        return None
+    found = skiaudit.audit(mine, books, fields, day, day, now=pd.Timestamp(day)).lessons
+    found = found[(found["event_id"].astype(str) == str(ev["event_id"])) & (found["on"] == "both")
+                  & found["how"].isin(_PAIRED)]
+    if found.empty:
+        return None
+    key = str(found.iloc[0]["booking_key"])
+    booking = books[books["booking_key"].astype(str) == key]
+    if booking.empty:
+        return None
+    b = booking.iloc[0]
+    at = re.fullmatch(r"(\d{1,2}):(\d{2})", str(b.get("start") or "").strip())
+    try:
+        on = date.fromisoformat(str(b.get("date") or "")[:10])
+    except ValueError:
+        return None
+    if not at or int(at.group(1)) > 23 or int(at.group(2)) > 59:
+        return None
+    return pd.Timestamp(datetime(on.year, on.month, on.day, int(at.group(1)), int(at.group(2))))
+
+
+def _offering_start(ev, snap, half: str) -> pd.Timestamp | None:
+    """The start of the half day's one Salesforce ski lesson offering (skisync: by day and half day), or None when
+    there is none or more than one."""
+    events = getattr(snap, "events", None)
+    if events is None or events.empty:
+        return None
+    day = _day(ev["start"])
+    offers = events[(events["source"] == "portal") & (events["department"] == skisync.SKI_DEPARTMENT)]
+    starts = [pd.Timestamp(o["start"]) for o in offers.to_dict("records")
+              if skisync.is_lesson_offering(o) and skisync.key_for(o) == (day, half)]
+    return starts[0] if len(starts) == 1 else None
+
+
+def salesforce_start(ev, snap) -> pd.Timestamp | None:
+    """Salesforce's start for a ski sheet lesson when it isn't the sheet's, else None.
+
+    With Salesforce's ski bookings loaded (lesson-by-lesson matching on), the booking skiaudit pairs with it; without
+    them, the half day's Salesforce ski lesson offering when there is exactly one. None for anything that isn't a
+    sheet lesson, for a lesson with no such booking or offering, and when Salesforce's time is the sheet's."""
+    if not _is_sheet_lesson(ev):
+        return None
+    start = pd.Timestamp(ev["start"])
+    books = getattr(snap, "ski_bookings", None)
+    if books is not None and not books.empty:
+        found = _booked_start(ev, snap)
+    else:
+        row = None
+        rows = getattr(snap, "ski_rows", None)
+        if rows is not None and not rows.empty and "event_id" in rows.columns:
+            hit = rows[rows["event_id"].astype(str) == str(ev["event_id"])]
+            row = hit.iloc[0].to_dict() if not hit.empty else None
+        half = (_text(row, "half") if row is not None else "") or skisync.half_of(start)
+        found = _offering_start(ev, snap, half)
+    return None if found is None or found == start else found
+
+
+def salesforce_line(ev, snap) -> str:
+    """'Salesforce says 12:30 PM.' (with its day, 'Salesforce says Tue Dec 8, 9:30 AM.', when that's another day)
+    for a ski sheet lesson Salesforce has at another time: Details' one quiet line under When. '' otherwise."""
+    found = salesforce_start(ev, snap)
+    if found is None:
+        return ""
+    day = "" if found.date() == _day(ev["start"]) else f"{found:%a %b} {found.day}, "
+    return f"Salesforce says {day}{fmt_time(found)}."
