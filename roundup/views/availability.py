@@ -12,6 +12,7 @@ Both tabs only suggest. Nothing is booked in Outlook or Salesforce, and nothing 
 5: the owner chose Copy for Salesforce and Print only, Dec 23, 2026)."""
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import re
@@ -315,6 +316,22 @@ def tone(mark: str, word: str) -> str:
     return NOT_OPEN
 
 
+_JOIN = tuple((re.compile(p), r) for p, r in (
+    (r"\bLevel (I{1,3})\b", "Level\u00a0\\1"),                     # Level II
+    (r"\b(\d+) (?=staff|spots?\b|programs?\b|people\b|person\b)", "\\1\u00a0"),  # 3 staff, 6 spots
+    (r"\bstaff (free|needed)\b", "staff\u00a0\\1"),                # staff free
+))
+
+
+def _keep(text: str) -> str:
+    """ui.keep_together, and a support level ("Level II"), a count and its noun ("3 staff", "6 spots") and "staff
+    free" kept whole too: the words on the grid, its list and the card never leave one of those split."""
+    out = ui.keep_together(text)
+    for pattern, repl in _JOIN:
+        out = pattern.sub(repl, out)
+    return out
+
+
 def _said(mark: str, word: str) -> str:
     return f"{mark} {word}".strip()
 
@@ -400,7 +417,7 @@ def grid_html(rows: pd.DataFrame, *, key: str, size: int | None = None, booking_
         columns = [(b, b) for b in dict.fromkeys(rows.sort_values("start")["block"])]
     cells = grid_cells(rows, columns, many=many, size=size, closed=closed)
     slug = re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
-    heads = "<th scope='col'>Day</th>" + "".join(f"<th scope='col'>{html.escape(ui.keep_together(h))}</th>"
+    heads = "<th scope='col'>Day</th>" + "".join(f"<th scope='col'>{html.escape(_keep(h))}</th>"
                                                for _, h in columns)
     body = []
     for d in days:
@@ -412,8 +429,8 @@ def grid_html(rows: pd.DataFrame, *, key: str, size: int | None = None, booking_
                 continue
             t = tone(cell["mark"], cell["word"])
             tds.append(f"<td data-label='{html.escape(h)}' class='rb-bk-{t}'>"
-                       f"{html.escape(ui.keep_together(_said(cell['mark'], cell['word'])))}</td>")
-        body.append(f"<tr><th scope='row'>{html.escape(ui.keep_together(_day_words(d)))}</th>{''.join(tds)}</tr>")
+                       f"{html.escape(_keep(_said(cell['mark'], cell['word'])))}</td>")
+        body.append(f"<tr><th scope='row'>{html.escape(_keep(_day_words(d)))}</th>{''.join(tds)}</tr>")
     return (f"<div class='rb-board-wrap rb-bk-grid rb-bk-{slug}' role='region' aria-label='{html.escape(key)}' "
             f"tabindex='0'><table class='rb-board'><thead><tr>{heads}</tr></thead><tbody>{''.join(body)}</tbody>"
             "</table></div>")
@@ -504,14 +521,13 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
     end = min(start + timedelta(days=13), hi)
     ui.keep_dates_inside("avail_dates", lo, hi)
     st.html(FORM_CSS)
-    with st.form("avail_form", border=True):
-        # The fields in one row on a computer with Find open times after them (Streamlit stacks the columns on a
-        # phone); with larger text, two rows. A chosen program or support level wraps, never cut off (FORM_CSS).
-        if ui.text_scale() <= 1.0:
-            spots = [*st.columns([2.6, 2.05, 0.9, 2.1, 1.55], vertical_alignment="bottom"), st]
-        else:
-            spots = [*st.columns([1.25, 1, 0.6], vertical_alignment="bottom"),
-                     *st.columns([1.25, 1, 0.6], vertical_alignment="bottom")]
+    # On a phone the search folds into one line that says what it is, so the open times come first on the screen.
+    fold = (st.expander(_search_words(start_on, (start, end)), icon=":material/search:") if ui.is_phone()
+            else contextlib.nullcontext())
+    with fold, st.form("avail_form", border=True), st.container(key="avail_fields"):
+        # The fields and Find open times in one row where they fit whole, else wrapped onto a second (FORM_CSS: each
+        # field as wide as its longest choice, so none is cut off); Streamlit stacks them on a phone.
+        spots = st.columns([2.6, 2.3, 0.9, 2.6, 1.7, 1.5], vertical_alignment="bottom")
         dates = spots[0].date_input("Dates", value=(start, end), min_value=lo, max_value=hi, key="avail_dates",
                                     format="MM/DD/YYYY", help=ui.covered_help(ctx))
         choice = spots[1].selectbox("Program", options, format_func=_choice_label, index=options.index(start_on),
@@ -596,6 +612,19 @@ def _find_a_time(ctx: ui.Context, shown: bool = True) -> None:
                        key="avail_csv", on_click="ignore")
 
 
+def _search_words(start_on: str, dates: tuple) -> str:
+    """The search as it stands, for its folded line on a phone: "Search: Indoor Climbing · Dec 27 to Jan 9 · 8
+    people · Day group"."""
+    ss = st.session_state
+    picked = ss.get("avail_dates", dates)
+    first, last = (tuple(picked) * 2)[:2] if isinstance(picked, (list, tuple)) and picked else dates
+    when = f"{first:%b} {first.day}" + ("" if last == first else f" to {last:%b} {last.day}")
+    bits = [_choice_label(ss.get("avail_prog", start_on)), when,
+            ui.plural(int(ss.get("avail_size", 8)), "person", "people"),
+            words.kind(ss.get("avail_type", C.BOOKING_TYPES[0]))]
+    return _keep("Search: " + " · ".join(bits))
+
+
 def _count_line(result: pd.DataFrame, cells: dict, asked: dict) -> None:
     """One quiet line over the grid: how many time blocks are open, by request and not open (for several programs,
     programs' times), and the staff the group needs."""
@@ -613,7 +642,7 @@ def _count_line(result: pd.DataFrame, cells: dict, asked: dict) -> None:
 
 def _label(text: str) -> str:
     """A button's words with Markdown's own characters taken literally."""
-    return re.sub(r"([\\`*_\[\]#$<>|~])", r"\\\1", ui.keep_together(text))
+    return re.sub(r"([\\`*_\[\]#$<>|~])", r"\\\1", _keep(text))
 
 
 def _picked(asked: dict) -> tuple[date, str] | None:
@@ -644,7 +673,7 @@ def _grid(ctx: ui.Context, cells: dict, columns: list[tuple[str, str]], days: li
         head = st.columns(widths, gap="small", vertical_alignment="bottom")
         head[0].markdown("<div class='rb-bk-head'>Day</div>", unsafe_allow_html=True)
         for col, (_, h) in zip(head[1:], columns):
-            col.markdown(f"<div class='rb-bk-head'>{html.escape(ui.keep_together(h))}</div>", unsafe_allow_html=True)
+            col.markdown(f"<div class='rb-bk-head'>{html.escape(_keep(h))}</div>", unsafe_allow_html=True)
         if len(days) == 1 and staffing:  # one day: the staffing under each block's heading
             d = days[0]
             line = st.columns(widths, gap="small")
@@ -658,7 +687,7 @@ def _grid(ctx: ui.Context, cells: dict, columns: list[tuple[str, str]], days: li
         for d in days:
             with st.container(key=f"bk_day_{d:%Y%m%d}"):
                 row = st.columns(widths, gap="small", vertical_alignment="center")
-                row[0].markdown(f"<div class='rb-bk-day'>{html.escape(ui.keep_together(_day_words(d)))}</div>",
+                row[0].markdown(f"<div class='rb-bk-day'>{html.escape(_keep(_day_words(d)))}</div>",
                                 unsafe_allow_html=True)
                 for col, (k, h) in zip(row[1:], columns):
                     cell = cells.get((d, k))
@@ -679,16 +708,16 @@ def _why(ctx: ui.Context, cell: dict, d: date, heading: str, asked: dict, staffi
     """A picked cell's reason in full, then the staffing line, then Use this time for an open or by-request time
     (and its card once used)."""
     with st.container(border=True, key="bk_why"):
-        st.markdown(f"<div class='rb-bk-why-head'><b>{html.escape(ui.keep_together(_day_words(d)))} · "
-                    f"{html.escape(ui.keep_together(heading))}</b> · "
-                    f"{html.escape(ui.keep_together(_said(cell['mark'], cell['word'])))}</div>",
+        st.markdown(f"<div class='rb-bk-why-head'><b>{html.escape(_keep(_day_words(d)))} · "
+                    f"{html.escape(_keep(heading))}</b> · "
+                    f"{html.escape(_keep(_said(cell['mark'], cell['word'])))}</div>",
                     unsafe_allow_html=True)
         lines = [ln for ln in str(cell.get("reason") or "").split("\n") if ln.strip()]
         first = cell["rows"][0]
         if not lines and cell["mark"] == OPEN_MARK:
             lines = ["Nothing on the calendars or in the scheduling rules stands in the way."]
         for ln in lines:
-            st.markdown(f"<p class='rb-bk-why'>{html.escape(ui.keep_together(ln))}</p>", unsafe_allow_html=True)
+            st.markdown(f"<p class='rb-bk-why'>{html.escape(_keep(ln))}</p>", unsafe_allow_html=True)
         if not asked["many"] and tone(cell["mark"], cell["word"]) != SHUT:
             st.markdown(f"<p class='rb-bk-why'><b>Staff:</b> "
                         f"{staff_line(staffing.get(d, 0), first['staff_free'])}</p>", unsafe_allow_html=True)
@@ -696,8 +725,8 @@ def _why(ctx: ui.Context, cell: dict, d: date, heading: str, asked: dict, staffi
             use = _use_of(ctx, r, asked)
             if asked["many"]:
                 st.markdown(f"<p class='rb-bk-why rb-bk-prog'><b>{html.escape(C.PROGRAMS[r['code']]['name'])}</b> · "
-                            f"{html.escape(ui.keep_together(r['block']))} · "
-                            f"{html.escape(ui.keep_together(_said(r['mark'], r['word'])))}</p>",
+                            f"{html.escape(_keep(r['block']))} · "
+                            f"{html.escape(_keep(_said(r['mark'], r['word'])))}</p>",
                             unsafe_allow_html=True)
             _use_or_card(use)
 
@@ -763,11 +792,15 @@ def card_text(use: dict) -> str:
 
 
 def copy_text(use: dict) -> str:
-    """What Copy for Salesforce gives: the program, the kind of booking, the group, its support level, the day (with
-    its year) and time, and the place. No staff names, and nothing about who is free."""
-    bits = [_program_name(use["code"]), words.kind(use["btype"]), ui.plural(int(use["size"]), "person", "people"),
-            words.support(use["support"]), _when(use, year=True), use.get("place") or ""]
-    return " · ".join(b for b in bits if b)
+    """What Copy for Salesforce gives, a line a field: the program, the kind of booking, the group, its support
+    level, the day (with its year), the time and the place. No staff names, and nothing about who is free. The day
+    and the time are lines of their own, so a phone's narrow box never splits "9:00–10:15 AM"."""
+    d = date.fromisoformat(use["day"])
+    lines = [("Program", _program_name(use["code"])), ("Kind of booking", words.kind(use["btype"])),
+             ("Group size", ui.plural(int(use["size"]), "person", "people")),
+             ("Support level", words.support(use["support"])), ("Day", f"{d:%a %b} {d.day}, {d.year}"),
+             ("Time", use["block"]), ("Where", use.get("place") or "")]
+    return "\n".join(f"{k}: {v}" for k, v in lines if v)
 
 
 def print_html(use: dict) -> str:
@@ -775,7 +808,7 @@ def print_html(use: dict) -> str:
     d = date.fromisoformat(use["day"])
     rows = [("Day", f"{d:%A, %B} {d.day}, {d.year}"), ("Time", use["block"]), ("Where", use.get("place") or ""),
             ("Group size", ui.plural(int(use["size"]), "person", "people"))]
-    kv = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(ui.keep_together(v))}</dd>" for k, v in rows if v)
+    kv = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(_keep(v))}</dd>" for k, v in rows if v)
     return (f"<div class='rb-bk-print' role='region' aria-label='Print for the group'>"
             f"<p class='rb-bk-print-title'>{html.escape(_program_name(use['code']))}</p>"
             f"<dl class='rb-kv'>{kv}</dl></div>")
@@ -793,7 +826,7 @@ def _time_card(use: dict) -> None:
     """The picked time as a card, with Copy for Salesforce, Print for the group and Plan a group day. Nothing is
     saved in Roundup and nothing goes to Salesforce (owner question 5, Dec 23, 2026)."""
     with st.container(key="bk_card"):
-        st.markdown(f"<div class='rb-bk-card'>{html.escape(ui.keep_together(card_text(use)))}</div>",
+        st.markdown(f"<div class='rb-bk-card'>{html.escape(_keep(card_text(use)))}</div>",
                     unsafe_allow_html=True)
         b = st.columns(3, gap="small")
         b[0].button("Copy for Salesforce", key="bk_copy", icon=":material/content_copy:", on_click=_show,
@@ -850,20 +883,15 @@ def _open_list(ctx: ui.Context, cells: dict, asked: dict) -> None:
     if not usable:
         st.info("No time block on these dates is open for this group. Each one's reason is below: try other dates, "
                 "a smaller group or another program.")
-    day = None
     for r in usable:
-        if r["date"] != day:
-            day = r["date"]
-            st.markdown(f"<div class='rb-bk-day rb-bk-listday'>{html.escape(ui.keep_together(_day_words(day)))}"
-                        "</div>", unsafe_allow_html=True)
         use = _use_of(ctx, r, asked)
         with st.container(border=True, key=f"bk_li_{ui.wkey(use['id'], use['day'], use['code'], use['block'])}"):
             name = f"{C.PROGRAMS[r['code']]['name']} · " if asked["many"] else ""
             line = f"{_day_words(r['date'])} · {r['block']} · {name}{_said(r['mark'], r['word'])}"
-            st.markdown(f"<div class='rb-bk-li'>{html.escape(ui.keep_together(line))}</div>",
+            st.markdown(f"<div class='rb-bk-li'>{html.escape(_keep(line))}</div>",
                         unsafe_allow_html=True)
             if r["mark"] == ASK_MARK and r["reason"]:
-                st.markdown(f"<p class='rb-bk-why'>{html.escape(ui.keep_together(r['reason']))}</p>",
+                st.markdown(f"<p class='rb-bk-why'>{html.escape(_keep(r['reason']))}</p>",
                             unsafe_allow_html=True)
             _use_or_card(use)
     rest = sorted((r for r in rows if r["mark"] not in (OPEN_MARK, ASK_MARK) and not r.get("started")), key=order)
@@ -873,15 +901,26 @@ def _open_list(ctx: ui.Context, cells: dict, asked: dict) -> None:
                 name = f"{C.PROGRAMS[r['code']]['name']} · " if asked["many"] else ""
                 why = f": {r['reason']}" if r["reason"] and r["reason"].rstrip(".") != r["word"] else ""
                 line = f"{_day_words(r['date'])} · {r['block']} · {name}{r['word']}{why}"
-                st.markdown(f"<p class='rb-bk-why'>{html.escape(ui.keep_together(line))}</p>",
+                st.markdown(f"<p class='rb-bk-why'>{html.escape(_keep(line))}</p>",
                             unsafe_allow_html=True)
 
 
+# Find a time's fields: a select box's choice is one line it can't wrap, so each field is at least as wide as its
+# longest choice ("Level III · one-to-one support", "Equine Assisted Learning") and the row wraps where they don't
+# all fit (beside the menu at 1366 px), never cutting one off. Never wider than the screen (a phone, large text).
 FORM_CSS = """<style>
-.st-key-avail_form [data-baseweb="select"] > div,
-.st-key-avail_form [data-baseweb="select"] > div > div:first-child,
-.st-key-avail_form [data-baseweb="select"] > div > div:first-child > div {
-  white-space:normal !important; overflow:visible !important; text-overflow:clip !important; height:auto; }
+.st-key-avail_fields [data-testid="stHorizontalBlock"] { flex-wrap:wrap; row-gap:.75rem; }
+.st-key-avail_fields [data-testid="stColumn"] { flex:1 1 7rem !important; width:auto !important;
+  min-width:min(100%, 7rem) !important; }
+.st-key-avail_fields [data-testid="stColumn"]:nth-child(1) { flex-basis:15rem !important;
+  min-width:min(100%, 15rem) !important; }
+.st-key-avail_fields [data-testid="stColumn"]:nth-child(2) { flex-basis:14.5rem !important;
+  min-width:min(100%, 14.5rem) !important; }
+.st-key-avail_fields [data-testid="stColumn"]:nth-child(4) { flex-basis:16.5rem !important;
+  min-width:min(100%, 16.5rem) !important; }
+.st-key-avail_fields [data-testid="stColumn"]:nth-child(5) { flex-basis:11rem !important;
+  min-width:min(100%, 11rem) !important; }
+.st-key-avail_fields [data-testid="stColumn"]:nth-child(6) { flex:0 0 auto !important; min-width:0 !important; }
 </style>"""
 GRID_CSS = """<style>
 [class*="st-key-bkc_"] button { width:100%; min-height:2.75rem; height:auto; justify-content:flex-start;
@@ -900,7 +939,6 @@ GRID_CSS = """<style>
 .rb-bk-head { font-weight:700; font-size:.82rem; color:var(--rb-muted); line-height:1.25; }
 .rb-bk-sub { font-size:.78rem; color:var(--rb-muted); line-height:1.25; }
 .rb-bk-day { font-weight:700; color:var(--rb-ink); line-height:1.25; }
-.rb-bk-listday { margin:.6rem 0 .1rem; }
 .rb-bk-none { font-size:.86rem; }
 .rb-bk-why-head { margin:0 0 .2rem; line-height:1.35; }
 .rb-bk-why { margin:.1rem 0; line-height:1.35; }

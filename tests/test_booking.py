@@ -7,7 +7,7 @@ from datetime import date, datetime
 import pandas as pd
 from streamlit.testing.v1 import AppTest
 
-from roundup import booking, data, rules
+from roundup import booking, data, rules, ui
 from roundup import config as C
 from roundup.views import availability
 from tests.test_pages import RUNNER, errors, run_page
@@ -189,23 +189,27 @@ def _plain(text) -> str:
     return str(text).replace("\u00a0", " ").replace("\u2060", "")
 
 
-def _shown(at: AppTest) -> pd.DataFrame:
-    return next(d.value for d in at.dataframe if "Qualified staff free" in d.value.columns)
+def _cells(at: AppTest) -> dict[str, str]:
+    """Find a time's grid: {button key: the cell's words}."""
+    return {str(b.key): _plain(b.label).replace("\\", "") for b in at.button if str(b.key or "").startswith("bkc_")}
+
+
+def _cell(at: AppTest, d: date, column: str) -> str:
+    end = f"_{ui.wkey(d, column)}"
+    return next(w for k, w in _cells(at).items() if k.endswith(end))
 
 
 def test_booking_opens_on_find_a_time_and_names_the_closed_days(monkeypatch, tmp_path):
-    at = _page(monkeypatch, tmp_path, avail_show=["Open", "Request only", "Blocked"])
+    at = _page(monkeypatch, tmp_path)
     assert errors(at) == []
     assert [t.label for t in at.tabs][:2] == ["Find a time", GROUP_TAB]
     assert at.selectbox(key="avail_prog").value == "IC"  # no programs picked: Indoor Climbing, as before
     said = [_plain(c.value) for c in at.caption]
     assert "Closed: Fri Dec 25 (Christmas Day) and Fri Jan 1 (New Year's Day)." in said
-    shown = _shown(at)
-    xmas = shown[shown["Date"] == "Fri Dec 25"]
-    assert len(xmas) and set(xmas["Why"]) == {"Closed: Christmas Day."}
-    # The table's own columns are the words on screen (tests/test_words.py reads them), never a field's name.
-    assert list(shown.columns) == ["Status", "Date", "Block", "Qualified staff free", "Staff needed",
-                                   "Salesforce spots left", "Why"]
+    # A grid: a cell per time block, each with its word; Christmas's say why.
+    blocks = [b["label"] for b in rules.candidate_blocks("IC", "day group")]
+    assert {_cell(at, XMAS, b) for b in blocks} == {"Closed: Christmas Day"}
+    assert not [d for d in at.dataframe if "Qualified staff free" in getattr(d.value, "columns", [])]
 
 
 def test_find_a_time_starts_on_my_programs(monkeypatch, tmp_path):
@@ -213,7 +217,7 @@ def test_find_a_time_starts_on_my_programs(monkeypatch, tmp_path):
     assert errors(at) == []
     prog = at.selectbox(key="avail_prog")
     assert prog.value == "MTB"  # Adventure's first program: Indoor Climbing isn't one of them
-    assert prog.options[:3] == ["Any program", "All Adventure programs", "Mountain Biking (MTB)"]
+    assert prog.options[:3] == ["Any program", "All Adventure programs", "Mountain Biking"]  # never "(MTB)"
     at = _page(monkeypatch, tmp_path, view_depts=["Recreation"])
     assert at.selectbox(key="avail_prog").value == "IC"
 
@@ -222,14 +226,20 @@ def test_find_a_time_searches_any_program(monkeypatch, tmp_path):
     at = _page(monkeypatch, tmp_path, role="Group reservations", avail_prog="Any program",
                avail_dates=(date(2026, 12, 22), date(2026, 12, 25)))
     assert errors(at) == []
-    shown = _shown(at)
-    assert "Program" in shown.columns and len(set(shown["Program"])) > 3
     out = [C.PROGRAMS[c]["name"] for c in C.PROGRAMS if rules.out_of_season(c, date(2026, 12, 22))]
     words = ", ".join(out[:-1]) + " and " + out[-1]
     said = " ".join(_plain(c.value) for c in at.caption)
     assert f"Left out: {words} run in another season." in said
     assert "Closed: Fri Dec 25 (Christmas Day)." in said
-    assert not set(shown["Program"]) & set(out)
+    # Each cell counts the programs open in it; a click lists each program with its staff free.
+    assert _cell(at, XMAS, "morning") == "Closed: Christmas Day"
+    key, word = next((k, w) for k, w in _cells(at).items() if re.fullmatch(r"✓ \d+ programs open", w))
+    assert int(word.split()[1]) > 3
+    at.button(key=key).click().run()
+    assert errors(at) == []
+    lines = [_plain(re.sub(r"<[^>]+>", "", m.value)) for m in at.markdown if "rb-bk-why'" in m.value]
+    named = {ln.split(" ")[0] for ln in lines if "staff free" in ln}
+    assert len(named) > 3 and not [ln for ln in lines if any(ln.startswith(f"{n} ") for n in out)]
 
 
 def test_the_group_builder_skips_a_closed_day_and_says_why(monkeypatch, tmp_path):
