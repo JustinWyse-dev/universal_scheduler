@@ -26,7 +26,10 @@ RULE_IDS = tuple(readiness.NEED_RULES)  # need_instructor, need_staff, need_volu
 @pytest.fixture
 def page(monkeypatch, tmp_path):
     """A page as a role on the invented sample, at 7 AM on Wednesday, December 16. `state` goes in the
-    session first (Details open on a booking, or a "View as" pick)."""
+    session first (Details open on a booking, or a "View as" pick). Details is views/details.py's one Details (the
+    lead's L4 seam, applied by test_details_one.one_details until ui.py carries it)."""
+    from .test_details_one import one_details
+    one_details(monkeypatch)
     monkeypatch.setattr(C, "RAW_DIR", tmp_path / "raw")
     monkeypatch.setattr(C, "DATA_MODE", "sample")
     monkeypatch.setattr(C, "SF_MODE", "")
@@ -103,15 +106,18 @@ def test_details_give_a_volunteer_one_line_and_a_manager_the_ways_to_fix(page, s
                  "HandsOn Connect"):
         assert word not in said, word
     said = _said(page("Program manager", _details(short["event_id"])))
-    assert "Who needs to know" in said and "Prepare files" in said and "How to fix" in said
-    assert readiness.NEED_RULES["need_volunteers"] in said  # the rule in plain words
+    assert "Who needs to know" in said and "How to fix" in said and "HandsOn Connect" in said
+    # Said once, by the status line: no rule line, check or "needs attention" item says it again (refinement 12).
+    assert len(re.findall(r"Needs \d+ volunteers?</span>", said)) == 1
+    assert readiness.NEED_RULES["need_volunteers"] not in said
     assert "<code>" not in said and not any(r in said for r in RULE_IDS)
 
 
 def test_details_tell_a_staff_member_a_lesson_needs_an_instructor(page, snap):
     open_ = _first(snap, "need_instructor")
     said = _said(page("Staff member", _details(open_["event_id"])))
-    assert "needs an instructor. Program managers see it on Open needs." in said
+    [box] = re.findall(r"<div class='rb-fixbox .*?</div></div>", said, re.S)  # the one status line says it all
+    assert "No instructor</span>" in box and "Program managers see it on Open needs<" in box
     assert "How to fix" not in said and "Who needs to know" not in said and "<code>" not in said
     said = _said(page("Program manager", _details(open_["event_id"])))
     assert "How to fix" in said and "Program managers see it on Open needs." not in said
@@ -125,7 +131,11 @@ def test_details_never_show_a_staff_member_a_colleagues_staff_rule(page, snap):
     team = snap.staff[(snap.staff["role"] != "volunteer") & (snap.staff["name"] != about["subject"])]
     other = team.sort_values("name").iloc[0]["staff_id"]
     eid = about["event_ids"][0]
-    message = html.escape(ui.keep_together(about["message"]))  # as Details writes it (no line breaks in a time)
+    said = str(about["message"])
+    for i in about["event_ids"]:  # Details names each booking in words, as its heading does (details.named_words)
+        e = snap.events[snap.events["event_id"] == i].iloc[0]
+        said = said.replace(str(e["title"]), ui.title_words(e, SimpleNamespace(snap=snap)))
+    message = html.escape(ui.keep_together(said))  # as Details writes it (no line breaks in a time)
     assert message in _said(page("Program manager", _details(eid)))
     said = _said(page("Staff member", {**_details(eid), "view_person": other}))
     assert message not in said and "Suggested fix" not in said
@@ -148,10 +158,18 @@ def test_what_a_booking_needs_is_a_line_each_in_plain_words():
     assert ui.need_lines(camp, one)[0].startswith("This camp needs 1 more staff member.")
 
 
-def test_a_list_of_bookings_offers_who_needs_to_know_only_to_planners(page, snap):
+def test_a_list_of_bookings_leads_each_row_with_its_day_for_every_role(page, snap):
+    """A list (views/details.many) is the same for every role: a row a booking, each leading with its day; who needs
+    to know is in each booking's own Details, for the roles that plan."""
+    from roundup.views import details
     ids = list(ui.on_day(snap.events, TODAY)["event_id"].iloc[:2])
-    assert "Open any one for details and a link to the source." in _said(page("Volunteer", _details(*ids)))
-    assert "who needs to know" in _said(page("Program manager", _details(*ids)))
+    for role in ("Volunteer", "Program manager"):
+        at = page(role, _details(*ids))
+        assert "Pick one to open its details." in _said(at)
+        [box] = at.get("dialog")
+        rows = [b.label.replace("\\", "") for b in box.button if b.help == "Open its details"]
+        assert len(rows) == 2 and all(details.DAY_RE.match(r) for r in rows), rows
+        assert "who needs to know" not in _said(at).lower()
 
 
 def test_people_at_a_meeting_are_attending_not_teaching(page, snap):

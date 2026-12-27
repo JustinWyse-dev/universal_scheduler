@@ -18,6 +18,7 @@ import streamlit as st
 from .. import config as C
 from .. import help as page_help
 from .. import barncat, icons, search, todo, ui
+from . import details
 
 PAGE = "find"
 KEY = "find_q"            # the box
@@ -111,7 +112,30 @@ def _find(ctx: ui.Context) -> None:
     # A picked booking (or a horse's, room's or vehicle's bookings) opens here, in the box's own run: no second
     # run of the whole page. The pop-up is the one every page uses.
     ui.board_clicks(PAGE)  # once: a person's day in the Assign pop-up (day_panel) opens Details
-    ui.show_details(ctx, PAGE)
+    d = st.session_state.get(details.DIALOG)
+    if _several_here(ctx, d):  # a horse's, room's or vehicle's bookings: a list whose rows lead with their day
+        _bookings(ctx, d["ids"], d.get("heading", ""))
+    else:
+        ui.show_details(ctx, PAGE)
+
+
+def _several_here(ctx: ui.Context, d) -> bool:
+    """Details asked for here on more than one booking, and no other pop-up waiting (the Assign pop-up and Change
+    this booking come first, through ui.show_details)."""
+    if not d or d.get("page") != PAGE or st.session_state.get(ui.ASSIGN) or st.session_state.get(ui.EDIT):
+        return False
+    return len(ctx.kept_ids([str(i) for i in d.get("ids") or []])) > 1
+
+
+@st.dialog("Details", width="large", on_dismiss=ui._close_details)
+def _bookings(ctx: ui.Context, ids: list[str], heading: str) -> None:
+    """The bookings a horse, room or vehicle result opens (details.many): each row leads with its day ("Thu Dec 24 ·
+    10:30 AM · …") and opens that booking's Details in this pop-up's place."""
+    if st.session_state.get(ui.ASSIGN) or st.session_state.get(ui.EDIT):
+        st.rerun()  # one pop-up at a time: ui.show_details draws it on the next run
+    ctx = ui.fresh(ctx)
+    ui.subsection(heading or ui.plural(len(ids), "booking"))
+    details.many(ctx, ids, heading=heading, key="find", page=PAGE)
 
 
 def _box(ctx: ui.Context) -> None:
@@ -173,7 +197,8 @@ def _row(i: int, r: search.Result, viewer: search.Viewer, today) -> None:
         st.markdown(f"<div class='rb-find-still'>{icons.icon(ICONS[name])}<span><strong>{html.escape(r.title)}"
                     f"</strong>{html.escape(r.what)} · {html.escape(r.detail)}</span></div>", unsafe_allow_html=True)
         return
-    label = f"**{ui._md(r.title)}** {ui._md(r.what)} · {ui._md(r.detail)}"
+    # "Camps/Community/Education" may wrap after a slash, never mid-word (ui.soft_breaks).
+    label = ui.soft_breaks(f"**{ui._md(r.title)}** {ui._md(r.what)} · {ui._md(r.detail)}", mark=ui.ZWSP)
     st.button(label, key=f"rb_find_r{i}_{ui.wkey(r.kind, r.key, r.day)}", icon=_icon(r), width="stretch",
               on_click=_pick, args=(r, viewer, today), help=_hint(r, viewer))
 
