@@ -140,9 +140,12 @@ def test_only_leadership_decides_is_leaderships_alone(monkeypatch):
     heads = [_text(p) for p in order if "rb-rail-head" in p]
     assert heads[0].endswith(("Only Leadership decides", ")")) and "Only Leadership decides" in heads[0]
     ctx = _planned(LEAD)
+    # One row per hit (Wave 16), found as To do's "lead-approve" row finds them.
+    hits = home_rail.lead_hits(ctx)
+    if hits:
+        assert f"Only Leadership decides ({len(hits)})" in heads[0]
     lead = home_rail.lead_items(ctx)
-    if lead:
-        assert f"Only Leadership decides ({sum(int(t.count or 1) for t in lead)})" in heads[0]
+    assert bool(lead) == bool(hits)
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
     assert "Only Leadership decides" not in _rail(at)
@@ -159,10 +162,11 @@ def test_a_program_managers_day_board_top_to_bottom_on_a_computer(monkeypatch):
     order = _order(at.main)
     parts = [_at(order, "rb-chips-head"), _at(order, "rb-dp-grid"), _at(order, f"|{manager_home.WEEK_KEY}0|"),
              _at(order, "Fix first ("), _at(order, "To approve ("), _at(order, "On duty</div>"), _at(order, TODO_FOLD),
-             _at(order, "|Who's working|"), _at(order, "|Vehicles & rooms|"), _at(order, "|Availability|")]
+             _at(order, "|Vehicles & rooms: "), _at(order, "|Team availability: ")]
     assert parts == sorted(parts), parts
     assert "rb_kpi_0" not in {str(b.key) for b in at.button}
-    assert [t.label for t in at.tabs] == ["Who's working", "Vehicles & rooms", "Availability"]
+    # Wave 16: the tabs became quiet links with their counts; one program has no Who's working (its Team day).
+    assert not at.tabs
 
 
 def test_leadership_opens_on_whole_center_by_program_with_its_rail(monkeypatch):
@@ -183,8 +187,11 @@ def test_on_a_phone_the_problems_come_first(monkeypatch):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Recreation"])
     assert errors(at) == []
     order = _order(at.main)
-    parts = [_at(order, "rb-chips-head"), _at(order, "Fix first ("), _at(order, "rb_hold_home_day"),
-             _at(order, "To approve ("), _at(order, f"|{manager_home.WEEK_KEY}0|")]
+    # Wave 16: the switcher, the week's day buttons, the chips, Fix first (the problems first), then the day; the
+    # rest of the rail under it.
+    parts = [_at(order, f"|{manager_home.KEY}|"), _at(order, f"|{manager_home.WEEK_KEY}0|"),
+             _at(order, "rb-chips-head"), _at(order, "Fix first ("), _at(order, "rb_hold_home_day"),
+             _at(order, "To approve (")]
     assert parts == sorted(parts), parts
     # Leadership's Whole center on a phone: the chips, the programs as cards, the rail, then the days ahead that
     # need help; no picture of the day (views/center_home.py on a phone).

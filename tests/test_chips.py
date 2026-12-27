@@ -44,7 +44,9 @@ def test_the_chips_say_each_count_in_the_order_a_card_says_it():
     assert chips.label("no_instructor", 1) == f"✕{ui.NBSP}1 needs an instructor"
     assert chips.label("no_instructor", 2) == f"✕{ui.NBSP}2 need an instructor"
     assert chips.label("need_people", 3) == f"!{ui.NBSP}3 need people"
-    assert chips.label("conflicts", 1) == f"\u26a0\ufe0e{ui.NBSP}1 conflict"
+    # The conflicts chip counts bookings, as the Calendar's does (Wave 16): "⚠︎ 2 with a conflict".
+    assert chips.label("conflicts", 1) == f"\u26a0\ufe0e{ui.NBSP}1 with a conflict"
+    assert chips.ORDER == chips.KINDS and chips.words("need_people", 1) == "needs people"
     assert chips.label("staffing_unknown", 2) == f"?{ui.NBSP}2 staffing unknown"
     assert chips.label("ready", 4, short=True) == f"✓{ui.NBSP}4"  # a phone: the mark and the number
     assert chips.head(ROW, TODAY, TODAY) == "Recreation today: 9 lessons"
@@ -53,7 +55,7 @@ def test_the_chips_say_each_count_in_the_order_a_card_says_it():
     assert not at.exception
     [pills] = [p for p in at.button_group if p.key == "home_chips_pick"]
     assert [o.replace(ui.NBSP, " ") for o in pills.options] == [
-        "✕ 1 needs an instructor", "! 3 need people", "\u26a0\ufe0e 2 conflicts", "? 2 staffing unknown", "✓ 4 ready"]
+        "✕ 1 needs an instructor", "! 3 need people", "\u26a0\ufe0e 2 with a conflict", "? 2 staffing unknown", "✓ 4 ready"]
     assert any("Recreation today: 9 lessons" in str(m.value) for m in at.markdown)
     assert any("1 instructor on time off" in str(m.value) for m in at.markdown)
     assert at.session_state["kept"] is None  # nothing picked: everything shows

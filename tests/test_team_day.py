@@ -107,8 +107,9 @@ def _bar_of(markup: str, event_id: str) -> str:
 
 
 def _person_lab(markup: str, name: str) -> str:
-    m = re.search(rf'<div class="rb-dp-lab"[^>]*><button type="button" class="rb-who"[^>]*>{re.escape(name)}</button>'
-                  r'<span class="rb-td-fact">(.*?)</span>', markup)
+    # The name, then its role and hours (Wave 16), then its most useful fact.
+    m = re.search(rf'<div class="rb-dp-lab[^"]*"[^>]*><button type="button" class="rb-who"[^>]*>{re.escape(name)}'
+                  r'</button>(?:(?!rb-dp-lab).)*?<span class="rb-td-fact">(.*?)</span>', markup)
     assert m, name
     return html.unescape(m.group(1)).replace("\u00a0", " ").replace("\u2060", "")
 
@@ -148,7 +149,9 @@ def test_the_lessons_nobody_teaches_are_the_first_row_inside_the_grid():
     markup = _html(ctx)
     grid = markup[markup.index('class="rb-dp-box'):]
     first_lab = re.search(r'<div class="rb-dp-lab[^"]*"[^>]*>(.*?)</div>', grid).group(1)
-    assert "Needs an instructor" in _text(first_lab) and "1 lesson" in _text(first_lab)
+    # The gap row is "Open" (Wave 16), as Open needs says it, and says what it holds.
+    assert team_day.NEEDS_HEAD == "Open"
+    assert "Open" in _text(first_lab) and "1 needs an instructor" in _text(first_lab)
     assert "rb-st-no_instructor" in first_lab
     assert 'grid-row:2;' in re.search(r'<div class="rb-dp-lab[^"]*"([^>]*)>', grid).group(1)
     bar = _bar_of(markup, "cycling")
@@ -158,7 +161,7 @@ def test_the_lessons_nobody_teaches_are_the_first_row_inside_the_grid():
     assert label == f"✕ No instructor: Cycling, {rules.fmt_range(pd.Timestamp(f'{D} 14:15'), pd.Timestamp(f'{D} 15:30'))}"
     assert "✕ Cycling 2:15 PM" in html.unescape(bar)
     none = _html(ctx, lessons=[])
-    assert "Needs an instructor" not in _text(none)
+    assert "1 needs an instructor" not in _text(none) and "rb-td-need" not in none
     assert ["cycling"] not in _opens(none)
 
 
@@ -166,8 +169,8 @@ def test_the_row_shows_even_when_nobody_works():
     ctx = _ctx()
     markup = _html(ctx, people=[])
     words = _text(markup)
-    assert "Needs an instructor" in words and ["cycling"] in _opens(markup)
-    assert words.index("Needs an instructor") < words.index("Nobody on the Recreation staff has time")
+    assert "1 needs an instructor" in words and ["cycling"] in _opens(markup)
+    assert words.index("1 needs an instructor") < words.index("Nobody on the Recreation staff has time")
     empty = _html(ctx, people=[], lessons=[])
     assert "rb-dp-box" not in empty and "Nobody on the Recreation staff has time on the shared calendars on Wed Dec 9." \
         in _text(empty)
@@ -263,16 +266,19 @@ def test_a_bar_says_every_word_in_its_title_and_aria_label():
 
 
 # g. a tall team -------------------------------------------------------------------------------------------------
-def test_a_tall_team_scrolls_inside_its_box():
+def test_a_tall_team_folds_past_ten_and_never_scrolls_inside_its_box():
+    """Wave 16: no scroll box. Past ROWS_SHOWN people the first ten, then one line that shows the rest in place."""
+    assert team_day.ROWS_SHOWN == 10
+    people = [f"p{i:02d}" for i in range(14)]
+    drawn, more = team_day.folded(people, shown_all=False)
+    assert drawn == people[:10] and more == 4
+    assert team_day.folded(people, shown_all=True) == (people, 0)
+    assert team_day.more_words(4) == "4 more working today · Show"
     ctx = _ctx(extra=12)
     tall = _html(ctx, people=[f"p{i:02d}" for i in range(12)])
-    assert 'class="rb-dp-box rb-td-box rb-td-scroll"' in tall
-    short = _html(_ctx(), people=["pat", "kim", "lee"])
-    assert "rb-td-scroll" not in short and 'class="rb-dp-box rb-td-box"' in short
-    css = team_day.CSS
-    assert ".rb-td-scroll { max-height:min(70vh, 40rem); overflow-y:auto; }" in css
-    assert re.search(r"\.rb-td-scroll \.rb-dp-hour \{ position:sticky; top:0;", css)
-    assert "overflow-x:scroll" not in css
+    assert "rb-td-scroll" not in tall and "rb-td-scroll" not in team_day.CSS
+    assert not hasattr(team_day, "SCROLL_AFTER")
+    assert "overflow-y:auto" not in team_day.CSS and "overflow-x:scroll" not in team_day.CSS
 
 
 # h. the now line ------------------------------------------------------------------------------------------------
@@ -297,7 +303,7 @@ def test_volunteers_are_counted_never_named():
     markup = _html(ctx, people=["pat", "val", "kim"], volunteers=1, off=2)
     assert "Val" not in html.unescape(markup)
     words = _text(markup)
-    assert "Volunteers aren't listed here. 1 has time on the shared calendars this day." in words
+    assert "1 volunteer working" in words  # counted, never named (Wave 16: seats when the bookings ask for them)
     assert "2 on time off" in words and "rb-team-off" in markup
 
 
@@ -385,5 +391,5 @@ def test_draw_puts_it_in_a_page_as_one_block(monkeypatch):
     assert not at.exception
     assert len(at.markdown) == 1
     shown = at.markdown[0].value
-    assert "Needs an instructor" in _text(shown) and ["cycling"] in _opens(shown)
+    assert "1 needs an instructor" in _text(shown) and ["cycling"] in _opens(shown)
     assert "1 on time off" in _text(shown) and "Pat Example" in shown

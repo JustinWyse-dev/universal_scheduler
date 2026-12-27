@@ -4,10 +4,14 @@ Home's first picture for a program manager on one program (views/manager_home._t
 `draw(ctx, day, program=, people=, volunteers=, lessons=, off=, only=, pins=, key=)` puts, on day_panel's grid (one
 column per quarter hour, filling its box at any width, the hours across the top thinning out as it narrows):
 
-- first, under the hours, "✕ Needs an instructor": each lesson with nobody to teach it a red filled bar ("✕ Cycling
-  2:15 PM"), overlapping ones in lanes of their own. No such lesson, no row.
-- then a row per person (`people`, in that order; never a volunteer): their name (opening their bookings) and the
-  most useful fact about their day ("On shift 8:00 AM–2:30 PM · nothing assigned: open", "On call · free to cover",
+- first, under the hours, "Open" (as Open needs and the Calendar's Staff lanes say it): each lesson with nobody to
+  teach it a red filled bar ("✕ Cycling 2:15 PM"), then each shift still short of staff and each booking that needs a
+  horse an orange one ("! Lodge shift 8:00 AM", `needs`), overlapping ones in lanes of their own, each opening Details
+  with its Fix first number when it has one. Nothing open, no row.
+- then a row per person (`people`, in that order; never a volunteer): their name (opening their schedule for the day,
+  Someone's schedule, through person_token), their role and level, the week's hours as a thin navy bar with its words
+  ("22 of 41 h this week"), and the most useful fact about their day ("On shift 8:00 AM–2:30 PM · nothing assigned:
+  open", "On call · free to cover",
   "Time off 1:00 PM–5:00 PM", else their usual hours); behind their bookings their shift as a pale band, on call as a
   dashed one and time off for part of the day as a grey block ("Time off", never a reason or the entry's own title).
 - every booking a bar in its status's look (day_panel._bar_classes: red no instructor, orange needs people, a dashed
@@ -18,13 +22,15 @@ column per quarter hour, filling its box at any width, the hours across the top 
 - on today, a navy line at now (todo.now_for: Utah's clock).
 - `pins` ({event id: n}, Fix first's numbers) put a small navy number at the start of that booking's bar; `only` (the
   chip filter's event ids) dims every other bar, which still opens Details.
-- more than SCROLL_AFTER people: the rows scroll up and down inside the box, the hours staying on top. Never
-  sideways.
+- more than ROWS_SHOWN people (draw): the first ROWS_SHOWN rows (the caller puts the people on a booking with a problem
+  first), then one line "4 more working today · Show" that draws the rest in place. Nothing scrolls inside the page.
 
-Under the grid, in the same block: the volunteers counted (never named), how many are on time off all day (counted,
-never named or why) and one key line. Every bar and name opens Details (ui.open_attr), so the page calls
-ui.board_clicks(PAGE) once and ends with ui.show_details(ctx, PAGE). Only a role that plans sees it (ui.plans_here).
-Nothing here writes.
+Under the grid, in the same block: the volunteers as seats when the program's bookings ask for them ("Volunteers
+today: 2 of 3", a dot a seat) or counted ("2 volunteers working"), never named; how many are on time off all day
+(counted, never named or why) and one key line that says every mark and band in words. Every bar opens Details
+(ui.open_attr) and every name the person's schedule, so the page calls ui.board_clicks(PAGE) once, then
+person_clicked(PAGE), and ends with ui.show_details(ctx, PAGE). Only a role that plans sees it (ui.plans_here), so a
+staff member never opens a colleague's schedule. Nothing here writes.
 """
 from __future__ import annotations
 
@@ -38,10 +44,12 @@ import streamlit as st
 from .. import assistant, icons, planning, readiness, rules, todo, ui
 from . import answer, day_panel
 
-NEEDS_HEAD = "Needs an instructor"
+NEEDS_HEAD = "Open"
 NOT_CONFIRMED = "? Not confirmed"
 CHANGED = ui.CHANGED_MARK
-SCROLL_AFTER = 10   # more people than this: the rows scroll inside the box
+ROWS_SHOWN = 10     # more people than this: the rest fold under "N more working today · Show"
+MORE = "_rb_td_more"  # {program and day: True}: the Team days whose folded rows are shown
+PERSON_MARK = "rb-person:"  # a name's click carries this and the person's id and day, never a name
 # Word steps: the narrowest bucket (in characters) that holds a step's words, each EM_PER_CHAR wide, plus PAD_EM to
 # spare. A step longer than the widest bucket never shows (its words are in the bar's title and aria-label).
 BUCKETS = (2, 4, 6, 9, 12, 16, 22, 30, 40, 56)
@@ -94,11 +102,15 @@ STEP_CSS = _step_css()
 # No "<" anywhere in it (day_panel.CSS says why).
 CSS = """
 .rb-td-box .rb-dp-grid { font-size:.88rem; }
-.rb-td-scroll { max-height:min(70vh, 40rem); overflow-y:auto; }
-.rb-td-scroll .rb-dp-corner { position:sticky; top:0; left:0; z-index:9; }
-.rb-td-scroll .rb-dp-rule { position:sticky; top:0; z-index:7; background:var(--rb-card); }
-.rb-td-scroll .rb-dp-hour { position:sticky; top:0; z-index:8; background:var(--rb-card); }
+.rb-td-role { color:var(--rb-ink); font-size:.82rem; }
+.rb-td-lab .rb-hrs { font-size:.78rem; }
+.rb-td-seats { display:inline-flex; flex-wrap:wrap; gap:.2rem; vertical-align:middle; margin:0 .3rem; }
+.rb-td-seat { display:inline-block; width:.7rem; height:.7rem; border-radius:50%; border:1.5px solid var(--rb-heading); }
+.rb-td-seat-on { background:var(--rb-heading); }
+.rb-td-sw-shift { background:var(--rb-today); border:1px solid var(--rb-border); }
+.rb-td-sw-call { border:1.5px dashed var(--rb-muted); }
 .rb-td-need { gap:.2rem; }
+.rb-td-open { display:flex; flex-wrap:wrap; gap:.2rem .35rem; }
 .rb-td-fact { color:var(--rb-muted); font-size:.82rem; }
 .rb-td-shift { background:var(--rb-today); border-top:1px solid var(--rb-border); border-bottom:1px solid var(--rb-border);
   align-self:stretch; margin:.2rem 0; z-index:1; pointer-events:none; }
@@ -209,9 +221,120 @@ def _now(ctx: ui.Context, day: date) -> pd.Timestamp | None:
     return now if now.date() == day else None
 
 
+def _h(x: float) -> str:
+    """Hours as few digits as they need: 22, 22.5."""
+    return f"{round(float(x or 0.0), 1):g}"
+
+
+def hours_words(hours: float, limit: float | None) -> tuple[str, str]:
+    """(what the bar says beside it, what it says aloud): ('22 of 41 h this week', '22 of 41 hours this week'); over
+    the limit ('44 of 41 h this week · Over by 3 h', '... over by 3 hours'); with no limit ('22 h this week', ...)."""
+    h = float(hours or 0.0)
+    if limit:
+        over = h - float(limit)
+        shown = f"{_h(h)} of {_h(limit)} h this week"
+        said = f"{_h(h)} of {_h(limit)} hours this week"
+        if over > 0.05:
+            return f"{shown} · Over by {_h(over)} h", f"{said}, over by {_h(over)} hours"
+        return shown, said
+    return f"{_h(h)} h this week", f"{_h(h)} {'hour' if _h(h) == '1' else 'hours'} this week"
+
+
+def hours_html(hours: float, limit: float | None) -> str:
+    """A person's week as a thin navy bar with its words beside it ('22 of 41 h this week'), never the color alone;
+    over the limit a navy clock and 'Over by 3 h', never red. With no limit, the words alone. HTML."""
+    shown, said = hours_words(hours, limit)
+    bar = ""
+    if limit:
+        share = max(0.0, min(1.0, float(hours or 0.0) / float(limit))) * 100
+        bar = (f'<span class="rb-hrs-bar" aria-hidden="true"><span class="rb-hrs-fill" style="width:{share:.0f}%">'
+               '</span></span>')
+    over = bool(limit) and float(hours or 0.0) - float(limit) > 0.05
+    clock = icons.icon("time") if over else ""
+    return (f'<span class="rb-hrs{" rb-hrs-over" if over else ""}" role="img" aria-label="{html.escape(said, quote=True)}">'
+            f'{bar}<span class="rb-hrs-w" aria-hidden="true">{clock}{html.escape(shown)}</span></span>')
+
+
+HOURS_CSS = """
+.rb-hrs { display:inline-flex; align-items:center; gap:.35rem; flex-wrap:wrap; max-width:100%; font-size:.82rem;
+  color:var(--rb-muted); line-height:1.3; }
+.rb-hrs-bar { flex:none; display:inline-block; width:3.2rem; height:.4rem; border-radius:.2rem;
+  border:1px solid var(--rb-heading); background:var(--rb-card); overflow:hidden; }
+.rb-hrs-fill { display:block; height:100%; background:var(--rb-heading); }
+.rb-hrs-w { white-space:normal; }
+.rb-hrs-over .rb-hrs-w { color:var(--rb-heading); font-weight:700; }
+.rb-hrs-w .rb-ms { font-size:1em; vertical-align:-.12em; margin-right:.15em; }
+"""
+
+
 def now_words(now: pd.Timestamp) -> str:
     """'Now, 10:43 AM'."""
     return f"Now, {rules.fmt_time(now)}"
+
+
+# ---------------------------------------------------------------------------
+# A name opens the person's schedule for the day (Someone's schedule)
+# ---------------------------------------------------------------------------
+def person_token(staff_id, day: date) -> str:
+    """The id a name carries into the page (ui.open_attr) in place of booking ids: a click on it comes back through
+    ui.board_clicks and person_clicked opens Someone's schedule on that person and day. A staff id and a date, never
+    a name. Home's Who's working uses the same one."""
+    return f"{PERSON_MARK}{staff_id}|{pd.Timestamp(day).date().isoformat()}"
+
+
+def person_of(token) -> tuple[str, str] | None:
+    """(staff id, day iso) from a person_token, or None for anything else."""
+    text = str(token or "")
+    if not text.startswith(PERSON_MARK) or "|" not in text:
+        return None
+    sid, _, iso = text.removeprefix(PERSON_MARK).rpartition("|")
+    return (sid, iso) if sid and iso else None
+
+
+def person_clicked(page: str) -> bool:
+    """After ui.board_clicks(page): a name's click (person_token) opens Someone's schedule (/my?person=&day=&span=day)
+    for a role that plans, never Details. "View as" goes along in the address (as=, sign-in off), so it carries over.
+    True when it switched."""
+    d = st.session_state.get("_rb_dialog")
+    ids = list(d.get("ids") or []) if isinstance(d, dict) and d.get("page") == page else []
+    found = person_of(ids[0]) if ids else None
+    if found is None:
+        return False
+    st.session_state.pop("_rb_dialog", None)  # never Details
+    target = ui.PAGES.get("my")
+    if target is None:
+        return False
+    sid, iso = found
+    query = {"person": sid, "day": iso, "span": "day"}
+    from .. import auth
+    role = str(st.session_state.get("view_role") or "")
+    if auth.auth_mode() != auth.AZURE and role and ui.role_slug(role):
+        query["as"] = ui.role_slug(role)
+    st.switch_page(target, query_params=query)
+    return True
+
+
+def role_line(ctx: ui.Context, staff_id: str) -> str:
+    """'Instructor · Level 3', 'Group facilitator', 'Intern': the staff list's role and the level on file."""
+    staff = ctx.snap.staff
+    if staff is None or staff.empty:
+        return ""
+    found = staff.loc[staff["staff_id"].astype(str) == str(staff_id), "role"]
+    role = str(found.iloc[0]) if not found.empty else ""
+    if not role:
+        return ""
+    level = str(ctx.levels.get(str(staff_id), "") or "") if role == "instructor" else ""
+    words = role[:1].upper() + role[1:]
+    return f"{words} · {level}" if level else words
+
+
+def week_hours(ctx: ui.Context, staff_id: str, day: date) -> tuple[float, float | None]:
+    """(hours this week, their weekly limit or None), as assistant.week_line counts them."""
+    try:
+        w = assistant.week_numbers(ctx.snap.events, ctx.snap.staff, ctx.plans, staff_id, day)
+    except Exception:  # noqa: BLE001 - someone Roundup can't count: no bar
+        return 0.0, None
+    return float(w.hours or 0.0), (float(w.limit) if w.limit is not None else None)
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +403,28 @@ def need_bar(ctx: ui.Context, ev: dict, *, at: str, heading: str, pin: int | Non
     return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin)
 
 
+OPEN_WORDS = {"staff": "Needs staff", "horse": "Needs a horse", "instructor": readiness.WORDS[readiness.NO_INSTRUCTOR]}
+
+
+def open_bar(ctx: ui.Context, ev: dict, kind: str, *, at: str, heading: str, pin: int | None = None,
+             dim: bool = False) -> str:
+    """A shift still short of staff, or a booking that needs a horse, in the Open row: orange, "! Lodge shift 8:00
+    AM"; its title and aria-label "! Needs staff: Lodge shift, 8:00 AM–2:00 PM"."""
+    eid = str(ev["event_id"])
+    title = named(ctx, eid, str(ev.get("title") or ""))
+    start, end = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
+    conflict = eid in ctx.conflict_ids
+    draft = planning.is_draft(ev)
+    icon = readiness.ICONS[readiness.NEEDS]
+    steps = word_steps(icon, title, rules.fmt_time(start), "Conflict" if conflict else "")
+    words = f"{icon} {OPEN_WORDS.get(kind, 'Needs people')}: {title}, {rules.fmt_range(start, end)}"
+    words += (", Conflict" if conflict else "") + (", Draft" if draft else "")
+    cls = ["rb-dp-bar", f"rb-cal-{assistant._cal(ev)}", "rb-st-needs", "rb-td-bar",
+           *(["rb-dp-conflict"] if conflict else []), *(["rb-dp-draft"] if draft else []),
+           *(["rb-td-dim"] if dim else [])]
+    return _bar(cls, at, ui.open_attr([eid], f"{ev.get('title') or ''} · {heading}"), steps, words, pin)
+
+
 # ---------------------------------------------------------------------------
 # The grid
 # ---------------------------------------------------------------------------
@@ -295,24 +440,53 @@ def _hours(rows: list[assistant.Row], lessons: list[dict], day: date) -> tuple[i
     return min(lo, l2), max(hi, h2)
 
 
+def open_sub(placed: list) -> str:
+    """The Open row's words under its name: '1 needs an instructor', '1 needs an instructor · 2 need people'."""
+    return " · ".join(words for _, words in _open_parts(placed))
+
+
+def _open_parts(placed: list) -> list[tuple[str, str]]:
+    """(the look, the words) of each part of the Open row's line: lessons nobody teaches (✕), then other needs (!)."""
+    teach = sum(1 for _, kind, _ in placed if kind == "instructor")
+    other = len(placed) - teach
+    parts = []
+    if teach:
+        parts.append(("no_instructor", f"{teach} need{'s' if teach == 1 else ''} an instructor"))
+    if other:
+        parts.append(("needs", f"{other} need{'s' if other == 1 else ''} people"))
+    return parts
+
+
+def open_sub_html(placed: list) -> str:
+    """open_sub with each part's mark in its look: '✕ 1 needs an instructor', '! 2 need people'."""
+    marks = {"no_instructor": readiness.ICONS[readiness.NO_INSTRUCTOR], "needs": readiness.ICONS[readiness.NEEDS]}
+    return "".join(f'<span class="rb-st rb-st-{look}"><span aria-hidden="true">{marks[look]}</span>{ui.NBSP}'
+                   f'{_e(words)}</span>' for look, words in _open_parts(placed))
+
+
 def _need_row(ctx: ui.Context, lessons: list[dict], day: date, lo: int, n: int, r: int, body: list[str], *,
-              only: frozenset, pins: dict) -> int:
-    """The ✕ row: "✕ Needs an instructor" and how many, each lesson nobody teaches a red bar. Returns the next row."""
+              only: frozenset, pins: dict, needs: list[dict] | None = None) -> int:
+    """The Open row: "Open" and how many, each lesson nobody teaches a red bar first, then each shift short of staff
+    and each horse need an orange one. Returns the next row."""
     heading = day_panel._day_words(day)
-    placed = [(ev, day_panel.place(ev["start"], ev["end"], day, lo, n)) for ev in lessons]
-    placed = [(ev, at) for ev, at in placed if at]
+    first = [(ev, "instructor") for ev in lessons]
+    seen = {str(ev["event_id"]) for ev, _ in first}
+    rest = [(nd["ev"], nd["kind"]) for nd in (needs or []) if nd.get("ev") is not None
+            and str(nd["ev"]["event_id"]) not in seen]
+    placed = [(ev, kind, day_panel.place(ev["start"], ev["end"], day, lo, n)) for ev, kind in [*first, *rest]]
+    placed = [(ev, kind, at) for ev, kind, at in placed if at]
     if not placed:
         return r
-    lane, lanes = day_panel._lanes([at for _, at in placed])
-    icon = readiness.ICONS[readiness.NO_INSTRUCTOR]
+    lane, lanes = day_panel._lanes([at for _, _, at in placed])
     body.append(f'<div class="rb-dp-lab rb-td-need"{day_panel._at(r, "1", lanes)}>'
-                f'<span class="rb-st rb-st-no_instructor"><span aria-hidden="true">{icon}</span>{NEEDS_HEAD}</span>'
-                f'<span class="rb-dp-sub">{_e(ui.plural(len(placed), "lesson"))}</span></div>'
+                f'<span class="rb-dp-t">{NEEDS_HEAD}</span>'
+                f'<span class="rb-dp-sub rb-td-open">{open_sub_html(placed)}</span></div>'
                 f'<div class="rb-dp-track"{day_panel._at(r, "2 / -1", lanes)}></div>')
-    for (ev, at), ln in zip(placed, lane):
+    for (ev, kind, at), ln in zip(placed, lane):
         eid = str(ev["event_id"])
-        body.append(need_bar(ctx, ev, at=day_panel._at(r + ln, at), heading=heading, pin=pins.get(eid),
-                             dim=bool(only) and eid not in only))
+        where, pin, dim = day_panel._at(r + ln, at), pins.get(eid), bool(only) and eid not in only
+        body.append(need_bar(ctx, ev, at=where, heading=heading, pin=pin, dim=dim) if kind == "instructor" else
+                    open_bar(ctx, ev, kind, at=where, heading=heading, pin=pin, dim=dim))
     return r + lanes
 
 
@@ -326,10 +500,14 @@ def _person_row(ctx: ui.Context, row: assistant.Row, day: date, lo: int, n: int,
     placed = [(b, cant, day_panel.place(b.start, b.end, day, lo, n)) for b, cant in progs]
     placed = [(b, cant, at) for b, cant, at in placed if at]
     lane, lanes = day_panel._lanes([at for _, _, at in placed])
-    who = (f'<button type="button" class="rb-who"{ui.open_attr(row.ids, f"{name} · {heading}")}>{_e(name)}</button>'
-           if row.ids else f'<span class="rb-dp-t">{_e(name)}</span>')
-    body.append(f'<div class="rb-dp-lab"{day_panel._at(r, "1", lanes)}>{who}'
-                f'<span class="rb-td-fact">{_e(fact(row))}</span></div>'
+    who = (f'<button type="button" class="rb-who" aria-label="{html.escape(f"{name}: their schedule, {heading}", quote=True)}"'
+           f'{ui.open_attr([person_token(row.staff_id, day)], f"{name} · {heading}")}>{_e(name)}</button>')
+    role = role_line(ctx, row.staff_id)
+    hours, limit = week_hours(ctx, row.staff_id, day)
+    body.append(f'<div class="rb-dp-lab rb-td-lab"{day_panel._at(r, "1", lanes)}>{who}'
+                + (f'<span class="rb-td-role">{_e(role)}</span>' if role else "")
+                + hours_html(hours, limit)
+                + f'<span class="rb-td-fact">{_e(fact(row))}</span></div>'
                 f'<div class="rb-dp-track"{day_panel._at(r, "2 / -1", lanes)}></div>')
     for b in assistant.shifts(row):
         at = day_panel.place(b.start, b.end, day, lo, n)
@@ -371,11 +549,34 @@ def key_line(now: pd.Timestamp | None) -> str:
              f'<span class="rb-td-k rb-td-k-chg">{CHANGED} {_e(ui.CHANGED_WORDS)}</span>',
              '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-dot" aria-hidden="true"></span>dotted: draft</span>',
              f'<span class="rb-td-k">{_e(NOT_CONFIRMED)}</span>',
-             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-off" aria-hidden="true"></span>grey: Time off</span>']
+             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-off" aria-hidden="true"></span>grey: Time off</span>',
+             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-shift" aria-hidden="true"></span>pale band: on shift'
+             '</span>',
+             '<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-call" aria-hidden="true"></span>dashed band: on call'
+             '</span>']
     if now is not None:
         parts.append(f'<span class="rb-td-k"><span class="rb-td-sw rb-td-sw-now" aria-hidden="true"></span>'
                      f'navy line: now, {_e(rules.fmt_time(now))}</span>')
     return f'<p class="rb-dp-foot rb-td-key">{"".join(parts)}</p>'
+
+
+def seats_html(have: int, need: int) -> str:
+    """'Volunteers today: 2 of 3' with a dot a seat (filled navy when someone is on it), never a name; at most 24 dots,
+    the words say the number. HTML."""
+    from .. import seats as seats_mod
+    words = seats_mod.seats_words(have, need)
+    dots = "".join(f'<span class="rb-td-seat{" rb-td-seat-on" if i < have else ""}"></span>'
+                   for i in range(min(need, 24)))
+    return (f'Volunteers today:<span class="rb-td-seats" aria-hidden="true">{dots}</span>'
+            f'<span class="rb-sr">{_e(seats_mod.seats_label(have, need))}, </span>{_e(words)}')
+
+
+def volunteer_line(volunteers: int, seats: tuple[int, int] | None) -> str:
+    """The volunteers under the grid: seats when the program's bookings ask for volunteers, else '2 volunteers
+    working' ('' with none). HTML; counted, never named."""
+    if seats and int(seats[1] or 0) > 0:
+        return seats_html(int(seats[0] or 0), int(seats[1]))
+    return _e(f"{volunteers} volunteer{'' if volunteers == 1 else 's'} working") if volunteers else ""
 
 
 def off_words(n: int) -> str:
@@ -387,27 +588,26 @@ def empty_words(program: str, day: date) -> str:
     return f"Nobody on the {program} staff has time on the shared calendars on {day:%a %b} {day.day}."
 
 
-def html_of(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
-            off: int, only: frozenset = frozenset(), pins: dict | None = None) -> tuple[str, int]:
-    """(the Team day as one HTML block, the grid's quarter-hour columns; 0 with no grid). ("", 0) for a role that
-    doesn't plan."""
-    if not ui.plans_here(ctx):
-        return "", 0
+def _parts(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
+           off: int, only: frozenset = frozenset(), pins: dict | None = None, needs: list[dict] | None = None,
+           seats: tuple[int, int] | None = None) -> tuple[str, str, int]:
+    """(the grid or what's empty, the lines under it, the grid's quarter-hour columns; 0 with no grid)."""
     only, pins = frozenset(str(i) for i in (only or ())), {str(k): v for k, v in (pins or {}).items()}
     rows = assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, day, people)
     lessons = [ev for ev in (lessons or []) if ev is not None]
+    needs = [nd for nd in (needs or []) if nd.get("ev") is not None]
     now = _now(ctx, day)
     check_now = pd.Timestamp(todo.now_for(ctx.snap.mode, ui.today(ctx)))  # what is still to come
-    out, n = [], 0
-    if rows or lessons:
-        lo, hi = _hours(rows, lessons, day)
+    grid, foot, n = [], [], 0
+    shown_now = None
+    if rows or lessons or needs:
+        lo, hi = _hours(rows, [*lessons, *(nd["ev"] for nd in needs)], day)
         n = (hi - lo) * 4
         body, r = [], 2
-        r = _need_row(ctx, lessons, day, lo, n, r, body, only=only, pins=pins)
+        r = _need_row(ctx, lessons, day, lo, n, r, body, only=only, pins=pins, needs=needs)
         for row in rows:
             r = _person_row(ctx, row, day, lo, n, r, body, only=only, pins=pins, now=check_now)
         total = max(r - 1, 1)
-        shown_now = None
         if now is not None and total > 1:
             minutes = (now - (pd.Timestamp(day) + pd.Timedelta(hours=lo))).total_seconds() / 60
             if 0 <= minutes < n * day_panel.QUARTER:
@@ -417,33 +617,87 @@ def html_of(ctx: ui.Context, day: date, *, program: str, people: list[str], volu
                 body.append(f'<div class="rb-td-now" style="grid-row:2 / {total + 1};grid-column:{col} / {col + 1};'
                             f'--rb-at:{share:.1f}%" role="img" aria-label="{words}" title="{words}"></div>')
                 shown_now = now
-        cls = "rb-td-box" + (" rb-td-scroll" if len(rows) > SCROLL_AFTER else "")
         label = f"The {program} team's day, {day_panel._day_words(day)}"
-        out.append(day_panel._grid(n, total, label, day_panel._ruler(lo, hi, total) + "".join(body), cls))
+        grid.append(day_panel._grid(n, total, label, day_panel._ruler(lo, hi, total) + "".join(body), "rb-td-box"))
         if not rows:
-            out.append(f'<p class="rb-dp-empty">{_e(empty_words(program, day))}</p>')
+            grid.append(f'<p class="rb-dp-empty">{_e(empty_words(program, day))}</p>')
     else:
-        shown_now = None
         words = " ".join(x for x in (empty_words(program, day), assistant.volunteers_line(volunteers)) if x)
-        out.append(f"<div class='rb-empty-state'>{icons.icon('people')}<span>{_e(words)}</span></div>")
-    if n and (line := assistant.volunteers_line(volunteers)):
-        out.append(f'<p class="rb-dp-foot">{icons.icon("info")}<span>{_e(line)}</span></p>')
+        grid.append(f"<div class='rb-empty-state'>{icons.icon('people')}<span>{_e(words)}</span></div>")
+    if n and (line := volunteer_line(volunteers, seats)):
+        foot.append(f'<p class="rb-dp-foot">{icons.icon("info")}<span>{line}</span></p>')
     if off:
-        out.append(f"<p class='rb-pline rb-muted rb-team-off'>{icons.icon('unavailable')} {_e(off_words(off))}</p>")
+        foot.append(f"<p class='rb-pline rb-muted rb-team-off'>{icons.icon('unavailable')} {_e(off_words(off))}</p>")
     if n:
-        out.append(key_line(shown_now))
-    return "".join(out), n
+        foot.append(key_line(shown_now))
+    return "".join(grid), "".join(foot), n
+
+
+def html_of(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
+            off: int, only: frozenset = frozenset(), pins: dict | None = None, needs: list[dict] | None = None,
+            seats: tuple[int, int] | None = None) -> tuple[str, int]:
+    """(the Team day as one HTML block, the grid's quarter-hour columns; 0 with no grid). ("", 0) for a role that
+    doesn't plan. `needs`: the day's other open needs for the Open row ({"ev", "kind": "staff" or "horse"}); `seats`:
+    (volunteers on, volunteer seats) when the program's bookings ask for volunteers."""
+    if not ui.plans_here(ctx):
+        return "", 0
+    grid, foot, n = _parts(ctx, day, program=program, people=people, volunteers=volunteers, lessons=lessons, off=off,
+                           only=only, pins=pins, needs=needs, seats=seats)
+    return grid + foot, n
+
+
+def more_words(n: int) -> str:
+    """'4 more working today · Show'."""
+    return f"{n} more working today · Show"
+
+
+def _more_key(key: str, program: str, day: date) -> str:
+    return f"{key}|{program}|{pd.Timestamp(day).date().isoformat()}"
+
+
+def _show_more(tag: str, on: bool) -> None:
+    st.session_state.setdefault(MORE, {})[tag] = on
+
+
+def folded(people: list[str], shown_all: bool) -> tuple[list[str], int]:
+    """(the people drawn, how many more fold under 'N more working today · Show'): the first ROWS_SHOWN unless the
+    rest were asked for."""
+    people = list(people)
+    if shown_all or len(people) <= ROWS_SHOWN:
+        return people, 0
+    return people[:ROWS_SHOWN], len(people) - ROWS_SHOWN
 
 
 def draw(ctx: ui.Context, day: date, *, program: str, people: list[str], volunteers: int, lessons: list[dict],
-         off: int, only: frozenset = frozenset(), pins: dict | None = None, key: str = "home") -> None:
-    """Draw the program's Team day (html_of) as one block: the caller holds it in its own box (home.DAY_BOX). Nothing
-    for a role that doesn't plan. Call ui.board_clicks(PAGE) once on the page, then ui.show_details(ctx, PAGE): every
-    bar and name opens in Details."""
-    body, n = html_of(ctx, day, program=program, people=people, volunteers=volunteers, lessons=lessons, off=off,
-                      only=only, pins=pins)
-    if not body:
+         off: int, only: frozenset = frozenset(), pins: dict | None = None, key: str = "home",
+         needs: list[dict] | None = None, seats: tuple[int, int] | None = None) -> None:
+    """Draw the program's Team day as one block: the caller holds it in its own box (home.DAY_BOX). More than
+    ROWS_SHOWN people: the first ROWS_SHOWN, then "N more working today · Show" (a quiet button, kept for this program
+    and day in the session) that draws the rest in place. Nothing for a role that doesn't plan. Call
+    ui.board_clicks(PAGE) once on the page, then person_clicked(PAGE) and ui.show_details(ctx, PAGE): every bar opens
+    in Details and every name the person's schedule."""
+    if not ui.plans_here(ctx):
         return
-    css = day_panel.CSS + (day_panel._cols_css(n) if n else "") + CSS + STEP_CSS
+    tag = _more_key(key, program, day)
+    shown_all = bool((st.session_state.get(MORE) or {}).get(tag))
+    drawn, more = folded(people, shown_all)
+    grid, foot, n = _parts(ctx, day, program=program, people=drawn, volunteers=volunteers, lessons=lessons, off=off,
+                           only=only, pins=pins, needs=needs, seats=seats)
+    css = day_panel.CSS + (day_panel._cols_css(n) if n else "") + CSS + STEP_CSS + HOURS_CSS
     st.html(f"<style>{css}</style>")
-    st.markdown(f'<div class="rb-td rb-td-{day_panel._key(key)}">{body}</div>', unsafe_allow_html=True)
+    k = f"td_more_{day_panel._key(key)}"
+    fewer = shown_all and len(people) > ROWS_SHOWN
+    box = f'<div class="rb-td rb-td-{day_panel._key(key)}">'
+    if not (more or fewer):  # one block: the grid and the lines under it
+        st.markdown(f"{box}{grid}{foot}</div>", unsafe_allow_html=True)
+        return
+    st.markdown(f"{box}{grid}</div>", unsafe_allow_html=True)
+    if more:
+        st.button(more_words(more), key=k, type="tertiary", icon=":material/expand_more:", on_click=_show_more,
+                  args=(tag, True))
+        ui.name_button(k, f"Show {more} more people working today")
+    else:
+        st.button("Show fewer", key=k, type="tertiary", icon=":material/expand_less:", on_click=_show_more,
+                  args=(tag, False))
+    if foot:
+        st.markdown(f"{box}{foot}</div>", unsafe_allow_html=True)

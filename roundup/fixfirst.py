@@ -79,6 +79,30 @@ def head_words(ev: dict) -> str:
     return f"{_title(ev)}, {rules.fmt_time(pd.Timestamp(ev['start']))}"
 
 
+def headline(h: dict, by_id: dict) -> str:
+    """What to do about a conflict, its bookings named in words, never a code: clash.headline (the Conflicts page's
+    own words, "Rowan D. is on Archery and Cycling at 10:30 AM") when there is one, else rules.headline with each
+    booking's title said as Home's pictures say it (readiness.named_title)."""
+    try:
+        from . import clash  # the conflicts package's (Wave 16); rules.headline until it lands
+        fn = getattr(clash, "headline", None)
+    except ImportError:
+        fn = None
+    if fn is not None:
+        try:
+            return str(fn(h, by_id))
+        except Exception:  # noqa: BLE001 - a hit clash can't read: the rules' own words
+            pass
+    text = str(rules.headline(h, by_id))
+    for i in h.get("event_ids") or ():
+        ev = by_id.get(str(i))
+        raw = str((ev or {}).get("title") or "")
+        named = _title(ev) if ev is not None else ""
+        if raw and named and named != raw:
+            text = text.replace(raw, named)
+    return text
+
+
 def _stop(text: str) -> str:
     text = str(text).strip()
     return text if text.endswith((".", "!", "?")) else f"{text}."
@@ -155,7 +179,7 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
             continue
         ids = tuple(dict.fromkeys([str(live[0]["event_id"]), *(str(e["event_id"]) for e in live[1:])]))
         found.append((ORDER.index(CONFLICT), pd.Timestamp(live[0]["start"]),
-                      Item(0, CONFLICT, ids, head_words(live[0]), _stop(rules.headline(h, by_id)), MARKS[CONFLICT],
+                      Item(0, CONFLICT, ids, head_words(live[0]), _stop(headline(h, by_id)), MARKS[CONFLICT],
                            hit=dict(h), start=pd.Timestamp(live[0]["start"]))))
     found.sort(key=lambda x: (x[0], x[1], x[2].head))
     out: list[Item] = []
@@ -215,10 +239,29 @@ def _hits(ctx, day: date, scope: str, program: str | None) -> list[dict]:
     if scope == LODGE:
         v = v[v["rule_id"].isin(ui.LODGE_RULES)]
     v = todo._yours(ctx, v) if not v.empty else v
-    rows = v.to_dict("records") if not v.empty else []
-    if program and program != "Whole center":
-        rows = [r for r in rows if program in rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff)]
-    return rows
+    if program and program != "Whole center" and not v.empty:
+        # The program's hits as Conflicts and the menu count them (counts.open_conflicts, when it has landed), else
+        # matched to the program as Conflicts matches them (rulesettings.hit_departments).
+        counter = _counter()
+        if counter is not None:
+            try:
+                found = counter(v, ctx.by_id, ctx.snap.staff, first=day, last=day, programs=[program])
+                keys = set(found["key"]) if hasattr(found, "columns") else {str(h.get("key")) for h in found}
+                return [r for r in v.to_dict("records") if r["key"] in keys]
+            except (TypeError, KeyError, ValueError):
+                pass
+        rows = v.to_dict("records")
+        return [r for r in rows if program in rulesettings.hit_departments(r, ctx.by_id, ctx.snap.staff)]
+    return v.to_dict("records") if not v.empty else []
+
+
+def _counter():
+    """counts.open_conflicts (the counts package, Wave 16), or None until it lands."""
+    try:
+        from . import counts
+    except ImportError:
+        return None
+    return getattr(counts, "open_conflicts", None)
 
 
 def items(ctx, day: date, *, scope: str = PROGRAM, program: str | None = None, now=None,
