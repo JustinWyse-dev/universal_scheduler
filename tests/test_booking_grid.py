@@ -74,6 +74,9 @@ def test_grid_html_draws_the_same_words_with_no_clicks():
     text = _plain(out)
     assert "Mon Dec 14" in text and "✓ Open · 3 staff free" in text and "Closed: Christmas Day" in text
     assert A.grid_html(pd.DataFrame(), key="x") == ""
+    # A narrow column breaks a block's heading after its dash, never inside "AM" (the layout check at 768 px).
+    assert "<th scope='col'>9:00–<wbr>10:15\u00a0AM</th>" in out
+    assert A._head("10:30–11:45 AM") == "10:30–<wbr>11:45\u00a0AM"
 
 
 # ---------------------------------------------------------------------------
@@ -168,6 +171,12 @@ def test_a_closed_day_cell_says_why(monkeypatch, tmp_path):
                avail_dates=(date(2026, 12, 24), date(2026, 12, 26)), avail_size=8, avail_support="I")
     assert errors(at) == []
     assert set(_grid_words(at, (XMAS,), "IC")[XMAS]) == {"Closed: Christmas Day"}
+    _cell(at, XMAS, _blocks("IC")[0]).click().run()
+    assert errors(at) == []
+    head = [_plain(m.value) for m in at.markdown if "rb-bk-why-head" in m.value]
+    assert head and "Closed: Christmas Day" in head[0]
+    # Its reason says it once: never "Closed: Christmas Day." again under the same words.
+    assert not [m for m in at.markdown if "rb-bk-why'" in m.value and "Christmas Day" in m.value]
 
 
 def _use_first_open(at: AppTest, d: date = MON) -> str:

@@ -332,6 +332,12 @@ def _keep(text: str) -> str:
     return out
 
 
+def _head(text: str) -> str:
+    """A time block's heading as HTML: kept whole, but free to break after its dash ("10:30–" over "11:45 AM") in a
+    narrow column, never inside "AM"."""
+    return html.escape(_keep(text)).replace("–\u2060", "–<wbr>")
+
+
 def _said(mark: str, word: str) -> str:
     return f"{mark} {word}".strip()
 
@@ -417,8 +423,7 @@ def grid_html(rows: pd.DataFrame, *, key: str, size: int | None = None, booking_
         columns = [(b, b) for b in dict.fromkeys(rows.sort_values("start")["block"])]
     cells = grid_cells(rows, columns, many=many, size=size, closed=closed)
     slug = re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
-    heads = "<th scope='col'>Day</th>" + "".join(f"<th scope='col'>{html.escape(_keep(h))}</th>"
-                                               for _, h in columns)
+    heads = "<th scope='col'>Day</th>" + "".join(f"<th scope='col'>{_head(h)}</th>" for _, h in columns)
     body = []
     for d in days:
         tds = []
@@ -673,7 +678,7 @@ def _grid(ctx: ui.Context, cells: dict, columns: list[tuple[str, str]], days: li
         head = st.columns(widths, gap="small", vertical_alignment="bottom")
         head[0].markdown("<div class='rb-bk-head'>Day</div>", unsafe_allow_html=True)
         for col, (_, h) in zip(head[1:], columns):
-            col.markdown(f"<div class='rb-bk-head'>{html.escape(_keep(h))}</div>", unsafe_allow_html=True)
+            col.markdown(f"<div class='rb-bk-head'>{_head(h)}</div>", unsafe_allow_html=True)
         if len(days) == 1 and staffing:  # one day: the staffing under each block's heading
             d = days[0]
             line = st.columns(widths, gap="small")
@@ -712,7 +717,9 @@ def _why(ctx: ui.Context, cell: dict, d: date, heading: str, asked: dict, staffi
                     f"{html.escape(_keep(heading))}</b> · "
                     f"{html.escape(_keep(_said(cell['mark'], cell['word'])))}</div>",
                     unsafe_allow_html=True)
-        lines = [ln for ln in str(cell.get("reason") or "").split("\n") if ln.strip()]
+        # The reason in full, never the cell's own words again ("Closed: Christmas Day." under "Closed: Christmas Day").
+        lines = [ln for ln in str(cell.get("reason") or "").split("\n")
+                 if ln.strip() and ln.strip().rstrip(".") != cell["word"]]
         first = cell["rows"][0]
         if not lines and cell["mark"] == OPEN_MARK:
             lines = ["Nothing on the calendars or in the scheduling rules stands in the way."]
