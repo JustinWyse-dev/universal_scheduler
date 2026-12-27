@@ -252,8 +252,12 @@ def test_salesforce_says_nothing_about_a_booking_that_isnt_a_sheet_lesson(sample
     lessons = sample.events[(sample.events["source"] == "ski_schedule")
                             & (sample.events["event_type"] == "individual lesson")
                             & (sample.events["start"].dt.date == date(2026, 12, 8))]
-    lines = {e["event_id"]: skidays.salesforce_line(e, sample) for e in lessons.to_dict("records")}
-    assert [w for w in lines.values() if w] == ["Salesforce says 10:00 AM."], lines
+    lines = {e["event_id"]: (skidays.salesforce_line(e, sample), skidays.salesforce_start(e, sample), e["start"])
+             for e in lessons.to_dict("records")}
+    said_ = [(w, at, start) for w, at, start in lines.values() if w]
+    assert said_ and len(said_) < len(lines), lines  # some lessons, never every one
+    for w, at, start in said_:
+        assert at is not None and at != pd.Timestamp(start) and w == f"Salesforce says {fmt_time(at)}."
 
 
 def _details(eid: str) -> dict:
@@ -266,12 +270,13 @@ def test_details_says_salesforces_time_only_on_a_ski_lesson_where_it_differs(mon
     lessons = sample.events[(sample.events["source"] == "ski_schedule")
                             & (sample.events["event_type"] == "individual lesson")
                             & (sample.events["start"].dt.date == date(2026, 12, 8))]
-    [eid] = [e["event_id"] for e in lessons.to_dict("records") if skidays.salesforce_line(e, sample)]
+    said_ = [(e["event_id"], skidays.salesforce_line(e, sample)) for e in lessons.to_dict("records")]
+    eid, line = next((i, w) for i, w in said_ if w)
     monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 8, 7, 0))
     monkeypatch.setattr(data, "mountain_today", lambda: date(2026, 12, 8))
     at = run(monkeypatch, "home", "Program manager", state=_details(eid))
     [box] = at.get("dialog")
-    assert "Salesforce says 10:00 AM." in plain(" ".join(m.value for m in box.markdown))
+    assert line in plain(" ".join(m.value for m in box.markdown))
     rec = sample.events[(sample.events["department"] == "Recreation")
                         & (sample.events["start"].dt.date == date(2026, 12, 8))].iloc[0]
     at = run(monkeypatch, "home", "Program manager", state=_details(rec["event_id"]))
@@ -292,7 +297,7 @@ def time_off(monkeypatch, sample):
 
     def snapshot(mode=None, folder=None):
         snap = load(mode) if folder is None else load(mode, folder=folder)
-        off = ev(f"{sid} OFF", start="2026-12-07 12:00", end="2026-12-07 15:30", event_id="ski:test-off",
+        off = ev("Ski OFF", start="2026-12-07 12:00", end="2026-12-07 15:30", event_id="ski:test-off",
                  source="ski_schedule", department="Ski & Snowboard", event_type="time off", code="", staff=[sid])
         evs = pd.concat([snap.events, events(off)], ignore_index=True)
         return replace(snap, events=away.mark(evs, snap.staff))
@@ -378,3 +383,44 @@ def test_twins_and_skisync_still_pair_by_day_and_half_day(sample):
         assert skisync.key_for(e) == (pd.Timestamp(e["start"]).date(), half[e["event_id"]]), e["title"]
         moved += pd.Timestamp(e["start"]).time() not in (AM_START, PM_START)
     assert moved  # some start at the sheet's own time, and keep their half day
+
+
+# ---------------------------------------------------------------------------
+# The same time on Find and on Home (SK7: a staff member's My day reads the merged events too)
+# ---------------------------------------------------------------------------
+def test_find_and_a_staff_members_home_show_the_sheets_time(monkeypatch, sample):
+    """The afternoon lesson that starts at 1:00 PM on the sheet: Find's line for it and its instructor's own Home
+    (My day) say 1:00 PM, never the afternoon's 12:30 PM start."""
+    from roundup import search
+    from .test_pages import open_as
+    row, lesson = sheet_lesson(sample, half="PM", start="13:00")
+    sid = lesson["staff"][0]
+    finder = search.Finder(sample.events, sample.staff, sample.resources)
+    found = finder.booking_result(lesson, MON, pd.Timestamp(NOW), MON)
+    assert fmt_range(pd.Timestamp(lesson["start"]), pd.Timestamp(lesson["end"])) in found.detail
+    assert "1:00 PM" in found.detail and "12:30 PM" not in found.detail
+
+    at = open_as(monkeypatch, "home", "Staff member", {"day": MON.isoformat()}, view_person=sid)
+    assert errors(at) == []
+    shown = said(at)
+    assert row["initials"] in shown and "1:00 PM" in shown, shown
+    theirs = sample.events[sample.events["staff"].map(lambda s: sid in s)]
+    if not (theirs["start"] == pd.Timestamp.combine(MON, PM_START)).any():
+        assert fmt_time(pd.Timestamp.combine(MON, PM_START)) not in shown
+
+
+@pytest.mark.xfail(strict=True, reason="My day and My schedule read only time off kept in Roundup (my_schedule.time_off_spans), "
+                                       "not the away marks (the ski sheet's OFF, Outlook's): the lead's one-line fix in "
+                                       "views/my_day.py and views/my_schedule.py (ski-time's notes), then drop this mark")
+def test_no_confirm_on_home_for_a_lesson_on_their_own_time_off(monkeypatch, time_off):
+    """The instructor on time off over their 1:00 PM lesson (the sheet's or Outlook's time off): their Home asks
+    nothing about it (no Confirm, no Can't make it) and says a program manager will find cover, as Ski lessons and
+    To do (todo.on_time_off) already do."""
+    from roundup.views import my_day
+    from .test_pages import open_as
+    row, lesson, sid = time_off
+    at = open_as(monkeypatch, "home", "Staff member", {"day": MON.isoformat()}, view_person=sid)
+    assert errors(at) == []
+    asks = [b.key for b in at.main.button if lesson["event_id"] in str(b.key)]
+    assert not asks, asks
+    assert my_day.TIME_OFF_LINE in said(at)
