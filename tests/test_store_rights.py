@@ -362,3 +362,23 @@ def test_two_workers_opening_an_older_file_at_once_both_open_it(tmp_path):
     second.add("duties", PM, "Added Opening, Wed Dec 9", title="Opening", kind="opening", day="2026-12-09",
                start_time="07:30", end_time="08:00")
     assert first.rows("audit_log").iloc[-1]["by_admin"] == 0 and first.version() == second.version()
+
+
+# ---------------------------------------------------------------------------
+# Lodge & operations moves a booking to another room or vehicle (right "places"), and nothing else
+# ---------------------------------------------------------------------------
+def test_lodge_moves_a_room_or_vehicle_published_at_once_and_group_reservations_may_not():
+    db = fresh()
+    row_id = db.move_place("Lodge & operations", "e-trip", "vehicle", "V12", "B05", summary="Sample trip to Van 12")
+    row = db.get("assignments", row_id)
+    assert row["status"] == store.PUBLISHED and row["created_by_role"] == "Lodge & operations"
+    assert db.rows("audit_log").iloc[-1]["role"] == "Lodge & operations"
+    with pytest.raises(NotAllowed, match="room or vehicle only"):
+        db.move_place("Lodge & operations", "e-trip", "staff", "ash-ridge")
+    before = written(db)
+    with pytest.raises(NotAllowed):
+        db.move_place("Group reservations", "e-trip", "room", "MPR3", "MPR2")
+    assert written(db) == before
+    # A program manager's move is a draft until published; Leadership's is published at once.
+    assert db.get("assignments", db.move_place(PM, "e-trip", "room", "MPR3", "MPR2"))["status"] == store.DRAFT
+    assert db.get("assignments", db.move_place(LEAD, "e-trip", "room", "MPR3", "MPR2"))["status"] == store.PUBLISHED
