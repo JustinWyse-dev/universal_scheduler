@@ -510,10 +510,10 @@ def _pb_qg() -> str:
 def test_a_program_manager_assigns_from_whos_free_in_one_pop_up(needs_page):
     at = needs_page(PM)
     assert at.selectbox(key="free_code").value == "Recreation"  # My programs
-    # 2:15 PM: the Pickleball group nobody teaches is the one booking then that still needs someone.
-    at.selectbox(key="free_block").set_value(_block("Recreation", "14:15")).run()
-    assert errors(at) == []
-    _buttons(at, "Assign")[0].click().run()
+    # 2:15 PM: the Pickleball group nobody teaches is the one booking then that still needs someone, and Recreation's
+    # next need today, so Who's free opens on its block.
+    assert at.selectbox(key="free_block").value == _block("Recreation", "14:15")
+    [b for b in _tab(at, "Who's free").button if b.label == "Assign"][0].click().run()
     assert errors(at) == []
     sid = at.session_state["needs_free_asg"]["staff_id"]
     assert at.selectbox(key="free-asg-who").value == sid  # the form opens on the person picked
@@ -541,9 +541,16 @@ def test_whos_free_assign_offers_only_what_still_needs_someone(needs_page):
     from urllib.parse import parse_qs
 
     from roundup.views import needs as page
-    at = needs_page(PM)  # 9:00 AM in Recreation: what's booked then has everyone it needs
-    assert at.selectbox(key="free_block").value == _block("Recreation", "09:00")
-    _buttons(at, "Assign")[0].click().run()
+    at = needs_page(PM)
+    at.selectbox(key="free_block").set_value(_block("Recreation", "09:00")).run()
+    # 9:00 AM in Recreation: what's booked then has everyone it needs, so Who's free offers no Assign then.
+    assert errors(at) == [] and not [b for b in _tab(at, "Who's free").button if b.label == "Assign"]
+    # The pop-up, opened for that time all the same (an Assign pressed before the booking filled), says so.
+    block = next(b for b in needs.time_blocks("Recreation") if f"{b['start']:%H:%M}" == "09:00")
+    start, end = (pd.Timestamp(datetime.combine(TODAY, block[k])) for k in ("start", "end"))
+    staff = data.load_snapshot("sample").staff
+    sid = str(staff.loc[(staff["department"] == "Recreation") & (staff["role"] == "instructor"), "staff_id"].iloc[0])
+    at = needs_page(PM, state={page.ASK: {"staff_id": sid, "start": start, "end": end, "choice": "Recreation"}})
     assert errors(at) == []
     [box] = at.get("dialog")
     assert any(page.NOTHING_THEN in m.value for m in box.markdown)
@@ -575,10 +582,9 @@ def test_the_strip_opens_open_needs_on_its_day_with_the_same_counts(needs_page):
         opened.segmented_control(key="needs_span").set_value("The day").run()
         assert errors(opened) == []
         pills = {}
-        for m in opened.main.markdown:
-            for n, words in re.findall(r'<span class="rb-stat[^"]*">.*?<b>(\d+)</b> ([^<]+)</span>', m.value):
-                if int(n):  # the pills say "0 need a horse" too
-                    pills[html.unescape(words)] = int(n)
+        for label in opened.pills(key="needs_kind_pick").options:  # "✕ 1 needs an instructor"; a 0 is never a chip
+            n, words = re.match(r"\S+\s(\d+) (.+)", label.replace(ui.NBSP, " ")).groups()
+            pills[words] = int(n)
         assert pills == strip, role
         if role == PM:  # one booking short in Recreation that day: its Who could cover opens with it
             assert query.get("offer") == _pb_qg()
@@ -615,19 +621,15 @@ def test_whos_free_for_a_booking_leaves_out_who_said_they_cant_make_it(needs_pag
 
 
 def test_who_could_cover_has_an_assign_button_beside_each_person(needs_page, sample_snapshot):
-    at = needs_page(PM)
-    at.selectbox(key="needs_dept").set_value("All programs").run()
-    for i in range(len(_buttons(at, "Who could cover"))):
-        _buttons(at, "Who could cover")[i].click().run()
-        assert errors(at) == []
-        need = at.session_state["needs_cover"]
-        # The pop-up's own Assign buttons (Who's free, behind it, has its own).
-        mine = {ui.wkey(f"cover-{need['event_id']}", "assign", s): s for s in sample_snapshot.staff["staff_id"]}
-        picks = [b for b in _buttons(at, "Assign") if b.key in mine]
-        if picks:
-            break
-    else:  # the committed sample has staffing gaps with people free for them: losing them is a failure
-        pytest.fail("No staffing need in the sample's next two weeks lists anyone free to assign")
+    # Who could cover (Details' "Offer this shift", ?offer=) on the Pickleball group nobody teaches this afternoon:
+    # the committed sample has people free for it, and losing them is a failure.
+    at = needs_page(PM, {"offer": _pb_qg()})
+    assert errors(at) == []
+    need = at.session_state["needs_cover"]
+    # The pop-up's own Assign buttons (Who's free and the need cards, behind it, have their own).
+    mine = {ui.wkey(f"cover-{need['event_id']}", "assign", s): s for s in sample_snapshot.staff["staff_id"]}
+    picks = [b for b in _buttons(at, "Assign") if b.key in mine]
+    assert picks, "No one free to assign to the Pickleball group nobody teaches"
     picks[0].click().run()
     assert errors(at) == []
     # The check opens right under that name (views/fill.confirm_under): their day, then the Assign form's buttons.
@@ -657,7 +659,7 @@ def test_the_page_behind_an_offer_names_the_booking(needs_page, sample_snapshot)
     assert errors(at) == []
     need = at.session_state["needs_cover"]
     assert need["event_id"] == eid
-    at.pills(key="needs_kinds").set_value([]).run()  # nothing else listed behind the pop-up
+    at.selectbox(key="needs_dept").set_value(_quiet_department(sample_snapshot)).run()  # nothing else listed behind it
     assert errors(at) == []
     text = " ".join(m.value for m in at.main.markdown)
     assert html.escape(needs.focus_line(need)) in text
@@ -781,10 +783,15 @@ def test_what_needs_people_opens_on_the_next_14_days_even_on_a_sunday(needs_page
     assert any(f"{d:%A, %B} {d.day}" in text for d in later)  # the gaps ahead, not Sunday alone
 
 
-def test_with_kinds_left_out_the_all_clear_says_only_what_was_checked(needs_page):
+def _quiet_department(snapshot) -> str:
+    """A department with nothing open in the sample's next two weeks."""
+    found = needs.open_needs(snapshot.events, TODAY, TODAY + timedelta(days=13))
+    return next(d for d in C.DEPARTMENTS if d != C.UNASSIGNED and d not in set(found["department"]))
+
+
+def test_with_programs_left_out_the_all_clear_says_only_what_was_checked(needs_page, sample_snapshot):
     at = needs_page(PM)
-    at.selectbox(key="needs_dept").set_value("All programs").run()
-    at.pills(key="needs_kinds").set_value([needs.KINDS["horse"]["head"]]).run()  # no horse short in the sample
+    at.selectbox(key="needs_dept").set_value(_quiet_department(sample_snapshot)).run()
     assert errors(at) == []
     text = " ".join(m.value for m in _tab(at, "What needs people").markdown)
     assert html.escape(needs.nothing_open(filtered=True)) in text

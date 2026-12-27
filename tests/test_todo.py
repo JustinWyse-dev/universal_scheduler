@@ -474,9 +474,9 @@ def test_leadership_decides_the_exceptions_only_leadership_can_approve():
     assert titles(ops) == ["Fix 1 double-booked room this week"] and ops[0].detail == "MPR1"
 
 
-def test_find_an_instructor_for_several_carries_their_ids_to_assignments():
-    """Keep the path: "Find an instructor for 3 programs" opens Assignments' Needs someone on those 3 (?ids=,
-    assign.from_todo), never on the whole list."""
+def test_find_an_instructor_for_several_carries_their_ids_to_open_needs():
+    """Keep the path: "Find an instructor for 3 programs" opens Open needs on those 3, each with its best fit (?ids=,
+    views/needs.from_todo), never on the whole list."""
     db = fresh()
     evs = events(*[ev(f"AR - Open {n}", start=start, end=end, notes="NOT STAFFED", event_id=f"open-{n}")
                    for n, start, end in (("A", "2026-12-16 09:00", "2026-12-16 10:00"),
@@ -485,7 +485,7 @@ def test_find_an_instructor_for_several_carries_their_ids_to_assignments():
     for role, programs in ((LEAD, ()), (PM, ("Recreation",))):
         found = todo.items(context(db, role, programs=programs, evs=evs), now=NOW)
         [item] = [t for t in found if t.title == "Find an instructor for 3 programs"]
-        assert (item.page, item.label, item.count) == ("assign", "Find someone", 3)
+        assert (item.page, item.label, item.count) == ("needs", "Find someone", 3)
         assert item.params == {"ids": "open-A,open-B,open-C"}
 
 
@@ -525,8 +525,8 @@ def _plain_text(at) -> str:
 
 def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeypatch):
     """Home's To do and the page each row opens agree: Leadership's "Find an instructor for N lessons" opens
-    Assignments on those N ("The N from To do", then "Show all"), and a program manager's "Decide N conflicts this
-    week" opens Conflicts on this week, its bottom line counting the same N."""
+    Open needs on those N ("The N from To do", each with its best fit, then "Show all"), and a program manager's
+    "Decide N conflicts this week" opens Conflicts on this week, its bottom line counting the same N."""
     from urllib.parse import parse_qs
 
     home = run_page(monkeypatch, "home", LEAD)
@@ -535,16 +535,16 @@ def test_to_do_links_carry_the_bookings_and_the_week_with_the_same_count(monkeyp
     ids = parse_qs(link.proto.query_string)["ids"][0].split(",")
     said = re.search(r"Find an instructor for (\d+) (?:lessons|programs)", _plain_text(home))
     assert said and int(said.group(1)) == len(ids) > 1
-    page = run_page(monkeypatch, "assign", LEAD, {"ids": ",".join(ids)})
+    [item] = [p for p in home.get("page_link") if "ids=" in p.proto.query_string]
+    assert item.proto.page.endswith("needs")  # Open needs, not Assignments
+    page = run_page(monkeypatch, "needs", LEAD, {"ids": ",".join(ids)})
     assert errors(page) == []
     assert f"The {len(ids)} from To do" in _plain_text(page)
-    # On Needs someone, though Your changes comes first for a role that plans, and still there after Show all.
-    assert "Needs someone" in _opens_on(page)
-    [show] = [b for b in page.button if b.key == "asg_show_all"]
-    assert re.fullmatch(r"Show all \d+", show.label) and int(show.label.split()[-1]) >= len(ids)
+    shown = re.findall(r"rb-st rb-st-\w+'><span aria-hidden='true'>", " ".join(m.value for m in page.markdown))
+    assert len(shown) >= len(ids)  # a card for each, at least (one may need volunteers too)
+    [show] = [b for b in page.button if b.key == "needs_show_all"]
     show.click().run()
     assert errors(page) == [] and "from To do" not in _plain_text(page)
-    assert "Needs someone" in _opens_on(page)
 
     home = run_page(monkeypatch, "home", PM)
     assert errors(home) == []

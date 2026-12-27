@@ -735,8 +735,8 @@ def _no_instructor(ctx, events: pd.DataFrame, now: datetime, days: int, skip: se
         if manager and len(group) == 1:
             item.action, item.page, item.params, item.label = ("assign", "assign",
                                                                {"event": group[0]["event_id"]}, "Find someone")
-        elif manager:  # Assignments' Needs someone opens on these very bookings (?ids=, assign.from_todo)
-            item.page, item.label = "assign", "Find someone"
+        elif manager:  # Open needs opens on these very bookings, each with its best fit (?ids=, needs.from_todo)
+            item.page, item.label = "needs", "Find someone"
             item.params = {"ids": ",".join(str(e["event_id"]) for e in group)}
         else:
             item.page, item.label = "needs", "Open needs"
