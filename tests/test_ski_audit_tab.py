@@ -1,7 +1,8 @@
 """Program schedules > Ski & Snowboard: the managers' Audit and Lesson coverage tabs (roundup/views/ski_audit.py) and
 what came with them on the ski tabs (roundup/views/programs.py): who gets which tab, old addresses, one Volunteer
-shifts tab, Who could cover and Two resorts on the Day board, the Day's and the Week's counts of lessons that need an
-instructor, and the managers' workload and consistency checks.
+shifts tab, Find someone and Two resorts on the Day board, the Day's and the Week's counts of lessons that need an
+instructor, and the managers' workload and consistency checks. Find someone and Find a sub open Fill this booking
+(views/fill.py).
 
 Invented data only. Page tests run the committed sample with data/raw/ pointed at an empty folder and Utah's clock
 pinned to Mon Dec 7, 2026 (the sample's ski sheet covers Mon Dec 7 to Sun Dec 20, 2026; the real date may fall past
@@ -11,7 +12,6 @@ from __future__ import annotations
 
 import dataclasses
 import html
-import json
 import re
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -21,14 +21,15 @@ import pytest
 
 from roundup import config as C
 from roundup import data, readiness, sampleshift, skiaudit, skicover, skidays, ui
-from roundup.views import programs, ski_audit
+from roundup.views import assign, programs, ski_audit
 
 from .test_pages import errors, run_page
 
 NOW = datetime(2026, 12, 7, 9, 0)  # Mon Dec 7, 2026: the first day of the sample's ski sheet
 DAY = "2026-12-07"
 FIRST, LAST = date(2026, 12, 7), date(2026, 12, 20)  # the Audit's Next 14 days from Mon Dec 7
-ALL_TABS = ["Audit", "Day", "Week", "Season", "Volunteer shifts", "CE trainings", "Calendar", "Lesson coverage"]
+# The Calendar tab shows only once the team's Outlook calendar is connected (programs.ski_calendar_connected): not yet.
+ALL_TABS = ["Audit", "Day", "Week", "Season", "Volunteer shifts", "CE trainings", "Lesson coverage"]
 CONFLICTS = ("AUD-01", "AUD-02", "AUD-04", "AUD-05", "AUD-06", "AUD-07", "AUD-08", "AUD-09")
 CHECKS = ("AUD-03", "AUD-11", "AUD-12")
 
@@ -42,7 +43,8 @@ def sample_only(monkeypatch, tmp_path):
     monkeypatch.setattr(data, "mountain_now", lambda: NOW)
 
 
-def _ski(monkeypatch, role: str = "Program manager", tab: str | None = None, day: str = DAY):
+def _ski(monkeypatch, role: str = "Program manager", tab: str | None = "audit", day: str = DAY):
+    """Program schedules on Ski & Snowboard, on the Audit unless `tab` says otherwise (None: the tab it opens on)."""
     query = {"cal": "ski", "day": day, **({"tab": tab} if tab else {})}
     at = run_page(monkeypatch, "programs", role, query)
     assert errors(at) == []
@@ -78,13 +80,15 @@ def _ctx(snap, role: str = "Program manager", day: date = FIRST) -> ui.Context:
 
 
 def _raw(option: str) -> tuple[str, int]:
-    """A count's raw choice and its number, from its words ('⚠︎ 6 · AUD-01 Booked in …' -> ('AUD-01', 6))."""
-    found = re.match(r"^\S+ (\d+) · (.*)$", option)
+    """A count's raw choice and its number, from its words, which come first ('⚠︎ Booked in … · :small[AUD-01] · 6'
+    -> ('AUD-01', 6); 'ⓘ Possible match · 10' -> ('Possible match', 10))."""
+    found = re.match(r"^\S+ (.*)\u00a0· (\d+)$", option)
     assert found, option
-    rest = found.group(2)
-    raw = (rest[:6] if rest.startswith("AUD-") else
+    rest = found.group(1)
+    label = re.search(r":small\[(AUD-\d+)\]$", rest)
+    raw = (label.group(1) if label else
            skiaudit.POSSIBLE_LABEL if rest.startswith(skiaudit.POSSIBLE_LABEL) else skiaudit.CANT_LABEL)
-    return raw, int(found.group(1))
+    return raw, int(found.group(2))
 
 
 def _row(board: str, name: str) -> list[str]:
@@ -98,10 +102,10 @@ def _row(board: str, name: str) -> list[str]:
 # ---------------------------------------------------------------------------
 # Who gets which tab
 # ---------------------------------------------------------------------------
-def test_a_program_manager_opens_the_ski_board_on_the_audit(monkeypatch):
+def test_a_program_manager_finds_the_audit_a_tab_away(monkeypatch):
     at = _ski(monkeypatch)
     assert [t.label for t in at.tabs] == ALL_TABS
-    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") is None
+    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") == "audit"
     audit = _tab(at, "Audit")
     text = _text(audit)
     assert "Do Salesforce and the schedule agree?" in text
@@ -137,14 +141,16 @@ def test_the_audits_days_can_be_today_tomorrow_or_a_range(monkeypatch):
 def test_leadership_gets_the_audit_and_lesson_coverage_too(monkeypatch):
     at = _ski(monkeypatch, "Leadership")
     assert [t.label for t in at.tabs] == ALL_TABS
+    assert at.session_state["prog_tab_ski"] == "Audit"
     assert "Do Salesforce and the schedule agree?" in _text(_tab(at, "Audit"))
 
 
-@pytest.mark.parametrize("role", ["Lodge & operations", "Volunteer team", "Group reservations"])
-def test_other_planning_roles_get_the_calendar_but_not_the_managers_tabs(monkeypatch, role):
+@pytest.mark.parametrize("role, opens", [("Lodge & operations", "Day"), ("Volunteer team", "Volunteer shifts"),
+                                         ("Group reservations", "Day")])
+def test_other_planning_roles_dont_get_the_managers_tabs(monkeypatch, role, opens):
     at = _ski(monkeypatch, role, tab="audit")
-    assert [t.label for t in at.tabs] == ["Day", "Week", "Season", "Volunteer shifts", "CE trainings", "Calendar"]
-    assert at.session_state["prog_tab_ski"] == "Day"  # an address naming a tab the role lacks opens its first
+    assert [t.label for t in at.tabs] == ["Day", "Week", "Season", "Volunteer shifts", "CE trainings"]
+    assert at.session_state["prog_tab_ski"] == opens  # an address naming a tab the role lacks opens its own first
     assert "Do Salesforce and the schedule agree?" not in _text(at)
 
 
@@ -171,7 +177,7 @@ def test_an_old_front_or_back_of_house_address_opens_volunteer_shifts_on_that_sh
 
 def test_an_old_salesforce_match_address_opens_the_audit(monkeypatch):
     at = _ski(monkeypatch, "Leadership", tab="salesforce-match")
-    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") is None
+    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") == "audit"
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +214,21 @@ def test_every_issue_has_a_count_that_lists_as_many_as_it_says(monkeypatch):
         assert all("rb-st-no_instructor" not in c for c in cards) or raw == "AUD-10"  # red is AUD-10's alone
 
 
+def test_a_count_leads_with_its_words_and_a_check_is_never_a_conflict(monkeypatch):
+    at = _ski(monkeypatch)
+    options = at.pills(key=ski_audit.FILTER_KEY).options
+    for o in options:
+        sign, rest = o.split(" ", 1)
+        assert rest[0].isalpha() and not rest.startswith("AUD-"), o  # words first, never the label or the number
+        raw, _n = _raw(o)
+        if raw.startswith("AUD-"):
+            assert f"\u00a0· :small[{raw}]\u00a0· " in o, o  # the label small, after the words
+        if raw in CHECKS or raw == skiaudit.POSSIBLE_LABEL:
+            assert sign == "ⓘ" and "\u26a0" not in o, o
+    words = {_raw(o)[0]: o for o in options}
+    assert words["AUD-01"].startswith("\u26a0\ufe0e ") and "Salesforce" in words["AUD-01"]
+
+
 def test_the_list_shows_thirty_then_the_rest_and_show_all_clears_a_pick(monkeypatch):
     at = _ski(monkeypatch)
     total = sum(n for _raw_, n in map(_raw, at.pills(key=ski_audit.FILTER_KEY).options))
@@ -223,34 +244,45 @@ def test_the_list_shows_thirty_then_the_rest_and_show_all_clears_a_pick(monkeypa
     assert at.pills(key=ski_audit.FILTER_KEY).value is None and len(_cards(_tab(at, "Audit"))) == total
 
 
-def test_who_could_cover_opens_a_lesson_and_a_booking_not_on_the_sheet_goes_to_open_needs(monkeypatch,
-                                                                                            sample_snapshot):
+def test_find_someone_opens_fill_on_a_lesson_and_a_booking_not_on_the_sheet_goes_to_open_needs(monkeypatch,
+                                                                                               sample_snapshot):
     found = ski_audit.audit_for(_ctx(sample_snapshot), FIRST, LAST)
     issues = found.issues
     at = _ski(monkeypatch)
     for raw in ("AUD-08", "AUD-09", "AUD-10"):
         at.pills(key=ski_audit.FILTER_KEY).set_value(raw).run()
         audit = _tab(at, "Audit")
-        covers = [b for b in audit.button if b.label == "Who could cover"]
-        assert len(covers) == len(_cards(audit)), raw
+        finds = [b for b in audit.button if b.label == ski_audit.FIND]
+        assert len(finds) == len(_cards(audit)), raw
+        assert not [b for b in audit.button if b.label == "Who could cover"]
     first = issues[issues["rule"] == "ski_aud_10"].iloc[0]
-    covers[0].click().run()
+    finds[0].click().run()
     assert errors(at) == []
-    shown = at.session_state["_rb_dialog"]
-    assert shown["ids"] == [first["event_id"]] and shown["page"] == "programs"
-    assert shown["heading"].startswith(f"{first['initials']} · ")
+    shown = at.session_state[assign.ASSIGN]  # Fill this booking, over Program schedules
+    assert shown["event_id"] == first["event_id"] and shown["page"] == "programs"
+    assert shown["kind"] == "staff" and shown["replaces"] == ""  # nobody teaches it: an add
+    at.session_state[assign.ASSIGN] = None  # close it, as its Close does
+
+    # AUD-08: in the place of the instructor the must-rule is about, who is on the lesson.
+    at.pills(key=ski_audit.FILTER_KEY).set_value("AUD-08").run()
+    [b for b in _tab(at, "Audit").button if b.label == ski_audit.FIND][0].click().run()
+    assert errors(at) == []
+    shown = at.session_state[assign.ASSIGN]
+    ev = next(e for e in sample_snapshot.events.to_dict("records") if str(e["event_id"]) == shown["event_id"])
+    assert shown["replaces"] and shown["replaces"] in [str(s) for s in ev["staff"]] and shown["why"]
+    at.session_state[assign.ASSIGN] = None
 
     at.pills(key=ski_audit.FILTER_KEY).set_value("AUD-01").run()
     audit = _tab(at, "Audit")
-    links = [p for p in audit.page_link if p.proto.label == "Who could cover"]
+    links = [p for p in audit.page_link if p.proto.label == ski_audit.FIND]
     keys = issues.loc[issues["rule"] == "ski_aud_01", "booking_key"]
     assert sorted(p.proto.query_string for p in links) == sorted(f"cover={k}" for k in keys)
-    assert not [b for b in audit.button if b.label == "Who could cover"]
+    assert not [b for b in audit.button if b.label == ski_audit.FIND]
 
     at.pills(key=ski_audit.FILTER_KEY).set_value("AUD-11").run()  # a reminder: nothing to cover
     audit = _tab(at, "Audit")
-    assert _cards(audit) and not [b for b in audit.button if b.label == "Who could cover"]
-    assert not [p for p in audit.page_link if p.proto.label == "Who could cover"]
+    assert _cards(audit) and not [b for b in audit.button if b.label == ski_audit.FIND]
+    assert not [p for p in audit.page_link if p.proto.label == ski_audit.FIND]
 
 
 def test_the_audit_names_nobody_in_full(monkeypatch, sample_snapshot):
@@ -360,6 +392,41 @@ def test_lesson_coverage_lists_open_pending_and_approved_requests(monkeypatch, s
     assert "reason" not in " ".join(" ".join(r.values()) for r in rows).lower()
 
 
+def test_each_open_request_gets_find_a_sub_on_its_lessons(monkeypatch, sample_snapshot):
+    ctx = _ctx(sample_snapshot)
+    cov = sample_snapshot.ski_coverage
+    lessons = programs.ski_lessons(ctx)
+    open_ = cov[cov["state"].str.lower() == "open"]
+    want = [(r["request_id"], eid) for r in open_.to_dict("records") for eid in ski_audit.sub_lessons(lessons, r)]
+    assert want  # the sample plants open requests on days with lessons
+    at = _ski(monkeypatch, tab="lesson-coverage")
+    subs = [b for b in _tab(at, "Lesson coverage").button if b.label == "Find a sub"]
+    assert sorted(b.key for b in subs) == sorted(ui.wkey("skicov-sub", rid, eid) for rid, eid in want)
+    rows = [_plain(m.value) for m in _tab(at, "Lesson coverage").markdown if "asked for a sub" in m.value]
+    assert len(rows) == len(want) and not any("reason" in r.lower() for r in rows)
+    subs[0].click().run()
+    assert errors(at) == []
+    shown = at.session_state[assign.ASSIGN]
+    rid, eid = next((rid, eid) for rid, eid in want if ui.wkey("skicov-sub", rid, eid) == subs[0].key)
+    asked = open_[open_["request_id"] == rid].iloc[0]
+    assert shown["event_id"] == eid and shown["replaces"] == str(asked["staff_id"])
+    assert shown["why"].endswith("asked for a sub.")  # never a reason
+    for role in ("Lodge & operations", "Staff member"):  # no Lesson coverage tab, so no Find a sub
+        assert not [b for b in _ski(monkeypatch, role, tab="lesson-coverage").button if b.label == "Find a sub"]
+
+
+def test_lesson_coverage_links_the_coverage_sheet_once_it_is_set(monkeypatch):
+    monkeypatch.setitem(C.SHEET_LINKS, "ski_coverage", "https://sheets.example.test/d/coverage")
+    at = _ski(monkeypatch, tab="lesson-coverage")
+    links = [b for b in _tab(at, "Lesson coverage").get("link_button")
+             if b.proto.url == "https://sheets.example.test/d/coverage"]
+    assert len(links) == 1
+    monkeypatch.setitem(C.SHEET_LINKS, "ski_coverage", "")
+    at = _ski(monkeypatch, tab="lesson-coverage")
+    assert not [b for b in _tab(at, "Lesson coverage").get("link_button")
+                if "coverage" in str(getattr(b.proto, "url", ""))]
+
+
 def test_a_coverage_row_whose_name_matched_nobody_says_someone(sample_snapshot):
     ctx = _ctx(sample_snapshot)
     assert ski_audit._who(ctx, "") == "Someone"
@@ -381,7 +448,7 @@ def test_the_half_day_totals_are_in_the_audit(monkeypatch):
     assert any("<th scope='col'>Half day</th>" in m.value for m in totals.markdown)  # the week, half day by half day
     gaps = totals.dataframe[0].value
     assert list(gaps.columns) == ["Day", "Half", "What to check", "Booked in Salesforce", "People on the sheet"]
-    assert all(re.fullmatch(r"! \d+ not on the sheet|ⓘ sheet has \d+ more", w) for w in gaps["What to check"])
+    assert all(re.fullmatch(r"ⓘ \d+ not on the sheet|ⓘ sheet has \d+ more", w) for w in gaps["What to check"])
 
 
 def test_volunteer_shifts_is_one_tab_with_a_choice_of_sheet(monkeypatch):
@@ -411,12 +478,7 @@ def test_volunteer_shifts_with_no_export_names_the_import(monkeypatch, sample_sn
 # ---------------------------------------------------------------------------
 # The Day board
 # ---------------------------------------------------------------------------
-def _opens(board: str, cls: str) -> list[list[str]]:
-    return [json.loads(html.unescape(x))["ids"]
-            for x in re.findall(r"class='" + cls + r"'[^>]*data-rb-open=\"([^\"]*)\"", board)]
-
-
-def test_the_day_board_offers_who_could_cover_and_flags_two_resorts_to_planners(monkeypatch, sample_snapshot):
+def test_the_day_board_offers_find_someone_and_flags_two_resorts_to_planners(monkeypatch, sample_snapshot):
     ctx = _ctx(sample_snapshot)
     day = date(2026, 12, 8)
     lessons = programs.ski_lessons(ctx)
@@ -426,14 +488,17 @@ def test_the_day_board_offers_who_could_cover_and_flags_two_resorts_to_planners(
     assert len(need) == 3 and len(two) == 2
     at = _ski(monkeypatch, tab="day", day="2026-12-08")
     board = next(m.value for m in _tab(at, "Day").markdown if "rb-halves" in m.value)
-    assert sorted(i for ids in _opens(board, "rb-cover") for i in ids) == sorted(need["event_id"])
+    finds = [b for b in _tab(at, "Day").button if b.label == "Find someone"]
+    assert sorted(b.key for b in finds) == [f"ski_find_{day}_{i}" for i in range(len(need))]
+    assert sorted(x["event_id"] for x in programs.ski_to_find(ctx, day)) == sorted(need["event_id"])
     flagged = re.findall(r"class='rb-name'>([^<]*)<span class='rb-flag'>ⓘ\u00a0Two resorts that day</span>", board)
     assert sorted(flagged) == sorted(ctx.staff_name(s) for s in two["staff_id"])
     assert "<b>3</b> need an instructor" in " ".join(m.value for m in _tab(at, "Day").markdown)
 
     staff = _ski(monkeypatch, "Staff member", tab="day", day="2026-12-08")
     board = next(m.value for m in _tab(staff, "Day").markdown if "rb-halves" in m.value)
-    assert "rb-cover" not in board and "rb-flag" not in board  # a planner's tools and checks
+    assert "rb-flag" not in board and "rb-th-sub" not in board  # a planner's tools and checks
+    assert not [b for b in _tab(staff, "Day").button if b.label == "Find someone"]
 
 
 def test_two_resorts_says_today_on_today(monkeypatch):
@@ -446,7 +511,7 @@ def test_two_resorts_says_today_on_today(monkeypatch):
 def test_a_lesson_only_a_draft_covers_still_needs_an_instructor_on_the_day(monkeypatch):
     # The seed (a B week) plants a draft on a Friday afternoon lesson and publishes an instructor on its morning one.
     at = _ski(monkeypatch, tab="day", day="2026-12-18")
-    assert at.button(key="rb_strip_r_ski_2026-12-18").label == "✕ 1 lesson has no instructor (1 with a draft)"
+    assert at.button(key="rb_strip_r_ski_2026-12-18").label == "✕ 1 lesson needs an instructor (1 with a draft)"
     stats = " ".join(m.value for m in _tab(at, "Day").markdown if "rb-stats" in m.value)
     assert "<b>1</b> needs an instructor" in stats  # as the strip counts it, never 0 beside "1 has no instructor"
 
@@ -466,8 +531,10 @@ def test_the_weeks_need_row_counts_what_the_audit_and_the_day_count(monkeypatch,
     cells = _row(board, "✕ Need an instructor")
     assert len(cells) == 7
     for d, cell in zip(week, cells):
-        n = re.search(r"✕\u00a0(\d+)", cell)
-        assert (int(n.group(1)) if n else int(re.sub(r"<[^>]+>", "", cell))) == lines.get(d, 0), d
+        n = re.search(r"✕ (\d+) needs? an instructor", cell.replace("\u00a0", " "))
+        assert not n or "✕\u00a0" in cell, d  # the mark holds to its number
+        assert (int(n.group(1)) if n else 0) == lines.get(d, 0), d
+        assert n or "None" in cell, d
         assert ("data-rb-open" in cell) == (d in lines)
 
 

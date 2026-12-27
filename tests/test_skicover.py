@@ -284,6 +284,34 @@ def test_available_and_why_someone_is_left_out(world):
     assert skicover.left_out_reason("flo-fir", {**spec(world, "flo-am"), "discipline": "bi-ski"}, df, s) == ""
 
 
+def test_free_counts_count_who_is_free_for_the_whole_half_day_never_a_volunteer(world):
+    s, df, staff = world.ski, world.events, world.staff
+    # Saturday morning: Ari, Bo, Cy, Di, Jo, Kai and Mo. Never Flo (a lesson at 9:30), Ed or Ivy (booked elsewhere
+    # that day), Gus, Hal or Lu (time off), and never Val, a volunteer. Check-offs don't count here: Di is free.
+    assert skicover.free_counts(s, SAT, "AM", events=df, staff=staff) == (7, 0)
+    # The afternoon: Flo and Gus are free then; Bo, Kai, Hal and Ivy are not.
+    assert skicover.free_counts(s, SAT, "PM", events=df, staff=staff) == (7, 0)
+    # A booking in part of the half day takes them out of the whole of it.
+    part = events(*df.to_dict("records"), ev("Ski & Snowboard team meeting", start=f"{SAT} 11:00",
+                                             end=f"{SAT} 11:15", event_id="jo-meet", staff=["jo-juniper"],
+                                             department="Ski & Snowboard", event_type="meeting", code=""))
+    assert skicover.free_counts(s, SAT, "AM", events=part, staff=staff) == (6, 0)
+    # On call (on the day's grid, as the sheet's flex rows are) counts among the free; a volunteer marked on call is
+    # still never counted.
+    called = events(*df.to_dict("records"),
+                    *(ev(f"{PEOPLE[sid]} on call", start=f"{SAT} 00:00", end=f"{SUN} 00:00", event_id=f"call-{sid}",
+                         all_day=True, staff=[sid], event_type="on call", **{**SKI, "code": ""})
+                      for sid in ("ari-alder", "val-vine")))
+    assert skicover.free_counts(s, SAT, "AM", events=called, staff=staff) == (7, 1)
+    # Val, with nothing that day, would be free as an instructor: only being a volunteer kept them out.
+    as_staff = staff.assign(role=["instructor"] * len(staff))
+    assert skicover.free_counts(s, SAT, "AM", events=df, staff=as_staff) == (8, 0)
+    # Nothing to count from: no sheet, no such half, no staff list.
+    assert skicover.free_counts(None, SAT, "AM", events=df, staff=staff) == (0, 0)
+    assert skicover.free_counts(s, SAT, "Evening", events=df, staff=staff) == (0, 0)
+    assert skicover.free_counts(s, SAT, "AM", events=df, staff=staff.iloc[0:0]) == (0, 0)
+
+
 def test_same_half_gives_the_other_lessons_then_as_facts(world):
     lessons = skidays.lessons(world.events, world.ski.ski_rows, staff=world.staff)
     found = skicover.same_half(spec(world), lessons)
