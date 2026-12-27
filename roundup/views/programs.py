@@ -2597,6 +2597,12 @@ def vehicle_rows(ctx: ui.Context, evs: pd.DataFrame) -> list[tuple[str, str, lis
     return sorted(out, key=lambda r: resday._name_key(r[1]))
 
 
+def moved_of(a: dict, b: dict) -> dict:
+    """Of two clashing bookings, the one the booking order moves: the one rules.recommend_resolution doesn't keep
+    (on a tie it keeps the first, so the second moves, as its "move or decline" line says)."""
+    return b if rules._keep_order(a) <= rules._keep_order(b) else a
+
+
 def vehicle_clashes(ctx: ui.Context, evs: pd.DataFrame, days: list[date]) -> list[dict]:
     """The week's open vehicle double-bookings: each {"hit", "vehicle", "day", "span", "a", "b", "move", "start"},
     `move` the booking the booking order moves (the one rules.recommend_resolution doesn't keep)."""
@@ -2612,7 +2618,7 @@ def vehicle_clashes(ctx: ui.Context, evs: pd.DataFrame, days: list[date]) -> lis
         lo, hi = max(pd.Timestamp(a["start"]), pd.Timestamp(b["start"])), min(pd.Timestamp(a["end"]), pd.Timestamp(b["end"]))
         if hi <= lo or not (days[0] <= lo.date() <= days[-1]):
             continue
-        move = max((a, b), key=rules._keep_order)
+        move = moved_of(a, b)
         out.append({"hit": h, "vehicle": resday.lane_name(str(h.get("subject") or ""), str(h.get("subject") or ""),
                                                           "vehicle", ctx.snap.resources),
                     "day": lo.date(), "span": resday.span(lo, hi), "a": a, "b": b, "move": move, "start": lo})

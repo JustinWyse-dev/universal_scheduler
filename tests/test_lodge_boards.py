@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, groupsplan, resday, ui
+from roundup import data, groupsplan, resday, rules, ui
 from roundup.views import programs
 
 from .conftest import ev, events, resources_df
@@ -170,11 +170,32 @@ def test_a_double_booked_vehicle_is_dashed_with_find_another_vehicle(monkeypatch
     assert errors(at) == []
     asked = at.session_state["_rb_assign"]
     assert asked["kind"] == "vehicle" and asked.get("replaces")
+    # The button is on the booking the hit's own recommendation moves, never the one it keeps.
+    snap = data.load_snapshot("sample")
+    hits = rules.run_all_checks(snap.events, snap.staff, snap.resources)
+    hit = next(h for h in hits.to_dict("records") if h["rule_id"] == "vehicle_double_booked"
+               and h["date"] == date(2026, 12, 12) and asked["event_id"] in h["event_ids"])
+    moved = snap.events.set_index("event_id").loc[asked["event_id"], "title"]
+    assert f"move or decline “{moved}”" in hit["recommendation"]
     # A staff member sees the double-booking but has nothing to move.
     at = run_page(monkeypatch, "programs", "Staff member", {"cal": "vehicles", "day": "2026-12-12"})
     assert errors(at) == []
     assert not [lb for lb in _labels(at) if lb.startswith("Find another vehicle")]
     assert "Two bookings in one cell" not in " ".join(str(c.value) for c in at.caption)
+
+
+def test_the_booking_that_moves_is_the_one_the_recommendation_does_not_keep():
+    """A tie keeps the first booking (rules.recommend_resolution), so the second is the one Find another vehicle
+    is offered on; a booking on hold moves before a confirmed one."""
+    a = ev("B05- Ski transport", vehicles=["B05"], event_type="vehicle", event_id="a")
+    b = ev("B05- School pickup", vehicles=["B05"], event_type="vehicle", event_id="b",
+           start="2026-12-14 09:30", end="2026-12-14 11:00")
+    for x, y in ((a, b), (b, a)):
+        moved = programs.moved_of(x, y)
+        assert f"move or decline “{moved['title']}”" in rules.recommend_resolution(x, y)
+    assert programs.moved_of(a, b)["event_id"] == "b"
+    held = {**a, "status": "hold"}
+    assert programs.moved_of(held, b)["event_id"] == "a" and programs.moved_of(b, held)["event_id"] == "a"
 
 
 # ---------------------------------------------------------------------------
