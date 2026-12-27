@@ -10,6 +10,7 @@ Bookings are found by what they are (department, time, source), never by counts 
 test needs are added by the test, after the seed's own drafts are cleared away."""
 from __future__ import annotations
 
+import contextlib
 import html
 import re
 from datetime import datetime, timedelta
@@ -120,7 +121,10 @@ def test_a_program_manager_with_three_drafts_lands_on_drafts_then_your_changes_a
     assert any("3 drafts in Recreation · 3 clear" in t for t in texts(at))
     assert len([b for b in at.button if b.label == "Publish"]) == 3
     # Over the tabs, a quiet link to them: "3 drafts to publish".
-    assert at.button(key="asg_to_drafts").label == "3 drafts to publish"
+    # (a link to ?tab=drafts, as Home's is: a button by hand would read like a decision, tests/test_actions.py)
+    [link] = [pl for pl in at.get("page_link") if "to publish" in pl.proto.label]
+    assert link.proto.label == "3 drafts to publish" and link.proto.query_string == "tab=drafts"
+    assert link.proto.disabled  # the drafts are open already
     # No drafts: Drafts goes last, without a number, and Your changes opens first.
     no_drafts(db)
     at = run(monkeypatch, PM, [REC])
@@ -210,6 +214,14 @@ def test_publish_the_ones_that_are_clear_publishes_only_those_and_undo_makes_the
     bulk = at.button(key="pub_clean")
     assert bulk.label == "Publish the 2 that are clear"
     assert at.button(key=ui.wkey("pub", "assignments", ids[2])).label == "Publish anyway"
+    # Undo puts each row back to a draft itself: Store.undo_batch (Wave 17) would take a draft published within a
+    # minute of being made off altogether, and refuses a duty.
+    @contextlib.contextmanager
+    def batch(self):  # one click's writes share an id (Store.batch, Wave 17's changes-undo)
+        yield "invented-batch"
+    monkeypatch.setattr(Store, "batch", batch, raising=False)
+    monkeypatch.setattr(Store, "undo_batch", lambda *a, **k: pytest.fail("Undo went through undo_batch"),
+                        raising=False)
     bulk.click().run()
     assert errors(at) == []
     status = {i: db.get("assignments", i)["status"] for i in ids}
@@ -314,6 +326,9 @@ def test_duty_rows_have_change_remove_and_details_and_no_tick_boxes(monkeypatch)
     # Remove asks once, then removes it.
     at.button(key=f"asgdu-rm-{duty}").click().run()
     assert any(assignments.REMOVE_ASK in t for t in texts(at))
+    # a block of its own (an inline span drew its left rule as a stray mark beside the first line)
+    assert any(m.value.startswith("<div class='rb-attn rb-attn-check'>") and assignments.REMOVE_ASK in m.value
+               for m in at.markdown)
     assert db.get("duties", duty) is not None
     at.button(key=f"asgdu-yes-{duty}").click().run()
     assert errors(at) == []
@@ -343,10 +358,28 @@ def test_program_managers_and_leadership_publish_here_and_others_only_look(monke
         said = " ".join(texts(at))
         assert "can see published plans here but not change them" not in said, role
         # Availability waiting for approval is on Team availability, linked from here.
-        assert any("waiting for approval" in str(pl.proto) for pl in at.get("page_link")), role
+        [link] = [pl for pl in at.get("page_link") if "waiting for approval" in pl.proto.label]
+        # short ("3 waiting for approval"), so the tabs stay on a phone's first screen; the kinds in its hover text
+        assert re.fullmatch(r"\d+ waiting for approval", link.proto.label), (role, link.proto.label)
+        assert link.proto.help.startswith(link.proto.label.split()[0]), role
     at = run(monkeypatch, "Lodge & operations")
     assert errors(at) == []
     assert any("can see published plans here but not change them" in t for t in texts(at))
     labels = [b.label for b in at.button]
     assert "Approve" not in labels and not any(x.startswith("Publish") for x in labels)
     assert not [t for t in at.tabs if t.label.startswith("Drafts")]  # a role that can't publish has no drafts tab
+
+
+def test_a_published_duty_with_nobody_on_it_is_named_by_its_title_and_day():
+    db = Store.open("sample", seed=C.ROOT / "does-not-exist.json")
+    duty = db.add("duties", PM, "Draft duty", title="Invented barn check", kind="barn", department=REC,
+                  day="2026-12-31", start_time="07:00", end_time="08:00", staff_id="", location="", status="draft",
+                  created_by_role=PM)
+    ctx = _context(db, [REC])
+    plans = planning.Plans.from_store(db)
+    merged = planning.merge(ctx.snap.events, plans, ctx.snap.staff)
+    ctx = ui.Context(snap=SimpleNamespace(**{**vars(ctx.snap), "events": merged}), violations=ctx.violations,
+                     attention=pd.DataFrame(), view=ctx.view, default_day=NOW.date(), store=db, plans=plans)
+    [it] = [i for i in assign.draft_items(ctx) if i["table"] == "duties" and int(i["id"]) == duty]
+    assert assignments.short_words(ctx, it) == "Invented barn check (Thu)"
+    assert assignments.published_line(ctx, [it]) == "Published: Invented barn check (Thu)."

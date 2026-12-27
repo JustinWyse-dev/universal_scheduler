@@ -40,7 +40,6 @@ CHANGES = assign.CHANGES  # "Your changes"
 DUTIES = "Duties"
 HORSES = "Horses"
 SLUGS = {"drafts": DRAFTS, "changes": CHANGES, "duties": DUTIES, "horses": HORSES}
-ASKED = "_asg_tab_qp"  # the ?tab= already followed: a later run keeps whichever tab the person picked since
 PUBLISHED_LINE = "_asg_published"  # what the last Publish did, with what its Undo takes back
 REVIEW = "_asg_review"  # "Review the 1 with a conflict": only the drafts that break a rule are listed
 REMOVING = "_asg_removing"  # the duty whose Remove asks "Remove this duty?"
@@ -222,7 +221,7 @@ def breaks_html(it: dict) -> str:
 
 def short_words(ctx: ui.Context, it: dict) -> str:
     """One draft in a Publish line: "Arden B. on Archery (Wed)", "Van 12 on Archery (Wed)", "Archery moves to Thu
-    Dec 31, …", "Barn chores (Mon), nobody on it yet"."""
+    Dec 31, …", "Barn chores (Mon)"."""
     ev = ctx.by_id.get(str(it["event_id"]))
     r = _row(ctx, it)
     if ev is None or r is None:
@@ -231,7 +230,7 @@ def short_words(ctx: ui.Context, it: dict) -> str:
     if it["table"] == "duties":
         who = _who(ctx, r.get("staff_id"))
         title = str(r.get("title") or ev["title"])
-        return f"{who} on {title} ({wd})" if who else f"{title} ({wd}), nobody on it yet"
+        return f"{who} on {title} ({wd})" if who else f"{title} ({wd})"
     kind, value = str(r["kind"]), r.get("value")
     prog = _program(ev)
     if kind == planning.MOVE:
@@ -275,18 +274,6 @@ def published_line(ctx: ui.Context, items: list[dict]) -> str:
     return line
 
 
-def _batch_of(store, role: str) -> str:
-    """The click id (audit_log.batch, Wave 17's changes-undo) of this role's newest change, or ''."""
-    try:
-        log = store.rows("audit_log", role=role)
-    except Exception:  # pragma: no cover - a store without the log
-        return ""
-    if log.empty or "batch" not in log.columns:
-        return ""
-    value = log.sort_values("id").iloc[-1]["batch"]
-    return "" if planning.blank(value) else str(value)
-
-
 def publish(ctx: ui.Context, items: list[dict]) -> None:
     """Publish these drafts (a callback, so a click is one run): each with its own words in the audit log
     (assign.each_said: Your changes lists each), through assign.publish_drafts (the store checks the right; offers a
@@ -300,9 +287,9 @@ def publish(ctx: ui.Context, items: list[dict]) -> None:
     said = assign.each_said(ctx, pairs)
     _, events, people_ = assign.published_parts(ctx, pairs)
     closed = 0
-    batch = getattr(ctx.store, "batch", None)
+    batch = getattr(ctx.store, "batch", None)  # one click, one change in Your changes (Store.batch, Wave 17)
     try:
-        with (batch() if callable(batch) else contextlib.nullcontext()) as held:
+        with (batch() if callable(batch) else contextlib.nullcontext()):
             for table, i in pairs:
                 closed += assign.publish_drafts(ctx, table, [i], said[(table, i)])
     except NotAllowed as e:
@@ -312,9 +299,7 @@ def publish(ctx: ui.Context, items: list[dict]) -> None:
     for table, i in pairs:
         row = ctx.store.get(table, i)
         rows.append((table, i, rstore.saved_row(row) if row else {}, (row or {}).get("staff_id"), said[(table, i)]))
-    batch_id = held if isinstance(held, str) and held else (_batch_of(ctx.store, ctx.view.role) if callable(batch)
-                                                            else "")
-    st.session_state[PUBLISHED_LINE] = {"line": line, "rows": rows, "closed": closed, "batch": batch_id,
+    st.session_state[PUBLISHED_LINE] = {"line": line, "rows": rows, "closed": closed,
                                         "shows": (events, people_, False)}
     st.session_state.pop(REVIEW, None)
 
@@ -334,8 +319,8 @@ def _still_published(store, rows) -> bool:
 
 def undo_publish(ctx: ui.Context) -> None:
     """Undo beside "Published …" (a callback): the drafts it published are drafts again, seen only by people who
-    plan (through Store.undo_batch when the store has it). Only rows still as they were published; anything changed
-    since is left alone, and it says there's nothing left to undo."""
+    plan. Only while every row is still as it was published; anything changed since is left alone, and it says
+    there's nothing left to undo."""
     state = st.session_state.pop(PUBLISHED_LINE, None)
     if not state:
         return
@@ -343,17 +328,15 @@ def undo_publish(ctx: ui.Context) -> None:
     if not _still_published(ctx.store, rows):
         assign.note(assign.NOTHING_TO_UNDO, "asg-drafts", ok=False)
         return
-    undo_batch = getattr(ctx.store, "undo_batch", None)
+    # Each row back to a draft, here, in one click (Store.batch when the store has it). Not Store.undo_batch: it would
+    # take a draft published within a minute of being made off altogether, and it refuses a duty.
+    batch = getattr(ctx.store, "batch", None)
     try:
-        if callable(undo_batch) and state.get("batch"):
-            by_key = str(getattr(type(ctx.store), "BY_KEY", "") or "")  # the signed-in person's face (Store.as_person)
-            said = str(undo_batch(ctx.view.role, state["batch"], by_key=by_key) or "").strip()
-            assign.note(f"Undone: {assign.full_stop(said)}" if said else "Undone.", "asg-drafts")
-            return
-        for table, i, _, _, words_ in rows:  # in the audit log in the words it was published with
-            what = str(words_).removeprefix("Published: ").removeprefix("Published ")
-            ctx.store.update(table, int(i), ctx.view.role, f"Undone: back to a draft: {what}", action="changed",
-                             status=DRAFT)
+        with (batch() if callable(batch) else contextlib.nullcontext()):
+            for table, i, _, _, words_ in rows:  # in the audit log in the words it was published with
+                what = str(words_).removeprefix("Published: ").removeprefix("Published ")
+                ctx.store.update(table, int(i), ctx.view.role, f"Undone: back to a draft: {what}", action="changed",
+                                 status=DRAFT)
     except NotAllowed as e:
         assign.note(str(e), "asg-drafts", ok=False)
         return
@@ -596,7 +579,7 @@ def duties_tab(ctx: ui.Context) -> None:
             acts = ui.decision_row(duty_html(ctx, row, d), f"asgdu-{did}")
             with acts:
                 if asking == did and ctx.can("duties"):
-                    st.markdown(f"<span class='rb-attn rb-attn-check'>{html.escape(REMOVE_ASK)}</span>",
+                    st.markdown(f"<div class='rb-attn rb-attn-check'>{html.escape(REMOVE_ASK)}</div>",
                                 unsafe_allow_html=True)
                     st.button("Remove", key=f"asgdu-yes-{did}", type="secondary", icon=":material/delete:",
                               on_click=remove_duty, args=(ctx, did, spot))
@@ -634,17 +617,17 @@ def tab_labels(ctx: ui.Context, n_drafts: int) -> list[str]:
 
 
 def _pick_tab(labels: list[str]) -> str:
-    """The tab to open: a new ?tab= (drafts, changes, duties, horses) once; the drafts tab under its new count after a
+    """The tab to open: a ?tab= (drafts, changes, duties, horses), followed once and then taken out of the address
+    (so "1 draft to publish", a link to ?tab=drafts, works every time); the drafts tab under its new count after a
     publish; else the one picked; else the first. Set in the widget's state before it is drawn."""
     drafts = next((x for x in labels if x.startswith(DRAFTS)), None)
-    if TABS not in st.session_state:  # just opened: the address's tab counts again
-        st.session_state.pop(ASKED, None)
+    if TABS not in st.session_state:  # just opened
         st.session_state.pop(PUBLISHED_LINE, None)
         st.session_state.pop(REVIEW, None)
     asked = str(st.query_params.get("tab") or "").lower()
     want = None
-    if asked in SLUGS and asked != st.session_state.get(ASKED):
-        st.session_state[ASKED] = asked
+    if asked in SLUGS:
+        del st.query_params["tab"]
         want = drafts if SLUGS[asked] == DRAFTS else SLUGS[asked]
     now = st.session_state.get(TABS)
     if want is None and isinstance(now, str) and now.startswith(DRAFTS) and now not in labels:
@@ -654,10 +637,6 @@ def _pick_tab(labels: list[str]) -> str:
     elif now is not None and now not in labels:
         st.session_state[TABS] = labels[0]
     return st.session_state.get(TABS) or labels[0]
-
-
-def _go_drafts(label: str) -> None:
-    st.session_state[TABS] = label
 
 
 def render(ctx: ui.Context) -> None:
@@ -679,15 +658,19 @@ def render(ctx: ui.Context) -> None:
     opened = _pick_tab(labels)
     drafts_label = next((x for x in labels if x.startswith(DRAFTS)), None)
     approvals = avail.to_approve(found) and ctx.can("approve") and ui.PAGES.get("team") is not None
-    if (mine and drafts_label) or approvals:
+    to_drafts = bool(mine and drafts_label) and ui.PAGES.get(PAGE) is not None
+    if to_drafts or approvals:
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key="asg_links"):
-            if mine and drafts_label:
-                st.button(f"{ui.plural(len(mine), 'draft')} to publish", key="asg_to_drafts", type="tertiary",
-                          icon=":material/edit_note:", on_click=_go_drafts, args=(drafts_label,),
-                          disabled=opened == drafts_label)
+            if to_drafts:
+                # A link, as Home's "1 draft to publish" is (a button would read like a decision): ?tab=drafts
+                st.page_link(ui.PAGES[PAGE], label=f"{ui.plural(len(mine), 'draft')} to publish",
+                             icon=":material/edit_note:", query_params={"tab": "drafts"},
+                             disabled=opened == drafts_label)
             if approvals:
-                st.page_link(ui.PAGES["team"], label=avail.label(found, "waiting for approval"),
-                             icon=":material/hourglass_top:", query_params={"tab": "approve"})
+                # Short, so the tabs stay on a phone's first screen; the kinds are in its hover text.
+                st.page_link(ui.PAGES["team"], label=f"{avail.to_approve(found)} waiting for approval",
+                             icon=":material/hourglass_top:", query_params={"tab": "approve"},
+                             help=avail.label(found, "waiting for approval"))
     assign.stale_moves_box(ctx)
     shown = dict(zip(labels, st.tabs(labels, key=TABS, on_change="rerun")))
     if drafts_label:
