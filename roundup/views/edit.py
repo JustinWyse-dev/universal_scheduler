@@ -11,8 +11,12 @@ Two doors, the same rules and the same save:
 - "Change this booking" (Details' actions, the Calendar's drag, Assignments → Duties' Change) opens one pop-up with
   every field at once on the left and the scheduling assistant on the right (dialog): the people on the booking,
   anyone being added, and its room, vehicle or horse, each with their day on one time grid, the proposed time a band
-  across all of them and an "Everyone" row that says whether all are free then. A click on the grid's top row moves
-  the time there; "Suggested times" lists times everyone on it is free, only times that haven't started.
+  across all of them and an "Everyone" row that says whether all are free then, each person's lane saying what else
+  they'd be on then. A click on the grid's top row moves the time there. "Suggested times" lists only times still
+  to come that clear what it was opened to fix (`why`, said on its top line), keep everyone inside their usual hours
+  and the booking in its program's time blocks, each with its reason (look_for_times); with none that day it says
+  which day to try. Moving From moves To with it. The footer (the done line, Publish, Save as a draft, Cancel)
+  stays on screen at the pop-up's bottom. On a phone: the fields, the suggestions, then who is on what then.
 
 What can change, and how (fields_for): a time is a move (planning.MOVE, the old time kept in `replaces`); a person,
 room, vehicle, horse or equipment is added, swapped (`replaces`) or taken off ("<kind>_off", planning.OFF); the
@@ -40,7 +44,7 @@ from datetime import date, datetime, time, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import assistant, catalog, fixes, icons, people, planning, rules, skicover, ui
+from .. import assistant, catalog, fixes, icons, people, planning, readiness, rules, skicover, ui
 from .. import config as C
 from .. import store as rstore
 from ..exports import change_requests
@@ -93,6 +97,18 @@ CSS = """
   cursor:pointer; position:relative; z-index:2; }
 .rb-dp-grid .rb-ed-slot:hover, .rb-dp-grid .rb-ed-slot:focus-visible { background:var(--rb-surface);
   outline:1px dashed var(--rb-heading); }
+.rb-ed-top { margin:0 0 .5rem 0; color:var(--rb-ink); font-weight:600; line-height:1.4; }
+.rb-ed-reason { margin:-.35rem 0 .8rem 0; color:var(--rb-muted); font-size:.85rem; line-height:1.4; }
+[class*="st-key-rb_edsugg_"] { gap:.45rem; }
+.rb-ed-busy { list-style:none; margin:.1rem 0 .5rem 0; padding:0; }
+.rb-ed-busy li { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .5rem; margin:0 0 .35rem 0; }
+.rb-ed-who { font-weight:600; color:var(--rb-ink); }
+[data-testid="stDialog"] div:has(.st-key-rb_edit_footer) { overflow: visible !important; }
+[data-testid="stDialog"] section[role="dialog"]:has(.st-key-rb_edit_footer):focus { outline: none; }
+[data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> .st-key-rb_edit_footer) { position: sticky;
+  bottom: -2rem; z-index: 3; }
+[data-testid="stDialog"] .st-key-rb_edit_footer { background: var(--rb-card, #fff);
+  border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }
 """
 
 
@@ -284,6 +300,19 @@ def row_words(ctx: ui.Context, row: dict) -> str:
     return f"{new} in place of {_name(ctx, kind, old)}" if old else f"{new} added"
 
 
+def short_words(ctx: ui.Context, row: dict) -> str:
+    """row_words, a move said short for the pop-up's footer: "Moved to Thu 12:45 PM"."""
+    if str(row["kind"]) == planning.MOVE:
+        span = planning.span_of(str(row["value"]))
+        return f"Moved to {span[0]:%a}{ui.NBSP}{rules.fmt_time(span[0])}" if span else "Moved"
+    return row_words(ctx, row)
+
+
+def dialog_where(event_id) -> str:
+    """Where the pop-up's saves are said (its footer)."""
+    return f"{ui.wkey('eddlg', str(event_id))}{assign.SAID}"
+
+
 def summary_words(ctx: ui.Context, rows: list[dict], title: str) -> str:
     """"PB - Q.G.: Moved to Wed Dec 30, 2:15 PM–3:00 PM; Emery P. in place of Wren G.\""""
     return f"{title}: " + "; ".join(row_words(ctx, r) for r in rows)
@@ -319,11 +348,37 @@ def judge(ctx: ui.Context, ev, rows: list[dict]) -> dict:
         before = before[before["severity"].isin(("conflict", "check"))
                         & before["event_ids"].map(lambda ids: eid in [str(i) for i in (ids or ())])]
     new, after = trial.after(rows)
-    new = new[~new["severity"].isin(rules.QUIET)].reset_index(drop=True) if not new.empty else new
+    new = really_new(new, trial.before)
     gone = set(after["key"]) if not after.empty else set()
     settles = [] if before.empty else list(dict.fromkeys(before.loc[~before["key"].isin(gone), "rule"]))
     return {"fixes": settles, "new": new,
             "conflict": bool(not new.empty and (new["severity"] == "conflict").any())}
+
+
+_WORSE = {"check": 1, "conflict": 2}
+
+
+def really_new(new: pd.DataFrame, before: pd.DataFrame) -> pd.DataFrame:
+    """The hits a change adds, as it says them: never a quiet one, and never one that is a hit already there made
+    smaller (the same rule, subject and day, every booking in it already in that hit, no worse): moving one of four
+    programs out of a block whose limit is 2 leaves a hit on the other three, which this change didn't break. Pure."""
+    if new is None or new.empty:
+        return new if new is not None else rules.violations_frame([])
+    new = new[~new["severity"].isin(rules.QUIET)]
+    if new.empty or before is None or before.empty:
+        return new.reset_index(drop=True)
+    was: dict = {}
+    for b in before[~before["severity"].isin(rules.QUIET)].to_dict("records"):
+        was.setdefault((str(b["rule_id"]), str(b["subject"]), str(b["date"])), []).append(
+            ({str(i) for i in (b["event_ids"] if b["event_ids"] is not None else ())},
+             _WORSE.get(str(b["severity"]), 0)))
+
+    def smaller(h) -> bool:
+        ids = {str(i) for i in (h["event_ids"] if h["event_ids"] is not None else ())}
+        return any(ids <= old and _WORSE.get(str(h["severity"]), 0) <= sev
+                   for old, sev in was.get((str(h["rule_id"]), str(h["subject"]), str(h["date"])), ()))
+    keep = [not smaller(h) for h in new.to_dict("records")]
+    return new[keep].reset_index(drop=True)
 
 
 def judged(ctx: ui.Context, ev, rows: list[dict]) -> dict:
@@ -375,6 +430,19 @@ def save(ctx: ui.Context, event_id: str, rows: list[dict], title: str, where: st
         return
     closed = assign.close_offers(ctx.store, ctx.view.role, ctx.snap.mode, "assignments", ids) if publish else 0
     words = "; ".join(row_words(ctx, r) for r in rows)
+    if where == dialog_where(event_id):
+        # The pop-up's footer: one short line, beside where it shows and Undo (show_said(row=True)). The pop-up
+        # already says to change it in Outlook or the sheet too.
+        short = "; ".join(short_words(ctx, r) for r in rows)
+        tail = (" The person asked to pick it up sees it's filled." if closed == 1 else
+                f" The {closed} people asked to pick it up see it's filled." if closed else "")
+        msg = (assign.full_stop(short) + tail if publish else
+               f"Draft saved: {assign.full_stop(short)} Publish it on Assignments → Drafts.")
+        assign.note(msg, where, shows=([str(event_id)], _staff_in(rows), not publish))
+        saved = [rstore.saved_row(ctx.store.get("assignments", int(i))) for i in ids]
+        st.session_state.setdefault(UNDO, {})[where] = (ids, title, words, saved, str(event_id)) if not closed else None
+        _forget_widgets(str(event_id))
+        return
     if publish:
         tail = (" The person asked to pick it up sees it's filled." if closed == 1 else
                 f" The {closed} people asked to pick it up see it's filled." if closed else "")
@@ -460,17 +528,35 @@ def undo(ctx: ui.Context, where: str) -> None:
     assign.note(f"Undone: {assign.full_stop(title)} It's back as it was.", where)
 
 
-def show_said(ctx: ui.Context, where: str) -> None:
+def show_said(ctx: ui.Context, where: str, row: bool = False) -> None:
     """What a save at `where` did, in place, with the links to where it shows and Undo while every row it saved is
-    still as it saved it. It stays until the next save there or until the pop-up closes (assign.forget_said)."""
+    still as it saved it. It stays until the next save there or until the pop-up closes (assign.forget_said).
+    `row` (the pop-up's footer): the line, its links and Undo on one row that wraps between them ("✓ Moved to Thu
+    12:45 PM · See it on the Calendar · Undo")."""
     found = st.session_state.get(assign.NOTES, {}).get(where)
     if not found:
         return
     ok, msg = found if isinstance(found, tuple) else (True, found)
-    st.markdown(assign.done_html(msg, ok), unsafe_allow_html=True)
-    assign.shows_links(ctx, where, keep=True)
     kept = st.session_state.get(UNDO, {}).get(where)
-    if kept and ctx.can("assignments") and _still_saved(ctx, kept):
+    can_undo = bool(kept and ctx.can("assignments") and _still_saved(ctx, kept))
+    if not row:
+        st.markdown(assign.done_html(msg, ok), unsafe_allow_html=True)
+        assign.shows_links(ctx, where, keep=True)
+    else:
+        shows = st.session_state.get(assign.LINKS, {}).get(where)
+        links = [x for x in (ui.where_it_shows(ctx, *shows) if shows and ok else [])
+                 if ui.PAGES.get(x[1]) is not None]
+        with st.container(horizontal=True, gap="small", vertical_alignment="center",
+                          key=f"rb_eddone_{ui.wkey(where)}"):
+            st.markdown(assign.done_html(msg, ok), unsafe_allow_html=True, width="content")
+            for label, page, query, icon in links:
+                st.page_link(ui.PAGES[page], label=label, icon=icon, query_params=query)
+            if can_undo:
+                ids, title, words, *_ = kept
+                ui.action_button("undo", "Undo", f"{ui.wkey(where)}-undo", f"Undo: {title}: {words}", on_click=undo,
+                                 args=(ctx, where))
+        return
+    if can_undo:
         ids, title, words, *_ = kept
         ui.action_button("undo", "Undo", f"{ui.wkey(where)}-undo", f"Undo: {title}: {words}", on_click=undo,
                          args=(ctx, where))
@@ -509,30 +595,69 @@ def _snap(t: time) -> time:
     return time(t.hour, t.minute - t.minute % 15)
 
 
+def _mins(t: time) -> int:
+    return t.hour * 60 + t.minute
+
+
+def _at_mins(m: int) -> time:
+    return time(m // 60, m % 60)
+
+
+def follow_to(old_from: time, old_to: time, new_from: time, last: time = time(23, 45)) -> time:
+    """Where To goes when From moves (cp2 #28): by the same amount, so the booking keeps its length; never later
+    than `last` and never at or before From (then a quarter hour after it). Both on the quarter hour. Pure."""
+    length = _mins(old_to) - _mins(old_from)
+    if length <= 0:
+        length = int(TIME_STEP.total_seconds() // 60)
+    end = min(_mins(_snap(new_from)) + length, _mins(last))
+    if end <= _mins(new_from):
+        end = _mins(_snap(new_from)) + int(TIME_STEP.total_seconds() // 60)
+    return _at_mins(min(end, _mins(last)))
+
+
+def to_options(opts: list[time], start: time) -> list[time]:
+    """The times To may take: only those after From, so To is never before it (no message needed). Pure."""
+    return [t for t in opts if t > start]
+
+
+def _from_moved(k_from: str, k_to: str, k_was: str) -> None:
+    """From changed (a callback): To moves by the same amount (follow_to), from From and To as last drawn."""
+    was = st.session_state.get(k_was)
+    new = st.session_state.get(k_from)
+    if not was or new is None:
+        return
+    st.session_state[k_to] = follow_to(was[0], was[1], new)
+
+
 def when_control(ev, key_event: str, start: pd.Timestamp, end: pd.Timestamp, where: str = "") -> tuple:
-    """Day, From and To (15-minute steps). Returns (start, end) as chosen."""
+    """Day, From and To (15-minute steps). Moving From moves To with it (the booking keeps its length), and To
+    offers only times after From. Returns (start, end) as chosen."""
     opts = _time_options()
     s, e = _snap(start.time()), _snap(end.time())
     for t in (s, e):
         if t not in opts:
             opts = sorted({*opts, t})
     k_day, k_from, k_to = wkey(key_event, where, "day"), wkey(key_event, where, "from"), wkey(key_event, where, "to")
+    k_was = wkey(key_event, where, "was")
     if k_day not in st.session_state:
         st.session_state[k_day] = start.date()
-    if k_from not in st.session_state or st.session_state[k_from] not in opts:
-        st.session_state[k_from] = s
-    if k_to not in st.session_state or st.session_state[k_to] not in opts:
-        st.session_state[k_to] = e
+    from_opts = opts[:-1]  # To always has a time after From
+    if k_from not in st.session_state or st.session_state[k_from] not in from_opts:
+        st.session_state[k_from] = s if s in from_opts else from_opts[-1]
+    later = to_options(opts, st.session_state[k_from])
+    if k_to not in st.session_state or st.session_state[k_to] not in later:
+        st.session_state[k_to] = e if e in later else follow_to(s, e, st.session_state[k_from])
     cols = st.columns([1.3, 1, 1], gap="small")
     day = cols[0].date_input("Day", key=k_day, format="MM/DD/YYYY")
-    t0 = cols[1].selectbox("From", opts, key=k_from, format_func=_fmt_time)
-    t1 = cols[2].selectbox("To", opts, key=k_to, format_func=_fmt_time)
+    t0 = cols[1].selectbox("From", from_opts, key=k_from, format_func=_fmt_time, on_change=_from_moved,
+                           args=(k_from, k_to, k_was))
+    t1 = cols[2].selectbox("To", later, key=k_to, format_func=_fmt_time)
+    st.session_state[k_was] = (t0, t1)
+    if day is None or t0 is None or t1 is None:
+        return None
     new_start = pd.Timestamp.combine(day, t0)
     new_end = pd.Timestamp.combine(day, t1)
-    if new_end <= new_start:
-        st.markdown("<p class='rb-ed-text'>ⓘ To is before From: pick a later To.</p>", unsafe_allow_html=True)
-        return None
-    return new_start, new_end
+    return (new_start, new_end) if new_end > new_start else None
 
 
 def _people_options(ctx: ui.Context, ev, on: list[str]) -> list[str]:
@@ -647,6 +772,33 @@ def save_row(ctx: ui.Context, ev, rows: list[dict], where: str, close: str = "",
              duty: tuple | None = None) -> None:
     """What it fixes and breaks, then Publish (or a draft when it breaks a conflict) and Save as a draft, then
     Cancel: side by side, the yes first."""
+    found = judged_part(ctx, ev, rows) if duty is None else {"conflict": False}
+    save_buttons(ctx, ev, rows, where, close=close, cancel=cancel, duty=duty, conflict=bool(found["conflict"]))
+
+
+def judged_part(ctx: ui.Context, ev, rows: list[dict]) -> dict:
+    """What the change fixes and would break, drawn (nothing when nothing changed); returns judge's answer."""
+    if not rows:
+        return {"conflict": False, "fixes": [], "new": rules.violations_frame([])}
+    found = judged(ctx, _d(ev), rows)
+    st.markdown(judged_html(found), unsafe_allow_html=True)
+    return found
+
+
+def footer(ctx: ui.Context, ev, rows: list[dict], where: str, cancel=None, duty: tuple | None = None,
+           conflict: bool = False) -> None:
+    """The pop-up's footer, kept on screen at its bottom (rb_edit_footer, sticky, as Fill this booking's): the line
+    that says what a save did, with where it shows and Undo on one row, then Publish · Save as a draft · Cancel
+    (only "Save as a draft anyway" when it breaks a conflict, save_choices)."""
+    with st.container(key="rb_edit_footer"):
+        show_said(ctx, where, row=True)
+        save_buttons(ctx, ev, rows, where, cancel=cancel, duty=duty, conflict=conflict)
+
+
+def save_buttons(ctx: ui.Context, ev, rows: list[dict], where: str, close: str = "", cancel=None,
+                 duty: tuple | None = None, conflict: bool = False) -> None:
+    """Publish (or a draft when it breaks a conflict) and Save as a draft, then Cancel: side by side, the yes
+    first."""
     e = _d(ev)
     title = str(e["title"])
     eid = str(e["event_id"])
@@ -666,12 +818,7 @@ def save_row(ctx: ui.Context, ev, rows: list[dict], where: str, close: str = "",
             if cancel is not None:
                 st.button("Cancel", key=f"{k}-cancel", type="tertiary", icon=":material/close:", on_click=cancel)
         return
-    if rows:
-        found = judged(ctx, e, rows)
-        st.markdown(judged_html(found), unsafe_allow_html=True)
-    else:
-        found = {"conflict": False}
-    choices = save_choices(bool(rows), ctx.can("publish"), bool(found["conflict"]))
+    choices = save_choices(bool(rows), ctx.can("publish"), bool(conflict))
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_edacts_{k}"):
         if "publish" in choices:
             ui.action_button("publish", "Publish", f"{k}-pub", f"Publish: {title}", on_click=save,
@@ -852,7 +999,14 @@ def assistant_html(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: lis
         body.append(f'<div class="rb-dp-this"{day_panel._at(r, at)} aria-hidden="true"></div>')
     r += 1
     for row in rows:
-        r = day_panel._team_row(ctx, row, day, lo, n, r, body, picked=False)
+        lane: list[str] = []
+        r = day_panel._team_row(ctx, row, day, lo, n, r, lane, picked=False)
+        words = clash_words(ctx, row, prop, ident)
+        short = "".join(day_panel._verdicts(row, short=True))
+        if words and lane and short and short in lane[0]:
+            # The lane says what they'd be on twice, not only "Busy then" (the bar beside it says the rest).
+            lane[0] = lane[0].replace(short, _pill("busy", words), 1)
+        body.extend(lane)
     for kind, rid, blocks in res_rows:
         name = ctx.resource_name(rid)
         free = not any(assistant._overlaps(b.start, b.end, prop.start, prop.end) for b in blocks)
@@ -875,6 +1029,62 @@ def assistant_html(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: lis
     return _quiet(grid), n, rows, busy
 
 
+def _pill(kind: str, words: str) -> str:
+    icon, cls = day_panel.VERDICT[kind]
+    return f'<span class="rb-st {cls}"><span aria-hidden="true">{icon}</span>{html.escape(words)}</span>'
+
+
+def _what(row: assistant.Row, b: assistant.Block) -> str:
+    """A booking someone is on, as its program in words ("Cycling"), else its title with the code said."""
+    rec = row.recs.get(b.event_id) if getattr(row, "recs", None) else None
+    if rec is None:
+        return b.title
+    return readiness.program_name(rec.get("program_code")) or readiness.named_title(rec) or b.title
+
+
+def clash_words(ctx: ui.Context, row: assistant.Row, prop: assistant.Proposed, ident=None) -> str:
+    """'On this booking · also on Cycling then' when the time asked for puts them on two things at once (the
+    double-booking rule, assistant.clashing); '' otherwise."""
+    found = assistant.clashing(row, prop.start, prop.end, ident if ident is not None else prop)
+    if not found:
+        return ""
+    return f"On this booking · also on {_and(list(dict.fromkeys(_what(row, b) for b in found)))} then"
+
+
+def busy_html(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
+              resources: list[tuple[str, str]]) -> str:
+    """Who is on what then, as a list (a phone's, in place of the grid): each person and each room, vehicle or
+    horse on it, with what else they're on at the time asked for, an icon and words each."""
+    day = prop.start.date()
+    ident = assistant._identity(prop, ctx.snap.events)
+    items = []
+    for row in assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, day, staff_ids, proposed=prop):
+        name = ui.name_or_someone(ctx, row.staff_id)
+        words = clash_words(ctx, row, prop, ident)
+        if words:
+            pill = _pill("busy", words)
+        elif assistant.off_during(row, prop.start, prop.end):
+            pill = _pill("busy", "Time off then")
+        elif ctx.plans is not None and planning.available(ctx.plans, row.staff_id, prop.start, prop.end) is False:
+            pill = _pill("info", "Outside their usual hours")
+        else:
+            pill = _pill("ok", "Free then")
+        items.append(f"<li><span class='rb-ed-who'>{html.escape(ui.keep_together(name))}</span>{pill}</li>")
+    for kind, rid in resources:
+        on = [b for b in _resource_blocks(ctx, ev, kind, rid, day)
+              if assistant._overlaps(b.start, b.end, prop.start, prop.end)]
+        name = ctx.resource_name(rid)
+        pill = (_pill("busy", "Also booked then: " + _and(list(dict.fromkeys(
+            readiness.named_title(ctx.by_id.get(b.event_id) or {"title": b.title}) for b in on)))) if on
+                else _pill("ok", "Free then"))
+        items.append(f"<li><span class='rb-ed-who'>{html.escape(ui.keep_together(name))}</span>{pill}</li>")
+    if not items:
+        return ""
+    when = rules.fmt_range(prop.start, prop.end)
+    return (f"<p class='rb-ed-head'>Who is on what then, {html.escape(ui.keep_together(when))}</p>"
+            f"<ul class='rb-ed-busy'>{''.join(items)}</ul>")
+
+
 _OPENS = re.compile(r'<button type="button" class="((?!rb-ed-slot)[^"]*)"([^>]*?) data-rb-open="[^"]*"([^>]*)>(.*?)</button>',
                     re.S)
 
@@ -889,27 +1099,307 @@ def _quiet(grid: str) -> str:
     return _OPENS.sub(one, grid)
 
 
-def suggested(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
-              resources: list[tuple[str, str]], limit: int = SUGGESTED) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
-    """Times that day, on the quarter hour, when everyone on it (and its room, vehicle or horse) is free, nearest the
-    time asked for first; only times that haven't started."""
-    day = prop.start.date()
-    rows = assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, day, staff_ids, proposed=prop)
-    blocks = [b for kind, rid in resources for b in _resource_blocks(ctx, ev, kind, rid, day)]
+# ---------------------------------------------------------------------------
+# Suggested times: only times that clear what it was opened to fix, with nobody outside their usual hours and the
+# booking inside its program's time blocks, each with its reason (refinement 13, cp2 #34)
+# ---------------------------------------------------------------------------
+TIMES = "_rb_edit_times"   # suggested times, kept until anything they read changes
+LOOK_DAYS = 7              # how many days after the one shown "Try <day>" looks through
+MAX_TRIALS = 6             # rule runs one look may take (each runs every rule over the week)
+# Hits a move can't clear (a week's hours, a count of people): never what a suggested time is asked to clear.
+NOT_BY_MOVING = (*rules.WEEKLY_RULES, "volunteer_unfilled", "staffable_capacity", "two_departments")
+ATTENTION = ("conflict", "check")
+
+
+class Suggestion(tuple):
+    """A suggested time: (start, end), so it unpacks as before, with `.reason`, what was checked in words ("Clears
+    the 10:30 block · Harper C. and Wren G. free · MPR3 free")."""
+
+    def __new__(cls, start, end, reason: str = ""):
+        obj = super().__new__(cls, (pd.Timestamp(start), pd.Timestamp(end)))
+        obj.reason = reason
+        return obj
+
+    @property
+    def start(self) -> pd.Timestamp:
+        return self[0]
+
+    @property
+    def end(self) -> pd.Timestamp:
+        return self[1]
+
+    @property
+    def day(self) -> date:
+        return self[0].date()
+
+
+class Look:
+    """What one look for times found: `times` (Suggestions, the soonest first on the day shown, then the next days),
+    `day` (the day shown), `next_day` (when that day has none: the first day after it that has one, within
+    LOOK_DAYS), `clears` (it was asked to clear a problem), `capped` (it stopped at MAX_TRIALS before looking
+    through every day)."""
+
+    def __init__(self, times, day, next_day=None, clears=False, capped=False):
+        self.times, self.day, self.next_day, self.clears, self.capped = list(times), day, next_day, clears, capped
+
+    @property
+    def on_day(self) -> list:
+        return [s for s in self.times if s.day == self.day]
+
+
+def block_windows(ev) -> list[tuple[time, time]] | None:
+    """The times the booking's program's time blocks allow (rules.check_time_blocks' own test): each block it may
+    use (rules.candidate_blocks: never lunch, an evening block only for an overnight group) and, for the Recreation
+    blocks, a run of them with nothing else between. None when no block test applies: no program code, a booking
+    that isn't a program, offsite, or a schedule that sets its own times (the school district's, the session
+    sheet's)."""
+    e = _d(ev)
+    codes = rules.codes_of({"program_code": "" if planning.blank(e.get("program_code")) else e.get("program_code")})
+    if (not codes or str(e.get("event_type") or "") not in C.PROGRAM_EVENT_TYPES
+            or str(e.get("location") or "") in C.OFFSITE_LOCATIONS
+            or str(e.get("source") or "") in C.TIME_BLOCK_EXEMPT_SOURCES):
+        return None
+    prog = C.PROGRAMS[codes[0]]
+    allowed = rules.candidate_blocks(codes[0], str(e.get("event_type") or ""))
+    if prog["blocks"] != "rec":
+        return [(b["start"], b["end"]) for b in allowed]
+    full = C.BLOCK_SETS["rec"]
+    ok = [b in allowed for b in full]
+    out = []
+    for i in range(len(full)):
+        for j in range(i, len(full)):
+            if not all(ok[i:j + 1]):
+                break
+            out.append((full[i]["start"], full[j]["end"]))
+    return out
+
+
+def _starts(ev, day: date, length: pd.Timedelta) -> list[pd.Timestamp]:
+    """The starts worth trying on `day`: in its time blocks (exactly a block's length when one is, so the time lines
+    up; else inside one), or with no blocks every quarter hour around the working day."""
+    windows = block_windows(ev)
+    if windows is None:
+        t = pd.Timestamp.combine(day, time(assistant.WORK_HOURS[0], 0)) - pd.Timedelta(hours=1)
+        last = pd.Timestamp.combine(day, time(assistant.WORK_HOURS[1], 0)) + pd.Timedelta(hours=2)
+        out = []
+        while t + length <= last:
+            out.append(t)
+            t += TIME_STEP
+        return out
+    spans = [(pd.Timestamp.combine(day, a), pd.Timestamp.combine(day, b)) for a, b in windows]
+    exact = [a for a, b in spans if b - a == length]
+    return sorted(set(exact or [a for a, b in spans if b - a >= length]))
+
+
+def _in_hours(ctx: ui.Context, staff: list[str], start: pd.Timestamp, end: pd.Timestamp) -> bool:
+    """Is everyone on it inside their usual hours then (planning.available, as the weekly-hours check reads it)?
+    Someone with no hours on file isn't judged."""
+    return all(planning.available(ctx.plans, sid, start, end) is not False for sid in staff) \
+        if ctx.plans is not None else True
+
+
+def _over_block(ctx: ui.Context, ev, start: pd.Timestamp, end: pd.Timestamp) -> bool:
+    """Would the booking at this time put its time block over the limit (rules.check_block_capacity on that day
+    alone)? Quick, so a time that would only be turned down isn't tried with every rule."""
+    e = _d(ev)
+    codes = rules.codes_of({"program_code": "" if planning.blank(e.get("program_code")) else e.get("program_code")})
+    if not set(codes) & set(C.BLOCK_CAP_CODES):
+        return False
+    evs = ui.on_day(ctx.snap.events, start.date())
+    eid = str(e["event_id"])
+    moved = pd.concat([evs[evs["event_id"] != eid], pd.DataFrame([{**e, "start": start, "end": end}])],
+                      ignore_index=True)
+    return any(eid in v.event_ids for v in rules.check_block_capacity(moved))
+
+
+def _on(frame: pd.DataFrame, eid: str) -> pd.DataFrame:
+    """The hits on this booking that ask for attention (a conflict or a check)."""
+    if frame is None or frame.empty:
+        return rules.violations_frame([])
+    on = frame[frame["event_ids"].map(lambda ids: eid in [str(i) for i in (ids if ids is not None else ())])]
+    return on[on["severity"].isin(ATTENTION)]
+
+
+def _cleared_words(hit: dict) -> str:
+    """What a time clears, in words: "Clears the 10:30 block", "Clears Ellis H.'s double-booking"."""
+    rid, subject = str(hit.get("rule_id") or ""), str(hit.get("subject") or "").strip()
+    if rid == "block_capacity" and subject:
+        return f"Clears the {subject.split('–')[0].strip()} block"
+    if rid == "staff_double_booked" and subject:
+        return f"Clears {people.short_name(subject)}'s double-booking"
+    if rid in ("room_double_booked", "vehicle_double_booked", "horse_double_booked") and subject:
+        return f"Clears {subject}'s double-booking"
+    if rid == "on_time_off" and subject:
+        return f"Clears {people.short_name(subject)}'s time off"
+    message = str(hit.get("message") or "")
+    if rid == "time_blocks" and "lunch block" in message:
+        return "Clears the lunch block"
+    if rid == "time_blocks" and "evening block" in message:
+        return "Clears the evening block"
+    return f"Clears: {rules.rule_name(rid)}"
+
+
+def _still_words(hit: dict) -> str:
+    """The check a suggested time still leaves, in words: "ⓘ Still a check: its length doesn't fit a time block"."""
+    rid = str(hit.get("rule_id") or "")
+    if rid == "time_blocks" and "line up" in str(hit.get("message") or ""):
+        return "ⓘ Still a check: its length doesn't fit a time block"
+    return f"ⓘ Still a check: {rules.rule_name(rid)}"
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _reason(ctx: ui.Context, cleared: list[dict], staff: list[str], resources: list[tuple[str, str]]) -> str:
+    """A suggestion's reason, from what was checked: what it clears, everyone on it free (inside their usual hours
+    where they have them on file), its room, vehicle or horse free."""
+    parts = list(dict.fromkeys(_cleared_words(h) for h in cleared)) or ["Breaks nothing Roundup checks"]
+    names = [ui.name_or_someone(ctx, s) for s in staff]
+    if names:
+        parts.append(f"{_and(names)} free" if len(names) <= 3 else f"All {len(names)} on it free")
+    things = list(dict.fromkeys(ctx.resource_name(rid) for _, rid in resources))
+    if things:
+        parts.append(f"{_and(things)} free" if len(things) <= 3 else f"All {len(things)} rooms and things free")
+    return " · ".join(parts)
+
+
+def look_for_times(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
+                   resources: list[tuple[str, str]], limit: int = SUGGESTED, rule: str = "",
+                   rows: list[dict] | tuple = ()) -> Look:
+    """Times for the booking, keeping its length, on the quarter hour and still to come: the soonest first on the
+    day shown (prop's), then the next days (up to LOOK_DAYS). A time is suggested only when
+    (a) the rules over its week (planning.Trial, as "What it would break" judges it) leave no hit of what it was
+    opened to fix on this booking (`rule`; with none, its conflicts a move can change) and no new conflict or
+    check on it (a time that leaves only a check of a rule whose conflict it clears comes after the times that
+    clear it outright, its reason saying so: _with_partial);
+    (b) everyone on it is inside their usual hours then (or has none on file), free (the double-booking rule),
+    and not on time off; its room, vehicle or horse is free;
+    (c) it sits in its program's time blocks (block_windows), on a day the program runs and the center is open.
+    `rows`: the pop-up's other changes (people, rooms), tried with each time."""
+    e = _d(ev)
+    eid = str(e["event_id"])
+    day0 = prop.start.date()
     length = prop.end - prop.start
+    if length <= pd.Timedelta(0):
+        return Look([], day0)
+    orig_s, orig_e = pd.Timestamp(e["start"]), pd.Timestamp(e["end"])
+    orig_day = orig_s.date()
     now = _now(ctx)
+    staff = [str(s) for s in staff_ids if s and str(s) not in ctx.volunteer_ids]
+    extra = [r for r in (rows or ()) if r.get("kind") != planning.MOVE]
+    trials: dict = {}
+
+    def trial(a: date, b: date) -> planning.Trial:
+        key = (rules.week_start(a), rules.week_start(b))
+        if key not in trials:
+            trials[key] = planning.Trial(ctx.snap.events, ctx.snap.staff, ctx.snap.resources, ctx.plans, a, b)
+        return trials[key]
+
+    before = _on(trial(orig_day, orig_day).before, eid)
+    pairs = set(zip(before["rule_id"].astype(str), before["subject"].astype(str)))
+    if rule:
+        target = {str(rule)}
+    else:
+        target = {str(r) for r, sev in zip(before["rule_id"], before["severity"])
+                  if sev == "conflict" and str(r) not in NOT_BY_MOVING}
+    cleared = [h for h in before.to_dict("records") if str(h["rule_id"]) in target]
+    reason = _reason(ctx, cleared, staff, resources)
+    codes = rules.codes_of({"program_code": "" if planning.blank(e.get("program_code")) else e.get("program_code")})
+    days_ok = C.PROGRAMS[codes[0]]["days"] if codes else C.ALL_DAYS
     ident = assistant._identity(prop, ctx.snap.events)
-    found = []
-    t = pd.Timestamp.combine(day, time(assistant.WORK_HOURS[0], 0)) - pd.Timedelta(hours=1)
-    last = pd.Timestamp.combine(day, time(assistant.WORK_HOURS[1], 0)) + pd.Timedelta(hours=2)
-    while t + length <= last:
-        if t > now and t != prop.start and (not rows or assistant.all_free(rows, t, t + length, ident)) \
-                and not any(assistant._overlaps(b.start, b.end, t, t + length) for b in blocks) \
-                and not any(assistant.off_during(rw, t, t + length) for rw in rows):
-            found.append((t, t + length))
-        t += TIME_STEP
-    found.sort(key=lambda s: abs((s[0] - prop.start).total_seconds()))
-    return found[:limit]
+    was_conflict = {str(r) for r, sev in zip(before["rule_id"], before["severity"]) if sev == "conflict"}
+    found: list[Suggestion] = []
+    partial: list[Suggestion] = []
+    used, capped = 0, False
+    for k in range(LOOK_DAYS + 1):
+        if capped:
+            break
+        d = day0 + timedelta(days=k)
+        if d.weekday() not in days_ok or rules.closed_days(d, d, ctx.snap.events):
+            continue
+        p = assistant.Proposed(pd.Timestamp.combine(d, prop.start.time()),
+                               pd.Timestamp.combine(d, prop.start.time()) + length, prop.title, eid, prop.event_type)
+        people_rows = assistant.day_rows(ctx.snap.events, ctx.snap.staff, ctx.plans, d, staff, proposed=p)
+        booked = [b for kind, rid in resources for b in _resource_blocks(ctx, e, kind, rid, d)]
+        tried: list[tuple[pd.Timestamp, pd.Timestamp]] = []
+        for t in _starts(e, d, length):
+            end = t + length
+            if t <= now or t == orig_s or any(assistant._overlaps(a, b, t, end) for a, b in tried):
+                continue
+            if not _in_hours(ctx, staff, t, end):
+                continue
+            if people_rows and not assistant.all_free(people_rows, t, end, ident):
+                continue
+            if any(assistant._overlaps(b.start, b.end, t, end) for b in booked) or _over_block(ctx, e, t, end):
+                continue
+            if used >= MAX_TRIALS:
+                capped = True
+                break
+            used += 1
+            tried.append((t, end))  # a time next to one turned down is turned down for the same reason
+            move = {"event_id": eid, "kind": planning.MOVE, "value": planning.span_text(t, end),
+                    "replaces": planning.span_text(orig_s, orig_e)}
+            tr = trial(min(d, orig_day), max(d, orig_day))
+            new, after = tr.after([move, *extra])
+            broke = really_new(new, tr.before)
+            if not broke.empty and (broke["severity"] == "conflict").any():
+                continue  # it would break a conflict on another booking: "Save as a draft anyway" only
+            on = _on(after, eid)
+            left = on[on["rule_id"].astype(str).isin(target)]
+            if (left["severity"] != "check").any() or not set(left["rule_id"].astype(str)) <= was_conflict:
+                continue
+            if not set(zip(on["rule_id"].astype(str), on["subject"].astype(str))) <= pairs:
+                continue
+            if not left.empty:  # the conflict is cleared; a check of the same rule stays (a length no block has)
+                still = " · ".join(dict.fromkeys(_still_words(h) for h in left.to_dict("records")))
+                partial.append(Suggestion(t, end, f"{reason} · {still}"))
+                continue
+            found.append(Suggestion(t, end, reason))
+            if len(found) >= limit:
+                return Look(found, day0, _next_day(found, day0), bool(target))
+    return _with_partial(found, partial, day0, limit, bool(target), capped)
+
+
+def _with_partial(found: list, partial: list, day0: date, limit: int, clears: bool, capped: bool) -> "Look":
+    """Times that clear it outright come first; when there are fewer than `limit`, times that turn its conflict into
+    a check (a 30-minute lesson in 75-minute blocks can never line up) fill the rest, soonest first."""
+    times = sorted(found + partial[:max(0, limit - len(found))], key=lambda s: s.start)
+    return Look(times, day0, _next_day(times, day0), clears, capped=capped)
+
+
+def _next_day(found: list, day0: date) -> date | None:
+    """The day "Try <day>" names: the first one after the day shown with a time, when the day shown has none."""
+    if any(s.day == day0 for s in found):
+        return None
+    later = sorted(s.day for s in found if s.day > day0)
+    return later[0] if later else None
+
+
+def looked(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str], resources: list[tuple[str, str]],
+           limit: int = SUGGESTED, rule: str = "", rows: list[dict] | tuple = ()) -> Look:
+    """look_for_times, kept until anything it reads changes (the store, the snapshot, the role, the rules' settings,
+    the clock's quarter hour) or the day, length, people, rooms or other changes do: moving From within the day
+    keeps the same list, so nothing jumps under a click."""
+    e = _d(ev)
+    stamp = (str(e["event_id"]), prop.start.date().isoformat(), int((prop.end - prop.start).total_seconds()),
+             tuple(str(s) for s in staff_ids), tuple(resources), str(rule or ""),
+             json.dumps([r for r in (rows or ()) if r.get("kind") != planning.MOVE], sort_keys=True, default=str),
+             limit, ctx.store.version() if ctx.store is not None else 0, str(ctx.snap.refreshed_at), ctx.view.role,
+             catalog.overrides_key(), str(_now(ctx).floor("15min")))
+    cache = st.session_state.setdefault(TIMES, {})
+    if stamp not in cache:
+        if len(cache) > 12:
+            cache.clear()
+        cache[stamp] = look_for_times(ctx, ev, prop, staff_ids, resources, limit=limit, rule=rule, rows=rows)
+    return cache[stamp]
+
+
+def suggested(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
+              resources: list[tuple[str, str]], limit: int = SUGGESTED, rule: str = "",
+              rows: list[dict] | tuple = ()) -> list[Suggestion]:
+    """The suggested times (looked: look_for_times kept), each a (start, end) with its `.reason`."""
+    return looked(ctx, ev, prop, staff_ids, resources, limit=limit, rule=rule, rows=rows).times
 
 
 _SLOT_JS = """
@@ -956,11 +1446,68 @@ def _slot_clicked(event_id: str, key: str, length_min: int) -> None:
     _set_time(event_id, start, start + pd.Timedelta(minutes=length_min))
 
 
-def assistant_panel(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
-                    resources: list[tuple[str, str]]) -> None:
-    """The scheduling assistant (right column): the grid, the key, Suggested times and their week."""
+def _look_at(event_id: str, day: date) -> None:
+    """"Look at Tue" (a callback): the pop-up's Day moves there, keeping From and To, so its grid and its
+    suggested times are that day's."""
+    st.session_state[wkey(event_id, "dlg", "day")] = day
+
+
+def no_time_words(look: Look) -> str:
+    """What to say when the day shown has no time: "No time on Thu clears it. Try Tue Dec 29." (the next day with
+    one), or where to look when no day within LOOK_DAYS has one."""
+    day = f"{look.day:%a}"
+    words = f"No time on {day} clears it." if look.clears else f"No other time on {day} works for everyone on it."
+    if look.next_day is not None:
+        return f"{words} Try {look.next_day:%a %b} {look.next_day.day}."
+    if look.capped:
+        return f"{words} Pick another day to look further."
+    return (f"{words} Nor does any of the {LOOK_DAYS} days after it: change who or what is on it, or move another "
+            "booking.")
+
+
+def _when_label(s: Suggestion, day: date) -> str:
+    return rules.fmt_range(s.start, s.end) if s.day == day else f"{s.start:%a %b} {s.day.day}, " \
+        f"{rules.fmt_range(s.start, s.end)}"
+
+
+def suggestions_block(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
+                      resources: list[tuple[str, str]], rule: str = "", rows: list[dict] | tuple = ()) -> Look:
+    """Suggested times, each a button (it fills in Day, From and To) with its reason under it; when the day shown
+    has none, why and the next day to look at, with a button that looks there."""
     eid = str(_d(ev)["event_id"])
-    grid, n, rows, _busy = assistant_html(ctx, ev, prop, staff_ids, resources, narrow=ui.is_phone())
+    look = looked(ctx, ev, prop, staff_ids, resources, rule=rule, rows=rows)
+    st.markdown("<p class='rb-ed-head'>Suggested times</p>", unsafe_allow_html=True)
+    if not look.on_day:
+        st.markdown(f"<p class='rb-ed-text'>{html.escape(ui.keep_together(no_time_words(look)))}</p>",
+                    unsafe_allow_html=True)
+        if look.next_day is not None:
+            st.button(f"Look at {look.next_day:%a %b} {look.next_day.day}", key=f"ed-look-{ui.wkey(eid)}",
+                      icon=":material/event:", on_click=_look_at, args=(eid, look.next_day))
+    with st.container(key=f"rb_edsugg_{ui.wkey(eid)}"):
+        for i, s in enumerate(look.times):
+            st.button(ui.keep_times(_when_label(s, look.day)), key=f"ed-sugg-{ui.wkey(eid)}-{i}",
+                      icon=":material/schedule:", on_click=_set_time, args=(eid, s.start, s.end))
+            st.markdown(f"<p class='rb-ed-reason'>{html.escape(ui.keep_together(s.reason))}</p>",
+                        unsafe_allow_html=True)
+    return look
+
+
+def assistant_panel(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: list[str],
+                    resources: list[tuple[str, str]], rule: str = "", rows: list[dict] | tuple = (),
+                    times: bool = True) -> None:
+    """The scheduling assistant (right column): the grid, the key, Suggested times and their week. On a phone:
+    Suggested times first, then who is on what then as a list (no grid)."""
+    eid = str(_d(ev)["event_id"])
+    if ui.is_phone():
+        with st.container(key=f"rb_hold_ed_{ui.wkey(eid)}"):
+            st.html(f"<style>{day_panel.CSS}{CSS}</style>")
+            if times:
+                suggestions_block(ctx, ev, prop, staff_ids, resources, rule=rule, rows=rows)
+            busy = busy_html(ctx, ev, prop, staff_ids, resources)
+            if busy:
+                st.markdown(busy, unsafe_allow_html=True)
+        return
+    grid, n, rows_, _busy = assistant_html(ctx, ev, prop, staff_ids, resources)
     with st.container(key=f"rb_hold_ed_{ui.wkey(eid)}"):
         st.markdown(f"<p class='rb-ed-head'>Everyone's day, {html.escape(day_panel._day_words(prop.start.date()))}"
                     "</p>", unsafe_allow_html=True)
@@ -976,16 +1523,9 @@ def assistant_panel(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: li
         st.markdown(f"<p class='rb-dp-foot'>{icons.icon('info')}<span>Dotted band: the time asked for. "
                     "Light band: usual hours. Striped: time off. A click on the top row moves the time there."
                     "</span></p>", unsafe_allow_html=True)
-        times = suggested(ctx, ev, prop, staff_ids, resources)
-        st.markdown("<p class='rb-ed-head'>Suggested times</p>", unsafe_allow_html=True)
-        if not times:
-            st.markdown("<p class='rb-ed-text'>No other time that day has everyone on it free.</p>",
-                        unsafe_allow_html=True)
-        else:
-            with st.container(horizontal=True, gap="small", key=f"rb_edsugg_{ui.wkey(eid)}"):
-                for i, (s, e) in enumerate(times):
-                    st.button(rules.fmt_range(s, e), key=f"ed-sugg-{ui.wkey(eid)}-{i}", icon=":material/schedule:",
-                              on_click=_set_time, args=(eid, s, e))
+        if times:  # a time another system owns has nothing to suggest
+            suggestions_block(ctx, ev, prop, staff_ids, resources, rule=rule, rows=rows)
+        rows = rows_
         page = ui.PAGES.get("my")
         if page is not None and rows:
             with st.container(horizontal=True, gap="small", key=f"rb_edweeks_{ui.wkey(eid)}"):
@@ -999,16 +1539,39 @@ def assistant_panel(ctx: ui.Context, ev, prop: assistant.Proposed, staff_ids: li
 # ---------------------------------------------------------------------------
 # The pop-up: every field at once, with the assistant beside it
 # ---------------------------------------------------------------------------
-def open_edit(event_id: str, field: str = "", start=None, end=None, page: str = "") -> None:
+def open_edit(event_id: str, field: str = "", start=None, end=None, page: str = "", why: str = "",
+              rule: str = "") -> None:
     """Open Change this booking (a callback) for one booking: on a field (`field`), or with a new time filled in
-    (`start`, `end`: a Calendar drop). Details closes: one pop-up at a time; ui.show_details draws it."""
+    (`start`, `end`: a Calendar drop). `why`: what it was opened to fix, in words (a hit's headline from Conflicts'
+    "Move it", or the rule a Calendar drag breaks), said on its top line; `rule`: that hit's rule id, so Suggested
+    times offer only times that clear it. Details closes: one pop-up at a time; ui.show_details draws it."""
     page = page or (st.session_state.get("_rb_dialog") or {}).get("page", "")
     ui._close_details()
     st.session_state.pop(assign.ASSIGN, None)
     _forget_widgets(str(event_id))
     st.session_state[EDIT] = {"event_id": str(event_id), "page": page, "field": field or "",
                               "start": str(start) if start is not None else "",
-                              "end": str(end) if end is not None else ""}
+                              "end": str(end) if end is not None else "",
+                              "why": str(why or ""), "rule": str(rule or "")}
+
+
+def top_line(ctx: ui.Context, ev, why: str, rule: str = "") -> str:
+    """The pop-up's top line, what it was opened to fix: "⚠︎ Conflict: too many programs in the 10:30 AM block"
+    (ⓘ Check when the rule's hit on this booking is only a check; a `why` that brings its own mark keeps it). ""
+    with no `why`."""
+    why = str(why or "").strip()
+    if not why:
+        return ""
+    if why.startswith(("⚠", "ⓘ")):
+        return assign.full_stop(why)
+    v = ctx.violations
+    sev = set()
+    if rule and v is not None and not v.empty:
+        eid = str(_d(ev)["event_id"])
+        on = v[(v["rule_id"] == rule) & v["event_ids"].map(lambda ids: eid in [str(i) for i in (ids or ())])]
+        sev = set(on["severity"])
+    mark, kind = ("ⓘ", "Check") if sev and "conflict" not in sev and "check" in sev else ("⚠︎", "Conflict")
+    return f"{mark} {kind}: {assign.full_stop(why)}"
 
 
 def close_edit() -> None:
@@ -1046,9 +1609,11 @@ def draw(ctx: ui.Context, asked: dict) -> None:
         st.markdown("<p class='rb-ed-text'>This booking can't be changed here: it's over, cancelled, time off or "
                     "a closure.</p>", unsafe_allow_html=True)
         return
+    top = top_line(ctx, ev, asked.get("why", ""), asked.get("rule", ""))
+    if top:  # what it was opened to fix, first
+        st.markdown(f"<p class='rb-ed-top'>{html.escape(ui.keep_together(top))}</p>", unsafe_allow_html=True)
     st.caption("Changes are saved in Roundup only and show everywhere in Roundup at once. "
                + (copy_words(ev).replace(" too.", " yourself: Roundup never changes it.") if copy_words(ev) else ""))
-    show_said(ctx, where)
     modes = fields_for(ev)
     phone = ui.is_phone()
     left, right = (st.container(), st.container()) if phone else st.columns([3, 2], gap="medium")
@@ -1103,11 +1668,8 @@ def draw(ctx: ui.Context, asked: dict) -> None:
                 text_line("Signed up", f"{int(ev['booked']) if pd.notna(ev.get('booked')) else '?'} of "
                                        f"{int(ev['capacity'])}", "Set in Salesforce.")
                 request_line(ctx, ev, "capacity")
-        if duty:
-            save_row(ctx, ev, [], where, cancel=close_edit, duty=(duty_values(ctx, ev, values), person))
-        else:
-            rows = rows_for(ctx, ev, values)
-            save_row(ctx, ev, rows, where, cancel=close_edit)
+        rows = [] if duty else rows_for(ctx, ev, values)
+        found = judged_part(ctx, ev, rows) if not duty else {"conflict": False}
     with right:
         when = values.get("when") or (start0, end0)
         prop = assistant.Proposed(pd.Timestamp(when[0]), pd.Timestamp(when[1]), str(ev["title"]), eid,
@@ -1118,7 +1680,11 @@ def draw(ctx: ui.Context, asked: dict) -> None:
         resources = [(kind_of(ev, f), rid) for f in ("where", "vehicles", "equipment")
                      for rid in (values.get(f) if values.get(f) is not None else
                                  ([] if duty else current(ctx, ev, f)))]
-        assistant_panel(ctx, ev, prop, [s for s in staff_ids if s], resources)
+        assistant_panel(ctx, ev, prop, [s for s in staff_ids if s], resources, rule=asked.get("rule", ""),
+                        rows=rows, times=modes["when"] == EDITS)
+    # The footer after both columns, so it stays on screen at the pop-up's bottom however long they are.
+    footer(ctx, ev, rows, where, cancel=close_edit,
+           duty=(duty_values(ctx, ev, values), person) if duty else None, conflict=bool(found["conflict"]))
 
 
 @st.dialog("Change this booking", width="large", on_dismiss=close_edit)
