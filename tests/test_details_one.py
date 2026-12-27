@@ -432,3 +432,20 @@ def test_several_details_in_one_run_with_one_hit_on_two_bookings(page):
     """A page that lists several bookings' Details in one run (ui.event_expanders: Staff & hours' week) can show two
     bookings one conflict is about: each one's best fix has its own keys (a shared key stopped the page)."""
     page("Leadership", {"staff_week": date(2026, 12, 7)}, url="staff")
+
+
+def test_a_fix_just_picked_says_so_above_the_next_conflicts_fix(page, ctx):
+    """With a conflict still left after a fix, what the fix did sits where it was picked: above the next best fix."""
+    from roundup.views import assign
+    for e in sorted(ctx.by_id.values(), key=lambda e: (e["start"], e["title"])):
+        row = pd.Series(e)
+        if (pd.Timestamp(e["start"]) > pd.Timestamp(NOW) and e["event_id"] in ctx.conflict_ids
+                and details._open_conflicts(details.conflict_hits(ctx, row, True)[0])):
+            break
+    else:
+        pytest.skip("the sample has no booking to come with a conflict")
+    state = {**opened(e["event_id"]), assign.NOTES: {details.fix_spot("dlg", e): (True, "Settled: the room moved.")}}
+    text = said(page("Program manager", state))
+    if "What it would break" not in text:
+        pytest.skip("its conflict has no ready-made fix")
+    assert text.index("Settled: the room moved") < text.index("What it would break")

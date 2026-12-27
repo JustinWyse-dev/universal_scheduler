@@ -365,10 +365,10 @@ def _conflict_fix(ctx: ui.Context, hit: dict, key: str, where: str) -> None:
         assign.show_done(where)
         return
     best = named_fix(ctx, conflicts_view.order_ways(found, ctx)[0][0], hit)
+    assign.show_done(where)  # what the fix just picked did, where it was, above the next conflict's best fix
     # The keys carry the booking too: a list of several bookings (ui.event_expanders) can show two with one hit.
     conflicts_view._ways([best], said, ctx, ui.wkey("dt", key, where, hit["key"]), str(hit.get("rule") or ""),
                          where=where)
-    assign.show_done(where)
 
 
 def what_to_do(ctx: ui.Context, ev, key: str, *, fit: bool, v: pd.DataFrame, a: pd.DataFrame,
