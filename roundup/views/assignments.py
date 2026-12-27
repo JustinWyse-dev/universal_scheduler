@@ -56,6 +56,9 @@ CSS = """<style>
 .rb-asg-what { display: block; }
 .rb-asg-what .rb-status { margin-right: .4rem; }
 .rb-asg-break { display: block; margin-top: .25rem; }
+/* "1 draft to publish" greyed out while the drafts are open: the plain arrow, never the red "not allowed" sign */
+.st-key-asg_links [data-testid="stPageLink-NavLink"][disabled],
+.st-key-asg_links [data-testid="stPageLink-NavLink"][disabled] * { cursor: default !important; }
 @media (max-width: 640px) {
   [class*="st-key-rb_decide_asgd-"], .st-key-asg_bulk { flex-direction: column !important; align-items: stretch !important; }
   [class*="st-key-rb_decide_asgd-"] > div, .st-key-asg_bulk > div { width: 100% !important; }

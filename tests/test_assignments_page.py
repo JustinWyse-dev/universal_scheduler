@@ -125,6 +125,9 @@ def test_a_program_manager_with_three_drafts_lands_on_drafts_then_your_changes_a
     [link] = [pl for pl in at.get("page_link") if "to publish" in pl.proto.label]
     assert link.proto.label == "3 drafts to publish" and link.proto.query_string == "tab=drafts"
     assert link.proto.disabled  # the drafts are open already
+    # greyed out, it shows the plain arrow, never the red "not allowed" sign (tests/layout_check.py's cursor step)
+    assert re.search(r'\.st-key-asg_links \[data-testid="stPageLink-NavLink"\]\[disabled\][^{]*\{ cursor: default',
+                     assignments.CSS)
     # No drafts: Drafts goes last, without a number, and Your changes opens first.
     no_drafts(db)
     at = run(monkeypatch, PM, [REC])
