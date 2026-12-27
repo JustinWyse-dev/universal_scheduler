@@ -361,6 +361,18 @@ def test_the_footer_stays_on_screen_like_fill_this_bookings():
     assert "<" not in css  # Streamlit's sanitizer drops a style block with one
 
 
+def test_the_footer_covers_the_grid_scrolling_under_it():
+    """The grid's names and bars (day_panel's CSS, z-index up to 5) never show through the footer: its z-index is
+    above every one of theirs, so a long done line never sits on a lane's words."""
+    import re
+
+    from roundup.views import day_panel
+    footer = re.search(r':has\(> \.st-key-rb_edit_footer\) \{[^}]*z-index:\s*(\d+)', edit.CSS)
+    assert footer, "the footer has a z-index"
+    grid = [int(z) for z in re.findall(r"z-index:\s*(\d+)", day_panel.CSS + edit.CSS.split("[data-testid")[0])]
+    assert int(footer.group(1)) > max(grid)
+
+
 def test_a_move_saved_in_the_pop_up_says_it_short(ctx):
     assert edit.short_words(ctx, {"kind": planning.MOVE, "value": "2026-12-10T12:45/2026-12-10T14:00",
                                   "replaces": ""}) == f"Moved to Thu{ui.NBSP}12:45 PM"  # the day and its time on one line

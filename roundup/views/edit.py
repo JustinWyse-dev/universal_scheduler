@@ -104,9 +104,10 @@ CSS = """
 .rb-ed-busy li { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem .5rem; margin:0 0 .35rem 0; }
 .rb-ed-who { font-weight:600; color:var(--rb-ink); }
 [data-testid="stDialog"] div:has(.st-key-rb_edit_footer) { overflow: visible !important; }
+[data-testid="stDialog"] div:has(> [role="dialog"]):has(.st-key-rb_edit_footer) { overflow: clip !important; }
 [data-testid="stDialog"] section[role="dialog"]:has(.st-key-rb_edit_footer):focus { outline: none; }
 [data-testid="stDialog"] [data-testid="stLayoutWrapper"]:has(> .st-key-rb_edit_footer) { position: sticky;
-  bottom: -2rem; z-index: 3; }
+  bottom: -2rem; z-index: 10; }
 [data-testid="stDialog"] .st-key-rb_edit_footer { background: var(--rb-card, #fff);
   border-top: 1px solid var(--rb-border); padding: .45rem 0 2.3rem 0; margin: .3rem 0 -2rem 0; }
 """
