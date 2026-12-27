@@ -4,8 +4,10 @@ From the top: the title with Help (home._toolbar), one count line ("Rooms and ve
 lodge stay · 1 vehicle trip · ⚠︎ 1 conflict"), each count opening what it counts (its bookings in Details, the
 conflicts in Home's Conflicts pop-up), then the day: each room, lodge room and vehicle with something that day as a
 lane (roundup/resday.py), problems first, each booking a bar that opens Details, a double-booked overlap dashed over
-its two bars, a closure grey, and on today a navy now line. Under it the rooms and vehicles free all day on one line,
-and what the looks mean. Beside it, Fix first (views/home_rail.py on fixfirst.LODGE: the day's double-bookings,
+its two bars, a closure hatched with its reason ("Closed: floor refinishing"), and on today a navy now line; at most
+LANES_SHOWN lanes, double-booked ones first (never folded), then other problems, then lanes in use, the rest folded
+under "N more rooms and vehicles in use, M with a problem · Show" (never a box that scrolls). Under it the rooms and
+vehicles free all day on one line, and what the looks mean. Beside it, Fix first (views/home_rail.py on fixfirst.LODGE: the day's double-bookings,
 closed rooms, shared equipment and turnovers that are Lodge's to decide, numbered, each number badged on its bar),
 This week (the lodge rules' hits by kind, each opening them), Tomorrow (its counts, by the count line's definitions)
 and On duty. Under both, To do (open: for Lodge & operations it is the work list), the shifts offered, and the week
@@ -33,9 +35,10 @@ PAGE = home.PAGE
 COUNT_BOX = "rb_hold_lodge_counts"
 COUNT_KEY = "lodge-count-"     # a count's button: COUNT_KEY + its kind
 WEEK_KEY = "home_lwk_"          # a day's button in the week strip: WEEK_KEY + its place in the week (0 is Monday)
-SCROLL_LANES = 12               # more lanes than this scroll up and down inside the grid's box
+LANES_SHOWN = 10                # lanes drawn before the rest fold under one line (no box that scrolls, SK2)
+MORE_KEY = "_rb_lodge_more"     # session: the days whose folded lanes are shown
 PIN_REM = 2                     # the room (rem) a Fix first number takes at the start of a bar
-KEY_LINE = "\u26a0\ufe0e dashed: double-booked · grey: closed · navy line: now"
+KEY_LINE = "\u26a0\ufe0e dashed: double-booked · hatched: closed · navy line: now"
 WARN = "\u26a0\ufe0e"
 # The kinds of hit This week counts, in order, each with its words for one and for several.
 WEEK_KINDS = (("room_double_booked", "double-booked room", "double-booked rooms"),
@@ -49,9 +52,6 @@ COUNT_KINDS = (("room", "rooms"), ("lodge", "lodge"), ("vehicle", "vehicles"), (
 # No "<" anywhere in it (Streamlit drops a style block that has one).
 CSS = """
 .rb-lg .rb-dp-box { margin-bottom:.3rem; }
-.rb-lg-scroll .rb-dp-box { max-height:34rem; overflow-y:auto; }
-.rb-lg-scroll .rb-dp-hour, .rb-lg-scroll .rb-dp-rule { position:sticky; top:0; background:var(--rb-card); z-index:6; }
-.rb-lg-scroll .rb-dp-corner { top:0; z-index:7; }
 .rb-lg-line { color:var(--rb-muted); font-size:.82rem; }
 .rb-lg-warn { color:var(--st-conflict-text); font-weight:700; }
 .rb-lg-lab.rb-lg-problem { box-shadow:inset 4px 0 0 var(--st-conflict-border); }
@@ -109,7 +109,31 @@ def lodge_hits(ctx: ui.Context) -> pd.DataFrame:
     """The lodge rules' hits still open (ui.LODGE_RULES: rooms, vehicles, closures, shared equipment and turnovers),
     the turnover check included: never a Recreation time-block conflict that isn't theirs."""
     v = ui.active_violations(ctx, include_checks=True)
+    shared = getattr(_counts(), "open_conflicts", None)
+    if shared is not None and not v.empty:
+        # The one count (counts.open_conflicts, Wave 16): the same hits Lodge's strip and To do count.
+        return shared(v, ctx.by_id, ctx.snap.staff, first=ctx.first_day, last=ctx.last_day,
+                      rule_ids=list(ui.LODGE_RULES))
     return v[v["rule_id"].isin(ui.LODGE_RULES)] if not v.empty else v
+
+
+def _counts():
+    """roundup/counts.py (Wave 16's counts package) when it is there, else None."""
+    try:
+        from .. import counts as found
+    except ImportError:
+        return None
+    return found
+
+
+def this_week(day: date, today: date) -> tuple[date, date]:
+    """This week's first and last day: from today (or the day shown, in another week) to Sunday (counts.this_week
+    when it is there, the one 'this week')."""
+    start = max(day, today) if day - timedelta(days=day.weekday()) <= today else day
+    shared = getattr(_counts(), "this_week", None)
+    if shared is not None:
+        return shared(start)
+    return start, day + timedelta(days=6 - day.weekday())
 
 
 def counts(ctx: ui.Context, day: date, hits: pd.DataFrame) -> list[dict]:
@@ -294,8 +318,7 @@ def grid_html(ctx: ui.Context, lanes: list[dict], day: date, now=None,
                         f'margin-left:{frac * 100:.1f}%" aria-hidden="true"></div>')
     grid = day_panel._grid(n, max(total, 1), f"Rooms and vehicles, {heading}",
                            day_panel._ruler(lo, hi, max(total, 1)) + "".join(body))
-    scroll = " rb-lg-scroll" if len(lanes) > SCROLL_LANES else ""
-    return f'<div class="rb-lg{scroll}">{grid}</div>', n, (sorted(widths), sorted(shorts))
+    return f'<div class="rb-lg">{grid}</div>', n, (sorted(widths), sorted(shorts))
 
 
 def _widths_css(widths) -> str:
@@ -319,7 +342,66 @@ def free_line(names: list[str]) -> str:
             + "</p>")
 
 
+def _urgency(ln: dict) -> int:
+    """0 a lane double-booked (two bookings at once: a conflict to settle), 1 any other problem (a turnover over the
+    limit, a booking in a closed room), 2 the rest."""
+    if not ln.get("problem"):
+        return 2
+    return 0 if resday.DOUBLE_WORDS in str(ln.get("line") or "") else 1
+
+
+def folded(lanes: list[dict], opened: bool = False, shown: int = LANES_SHOWN) -> tuple[list[dict], int]:
+    """(the lanes drawn, how many fold under "N more rooms and vehicles in use · Show"): at most `shown` lanes,
+    double-booked ones first (never folded away), then other problems (a day the whole lodge turns over flags every
+    room: those fold too), then lanes in use, each kept in its order; all of them when `opened`. No box that scrolls
+    inside the page (SK2)."""
+    if opened or len(lanes) <= shown:
+        return list(lanes), 0 if not opened or len(lanes) <= shown else len(lanes) - shown
+    ranked = sorted(range(len(lanes)), key=lambda i: (_urgency(lanes[i]), i))
+    must = [i for i in ranked if _urgency(lanes[i]) == 0]
+    keep = set(must) | set(ranked[:max(shown, len(must))])
+    kept = [lanes[i] for i in ranked if i in keep]
+    return kept, len(lanes) - len(kept)
+
+
+def folded_problems(lanes: list[dict], kept: list[dict]) -> int:
+    """How many of the folded lanes have a problem (said on the fold's line)."""
+    return sum(1 for ln in lanes if ln.get("problem")) - sum(1 for ln in kept if ln.get("problem"))
+
+
+def more_words(n: int, problems: int = 0) -> str:
+    """'4 more rooms and vehicles in use · Show'; with problems among them, '16 more rooms and vehicles in use, 15
+    with a problem · Show'."""
+    with_ = f", {problems} with a problem" if problems else ""
+    return f"{n} more {'room or vehicle' if n == 1 else 'rooms and vehicles'} in use{with_}\u00a0· Show"
+
+
+def _toggle_more(day_iso: str) -> None:
+    opened = set(st.session_state.get(MORE_KEY) or ())
+    opened ^= {day_iso}
+    st.session_state[MORE_KEY] = sorted(opened)
+
+
+def _fold(lanes: list[dict], day: date) -> tuple[list[dict], int, bool]:
+    opened = day.isoformat() in set(st.session_state.get(MORE_KEY) or ())
+    shown, more = folded(lanes, opened)
+    return shown, more, opened
+
+
+def _more_button(n: int, opened: bool, day: date, problems: int = 0) -> None:
+    """The fold's one quiet line: 'N more rooms and vehicles in use · Show' (how many of them have a problem), or
+    Show fewer once open."""
+    if not n:
+        st.empty()
+        return
+    label = "Show fewer" if opened else more_words(n, problems)
+    st.button(ui._md(label), key="lodge_more_lanes", type="tertiary", on_click=_toggle_more, args=(day.isoformat(),),
+              icon=":material/expand_less:" if opened else ":material/expand_more:")
+
+
 def _day_grid(ctx: ui.Context, lanes: list[dict], day: date, free: list[str], pins: dict | None = None) -> None:
+    every = lanes
+    lanes, more, opened = _fold(lanes, day)
     with st.container(key=home.DAY_BOX):
         if not lanes:
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>No room, lodge room or vehicle is "
@@ -328,12 +410,15 @@ def _day_grid(ctx: ui.Context, lanes: list[dict], day: date, free: list[str], pi
             body, n, widths = grid_html(ctx, lanes, day, _now(ctx) if day == ui.today(ctx) else None, pins=pins)
             st.html(f"<style>{day_panel.CSS}{day_panel._cols_css(n)}{CSS}{_widths_css(widths)}</style>")
             st.markdown(body, unsafe_allow_html=True)
+        _more_button(more, opened, day, folded_problems(every, lanes))
         st.markdown(free_line(free) + f"<p class='rb-lg-key'>{html.escape(KEY_LINE)}</p>", unsafe_allow_html=True)
 
 
 def _day_list(ctx: ui.Context, lanes: list[dict], day: date, free: list[str]) -> None:
     """On a phone: one row per lane, its name and line, then each booking's time and title, opening Details."""
     heading = f"{day:%a %b} {day.day}"
+    every = lanes
+    lanes, more, opened = _fold(lanes, day)
     with st.container(key=home.DAY_BOX):
         st.html(f"<style>{CSS}</style>")
         if not lanes:
@@ -351,6 +436,7 @@ def _day_list(ctx: ui.Context, lanes: list[dict], day: date, free: list[str]) ->
                 mark = (WARN + " ") if b["conflict"] else ""
                 st.button(ui._md(f"{mark}{ui.keep_together(when)} · {b['label']}"), key=key, type="tertiary",
                           on_click=ui.open_details, args=([b["event_id"]], PAGE, f"{b['label']} · {heading}"))
+        _more_button(more, opened, day, folded_problems(every, lanes))
         st.markdown(free_line(free) + "", unsafe_allow_html=True)
 
 
@@ -371,8 +457,7 @@ def _stay_words(b: dict, day: date) -> str:
 def week_lines(hits: pd.DataFrame, day: date, today: date) -> list[dict]:
     """This week's lodge-rule hits (from the day shown, or today when later, to Sunday) by kind: one line each,
     '⚠︎ 4 double-booked rooms, the first tomorrow', '⚠︎ 1 double-booked vehicle, Sat', with the hits' keys."""
-    first = max(day, today) if day - timedelta(days=day.weekday()) <= today else day
-    sunday = day + timedelta(days=6 - day.weekday())
+    first, sunday = this_week(day, today)
     if hits.empty or first > sunday:
         return []
     v = hits[(hits["date"] >= first) & (hits["date"] <= sunday)]

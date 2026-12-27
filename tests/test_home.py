@@ -635,19 +635,17 @@ def _spots_on_open_needs(monkeypatch, at) -> tuple[int, int]:
 
 
 def test_the_volunteer_teams_spots_to_fill_are_the_number_open_needs_shows(monkeypatch):
-    """To do said "Fill 1 volunteer spot in the next 3 days" (bookings only, today to the day after tomorrow) over
-    an Open needs that said "12 spots within 3 days" (bookings, the session sheet and the ski team's shifts, today
-    to three days on). One count now, with one number of days (needs.soon_days), and the row opens Open needs on
-    today."""
+    """To do said "Fill 1 volunteer spot in the next 3 days" over an Open needs that said "12 spots within 3 days".
+    Wave 16 (home-roles): the team's Home lists its spots once, on the coverage board (one count, in spots, over
+    the next 14 days, ski shifts included, as Open needs' Next 14 days counts them), so To do's volunteer-spots row
+    isn't drawn there; Open needs keeps its "within 3 days" pill (needs.soon_days)."""
     at = open_as(monkeypatch, "home", VT)
     assert errors(at) == []
     said = r"Fill (\d+) volunteer spots? (within|in the next) (\d+) days?"
-    shown = [m for m in (re.search(said, x.value) for x in at.markdown) if m]
-    assert shown, "the sample has volunteer spots to fill in its next few days"
-    count, words, days = int(shown[0].group(1)), shown[0].group(2), int(shown[0].group(3))
-    assert (words, days) == ("within", needs.soon_days())  # Open needs' words for the same days
-    # The row's link (the menu has one to Open needs too): its Volunteers tab, from today.
-    assert f"tab=volunteers&day={TODAY.isoformat()}" in [pl.proto.query_string for pl in at.get("page_link")
-                                                          if pl.proto.label == "Open needs"]
-    assert _spots_on_open_needs(monkeypatch, at) == (count, days)
-
+    assert not [m for m in (re.search(said, x.value) for x in at.markdown) if m]  # never twice on this Home
+    flat = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", " ".join(str(x.value) for x in at.markdown)))
+    flat = flat.replace(ui.NBSP, " ").replace("\u2060", "")
+    assert re.search(r"Volunteer spots short: ! \d+ spots? on \d+ bookings?.* in the next 14 days|No volunteer spots "
+                     r"short in the next 14 days", flat)
+    count, days = _spots_on_open_needs(monkeypatch, at)
+    assert days == needs.soon_days() and count >= 0

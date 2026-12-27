@@ -138,13 +138,15 @@ def _meta(text: str) -> None:
     st.markdown(f"<div class='rb-todo-meta'>{home._words(text)}</div>", unsafe_allow_html=True)
 
 
-def _booking(ctx: ui.Context, which: str, head: str, ev: dict, me: str, confirm: bool = False) -> None:
+def _booking(ctx: ui.Context, which: str, head: str, ev: dict, me: str, confirm: bool = False,
+             off: bool = False) -> None:
     """One booking on the card: its head ("Now, until 11:45 AM:") as words, then its title and place, a tertiary
-    button that opens Details; under them, who is on it with the person. With `confirm` (it still shows Confirm, on
-    the Next line), Confirm and Can't make it right under it (answer.buttons, keys "my-next-…"): what one did is a
-    line in the card (NOW_LIST)."""
+    button that opens Details; under them, who is on it with the person. With `confirm` (it still waits for an
+    answer, on the Next line), Can't make it right under it (answer.buttons(confirm=False), keys "my-next-…": the
+    day is confirmed once, with Confirm the day); what it did is a line in the card (NOW_LIST). With `off` (it falls
+    in their own time off) no button, only TIME_OFF_LINE."""
     key = f"{NOW_KEY}{which}"
-    words = booking_words(ev)
+    words = booking_words({**ev, "title": named(ev)})
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"rb_now_{which}"):
         st.markdown(f"<strong>{html.escape(ui.keep_together(head))}</strong>",
                     unsafe_allow_html=True, width="content")
@@ -156,25 +158,48 @@ def _booking(ctx: ui.Context, which: str, head: str, ev: dict, me: str, confirm:
     line = with_words(names, vols, privacy.shows(ctx.plans, str(ev.get("department") or ""), "shift_partners"))
     if line:
         _meta(line)
-    if confirm:
+    if off:
+        _meta(TIME_OFF_LINE)
+    elif confirm:
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_now_{which}_answer"):
-            answer.buttons(ctx, ev, me, f"my-{which}", spot=(NOW_LIST, which))
+            answer.buttons(ctx, ev, me, f"my-{which}", spot=(NOW_LIST, which), confirm=False)
 
 
 NOW_LIST = "now"  # the list an answer given on the card belongs to (answer.take_done)
+DAY_KEY = "my-day-confirm"  # Confirm the day's button (on the card, or under Today's heading)
+# A booking during the person's own time off, asked for or approved: no Confirm, no Can't make it, only this (My
+# schedule's words; never a reason).
+TIME_OFF_LINE = "On your time off: your program manager will find cover."
 
 
-def _now_card(ctx: ui.Context, day: date, waiting: set[str] = frozenset()) -> bool:
-    """On today only, while one of the person's bookings today isn't over, one card with what they're on now and
-    next; Confirm and Can't make it under Next while it still shows Confirm (its id in `waiting`). True when it drew
-    the card."""
-    done = answer.take_done(NOW_LIST)
+def _confirm_day(ctx: ui.Context, d: "Day", where: str) -> bool:
+    """Confirm the day for the day's bookings still waiting (d.waiting), in one write (answer.confirm_day), with its
+    done line in the list `where` (NOW_LIST on the card, TODAY_LIST under Today's heading). True when drawn."""
+    ids = [i for i in d.waiting if i in ctx.by_id]
+    if not ids:
+        return False
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_my_dayconfirm_{where}"):
+        return answer.confirm_day(ctx, ids, d.sid, DAY_KEY, day=d.day, spot=(where, "day"))
+
+
+def card_shows(ctx: ui.Context, day: date) -> bool:
+    """Whether the Now and next card is drawn for `day`: today only, while a booking of theirs today isn't over."""
     if day != ui.today(ctx) or not ctx.view.staff_id:
+        return False
+    found_now = now_and_next(ctx.events, ctx.view.staff_id, answer.now(ctx))
+    return found_now["now"] is not None or found_now["next"] is not None
+
+
+def _now_card(ctx: ui.Context, day: date, waiting: set[str] = frozenset(), d: "Day | None" = None) -> bool:
+    """On today only, while one of the person's bookings today isn't over, one card with what they're on now and
+    next; Can't make it under Next while it waits for an answer (its id in `waiting`), then Confirm the day for every
+    booking today still waiting (d.waiting; owner question 2). True when it drew the card."""
+    done = answer.take_done(NOW_LIST)
+    if not card_shows(ctx, day):
         return False
     me = ctx.view.staff_id
     found_now = now_and_next(ctx.events, me, answer.now(ctx))
-    if found_now["now"] is None and found_now["next"] is None:
-        return False
+    off = d.off_ids if d is not None else set()
     with st.container(key=NOW_BOX, border=True):
         st.html(f"<style>{NOW_CSS}</style>")
         if found_now["now"] is not None:
@@ -184,9 +209,12 @@ def _now_card(ctx: ui.Context, day: date, waiting: set[str] = frozenset()) -> bo
             _meta(f"Free until {_time(found_now['free_until'])}")
         if found_now["next"] is not None:
             ev = found_now["next"]
-            _booking(ctx, "next", f"Next, {_time(ev['start'])}:", ev, me, confirm=str(ev["event_id"]) in waiting)
+            _booking(ctx, "next", f"Next, {_time(ev['start'])}:", ev, me, confirm=str(ev["event_id"]) in waiting,
+                     off=str(ev["event_id"]) in off)
         else:
             _meta("Nothing more today.")
+        if d is not None:
+            _confirm_day(ctx, d, NOW_LIST)
         if done is not None:
             st.markdown(answer.done_html(done.ok, done.words), unsafe_allow_html=True)
     return True
@@ -357,6 +385,15 @@ class Day:
         self.later = home._with_given_up(self.soon, self.gone_soon)
         self.waiting = set(my_schedule.unanswered(ctx, self.mine, sid, day, day, self.now))
         self.found = todo.items(ctx, dismissed=ui.dismissed())
+        # Their own time off kept in Roundup, asked for or approved (as My schedule reads it): a booking in it asks
+        # nothing (no Confirm, no Can't make it) and says TIME_OFF_LINE, on Today, the card and Coming up.
+        spans = my_schedule.time_off_spans(ctx, sid, day, day + timedelta(days=7)) if sid else {}
+        both = pd.concat([self.listed, self.later], ignore_index=True) if not (self.listed.empty and
+                                                                              self.later.empty) else self.listed
+        self.off_ids = {str(e["event_id"]) for e in both.to_dict("records")
+                        if e.get("event_type") in planning.CONFIRM_TYPES and e.get("status") != "cancelled"
+                        and pd.Timestamp(e["end"]) > pd.Timestamp(self.now) and my_schedule.away_from(e, spans)}
+        self.card = card_shows(ctx, day)
 
     @property
     def booked(self) -> bool:
@@ -392,12 +429,21 @@ def _shift_row(ctx: ui.Context, r: dict, day: date, k: str, done) -> None:
         st.markdown(answer.done_html(done.ok, done.words), unsafe_allow_html=True)
 
 
+TODAY_LIST = "myday"  # the list Confirm the day's answer belongs to when it sits under Today's heading
+
+
 def _today(ctx: ui.Context, d: Day, done) -> None:
     """Today (or the weekday): the rows in order, each booking a card that opens Details with Confirm and Can't make
     it under one still waiting for an answer; free gaps; the now line. On today with nothing to work on (nothing
     booked, or only time off): "You're off today. Next: …"; any time off stays listed under it."""
+    said = answer.take_done(TODAY_LIST)
     with st.container(key=TODAY_BOX):
         ui.section("Today" if d.day == d.today else f"{d.day:%A}")
+        # The one place to confirm the day when there's no Now and next card (another day, or nothing left today).
+        if not d.card:
+            _confirm_day(ctx, d, TODAY_LIST)
+        if said is not None:
+            st.markdown(answer.done_html(said.ok, said.words), unsafe_allow_html=True)
         rows = day_rows(ctx, d)
         working = [r for r in rows if r["kind"] in ("shift", "booking") and r["event"].get("event_type") != "time off"]
         if not working:
@@ -426,10 +472,13 @@ def _today(ctx: ui.Context, d: Day, done) -> None:
                     _shift_row(ctx, r, d.day, k, done)
                 else:
                     home._my_items(ctx, pd.DataFrame([e]), d.day, gone=gone, done=done)
-                if eid in d.waiting:
+                if eid in d.off_ids:
+                    _meta(TIME_OFF_LINE)
+                elif eid in d.waiting:
+                    # Can't make it only: the day is confirmed once (on the card, or under the heading).
                     with st.container(horizontal=True, gap="small", vertical_alignment="center",
                                       key=f"rb_myday_answer_{k}"):
-                        answer.buttons(ctx, e, d.sid, f"my-{eid}", spot=(home.MINE, f"my-{eid}"))
+                        answer.buttons(ctx, e, d.sid, f"my-{eid}", spot=(home.MINE, f"my-{eid}"), confirm=False)
 
 
 def _week_waiting(ctx: ui.Context, d: Day, monday: date) -> list[str]:
@@ -440,8 +489,9 @@ def _week_waiting(ctx: ui.Context, d: Day, monday: date) -> list[str]:
 
 
 def _this_week(ctx: ui.Context, d: Day) -> list[str]:
-    """This week: a button a day, Monday to Sunday ("Mon Off", "Tue 7.75 h", "Wed 7.75 h ⚠︎"), the day shown in navy,
-    then the week's hours, and Confirm all for two or more still waiting this week. The ids Confirm all covers."""
+    """This week: a button a day, Monday to Sunday ("Mon Off", "Tue 7¾ h", "Wed 7¾ h ⚠︎"), the day shown in navy,
+    then the week's hours in words ("This week · 35¾ hours"), and Confirm all for two or more still waiting on the
+    week's other days (the day shown has Confirm the day). The ids Confirm all covers."""
     rows = myday.week_days(ctx.snap.events, d.sid, d.day, ctx.conflict_ids)
     done = answer.take_done(WEEK_LIST)
     ui.section("This week")
@@ -457,7 +507,8 @@ def _this_week(ctx: ui.Context, d: Day) -> list[str]:
     total = myday.week_total(rows)
     st.markdown(f"<p class='rb-myday-week rb-muted'>{home._words('This week · ' + myday.hours_spoken(total))}</p>",
                 unsafe_allow_html=True)
-    ids = [i for i in _week_waiting(ctx, d, rows[0]["day"]) if i in ctx.by_id]
+    ids = [i for i in _week_waiting(ctx, d, rows[0]["day"]) if i in ctx.by_id and i not in d.waiting
+           and pd.Timestamp(ctx.by_id[i]["start"]).date() != d.day]
     with st.container(key="rb_my_week_all"):
         if len(ids) >= 2 and ctx.store is not None:
             items = [(i, answer.words(ctx.by_id[i])) for i in ids]
@@ -597,19 +648,26 @@ def _could_take(ctx: ui.Context, d: Day, offered: list[todo.Todo]) -> bool:
     return True
 
 
-def _to_do(ctx: ui.Context, d: Day, shown: set[str], week_ids: list[str], drew: bool) -> None:
-    """To do, at most TODO_ROWS rows of what the page doesn't already show: no Confirm for a booking that has its
-    own above (`shown`), no Confirm all that This week's covers, no shift offered (Could you take one? lists them).
-    With nothing left it isn't drawn, unless an answer given on it is still to show, or nothing else was drawn."""
-    covered = set(week_ids)
+def todo_rest(found: list, shown: set[str], week_ids) -> list:
+    """To do's rows that the page doesn't already show (pure; F1, nothing twice): no "confirm" row whose booking (or,
+    for a row for a whole day, any of its bookings) shows Confirm the day or Confirm all on the page (`shown`, the
+    day's waiting ids; `week_ids`, This week's), no "confirm_all" row when the page's buttons cover any of its ids,
+    and no shift offered (Could you take one? lists them)."""
+    on_page = {str(i) for i in shown} | {str(i) for i in week_ids}
 
-    def here(t: todo.Todo) -> bool:
+    def here(t) -> bool:
         if t.action == "offer":
             return True
-        if t.action == "confirm" and t.event_ids and str(t.event_ids[0]) in shown:
-            return True
-        return t.action == "confirm_all" and bool(t.event_ids) and set(map(str, t.event_ids)) <= covered
-    rest = [t for t in d.found if not here(t)]
+        if t.action in ("confirm", "confirm_all") and t.event_ids:
+            return bool(on_page & {str(i) for i in t.event_ids})
+        return False
+    return [t for t in found if not here(t)]
+
+
+def _to_do(ctx: ui.Context, d: Day, shown: set[str], week_ids: list[str], drew: bool) -> None:
+    """To do, at most TODO_ROWS rows of what the page doesn't already show (todo_rest). With nothing left it isn't
+    drawn, unless an answer given on it is still to show, or nothing else was drawn."""
+    rest = todo_rest(d.found, shown, week_ids)
     if rest or home._todo_answer_waiting() or not drew:
         home._todo_panel(ctx, rest, next_up=False, rows=TODO_ROWS)
     else:
@@ -623,7 +681,8 @@ def _coming_up(ctx: ui.Context, d: Day, done) -> None:
         st.caption("Nothing on your schedule in the next 7 days.")
         return
     gone = set(d.gone_soon["event_id"]) if not d.gone_soon.empty else set()
-    home._my_items(ctx, d.later.head(home.SOON_SHOWN), d.day, dated=True, gone=gone, done=done)
+    home._my_items(ctx, d.later.head(home.SOON_SHOWN), d.day, dated=True, gone=gone, done=done,
+                   off=d.off_ids, off_line=TIME_OFF_LINE)
     if len(d.later) > home.SOON_SHOWN:
         st.caption(f"{len(d.later) - home.SOON_SHOWN} more on My schedule.")
 
@@ -657,7 +716,7 @@ def render(ctx: ui.Context) -> None:
         shown = set(d.waiting)  # each has Confirm under it on Today (and under Next on the card)
 
         def right() -> None:
-            drew = _now_card(ctx, day, d.waiting)
+            drew = _now_card(ctx, day, d.waiting, d)
             drew = _changed(ctx, d) or drew
             week_ids = _this_week(ctx, d)
             drew = _could_take(ctx, d, offered) or drew or d.booked
@@ -671,7 +730,7 @@ def render(ctx: ui.Context) -> None:
         if ui.is_phone():
             # The phone's order: Now and next, Changed for you, Today, This week, Could you take one?, To do, then
             # who's working and Coming up.
-            drew = _now_card(ctx, day, d.waiting)
+            drew = _now_card(ctx, day, d.waiting, d)
             drew = _changed(ctx, d) or drew
             _today(ctx, d, done)
             week_ids = _this_week(ctx, d)

@@ -9,7 +9,8 @@ each with its bookings as bars and one line under its name that says what matter
   one leaving and another arriving the same day (groupsplan.lodge_stays; a stay kept by its dates only arrives at
   the catalog's check-in and leaves before housekeeping's window, rules.turnover_limit);
 - "Out 9:00 AM–1:00 PM · Ski transport": a vehicle's trip, its times and its title;
-- "Closed": a closure on it.
+- "Closed: floor refinishing": a closure on it, with its own words after the colon in its title ("CLOSED - MPR2:
+  floor refinishing"); "Closed" when it gives none.
 
 A lane is a problem when it is double-booked, closed with a booking in it, or turns over on a day with more rooms
 out than housekeeping can turn (groupsplan.turnovers' "over"). Lanes with a problem come first, then rooms, lodge
@@ -31,6 +32,44 @@ DOUBLE = ("room_double_booked", "vehicle_double_booked")
 WARN = "\u26a0\ufe0e"
 DOUBLE_WORDS = f"{WARN} Double-booked"
 CLOSED_WORDS = "Closed"
+
+
+def closed_words(ev) -> str:
+    """'Closed: floor refinishing' (the closure's own words after the colon in its title, 'CLOSED - MPR2: floor
+    refinishing'); 'Closed' when it gives none ('Board Room is closed', 'CLOSED - Building maintenance' names no
+    room before a colon, so its words after the dash are the reason)."""
+    title = str((ev or {}).get("title") or "").strip()
+    why = ""
+    if ":" in title:
+        why = title.split(":", 1)[1].strip()
+    elif title.upper().startswith("CLOSED -") or title.upper().startswith("CLOSED –"):
+        why = title[8:].strip()
+    why = why.rstrip(".")
+    rooms = {str(r).strip().lower() for r in ((ev or {}).get("rooms") or [])}
+    if why and {p.strip().lower() for p in why.split(",")} <= rooms:
+        why = ""  # "Unavailable: MPR2, MPR3" names its rooms, not a reason
+    if why and not why[:2].isupper():
+        why = why[:1].lower() + why[1:]  # "Closed: building maintenance", but "Closed: HVAC work"
+    return f"{CLOSED_WORDS}: {why}" if why else CLOSED_WORDS
+
+
+def lane_name(rid: str, name: str, kind: str, resources=None) -> str:
+    """A lane's name: a vehicle by the name on its side ('Bus 05', never 'B05': words.vehicle, Wave 16, when it is
+    there), anything else as Roundup names it."""
+    if kind != "vehicle":
+        return name
+    try:
+        from . import words
+    except ImportError:
+        return name
+    found = getattr(words, "vehicle", None)
+    if found is None:
+        return name
+    try:
+        said = str(found(rid, resources) or "")
+    except TypeError:
+        said = str(found(rid) or "")
+    return said if said and said != rid else name
 
 
 def _clock(t) -> str:
@@ -163,7 +202,7 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
         kind = str(res.loc[rid, "resource_type"]) if rid in res.index else ""
         if kind not in TYPES:
             continue
-        name = str(res.loc[rid, "name"])
+        name = lane_name(str(rid), str(res.loc[rid, "name"]), kind, resources)
         ids = list(dict.fromkeys(grp["event_id"]))
         evs = [by_id[i] for i in ids if i in by_id]
         closures = [e for e in evs if e["event_type"] == rules.CLOSURE]
@@ -175,7 +214,7 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
                 start, end, _, _ = _stay_times(e, day)
             st_ = status_of(e) if status_of is not None and e["event_type"] != rules.CLOSURE else None
             bars.append({"event_id": e["event_id"], "start": start, "end": end,
-                         "label": CLOSED_WORDS if e["event_type"] == rules.CLOSURE else _bar_label(e, name),
+                         "label": closed_words(e) if e["event_type"] == rules.CLOSURE else _bar_label(e, name),
                          "status": st_.key if st_ is not None and st_.applies else "",
                          "words": st_.label if st_ is not None and st_.applies else "",
                          "icon": st_.icon if st_ is not None and st_.applies else "",
@@ -206,7 +245,7 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
             more = len(overlaps) - 1
             parts.append(f"{DOUBLE_WORDS} {_within(*first, day)}" + (f" and {_plural(more, 'more time')}" if more else ""))
         if closures:
-            parts.append(CLOSED_WORDS)
+            parts.append(closed_words(closures[0]))
             shut = hits[(hits["rule_id"] == "room_closed") & (hits["subject"] == name)] if not hits.empty else hits
             inside = {i for e_ids in shut["event_ids"] for i in e_ids} - {c["event_id"] for c in closures}
             inside &= set(ids)

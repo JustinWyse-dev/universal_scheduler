@@ -102,7 +102,7 @@ def test_a_stay_leaving_a_turnover_and_a_closure():
                                                    hits=None)}
     assert lanes["Lodge Room 102"]["line"] == "Turnover 11:00 AM–3:00 PM"
     assert lanes["Lodge Room 101"]["line"] == "Leaves 10:00 AM"
-    assert lanes["MPR1"]["line"] == "Closed" and lanes["MPR1"]["problem"] is False
+    assert lanes["MPR1"]["line"] == "Closed: floor refinishing" and lanes["MPR1"]["problem"] is False
     assert resday.hours(list(lanes.values()), DAY)[1] < 24  # a closure never stretches the grid to midnight
 
 

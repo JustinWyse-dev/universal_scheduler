@@ -3,7 +3,7 @@
 From the top: the title with Help (home._toolbar), one count line ("Groups today: 5 groups · 3 holds to follow up, the
 first tomorrow"), each count opening its bookings in Details; then the groups table, one row per group on site that
 day (its name opening its bookings, its head count, what it does that day with each booking's time and program, its
-rooms and any lodge stay, and whether it is confirmed, solid, or on hold, requested or an estimate, dashed, with
+rooms and any lodge stay, and whether it is confirmed, solid, or on hold, requested or an estimate, striped, with
 Follow up); then Holds to follow up (todo.on_hold: bookings on hold or requested over the next todo.HOLD_DAYS days,
 soonest first), a link to Open times for groups on Sales, this week's conflicts on group bookings, and To do (open:
 for Group reservations it is the work list). On a phone the table's rows are cards.
@@ -27,8 +27,7 @@ COUNT_BOX = "rb_hold_groups_counts"
 COUNT_KEY = "groups-count-"
 HOLDS_BOX = "rb_hold_groups_holds"
 WARN = "\u26a0\ufe0e"
-HALF = "\u25d0"  # ◐: on hold, requested or an estimate (with a dashed border), never a color alone
-OK = "\u2713"
+HALF = "\u25d0"  # ◐: on hold, requested or an estimate (with a striped edge), never a color alone
 HELD = {"hold": "On hold", "request": "Requested", "estimate": "Estimate only"}
 COLUMNS = ("Group", "People", "Today", "Rooms and stay", "Status")
 
@@ -53,7 +52,10 @@ CSS = """
 .rb-gh-st { display:inline-flex; align-items:baseline; gap:.3rem; padding:.05rem .45rem; border-radius:6px;
   border:2px solid var(--rb-border); color:var(--rb-ink); font-weight:600; }
 .rb-gh-st.rb-gh-ok { border-color:var(--st-ready-border); }
-.rb-gh-st.rb-gh-held { border-style:dashed; border-color:var(--rb-muted); }
+/* On hold, requested or an estimate: a striped edge (dashed means a conflict, D2b), the words and ◐ inside. */
+.rb-gh-st.rb-gh-held { border:2px solid transparent;
+  background:linear-gradient(var(--rb-card), var(--rb-card)) padding-box,
+    repeating-linear-gradient(135deg, var(--rb-muted) 0 3px, transparent 3px 6px) border-box; }
 .rb-gh-line { display:block; }
 button.rb-gh-go { background:none; border:0; margin:.2rem 0 0 0; padding:0; font:inherit; color:var(--rb-link);
   text-decoration:underline; text-underline-offset:.15em; cursor:pointer; display:block; }
@@ -145,9 +147,10 @@ def group_rows(ctx: ui.Context, day: date) -> list[dict]:
 
 
 def status_html(row: dict, today: date, heading: str) -> str:
-    """'✓ Confirmed' in a solid border, or '◐ On hold · starts in 2 days' in a dashed one with Follow up."""
+    """'Confirmed' in a solid border (no ✓: ✓ means Ready only, D2a), or '◐ On hold · starts in 2 days' in a striped
+    one with Follow up."""
     if row["status"] == "confirmed":
-        return f"<span class='rb-gh-st rb-gh-ok'><span aria-hidden='true'>{OK}</span>Confirmed</span>"
+        return "<span class='rb-gh-st rb-gh-ok'>Confirmed</span>"
     words = HELD[row["status"]]
     tail = "" if row["status"] == "estimate" else f" · {starts_words(row['first'], today)}"
     return (f"<span class='rb-gh-st rb-gh-held'><span aria-hidden='true'>{HALF}</span>"
@@ -244,11 +247,17 @@ def _holds(ctx: ui.Context, held: pd.DataFrame) -> None:
 
 
 def week_conflicts(ctx: ui.Context, day: date) -> pd.DataFrame:
-    """This week's conflicts (from the day shown to Sunday) that touch a group booking."""
+    """This week's conflicts (from the day shown to Sunday: counts.this_week, the one 'this week', when it is there)
+    that touch a group booking."""
     v = home.home_conflicts(ctx, False)
     if v.empty:
         return v
-    sunday = day + timedelta(days=6 - day.weekday())
+    try:
+        from .. import counts
+    except ImportError:
+        counts = None
+    shared = getattr(counts, "this_week", None)
+    day, sunday = shared(day) if shared is not None else (day, day + timedelta(days=6 - day.weekday()))
     groups = ui.in_range(ctx.events, day, sunday)
     ids = set(groups.loc[groups["event_type"].isin(C.GROUP_EVENT_TYPES), "event_id"])
     v = v[(v["date"] >= day) & (v["date"] <= sunday)]

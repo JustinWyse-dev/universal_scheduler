@@ -299,7 +299,7 @@ def test_the_coverage_board_follows_the_urgent_spots_on_the_volunteer_teams_home
     board = next(i for i, h in enumerate(heads) if ">Volunteer coverage<" in h)
     todo_at = next(i for i, h in enumerate(heads) if ">To do<" in h)
     assert urgent == 0 and urgent < board < todo_at, heads
-    assert at.segmented_control(key=team_home.WINDOW_KEY).value == "3 days"
+    assert set(at.session_state[team_home.SOON_KEY]) == set(team_home.seats.SOON_FIRST)  # How soon: Today, Tomorrow
     assert team_home.NEVER_NAMED in [c.value for c in at.caption]
     for role in (PM, LEAD, "Lodge & operations"):
         other = run_page(monkeypatch, "home", role)
