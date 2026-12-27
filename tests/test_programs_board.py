@@ -150,10 +150,10 @@ def test_lodge_opens_on_lodge_and_keeps_its_tab_until_the_data_ends(monkeypatch)
 def test_a_program_remembers_its_tab_when_you_come_back(monkeypatch):
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": "lodge", "tab": "plan-vs-reserved", "day": "2026-12-15"})
     assert errors(at) == [] and at.session_state["prog_tab_lodge"] == "Plan vs reserved"
-    at.button(key="prognav_ski").click().run()
+    at.selectbox(key="prog_pick").set_value("ski").run()
     assert errors(at) == [] and at.session_state["prog_cal"] == "ski"
     assert _qp(at, "tab") is None  # Ski opens on its first tab, so the address names none
-    at.button(key="prognav_lodge").click().run()
+    at.selectbox(key="prog_pick").set_value("lodge").run()
     assert errors(at) == []
     assert at.session_state["prog_tab_lodge"] == "Plan vs reserved" and _qp(at, "tab") == "plan-vs-reserved"
 

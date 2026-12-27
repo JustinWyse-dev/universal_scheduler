@@ -237,7 +237,7 @@ def test_a_recreation_instructor_opens_on_rec_and_an_address_still_wins(monkeypa
 
 def test_switching_to_a_volunteer_opens_their_program_not_the_one_left_open(monkeypatch, sample_snapshot):
     at = _open(monkeypatch, "Leadership", query={"day": "2026-12-15"})
-    at.button(key="prognav_lodge").click().run()
+    at.selectbox(key="prog_pick").set_value("lodge").run()
     assert errors(at) == [] and at.session_state["prog_cal"] == "lodge"
     at.selectbox(key="view_role").set_value("Volunteer").run()
     assert errors(at) == []
@@ -254,7 +254,7 @@ def test_switching_to_an_equestrian_instructor_opens_equestrian(monkeypatch, sam
     eq = staff[(staff["role"] == "instructor") & (staff["department"] == "Equestrian")].sort_values("name")
     assert len(eq)
     at = _open(monkeypatch, "Leadership", query={"day": "2026-12-15"})
-    at.button(key="prognav_lodge").click().run()
+    at.selectbox(key="prog_pick").set_value("lodge").run()
     assert at.session_state["prog_cal"] == "lodge"
     at.session_state["view_person"] = eq["staff_id"].iloc[0]
     at.selectbox(key="view_role").set_value("Staff member").run()
@@ -300,8 +300,9 @@ def test_on_duty_and_time_off_is_closed_to_staff_and_volunteers(monkeypatch, rol
     at = _open(monkeypatch, role, query={"cal": "staff", "day": "2026-12-15"})
     assert errors(at) == []
     assert at.session_state["prog_cal"] != "staff" and _qp(at, "cal") == at.session_state["prog_cal"]
-    keys = {b.key for b in at.button}
-    assert "prognav_staff" not in keys and "prognav_rec" in keys
+    keys = at.selectbox(key="prog_pick").options  # the Program picker (the side list's place, Wave 16)
+    labels = [o.split(" · ")[0] for o in keys]
+    assert C.CALENDARS["staff"]["label"] not in labels and C.CALENDARS["rec"]["label"] in labels
     assert C.CALENDARS["staff"]["label"] not in " ".join(h1s(at))
 
 
@@ -309,12 +310,12 @@ def test_on_duty_and_time_off_is_closed_to_staff_and_volunteers(monkeypatch, rol
 def test_the_roles_that_plan_keep_on_duty_and_time_off(monkeypatch, role):
     at = _open(monkeypatch, role, query={"cal": "staff", "day": "2026-12-15"})
     assert errors(at) == [] and at.session_state["prog_cal"] == "staff" and _qp(at, "cal") == "staff"
-    assert "prognav_staff" in {b.key for b in at.button}
+    assert C.CALENDARS["staff"]["label"] in [o.split(" · ")[0] for o in at.selectbox(key="prog_pick").options]
 
 
 def test_switching_to_a_staff_member_leaves_on_duty_and_time_off(monkeypatch, sample_snapshot):
     at = _open(monkeypatch, "Leadership", query={"day": "2026-12-15"})
-    at.button(key="prognav_staff").click().run()
+    at.selectbox(key="prog_pick").set_value("staff").run()
     assert errors(at) == [] and at.session_state["prog_cal"] == "staff"
     at.selectbox(key="view_role").set_value("Volunteer").run()
     assert errors(at) == [] and at.session_state["prog_cal"] != "staff" and _qp(at, "cal") != "staff"
