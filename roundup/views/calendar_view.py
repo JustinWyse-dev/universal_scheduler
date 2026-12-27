@@ -1074,7 +1074,8 @@ def _block_status(block: dict, ctx: ui.Context) -> tuple[readiness.Status, dict[
 def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: bool = False,
               short: bool = False) -> dict:
     """A counted block's card. `short` (Month on a phone, a seventh of its width): its marks and count alone
-    ("✕ ⚠︎ ▦ 6"); its list says the rest."""
+    ("✕ ⚠︎ ▦ 6", plain spaces, so with extra-large text the count wraps under its marks rather than end in "…");
+    its list says the rest."""
     worst, counts, conflict = _block_status(block, ctx)
     pending = sum(1 for e in block["events"] if e["status"] in C.PENDING_STATUSES)
     problems = [chip_phrase(k, counts[k]) for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if counts[k]]
@@ -1089,7 +1090,7 @@ def _fc_block(block: dict, ctx: ui.Context, dark: bool, p: dict, name_calendar: 
         title = f"{calendars.label(block['cal'])} · {title}"
     if short:
         title = " ".join(x for x in [*(MARKS[k] for k in (readiness.NO_INSTRUCTOR, readiness.NEEDS) if counts[k]),
-                                     CONFLICT_MARK if conflict else "", f"▦{ui.NBSP}{len(block['events'])}"] if x)
+                                     CONFLICT_MARK if conflict else "", f"▦ {len(block['events'])}"] if x)
     fmt = "%Y-%m-%d" if block.get("all_day") else "%Y-%m-%dT%H:%M:%S"
     loud = worst.applies and worst.problem
     classes = ["rb-confirmed", f"rb-cal-{block['cal']}", "rb-group", f"rb-st-{worst.key}" if loud else "rb-st-none"]
@@ -1127,7 +1128,9 @@ def fix_chips(view: str, records: list[dict], ctx: ui.Context, dark: bool,
         bid = f"day-{d:%Y%m%d}"
         blocks[bid] = {"id": bid, "cal": "other", "start": pd.Timestamp(d), "end": pd.Timestamp(d) + pd.Timedelta(days=1),
                        "events": evs, "all_day": True, "day": True, "label": f"{len(evs)} to fix"}
-        words = f"{MARKS[kind]}{ui.NBSP}{len(evs)}" if phone and view == "Month" else f"{MARKS[kind]} {len(evs)} to fix"
+        # A phone's seventh with extra-large text holds "✕" but not always "✕ 12": the count may wrap under its mark
+        # (a plain space), never end in "…".
+        words = f"{MARKS[kind]} {len(evs)}" if phone and view == "Month" else f"{MARKS[kind]} {len(evs)} to fix"
         out.append({"id": bid, "title": words, "start": d.isoformat(),
                     "end": (d + timedelta(days=1)).isoformat(), "allDay": True, "backgroundColor": c["fill"],
                     "borderColor": c["border"], "textColor": c["text"],

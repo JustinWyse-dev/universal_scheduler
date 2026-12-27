@@ -322,13 +322,14 @@ def test_a_phones_month_says_marks_alone_where_a_seventh_holds_no_word():
     assert "Archery" in cv._fc_event(ev(), FakeCtx(), False, ui.LIGHT, "Month")["title"]  # a computer keeps the words
     ctx = FakeCtx()
     chips, _ = cv.fix_chips("Month", [ev(**NOBODY), ev("e2", **NOBODY)], ctx, False, ui.LIGHT, phone=True)
-    assert [c["title"] for c in chips] == [f"{readiness.ICONS[NO_INSTRUCTOR]}{ui.NBSP}2"]
+    # Plain spaces: with extra-large text a seventh of 375 px held the mark, not "✕ 12" (layout_check: "✕ 1…").
+    assert [c["title"] for c in chips] == [f"{readiness.ICONS[NO_INSTRUCTOR]} 2"]
     wide, _ = cv.fix_chips("Month", [ev(**NOBODY)], ctx, False, ui.LIGHT)
     assert wide[0]["title"].endswith("1 to fix")
     block = {"id": "grp-1", "cal": "ski", "start": TUE, "end": TUE + pd.Timedelta(hours=2),
              "events": [ev("a"), ev("b", **NOBODY), ev("c")]}
     assert cv._fc_block(block, ctx, False, ui.LIGHT, short=True)["title"] == \
-        f"{readiness.ICONS[NO_INSTRUCTOR]} ▦{ui.NBSP}3"
+        f"{readiness.ICONS[NO_INSTRUCTOR]} ▦ 3"
 
 
 def test_months_first_day_names_its_month_short_and_a_phone_only_the_number(monkeypatch):
