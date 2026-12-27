@@ -108,11 +108,11 @@ def test_when_opens_in_place_and_publish_moves_the_card_with_the_mark(monkeypatc
     start = pd.Timestamp(ev["start"])
     later = (start + pd.Timedelta(hours=1)).time()
     end = (pd.Timestamp(ev["end"]) + pd.Timedelta(hours=1)).time()
-    box.selectbox(key=edit.wkey(ev["event_id"], "in", "to")).set_value(end).run()
-    [box] = _dialogs(at)
+    # Moving From moves To with it (cp2 #28): the booking keeps its length.
     box.selectbox(key=edit.wkey(ev["event_id"], "in", "from")).set_value(later).run()
     assert errors(at) == []
     [box] = _dialogs(at)
+    assert box.selectbox(key=edit.wkey(ev["event_id"], "in", "to")).value == end
     said = " ".join(m.value for m in box.markdown)
     assert "What it would break" in said
     pub = [b for b in box.button if b.label == "Publish"]
