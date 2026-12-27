@@ -1,5 +1,5 @@
 {
- "totalSize": 81,
+ "totalSize": 93,
  "done": true,
  "records": [
   {
@@ -873,6 +873,342 @@
   {
    "attributes": {
     "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000032"
+   },
+   "Id": "a0RS00000000000032",
+   "Name": "R-S00032",
+   "B25__Start_Date__c": "2026-12-07T00:00:00Z",
+   "B25__End_Date__c": "2026-12-09T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 301 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 1.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000033"
+   },
+   "Id": "a0RS00000000000033",
+   "Name": "R-S00033",
+   "B25__Start_Date__c": "2026-12-08T00:00:00Z",
+   "B25__End_Date__c": "2026-12-10T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 302 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000034"
+   },
+   "Id": "a0RS00000000000034",
+   "Name": "R-S00034",
+   "B25__Start_Date__c": "2026-12-14T00:00:00Z",
+   "B25__End_Date__c": "2026-12-16T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 205 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000035"
+   },
+   "Id": "a0RS00000000000035",
+   "Name": "R-S00035",
+   "B25__Start_Date__c": "2026-12-15T00:00:00Z",
+   "B25__End_Date__c": "2026-12-18T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 206 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 1.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000036"
+   },
+   "Id": "a0RS00000000000036",
+   "Name": "R-S00036",
+   "B25__Start_Date__c": "2026-12-16T00:00:00Z",
+   "B25__End_Date__c": "2026-12-19T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Hold"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 303 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000037"
+   },
+   "Id": "a0RS00000000000037",
+   "Name": "R-S00037",
+   "B25__Start_Date__c": "2026-12-18T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 207 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Non-Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000038"
+   },
+   "Id": "a0RS00000000000038",
+   "Name": "R-S00038",
+   "B25__Start_Date__c": "2026-12-17T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 101 - 2 Twin (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000039"
+   },
+   "Id": "a0RS00000000000039",
+   "Name": "R-S00039",
+   "B25__Start_Date__c": "2026-12-17T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 102 - 2 Twin (Roll-in) (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000040"
+   },
+   "Id": "a0RS00000000000040",
+   "Name": "R-S00040",
+   "B25__Start_Date__c": "2026-12-17T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 103 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000041"
+   },
+   "Id": "a0RS00000000000041",
+   "Name": "R-S00041",
+   "B25__Start_Date__c": "2026-12-17T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 106 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000042"
+   },
+   "Id": "a0RS00000000000042",
+   "Name": "R-S00042",
+   "B25__Start_Date__c": "2026-12-17T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 107 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
+    "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RS00000000000043"
+   },
+   "Id": "a0RS00000000000043",
+   "Name": "R-S00043",
+   "B25__Start_Date__c": "2026-12-17T00:00:00Z",
+   "B25__End_Date__c": "2026-12-20T00:00:00Z",
+   "B25__Reservation_Type__r": {
+    "Name": "Lodge Room"
+   },
+   "B25__Status__r": {
+    "Name": "Confirmed"
+   },
+   "B25__Resource__r": {
+    "Name": "Room 108 - Queen (Lodge, National Ability Center)",
+    "B25__Resource_Type__r": {
+     "Name": "Lodge Room"
+    }
+   },
+   "Number_Of_Guests__c": 2.0,
+   "Type__c": "Program",
+   "LastModifiedDate": "2026-12-04T12:00:00Z",
+   "_roundup_extra": {
+    "number_of_rooms": "1"
+   }
+  },
+  {
+   "attributes": {
+    "type": "B25__Reservation__c",
     "url": "/services/data/v64.0/sobjects/B25__Reservation__c/a0RE00000000000001"
    },
    "Id": "a0RE00000000000001",
@@ -954,7 +1290,7 @@
    "B25__Start_Date__c": "2026-12-08",
    "B25__End_Date__c": "2026-12-08",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -1016,7 +1352,7 @@
    "B25__Start_Date__c": "2026-12-08",
    "B25__End_Date__c": "2026-12-08",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1109,7 +1445,7 @@
    "B25__Start_Date__c": "2026-12-09",
    "B25__End_Date__c": "2026-12-09",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1140,7 +1476,7 @@
    "B25__Start_Date__c": "2026-12-09",
    "B25__End_Date__c": "2026-12-09",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -1295,7 +1631,7 @@
    "B25__Start_Date__c": "2026-12-10",
    "B25__End_Date__c": "2026-12-10",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -1326,7 +1662,7 @@
    "B25__Start_Date__c": "2026-12-10",
    "B25__End_Date__c": "2026-12-10",
    "B25__Status__r": {
-    "Name": "Ready"
+    "Name": "Partly ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1357,7 +1693,7 @@
    "B25__Start_Date__c": "2026-12-10",
    "B25__End_Date__c": "2026-12-10",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1419,7 +1755,7 @@
    "B25__Start_Date__c": "2026-12-11",
    "B25__End_Date__c": "2026-12-11",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1450,7 +1786,7 @@
    "B25__Start_Date__c": "2026-12-11",
    "B25__End_Date__c": "2026-12-11",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -1667,7 +2003,7 @@
    "B25__Start_Date__c": "2026-12-15",
    "B25__End_Date__c": "2026-12-15",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1698,7 +2034,7 @@
    "B25__Start_Date__c": "2026-12-15",
    "B25__End_Date__c": "2026-12-15",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -1760,7 +2096,7 @@
    "B25__Start_Date__c": "2026-12-15",
    "B25__End_Date__c": "2026-12-15",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -1915,7 +2251,7 @@
    "B25__Start_Date__c": "2026-12-16",
    "B25__End_Date__c": "2026-12-16",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -2039,7 +2375,7 @@
    "B25__Start_Date__c": "2026-12-17",
    "B25__End_Date__c": "2026-12-17",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -2070,7 +2406,7 @@
    "B25__Start_Date__c": "2026-12-17",
    "B25__End_Date__c": "2026-12-17",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -2132,7 +2468,7 @@
    "B25__Start_Date__c": "2026-12-17",
    "B25__End_Date__c": "2026-12-17",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -2194,7 +2530,7 @@
    "B25__Start_Date__c": "2026-12-18",
    "B25__End_Date__c": "2026-12-18",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -2225,7 +2561,7 @@
    "B25__Start_Date__c": "2026-12-18",
    "B25__End_Date__c": "2026-12-18",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Bryce"
@@ -2256,7 +2592,7 @@
    "B25__Start_Date__c": "2026-12-18",
    "B25__End_Date__c": "2026-12-18",
    "B25__Status__r": {
-    "Name": "Ready"
+    "Name": "Partly ready"
    },
    "Instructor__r": {
     "Name": "Quinn"
@@ -2349,7 +2685,7 @@
    "B25__Start_Date__c": "2026-12-19",
    "B25__End_Date__c": "2026-12-19",
    "B25__Status__r": {
-    "Name": "Partly ready"
+    "Name": "Ready"
    },
    "Instructor__r": {
     "Name": "Juno"

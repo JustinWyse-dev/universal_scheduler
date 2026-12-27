@@ -88,7 +88,7 @@ BOARD_LINKS = {SKI: (("Ski & Snowboard on Program schedules", "ski", "day", Fals
 WORST = ("no_instructor", "need_people", "conflicts")
 _WORDS = {key: (one, many) for key, one, many in overview.PART_WORDS}
 # A segmented control while its choices fit a row or two; more (Leadership in a busy week), and a phone, a select box.
-MOST_SEGMENTS = 7
+MOST_SEGMENTS = 8
 SWITCH_HELP = ("Pick one program to see its day: its bookings and its staff. Beside each, the day's worst problem "
                "and how many: ✕ lessons that need an instructor, ! bookings that need people, ⚠︎ conflicts. Whole "
                "center shows every program at once.")

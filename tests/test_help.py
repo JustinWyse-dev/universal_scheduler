@@ -346,9 +346,11 @@ def test_is_it_free_on_the_sample_counts_only_what_show_picks(monkeypatch, sampl
         assert [str(e.value)[:300] for e in at.exception] == []
         return _texts(at)
 
-    # The sample's Dec 15: no vehicle booked, and the one resource hit is the Indoor Arena's horse limit.
+    # The sample's Dec 15: one vehicle out (the early Round Valley shuttle), and the one resource hit is the Indoor
+    # Arena's horse limit, which isn't counted here.
     text = answer(date(2026, 12, 15))
-    assert "free the whole time on Dec 15. Nothing is double-booked." in text and "on Conflicts" not in text
+    assert ("5 of 6 are free the whole time on Dec 15; for the rest, a gap in its row below is free time. "
+            "Nothing is double-booked.") in text and "on Conflicts" not in text and "to check" not in text
     # Dec 12: a bus double-booked, beside a lodge turnover and a bike pool short (neither about vehicles).
     text = answer(date(2026, 12, 12))
     assert "1 double-booking to fix, below." in text and "other thing" not in text
@@ -369,9 +371,9 @@ def test_staff_hours_with_nobody_in_my_programs_points_to_my_programs(monkeypatc
     monkeypatch.setenv("ROUNDUP_TEST_PAGE", "staff")
     at = AppTest.from_file(RUNNER, default_timeout=120)
     at.session_state["view_role"] = "Program manager"
-    at.session_state[ui.MY_PROGRAMS_KEY] = ["Competition"]  # no staff on the sample's calendars
+    at.session_state[ui.MY_PROGRAMS_KEY] = ["Moab Rafting"]  # no staff on the sample's calendars
     at.run()
     assert [str(e.value)[:300] for e in at.exception] == []
-    assert "Nobody on the shared calendars works in Competition" in _texts(at)
+    assert "Nobody on the shared calendars works in Moab Rafting" in _texts(at)
     assert "My programs" in _texts(at)
     assert not [b for b in at.button if b.label == "Clear filters"]  # it would change nothing

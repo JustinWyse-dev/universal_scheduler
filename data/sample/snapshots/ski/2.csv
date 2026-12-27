@@ -166,7 +166,7 @@ taken_at,date,half,kind,title,instructor,volunteers,location,status,notes,booked
 2026-12-07T07:00:00,2026-12-12,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
 2026-12-07T07:00:00,2026-12-12,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-12
 2026-12-07T07:00:00,2026-12-12,AM,program,Team Flyers,Banks Corduroy,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-12
-2026-12-07T07:00:00,2026-12-12,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-12
+2026-12-07T07:00:00,2026-12-12,AM,program,Team Flyers,Edge Traverse,Reed Sleet; Rio Windcrust; Sable Frostline; Sol Driftway,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-12
 2026-12-07T07:00:00,2026-12-12,PM,program,Howlers,Banks Corduroy,Moss Icefall,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sat 2026-12-12
 2026-12-07T07:00:00,2026-12-12,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-12
 2026-12-07T07:00:00,2026-12-12,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-12
@@ -201,7 +201,7 @@ taken_at,date,half,kind,title,instructor,volunteers,location,status,notes,booked
 2026-12-07T07:00:00,2026-12-13,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
 2026-12-07T07:00:00,2026-12-13,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-13
 2026-12-07T07:00:00,2026-12-13,AM,program,Team Flyers,Dune Gondola,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-13
-2026-12-07T07:00:00,2026-12-13,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-13
+2026-12-07T07:00:00,2026-12-13,AM,program,Team Flyers,Edge Traverse,Tavi Snowmelt; Uma Icicle; Wynn Whiteout; Zara Spindrift,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-13
 2026-12-07T07:00:00,2026-12-13,PM,program,Howlers,Dune Gondola,Moss Icefall,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sun 2026-12-13
 2026-12-07T07:00:00,2026-12-13,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-13
 2026-12-07T07:00:00,2026-12-13,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-13
@@ -380,7 +380,7 @@ taken_at,date,half,kind,title,instructor,volunteers,location,status,notes,booked
 2026-12-07T07:00:00,2026-12-19,PM,shift,,Isle Sitzmark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
 2026-12-07T07:00:00,2026-12-19,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sat 2026-12-19
 2026-12-07T07:00:00,2026-12-19,AM,program,Team Flyers,Banks Corduroy,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-19
-2026-12-07T07:00:00,2026-12-19,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-19
+2026-12-07T07:00:00,2026-12-19,AM,program,Team Flyers,Edge Traverse,Reed Sleet; Rio Windcrust; Sable Frostline; Sol Driftway,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sat 2026-12-19
 2026-12-07T07:00:00,2026-12-19,PM,program,Howlers,Banks Corduroy,Lark Snowfield,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sat 2026-12-19
 2026-12-07T07:00:00,2026-12-19,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-19
 2026-12-07T07:00:00,2026-12-19,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sat 2026-12-19
@@ -414,7 +414,7 @@ taken_at,date,half,kind,title,instructor,volunteers,location,status,notes,booked
 2026-12-07T07:00:00,2026-12-20,PM,shift,,Haven Telemark,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
 2026-12-07T07:00:00,2026-12-20,DAY,banner,Session 1,,,McGrath Mountain Center,confirmed,,,,,,,,,,,,,Sun 2026-12-20
 2026-12-07T07:00:00,2026-12-20,AM,program,Team Flyers,Dune Gondola,Lark Snowfield,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-20
-2026-12-07T07:00:00,2026-12-20,AM,program,Team Flyers,Edge Traverse,,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-20
+2026-12-07T07:00:00,2026-12-20,AM,program,Team Flyers,Edge Traverse,Tavi Snowmelt; Uma Icicle; Wynn Whiteout; Zara Spindrift,McGrath Mountain Center,confirmed,,8,,,,,,,,,,,Sun 2026-12-20
 2026-12-07T07:00:00,2026-12-20,PM,program,Howlers,Dune Gondola,Lark Snowfield,McGrath Mountain Center,confirmed,,6,,,,,,,,,,,Sun 2026-12-20
 2026-12-07T07:00:00,2026-12-20,DAY,flex,Flex (on call),Bluebird Hardpack,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-20
 2026-12-07T07:00:00,2026-12-20,DAY,flex,Flex (on call),Flurry Sastrugi,,McGrath Mountain Center,confirmed,Listed under FLEX with nothing assigned: free to cover.,,,,,,,,,,,,Sun 2026-12-20

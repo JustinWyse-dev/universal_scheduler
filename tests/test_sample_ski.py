@@ -175,8 +175,11 @@ def test_lessons_with_no_instructor_and_a_day_short_only_of_volunteers(s, week):
 
 def test_one_volunteer_has_nothing_in_the_second_week(s):
     """The sheet's 14 days put both teams on both weekends; the second week Lark helps both, so Moss (the Howlers'
-    volunteer the first week) has nothing that week: a volunteer's empty week for My schedule and Home."""
-    volunteers = {f"{f} {l}" for f, l in zip(sample_data.VOL_FIRST, sample_data.VOL_LAST)}
+    volunteer the first week) has nothing that week: a volunteer's empty week for My schedule and Home. The eight
+    MORE_VOLUNTEERS help on the weekend Team Flyers rows both weeks."""
+    volunteers = {f"{f} {l}" for f, l in zip(sample_data.VOL_FIRST, sample_data.VOL_LAST)} | set(
+        sample_data.MORE_VOLUNTEERS)
+    assert len(volunteers) == 14
 
     def helping(week: int) -> set[str]:
         rows = s.sheet[s.sheet["date"].isin(_days(week)) & (s.sheet["status"] != "cancelled")]

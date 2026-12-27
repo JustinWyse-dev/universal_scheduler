@@ -110,6 +110,38 @@ NOT_STAFFED = "NOT STAFFED: needs an instructor"
 DECLINED_OFFER = "Waitlist/Request \u2013 Cancelled"  # skischema.NOT_BELONG_STATUSES' declined offer (an en dash)
 # Invented horses for the Equestrian session sheet.
 SAMPLE_HORSES = ["Biscuit", "Comet", "Pepper", "Dusty", "Clover", "Bramble", "Nugget", "Sparrow"]
+# Filling the template weeks (Generator._fill_template_weeks, then the rows after it): a busy, mostly-ready week.
+# Every row here comes after every earlier one and draws no random numbers, so nothing made before moves.
+# Recreation and Adventure programs a day (Mon 0 … Sat 5), counting the ones already there, and the codes tried.
+FILL_TARGET = {0: 7, 1: 8, 2: 8, 3: 8, 4: 8, 5: 7}
+FILL_CODES = {0: ("SS", "IC", "PB", "NS", "AR", "TB"), 1: ("IC", "NS", "FTB", "TB", "SS", "AR"),
+              2: ("NS", "IC", "SS", "CY", "TB", "FTB"), 3: ("SS", "TB", "PB", "NS", "IC", "AR"),
+              4: ("IC", "FTB", "PB", "NS", "TB", "AR"), 5: ("NS", "SS", "IC", "AR", "MTB", "TB")}
+FILL_HOURS = 41 - 4  # an instructor's weekly limit (staff_overrides), less a margin
+# Day groups the fill rows name in turn (invented, none sharing a word with another group), and individual lessons'
+# participants (invented, none in FIRST or LAST; shown as initials, MASK_PARTICIPANT_NAMES).
+MORE_GROUPS = ["Sample Senior Center", "Sample Public Library Teens", "Sample Parks Department Adults",
+               "Sample Peer Mentor Program", "Sample Caregiver Resource Network", "Sample Inclusive PE Class",
+               "Sample Neighborhood Health Collaborative", "Sample Newcomers Society"]
+LESSON_PEOPLE = ["Bay Thornbury", "Cleo Ashgrove", "Dell Fairbank", "Ezra Millbrook", "Gray Stonefield",
+                 "Ivy Larchmont", "Jude Elmhurst", "Lux Fernwood"]
+# The second template week's overnight group (OVERNIGHT stays as it is: editing it would move everything after it).
+WEEK_B_GROUP = "Sample Hometown Heroes Getaway"
+# Ski volunteers on the weekend Team Flyers rows (the ski sheet only, never staff_overrides.csv): Saturday's four,
+# then Sunday's, in both template weeks. Their first names sort after VOL_FIRST's.
+MORE_VOLUNTEERS = ["Reed Sleet", "Rio Windcrust", "Sable Frostline", "Sol Driftway", "Tavi Snowmelt", "Uma Icicle",
+                   "Wynn Whiteout", "Zara Spindrift"]
+# Lodge stays added after every other (room, first night and checkout as days from the anchor, status, kind, guests):
+# rooms most nights of both template weeks, none crossing from one week into the next, and the week-B group's six.
+MORE_STAYS = [("Room 301 - Queen", 0, 2, "Confirmed", "Non-Program", 1),
+              ("Room 302 - Queen", 1, 3, "Confirmed", "Non-Program", 2),
+              ("Room 205 - Queen", 7, 9, "Confirmed", "Non-Program", 2),
+              ("Room 206 - Queen", 8, 11, "Confirmed", "Non-Program", 1),
+              ("Room 303 - Queen", 9, 12, "Hold", "Non-Program", 2),
+              ("Room 207 - Queen", 11, 13, "Confirmed", "Non-Program", 2),
+              *[(room, 10, 13, "Confirmed", "Program", 2) for room in (
+                  "Room 101 - 2 Twin", "Room 102 - 2 Twin (Roll-in)", "Room 103 - Queen", "Room 106 - Queen",
+                  "Room 107 - Queen", "Room 108 - Queen")]]
 
 
 @dataclass
@@ -175,6 +207,13 @@ class Generator:
         self.n = 0
         self._ski: SkiSample | None = None  # the ski sheet and what is planted with it, made once (ski_sample)
         self.late = 0  # Outlook rows added last, since W3 (_outlook_frame puts them in without moving the others)
+        # What filling the template weeks adds (tests/test_sample_shape.py finds them by these): the fill rows' and
+        # the other new Outlook rows' event ids, and the lodge stays' and offerings' names and ids.
+        self.fill_ids: list[str] = []
+        self.more_ids: list[str] = []
+        self.more_stays: list[str] = []
+        self.more_offerings: list[str] = []
+        self._visits: list[dict] | None = None  # the school district's visits, read once by the fill
         self._make_people()
 
     # ----- people -------------------------------------------------------
@@ -197,6 +236,9 @@ class Generator:
                          + self.interns + self.camps_staff + self.ski)
         # Names no one above has (taking them draws no random numbers).
         self.spare_names = list(it)
+        # Two Competition coaches, last on the staff list ([0] is sample_data's COACH coordinator).
+        self.coaches = [Person(*self.spare_names[i], "Competition", "instructor") for i in (1, 2)]
+        self.everyone = self.everyone + self.coaches
         # Each instructor works four fixed weekdays (Mon=0 … Sat=5).
         self.workdays = {p.email: {(i + k) % 6 for k in range(4)} for i, p in enumerate(self.rec)}
 
@@ -339,6 +381,231 @@ class Generator:
         self._equestrian_calendar()
         self._ski_team_elsewhere()
         self._closures()
+        self._week_b_group()
+        self._competition_training()
+        self._teen_night()
+        self._more_trips()
+        self._fill_template_weeks()
+
+    # ----- filling the template weeks: every row after every earlier one (`late`), no random numbers -----
+    def _late(self, cal, subject, start, end, **kw) -> None:
+        """An Outlook row added after every earlier one (`late`), its id kept in more_ids."""
+        self.add(cal, subject, start, end, **kw)
+        self.late += 1
+        self.more_ids.append(f"SAMPLE{self.n:05d}")
+
+    def _week_b_group(self):
+        """The second template week's overnight group, Thursday to Sunday morning, as _overnight_groups writes the
+        first one's: its stay, a group facilitator on each morning and evening, an evening program each night and
+        the bus there. Its lodge rooms (MORE_STAYS) and its Big Picture row match (six rooms both sides)."""
+        first = self.anchor + timedelta(days=10)
+        last = first + timedelta(days=2)
+        self._late("customschedule", WEEK_B_GROUP, datetime.combine(first, time()),
+                   datetime.combine(last + timedelta(days=1), time()), all_day=True, categories=["Groups"])
+        day = first
+        while day <= last:
+            am, pm = self.gfs[0], self.gfs[1 + (day.toordinal() % 2)]
+            self._late("customschedule", f"GF - {WEEK_B_GROUP}", datetime.combine(day, time(7, 30)),
+                       datetime.combine(day, time(15, 30)), people=[am], categories=[am.first])
+            self._late("customschedule", f"GF - {WEEK_B_GROUP}", datetime.combine(day, time(13, 0)),
+                       datetime.combine(day, time(21, 0)), people=[pm], categories=[pm.first])
+            if self.program("customschedule", "IC" if day == first else "AR", day, EVE, WEEK_B_GROUP, people=[pm]):
+                self.late += 1
+                self.more_ids.append(f"SAMPLE{self.n:05d}")
+            day += timedelta(days=1)
+        self._late("vehicleschedule", f"B05- Groups transport {WEEK_B_GROUP}", datetime.combine(first, time(9, 0)),
+                   datetime.combine(first, time(12, 0)), vehicles=["B05"])
+
+    def _competition_training(self):
+        """The Competition coaches' para alpine gate training, Monday, Wednesday and Friday mornings at the
+        mountain in both template weeks (on the Adventure Schedule; "Comp team" in the subject says whose)."""
+        for offset in range(14):
+            day = self.anchor + timedelta(days=offset)
+            if day.weekday() in (0, 2, 4):
+                self._late("adventureschedule", "Comp team - Sample Para Alpine Gate Training",
+                           datetime.combine(day, time(8, 30)), datetime.combine(day, time(12, 0)),
+                           people=self.coaches, location="Park City Mountain Village")
+
+    def _teen_night(self):
+        """Camps' Friday Teen Night, both camps staff, in both template weeks."""
+        for week in range(2):
+            fri = self._weekday(7 * week, 4)
+            self._late("camps", "PC ALL - Friday Teen Night", datetime.combine(fri, time(17, 30)),
+                       datetime.combine(fri, time(19, 30)), people=self.camps_staff)
+
+    def _more_trips(self):
+        """An early Round Valley shuttle (Tuesday and Thursday) and a Friday day-program pickup, both template weeks.
+        Each ends by 9:00 AM, before the morning groups: the store seed's van draft puts the week's first trip that
+        overlaps a group on that group (sample_store), and it must stay where it is (V12 in the committed seed, none
+        in a seed planted on an A week)."""
+        for offset in range(14):
+            day = self.anchor + timedelta(days=offset)
+            if day.weekday() in (1, 3):
+                self._late("vehicleschedule", "V07- Round Valley shuttle", datetime.combine(day, time(7, 15)),
+                           datetime.combine(day, time(8, 45)), vehicles=["V07"])
+            if day.weekday() == 4:
+                self._late("vehicleschedule", "B02- Sample Adult Day Program pickup", datetime.combine(day, time(8, 0)),
+                           datetime.combine(day, time(9, 0)), vehicles=["B02"])
+
+    @staticmethod
+    def _code_of(subject: str) -> str:
+        """'HOLD - AR - Sample Group' -> 'AR' (the program code a subject leads with, if any)."""
+        for part in subject.split(" - "):
+            if part.strip() in C.PROGRAMS:
+                return part.strip()
+        return ""
+
+    def _rec_programs(self, day: date) -> int:
+        """Recreation and Adventure programs on the Adventure Schedule that day."""
+        found = 0
+        for r in self.rows:
+            if (r["calendar"] == "adventureschedule" and not r["all_day"] and not r["cancelled"]
+                    and r["start"][:10] == day.isoformat()
+                    and C.PROGRAM_DEPARTMENTS.get(self._code_of(r["subject"])) in ("Recreation", "Adventure")):
+                found += 1
+        return found
+
+    def _others_in(self, day: date, block: dict) -> list[str]:
+        """Programs in a block that aren't Outlook program rows, each one program (its codes): the school district's
+        visits that day (not cancelled) and the Salesforce class with no calendar entry (portal's extra Pickleball)."""
+        out = []
+        bs, be = datetime.combine(day, block["start"]), datetime.combine(day, block["end"])
+        if self._visits is None:
+            self._visits = self.school_district().to_dict("records")
+        for v in self._visits:
+            if v["date"] != day.isoformat() or v["status"] == "cancelled" or not v["start"]:
+                continue
+            vs, ve = (datetime.combine(day, datetime.strptime(v[k], "%I:%M%p").time()) for k in ("start", "end"))
+            codes = [c for c in school.codes_for(v["programs"]) if c in C.BLOCK_CAP_CODES]
+            if codes and vs < be and bs < ve:
+                out.append("/".join(codes))
+        if day == self.anchor + timedelta(days=2) and block is B2:
+            out.append("PB")
+        return out
+
+    def _room_free(self, room: str, start: datetime, end: datetime) -> bool:
+        for r in self.rows:
+            if r["all_day"] or r["cancelled"] or room not in r["location"].split("; "):
+                continue
+            s, e = (datetime.strptime(r[k], "%Y-%m-%dT%H:%M:%S") for k in ("start", "end"))
+            if s < end and start < e:
+                return False
+        return True
+
+    def _week_hours(self, person: Person, day: date) -> float:
+        """Hours `person` is booked the week of `day` (Monday to Sunday), overlaps counted once."""
+        monday = datetime.combine(day - timedelta(days=day.weekday()), time())
+        spans = sorted((max(s, monday), min(e, monday + timedelta(days=7))) for s, e in self.busy[person.email]
+                       if s < monday + timedelta(days=7) and monday < e)
+        total, cur_s, cur_e = 0.0, None, None
+        for s, e in spans:
+            if cur_e is None or s > cur_e:
+                if cur_e is not None:
+                    total += (cur_e - cur_s).total_seconds()
+                cur_s, cur_e = s, e
+            else:
+                cur_e = max(cur_e, e)
+        if cur_e is not None:
+            total += (cur_e - cur_s).total_seconds()
+        return total / 3600
+
+    def _seed_lone(self, person: Person, day: date) -> bool:
+        """On the second Wednesday, someone whose only row that day is one they work alone: the store seed gives the
+        first such Recreation instructor time off that day (sample_store), so the fill leaves them as they are."""
+        if day != self.anchor + timedelta(days=9):
+            return False
+        theirs = [r for r in self.rows if not r["all_day"] and r["start"][:10] == day.isoformat()
+                  and person.email in r["attendees"]]
+        return len(theirs) == 1 and len(json.loads(theirs[0]["attendees"])) == 1
+
+    def _fill_staff(self, day: date, start: datetime, end: datetime, n: int) -> list[Person]:
+        """`n` Recreation and Adventure instructors for a fill row: on one of their workdays, free for all of it with
+        setup, fewer than three rows that day and under FILL_HOURS that week with it; fewest hours first, then name."""
+        hours = (end - start).total_seconds() / 3600
+        options = []
+        for p in self.rec:
+            if self._seed_lone(p, day):
+                continue
+            rows_today = sum(1 for s, _ in self.busy[p.email] if s.date() == day)
+            week = self._week_hours(p, day)
+            if (day.weekday() in self.workdays[p.email] and self.free(p, start, end) and rows_today < 3
+                    and week + hours <= FILL_HOURS):
+                options.append((week, p.name, p))
+        options.sort(key=lambda o: o[:2])
+        return [p for _, _, p in options[:n]] if len(options) >= n else []
+
+    def _fill_one(self, day: date, block: dict, code: str, ftb_days: set) -> bool:
+        """One fill row in `block` with `code`, if it breaks no rule (see _fill_template_weeks)."""
+        key = (day, block["label"])
+        others = self._others_in(day, block)
+        here = set(self.block_use[key]) | {c for o in others for c in o.split("/")}
+        if len(self.block_use[key]) + len(others) >= C.MAX_PROGRAMS_PER_BLOCK["Winter"] or code in here:
+            return False
+        offset = (day - self.anchor).days
+        if (code == "AR" and offset == 3) or (code in ("AR", "PB") and offset == 9):
+            return False  # the planted room closures: MPR2 the first Thursday, MPR2 and MPR3 the second Wednesday
+        if {code} | here >= {"CY", "MTB"}:
+            return False  # the bikes are shared (bike_sharing)
+        if code == "FTB" and day in ftb_days:
+            return False  # one fat-bike group a day (the pool of six)
+        prog = C.PROGRAMS[code]
+        start = datetime.combine(day, block["start"]) - timedelta(minutes=prog["before"])
+        end = datetime.combine(day, block["end"]) + timedelta(minutes=prog["after"])
+        if prog["room"] and not self._room_free(prog["room"], start, end):
+            return False
+        lesson = block in (B5, B7)
+        if lesson and code == "TB":
+            return False  # team building is for groups, never a lesson for one
+        staff = self._fill_staff(day, start, end, 1 if lesson else 2)
+        if not staff:
+            return False
+        if lesson:
+            rest = LESSON_PEOPLE[self._fill_lessons % len(LESSON_PEOPLE)]
+            self._fill_lessons += 1
+        else:
+            rest = MORE_GROUPS[self._fill_groups % len(MORE_GROUPS)]
+            self._fill_groups += 1
+        if not self.program("adventureschedule", code, day, block, rest, people=staff, check=True):
+            return False
+        self.late += 1
+        self.fill_ids.append(f"SAMPLE{self.n:05d}")
+        if code == "FTB":
+            ftb_days.add(day)
+        return True
+
+    def _fill_template_weeks(self):
+        """Recreation and Adventure on every day of both template weeks but Sunday, to FILL_TARGET programs a day
+        (those already there counted): each pass tries that weekday's FILL_CODES in order, each in the first block
+        it fits (B1, B2, B4, then lessons in B5 and B7), until the day has its programs or nothing more fits.
+
+        A row fits when it raises no rule: the block holds fewer than its winter limit (the school district's visits
+        and the Salesforce class with no calendar entry counted), its program isn't there yet (nor its session), its
+        room is free, the planted room closures and the shared bikes are left alone, one fat-bike group a day, and
+        instructors free for all of it (FILL_HOURS, _fill_staff). Day groups name MORE_GROUPS in turn with two
+        instructors, lessons LESSON_PEOPLE with one (never team building). On Saturdays the morning blocks are left alone: the Saturday
+        bus to sled hockey (8:00 to 10:45) would otherwise overlap a group, and the store seed's van draft would land
+        on it. The second Wednesday keeps the store seed's plants where they are: its 9:00 group carries the van
+        draft, and whoever teaches a lesson alone as their only work that day may be the one given time off
+        (_seed_lone). Draws no random numbers; each row is added last (`late`) and kept in fill_ids."""
+        self._fill_groups = self._fill_lessons = 0
+        ftb_days = {date.fromisoformat(r["start"][:10]) for r in self.rows
+                    if self._code_of(r["subject"]) == "FTB" and not r["all_day"]}
+        for offset in range(14):
+            day = self.anchor + timedelta(days=offset)
+            wd = day.weekday()
+            if wd == 6:
+                continue
+            blocks = (B4, B5, B7) if wd == 5 else (B1, B2, B4, B5, B7)
+            if day == self.anchor + timedelta(days=9):
+                blocks = blocks[1:]  # the seed's van draft goes on the 9:00 group that day (sample_store)
+            added = True
+            while added and self._rec_programs(day) < FILL_TARGET[wd]:
+                added = False
+                for code in FILL_CODES[wd]:
+                    if self._rec_programs(day) >= FILL_TARGET[wd]:
+                        break
+                    if any(self._fill_one(day, block, code, ftb_days) for block in blocks):
+                        added = True
 
     def _closures(self):
         """Planted for closed-is-closed: MPR2 closed all day on the first Thursday (floor refinishing), so the
@@ -683,6 +950,20 @@ class Generator:
         extra_day = self.anchor + timedelta(days=2)
         offering(extra_day.isoformat(), "10:30:00.000Z", "AM", "Pickleball - Winter Session 1", "Non-Equipment",
                  C.ORG_NAME, "Recreation", 8, 4, minutes=75)
+        # Added after every other (no random numbers): Community classes and the Competition race team's training in
+        # both template weeks, each with a booked count worked out from its day. No name holds a program's name.
+        self.more_offerings = []
+        more = [("Sample Adaptive Yoga", (1, 3), "17:30", 60, 12, 6, 11, C.ORG_NAME, "Community"),
+                ("Sample Family Winter Morning", (5,), "10:00", 120, 16, 9, 15, C.ORG_NAME, "Community"),
+                ("Sample XC Race Team Training", (0, 2), "15:30", 120, 10, 5, 9, "Round Valley", "Competition")]
+        for offset in range(14):
+            day = self.anchor + timedelta(days=offset)
+            for name, days, clock, minutes, cap, low, high, place, program in more:
+                if day.weekday() in days:
+                    booked = min(high, max(low, cap - 1 - day.day % (cap // 2)))
+                    offering(day.isoformat(), f"{clock}:00.000Z", "AM" if clock < "12" else "PM", name,
+                             "Non-Equipment", place, program, cap, booked, minutes=minutes)
+                    self.more_offerings.append(rows[-1]["id"])
         return pd.DataFrame(rows, columns=metabase.PORTAL_COLUMNS)
 
     def lodge(self) -> pd.DataFrame:
@@ -703,6 +984,8 @@ class Generator:
             # GoMeddo), so 26 rooms turn that day: more than housekeeping's 25 before check-in (lodge_turnover).
             *[(f"Room {n} - Queen", 4, 5, "Confirmed", "Non-Program", 2)
               for n in (*range(106, 111), *range(205, 211), *range(301, 311))],
+            # Last (so every earlier stay keeps its name): stays most nights, and the week-B group's rooms.
+            *MORE_STAYS,
         ]):
             rows.append({
                 "name": f"R-S{i + 1:05d}", "b_25_start_date_c": f"{self.anchor + timedelta(days=s)}T00:00:00Z",
@@ -711,6 +994,7 @@ class Generator:
                 "number_of_rooms": 1, "number_of_guests_c": guests, "type_c": kind,
                 "last_modified_date": f"{self.anchor - timedelta(days=3)}T12:00:00Z",
             })
+        self.more_stays = [r["name"] for r in rows[len(rows) - len(MORE_STAYS):]]
         return pd.DataFrame(rows, columns=metabase.LODGE_COLUMNS)
 
     def group_estimates(self) -> pd.DataFrame:
@@ -750,6 +1034,8 @@ class Generator:
         if not est.empty:
             e = est.iloc[0]
             rows.append((e["day"], e["day"], e["group_name"], int(e["exp_people"]) + 4, None, "Day groups"))
+        # The second template week's overnight group, after the rows above (so each keeps its row): it matches.
+        rows.append((a + timedelta(days=10), a + timedelta(days=13), WEEK_B_GROUP, 12, 6, "Groups"))
         out = [{"first_day": f.isoformat(), "last_day": l.isoformat(), "group": g,
                 "kind": "overnight" if l > f or rooms else "day", "people": str(n), "lodge_rooms": str(rooms or ""),
                 "sheet": sheet, "row": i + 2} for i, (f, l, g, n, rooms, sheet) in enumerate(rows)]
@@ -865,7 +1151,9 @@ class Generator:
         _equestrian_calendar).
 
         Planted for the Equestrian page: a private with volunteers asked for but no rider yet, a lesson
-        whose rider has no horse yet, and a group whose volunteer time doesn't cover it. Lessons sit
+        whose rider has no horse yet, and a group whose volunteer time doesn't cover it. Most lessons have their
+        volunteers: short are one private on days 1, 3, 5, 9 and 11, the Wednesday and Friday group lessons, the EAL
+        group and the Recovery Center group. Lessons sit
         after the EAL block, Tuesday to Friday for the Equestrian team (Saturdays are a third
         instructor's), so the team keeps two days off and no rule flags anything new.
         """
@@ -918,14 +1206,16 @@ class Generator:
                     open_spot = offset == 2 and n == 0
                     no_horse = offset == 3 and n == 1
                     roles = ["Leader"] + (["Sidewalker"] if n % 2 else [])
-                    filled = len(roles) if n % 3 == 0 else (1 if n % 3 == 1 else 0)
+                    # Most have their volunteers; one a day is a volunteer short on days 1, 3, 5, 9 and 11.
+                    filled = len(roles) - 1 if n % 2 and n == offset % 4 else len(roles)
                     title = "Private lesson · open" if open_spot else f"Private lesson · {rider()}"
                     row(day, s, e, "private", title, teach=[who], horses=[] if open_spot or no_horse else [horses[n]],
                         riders=0 if open_spot else 1, roles=roles, filled=filled)
             if wd != 5:
                 n = rng.choice((2, 3))
                 row(day, time(17, 0), time(18, 20), "group lesson", f"Group lesson · {n} riders", teach=[team[wd % 2]],
-                    horses=horses[4:4 + n], riders=n, roles=["Leader"] * n + ["Sidewalker"], filled=n - 1)
+                    horses=horses[4:4 + n], riders=n, roles=["Leader"] * n + ["Sidewalker"],
+                    filled=n - 1 if wd in (2, 4) else n + 1)  # short on Wednesdays and Fridays
             if offset == 8:
                 # Planted: a busy 5 PM. A second group lesson and a private booked with nobody to teach it:
                 # more horses than the indoor arena holds, and more lessons than instructors.
@@ -1119,7 +1409,9 @@ class _SkiPlanter:
             if weekend:
                 row(day, "DAY", "banner", "Session 1")
                 row(day, "AM", "program", "Team Flyers", crew[0], [volunteers[0]], booked=8)
-                row(day, "AM", "program", "Team Flyers", crew[1], booked=8)
+                # MORE_VOLUNTEERS help here (Saturday's four, Sunday's four), never drawn from `volunteers`.
+                row(day, "AM", "program", "Team Flyers", crew[1], MORE_VOLUNTEERS[4 * (day.weekday() - 5):][:4],
+                    booked=8)
                 row(day, "PM", "program", "Howlers", crew[0], [volunteers[1 if offset < 7 else 0]], booked=6)
                 busy["AM"] |= {crew[0], crew[1]}
                 busy["PM"].add(crew[0])

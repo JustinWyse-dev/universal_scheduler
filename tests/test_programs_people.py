@@ -417,8 +417,10 @@ def test_lessons_that_still_need_volunteers_are_only_those_still_to_come(monkeyp
     assert table is not None and len(table)
     assert not table["Day"].str.startswith(("Mon 12/14", "Tue 12/15")).any()  # days already over
     today = table[table["Day"].str.startswith("Wed 12/16")]
-    assert not today["Lesson"].str.startswith("3:00 PM").any()  # started
-    assert today["Lesson"].str.startswith("4:00 PM").any() and table["Day"].str.startswith("Thu 12/17").any()
+    assert not today["Lesson"].str.startswith("3:00 PM").any()  # started (a private that day is a volunteer short)
+    # Still to come: that day's 5:00 PM group lesson and Friday's lessons (Thursday's all have their volunteers).
+    assert today["Lesson"].str.startswith("5:00 PM").any() and table["Day"].str.startswith("Fri 12/18").any()
+    assert not table["Day"].str.startswith("Thu 12/17").any()
 
 
 def test_a_week_that_is_over_lists_no_lesson_and_says_why(monkeypatch):
