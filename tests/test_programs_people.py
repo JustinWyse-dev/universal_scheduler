@@ -276,7 +276,9 @@ def test_staff_and_volunteers_get_no_planners_tabs(monkeypatch, cal, hidden):
         labels = {t.label for t in at.tabs}
         assert labels and not labels & hidden, (role, labels)
     at = _open(monkeypatch, "Program manager", query={"cal": cal, "day": "2026-12-15"})
-    assert errors(at) == [] and hidden <= {t.label for t in at.tabs}
+    # The ski Calendar is drawn only once the team's Outlook calendar is connected (programs.ski_calendar_connected).
+    planners = hidden - ({"Calendar"} if cal == "ski" and not programs.ski_calendar_connected() else set())
+    assert errors(at) == [] and planners <= {t.label for t in at.tabs}
 
 
 def test_an_address_naming_a_hidden_tab_opens_the_first(monkeypatch):
@@ -285,11 +287,11 @@ def test_an_address_naming_a_hidden_tab_opens_the_first(monkeypatch):
     assert at.session_state["prog_tab_ski"] == "Day" and _qp(at, "tab") is None
     assert "Salesforce and the sheet disagree" not in _texts(at)
     assert "The Audit tab" not in _texts(at)  # the Day board's key doesn't point to a hidden tab
-    # A manager's old link opens the Audit, which took the Salesforce match tab's place (its half-day totals in it):
-    # the first tab, so the address loses its tab.
+    # A manager's old link opens the Audit, which took the Salesforce match tab's place (its half-day totals in it).
+    # A manager opens on Day, so the address keeps the Audit's tab.
     at = _open(monkeypatch, "Program manager", query={"cal": "ski", "tab": "salesforce-match", "day": "2026-12-15"})
     assert errors(at) == []
-    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") is None
+    assert at.session_state["prog_tab_ski"] == "Audit" and _qp(at, "tab") == "audit"
 
 
 # ---------------------------------------------------------------------------
@@ -377,6 +379,9 @@ def test_a_week_board_leaves_a_colleagues_time_off_out_for_a_staff_member(monkey
 # ---------------------------------------------------------------------------
 def test_the_ski_calendar_tab_says_it_isnt_connected_in_plain_words(monkeypatch):
     assert not C.SKI_CALENDAR_SHARED  # the ski team's Outlook calendar isn't shared with Roundup yet
+    # Until its mailbox is connected the Calendar tab isn't drawn (tests/test_ski_board.py); once it is listed but not
+    # yet shared, the tab says so in plain words.
+    monkeypatch.setitem(C.OUTLOOK_CALENDARS, "nac.skiboard", "Ski & Snowboard")
     at = _open(monkeypatch, "Leadership", query={"cal": "ski", "tab": "calendar", "day": "2026-12-15"})
     assert errors(at) == [] and at.session_state["prog_tab_ski"] == "Calendar"
     [banner] = [html.unescape(m.value) for m in at.markdown if "isn't connected to Roundup yet" in m.value]

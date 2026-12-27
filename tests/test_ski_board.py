@@ -188,6 +188,33 @@ def test_a_find_someone_button_on_every_lesson_with_no_instructor(monkeypatch, s
     assert shown["event_id"] == found[1]["event_id"] and shown["kind"] == "staff" and shown["page"] == "programs"
 
 
+def test_find_someone_assigns_the_best_fit_in_place_and_says_write_it_on_the_sheet(monkeypatch, sample_snapshot):
+    """Find someone opens Fill this booking over the board: its best fit comes from the lesson's Who could cover lists,
+    Assign and publish puts them on it right there, the done line says to write it on the ski sheet too, and the lesson
+    leaves the list of lessons that need an instructor."""
+    from roundup import store
+    from roundup.views import fill
+    at = _ski(monkeypatch, tab="day", day=str(NEED_DAY))
+    found = programs.ski_to_find(_ctx(sample_snapshot), NEED_DAY)
+    [b for b in _tab(at, "Day").button if b.label == "Find someone"][0].click().run()
+    assert errors(at) == []
+    [box] = list(at.get("dialog"))
+    go = [b for b in box.button if b.label == "Assign and publish"]
+    assert go and not go[0].disabled
+    db = at.session_state["_rb_store_sample"]
+    go[0].click().run()
+    assert errors(at) == []
+    row = db.rows("assignments").iloc[-1]
+    assert (row["event_id"], row["kind"], row["status"]) == (found[0]["event_id"], "staff", store.PUBLISHED)
+    [box] = list(at.get("dialog"))
+    said = _plain(" ".join(m.value for m in box.markdown))
+    assert re.search(r"✓ (Done|Filled)", said) and said.count(fill.SKI_TAIL) == 1, said
+    at.run()  # the pop-up reran on its own; the page's next run draws the board again
+    assert errors(at) == []
+    left = [b for b in _tab(at, "Day").button if b.label == "Find someone"]
+    assert len(left) == len(found) - 1  # filled: no longer a lesson that needs an instructor
+
+
 @pytest.mark.parametrize("role", ["Staff member", "Volunteer"])
 def test_no_find_someone_for_a_role_that_doesnt_plan(monkeypatch, role):
     at = _ski(monkeypatch, role, day=str(NEED_DAY))
