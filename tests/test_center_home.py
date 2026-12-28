@@ -110,13 +110,13 @@ def test_the_rail_is_drawn_beside_the_day_by_program_and_14_days_follow(monkeypa
     shown = texts(at)
     rail = next(i for i, t in enumerate(shown) if t == "RAIL-DRAWN-HERE")
     table = next(i for i, t in enumerate(shown) if "rb-c14-t" in t)
-    assert rail < table
+    assert table < rail  # under the day in the same column, beside the rail (cp3a #41)
     assert any(center_home.BY_PROGRAM_NOTE in c.value for c in at.caption)
-    # 14 day columns after the Program column, a mark that opens its bookings, and the key line.
+    # Two weeks of 7 day columns, each after its Program column, a mark that opens its bookings, and the key line.
     t = shown[table]
-    assert len(re.findall(r"<th scope='col'", t)) == 15
+    assert t.count("<table class='rb-c14-t'>") == 2 and len(re.findall(r"<th scope='col'", t)) == 16
     assert "data-rb-open" in t and "rb-c14-today" in t
-    assert "Each mark opens its day" in t and "nothing needs anyone." in t
+    assert "Each mark is its day" in t and "nothing needs anyone." in t
     # The other pictures still draw.
     for view in ("Time blocks", "List"):
         at.segmented_control(key=center_home.VIEW_KEY).set_value(view).run()
@@ -152,3 +152,17 @@ def test_on_a_phone_cards_then_the_rail_then_the_days_ahead_and_no_picture(monke
     if days:
         days[0].click().run()
         assert ui.DAY_KEY in at.session_state
+
+
+def test_late_in_the_day_a_phones_card_says_what_ended_short_staffed_in_words(monkeypatch):
+    """cp3a walk: at night Whole center on a phone broke ("This page couldn't load", KeyError 'ended'). A card says
+    the lessons that ended short-staffed (overview.ENDED) in quiet words, as the chips above it do: never a count to
+    open or a problem to fix."""
+    from datetime import datetime
+
+    from roundup import data, overview
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 23, 0))  # every lesson that day is over
+    at = run(phone=True, monkeypatch=monkeypatch)
+    assert errors(at) == []
+    assert any("ended short-staffed" in t and "rb-sb-zero" in t for t in texts(at))
+    assert not [b for b in at.button if str(b.key or "").endswith(f"-{overview.ENDED}")]

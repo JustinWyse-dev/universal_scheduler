@@ -122,7 +122,7 @@ def test_lodge_and_group_tiles_say_one_in_the_singular_and_count_what_to_do_coun
     [hold] = [t for t in todo.items(groups_ctx, now=NOW) if t.key == "holds"]
     assert hold.count == groups[1]["n"] and hold.event_ids == ("held",)
     # One booking: its day once (in when), its title as the detail, its program in words.
-    assert (hold.title, hold.when, hold.detail) == ("Follow up on 1 booking on hold or requested", "Tue, Dec 22",
+    assert (hold.title, hold.when, hold.detail) == ("Follow up on 1 booking on hold or requested", "Tue Dec 22",
                                                     "Fat Tire Biking · Sample Club")
 
 

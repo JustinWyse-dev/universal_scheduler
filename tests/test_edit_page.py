@@ -255,6 +255,22 @@ def test_a_room_closed_all_day_never_stretches_the_grid_to_midnight(monkeypatch)
     assert edit._fills_the_day(whole, day.date()) and not edit._fills_the_day(part, day.date())
 
 
+def test_move_it_on_another_booking_opens_on_the_problem_not_on_the_headline():
+    """Too many programs in a block: the headline says to move the last in booking order. Move it on that booking
+    opens Change this booking on the headline; on another one it opens on the problem itself, never "Move “another
+    booking” …" over this one (cp3a #30)."""
+    from roundup import clash
+    from roundup.views import conflicts
+    ctx = _planned()
+    hits = ctx.violations[ctx.violations["rule_id"] == "block_capacity"].to_dict("records")
+    hit = next(h for h in hits if sum(str(i) in ctx.by_id for i in h["event_ids"]) >= 2)
+    ids = [str(i) for i in hit["event_ids"] if str(i) in ctx.by_id]
+    head = clash.headline(hit, ctx.by_id)
+    assert conflicts.move_why(hit, ctx.by_id[ids[-1]], ctx) == head
+    other = conflicts.move_why(hit, ctx.by_id[ids[0]], ctx)
+    assert other == f"Too many programs in the {str(hit['subject']).split('–')[0].strip()} block" and "“" not in other
+
+
 def test_move_it_and_a_drag_open_change_this_booking_saying_what_it_was_opened_to_fix(monkeypatch):
     """Conflicts' Move it passes the conflict's headline and rule (edit.top_line marks it), and so does a Calendar drag
     of a card with an open conflict (calendar_view.drag_whys); a card with none opens with no top line."""
@@ -285,3 +301,34 @@ def test_move_it_and_a_drag_open_change_this_booking_saying_what_it_was_opened_t
         m.setattr(st, "session_state", seen, raising=False)
         calendar_view._handle_click(state, {}, None, whys)
     assert seen[edit.EDIT]["why"] == whys[eid][0] and seen[edit.EDIT]["rule"] == whys[eid][1]
+
+
+def test_move_it_and_fill_it_another_way_say_the_booking_in_words(monkeypatch):
+    """The buttons under a conflict's ways to fix it name the booking as the clash above them draws it, "Move it:
+    Indoor Climbing · Sample Scout Troop", in their labels and their spoken names, never by its code ("IC - ...", cp3a
+    #30)."""
+    import streamlit as st
+
+    from roundup import rules, words
+    from roundup.views import conflicts
+    ctx = _planned()
+
+    def coded(ev: dict) -> bool:
+        return words.title(ev, ctx.snap.resources) != str(ev["title"]) and edit.can_change(ctx, ev)
+
+    def bookings(h: dict) -> list:
+        return [ctx.by_id[str(i)] for i in h["event_ids"] if str(i) in ctx.by_id
+                and ctx.by_id[str(i)]["event_type"] not in ("time off", rules.CLOSURE)]
+
+    hit = next((h for h in ctx.violations.to_dict("records")
+                if len(bookings(h)) > 1 and any(coded(e) for e in bookings(h))), None)
+    assert hit is not None, "the sample has a conflict between bookings, one of them named by a program code"
+    labels, names = [], []
+    monkeypatch.setattr(st, "button", lambda label, **k: labels.append(label) or False)
+    monkeypatch.setattr(ui, "name_button", lambda key, name: names.append(name))
+    conflicts._other_ways(hit, ctx, "h", "conflicts")
+    ev = next(e for e in bookings(hit) if coded(e))
+    said = ui.title_words(ev, ctx)
+    assert f"Move it: {said}" in names, names
+    assert any(lab.replace("\\", "") == f"Move it: {said}" for lab in labels), labels
+    assert not [w for w in labels + names if str(ev["title"]) in w or rules._short_title(ev) in w], (labels, names)

@@ -20,7 +20,7 @@ from roundup.views import center_home, home, manager_home
 
 from .conftest import ev, person, staff_df
 from .test_home import LEAD, PM, TODAY, VT, sample_only  # noqa: F401  (sample_only: sample data, the clock pinned)
-from .test_manager_home import _board, _ctx, need_bars
+from .test_manager_home import _board, _ctx, need_bars, switcher
 from .test_pages import again, errors, h1s, open_as
 
 WHOLE = manager_home.WHOLE
@@ -53,6 +53,16 @@ def _order(node, out: list[str] | None = None) -> list[str]:
     return out
 
 
+def _popover_labels(node, out: list[str] | None = None) -> list[str]:
+    """The words on every pop-over button under `node` (Help's own included)."""
+    out = [] if out is None else out
+    if getattr(node, "type", None) == "popover":
+        out.append(str(node.proto.popover.label))
+    for child in getattr(node, "children", {}).values():
+        _popover_labels(child, out)
+    return out
+
+
 def _at(order: list[str], needle: str) -> int:
     return next(i for i, part in enumerate(order) if needle in part)
 
@@ -82,7 +92,7 @@ def test_a_ski_program_manager_lands_on_the_ski_board(monkeypatch):
     assert at.segmented_control(key="home_view").options[0] == manager_home.SKI_BOARD
     text = "\n".join(_md(at))
     assert "rb-halves" in text  # the ski sheet's board
-    assert f"**Short · Wed{ui.NBSP}Dec{ui.NBSP}16:**" in text  # the Short strip, Home's own copy
+    assert f"**Short today · Wed{ui.NBSP}Dec{ui.NBSP}16:**" in text  # the Short strip, Home's own copy (cp3a #22)
     keys = {str(b.key) for b in at.button}
     assert f"rb_strip_r_ski_home_{TODAY.isoformat()}" in keys and f"rb_strip_r_ski_{TODAY.isoformat()}" not in keys
     # (d) The page's name first, the program in the visible words.
@@ -107,13 +117,13 @@ def test_an_equestrian_manager_and_leadership_picking_equestrian_land_on_the_day
     assert links["Horses"] == "cal=equestrian&tab=horses" and links["Week"] == "cal=equestrian&tab=week"
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == [] and at.session_state["home_view"] == "By program"
-    at.segmented_control(key=manager_home.KEY).set_value(EQ).run()
+    switcher(at).set_value(EQ).run()
     assert errors(at) == [] and at.session_state["home_view"] == manager_home.DAY_SHEET
     assert any("rb-daysheet" in m for m in _md(at))
     # Another program opens on its Team day, as before.
-    other = next(p for p in at.segmented_control(key=manager_home.KEY).options
+    other = next(p for p in switcher(at).options
                  if p not in (EQ, SKI, WHOLE) and not p.startswith((EQ, SKI)))
-    at.segmented_control(key=manager_home.KEY).set_value(other.split(ui.NBSP)[0]).run()
+    switcher(at).set_value(other.split(ui.NBSP)[0]).run()
     assert errors(at) == [] and at.session_state["home_view"] == manager_home.TEAM
 
 
@@ -164,13 +174,13 @@ def test_the_day_comes_before_to_do_for_program_managers_and_leadership(monkeypa
         assert (_at(order, "rb-chips-head") < _at(order, picture) < _at(order, f"button|{manager_home.WEEK_KEY}0")
                 < _at(order, TODO_FOLD)), (role, depts)
         assert "rb_kpi_0" not in {str(b.key) for b in at.button}  # no tiles: the chips count the day
-    # Whole center, where Leadership opens: the chips, the scoreboard, the day By program with the rail beside it, the
-    # next 14 days, then To do. No week strip (the 14 days look ahead) and no program lines (the scoreboard).
+    # Whole center, where Leadership opens: the chips, the scoreboard, the day By program and the next 14 days under
+    # it with the rail beside them, then To do. No week strip (the 14 days look ahead) and no program lines.
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     order = _order(at.main)
     parts = [_at(order, "rb-chips-head"), _at(order, center_home.SCOREBOARD), _at(order, home.DAY_BOX),
-             _at(order, "rb-rail-head"), _at(order, ">Next 14 days<"), _at(order, TODO_FOLD)]
+             _at(order, ">Next 14 days<"), _at(order, "rb-rail-head"), _at(order, TODO_FOLD)]
     assert parts == sorted(parts), parts
     assert not [b for b in at.button if str(b.key or "").startswith(manager_home.WEEK_KEY)]
     assert not [part for part in order if "rb-plines" in part] and "rb_kpi_0" not in {str(b.key) for b in at.button}
@@ -206,12 +216,12 @@ def test_on_a_phone_the_week_then_the_chips_then_fix_first_then_the_day_then_to_
 # ---------------------------------------------------------------------------
 def test_the_pick_survives_a_change_in_its_counts(monkeypatch, sample_snapshot):
     at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=["Equestrian", "Recreation"])
-    assert errors(at) == [] and at.segmented_control(key=manager_home.KEY).value == "Equestrian"
-    at.segmented_control(key=manager_home.KEY).set_value("Recreation").run()
-    assert errors(at) == [] and at.segmented_control(key=manager_home.KEY).value == "Recreation"
+    assert errors(at) == [] and switcher(at).value == "Equestrian"
+    switcher(at).set_value("Recreation").run()
+    assert errors(at) == [] and switcher(at).value == "Recreation"
 
     def label() -> str:
-        options = at.segmented_control(key=manager_home.KEY).options
+        options = switcher(at).options
         return next(o for o in options if o.startswith("Recreation")).replace(ui.NBSP, " ")
 
     before = label()
@@ -228,7 +238,7 @@ def test_the_pick_survives_a_change_in_its_counts(monkeypatch, sample_snapshot):
     at.run()
     assert errors(at) == []
     assert label() != before and re.search(r"✕ \d+ needs? an instructor", label()), (before, label())
-    assert at.segmented_control(key=manager_home.KEY).value == "Recreation"
+    assert switcher(at).value == "Recreation"
     assert "Recreation today" in html.unescape(h1s(at)[0])
 
 
@@ -237,7 +247,7 @@ def test_a_first_visit_pick_on_home_opens_program_schedules_on_it(monkeypatch):
     Home in a fresh session opens Program schedules on Equestrian."""
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
-    at.segmented_control(key=manager_home.KEY).set_value(EQ).run()
+    switcher(at).set_value(EQ).run()
     assert errors(at) == []
     again(monkeypatch, at, "programs")
     assert errors(at) == []
@@ -284,7 +294,7 @@ def test_the_week_strip_has_seven_days_and_todays_counts_are_the_scoreboards(mon
     # One program: its week, Monday to Sunday; today's button says its worst count as the scoreboard does, and its
     # spoken words every count, the conflicts as the chips count them (cp2 #6: bookings with a conflict).
     for program in [p for p in board if p in C.DEPARTMENT_CALENDARS][:3]:
-        at.segmented_control(key=manager_home.KEY).set_value(program).run()
+        switcher(at).set_value(program).run()
         assert errors(at) == []
         days = _strip(at)
         assert [d.split(" · ")[0] for d in days] == ["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19",
@@ -312,7 +322,7 @@ def test_a_click_on_the_week_strip_opens_that_day_and_the_week_is_worked_out_onc
     at.button(key=f"{manager_home.WEEK_KEY}4").click().run()  # Friday
     assert errors(at) == []
     assert at.query_params["day"] in ("2026-12-18", ["2026-12-18"])
-    assert "Friday, December 18" in html.unescape(h1s(at)[0])
+    assert "Friday, December 18" in html.unescape(h1s(at)[0]).replace(ui.NBSP, " ")  # a month holds its day
     assert len(calls) == 1  # the same week: kept
     css = next(m for m in _md(at) if "rb-week-key" in m)
     assert f".st-key-{manager_home.WEEK_KEY}4 button {{ outline" in css  # the day shown
@@ -375,3 +385,31 @@ def test_homes_board_links_never_name_a_tab_the_viewer_cant_open(monkeypatch):
         for words, cal, tab, managers in links:
             label = {"day": "Day", "week": "Week", "audit": "Audit", "horses": "Horses"}.get(tab, tab.title())
             assert managers or label not in programs._MANAGER_TABS, (program, words)
+
+
+# ---------------------------------------------------------------------------
+# cp3a #8, #11, #40, #44: an empty day says so, no Calendars button that picks nothing, a switcher that fits
+# ---------------------------------------------------------------------------
+def test_an_empty_day_says_so_and_offers_the_next_day_with_lessons(monkeypatch):
+    sunday = TODAY + pd.Timedelta(days=4).to_pytimedelta()  # Sun Dec 20: Recreation teaches nothing on a Sunday
+    at = open_as(monkeypatch, "home", PM, {"day": sunday.isoformat()}, view_depts=["Recreation"])
+    assert errors(at) == []
+    said = " ".join(str(m.value) for m in at.markdown).replace(ui.NBSP, " ")
+    assert f"No Recreation lessons on Sun Dec {sunday.day}" in said
+    assert "Nothing on the calendars that are switched on" not in said
+    go = at.button(key="home_next_lessons")
+    assert go.label.startswith("Go to Mon Dec 21") or go.label.startswith("Go to ")
+    # One calendar or none is no choice, and the Team day lists the staff: no Calendars button either way.
+    assert not [x for x in _popover_labels(at.main) if x.startswith("Calendars")]
+    go.click().run()
+    assert errors(at) == [] and ui.DAY_KEY in at.session_state and at.session_state[ui.DAY_KEY] > sunday
+
+
+def test_the_ski_board_has_no_calendars_button_and_the_switcher_never_wraps(monkeypatch):
+    at = open_as(monkeypatch, "home", PM, {"day": TODAY.isoformat()}, view_depts=[SKI])
+    assert errors(at) == [] and at.session_state["home_view"] == manager_home.SKI_BOARD
+    assert not [x for x in _popover_labels(at.main) if x.startswith("Calendars")], _popover_labels(at.main)
+    assert manager_home.as_select_box(["A", "B"], False, ["Recreation · ✕ 1", "Whole center"]) is False
+    long = [f"Program {i} · ✕ 2 need an instructor" for i in range(4)] + ["Whole center · ⚠︎ 6 conflicts"]
+    assert manager_home.segments_rem(long) > manager_home.SEGMENTS_REM
+    assert manager_home.as_select_box(list("ABCDE"), False, long) is True

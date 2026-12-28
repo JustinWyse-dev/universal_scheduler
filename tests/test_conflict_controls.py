@@ -369,6 +369,20 @@ def test_a_move_is_never_offered_to_a_block_that_has_started():
                                               now=now - pd.Timedelta(minutes=1))[0])
 
 
+def test_a_swap_is_never_offered_on_a_booking_that_has_started():
+    """Sam on two programs at once: given `now` (Conflicts passes Utah's clock), a swap on a booking that is under
+    way or over changes nothing anyone can act on, so none is offered (cp3a #15); a moment before both start, the
+    swaps are there."""
+    df, staff, res = _two_at_once()
+    v = _hit(rules.run_all_checks(df, staff, res, plans=planning.Plans()), "staff_double_booked")
+    start = pd.Timestamp(df["start"].min())
+    before, _ = fixes.options(v, df, staff, res, planning.Plans(), now=(start - pd.Timedelta(minutes=1)).to_pydatetime())
+    assert before and all(r["kind"] == "staff" for f in before for r in f.rows)
+    after, _ = fixes.options(v, df, staff, res, planning.Plans(), now=start.to_pydatetime())
+    assert after == []
+    assert fixes.options(v, df, staff, res, planning.Plans())[0] == before  # no clock given: as before
+
+
 def test_ways_to_fix_it_never_offers_someone_who_said_they_cant_make_it():
     """Pat said "Can't make it", so the lesson is left with nobody on it. Pat looks free then, but "Add Pat"
     would change nothing: put back on, Pat comes straight off again until they confirm it. Neither an add nor

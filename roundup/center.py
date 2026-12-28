@@ -38,8 +38,7 @@ OTHERS = "Everything else"
 OTHER = "Other"  # the scoreboard's row for a day's conflicts no program's or department's row counts
 TOTAL = "Whole center"  # the scoreboard's last row: the chips' counts (a conflict two programs share counts once)
 SHARED_NOTE = "A conflict two programs share counts in both their rows."
-FOLD_PAST = 5  # the next 14 days: a program with more problems than this folds to one line
-NOTHING = "\u00b7"  # a day of the 14 where nothing needs anyone
+NOTHING = "\u2013"  # a day of the 14 where nothing needs anyone (never "·", which the key line puts between its parts)
 TOP = 5
 
 
@@ -54,6 +53,17 @@ def worst_key(row: dict) -> tuple:
     """How one program's day sorts, worst first: no instructor, needs people, conflicts, staffing unknown, then the
     busiest, then the name."""
     return (*(-_n(row, k) for k in PROBLEMS), -_n(row, "lessons"), str(row.get("program") or ""))
+
+
+def shared(rows: list[dict]) -> bool:
+    """True when a conflict is counted in two rows or more (SHARED_NOTE says so only then, cp3a #22)."""
+    seen: set = set()
+    for r in rows:
+        keys = set(r.get("conflict_keys") or ())
+        if keys & seen:
+            return True
+        seen |= keys
+    return False
 
 
 def scoreboard(rows: list[dict]) -> list[dict]:
@@ -73,33 +83,6 @@ def other_row(rows: list[dict], day_conflicts: list[dict]) -> dict | None:
     return {"program": OTHER, "lessons": 0, "no_instructor": 0, "need_people": 0, "staffing_unknown": 0, "ready": 0,
             "on_time_off": 0, "conflicts": len(left), "conflict_keys": [v["key"] for v in left],
             "ids": {"conflicts": ids}}
-
-
-def totals(row: dict) -> dict[str, int]:
-    """A row of the next 14 days summed over its days: {kind: n} for each problem kind."""
-    out = {k: 0 for k in PROBLEMS}
-    for c in row.get("cells") or ():
-        for k in PROBLEMS:
-            out[k] += int((c.get("counts") or {}).get(k) or 0)
-    return out
-
-
-FOLD_WORDS = {"no_instructor": ("needs an instructor", "need an instructor"), "need_people": ("needs people",
-              "need people"), "conflicts": ("conflict", "conflicts"), "staffing_unknown": ("staffing unknown",
-              "staffing unknown")}
-
-
-def folds(f: dict, past: int = FOLD_PAST) -> list[str]:
-    """The programs of the next 14 days with more than `past` problems over the days ("Everything else" never)."""
-    return [r["program"] for r in f.get("rows") or () if r["program"] != OTHERS and sum(totals(r).values()) > past]
-
-
-def fold_words(row: dict) -> str:
-    """A folded program's line, worst kind first: 'Ski & Snowboard · 24 need an instructor', 'Recreation · 2 need an
-    instructor · 6 conflicts' ('· Show' is the button's)."""
-    t = totals(row)
-    parts = [f"{t[k]} {FOLD_WORDS[k][0] if t[k] == 1 else FOLD_WORDS[k][1]}" for k in PROBLEMS if t[k]]
-    return " · ".join([str(row["program"]), *parts])
 
 
 def problems(row: dict) -> int:

@@ -487,9 +487,10 @@ def _best_fit(ctx: ui.Context, ev, key: str) -> bool:
                                      + " breaks no rule Roundup checks."), unsafe_allow_html=True)
     asg = {"event_id": str(ev["event_id"]), "kind": "staff", "value": person["staff_id"], "replaces": instead}
     what = name + (f" instead of {ui.name_or_someone(ctx, instead, short=False)}" if instead else "")
-    summary = f"{what} on {ev['title']} ({assign.when(ev)})"
+    title = ui.title_words(ev, ctx) or str(ev["title"])  # in words, as Your changes reads it back
+    summary = f"{what} on {title} ({assign.when(ev)})"
     conflicts = int(f.breaks_conflict) + (int((more["severity"] == "conflict").sum()) if not more.empty else 0)
-    assign.save_buttons(ctx, asg, summary, what, str(ev["title"]), ui._fit_key(key, ev), conflicts)
+    assign.save_buttons(ctx, asg, summary, what, title, ui._fit_key(key, ev), conflicts)
     return True
 
 

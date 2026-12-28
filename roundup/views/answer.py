@@ -181,8 +181,9 @@ def buttons(ctx: ui.Context, ev, staff_id: str, key: str, state: str = "", name:
 
 
 def confirm_all_label(n: int) -> str:
-    """'Confirm' for one shift, 'Confirm both' for two, 'Confirm all 4 shifts' for more."""
-    return "Confirm" if n == 1 else ("Confirm both" if n == 2 else f"Confirm all {n} shifts")
+    """'Confirm' for one booking, 'Confirm both' for two, 'Confirm all 4 bookings' for more: lessons are bookings,
+    not shifts (cp3a #48)."""
+    return "Confirm" if n == 1 else ("Confirm both" if n == 2 else f"Confirm all {n} bookings")
 
 
 def confirm_all(ctx: ui.Context, ids, staff_id: str, key: str, spot: tuple | None = None) -> None:

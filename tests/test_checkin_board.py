@@ -118,6 +118,18 @@ def test_a_participant_chip_before_its_lesson_starts():
     assert "id='rb-ci-day-p-0123456789abcdef-1'" in chip
 
 
+def test_after_a_lesson_ends_its_chip_says_lesson_over_and_stops_counting():
+    """A lesson long over read "Check in · 10 hr 18 min past start" (cp3a #53): once it has ended, "Lesson over" in
+    the same grey; the tap still works."""
+    desk = _desk(now=datetime(2026, 12, 12, 18, 48))
+    desk.lessons["les-1"]["end"] = pd.Timestamp(2026, 12, 12, 11, 30)
+    chip = desk.participant_chips("les-1")
+    face = _plain(chip.split("rb-ci-ghost")[0])
+    assert "Check in · Lesson over" in face and "past start" not in face and "<button" in chip
+    assert cv.late_words(pd.Timestamp(2026, 12, 12, 9), datetime(2026, 12, 12, 11, 0),
+                         pd.Timestamp(2026, 12, 12, 11, 30)).replace("\u00a0", " ") == "2 hr past start"
+
+
 def test_after_the_start_it_counts_the_minutes_in_grey_never_red_or_orange():
     chip = _desk().participant_chips("les-1")
     assert "Check in · 15 min past start" in _plain(chip.split("rb-ci-ghost")[0])

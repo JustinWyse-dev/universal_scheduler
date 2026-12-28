@@ -103,16 +103,19 @@ def _source_needs(ev) -> list[tuple[str, int, str]]:
 
 
 def open_needs(events: pd.DataFrame, first: date | None = None, last: date | None = None,
-               needs_for=None) -> pd.DataFrame:
+               needs_for=None, now=None) -> pd.DataFrame:
     """Every open need in the range (both ends included), soonest first. `needs_for(ev)`: what one booking still
     needs (needs_of when None); pages pass ui.Context.needs_of, which also carries what a hidden Salesforce twin
-    still needs onto the row that shows it (twins.needs_of, as the TV board's band does)."""
+    still needs onto the row that shows it (twins.needs_of, as the TV board's band does). `now` (Utah's clock,
+    todo.now_for): a booking that has ended by then needs nobody any more and is left out, as Fix first leaves it."""
     needs_for = needs_for or needs_of
     act = rules.active(events)
     if first is not None:
         act = act[act["start"].dt.date >= first]
     if last is not None:
         act = act[act["start"].dt.date <= last]
+    if now is not None and not act.empty:
+        act = act[act["end"] > pd.Timestamp(now)]
     rows = []
     for ev in act.to_dict("records"):
         for kind, n, detail in needs_for(ev):
@@ -309,6 +312,7 @@ AT_WORK = "At work and free"
 BETWEEN = "Working that day, free then (adds hours)"  # "that day": the booking may be days away
 OFF_SHIFT = "Not working that day (adds hours)"
 STATUS_ORDER = {AT_WORK: 0, BETWEEN: 1, OFF_SHIFT: 2}
+STANDING_BY = ("on call", "flex")  # the ski sheet's all-day markers of someone standing by to step in that day
 # Against the weekly hours kept in Roundup (planning.py); blank when the person has none on file.
 USUAL_YES = "Usually works then"
 USUAL_NO = "Outside their weekly hours"
@@ -523,10 +527,13 @@ def who_is_free(events: pd.DataFrame, staff: pd.DataFrame, start: pd.Timestamp, 
             usual = USUAL_YES if ok else (USUAL_NO if ok is False else "")
         evs = sorted((e for e in by_person.get(p["staff_id"], []) if not e["all_day"]), key=lambda e: e["start"])
         on_shift = any(e["event_type"] in C.SHIFT_EVENT_TYPES and e["start"] <= start and e["end"] >= end for e in evs)
+        # The ski sheet's on call or flex marker (all day) is a working day: they stand by to step in.
+        standing_by = any(e["all_day"] and e["event_type"] in STANDING_BY for e in by_person.get(p["staff_id"], []))
         before = [e for e in evs if e["end"] <= start and e["event_type"] not in C.SHIFT_EVENT_TYPES]
         after = [e for e in evs if e["start"] >= end and e["event_type"] not in C.SHIFT_EVENT_TYPES]
         rows.append({"staff_id": p["staff_id"], "name": p["name"], "role": p["role"], "department": p["department"],
-                     "status": AT_WORK if on_shift else (BETWEEN if evs else OFF_SHIFT), "usual": usual,
+                     "status": AT_WORK if on_shift else (BETWEEN if evs or standing_by else OFF_SHIFT),
+                     "usual": usual,
                      "hours_this_week": round(hours.get(p["staff_id"], 0.0), 1),
                      "before": (f"{_named(before[-1])} until {rules.fmt_time(before[-1]['end'])}" if before else ""),
                      "after": (f"{_named(after[0])} at {rules.fmt_time(after[0]['start'])}" if after else "")})

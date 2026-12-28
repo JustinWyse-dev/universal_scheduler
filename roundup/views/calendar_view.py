@@ -171,24 +171,43 @@ def _shifted(view: str, anchor: date, step: int) -> date:
     return anchor + timedelta(days=7 * step)
 
 
-def _title(view: str, first: date, last: date) -> str:
+def _title(view: str, first: date, last: date, short: bool = False) -> str:
     if view == "Day":
+        # On a phone (`short`) the month is short, "Sunday, Dec 27, 2026": a date never parts from its month or its
+        # year (help.title_words), and "December 27, 2026" whole is wider than a phone's title line at extra-large
+        # text, so it broke inside its year ("December 27, 20" / "26", cp3a layout check).
+        if short:
+            return f"{first:%A}, {first:%b}\u00a0{first.day}, {first.year}"
         return f"{first:%A, %B} {first.day}, {first.year}"
-    # As Outlook writes them: "December 14–18, 2026" (a closed en dash inside one month), spaced across months.
-    # Word joiners (U+2060, never seen or read out) keep "14–18" whole when a long title wraps.
-    if first.year != last.year:
-        return f"{first:%B} {first.day}, {first.year} – {last:%B} {last.day}, {last.year}"
-    if first.month != last.month:
-        return f"{first:%B} {first.day} – {last:%B} {last.day}, {last.year}"
+    # As Outlook writes them: "December 14–18, 2026" (a closed en dash inside one month); across months as Program
+    # schedules writes a week (programs.week_span), "Dec 28 – Jan 1, 2027", each date whole and short enough that the
+    # title keeps to one line beside the view more often (cp3a #4). Word joiners (U+2060, never seen or read out)
+    # keep "14–18" whole when a long title wraps.
+    if first.month != last.month or first.year != last.year:
+        return f"{first:%b}\u00a0{first.day} – {last:%b}\u00a0{last.day}, {last.year}"
     return f"{first:%B} {first.day}\u2060–\u2060{last.day}, {last.year}"
 
 
 NEXT_WORK_WEEK = "Next work week"
 
 
-def title_for(view: str, first: date, last: date, today: date) -> str:
-    """The toolbar's title. Work week on a Saturday or Sunday shows the coming week, and says so."""
-    words = _title(view, first, last)
+def nothing_booked(view: str, records: list[dict], on, day: date, picked: bool = False) -> str:
+    """Day's words over an empty grid (cp3a #52): "Nothing booked in Recreation on Sun Dec 27." when the day holds
+    no timed booking (a banner only, or nothing), as Staff lanes says it; "" otherwise, in another view, or with
+    chips picked (FullCalendar's own words say nothing is picked)."""
+    if view != "Day" or picked or any(not r.get("all_day") and r.get("event_type") != "banner" for r in records):
+        return ""
+    names = [calendars.label(k) for k in sorted(on or ())]
+    when = f"{day:%a %b} {day.day}"
+    if not names or len(names) > 2:
+        return f"Nothing booked on {when} on the calendars you have switched on."
+    return f"Nothing booked in {' and '.join(names)} on {when}."
+
+
+def title_for(view: str, first: date, last: date, today: date, short: bool = False) -> str:
+    """The toolbar's title. Work week on a Saturday or Sunday shows the coming week, and says so. `short`: a phone's,
+    whose Day names its month short."""
+    words = _title(view, first, last, short)
     if view == "Work week" and today.weekday() >= 5 and first == _monday(today) + timedelta(days=7):
         words += f" · {NEXT_WORK_WEEK}"
     return words
@@ -420,13 +439,15 @@ def signed_up(part: str) -> str:
 
 def status_line(chip: str, st_: readiness.Status, conflict: bool, changed: bool = False) -> str:
     """A card's first words: its marks, then its status in words. One status: a conflict puts "⚠︎" beside the
-    status's mark and "Conflict" after its words, never beside "Ready" ("✓ ⚠︎ Conflict", "✕ ⚠︎ NO INSTRUCTOR ·
-    Conflict"); a booking a published Roundup plan changed lately leads with "✎" and says so last ("✎ ✓ Ready ·
-    Changed in Roundup"), so the mark is never the part a short card cuts off (cp2 #27)."""
+    status's mark and "Conflict" after its words ("✕ ⚠︎ NO INSTRUCTOR · Conflict"); a booking that is otherwise
+    Ready leads with the conflict alone ("⚠︎ Conflict"), never "✓" or "Ready" beside it (cp3a #26, as
+    readiness.card_bits and the program boards say it); a booking a published Roundup plan changed lately leads with
+    "✎" and says so last ("✎ ✓ Ready · Changed in Roundup"), so the mark is never the part a short card cuts off
+    (cp2 #27)."""
     icon = st_.icon if chip and st_.applies and chip.startswith(st_.icon) else ""
     words = chip[len(icon):].strip() if icon else chip
     if conflict and st_.applies and st_.key == readiness.READY:
-        words = ""  # never "Ready" beside "Conflict"
+        icon, words = "", ""  # never "✓ Ready" beside "⚠︎ Conflict"
     marks = " ".join(x for x in (ui.CHANGED_MARK if changed else "", icon, CONFLICT_MARK if conflict else "") if x)
     said = " · ".join(x for x in (words, "Conflict" if conflict else "", ui.CHANGED_WORDS if changed else "") if x)
     return " ".join(x for x in (marks, said) if x)
@@ -539,12 +560,16 @@ def _fc_event(ev: dict, ctx: ui.Context, dark: bool, p: dict, view: str,
         text = ui.keep_together(" · ".join(x for x in (calendars.label(cal), flags, title, *rest,
                                                        ui.CHANGED_LABEL if mark == CHANGED else "") if x))
     elif view == "Month":
-        marks = " ".join(x for x in (ui.CHANGED_MARK if mark == CHANGED else "", st_.icon if st_.applies else "",
+        ready_clash = conflict and st_.applies and st_.key == readiness.READY  # "⚠︎" alone, never "✓ ⚠︎"
+        marks = " ".join(x for x in (ui.CHANGED_MARK if mark == CHANGED else "",
+                                     st_.icon if st_.applies and not ready_clash else "",
                                      CONFLICT_MARK if conflict else "") if x)
         if phone:  # a seventh of a phone holds no word: the marks alone (a dot without any), Details says the rest
             text = marks or MONTH_DOT
         else:
             text = f"{marks} {title}" if marks else title
+    elif ev["all_day"]:  # the all-day row wraps its words as one paragraph: its parts joined, never run together
+        text = ui.keep_together(" · ".join(x for x in (flags, title, *rest) if x))
     else:
         text = LINE_BREAK.join(x for x in (flags, title, " · ".join(rest)) if x)
     fmt = "%Y-%m-%d" if ev["all_day"] else "%Y-%m-%dT%H:%M:%S"
@@ -677,8 +702,9 @@ def counts_as_lesson(ev: dict) -> bool:
 
 def chip_kinds(st_: readiness.Status, conflict: bool, changed: bool = False) -> set[str]:
     """The chips an event counts under: its status (if it is a staffed program), a conflict, and a change a
-    published Roundup plan made lately (change_mark)."""
-    kinds = {st_.key} if st_.applies else set()
+    published Roundup plan made lately (change_mark). A booking that is otherwise Ready but in a conflict counts as a
+    conflict only, as its card says it ("⚠︎ Conflict", never "✓") and Home's chips count it (cp3a #26)."""
+    kinds = {st_.key} if st_.applies and not (conflict and st_.key == readiness.READY) else set()
     kinds = kinds | {CONFLICT} if conflict else kinds
     return kinds | {CHANGED} if changed else kinds
 
@@ -736,11 +762,13 @@ LEGEND_KEY, PICKED_KEY = "cal_chips_pick", "cal_show"
 LEGEND_BOX = LEGEND_KEY.removesuffix("_pick")  # views/chips.css styles the pills keyed "<key>_pick"
 
 
-def legend_css(options: list[str]) -> str:
+def legend_css(options: list[str], zeros_past: float = 0.0) -> str:
     """Colors for the chips, by their place in the row, in Home's one chip look (views/chips.css: each chip like the
     cards it counts, a picked one ringed in navy as well as Streamlit's own pressed state): Streamlit gives a pill's
     button no id or name of its own (its buttons are the only children of the row, in the order of the options).
-    The Calendar's own Cancelled and Changed in Roundup chips, after Home's five, in the same look."""
+    The Calendar's own Cancelled and Changed in Roundup chips, after Home's five, in the same look. `zeros_past`: the
+    row's width in rem (views/chips.row_rem): in a narrower row the quiet zeros are left out (a container query on
+    the legend's row) rather than wrap to a line of their own over the calendar."""
     shared = [HOME_KINDS[k] for k in options if k in HOME_KINDS]
     css = home_chips.css(LEGEND_BOX, shared, phone=ui.is_phone()).removeprefix("<style>").removesuffix("</style>")
     box = f".st-key-{LEGEND_KEY}"
@@ -762,6 +790,15 @@ def legend_css(options: list[str]) -> str:
                # then ran over the calendar's top edge (the head too, by a hair).
                ".st-key-cal_chips_box [data-testid='stMarkdownContainer']:has(> p.rb-chips-zero, > p.rb-chips-head) "
                "{ margin-bottom:0 !important; }"]
+    if not ui.is_phone():
+        # The chips take the room beside "On screen:" and wrap inside it, so the head never sits on a line of its own
+        # over them (cp3a #35: at 1366 x 768 Leadership's picked chips took three rows and left the grid 205 px).
+        rules_.append(f".st-key-cal_chips_box > .st-key-{LEGEND_KEY} {{ flex:1 1 0 !important; width:auto !important; "
+                      "min-width:min(100%, 14rem) !important; }")
+    if zeros_past:
+        rules_ += [".st-key-cal_legend { container-type:inline-size; }",
+                   f"@container (max-width: {zeros_past:g}rem) {{ .st-key-cal_chips_box "
+                   "[data-testid='stElementContainer']:has(span.rb-chip-zero) { display:none !important; } }"]
     return "<style>" + "\n".join(rules_) + "</style>"
 
 
@@ -831,7 +868,14 @@ def _legend(counts: dict[str, int], phone: bool = False, lead=None, box=None):
             # slot took the last run's button away at the start of each run, and the calendar jumped up and back.
             slot = st.container(key="cal_download", width="content")
     if options:
-        st.html(legend_css(options))
+        room = 0.0
+        if zeros and not phone:  # a phone's chips are in its Filters panel, where they wrap as they must
+            words = [CHIPS_HEAD, *(chip_label(k, counts.get(k, 0)) for k in options),
+                     *(home_chips.label(HOME_KINDS[k], 0) for k in zeros)]
+            switch = lead is not None and st.session_state.get(DAY_MODE_KEY) in DAY_MODES and \
+                getattr(lead, "args", ("", ""))[-1] == "Day"  # Day's "Calendar | Staff lanes" switch shares the row
+            room = home_chips.row_rem(words, buttons=1 + bool(picked)) + (14.0 if switch else 0.0)
+        st.html(legend_css(options, zeros_past=room))
     return picked & set(options), slot
 
 
@@ -859,15 +903,19 @@ class DayLine:
             return CONFLICT
         return "ok" if self.lessons and not self.unknown else ""
 
-    def parts(self, icons: bool = True) -> list[str]:
+    def parts(self, icons: bool = True, short: bool = False) -> list[str]:
+        """The line's parts; `short` (a week's narrow days) says each problem as its mark and count ("✕ 2"), the
+        chips above being their key, so the line keeps to one or two rows."""
+        def said(kind: str, n: int) -> str:
+            return f"{MARKS[kind]} {n}" if short and icons else chip_phrase(kind, n, icons)
         out = [ui.plural(self.lessons, "lesson")] if self.lessons else []
         for kind, n in ((readiness.NO_INSTRUCTOR, self.red), (readiness.NEEDS, self.needs),
                         (CONFLICT, self.conflicts)):
             if n:
-                out.append(chip_phrase(kind, n, icons))
+                out.append(said(kind, n))
         if not (self.red or self.needs or self.conflicts):
             if self.unknown:
-                out.append(chip_phrase(readiness.UNKNOWN, self.unknown, icons))
+                out.append(said(readiness.UNKNOWN, self.unknown))
             elif self.lessons:
                 out.append(f"{readiness.ICONS[readiness.READY]} All ready" if icons else "All ready")
         vols = readiness.volunteers_text(self.vols_have, self.vols_need)
@@ -876,6 +924,11 @@ class DayLine:
     @property
     def text(self) -> str:
         return " · ".join(self.parts())
+
+    @property
+    def short_text(self) -> str:
+        """'14 lessons · ✕ 2 · 18 of 24 volunteers': Work week's and Week's narrow days (Day says it in words)."""
+        return " · ".join(self.parts(short=True))
 
     @property
     def spoken(self) -> str:
@@ -939,10 +992,11 @@ def _nbsp(text: str) -> str:
     return " · ".join(_glued(part) for part in text.split(" · ")).replace(" · ", "\u00a0· ")
 
 
-def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contrast: bool) -> str:
+def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contrast: bool, short: bool = False) -> str:
     """The line under each day's name, drawn in the calendar's own header. Its words are read out with
     the day's name, without the marks. A part too long for a narrow day (compact spacing, Fit to screen)
-    breaks between its words, never inside one, rather than run into the next day's name."""
+    breaks between its words, never inside one, rather than run into the next day's name. `short` (Work week and
+    Week): the problems as their marks and counts (DayLine.short_text); read out in words all the same."""
     line = ".fc .fc-col-header-cell .fc-scrollgrid-sync-inner::after"
     css = [_scaled(f"{line} {{ display: block; margin: .25rem .4rem 0 .55rem; padding-left: .4rem; "
                    f"border-left: 3px solid transparent; font-size: .72rem; font-weight: 500; line-height: 1.3; "
@@ -953,7 +1007,7 @@ def _day_lines_css(lines: dict[date, DayLine], p: dict, dark: bool, high_contras
             continue
         loud = summary.level in ("red", "orange", CONFLICT)
         bar = day_bar(summary.level, dark, high_contrast, p["card"]) if summary.level else "transparent"
-        shown, said = css_text(_nbsp(summary.text)), css_text(summary.spoken)
+        shown, said = css_text(_nbsp(summary.short_text if short else summary.text)), css_text(summary.spoken)
         css.append(f'.fc .fc-col-header-cell[data-date="{day.isoformat()}"] .fc-scrollgrid-sync-inner::after {{ '
                    f'content: "{shown}"; content: "{shown}" / "{said}"; border-left-color: {bar}; '
                    f"border-left-style: {'dashed' if summary.level == CONFLICT else 'solid'}; "
@@ -1109,12 +1163,15 @@ def fix_chips(view: str, records: list[dict], ctx: ui.Context, dark: bool,
     calendar's own header, which can't be clicked). It looks like the day's loudest problem, as the
     line's bar does: red when an instructor is missing, orange when people are, else a conflict's dashed
     edge. Each opens the list of that day's problems, like a counted block. Agenda, a list, already
-    shows every event, so it gets none. In Month on a phone (`phone`), a seventh of its width, it says its mark and
+    shows every event, so it gets none, and nor does a day gone by (Utah's today, ui.today). In Month on a phone (`phone`), a seventh of its width, it says its mark and
     count alone ("✕ 3"); its list says the rest."""
     if view == "Agenda":
         return [], {}
+    today = ui.today(ctx)
     by_day: dict[date, list[dict]] = {}
     for ev in records:
+        if ev["start"].date() < today:  # a day gone by has nothing left to fix (cp3a #35)
+            continue
         st_ = ctx.status(ev)
         if (st_.applies and st_.problem and counts_as_lesson(ev)) or ev["event_id"] in ctx.conflict_ids:
             by_day.setdefault(ev["start"].date(), []).append(ev)
@@ -1201,7 +1258,7 @@ def _toolbar(ctx: ui.Context, view: str, first: date, last: date, phone: bool):
         st.button("", key="cal_prev", on_click=_go, args=(-1,), icon=":material/chevron_left:", help="Back")
         st.button("", key="cal_next", on_click=_go, args=(1,), icon=":material/chevron_right:", help="Forward")
         with page_help.title_row("cal_title"):
-            page_help.title_beside(PAGE, "Calendar", title_for(view, first, last, today),
+            page_help.title_beside(PAGE, "Calendar", title_for(view, first, last, today, short=phone),
                                    "" if view == "Agenda" else AGENDA_HINT)
         # A phone has no room for five choices in a row, or for a five-day grid.
         views = [v for v in VIEWS if v != "Work week" or view == v] if phone else list(VIEWS)
@@ -1401,7 +1458,9 @@ def _short_css() -> str:
     text, and leaves out the time its place in the grid already gives. No card carries a calendar tag ("REC", "SKI"):
     its color bar does, and My calendars is the key."""
     return "\n".join([".fc-timegrid-event-short .fc-event-time { display: none; }",
-                      ".fc-timegrid-event-short .fc-event-title { font-size: 1em; }"])
+                      ".fc-timegrid-event-short .fc-event-title { font-size: 1em; }",
+                      # CARD_FIT_JS leaves the time out of a card too small for it and its status and title.
+                      '.fc-event[data-rb-fit~="notime"] .fc-event-time { display: none; }'])
 
 
 LINE_NO_TIME_EM = 8.5  # narrower than this, Month's cards leave out the time (the hover text has it)
@@ -1599,6 +1658,149 @@ TODAY_IN_VIEW_JS = """<script>
     }
   }
   setInterval(look, 250);
+})();
+</script>"""
+
+
+# A time grid card holds as much as fits, in whole words (cp3a #27): the browser can't drop a card's words one at a
+# time by CSS (its title is one line of text FullCalendar draws), so this script, in the page as TODAY_IN_VIEW_JS is,
+# fits each card of the Day, Work week and Week grids (and their all-day row) the moment it is drawn or resized. In
+# order it leaves out the card's last line (who, sign-ups, place: its parts from the end), then the time, then the
+# status's second part ("· Conflict" stays in its mark), then the title's last words (an ellipsis after the last
+# word kept), then the status's words (its marks and the title), and a card narrower than its first word shows its
+# marks alone. Never a word cut part-way and never a line hidden: the hover text, the card's spoken name
+# (aria-label) and Details say it all. The card's own words stay what FullCalendar drew until a fit is needed.
+CARD_FIT_JS = r"""<script>
+(function () {
+  var W = window;
+  if (W.__rbCalFit) return;
+  W.__rbCalFit = true;
+  var SEP = /[ \u00a0]\u00b7[ \u00a0]/, MARK = /^[^\p{L}\p{N}]+$/u, WORD = /[\p{L}\p{N}]/u;
+  function toks(s) { return s.split(' ').filter(function (x) { return x; }); }
+  function lines(a) { return a.filter(function (x) { return x; }).join('\n'); }
+  function parse(full) {
+    var all = full.split('\n'), first = toks(all[0] || ''), marks = [];
+    for (var i = 0; i < first.length && MARK.test(first[i]); i++) marks.push(first[i]);
+    var rest = marks.length ? all.slice(1) : all, more = rest.slice(1).join(' \u00b7 ');
+    return {marks: marks.join(' '), status: marks.length ? all[0] : '', title: rest[0] || '',
+            more: more ? more.split(SEP) : []};
+  }
+  function cut(words, n) {
+    var kept = words.slice(0, n);
+    while (kept.length > 1 && !WORD.test(kept[kept.length - 1])) kept.pop();
+    kept[kept.length - 1] = kept[kept.length - 1].replace(/[\u00a0 ]*[\u00b7,:;\u2013-]+$/, '') + '\u2026';
+    return kept.join(' ');
+  }
+  function candidates(p) {
+    var out = [], k, w, sp = p.status ? p.status.split(SEP) : [], words = toks(p.title);
+    for (k = p.more.length; k >= 0; k--) out.push([lines([p.status, p.title, p.more.slice(0, k).join(' \u00b7 ')]), false]);
+    out.push([lines([p.status, p.title]), true]);
+    for (k = sp.length - 1; k >= 1; k--) out.push([lines([sp.slice(0, k).join(' \u00b7 '), p.title]), true]);
+    for (w = words.length - 1; w >= 1; w--) out.push([lines([sp.length ? sp[0] : '', cut(words, w)]), true]);
+    if (p.marks) {
+      out.push([lines([p.marks, p.title]), true]);
+      for (w = words.length - 1; w >= 1; w--) out.push([lines([p.marks, cut(words, w)]), true]);
+      out.push([p.marks, true]);
+    } else {
+      out.push(['', true]);
+    }
+    return out;
+  }
+  // The boxes that clip an element's words, up to its card (each one's inside, as the layout check reads them).
+  function boxes(card, el) {
+    var out = [], win = el.ownerDocument.defaultView;
+    for (var a = el; a; a = a.parentElement) {
+      var s = win.getComputedStyle(a);
+      if ((s.overflowX !== 'visible' || s.overflowY !== 'visible') && s.display !== 'inline' && s.display !== 'contents') {
+        var r = a.getBoundingClientRect(), l = r.left + (parseFloat(s.borderLeftWidth) || 0),
+            t = r.top + (parseFloat(s.borderTopWidth) || 0);
+        out.push({l: l, t: t, r: l + a.clientWidth, b: t + a.clientHeight});
+      }
+      if (a === card) break;
+    }
+    return out;
+  }
+  // Every line of an element's words is inside every box that clips it (a pixel of slack).
+  function inside(el, card, rng) {
+    var n = el && el.firstChild;
+    if (!n || n.nodeType !== 3 || !/\S/.test(n.data)) return true;
+    var s = el.ownerDocument.defaultView.getComputedStyle(el);
+    if (s.display === 'none' || s.visibility !== 'visible') return true;
+    var fs = parseFloat(s.fontSize) || 12, bx = boxes(card, el);
+    rng.selectNodeContents(n);
+    var rs = rng.getClientRects();
+    for (var i = 0; i < rs.length; i++) {
+      var q = rs[i];
+      if (q.width < 1 || q.height < 1) continue;
+      var pad = Math.max(0, (q.height - fs) / 2), top = q.top + pad, bot = q.bottom - pad;
+      for (var j = 0; j < bx.length; j++) {
+        var c = bx[j];
+        if (q.left < c.l - 1 || q.right > c.r + 1 || top < c.t - 1 || bot > c.b + 1) return false;
+      }
+    }
+    return true;
+  }
+  function fit(card, t, rng) {
+    var full = t.__rbFull, time = card.querySelector('.fc-event-time');
+    function show(text, notime) {
+      if (t.firstChild.data !== text) t.firstChild.data = text;
+      t.__rbShown = text;
+      if (notime) card.setAttribute('data-rb-fit', 'notime'); else card.removeAttribute('data-rb-fit');
+    }
+    function ok() { return inside(t, card, rng) && inside(time, card, rng); }
+    show(full, false);
+    if (ok()) {
+      if (card.__rbLabel) { card.removeAttribute('aria-label'); card.__rbLabel = false; }
+      return;
+    }
+    var c = candidates(parse(full));
+    for (var i = 1; i < c.length; i++) { show(c[i][0], c[i][1]); if (ok()) break; }
+    card.setAttribute('aria-label', full.split('\n').join(' \u00b7 '));
+    card.__rbLabel = true;
+  }
+  function pass(d) {
+    var rng = d.createRange(), cards = d.querySelectorAll('.fc-timegrid .fc-event'),
+        dpr = d.defaultView.devicePixelRatio || 1;
+    for (var i = 0; i < cards.length; i++) {
+      var card = cards[i];
+      if (card.classList.contains('fc-event-mirror') || !card.clientWidth) continue;
+      var t = card.querySelector('.fc-event-title');
+      if (!t || t.childNodes.length !== 1 || t.firstChild.nodeType !== 3) continue;
+      var now = t.firstChild.data;
+      if (t.__rbShown !== now) { t.__rbFull = now; t.__rbKey = ''; }  // new, or FullCalendar drew it again
+      var key = card.clientWidth + 'x' + (card.classList.contains('fc-timegrid-event') ? card.clientHeight : 0) + 'x' + dpr;
+      if (key === t.__rbKey) continue;
+      fit(card, t, rng);
+      t.__rbKey = key;
+    }
+  }
+  function hook(f) {
+    var d = null;
+    try { d = f.contentDocument; } catch (e) { return; }
+    if (!d || !d.body || !d.querySelector('.fc-view')) return;  // not drawn yet
+    if (f.__rbFitDoc === d) { try { pass(d); } catch (e) {} return; }  // fonts or anything else that moved a card
+    f.__rbFitDoc = d;
+    var busy = false, mo = null;
+    function run() {
+      if (busy) return;
+      busy = true;
+      try { pass(d); } catch (e) {}
+      if (mo) mo.takeRecords();  // its own changes start nothing
+      busy = false;
+    }
+    mo = new MutationObserver(run);
+    mo.observe(d.body, {childList: true, subtree: true, characterData: true, attributes: true,
+                        attributeFilter: ['style', 'class']});
+    d.defaultView.addEventListener('resize', run);
+    if (d.fonts && d.fonts.ready) d.fonts.ready.then(run);
+    run();
+  }
+  function look() {
+    var frames = document.querySelectorAll('.st-key-cal_frame iframe');
+    for (var i = 0; i < frames.length; i++) hook(frames[i]);
+  }
+  look();
+  setInterval(look, 400);
 })();
 </script>"""
 
@@ -1888,7 +2090,7 @@ def render(ctx: ui.Context) -> None:
         events = ctx.with_sign_ups(events[~events["event_id"].isin(set(ctx.twin_of))])
     events = _search(events, query)
 
-    st.html(HOLD_CSS + TODAY_IN_VIEW_JS, unsafe_allow_javascript=True)  # one element, drawn on every run
+    st.html(HOLD_CSS + TODAY_IN_VIEW_JS + CARD_FIT_JS, unsafe_allow_javascript=True)  # one element, every run
     with rail:
         if side:
             with st.container(key="cal_mini"):
@@ -1961,13 +2163,17 @@ def render(ctx: ui.Context) -> None:
         look = (access.frame_css(ui.settings()) + _scaled(_css(p) + _spacing_css(view, fit, ui.text_scale()))
                 + _short_css() + "\n" + _daygrid_css(view) + ("\n" + _agenda_css(ui.text_scale()) if view == "Agenda" else "")
                 + "\n" + _bar_css(dark, hc, p) + "\n" + _changed_css(p)
-                + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc) if grid else "")
+                + ("\n" + _day_lines_css(day_lines(on_screen, first, last, ctx), p, dark, hc, short=view != "Day")
+                   if grid else "")
                 + "\n" + _peeks_css(singles, ctx, view, p, first, last) + access.FRAME_PHONE_CSS + FILL_CSS)
         key = calendar_key(view, anchor, dark, phone, digest + ui.wkey(look))
         if lanes:  # Day > Staff lanes: the Team day for the bookings shown, the lessons nobody teaches pinned above
             _staff_lanes(ctx, anchor, ui.in_range(shown, first, last).to_dict("records"),
                          frozenset(shown["event_id"]) if picked else frozenset())
         else:
+            none = nothing_booked(view, ui.in_range(shown, first, last).to_dict("records"), on, anchor, bool(picked))
+            if none:
+                st.markdown(f"<p class='rb-cal-none'>{html.escape(none)}</p>", unsafe_allow_html=True)
             with st.container(key="cal_frame"):
                 calendar(events=fc_events, options=_options(ctx, view, anchor, scale=scale, hours=hours, fit=fit,
                                                             picked=bool(picked), records=on_screen),

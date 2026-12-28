@@ -252,9 +252,10 @@ def _fit_block(ctx: ui.Context, it: fixfirst.Item, ev: dict, k: str, rail: str, 
         st.markdown(assign.problems_html(new, ""), unsafe_allow_html=True)
     asg = {"event_id": it.event_id, "kind": "staff", "value": person["staff_id"], "replaces": instead}
     what = name + (f" instead of {ui.name_or_someone(ctx, instead, short=False)}" if instead else "")
-    summary = f"{what} on {ev['title']} ({assign.when(ev)})"
+    title = ui.title_words(ev, ctx) or str(ev["title"])  # in words, as Your changes reads it back
+    summary = f"{what} on {title} ({assign.when(ev)})"
     with st.container(horizontal=True, gap="small", vertical_alignment="center", key=f"rb_ff_acts_{k}"):
-        assign.save_buttons(ctx, asg, summary, what, str(ev["title"]), f"{k}-fit", int(f.breaks_conflict),
+        assign.save_buttons(ctx, asg, summary, what, title, f"{k}-fit", int(f.breaks_conflict),
                             on_save=lambda *a: _save(*a, rail=rail, at=at, day_iso=day_iso))
         st.button("Other options", key=f"{k}-other", type="tertiary", icon=":material/more_horiz:",
                   on_click=_open_fill, args=(rail, at, day_iso, it.event_id, "staff", instead, why))
@@ -582,12 +583,13 @@ def lead_hits(ctx: ui.Context) -> list[dict]:
     only."""
     if ctx.view.role != "Leadership" or ctx.violations is None or ctx.violations.empty:
         return []
-    today = todo.now_for(ctx.snap.mode, ctx.default_day).date()
-    v = todo._yours(ctx, todo._this_week(todo._open_conflicts(ctx.violations, ui.dismissed()), today))
+    now = todo.now_for(ctx.snap.mode, ctx.default_day)
+    v = todo._yours(ctx, todo._this_week(todo._open_conflicts(ctx.violations, ui.dismissed()), now.date()))
     if v.empty:
         return []
     mine = v["rule_id"].map(lambda r: getattr(catalog.rule(r), "exception_approver", "") == "Leadership")
-    v = v[mine.astype(bool)]
+    # A weekly hit whose week nothing can change any more (Sunday evening, nothing left that week) isn't asked.
+    v = todo.weeks_still_open(v[mine.astype(bool)], ctx.snap.events, ctx.snap.staff, now)
     rows = v.to_dict("records") if not v.empty else []
     return sorted(rows, key=lambda h: (str(h.get("date") or ""), str(h.get("key") or "")))
 

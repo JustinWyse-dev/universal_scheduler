@@ -74,7 +74,12 @@ CSS = """
   width:100%; min-width:0; justify-content:space-between; align-items:flex-start; gap:.5rem; }
 [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] { flex:1 1 auto; min-width:0; }
 [class*="st-key-rb_edrows_"] { gap:.15rem; }
-[class*="st-key-rb_edrows_"] .rb-kv { margin:.3rem 0 .3rem 0; padding:0 calc(.45rem + 1px); row-gap:.85rem; }
+/* Every fact one row style (cp3a #37): a row of words is spaced and lined up as a row with a pencil (its padding,
+   its border's room, its height, its label's drop), so Participating or Program never sit cramped under When. */
+[class*="st-key-rb_edrows_"] .rb-kv { margin:0; padding:0 calc(.45rem + 1px); row-gap:.15rem; }
+[class*="st-key-rb_edrows_"] .rb-kv dt, [class*="st-key-rb_edrows_"] .rb-kv dd { padding:calc(.3rem + 1px) 0;
+  min-height:2.5rem; box-sizing:border-box; line-height:1.5; }
+[class*="st-key-rb_edrows_"] .rb-kv dt { padding-top:calc(.45rem + 1px); }
 [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] p { display:grid; margin:0; text-align:left;
   grid-template-columns:8rem minmax(0, 1fr); gap:0 1rem; white-space:normal; color:var(--rb-ink); line-height:1.5; }
 [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] p strong { color:var(--rb-muted);
@@ -82,7 +87,10 @@ CSS = """
 [class*="st-key-rb_edrow_"] button [data-testid="stIconMaterial"] { color:var(--rb-muted); }
 [class*="st-key-rb_edrows_"] { container:rb-edrows / inline-size; }
 @container rb-edrows (max-width: 22rem) {
-  [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] p { grid-template-columns:minmax(0, 1fr); } }
+  [class*="st-key-rb_edrow_"] button [data-testid="stMarkdownContainer"] p { grid-template-columns:minmax(0, 1fr); }
+  [class*="st-key-rb_edrows_"] .rb-kv dt, [class*="st-key-rb_edrows_"] .rb-kv dd { min-height:0; }
+  [class*="st-key-rb_edrows_"] .rb-kv dt { padding-bottom:0; }
+  [class*="st-key-rb_edrows_"] .rb-kv dd { padding-top:0; } }
 [class*="st-key-rb_edopen_"] { border-left:4px solid var(--rb-heading); padding:.35rem 0 .45rem .7rem;
   margin:.15rem 0 .4rem 0; }
 .rb-ed-head { color:var(--rb-muted); font-weight:700; font-size:.78rem; text-transform:uppercase; letter-spacing:.05em;

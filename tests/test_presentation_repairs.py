@@ -85,7 +85,8 @@ def test_whos_working_says_every_booking_in_full_with_its_time_and_each_name_ope
     # Several: each under its person's role, never a fifth column (extra-large text cut it at the box's edge).
     several = home.working_html([rows[0], {**rows[1], "department": "Adventure"}], SAT)
     assert ">Role and department<" in several and ">Department<" not in several
-    assert "data-label='Role and department'" in several and "intern Adventure" in _text(several)
+    assert "data-label='Role and department'" in several and "Intern Adventure" in _text(several)
+    assert "Instructor" in words and "instructor" not in words  # a role reads as Team day says it (cp3a #22)
     assert several.count("<th scope='col'>") == 4
     # Each name is a button, and its row too, opening everything that person is on that day.
     buttons = re.findall(r"<button type='button' class='rb-who' data-rb-open=\"([^\"]+)\">([^<]+)</button>", out)
@@ -228,14 +229,15 @@ def test_details_put_the_best_fit_on_the_booking_in_place_with_undo(monkeypatch,
     [box] = at.get("dialog")  # still open on the booking, saying what it did, with Undo beside it
     said = _text(" ".join(m.value for m in box.markdown))
     what = name + (f" instead of {away}" if away else "")  # in the place of someone on time off then
-    assert f"Assigned: {what} on {assign.full_stop(ev['title'])} It's on" in said and "is the best fit" not in said
+    title = ui.title_words(ev, ctx)  # the booking in words, as Home and Your changes name it (cp3a)
+    assert f"Assigned: {what} on {assign.full_stop(title)} It's on" in said and "is the best fit" not in said
     [undo] = [b for b in box.button if b.label == "Undo"]
     assert (undo.proto.type, undo.proto.icon) == ("tertiary", ":material/undo:")
     undo.click().run()
     assert errors(at) == [] and len(db.rows("assignments")) == before
     [box] = at.get("dialog")
     back = f", and {away} is back on it." if away else "."
-    assert f"Undone: {name} is off {ev['title']} again{back}" in _text(" ".join(m.value for m in box.markdown))
+    assert f"Undone: {name} is off {title} again{back}" in _text(" ".join(m.value for m in box.markdown))
 
 
 def test_a_title_that_ends_in_initials_ends_the_sentence_once(monkeypatch):
@@ -338,7 +340,8 @@ def test_assign_and_publish_says_what_it_did_in_the_pop_up_in_one_run(monkeypatc
     assert at.session_state["_rb_assign"]["event_id"] == ev["event_id"]  # the pop-up stays, saying so
     [box] = at.get("dialog")
     assert any("rb-fill-done" in m.value and "Filled" in m.value for m in box.markdown)  # "✓ Filled · …"
-    assert at.selectbox(key=f"{form}-who").value is None  # nothing picked: nothing to add twice
+    # After a save the pop-up holds only its done line and its links (cp3a #31): no picker to add someone twice.
+    assert not [s for s in at.selectbox if s.key == f"{form}-who"]
     # Said there only, not at the top of the page behind the pop-up.
     assert sum("rb-done" in m.value for m in at.markdown) == sum("rb-done" in m.value for m in box.markdown) == 1
 
@@ -546,3 +549,9 @@ def test_details_notes_leave_out_who_cant_make_it_and_unnamed_volunteers():
 
 def test_a_duty_put_on_from_details_says_where_to_change_it():
     assert "To change it, use Assignments → Duties." in Path(assign.__file__).read_text(encoding="utf-8")
+
+
+def test_on_duty_lists_its_managers_with_commas_each_once():
+    """On duty said "Avery; Casey" (cp3a #22): a list in words, and a manager on two calendars only once."""
+    assert home.manager_words(["MOD: Avery", "MOD: Casey", "MOD:Avery", "MOD: "]) == "Avery, Casey"
+    assert home.manager_words([]) == ""

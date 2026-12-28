@@ -287,15 +287,19 @@ def _resort_order(code: str) -> tuple:
     return (codes.index(code), "") if code in codes else (len(codes), code)
 
 
-def day_lines(lessons: pd.DataFrame, first, last) -> list[DayLine]:
+def day_lines(lessons: pd.DataFrame, first, last, now=None) -> list[DayLine]:
     """One line per day from `first` to `last` (both included) with at least one lesson that needs an instructor
-    ("none" or "draft"), soonest first. A day short only of volunteers has no line."""
+    ("none" or "draft"), soonest first. A day short only of volunteers has no line. `now` (Utah's clock): a lesson
+    that has ended by then needs nobody any more and isn't counted (the Short strip, Find someone and AUD-10 today
+    count what Fix first counts)."""
     if lessons is None or lessons.empty:
         return []
     first, last = _day(first), _day(last)
     # Columns first, then the rows: a Series assigned to a frame with no rows would bring its own rows back.
     rows = lessons.assign(_need=_needs(lessons), _day=lessons["day"].map(_day))
     rows = rows[rows["_need"].isin((NONE, DRAFT)) & (rows["_day"] >= first) & (rows["_day"] <= last)]
+    if now is not None and not rows.empty:
+        rows = rows[pd.to_datetime(rows["end"]) > pd.Timestamp(now)]
     out = []
     for day, group in rows.sort_values(["_day", "start"], kind="stable").groupby("_day", sort=True):
         halves = group["half"].astype(str)

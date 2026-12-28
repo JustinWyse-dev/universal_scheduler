@@ -134,6 +134,11 @@ def _live(ev: dict | None, day: date, now) -> bool:
     return now is None or end > pd.Timestamp(now)
 
 
+def _closure(ev: dict | None) -> bool:
+    """A closure (rules.CLOSURE): never the booking a conflict is about, nor one Fix first lists."""
+    return ev is not None and str(ev.get("event_type") or "") == rules.CLOSURE
+
+
 def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: date, now=None) -> list[Item]:
     """The day's things to fix, numbered from 1 (pure).
 
@@ -166,8 +171,10 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
     for h in hits:
         if _day_of(h.get("date")) != day:
             continue
+        # A closure is never what a hit is about (closed is closed): the booking in the closed room leads, its pin
+        # goes on that booking's bar, and its words name it (cp3a #22: "Unavailable: MPR2, MPR3, all day").
         evs = sorted((by_id[str(i)] for i in (h.get("event_ids") or ()) if str(i) in by_id),
-                     key=lambda e: pd.Timestamp(e["start"]))
+                     key=lambda e: (_closure(e), pd.Timestamp(e["start"])))
         live = [e for e in evs if _live(e, day, now)]
         if not live:
             continue
@@ -180,7 +187,7 @@ def order(cover: list[dict], needs: list[dict], hits: list[dict], events, day: d
     seen: set[str] = set()
     for _, _, item in found:
         # Each booking once: a conflict whose bookings all show already, or a booking already listed, drops out.
-        fresh_ids = [i for i in item.event_ids if i not in seen]
+        fresh_ids = [i for i in item.event_ids if i not in seen and not _closure(by_id.get(i))]
         if item.kind == CONFLICT:
             if not fresh_ids:
                 continue

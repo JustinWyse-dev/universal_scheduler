@@ -109,7 +109,7 @@ def test_the_ski_day_board_draws_for_home_with_homes_keys_and_details(monkeypatc
     at = _board(monkeypatch, "ski", SKI_DAY)
     text = _text(at)
     # The Short strips (the day and the day after), the flex and offsite line, then the board, in the Day tab's order.
-    assert "Short · Sat Dec 12:" in text and "Short the day after · Sun Dec 13:" in text
+    assert "Short · Sat Dec 12:" in text and "Short the next day · Sun Dec 13:" in text  # another day: no "today"
     assert "Flex and offsite · Sat Dec 12:" in text
     [board] = [m.value for m in at.main.markdown if "rb-halves" in m.value]
     assert "Instructor schedule" in board

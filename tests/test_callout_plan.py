@@ -448,3 +448,36 @@ def test_rules_kept_for_the_page(sample_snapshot):
     ids, _, _ = callout.picker(ctx, TODAY, NOW)
     assert ids and not set(ids) & vols
     assert pd.Series(ids).is_unique
+
+
+def _drawn(node, out: list[str] | None = None) -> list[str]:
+    """Every element in the order drawn: a button's key, a markdown's words."""
+    out = [] if out is None else out
+    kind = getattr(node, "type", None)
+    if kind == "button":
+        out.append(f"button:{node.key}")
+    elif kind == "markdown":
+        out.append(str(node.value))
+    for child in getattr(node, "children", {}).values():
+        _drawn(child, out)
+    return out
+
+
+def test_their_day_has_its_own_heading_above_the_button_and_the_cover_plan_comes_last(
+        monkeypatch, sample_snapshot, batches):
+    """cp3a #33: their day is drawn under its own heading, before the button and its done line, and the Cover plan
+    after them, so the day never reads as part of the plan, before or after they're marked out."""
+    sid, days = _three_shifts(sample_snapshot)
+    at = visit(monkeypatch, PM, **{callout.WHO: sid, callout.FROM: days[0], callout.TO: days[0]},
+               **_their_program(sample_snapshot, sid))
+    assert errors(at) == []
+    order = _drawn(at.main)
+    grid = next(i for i, t in enumerate(order) if "rb-dp-grid" in t)
+    assert grid < order.index("button:callout_mark")
+    [b for b in at.button if b.key == "callout_mark"][0].click().run()
+    assert errors(at) == []
+    order = _drawn(at.main)
+    grid = next(i for i, t in enumerate(order) if "rb-dp-grid" in t)
+    done = next(i for i, t in enumerate(order) if "Marked " in t)
+    plan = next((i for i, t in enumerate(order) if ">Cover plan<" in t), len(order))
+    assert grid < done < plan

@@ -158,9 +158,15 @@ def status_html(row: dict, today: date, heading: str) -> str:
             f"<button type='button' class='rb-gh-go'{ui.open_attr(row['ids'], heading)}>Follow up</button>")
 
 
+def day_column(day: date, today: date) -> str:
+    """The plan column's heading: "Today", or the day shown when it isn't today ("Wed Dec 30", cp3a #7)."""
+    return COLUMNS[2] if day == today else ui.keep_together(f"{day:%a %b} {day.day}")
+
+
 def table_html(rows: list[dict], day: date, today: date) -> str:
     """The groups as an HTML table that wraps (an rb-board: on a phone each row is a card)."""
     label = f"Groups on {day:%A, %B} {day.day}"
+    when = day_column(day, today)
     body = []
     for r in rows:
         heading = f"{r['name']} · {day:%a %b} {day.day}"
@@ -171,7 +177,7 @@ def table_html(rows: list[dict], day: date, today: date) -> str:
         place = "".join(f"<span class='rb-gh-line'>{x}</span>" for x in (rooms, html.escape(r["stay"])) if x) \
             or "<span class='rb-muted'>None</span>"
         people = html.escape(r["people"]) if r["people"] else "<span class='rb-muted'>Not given</span>"
-        cells = [("People", people), ("Today", plan), ("Rooms and stay", place),
+        cells = [("People", people), (when, plan), ("Rooms and stay", place),
                  ("Status", status_html(r, today, heading))]
         body.append(f"<tr><th scope='row' class='rb-name'><button type='button' class='rb-gh-name'{attr}>"
                     f"{html.escape(r['name'])}</button></th>"
@@ -179,7 +185,7 @@ def table_html(rows: list[dict], day: date, today: date) -> str:
     return (f"<div class='rb-gh-box'><div class='rb-board-wrap rb-gh' role='region' aria-label=\"{html.escape(label)}\""
             " tabindex='0'>"
             f"<table class='rb-board'><caption class='rb-sr'>{html.escape(label)}</caption><thead><tr>"
-            + "".join(f"<th scope='col'>{h}</th>" for h in COLUMNS)
+            + "".join(f"<th scope='col'>{html.escape(when if h == COLUMNS[2] else h)}</th>" for h in COLUMNS)
             + f"</tr></thead><tbody>{''.join(body)}</tbody></table></div></div>")
 
 
@@ -216,11 +222,14 @@ def count_parts(ctx: ui.Context, day: date, rows: list[dict], held: pd.DataFrame
 def _count_line(ctx: ui.Context, day: date, parts: list[dict]) -> None:
     when = home.when_words(day, ui.today(ctx))
     head = f"Groups {when}:" if when else "Groups:"
-    with st.container(key=COUNT_BOX, horizontal=True, vertical_alignment="center", gap="small"):
+    # On a phone each count has a line of its own, so no "·" ends a line and the second count never lands far
+    # below the first (cp3a #7); on a computer they share one line, "·" between them.
+    phone = ui.is_phone()
+    with st.container(key=COUNT_BOX, horizontal=not phone, vertical_alignment="center", gap="small"):
         st.markdown(f"<span class='rb-pl-head'>{html.escape(head)}</span>", unsafe_allow_html=True, width="content")
         for i, t in enumerate(parts):
             key = f"{COUNT_KEY}{t['kind']}"
-            label = ui._md(ui.keep_together(t["words"])) + (f"{ui.NBSP}·" if i < len(parts) - 1 else "")
+            label = ui._md(ui.keep_together(t["words"])) + (f"{ui.NBSP}·" if i < len(parts) - 1 and not phone else "")
             st.button(label, key=key, type="tertiary", width="content", disabled=not t["ids"],
                       on_click=ui.open_details, args=(list(dict.fromkeys(t["ids"])), PAGE, t["heading"]))
             ui.name_button(key, t["words"])

@@ -17,10 +17,12 @@ Tests: tests/test_changes_undo.py.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 import pandas as pd
 
+from . import config as C
 from . import store as rstore
 
 # The tables whose rows name the booking they are about (event_id). A duty is its own booking ("duty-<id>").
@@ -47,6 +49,9 @@ STEP_WORDS = ("Draft: ", "Published: ")
 # Tables whose lines each say whose answer it is and for which booking ("Harper C. can't make it: Indoor Climbing ·
 # O.Y."): one click's several read by the first and how many more, never "Added 2 shift answers".
 SAID_EACH = ("confirmations",)
+# One click of several rows of one kind names each of them up to this many ("Published 2 assignments: Darby L. on
+# Pickleball · B.A.; Wren G. on Fat Tire Biking · I.L."), so the line says all it did; more are only counted.
+NAMED_EACH = 3
 
 
 def _blank(value) -> bool:
@@ -122,14 +127,23 @@ def _window(log: pd.DataFrame, since=None, now=None) -> pd.DataFrame:
     return log.sort_values(["at", "id"], ascending=False)
 
 
+def _about_other_programs(summary, progs: set[str]) -> bool:
+    """Do a line's words name a program, and only programs outside `progs` ("Asked Ski & Snowboard instructors for
+    their January availability" for a Recreation manager)? A line that names none is about no program."""
+    said = _text(summary)
+    named = [d for d in C.DEPARTMENTS if d and d != C.UNASSIGNED and d in said]
+    return bool(named) and not any(d in progs for d in named)
+
+
 def mine(log: pd.DataFrame, *, role: str, by_key: str = "", programs=(), events_by_id=None, since=None,
          now=None) -> pd.DataFrame:
     """Your changes, newest first. With `by_key` (someone signed in): the lines that person made, whatever role they
     made them as. With none: this role's lines; for a role with My programs picked (never Leadership, whose programs
     are every one), only those about a booking in them (a line about no booking, time off say, stays: this role made
-    it, and so does one about a booking of no program, a duty added with none). `events_by_id`: the schedule's
-    bookings (each with "department"); `log` as attach gives it (a log without "event_id" keeps every line of the
-    role)."""
+    it, unless its words name only other programs; so does one about a booking of no program, a duty added with
+    none). One click is one change: every line of a batch stays when any of them is about My programs, so the line
+    counts and names all it did and its Undo says all it takes back. `events_by_id`: the schedule's bookings (each
+    with "department"); `log` as attach gives it (a log without "event_id" keeps every line of the role)."""
     log = _window(log, since, now)
     if log.empty:
         return log
@@ -139,11 +153,17 @@ def mine(log: pd.DataFrame, *, role: str, by_key: str = "", programs=(), events_
     log = log[log["role"].astype(str) == str(role)]
     progs = {str(p) for p in (programs or ())}
     if progs and role != LEADERSHIP and events_by_id is not None and "event_id" in log.columns:
-        def in_programs(eid) -> bool:  # a booking of no program (a duty added with none, say) is this role's too
-            ev = events_by_id.get(str(eid)) if eid else None
+        def in_programs(row) -> bool:  # a booking of no program (a duty added with none, say) is this role's too
+            eid = _text(row.get("event_id"))
+            if not eid:
+                return not _about_other_programs(row.get("summary"), progs)
+            ev = events_by_id.get(eid)
             dept = "" if ev is None else str(ev.get("department") or "").strip()
             return not dept or dept in progs
-        log = log[log["event_id"].map(in_programs)]
+        keep = log.apply(in_programs, axis=1).astype(bool) if not log.empty else pd.Series(dtype=bool)
+        batch = log["batch"].fillna("").astype(str) if "batch" in log.columns else pd.Series("", index=log.index)
+        whole = set(batch[keep]) - {""}
+        log = log[keep | batch.isin(whole)]
     return log
 
 
@@ -226,6 +246,24 @@ def _same_start(a: str, b: str) -> bool:
     return (a.split() or [""])[0] == (b.split() or [""])[0]
 
 
+_END_STOP = re.compile(r"(?<!\b[A-Z])\.$")  # a sentence's own period, never an initial's ("B.A.", "Ash R.")
+_LOWER_FIRST = ("Time off ", "The ", "Your hand ")  # words that start a part, lowercased after the first part
+
+
+def _undone_words(said: list[str]) -> str:
+    """One Undo click's words from what it took back on each row ("Undone: Ash R. is back on Archery · Morning Group,
+    and time off on Thu Dec 17 is gone."), so its line in Your changes says all it did while each booking's History
+    keeps only its own row's words (Store.undo_batch's `each`)."""
+    parts = []
+    for i, x in enumerate(said):
+        part = _END_STOP.sub("", x.removeprefix("Undone: ").strip())
+        if i and part.startswith(_LOWER_FIRST):
+            part = part[:1].lower() + part[1:]
+        parts.append(part)
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + f", and {parts[-1]}"
+    return f"Undone: {joined}" + ("" if joined.endswith((".", "!", "?")) else ".")
+
+
 def _summary(rows: list[dict]) -> str:
     """One click's words: its one line's, or "Published 2 assignments" for several of one kind (never for answers,
     SAID_EACH), else the first line written and how many more ("Ash R. can't make it: Archery · Morning Group (and 2
@@ -241,12 +279,21 @@ def _summary(rows: list[dict]) -> str:
         return said[0] if said else ""
     tables = Counter(t for t, _ in records)
     actions = Counter(str(r.get("action") or "") for r in heads)
+    batches = {_text(r.get("batch")) for r in heads}
+    one_click = len(batches) == 1 and bool(next(iter(batches)))
+    if set(actions) == {rstore.UNDONE} and one_click and len(said) <= NAMED_EACH:
+        # An Undo of one click: each row's own words as one sentence, in the order the click it undoes made them (an
+        # Undo takes the newest back first).
+        return _undone_words(said[::-1])
     if len(tables) == 1 and len(actions) == 1:
         action = next(iter(actions))
         if action == rstore.UNDONE:
             return f"Undone: {len(records)} changes"
         if next(iter(tables)) not in SAID_EACH:
-            return f"{action.capitalize()} {plural(len(records), next(iter(tables)))}"
+            head = f"{action.capitalize()} {plural(len(records), next(iter(tables)))}"
+            if one_click and len(said) == len(records) <= NAMED_EACH:
+                return f"{head}: {'; '.join(words_of(x) for x in said)}"  # one click: what it did, each named
+            return head
     more = len(said) - 1
     return f"{said[0]} (and {more} more)"
 

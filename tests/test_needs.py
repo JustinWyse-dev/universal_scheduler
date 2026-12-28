@@ -115,6 +115,18 @@ def test_who_is_free_puts_people_at_work_first_and_skips_the_busy():
     assert free.iloc[1]["after"].startswith("Cycling \u00b7 Later at 1:00")  # its program in words, not "CY"
 
 
+def test_the_ski_sheets_on_call_counts_as_a_working_day():
+    """cp3a #31: someone on call (or flex) on the ski sheet that day stands by to step in: "Working that day, free
+    then", never "Not working that day", and before someone with nothing that day."""
+    staff = staff_df(person("ana"), person("ben"))
+    df = events(ev("ana · on call (flex)", event_type="on call", staff=["ana"], all_day=True,
+                   start=f"{WED} 00:00", end=f"{pd.Timestamp(WED) + pd.Timedelta(days=1):%Y-%m-%d} 00:00"))
+    free = needs.who_is_free(df, staff, pd.Timestamp(f"{WED} 10:30"), pd.Timestamp(f"{WED} 11:45"))
+    status = dict(zip(free["staff_id"], free["status"]))
+    assert status == {"ana": needs.BETWEEN, "ben": needs.OFF_SHIFT}
+    assert list(free["staff_id"]) == ["ana", "ben"]
+
+
 def test_who_is_free_leaves_out_part_day_time_off_only_when_it_overlaps():
     """Ana has the afternoon off (approved in Roundup, no weekly hours on file): free for the morning, not then."""
     staff = staff_df(person("ana"), person("ben"))
@@ -578,7 +590,8 @@ def test_the_strip_opens_open_needs_on_its_day_with_the_same_counts(needs_page):
         for b in at.button:
             if str(b.key or "").startswith("rb_strip_") and b.key != "rb_strip_conflict":
                 n, words = re.match(r"\S+ (\d+) (.+)", b.label).groups()  # "✕ 1 needs an instructor"
-                strip[words] = int(n)
+                # Every program's strip names the programs it counts ("in Ski & Snowboard and Recreation", cp3a #13)
+                strip[re.sub(r" in .+$", "", words)] = int(n)
         assert strip
         opened = needs_page(role, query)
         assert errors(opened) == []
@@ -852,3 +865,17 @@ def test_whos_free_never_says_ask_the_none_at_work_first():
                     "so any of them would add hours.")
     assert "0 already" not in none and "Ask them first" not in none
     assert page.free_words(1, who, 0).startswith("1 person on the Recreation and Adventure teams is free then; they")
+
+
+def test_cp3a_open_needs_leaves_out_a_booking_that_has_ended():
+    """Open needs, the attention strip and Home count what is still to fix: a lesson that ended at noon needs nobody
+    at 6 PM (as Fix first says), while one still to come is listed."""
+    from roundup import needs as needs_mod
+    from tests.conftest import ev, events
+    day = "2026-12-16"
+    evs = events(ev("AR - Morning Group", start=f"{day} 09:00", end=f"{day} 12:00", event_id="am", notes="NOT STAFFED"),
+                 ev("AR - Evening Group", start=f"{day} 18:30", end=f"{day} 20:00", event_id="pm", notes="NOT STAFFED"))
+    every = needs_mod.open_needs(evs)
+    assert set(every["event_id"]) == {"am", "pm"}
+    later = needs_mod.open_needs(evs, now=pd.Timestamp(f"{day} 18:00"))
+    assert set(later["event_id"]) == {"pm"}

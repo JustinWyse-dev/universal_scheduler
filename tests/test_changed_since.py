@@ -13,8 +13,8 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import data, seen, ui
-from roundup.views import assign, changed
+from roundup import changes, data, seen, ui
+from roundup.views import assign, changed, changes_view
 
 from .test_your_changes import LEAD, NOW, PM, at_time, context, fresh, sample_only, words  # noqa: F401
 
@@ -83,15 +83,16 @@ def test_a_good_cookie_is_kept_for_the_session_and_mark_writes_only_the_minute(m
 def test_your_changes_for_everyone_since_a_time(monkeypatch):
     db = _seed(monkeypatch)
     ctx = context(db)
-    got = assign.your_changes(ctx, now=NOW, since=pd.Timestamp("2026-12-16 04:00"), everyone=True)
-    assert [r["summary"] for r in got] == ["Dee Fern picked up a spot", "Bay Cedar on the open lesson",
-                                           "Room changed early"]  # Leadership's too, and none before 4:00 AM
-    later = assign.your_changes(ctx, now=NOW, since=pd.Timestamp("2026-12-16 05:30"), everyone=True)
-    assert "Room changed early" not in [r["summary"] for r in later]
-    # Unchanged without them: this role's own, today.
-    assert "Room changed early" not in [r["summary"] for r in assign.your_changes(ctx, "Today", NOW)]
-    assert "Yesterday's room" in [r["summary"] for r in assign.your_changes(
-        ctx, now=NOW, since=pd.Timestamp("2026-12-15 00:00"), everyone=True)]
+    def since(when: str) -> list[str]:  # every role's lines from `when` on (changes.everyone)
+        log = changes_view.read_log(ctx, pd.Timestamp(when))
+        return [r["summary"] for r in changes.lines(changes.everyone(log, since=pd.Timestamp(when), now=NOW))]
+
+    assert since("2026-12-16 04:00") == ["Dee Fern picked up a spot", "Bay Cedar on the open lesson",
+                                         "Room changed early"]  # Leadership's too, and none before 4:00 AM
+    assert "Room changed early" not in since("2026-12-16 05:30")
+    # Your changes: this role's own, today.
+    assert "Room changed early" not in [r["summary"] for r in changes_view.lines_for(ctx, "Today", NOW)]
+    assert "Yesterday's room" in since("2026-12-15 00:00")
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +107,8 @@ def test_the_part_lists_the_newest_first_each_opening_its_booking(monkeypatch):
     assert text.index("6:30 AM A volunteer picked up a spot.") < text.index("6:10 AM Bay Cedar on the open lesson.")
     assert "Dee Fern" not in body and "Dee F." not in body  # a volunteer is never named
     assert ui.open_attr(["vol"], "HR - Helped Group · 6:30 AM") in body
-    assert ui.open_attr(["open"], "TB - Open Lesson · 6:10 AM") in body
+    assert ui.open_attr(["open"], "Teambuilding · Open Lesson · 6:10 AM") in body  # named in words (cp3a)
+    assert "TB - Open Lesson" not in body
     # scope_ids keeps only that Home's bookings.
     one = changed.body_html(ctx, NOW.date(), since=pd.Timestamp("2026-12-16 05:30"), first=False, now=NOW,
                             scope_ids=["open"])

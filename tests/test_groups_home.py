@@ -5,7 +5,7 @@ pinned. Sample groups are never named here."""
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import pytest
@@ -60,6 +60,11 @@ def test_one_row_per_group_with_its_people_plan_rooms_and_status():
     assert page.count("data-rb-open") == 3 + 2  # each name, and Follow up on the two not confirmed
     # Never a contact or a price.
     assert not re.search(r"@|\$|phone|email|price", page, flags=re.I)
+    # The plan column says "Today" only on today; on another day it names the day shown (cp3a #7).
+    assert "<th scope='col'>Today</th>" in page and "data-label='Today'" in page
+    later = groups_home.table_html(list(rows.values()), DAY, DAY - timedelta(days=2))
+    day = f"{DAY:%a %b} {DAY.day}".replace(" ", "\u00a0")
+    assert ">Today<" not in later and f"<th scope='col'>{day}</th>" in later and f"data-label='{day}'" in later
 
 
 def test_the_count_line_and_the_holds_words():

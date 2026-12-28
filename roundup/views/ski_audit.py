@@ -99,6 +99,18 @@ def span_words(first: date, last: date) -> str:
     return one if first == last else f"{one} – {last:%a %b} {last.day}"
 
 
+def scope_words(choice: str, first: date, last: date) -> str:
+    """The days a count covers, said after it, so the Audit's numbers say their scope as the Program picker's ("this
+    week") and the Short strip's ("Short today") do: 'in the next 14 days', 'today', 'tomorrow', 'on Wed Dec 9',
+    'from Wed Dec 9 to Thu Dec 10'."""
+    if choice == "Next 14 days":
+        return "in the next 14 days"
+    if choice in ("Today", "Tomorrow"):
+        return choice.lower()
+    one = f"{first:%a %b} {first.day}"
+    return f"on {one}" if first == last else f"from {one} to {last:%a %b} {last.day}"
+
+
 def _when_words(choice: str, first: date, last: date) -> str:
     """The days in words for a heading: 'next two weeks', 'today', 'tomorrow', 'Dec 7 to Dec 20'."""
     if choice == "Next 14 days":
@@ -134,12 +146,21 @@ def audit_for(ctx: ui.Context, first: date, last: date) -> skiaudit.Audit:
     need = programs.ski_needs(ctx)
     ski = skicover.inputs(snap)
     events, staff = snap.events, snap.staff
+    # A lesson that has ended needs nobody any more: AUD-10 counts what the Short strip and Fix first count.
+    found_lessons = programs.ski_lessons(ctx)
+    ends = (dict(zip(found_lessons["event_id"].astype(str), pd.to_datetime(found_lessons["end"])))
+            if not found_lessons.empty else {})
+    now = pd.Timestamp(programs._now(ctx))
 
     def must(row: dict) -> list:
         return skicover.must_problems(row, events, staff, ski)
 
     def needs(row: dict) -> str:
-        return need.get(str(row.get("event_id") or "").strip(), "")
+        eid = str(row.get("event_id") or "").strip()
+        end = ends.get(eid)
+        if end is not None and pd.notna(end) and end <= now:
+            return ""
+        return need.get(eid, "")
 
     found = skiaudit.audit(snap.ski_rows, snap.ski_bookings, snap.ski_bookings_fields, first, last,
                            now=words_now(), sheet_snapshots=snapshots.load("ski", snap.folder),
@@ -465,7 +486,8 @@ def _filter_css(kinds: list[str]) -> str:
     return "<style>" + "\n".join(out) + "</style>"
 
 
-def _window(ctx: ui.Context, today: date) -> tuple[date, date, str]:
+def _window(ctx: ui.Context, today: date) -> tuple[date, date, str, str]:
+    """The Days to check: (first, last, the days in words for a heading, the days a count covers, scope_words)."""
     if st.session_state.get(WINDOW_KEY) not in WINDOWS:
         st.session_state[WINDOW_KEY] = "Next 14 days"
     custom = None
@@ -476,7 +498,7 @@ def _window(ctx: ui.Context, today: date) -> tuple[date, date, str]:
             custom = ui.date_range_input("Days", ctx, default_days=14, key=RANGE_KEY)
     first, last = window_days(choice, today, custom)
     st.caption(f"{choice}: {ui.keep_together(span_words(first, last))}.")
-    return first, last, _when_words(choice, first, last)
+    return first, last, _when_words(choice, first, last), scope_words(choice, first, last)
 
 
 def _as_of_html(times: dict) -> str:
@@ -514,7 +536,7 @@ def render_audit(ctx: ui.Context, days: list[date] | None = None) -> None:
     snap = ctx.snap
     today = ui.today(ctx)
     days = list(days or [])
-    first, last, when = _window(ctx, today)
+    first, last, when, scope = _window(ctx, today)
     times = source_times(snap)
     st.markdown(_as_of_html(times), unsafe_allow_html=True)
     line = stale_line(snap)
@@ -530,20 +552,24 @@ def render_audit(ctx: ui.Context, days: list[date] | None = None) -> None:
     if found.total == 0:
         st.info(f"No ski lessons on the sheet or booked in Salesforce for {span_words(first, last)}.")
     else:
-        _issues(ctx, found, times, matching)
+        _issues(ctx, found, times, matching, scope)
     if matching:
         _totals(ctx, first, last, when, days, today, open_=False)
     _what_changed(ctx)
 
 
-def _issues(ctx: ui.Context, found: skiaudit.Audit, times: dict, matching: bool) -> None:
+def _issues(ctx: ui.Context, found: skiaudit.Audit, times: dict, matching: bool, scope: str = "") -> None:
+    """The match line and the counts, each saying the days it covers ("91 of 165 lessons match in the next 14 days"),
+    then the issues."""
+    after = f" {scope}" if scope else ""
     if matching:
-        st.markdown(f"<p class='rb-aud-match'>{html.escape(skiaudit.match_words(found.matched, found.total))}</p>",
-                    unsafe_allow_html=True)
+        words = skiaudit.match_words(found.matched, found.total) + after
+        st.markdown(f"<p class='rb-aud-match'>{html.escape(words)}</p>", unsafe_allow_html=True)
     shown = options(found, matching)
     none = [label for label, n in found.counts.items() if not n]
     if not shown:
-        st.markdown("<span class='rb-st rb-st-ready'>✓ No issues found for these days.</span>", unsafe_allow_html=True)
+        st.markdown(f"<span class='rb-st rb-st-ready'>✓ No issues found{html.escape(after or ' for these days')}."
+                    "</span>", unsafe_allow_html=True)
     picked = st.session_state.get(PICKED_KEY)
     picked = picked if picked in shown else None
     if shown:

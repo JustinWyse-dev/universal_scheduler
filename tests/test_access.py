@@ -205,8 +205,9 @@ def test_help_beside_a_title_never_splits_a_word():
 def test_a_title_beside_help_wraps_only_between_whole_parts():
     """A title beside Help that takes two lines or more wraps where its lines come out even, and never between
     parts that belong together (help.title_words): "Week of December 14 –" / "20, 2026" on Program schedules,
-    "Saturday, December" / "19, 2026" on the Calendar's Day, a year alone, a line starting with "·". A month may
-    still part from its day: a whole date with its year is wider than a phone's line at extra-large text."""
+    "Saturday, December" / "19, 2026" on the Calendar's Day, a year alone, a line starting with "·", and a month
+    apart from its day (cp3a #4: "December 28, 2026 – January" / "1, 2027"). Only a week inside one month may part
+    after its month: "December 19–25, 2026" whole is wider than a phone's line at extra-large text."""
     from datetime import date
 
     from roundup import help as page_help
@@ -215,14 +216,40 @@ def test_a_title_beside_help_wraps_only_between_whole_parts():
     ui_src = Path(ui.__file__).read_text(encoding="utf-8")
     assert "{access.TITLE_ROWS} h1 {{ text-wrap:balance; }}" in ui_src
     words = page_help.title_words
-    assert words("Open needs · Saturday, December 19") == "Open needs\u00a0· Saturday, December 19"
-    assert words("Saturday, December 19, 2026") == "Saturday, December 19,\u00a02026"
-    assert words("December 28 – January 3, 2027") == "December 28\u00a0– January 3,\u00a02027"
+    assert words("Open needs · Saturday, December 19") == "Open needs\u00a0· Saturday, December\u00a019"
+    assert words("Saturday, December 19, 2026") == "Saturday, December\u00a019,\u00a02026"
+    assert words("December 28 – January 3, 2027") == "December\u00a028\u00a0– January\u00a03,\u00a02027"
+    assert words("December 19\u2060–\u206025, 2026") == "December 19\u2060–\u206025,\u00a02026"
+    # The Calendar's work week across two months on a weekend (cp3a #4): each date whole, as Program schedules
+    # writes it, and no month apart from its day anywhere in it.
+    from roundup.views import calendar_view
+    ww = words(calendar_view.title_for("Work week", date(2026, 12, 28), date(2027, 1, 1), date(2026, 12, 27)))
+    assert ww == "Dec\u00a028\u00a0– Jan\u00a01,\u00a02027\u00a0· Next work week"
+    month_then_day = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d")
+    for view, first, last in (("Day", date(2026, 9, 30), date(2026, 9, 30)), ("Week", date(2026, 12, 27),
+                              date(2027, 1, 2)), ("Agenda", date(2026, 12, 21), date(2027, 1, 3))):
+        said = words(calendar_view.title_for(view, first, last, date(2026, 12, 27)))
+        assert not month_then_day.search(said), said
     assert words("Sam R.'s schedule") == "Sam\u00a0R.'s schedule"
     assert words("Assignments") == "Assignments"
     # Program schedules writes its week as the Calendar does, the days joined; across months each date whole.
     assert programs.week_span(date(2026, 12, 14)) == "December 14\u2060–\u206020, 2026"
     assert words(programs.week_span(date(2026, 12, 28))) == "Dec\u00a028\u00a0– Jan\u00a03,\u00a02027"
+
+
+def test_a_phones_day_title_names_its_month_short_so_the_date_stays_whole():
+    """cp3a layout check: at 375 px with extra-large text the Calendar's Day title broke inside its year ("December
+    27, 20" / "26"): a date never parts from its month or its year, and whole it was wider than the line. A phone's
+    Day names its month short; a computer's keeps it whole."""
+    from datetime import date
+
+    from roundup import help as page_help
+    from roundup.views import calendar_view
+    day = date(2026, 12, 27)
+    phone = calendar_view.title_for("Day", day, day, day, short=True)
+    assert phone == "Sunday, Dec\u00a027, 2026"
+    assert page_help.title_words(phone) == "Sunday, Dec\u00a027,\u00a02026"
+    assert calendar_view.title_for("Day", day, day, day) == "Sunday, December 27, 2026"
 
 
 def test_phone_calendar_toolbar_keeps_to_one_line():
@@ -524,3 +551,12 @@ def test_view_as_names_each_person_whole_with_larger_text(monkeypatch, text):
     choices = at.selectbox(key="view_person").options
     with_role = [c for c in choices if " · " in c]
     assert choices and (with_role == [] if text == "xlarge" else len(with_role) == len(choices))
+
+
+def test_at_extra_large_text_the_view_as_box_keeps_its_longest_choice_whole():
+    """The layout check cut "Group reservations" by 3 px inside the View as box at extra-large text (cp3a #20): its
+    side padding gives way there, and only there."""
+    assert access.XLARGE_SIDE_CSS in access.css(Settings(text="xlarge"))
+    assert ".st-key-view_role" in access.XLARGE_SIDE_CSS and "stSidebar" in access.XLARGE_SIDE_CSS
+    for other in ("default", "large"):
+        assert access.XLARGE_SIDE_CSS not in access.css(Settings(text=other))

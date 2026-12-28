@@ -6,6 +6,11 @@ and the big picture (task 8), then a shift offered, picked up and shown on the T
 **sample data only** (invented names and groups), so it is safe on a projector and on the public copy at
 https://nac-roundup-demo.streamlit.app. Everything below is planted in the sample, so it is there every time.
 
+**This week or next?** The scenes are written for an A week: the week of Mon Dec 21, 2026 and every other week
+after it (Jan 4, Jan 18, …). In a week between (Dec 28, Jan 11, …), go to next week with the arrow beside
+**Today** and use the same weekdays there. **To do** still counts from today, so its numbers differ from the ones
+below in those weeks.
+
 **One shared copy.** As the sidebar's **Sample data** box says, everyone using this sample data sees the
 same changes: it's one invented schedule, so what someone sends (availability, an assignment, an approval)
 reaches the next person and the TV board. Type only invented names and text: whatever you type shows to
@@ -203,8 +208,8 @@ and says what's short before the morning starts.
 
 https://nac-roundup-demo.streamlit.app/?as=leadership
 
-- Home opens on **Whole center**, on today (the **Program** switcher lists the week's programs, busiest first, each
-  with its worst count, then Whole center), showing only what has a problem: Leadership's chips start with every
+- Home opens on **Whole center**, on today (the **Program** switcher, a drop-down, lists the week's programs, busiest
+  first, each with its worst count, then Whole center), showing only what has a problem: Leadership's chips start with every
   problem picked, and **Show all** is one click. The line under the header says "the ski sheet ends Sun Jan 17
   · Viewing as Leadership". Go to next Wednesday (the arrow beside **Today**, or the date box's calendar).
 - The chips sum up the center: **Center: 29 lessons**, ✕ 2 need an instructor, ! 2 need people, ⚠︎ 8 with a

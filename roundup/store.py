@@ -323,7 +323,7 @@ ASK_TEAM = "Ask the volunteer team to offer it"
 # two desks marking the same person: the first "here" and its time stand).
 CHECK_IN_DONE, CHECK_IN_SAME = "done", "same"
 # Tables whose writes are no change a person reviews: last_change (the TV board's "Last change in Roundup") and Your
-# changes (assign.your_changes) leave them out.
+# changes (changes.mine, changes.everyone) leave them out.
 QUIET_TABLES = ("check_ins",)
 # Undo (Store.undo, undo_batch; changes.may_undo asks the same undo_refusal, so Undo is drawn only where it works).
 # What an audit line may be undone for: per table, the actions whose change has an inverse here. Anything else (a
@@ -1242,12 +1242,16 @@ class Store:
         return undo_rows(rows)
 
     def undo_batch(self, role: str, batch: str, *, by_key: str = "", now=None, events_by_id=None,
-                   own_staff_id: str = "", words: str = "") -> str:
+                   own_staff_id: str = "", words: str = "", each: dict | None = None) -> str:
         """Take back every change one click made (its batch, batch_lines), newest first, in one transaction: all of it
         or none. A part already taken back on its own is passed over; any other refusal (undo_refusal) refuses the
-        lot, nothing written. Returns what it did in words (`words`, the one change's, or "Undone: N changes")."""
+        lot, nothing written. Returns what it did in words (`words`, the whole click's, else the one change's or
+        "Undone: N changes"). Each line it writes in the log says what was undone on its own row (`each`: words by the
+        audit line's id; else "Undone: " and that line's own words), never one row's words for all of them: a
+        booking's History names only what changed on it."""
         me = str(by_key or "") or type(self).BY_KEY
         now = _naive(now) if now is not None else _naive(_now())
+        each = {int(k): str(v) for k, v in (each or {}).items() if v}
 
         def work() -> str:
             todo = []
@@ -1260,9 +1264,9 @@ class Store:
                 todo.append(line)
             if not todo:
                 raise NothingToUndo(NOTHING_LEFT)
-            # Each line it writes says what the whole Undo did (`words`), so the click reads as one change.
-            said = [self._undo_one(role, line, me, now, events_by_id, own_staff_id, words) for line in todo]
-            return said[0] if len(set(said)) == 1 else f"Undone: {len(said)} changes"
+            said = [self._undo_one(role, line, me, now, events_by_id, own_staff_id, each.get(int(line["id"]), ""))
+                    for line in todo]
+            return words or (said[0] if len(set(said)) == 1 else f"Undone: {len(said)} changes")
         return self._undo_write(work)
 
     # -- the few things with rules of their own --------------------------------

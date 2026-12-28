@@ -1001,20 +1001,37 @@ def none_words(rule_id: str, v=None) -> str:
 
 def candidates(v, events: pd.DataFrame, staff: pd.DataFrame, resources: pd.DataFrame, plans,
                today: date | None = None, *, ski=None, now=None) -> list[Fix]:
-    """Every fix worth trying for a hit, before the rules judge them (`ski`: as free_people; `now`: as options)."""
+    """Every fix worth trying for a hit, before the rules judge them (`ski`: as free_people; `now`: as options, and
+    a swap, an add, another room or horse only on a booking that hasn't started by then, _to_come)."""
     rid = v["rule_id"]
     evs = _evs(v, events)
     if rid in PERSON_RULES:
-        return _person_fixes(v, evs, events, staff, plans, ski)
+        return _to_come(_person_fixes(v, evs, events, staff, plans, ski), events, now)
     if rid in HOURS_RULES:
-        return _hours_fixes(v, events, staff, plans, ski)
+        return _to_come(_hours_fixes(v, events, staff, plans, ski), events, now)
     if rid in RESOURCE_RULES:
-        return _resource_fixes(v, evs, events, resources)
+        return _to_come(_resource_fixes(v, evs, events, resources), events, now)
     if rid in HORSE_RULES:
-        return _horse_fixes(v, evs, events, resources, plans)
+        return _to_come(_horse_fixes(v, evs, events, resources, plans), events, now)
     if rid in TIME_RULES:
         return _time_fixes(v, evs, events, staff, resources, today, now)
     return []
+
+
+def _to_come(found: list[Fix], events: pd.DataFrame, now) -> list[Fix]:
+    """The fixes whose bookings haven't started by `now` (naive, Utah's clock; None keeps them all): a swap or another
+    room on a booking that is under way or over changes nothing anyone can still act on (cp3a #15). A move keeps its
+    own check (_time_fixes); a Roundup duty's row is kept."""
+    if now is None or not found or events.empty:
+        return found
+    starts = dict(zip(events["event_id"].astype(str), pd.to_datetime(events["start"])))
+    cut = pd.Timestamp(now)
+
+    def started(row: dict) -> bool:
+        start = starts.get(str(row.get("event_id") or ""))
+        return row.get("kind") != planning.MOVE and start is not None and start <= cut
+
+    return [f for f in found if not any(started(r) for r in f.rows)]
 
 
 def _day_of(row: dict, events: pd.DataFrame) -> date | None:

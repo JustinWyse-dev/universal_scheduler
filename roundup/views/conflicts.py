@@ -805,10 +805,10 @@ def _other_ways(v: dict, ctx: ui.Context, h: str, page: str) -> None:
     kind = _fix_kind(v["rule_id"])
     evs = [e for e in _events_of(v, ctx) if e.get("event_type") not in ("time off", rules.CLOSURE)]
     several = len(evs) > 1
-    why = clash.headline(v, ctx.by_id)  # Change this booking's top line: what Move it was opened to fix
     with st.container(horizontal=True, gap="small", key=f"ccother-{h}"):
         for ev in evs:
-            eid, short = ev["event_id"], rules._short_title(ev)
+            # The booking in words, as the clash above draws it ("Indoor Climbing · Sample Scout Troop", cp3a #30).
+            eid, short = ev["event_id"], ui.title_words(ev, ctx) or rules._short_title(ev)
             tail = f": {short}" if several else ""
             if kind:
                 k = ui.wkey("fixit", h, eid)
@@ -819,13 +819,29 @@ def _other_ways(v: dict, ctx: ui.Context, h: str, page: str) -> None:
                                 str(v["key"]), page),
                           help="Opens Fill this booking with the one in this conflict picked to be replaced and the "
                                "best picks first.")
-                ui.name_button(k, f"Fill it another way: {ev['title']}")
+                ui.name_button(k, f"Fill it another way: {short}")
             if edit.can_change(ctx, ev) and edit.fields_for(ev).get("when") == edit.EDITS:
                 k = ui.wkey("moveit", h, eid)
                 st.button(_label("Move it" + tail), key=k, icon=":material/schedule:", on_click=_move_it,
-                          args=(eid, page, why, str(v["rule_id"])), help="Opens Change this booking on its time: see what a new time fixes "
-                                                 "and breaks before you save it.")
-                ui.name_button(k, f"Move it: {ev['title']}")
+                          args=(eid, page, move_why(v, ev, ctx), str(v["rule_id"])),
+                          help="Opens Change this booking on its time: see what a new time fixes and breaks before you "
+                               "save it.")
+                ui.name_button(k, f"Move it: {short}")
+
+
+def move_why(v: dict, ev: dict, ctx: ui.Context) -> str:
+    """Change this booking's top line when Move it opens it on `ev`: the conflict's headline when it is about this
+    booking, else the problem itself (cp3a #30), never "Move “another booking” …" over this one: "Too many programs
+    in the 10:30 AM block", or the hit's first sentence."""
+    import re
+    head = clash.headline(v, ctx.by_id)
+    quoted = re.findall(r"“([^”]+)”", head)
+    if not quoted or {str(ev.get("title") or ""), ui.title_words(ev, ctx)} & set(quoted):
+        return head
+    rid, subject = str(v.get("rule_id") or ""), str(v.get("subject") or "").strip()
+    if rid == "block_capacity" and subject:
+        return f"Too many programs in the {subject.split('–')[0].strip()} block"
+    return rules._first_sentence(v.get("message")) or rules.rule_name(rid)
 
 
 def _review_line(v: dict) -> str:

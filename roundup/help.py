@@ -274,13 +274,16 @@ def title_beside(page: str, name: str, shown: str, extra: str = "") -> None:
 
 # Where a title beside Help may not wrap (no-break spaces; ui.inject_css also balances a title's lines): never a
 # line that starts with "·" or "–", never a year alone on a line ("19, 2026"), never a first name apart from its
-# initial ("Sam R.'s schedule"). Unlike ui.keep_together, a month may part from its day: "Saturday, December 19,
-# 2026" whole is wider than a phone's line at extra-large text, and joined it would break inside a word instead,
-# so it wraps as "Saturday," / "December" / "19, 2026", as a week's "December" / "19–25, 2026" does.
+# initial ("Sam R.'s schedule"), and never a month apart from its day (cp3a #4: "December 28, 2026 – January" /
+# "1, 2027"). A whole date with its year, "September 30, 2026", still fits a phone's title line at extra-large text.
+# Only a week inside one month may part after its month ("December" / "19–25, 2026"): whole, it is wider than that
+# line, and it would break inside a word instead.
 _TITLE_JOINS = tuple((re.compile(p), r) for p, r in (
     (r" (?=[·–](?: |$))", "\u00a0"),                            # the word before a "·" or "–"
     (r"(?<=\d), (?=\d{4}\b)", ",\u00a0"),                        # a day and its year
     (r"\b([A-Z][a-z]+) (?=[A-Z]\.(?![A-Za-z]))", "\\1\u00a0"),   # a first name and its initial
+    (r"\b(January|February|March|April|May|June|July|August|September|October|November|December) "
+     r"(?=\d{1,2}(?![\d\u2060–]))", "\\1\u00a0"),                 # a month and its day, never a week's "19–25"
 ))
 
 

@@ -94,17 +94,17 @@ def ask_for_january(db: Store) -> int:
 def test_due_dates_are_said_in_words_with_real_plurals():
     assert todo.due_words(TODAY, TODAY) == "due today"
     assert todo.due_words(date(2026, 12, 17), TODAY) == "due tomorrow"
-    assert todo.due_words(date(2027, 1, 8), TODAY) == "due Fri, Jan 8"
+    assert todo.due_words(date(2027, 1, 8), TODAY) == "due Fri Jan 8"
     assert todo.due_words(date(2026, 12, 15), TODAY) == "1 day late"
     assert todo.due_words(date(2026, 12, 14), TODAY) == "2 days late"
     assert [todo.urgency(d, TODAY) for d in (date(2026, 12, 10), TODAY, date(2026, 12, 22), date(2026, 12, 23))] \
         == [0, 0, 1, 2]
     assert todo.headline([]) == "Nothing to do. You're all set."
-    info = todo.Todo(key="off", title="Time off on Fri, Dec 18 is waiting for approval", info=True)
+    info = todo.Todo(key="off", title="Time off on Fri Dec 18 is waiting for approval", info=True)
     assert todo.headline([info]) == "Nothing to do. You're all set."
-    work = todo.Todo(key="a", title="Send your availability for January", when="due Sat, Dec 19")
+    work = todo.Todo(key="a", title="Send your availability for January", when="due Sat Dec 19")
     assert todo.headline([work, info]) == ("You have 1 thing to do. First: send your availability for January, "
-                                           "due Sat, Dec 19.")
+                                           "due Sat Dec 19.")
 
 
 # ---------------------------------------------------------------------------
@@ -124,8 +124,8 @@ def test_a_staff_member_is_asked_for_availability_and_to_confirm_their_shifts():
     assert (today.when, today.urgency, today.action, today.event_ids) == ("today", 0, "confirm", ("today",))
     assert today.detail == "9:00 AM–11:00 AM · The Ranch"
     assert tomorrow.when == "tomorrow" and tomorrow.urgency == 1
-    assert (avail_.when, avail_.page, avail_.label) == ("due Sat, Dec 19", "my-availability", "Send availability")
-    assert (mon.when, mon.event_ids, tue.when) == ("Mon, Dec 21", ("mon",), "Tue, Dec 22")
+    assert (avail_.when, avail_.page, avail_.label) == ("due Sat Dec 19", "my-availability", "Send availability")
+    assert (mon.when, mon.event_ids, tue.when) == ("Mon Dec 21", ("mon",), "Tue Dec 22")
     assert every.action == "confirm_all" and every.event_ids == ("today", "tomorrow", "mon", "tue")
     assert every.count == 4 and every.detail == "4 bookings, today to Tue Dec 22"
     # The shortcut isn't a thing of its own: the headline counts the days and the availability.
@@ -411,10 +411,10 @@ def test_a_program_manager_sees_drafts_and_groups_with_no_instructor():
            status="draft", created_by_role=PM)
     found = todo.items(context(db, PM, programs=["Recreation"]), now=NOW)
     drafts = next(t for t in found if t.key == "drafts")
-    assert (drafts.title, drafts.when, drafts.page, drafts.params) == ("Publish 1 draft", "Mon, Dec 21", "assign",
+    assert (drafts.title, drafts.when, drafts.page, drafts.params) == ("Publish 1 draft", "Mon Dec 21", "assign",
                                                                        {"tab": "drafts"})
     open_ = next(t for t in found if t.title == "Find an instructor for Archery · Open Group")
-    assert (open_.action, open_.params, open_.when) == ("assign", {"event": "open"}, "Fri, Dec 18")
+    assert (open_.action, open_.params, open_.when) == ("assign", {"event": "open"}, "Fri Dec 18")
     assert open_.detail == "9:00 AM–11:00 AM · The Ranch"  # the hours once, under the day
     # Another program's manager isn't asked about Recreation's groups.
     assert todo.items(context(db, PM, programs=["Equestrian"]), now=NOW) == []
@@ -599,7 +599,7 @@ def test_an_offered_shift_says_its_day_once_and_its_hours_once():
     db = fresh()
     db.offer_shift(PM, "open", "staff", ["sky-larch"])
     [pick] = [t for t in todo.items(context(db, STAFF, "sky-larch"), now=NOW) if t.action == "offer"]
-    assert (pick.when, pick.detail) == ("Fri, Dec 18", "9:00 AM–11:00 AM · The Ranch · needs someone on it")
+    assert (pick.when, pick.detail) == ("Fri Dec 18", "9:00 AM–11:00 AM · The Ranch · needs someone on it")
 
 
 def test_a_shift_today_comes_before_something_due_today():
@@ -670,11 +670,11 @@ def test_volunteer_spots_count_the_days_open_needs_counts_and_nothing_already_ov
     assert needs.soon_days() == 3
     [spots] = [t for t in todo.items(context(db, "Volunteer team", evs=evs), now=NOW) if t.key == "vol-spots"]
     assert (spots.count, spots.event_ids, spots.title) == (2, ("last",), "Fill 2 volunteer spots within 3 days")
-    assert spots.when == "Sat, Dec 19" and spots.detail == "HR - Last Lesson (2)"
+    assert spots.when == "Sat Dec 19" and spots.detail == "HR - Last Lesson (2)"
 
 
 def test_confirm_all_says_both_for_two():
-    assert [answer.confirm_all_label(n) for n in (1, 2, 3)] == ["Confirm", "Confirm both", "Confirm all 3 shifts"]
+    assert [answer.confirm_all_label(n) for n in (1, 2, 3)] == ["Confirm", "Confirm both", "Confirm all 3 bookings"]
 
 
 # ---------------------------------------------------------------------------
@@ -917,3 +917,46 @@ def test_to_do_links_open_the_right_tab(monkeypatch):
         assert [t for t in _opens_on(at) if t == tab or t.startswith(f"{tab} (")], (tab, _opens_on(at))
         if page != "assign":  # Assignments opens on its drafts when it has some, else on Your changes
             assert tab not in _opens_on(run_page(monkeypatch, page, PM))
+
+
+def test_show_all_counts_what_the_headline_counts():
+    """'You have 9 things to do' over 'Show all 10' (cp3a #48): both count the same things, never "Confirm all N days
+    at once" (a shortcut for rows already counted) nor a row for information."""
+    rows = [todo.Todo(key="confirm-a", title="Confirm Thu Dec 24: your shift"),
+            todo.Todo(key="confirm-b", title="Confirm Fri Dec 25: 2 lessons"),
+            todo.Todo(key=f"{todo.ALL_DAYS}s-1", title="Confirm all 2 days at once"),
+            todo.Todo(key="fyi", title="Pick up Archery · Open Group", info=True)]
+    assert [t.key for t in todo.work(rows)] == ["confirm-a", "confirm-b"]
+    assert todo.headline(rows).startswith("You have 2 things to do.")
+    src = (C.ROOT / "roundup" / "views" / "home.py").read_text(encoding="utf-8")
+    assert "many = len(todo.work(found)) or len(found)" in src and 'f"Show all {many}"' in src
+
+
+def test_one_date_format_and_lodge_turnovers_in_words():
+    """To do wrote "Sat, Jan 9" where every other page writes "Sat Jan 2", and Lodge's turnover row read "today ·
+    Sun, Dec 27: 0 out, 1 in" (cp3a #22)."""
+    assert todo.day_words(date(2026, 12, 21), date(2026, 12, 14)) == "Mon Dec 21"
+    assert todo.due_words(date(2027, 1, 8), date(2026, 12, 14)) == "due Fri Jan 8"
+    day = {"day": date(2026, 12, 27), "out": 0, "in": 1}
+    assert todo.turnover_words([day]) == "1 check-in"  # its day is the row's `when`
+    assert todo.turnover_words([{**day, "out": 2, "in": 1}]) == "2 check-outs, 1 check-in"
+    two = [day, {"day": date(2026, 12, 28), "out": 2, "in": 0}]
+    assert todo.turnover_words(two) == "Sun Dec 27: 1 check-in · Mon Dec 28: 2 check-outs"
+
+
+def test_a_weekly_hit_whose_week_is_over_is_never_asked_again():
+    """cp3a #50: on Sunday evening, "Give Pat a second day off in the week of Dec 21" can change nothing once Pat has no
+    booking left that week, so Only Leadership decides (and its To do row) drop it; too few hours can be made up any
+    day of the week, until its Sunday has gone by; every other rule is untouched."""
+    staff = staff_df(person("pat", name="Pat Example"))
+    df = events(ev("AR - Morning", staff=["pat"], start="2026-12-27 09:00", end="2026-12-27 10:00"))
+    off = {"rule_id": "days_off", "date": date(2026, 12, 21), "subject": "Pat Example",
+           "recommendation": "Give Pat Example a second day off in the week of Dec 21."}
+    assert todo.week_over(off, df, staff, datetime(2026, 12, 27, 19, 0))
+    assert not todo.week_over(off, df, staff, datetime(2026, 12, 27, 8, 0))  # the Sunday lesson is still to come
+    under = {**off, "rule_id": "weekly_hours", "recommendation": "Add 4 hours for Pat Example."}
+    assert not todo.week_over(under, df, staff, datetime(2026, 12, 27, 19, 0))
+    assert todo.week_over(under, df, staff, datetime(2026, 12, 28, 7, 0))
+    assert not todo.week_over({**off, "rule_id": "room_double_booked"}, df, staff, datetime(2026, 12, 28, 7, 0))
+    kept = todo.weeks_still_open(pd.DataFrame([off, under]), df, staff, datetime(2026, 12, 27, 19, 0))
+    assert list(kept["rule_id"]) == ["weekly_hours"]

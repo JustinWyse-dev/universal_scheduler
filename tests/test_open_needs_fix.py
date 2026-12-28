@@ -292,6 +292,33 @@ def test_leaderships_list_comes_by_program(run):
     assert all(lab.endswith(" · Show") for lab in folded)
 
 
+def test_on_a_phone_leaderships_first_need_comes_first_then_one_show_line(run, monkeypatch):
+    """cp3a #48: fold lines pushed the first need below a phone's first screen. Now the worst program's first need
+    comes first, then one line that shows the rest."""
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    at = run(LEAD)
+    tab = _tab(at, "What needs people")
+    cards = _cards(tab)
+    assert len(cards) == 1, cards
+    assert not [b for b in tab.button if str(b.key).startswith("needs-lead-show-")]
+    more = [b for b in tab.button if b.key == "needs-lead-phone-more"]
+    assert len(more) == 1 and more[0].label.startswith("Show ") and "more" in more[0].label
+    heads = [html.unescape(re.sub(r"<[^>]+>", "", m.value)) for m in tab.markdown if "rb-lead-head" in m.value]
+    assert len(heads) == 1
+    first = cards[0]
+    more[0].click().run()
+    assert errors(at) == []
+    tab = _tab(at, "What needs people")
+    assert not [b for b in tab.button if b.key == "needs-lead-phone-more"]
+    after = _cards(tab)
+    assert len(after) > 1 and after[0] == first  # the first program stays open, its first need where it was
+    one = pd.DataFrame([{"event_id": "a", "department": "Recreation", "kind": "instructor"}])
+    assert page.phone_more_words(page.lead_order(one)) == ""
+    two = pd.DataFrame([{"event_id": e, "department": d, "kind": "instructor"}
+                        for e, d in (("a", "Recreation"), ("b", "Recreation"), ("c", "Equestrian"))])
+    assert page.phone_more_words(page.lead_order(two)) == "Show 1 more need in Recreation and 1 more program"
+
+
 # ---------------------------------------------------------------------------
 # A staff member still gets Who could cover, names only; never a best fit
 # ---------------------------------------------------------------------------

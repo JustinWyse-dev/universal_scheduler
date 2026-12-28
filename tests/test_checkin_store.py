@@ -14,7 +14,7 @@ import pytest
 from roundup import checkin, data, store
 from roundup import config as C
 from roundup.store import NotAllowed, Store
-from roundup.views import assign
+from roundup.views import assign, changes_view
 
 from .test_your_changes import context
 
@@ -186,12 +186,12 @@ def test_a_check_in_is_not_in_your_changes(tmp_path, clock):
     db.add("assignments", PM, "Draft: Ash on a lesson", event_id="group", kind="staff", value="ash-ridge",
            status="draft", created_by_role=PM)
     ctx = context(db, PM)
-    before = assign.your_changes(ctx, "Today", NOW + timedelta(minutes=10))
+    before = changes_view.lines_for(ctx, "Today", NOW + timedelta(minutes=10))
     assert len(before) == 1
     clock.now = NOW + timedelta(minutes=1)
     tap(db, PM, mine=())
     tap(db, PM, mine=(), kind=checkin.PARTICIPANT, lesson_key=LESSON, slot="1")
-    after = assign.your_changes(ctx, "Today", NOW + timedelta(minutes=10))
+    after = changes_view.lines_for(ctx, "Today", NOW + timedelta(minutes=10))
     assert [r["summary"] for r in after] == [r["summary"] for r in before]
     assert "check_ins" in assign.TABLE_WORDS and "check_ins" in store.QUIET_TABLES
 

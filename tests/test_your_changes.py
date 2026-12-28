@@ -1,4 +1,4 @@
-"""Your changes (Assignments' first tab for a role that plans, views/assign.py) and where a change shows
+"""Your changes (Assignments' tab for a role that plans, views/changes_view.py on roundup/changes.py) and where a change shows
 (ui.where_it_shows): the changes made as this role today or this week, newest first, each opening its booking in
 Details, Undo beside an assignment (store.remove through store.RIGHTS, with an audit line), never a volunteer's name
 and never a reason; Home's rail counts today's; the line that says a change was made links to where it shows, and a
@@ -19,7 +19,7 @@ import pytest
 from roundup import config as C
 from roundup import calendars, data, planning, rules, store, ui
 from roundup.store import Store
-from roundup.views import assign, home
+from roundup.views import assign, changes_view, home
 
 from .conftest import ev, events, person, staff_df
 from .test_pages import errors, open_as
@@ -102,13 +102,13 @@ def test_your_changes_are_this_roles_own_newest_first_today_or_this_week(monkeyp
            created_by_role=PM)
     at_time(monkeypatch, NOW)
     ctx = context(db)
-    today = assign.your_changes(ctx, "Today", NOW)
+    today = changes_view.lines_for(ctx, "Today", NOW)
     assert [r["summary"] for r in today] == ["Third: a van", "Second: Bay on the open lesson"]
-    week = assign.your_changes(ctx, "This week", NOW)
+    week = changes_view.lines_for(ctx, "This week", NOW)
     assert [r["summary"] for r in week] == ["Third: a van", "Second: Bay on the open lesson", "First: a room"]
     assert [r["event_id"] for r in week] == ["group", "open", "group"]  # each opens its booking
-    assert all(r["undo"] is not None for r in week)  # a planner's assignments: Undo takes each back
-    assert [r["summary"] for r in assign.your_changes(context(db, LEAD), "Today", NOW)] == [
+    assert all(changes_view.can_undo(ctx, r, NOW) for r in week)  # a planner's assignments: Undo takes each back
+    assert [r["summary"] for r in changes_view.lines_for(context(db, LEAD), "Today", NOW)] == [
         "Leadership's, not this role's"]
     # Home's rail counts today's.
     monkeypatch.setitem(ui.PAGES, "assign", object())
@@ -126,13 +126,14 @@ def test_assign_and_publish_is_one_change_said_once(monkeypatch):
     db.publish(PM, "assignments", [a], "Published: Bay Cedar on TB - Open Lesson")
     at_time(monkeypatch, NOW)
     ctx = context(db)
-    [line] = assign.your_changes(ctx, "Today", NOW)
-    assert line["summary"] == "Published: Bay Cedar on TB - Open Lesson" and line["undo"]["id"] == a
+    [line] = changes_view.lines_for(ctx, "Today", NOW)
+    assert line["summary"] == "Published: Bay Cedar on TB - Open Lesson" and line["action"] == "published"
+    assert {int(r["record_id"]) for r in line["rows"]} == {a} and changes_view.can_undo(ctx, line, NOW)
     monkeypatch.setitem(ui.PAGES, "assign", object())
     assert home.changes_today(ctx) == 1
 
 
-def test_undo_is_on_the_newest_line_about_an_assignment_and_a_line_opens_its_booking(monkeypatch):
+def test_a_draft_and_its_later_publish_are_one_line_that_opens_its_booking(monkeypatch):
     db = fresh()
     at_time(monkeypatch, NOW - timedelta(hours=2))
     a = db.add("assignments", PM, "Draft: Bay Cedar on AR - Morning Group", event_id="group", kind="staff",
@@ -141,11 +142,12 @@ def test_undo_is_on_the_newest_line_about_an_assignment_and_a_line_opens_its_boo
     db.publish(PM, "assignments", [a], "Published: Bay Cedar on AR - Morning Group")
     at_time(monkeypatch, NOW)
     ctx = context(db)
-    published, added = assign.your_changes(ctx, "Today", NOW)
-    assert published["action"] == "published" and published["undo"]["id"] == a and added["undo"] is None
-    line = assign.change_html(ctx, published, NOW)
-    assert ui.open_attr(["group"], "AR - Morning Group") in line and "class='rb-who rb-yc-what'" in line
-    assert words(line) == "6:00 AM Published: Bay Cedar on AR - Morning Group assignment"
+    [published] = changes_view.lines_for(ctx, "Today", NOW)  # the draft's own line goes: the publish says it
+    assert published["action"] == "published" and changes_view.can_undo(ctx, published, NOW)
+    assert {int(r["record_id"]) for r in published["rows"]} == {a}
+    line = changes_view.line_html(ctx, published, NOW)
+    assert ui.open_attr(["group"], "Archery · Morning Group") in line and "class='rb-who rb-yc-kind'" in line
+    assert words(line) == "6:00 AM Published: Bay Cedar on Archery · Morning Group See it"
     # Undo takes it back (store.remove through store.RIGHTS), with an audit line of its own; the swap undone puts
     # Ash back by itself.
     row = db.get("assignments", a)
@@ -157,8 +159,8 @@ def test_undo_is_on_the_newest_line_about_an_assignment_and_a_line_opens_its_boo
     assert last["summary"] == "Undone: Ash Ridge is back on AR - Morning Group, in place of Bay Cedar"
     assert context(db).by_id["group"]["staff"] == ["ash-ridge"]
     # The booking gone from Roundup's copy: the line still says what was done, and opens nothing.
-    gone = {**published, "event_id": ""}
-    assert "data-rb-open" not in assign.change_html(ctx, gone, NOW)
+    gone = {**published, "event_id": "", "event_ids": []}
+    assert "data-rb-open" not in changes_view.line_html(ctx, gone, NOW)
     # A role that doesn't assign gets no Undo.
     b = db.add("assignments", PM, "Again", event_id="group", kind="room", value="Board Room", status="published",
                created_by_role=PM)
@@ -172,8 +174,8 @@ def test_no_volunteer_is_named_and_no_reason_is_kept(monkeypatch):
     db.offer_shift(VT, "vol", "volunteers", ["dee-fern"], summary="Offered HR - Helped Group to 1 volunteer")
     db.confirm_shift(PM, "", "ash-ridge", "group", store.DECLINED, note=store.ANSWER_NOTES[0],
                      summary="Ash Ridge can't make it: AR - Morning Group")
-    shown = " ".join(words(assign.change_html(context(db, r), x, NOW))
-                     for r in (VT, PM) for x in assign.your_changes(context(db, r), "Today", NOW))
+    shown = " ".join(words(changes_view.line_html(context(db, r), x, NOW))
+                     for r in (VT, PM) for x in changes_view.lines_for(context(db, r), "Today", NOW))
     assert "Offered HR - Helped Group to 1 volunteer" in shown and "Ash Ridge can't make it" in shown
     assert "Dee" not in shown and "Fern" not in shown
     assert store.ANSWER_NOTES[0] not in shown and "reason" not in shown.lower()
@@ -191,15 +193,13 @@ def test_change_this_booking_is_one_change_said_once_with_one_undo_for_all_of_it
         publish=True)
     at_time(monkeypatch, NOW)
     ctx = context(db)
-    [line] = assign.your_changes(ctx, "Today", NOW)
-    assert line["summary"] == "Published: AR - Morning Group: moved; MPR3 added"
-    assert {line["undo"]["id"], *(r["id"] for r in line["also"])} == set(ids)
+    [line] = changes_view.lines_for(ctx, "Today", NOW)
+    assert line["summary"].startswith("Published") and "moved; MPR3 added" in line["summary"]
+    assert {int(r["record_id"]) for r in line["rows"]} == set(ids) and line["undo"][0] == "batch"
     monkeypatch.setitem(ui.PAGES, "assign", object())
     assert home.changes_today(ctx) == 1
-    assign._undo_change(ctx, [line["undo"], *line["also"]], "AR - Morning Group", "yc-test")
+    changes_view.do_undo(ctx, line, "yc-test")
     assert all(db.get("assignments", i) is None for i in ids)
-    # A lone change keeps the one-row Undo.
-    assert assign.your_changes(context(db), "Today", NOW)[0]["also"] == []
 
 
 def test_a_lower_volunteer_count_that_closed_the_teams_offer_has_no_undo(monkeypatch):
@@ -214,7 +214,7 @@ def test_a_lower_volunteer_count_that_closed_the_teams_offer_has_no_undo(monkeyp
     db.close_filled_offers(PM, "vol", "volunteers")
     ctx = context(db)
     assert not ui._undoable(ctx, db.get("assignments", low))
-    assert assign.your_changes(ctx, "Today", NOW)[0]["undo"] is None
+    assert not changes_view.can_undo(ctx, changes_view.lines_for(ctx, "Today", NOW)[0], NOW)
     [high] = db.change_booking(PM, [{"event_id": "vol", "kind": planning.VOLUNTEERS_NEEDED, "value": "3",
                                      "replaces": "0"}], "HR - Helped Group: 3 volunteers needed", publish=True)
     assert ui._undoable(context(db), db.get("assignments", high))
@@ -275,9 +275,11 @@ def test_publishing_drafts_together_lists_each_in_your_changes_with_its_own_undo
     for table, i in pairs:
         db.publish(PM, table, [i], said[(table, i)])
     at_time(monkeypatch, NOW)
-    published = [r for r in assign.your_changes(context(db), "Today", NOW) if r["action"] == "published"]
+    published = [r for r in changes_view.lines_for(context(db), "Today", NOW) if r["action"] == "published"]
     assert len(published) == 2 and all(r["summary"].startswith("Published: ") for r in published)
-    assert {("Open Lesson" in r["summary"], r["undo"]["id"]) for r in published} == {(True, a), (False, b)}
+    assert {("Open Lesson" in r["summary"], int(r["rows"][0]["record_id"])) for r in published} == {(True, a),
+                                                                                                  (False, b)}
+    assert all(changes_view.can_undo(context(db), r, NOW) for r in published)
     assert any("Morning Group" in r["summary"] for r in published)
 
 
@@ -325,8 +327,8 @@ def test_your_changes_opens_from_its_address_and_undo_takes_a_change_back(monkey
     line = int(db.rows("audit_log")["id"].max())
     at.run()
     assert errors(at) == []
-    [row] = [m.value for m in at.markdown if f"Put Board Room on {target['title']}" in words(m.value)
-             and "rb-yc" in m.value]
+    shown = ui.title_words(target)  # the line names the booking in words, as Home does (cp3a)
+    [row] = [m.value for m in at.markdown if f"Put Board Room on {shown}" in words(m.value) and "rb-yc" in m.value]
     assert "data-rb-open" in row
     at.button(key=f"asg-chv-undo-{line}").click().run()
     assert errors(at) == []

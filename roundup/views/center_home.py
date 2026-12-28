@@ -15,11 +15,11 @@ On a computer
 - The day by program, beside the rail: "Show the day as" By program (ui.day_timeline, one row per program's
   calendar, overlapping bookings as one block), Time blocks or List (home._day_view), in Home's one day box; the
   rail (`rail()`, manager_home's parts) beside it.
-- "Next 14 days": an HTML table, a column a day from the day shown and a row a program (the five with the most
-  problems, then "Everything else"), each cell its marks and counts (center.fourteen), a button that opens those
-  bookings in Details; "·" where nothing needs anyone. It scrolls sideways inside its own box on a narrow screen. A
-  program with more than five problems over the days folds to one line above it ("Ski & Snowboard · 24 need an
-  instructor · Show"), a quiet button that puts its row back in the table.
+- "Next 14 days", under the day in the same column (beside the rail): two HTML tables of a week each, a column a day
+  from the day shown and a row a program (the five with the most problems, then "Everything else"), each cell its
+  worst count (center.fourteen), a button that opens every booking that needs help that day in Details, its spoken
+  name and hover every count; "–" where nothing needs anyone. Each scrolls sideways inside its own box when the
+  column is too narrow. No program folds out of them.
 
 On a phone: the scoreboard as cards (worst first), each with its counts and "Open" ("Open the board" for Ski &
 Snowboard and Equestrian), then the rail, then "Days ahead that need help" (center.ahead_lines), each day a button
@@ -49,8 +49,10 @@ SCOREBOARD = "rb_hold_home_scoreboard"
 CACHE = "_rb_center_14"          # one entry: the 14 days last worked out and what they gave
 DAYS = 14
 OWN_BOARDS = ("Ski & Snowboard", "Equestrian")  # a phone's card says "Open the board" for these
-KEY_LINE = ("Each mark opens its day's bookings. \u2715 no instructor \u00b7 ! needs people \u00b7 \u26a0\ufe0e conflicts "
-            "\u00b7 ? staffing unknown \u00b7 \u00b7 nothing needs anyone.")
+KEY_LINE = ("Each mark is its day's worst count and opens every booking that needs help that day. \u2715 no instructor "
+            "\u00b7 ! needs people \u00b7 \u26a0\ufe0e conflicts \u00b7 ? staffing unknown \u00b7 " + center.NOTHING
+            + " nothing needs anyone.")
+WEEK = 7  # the 14 days as two tables of a week each, so they fit beside the rail (and at extra-large text)
 BY_PROGRAM_NOTE = "One row per program. A block holds the bookings that overlap; click it to open them."
 NOTHING_AHEAD = "\u2713 Nothing needs help in the next 14 days."
 # Each count's look (its status's chip): red and filled, orange, dashed, quiet.
@@ -91,15 +93,15 @@ p.rb-sb-note { margin:.25rem 0 0 0; font-size:.9rem; }
   border:1.5px dashed var(--st-unknown-border) !important; }
 [class*="st-key-home-sb"][class*="-ready"] button { color:var(--st-ready-mark) !important;
   border:1.5px solid var(--st-ready-border) !important; font-weight:600; }
-.rb-c14 { overflow-x:auto; max-width:100%; margin:.2rem 0 .3rem 0; position:relative; }
+.rb-c14 { overflow-x:auto; max-width:100%; margin:.2rem 0 .6rem 0; position:relative; }
 table.rb-c14-t th, table.rb-c14-t td { position:relative; }
 .rb-c14:focus-visible { outline:2px solid var(--rb-heading); outline-offset:2px; }
-table.rb-c14-t { border-collapse:collapse; width:100%; min-width:58rem; font-size:.85rem; }
+table.rb-c14-t { border-collapse:collapse; width:100%; font-size:.85rem; }
 table.rb-c14-t th, table.rb-c14-t td { border-bottom:1px solid var(--rb-border); padding:.3rem .2rem;
   text-align:left; vertical-align:top; }
 table.rb-c14-t thead th { color:var(--rb-muted); font-weight:700; white-space:nowrap; }
 table.rb-c14-t thead th.rb-c14-today { color:var(--rb-heading); border-bottom:3px solid var(--rb-heading); }
-table.rb-c14-t tbody th { font-weight:700; color:var(--rb-ink); min-width:7.5rem; }
+table.rb-c14-t tbody th { font-weight:700; color:var(--rb-ink); width:30%; }
 table.rb-c14-t td.rb-c14-none { color:var(--rb-muted); text-align:center; }
 button.rb-c14-b { background:none; border:0; margin:0; padding:0; font:inherit; cursor:pointer; text-align:left;
   display:flex; flex-wrap:wrap; gap:.2rem; }
@@ -137,22 +139,30 @@ def spoken(program: str, kind: str, n: int) -> str:
 
 
 def cell_html(program: str, cell: dict) -> str:
-    """One day of one program in the 14 days: its marks as chips with their counts, a button that opens those
-    bookings in Details; "·" when nothing needs anyone."""
+    """One day of one program in the 14 days: its worst count as a chip (✕ before !, ⚠︎ and ?), a button that opens
+    every booking that needs help that day in Details, every count in its spoken name and hover; "–" when nothing
+    needs anyone."""
     if not cell["marks"]:
         return f"<td class='rb-c14-none'><span aria-hidden='true'>{center.NOTHING}</span>" \
                f"<span class='rb-sr'>nothing needs anyone</span></td>"
     d = cell["day"]
     words = ", ".join(f"{n} {WORDS[k][0 if n == 1 else 1]}" for k, n in cell["counts"].items() if n)
-    chips = "".join(f"<span class='rb-st rb-st-{LOOK[k]}'><span aria-hidden='true'>{html.escape(mark)}</span>"
-                    f"{ui.NBSP}{n}</span>" for k, mark in center.MARKS if (n := cell["counts"].get(k)))
+    kind, mark = next((k, m) for k, m in center.MARKS if cell["counts"].get(k))
+    chip = (f"<span class='rb-st rb-st-{LOOK[kind]}'><span aria-hidden='true'>{html.escape(mark)}</span>"
+            f"{ui.NBSP}{cell['counts'][kind]}</span>")
     label = f"{program}, {d:%a %b} {d.day}: {words}"
-    return (f"<td><button type='button' class='rb-c14-b' aria-label=\"{html.escape(label, quote=True)}\""
-            f"{ui.open_attr(cell['ids'], f'{program} · {center.day_words(d)}')}>{chips}</button></td>")
+    return (f"<td><button type='button' class='rb-c14-b' aria-label=\"{html.escape(label, quote=True)}\" "
+            f"title=\"{html.escape(label, quote=True)}\""
+            f"{ui.open_attr(cell['ids'], f'{program} · {center.day_words(d)}')}>{chip}</button></td>")
 
 
-def table_html(f: dict, today: date) -> str:
-    """The 14 days as an HTML table in its own box, which scrolls sideways inside itself when the screen is narrow."""
+def table_html(f: dict, today: date, part: int | None = None) -> str:
+    """The 14 days as an HTML table in its own box, which scrolls sideways inside itself when the screen is narrow;
+    `part` 0 or 1: only that week of them (the first seven days, or the rest), every program a row in each."""
+    if part is not None:
+        days = f["days"][part * WEEK:(part + 1) * WEEK]
+        f = {**f, "days": days, "rows": [{**r, "cells": [c for c in r["cells"] if c["day"] in set(days)]}
+                                         for r in f["rows"]]}
     head = "".join(f"<th scope='col'{' class=\"rb-c14-today\"' if d == today else ''}>"
                    f"<span aria-hidden='true'>{d:%a}{ui.NBSP}{d.day}</span>"
                    f"<span class='rb-sr'>{d:%A, %B} {d.day}</span></th>" for d in f["days"])
@@ -280,12 +290,14 @@ def _scoreboard(ctx: ui.Context, rows: list[dict], day: date, today: date,
                 for col, (kind, _, _) in zip(cols[1:], center.COLUMNS):
                     with col:
                         _count({**total, "program": center.TOTAL}, kind, day, "sbt")
-            st.markdown(f"<p class='rb-pline rb-muted rb-sb-note'>{html.escape(center.SHARED_NOTE)}</p>",
-                        unsafe_allow_html=True)
+            if center.shared(rows):  # only when two rows do count one conflict (cp3a #22)
+                st.markdown(f"<p class='rb-pline rb-muted rb-sb-note'>{html.escape(center.SHARED_NOTE)}</p>",
+                            unsafe_allow_html=True)
 
 
-def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail) -> None:
-    """"Show the day as" By program, Time blocks or List, in Home's day box, with the rail beside it."""
+def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail, after=None) -> None:
+    """"Show the day as" By program, Time blocks or List, in Home's day box, with the rail beside it; `after` draws
+    under the day in the same column (the next 14 days), so nothing leaves a gap beside a long rail."""
     from . import home
     if st.session_state.get(VIEW_KEY) not in PICTURES:
         st.session_state[VIEW_KEY] = "List" if ui.use_lists() else BY_PROGRAM
@@ -305,46 +317,28 @@ def _picture(ctx: ui.Context, day: date, events: pd.DataFrame, only, rail) -> No
     with left:
         ui.banner_line(day_events, day, home.PAGE)
         if view == BY_PROGRAM:
+            from . import chips
+            # The chips' pick may leave only all-day entries (drawn above it): say so, with Show all (cp3a #42).
+            empty = (lambda: chips.nothing_matches(words=chips.TIMED_EMPTY)) if only else (
+                lambda: st.info(f"Nothing with a start and end time on {day:%a %b} {day.day}."))
             with st.container(key=home.DAY_BOX):
-                ui.day_timeline(shown, day, ctx, home.PAGE, max_lanes=1)
+                ui.day_timeline(shown, day, ctx, home.PAGE, max_lanes=1, empty=empty)
                 st.caption(BY_PROGRAM_NOTE + ski_note)
         else:
             home._day_view(ctx, view, False, shown, set(C.CALENDARS), day, ski_note)
+        if after is not None:
+            after()
     with right:
         if rail is not None:
             rail()
 
 
-FOLD = "_rb_c14_open"  # the folded programs of the next 14 days shown in the table this session
-
-
-def _unfold(program: str) -> None:
-    st.session_state.setdefault(FOLD, []).append(program)
-
-
-def shown_rows(f: dict, opened=()) -> tuple[dict, list[dict]]:
-    """(the 14 days with the folded programs left out of the table, the folded rows): a program with more than
-    center.FOLD_PAST problems over the days folds to one line until it is shown; programs stay worst first."""
-    folded = [r for r in f["rows"] if r["program"] in center.folds(f) and r["program"] not in set(opened)]
-    keep = [r for r in f["rows"] if r not in folded]
-    return {**f, "rows": keep}, folded
-
-
 def _fourteen(ctx: ui.Context, f: dict, today: date) -> None:
-    """The next 14 days: a line per program folded past five problems ("Ski & Snowboard · 24 need an instructor ·
-    Show", a quiet button that puts its row in the table), then the table."""
+    """The next 14 days under the day, beside the rail: two tables of a week each, every program a row (the five
+    with most problems, then Everything else), each day's worst count opening that day's bookings, then the key."""
     ui.section("Next 14 days")
-    table, folded = shown_rows(f, st.session_state.get(FOLD) or ())
-    with st.container(key="rb_hold_c14_folds"):
-        for r in folded:
-            k = f"home-c14-show-{slug(r['program'])}"
-            words = center.fold_words(r)
-            st.button(f"{words} · Show", key=k, type="tertiary", icon=":material/expand_more:",
-                      on_click=_unfold, args=(r["program"],))
-            ui.name_button(k, f"Show {words} in the table of the next 14 days")
-    if table["rows"] or not folded:
-        st.markdown(table_html(table, today) + f"<p class='rb-c14-key rb-muted'>{html.escape(KEY_LINE)}</p>",
-                    unsafe_allow_html=True)
+    weeks = "".join(table_html(f, today, part) for part in range((len(f["days"]) + WEEK - 1) // WEEK))
+    st.markdown(weeks + f"<p class='rb-c14-key rb-muted'>{html.escape(KEY_LINE)}</p>", unsafe_allow_html=True)
 
 
 def _cards(ctx: ui.Context, rows: list[dict], day: date, today: date,
@@ -364,7 +358,9 @@ def _cards(ctx: ui.Context, rows: list[dict], day: date, today: date,
                 st.markdown(f"<p class='rb-cc-head'>{home._words(head)}</p>", unsafe_allow_html=True)
                 with st.container(horizontal=True, gap="small", vertical_alignment="center"):
                     for kind, text in parts:
-                        if kind == "on_time_off":  # people, not bookings: counted, never opened
+                        # People, not bookings: counted, never opened. Lessons that ended short-staffed are said in
+                        # words, as the chips say them: no longer one to fix (cp3a walk: the card broke on them).
+                        if kind in ("on_time_off", overview.ENDED):
                             st.markdown(f"<p class='rb-sb-zero'>{html.escape(text)}</p>", unsafe_allow_html=True,
                                         width="content")
                         elif kind == "lessons":  # "✓ All 6 lessons ready": every lesson is ready
@@ -412,5 +408,4 @@ def render(ctx: ui.Context, day: date, today: date, *, events: pd.DataFrame | No
     from . import chips
     _scoreboard(ctx, rows, day, today, open_program, other=other,
                 total=chips.summed(rows, conflicts=day_conf) if rows else None)
-    _picture(ctx, day, events, only, rail)
-    _fourteen(ctx, f, today)
+    _picture(ctx, day, events, only, rail, after=lambda: _fourteen(ctx, f, today))

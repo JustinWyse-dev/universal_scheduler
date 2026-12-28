@@ -340,7 +340,9 @@ def _todo_panel(ctx: ui.Context, found: list[todo.Todo] | None = None, next_up: 
             else:
                 st.empty()
         if len(found) > rows + 1:
-            st.button("Show fewer" if st.session_state.get(TODO_ALL) else f"Show all {len(found)}",
+            # As many as the headline says ("You have 9 things to do" over "Show all 9", cp3a #48).
+            many = len(todo.work(found)) or len(found)
+            st.button("Show fewer" if st.session_state.get(TODO_ALL) else f"Show all {many}",
                       key="home_todo_more", on_click=_toggle_all, type="tertiary",
                       icon=":material/expand_less:" if st.session_state.get(TODO_ALL) else ":material/expand_more:")
 
@@ -764,10 +766,12 @@ VIEWS = ["Timeline", "Time blocks", "List"]
 DAY_BOX = "rb_hold_home_day"  # the one box the day's view is drawn in
 
 
-def _day_view(ctx: ui.Context, view: str, focus: bool, shown: pd.DataFrame, on, day: date, ski_note: str) -> None:
+def _day_view(ctx: ui.Context, view: str, focus: bool, shown: pd.DataFrame, on, day: date, ski_note: str,
+              empty=None) -> None:
     """The day as the view picked, in one box: switching views swaps what's in the box, so the tabs under it stay
     where they are (nothing after it is drawn anew), and the box keeps its last height until the new view is
-    drawn (ui._theme_marker's hold), so nothing under it jumps up and back down."""
+    drawn (ui._theme_marker's hold), so nothing under it jumps up and back down. `empty`: the Timeline's place when
+    nothing on it has a start and end time (ui.day_timeline)."""
     with st.container(key=DAY_BOX):
         if focus and shown.empty:
             st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>Nothing needs attention on this day."
@@ -782,7 +786,7 @@ def _day_view(ctx: ui.Context, view: str, focus: bool, shown: pd.DataFrame, on, 
             ui.day_list(calendars.visible(shown, on), day, ctx, PAGE)
             st.caption(f"Who: {people.LEGEND_MD}. Select any item for details." + ski_note)
         else:
-            ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE)
+            ui.day_timeline(calendars.visible(shown, on), day, ctx, PAGE, empty=empty)
             st.caption(f"Who: {people.LEGEND_MD}. Click a bar for details, or show the day as a list to use the "
                        "keyboard. Dashed outline = on hold or requested, dotted = draft or estimate." + ski_note)
 
@@ -1000,7 +1004,7 @@ def working_html(rows: list[dict], day: date, *, plans: bool = True) -> str:
         # The hours may wrap after their dash ("12:00 PM–" / "12:30 PM"), never inside a time, so the four columns
         # fit a tablet with extra-large text.
         span = html.escape(ui.keep_together(rules.fmt_range(r["first"], r["last"]))).replace("–" + ui.WJ, "–<wbr>")
-        role = html.escape(r["role"])
+        role = html.escape(r["role"][:1].upper() + r["role"][1:])  # "Instructor", as Team day and Fill say it
         if not one_dept:
             # "Camps/Community/Education" may wrap after a slash: whole, it alone widened the table past its box.
             role += f"<div class='rb-muted'>{ui.soft_breaks(html.escape(r['department']))}</div>"
@@ -1336,13 +1340,18 @@ def duty_off(ctx: ui.Context, day: date, events: pd.DataFrame | None = None, who
     return off_ids | {s for ev in shown.to_dict("records") for s in away.who(ev)}
 
 
+def manager_words(titles) -> str:
+    """The managers on duty as one list in words, each once: "Avery, Casey" (never "Avery; Casey", cp3a #22)."""
+    return ", ".join(dict.fromkeys(n for n in (str(t).replace("MOD:", "").strip() for t in titles) if n))
+
+
 def _rail_duty(ctx: ui.Context, day: date, events: pd.DataFrame | None = None, whole: bool = False) -> None:
     """The manager on duty (for the whole center), who is off, and who is on call, in the programs on screen
     (`events`: My programs, or the whole center): a Recreation manager isn't told about ski flex instructors. For a
     role that assigns, the two ways to cover a gap: Who's free, and Someone called out."""
     everyone = ui.on_day(ctx.snap.events, day)
     mod = everyone[everyone["event_type"] == "MOD"]
-    managers = "; ".join(t.replace("MOD:", "").strip() for t in mod["title"]) if not mod.empty else ""
+    managers = manager_words(mod["title"]) if not mod.empty else ""
     shown = ui.on_day(ctx.events if events is None else events, day)
     n_off = len(duty_off(ctx, day, events, whole))
     oncall = shown[shown["event_type"] == "on call"]
@@ -1467,7 +1476,7 @@ def row_label(*parts: str) -> str:
 
 def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = False,
               gone: set[str] | frozenset = frozenset(), done: answer.Done | None = None,
-              off: set[str] | frozenset = frozenset(), off_line: str = "") -> None:
+              off: set[str] | frozenset = frozenset(), off_line: str = "", names: bool = True) -> None:
     """Everything a person is on (shifts too), each a button that opens its details; under Coming up
     (`dated`) each starts with its day. Each card shows its status the same way as the Calendar
     (roundup/readiness.py). One they said they can't make (an id in `gone`) stays, muted, saying so, with
@@ -1499,7 +1508,7 @@ def _my_items(ctx: ui.Context, evs: pd.DataFrame, day: date, *, dated: bool = Fa
                                        spot=(MINE, row))
             continue
         status = "" if e["status"] in ("confirmed", "cancelled") else ui.status_text(e["status"])
-        label = row_label(f"**{ui._md(when)}**", status, ui._md(ui.card_text(e, ctx, names=True, named=True)))
+        label = row_label(f"**{ui._md(when)}**", status, ui._md(ui.card_text(e, ctx, names=names, named=True)))
         flag = ui.status_flag(ctx.status(e), e["event_id"] in ctx.conflict_ids)
         st.button(label, key=f"evb-{cal}-{ui.card_flag(e['status'])}-{flag}-{k}",
                   on_click=ui.open_details, args=([e["event_id"]], PAGE, e["title"]), width="stretch")

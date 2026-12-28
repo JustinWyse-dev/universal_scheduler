@@ -272,9 +272,18 @@ def _program(ctx: ui.Context, options: list[str]) -> str:
     return program
 
 
-def as_select_box(options: list[str], phone: bool) -> bool:
-    """The switcher is a select box on a phone, and with more than MOST_SEGMENTS choices; else a segmented control."""
-    return phone or len(options) > MOST_SEGMENTS
+SEGMENTS_REM = 50.0  # about the room the switcher's one row has at 1366 px beside the menu, in rem (the text size's)
+
+
+def segments_rem(labels: list[str]) -> float:
+    """About how wide a segmented control with these labels is, in rem: each character, each segment's padding."""
+    return round(sum(len(t) * .55 + 1.8 for t in labels), 1)
+
+
+def as_select_box(options: list[str], phone: bool, labels: list[str] | None = None) -> bool:
+    """The switcher is a select box on a phone, with more than MOST_SEGMENTS choices, and when its choices' words
+    (`labels`) wouldn't fit one row (SEGMENTS_REM): a segmented control never wraps to a second row."""
+    return phone or len(options) > MOST_SEGMENTS or (labels is not None and segments_rem(labels) > SEGMENTS_REM)
 
 
 def _switcher(ctx: ui.Context, options: list[str], lines: list[dict]) -> None:
@@ -284,7 +293,7 @@ def _switcher(ctx: ui.Context, options: list[str], lines: list[dict]) -> None:
     args = (_programs_viewer(ctx), ctx.view.role, ui.use_lists())
     phone = ui.is_phone()
     with st.container(key="home_program_row"):
-        if as_select_box(options, phone):
+        if as_select_box(options, phone, [label_for(p, lines) for p in options]):
             st.selectbox("Program", options, key=KEY, format_func=lambda p: label_for(p, lines, short=phone),
                          help=SWITCH_HELP, on_change=_picked, args=args, persist_state="session")
         else:
@@ -419,7 +428,9 @@ def no_instructor(ctx: ui.Context, day_live: pd.DataFrame) -> list[dict]:
     a lesson with nobody on it has no row."""
     if day_live.empty:
         return []
-    found = [e for e in day_live.sort_values(["start", "title"]).to_dict("records") if overview.is_lesson(e)]
+    now = pd.Timestamp(todo.now_for(ctx.snap.mode, ctx.default_day))  # one that has ended is no longer one to fix
+    found = [e for e in day_live.sort_values(["start", "title"]).to_dict("records")
+             if overview.is_lesson(e) and pd.Timestamp(e["end"]) > now]
     return [e for e in found if ((s := ctx.status(e)).applies and s.key == readiness.NO_INSTRUCTOR)
             or draft_only(ctx, e)]
 
@@ -435,7 +446,8 @@ def open_needs(ctx: ui.Context, day: date, day_live: pd.DataFrame) -> list[dict]
     needs a horse that day (needs.open_needs, a twin's needs carried onto its row), by start: {"ev", "kind"}."""
     if day_live is None or day_live.empty:
         return []
-    found = needs_mod.open_needs(day_live, day, day, needs_for=ctx.needs_of)
+    found = needs_mod.open_needs(day_live, day, day, needs_for=ctx.needs_of,
+                                 now=todo.now_for(ctx.snap.mode, ctx.default_day))
     if found is None or found.empty:
         return []
     by_id = {e["event_id"]: e for e in day_live.to_dict("records")}
@@ -495,15 +507,13 @@ def filters_on(ctx: ui.Context, day_live: pd.DataFrame, program: str) -> int:
 def _filters(ctx: ui.Context, day_live: pd.DataFrame, program: str) -> tuple[set[str], str]:
     """home._filters with this Home's picture control, without the Whole center switch (the Program switcher does
     that) and without "Only what needs attention" (the chips do that): the calendars (folded into one button) and how
-    to show the day. Team day lists the program's staff, so the calendars (which pick bookings) are greyed out while it
-    shows, and say so. On a phone both fold into one "Filters (N on)" pop-over, so the first screen keeps the
-    switcher, the day buttons, the chips and the day."""
+    to show the day. The calendars button is drawn only where it can pick something: never beside the Team day (it
+    lists the program's staff) or a program's own board, nor on a day with one calendar or none. On a phone both
+    fold into one "Filters (N on)" pop-over, so the first screen keeps the switcher, the day buttons, the chips and
+    the day."""
     pictures = pictures_for(program)
     picture = st.session_state.get(VIEW_KEY)
     team = picture in OWN_PICTURES and program != WHOLE
-    why = ("The Team day lists the program's staff: this applies to the Timeline, Time blocks and the List."
-           if picture == TEAM else
-           f"The {picture} shows the program's own day: this applies to the Timeline, Time blocks and the List.")
     pickable = day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)]
     center = program == WHOLE
     show_help = (BOARD_HELP.get(program, "")
@@ -513,23 +523,27 @@ def _filters(ctx: ui.Context, day_live: pd.DataFrame, program: str) -> tuple[set
                     "Timeline: a row per calendar across the day. ")
                  + "Time blocks: every program in each of Recreation's time blocks, side by side. List: every item "
                    "as a button you can reach with the Tab key.")
+    counts_ = ui.calendar_counts(pickable)
+    day_cals = {k for k, n in counts_.items() if n}
+    # Nothing to pick: the Team day and a program's own board list what they list whatever the calendars say, and one
+    # calendar (or none) is no choice. The Calendars button isn't drawn then, and every calendar of the day shows.
+    pick = not team and len(day_cals) > 1
+    everything = set(ui.cal_on()) | day_cals
     if ui.is_phone():
         n = filters_on(ctx, day_live, program)
         with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_filters"):
             with st.popover(f"Filters ({n} on)" if n else "Filters", icon=":material/filter_list:"):
                 view = st.segmented_control("Show the day as", pictures, key=VIEW_KEY, required=True,
                                             help=show_help) or pictures[0]
-                if team:
-                    st.caption(why)
-                on = ui.calendar_picker_compact(pickable, key="home_cals")
+                on = ui.calendar_picker_compact(pickable, key="home_cals") if pick else everything
         return on, view
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="home_filters"):
-        counts_ = ui.calendar_counts(pickable)
-        n_cals = len([k for k, n in counts_.items() if n])
-        n_on = len([k for k in ui.cal_on() if counts_.get(k)])
-        with st.popover(f"Calendars · {n_on} of {n_cals}", icon=":material/filter_list:", disabled=team,
-                        help=why if team else None):
-            on = ui.calendar_picker_compact(pickable, key="home_cals")
+        if pick:
+            n_on = len([k for k in ui.cal_on() if counts_.get(k)])
+            with st.popover(f"Calendars · {n_on} of {len(day_cals)}", icon=":material/filter_list:"):
+                on = ui.calendar_picker_compact(pickable, key="home_cals")
+        else:
+            on = everything
         view = st.segmented_control("Show the day as", pictures, key=VIEW_KEY, required=True,
                                     help=show_help) or pictures[0]
     return on, view
@@ -565,23 +579,65 @@ def _board(ctx: ui.Context, day: date, program: str, view: str) -> None:
                              query_params={"cal": cal, "tab": tab})
 
 
+def next_lesson_day(ctx: ui.Context, events: pd.DataFrame, day: date, days: int = 14) -> tuple[date, int] | None:
+    """(the next day after `day` with a lesson in these bookings, how many lessons it has), within `days`; None."""
+    if events.empty:
+        return None
+    later = ctx.fold_ski(events)
+    later = later[later.apply(overview.is_lesson, axis=1)] if not later.empty else later
+    if later.empty:
+        return None
+    starts = pd.to_datetime(later["start"]).dt.date
+    found = sorted(d for d in set(starts) if day < d <= day + timedelta(days=days))
+    return (found[0], int((starts == found[0]).sum())) if found else None
+
+
+def empty_day_words(program: str, day: date, nxt: tuple[date, int] | None, days: int = 14) -> str:
+    """'No Recreation lessons on Sun Dec 27.' ('… or in the 14 days after it.' with none ahead either)."""
+    when = f"{day:%a %b} {day.day}"
+    return f"No {program} lessons on {when}." if nxt else f"No {program} lessons on {when} or in the {days} days after it."
+
+
+def _empty_day(ctx: ui.Context, program: str, day: date, events: pd.DataFrame) -> None:
+    """A day the program has nothing on, in the day's one box: what is empty, and the next day with lessons."""
+    nxt = next_lesson_day(ctx, events, day)
+    with st.container(key=home.DAY_BOX):
+        st.markdown(f"<p class='rb-pline'>{html.escape(ui.keep_together(empty_day_words(program, day, nxt)))}</p>",
+                    unsafe_allow_html=True)
+        if nxt is not None:
+            d, n = nxt
+            st.button(f"Go to {d:%a %b} {d.day} · {ui.plural(n, 'lesson')}", key="home_next_lessons",
+                      type="tertiary", icon=":material/arrow_forward:", on_click=ui.set_day, args=(d,))
+
+
 def _picture(ctx: ui.Context, view: str, program: str, shown: pd.DataFrame, on, day: date, day_live: pd.DataFrame,
              events: pd.DataFrame, ski_note: str, *, only: frozenset | None = None, pins: dict | None = None) -> None:
     """One program's day as picked: its board, its Team day, or home._day_view's Timeline, Time blocks or List (Whole
     center's day is the center board's, _center). The chips' pick (`only`) leaves only its bookings on the Timeline,
-    Time blocks and the List; when it leaves none, says so with Show all."""
+    Time blocks and the List; when it leaves none, says so with Show all. A day with nothing on the program's
+    calendars says so and offers the next day with lessons (_empty_day), never "Nothing on the calendars that are
+    switched on"."""
+    # What the picture would draw: timed bookings (an all-day entry, a session's weeks, is the banner line above it).
+    timed = day_live[~day_live["event_type"].isin(ui.TIMELINE_HIDE)
+                     & ~day_live["all_day"].fillna(False).astype(bool)] if not day_live.empty else day_live
+    if (program != WHOLE and view not in (SKI_BOARD, DAY_SHEET) and timed.empty
+            and (view != TEAM or not team_people(ctx, day, program, day_live))):
+        _empty_day(ctx, program, day, events)  # (a Team day with people on shift still shows them)
+        return
     if program != WHOLE and view in (SKI_BOARD, DAY_SHEET):
         _board(ctx, day, program, view)
     elif program != WHOLE and view == TEAM:
         _team_day(ctx, day, program, day_live, events, only=only, pins=pins)
     else:
+        empty = None
         if only is not None:
             shown = shown[shown["event_id"].isin(only)]
             if shown.empty:
                 with st.container(key=home.DAY_BOX):
                     chips.nothing_matches()
                 return
-        home._day_view(ctx, "Timeline" if view == BY_PROGRAM else view, False, shown, on, day, ski_note)
+            empty = lambda: chips.nothing_matches(words=chips.TIMED_EMPTY)  # noqa: E731 - only all-day ones left
+        home._day_view(ctx, "Timeline" if view == BY_PROGRAM else view, False, shown, on, day, ski_note, empty=empty)
 
 
 # ---------------------------------------------------------------------------
@@ -610,13 +666,14 @@ def week_rows(ctx: ui.Context, day: date, program: str, violations: pd.DataFrame
     if kept and kept[0] == key:
         return kept[1]
     progs = None if program == WHOLE else [program]
+    now = todo.now_for(ctx.snap.mode, ctx.default_day)  # a lesson over before it was staffed isn't one to fix
     rows = overview.week(ctx.snap.events, ctx.statuses, violations, monday, programs=progs,
                          volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff,
-                         spots=todo.ski_shifts(ctx, monday, monday + timedelta(days=6)))
+                         spots=todo.ski_shifts(ctx, monday, monday + timedelta(days=6)), now=now)
     for row in rows:
         d = row["day"]
         lines = overview.program_lines(ctx.snap.events, ctx.statuses, violations, d, progs,
-                                       volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff)
+                                       volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, now=now)
         ids = [i for r in lines for i in (r.get("ids", {}).get("conflicts") or ())]
         if program == WHOLE:
             ids += [i for v in overview.day_conflicts(violations, d) for i in v["event_ids"]]
@@ -800,7 +857,8 @@ def chip_row(ctx: ui.Context, program: str, day: date, open_conf: pd.DataFrame) 
         return chips.summed(todo.program_lines(ctx, day, open_conf, whole=True),
                             conflicts=overview.day_conflicts(open_conf, day))
     rows = overview.program_lines(ctx.snap.events, ctx.statuses, open_conf, day, [program],
-                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, spots=todo.ski_shifts(ctx, day))
+                                  volunteer_ids=ctx.volunteer_ids, staff=ctx.snap.staff, spots=todo.ski_shifts(ctx, day),
+                                  now=todo.now_for(ctx.snap.mode, ctx.default_day))
     return rows[0] if rows else chips.summed([], program)
 
 

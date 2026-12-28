@@ -75,8 +75,17 @@ def test_a_title_says_its_program_vehicle_and_kind_in_words_and_never_touches_in
     assert words.title({"title": "GF - Sample Retreat", "event_type": "GF shift"}) == (
         "Group facilitator shift · Sample Retreat")
     assert words.title({"title": "MOD: Dakota", "event_type": "MOD"}) == "Manager on duty · Dakota"
-    # Only a title that starts with its own code changes: another organization's name stays as NAC wrote it.
-    assert words.title({"title": "PC ALL - Winter Club", "event_type": "camp"}) == "PC ALL - Winter Club"
+    # The words some titles lead with read in words too (cp3a #26, #39, #56).
+    assert words.title({"title": "PC ALL - Winter Club", "event_type": "camp"}) == "Camps · Winter Club"
+    assert words.title({"title": "Comp team - Sample Gate Training", "event_type": "training"}) == (
+        "Competition team · Sample Gate Training")
+    assert words.title({"title": "CLOSED - MPR2: floor refinishing", "event_type": "closure"}) == (
+        "Closed · MPR2: floor refinishing")
+    assert words.title({"title": "Unavailable: MPR2, MPR3", "event_type": "closure"}) == "Unavailable: MPR2, MPR3"
+    assert words.title({"title": "REC SUPPORT", "event_type": "staff shift"}) == "Recreation support"
+    assert words.title({"title": "V03- Comp team to race series", "event_type": "vehicle"}) == (
+        "Van 03 · Comp team to race series")
+    # Only a title that starts with its own code (or such words) changes: anything else stays as NAC wrote it.
     assert words.title({"title": "GF - Sample Retreat", "event_type": "meeting"}) == "GF - Sample Retreat"
     assert words.title({"title": "", "program_code": "AR"}) == ""
     # A sheet booking with no program code of its own, whose title starts with one Roundup knows.

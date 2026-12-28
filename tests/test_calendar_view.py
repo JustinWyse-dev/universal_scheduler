@@ -91,8 +91,12 @@ def test_no_card_says_its_status_by_color_alone(view, key):
     assert st_.key == key
     card = cv._fc_event(e, ctx, False, ui.LIGHT, view)
     # The status's mark and the conflict's mark are in the card's own text, whatever its colors: the conflict's
-    # beside the status's ("✕ ⚠︎ ..."), one status, never "Ready" beside "Conflict".
-    assert f"{st_.icon} {WARN}" in card["title"]
+    # beside the status's ("✕ ⚠︎ ..."), one status, never "Ready" beside "Conflict"; a booking otherwise Ready shows
+    # the conflict's mark alone, never "✓ ⚠︎" (cp3a #26).
+    if key == READY:
+        assert WARN in card["title"] and st_.icon not in card["title"], card["title"]
+    else:
+        assert f"{st_.icon} {WARN}" in card["title"]
     if view != "Month":  # Month has room for one short line: the marks, then the program
         words = "NO INSTRUCTOR" if key == NO_INSTRUCTOR else st_.label
         assert "Conflict" in card["title"]
@@ -446,3 +450,33 @@ def test_the_now_line_is_utahs_clock_in_sample_mode_too(monkeypatch):
     monkeypatch.setattr(data, "mountain_now", lambda: TUE.to_pydatetime() + timedelta(days=40, hours=14))
     frozen = cv._options(ctx, "Day", TUE.date(), hours=(6, 22))
     assert frozen["now"] == "2026-12-15T00:00:00" and frozen["scrollTime"] == "06:00:00"
+
+
+def test_a_week_says_its_day_lines_short_and_no_day_gone_by_gets_a_to_fix_chip():
+    """cp3a #35: Work week's and Week's narrow days say each problem as its mark and count (the chips above are their
+    key; a screen reader still hears the words); a day gone by keeps its line but gets no "to fix" chip; and the
+    Calendar's quiet zeros never wrap to a line of their own."""
+    line = cv.DayLine(lessons=14, red=2, needs=3, vols_have=18, vols_need=6)
+    assert line.short_text == "14 lessons · ✕ 2 · ! 3 · 18 of 24 volunteers"
+    assert line.text.startswith("14 lessons · ✕ 2 need an instructor")
+    css = cv._day_lines_css({TUE.date(): line}, ui.LIGHT, False, False, short=True)
+    assert "need an instructor" not in css.split(" / ")[0] and '/ "14 lessons, 2 need an instructor' in css
+    ctx = FakeCtx()
+    ctx.default_day = TUE.date() + timedelta(days=1)  # Wednesday: Tuesday has gone by
+    chips, _ = cv.fix_chips("Week", [ev(**NOBODY), ev("later", day=TUE + pd.Timedelta(days=2), **NOBODY)], ctx,
+                            False, ui.LIGHT)
+    assert [c["start"] for c in chips] == [(TUE + pd.Timedelta(days=2)).date().isoformat()]
+    looks = cv.legend_css(["ready"], zeros_past=40.5)
+    assert ".st-key-cal_legend { container-type:inline-size; }" in looks and "@container (max-width: 40.5rem)" in looks
+    assert "@container" not in cv.legend_css(["ready"])
+
+
+def test_the_chips_sit_beside_on_screen_on_a_computer(monkeypatch):
+    """cp3a #35: on a computer the chips take the room beside "On screen:" and wrap inside it, so the head never takes a
+    line of its own over them (Leadership's picked chips took three rows at 1366 x 768 and left the grid 205 px tall);
+    a phone's chips are in its Filters panel, where they wrap as they must."""
+    beside = f".st-key-cal_chips_box > .st-key-{cv.LEGEND_KEY} {{ flex:1 1 0 !important"
+    monkeypatch.setattr(ui, "is_phone", lambda: False)
+    assert beside in cv.legend_css([NO_INSTRUCTOR, READY])
+    monkeypatch.setattr(ui, "is_phone", lambda: True)
+    assert beside not in cv.legend_css([NO_INSTRUCTOR, READY])

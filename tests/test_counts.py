@@ -323,10 +323,18 @@ def test_the_strip_counts_a_programs_conflicts_as_its_home_does(sample_snapshot)
         seen += len(hits)
     assert seen, "the sample has Recreation conflicts in its two weeks"
     assert counts.conflict_words(2, "Recreation") == "2 conflicts in Recreation"
+    # In the chips' unit too (cp3a #13): how many bookings they are on, when that differs.
+    assert counts.conflict_words(8, "Recreation", bookings=6) == "8 conflicts on 6 bookings in Recreation"
+    assert counts.conflict_words(1, "", bookings=1) == "1 conflict"
     lead = _sample_ctx(sample_snapshot, "Leadership")
     hits, scope = ui.strip_conflicts(lead, TODAY)
     assert scope == ""
     assert len(hits) == len(overview.day_conflicts(ui.active_violations(lead), TODAY))
+    # Every program's strip names the programs its counts are about, as "in Recreation" does (cp3a #13).
+    ids = list(dict.fromkeys(i for ids_ in hits["event_ids"] for i in ids_))
+    named = ui._strip_programs(lead, ids)
+    depts = {str(lead.by_id[i]["department"]) for i in ids if i in lead.by_id}
+    assert (named != "") == bool(depts & set(C.DEPARTMENTS) - {C.UNASSIGNED})
 
 
 def test_the_lodge_strip_counts_what_lodges_home_counts(sample_snapshot):

@@ -60,6 +60,7 @@ FIT_KEPT = "_rb_needs_fit"   # best fits worked out: {"stamp": plans picture, (e
 UNFOLD = "_rb_needs_unfold"  # Leadership's programs folded past LEAD_FOLD that were shown this session
 FREE_OPENED = "_rb_free_opened"  # Who's free: the program and day it last opened on (its block follows the next need)
 LEAD_FOLD = 5                # Leadership: a program with more needs than this folds to one line (as Whole center)
+PHONE_ALL = "_rb_needs_lead_all"  # Leadership on a phone: the whole list, once its one Show line was clicked
 TEAM_DAYS = 3                # The day: at most this many programs' staff lanes above the list
 DAYS_AHEAD = 14              # Who's free's "Next:" looks this far ahead (as the list's Next 14 days)
 SPAN_WORDS = {"This week": "this week", "Next week": "next week", "Next 14 days": "next 14 days"}
@@ -709,10 +710,10 @@ def _how_soon(found: pd.DataFrame, now) -> None:
     st.markdown(f"<p class='rb-needs-soon'><b>How soon:</b> {html.escape(words)}</p>", unsafe_allow_html=True)
 
 
-def draft_only_needs(ctx: ui.Context, events: pd.DataFrame, found: pd.DataFrame) -> pd.DataFrame:
+def draft_only_needs(ctx: ui.Context, events: pd.DataFrame, found: pd.DataFrame, now=None) -> pd.DataFrame:
     """Lessons whose only instructor is in a draft, for a role that publishes: they still need an instructor until the
     draft is published (Home counts them so, '(1 with a draft)', counts.draft_only), so they're listed too, as needing
-    an instructor. Rows shaped as needs.open_needs'."""
+    an instructor; none that has ended by `now`. Rows shaped as needs.open_needs'."""
     from .. import counts as counts_mod
     if not ctx.can("publish") or events is None or events.empty:
         return found
@@ -720,6 +721,8 @@ def draft_only_needs(ctx: ui.Context, events: pd.DataFrame, found: pd.DataFrame)
     rows = []
     for ev in rules.active(events).to_dict("records"):
         if ev["event_id"] in have or not counts_mod.draft_only(ev, volunteer_ids=ctx.volunteer_ids):
+            continue
+        if now is not None and pd.Timestamp(ev["end"]) <= pd.Timestamp(now):
             continue
         rows.append({"event_id": ev["event_id"], "date": ev["start"].date(), "start": ev["start"], "end": ev["end"],
                      "kind": "instructor", "count": 1, "title": ev["title"], "department": ev["department"],
@@ -961,11 +964,50 @@ def _rows_by_day(ctx: ui.Context, found: pd.DataFrame, today: date, pins: dict, 
             _need_row(ctx, need, i, pin=pins.get(str(need["event_id"])), ski=ski)
 
 
+def _lead_when(need: dict) -> str:
+    """A need's day and time in Leadership's list, which mixes days: 'Wed Dec 16, 9:00 AM–10:15 AM', '..., all day'."""
+    s = pd.Timestamp(need["start"])
+    return f"{s:%a %b} {s.day}, " + ("all day" if (pd.Timestamp(need["end"]) - s) >= pd.Timedelta(hours=14)
+                                     else rules.fmt_range(s, need["end"]))
+
+
+def phone_more_words(order: list[tuple[str, pd.DataFrame]]) -> str:
+    """The one line under a phone's first need (Leadership): 'Show 4 more programs', 'Show 23 more needs in Ski &
+    Snowboard and 4 more programs', 'Show 2 more needs in Recreation'; '' when the first need is the only one."""
+    if not order:
+        return ""
+    program, grp = order[0]
+    rest, others = len(grp) - 1, len(order) - 1
+    progs = f"{others} more {'program' if others == 1 else 'programs'}"
+    mine = f"{rest} more {'need' if rest == 1 else 'needs'} in {program}"
+    if rest and others:
+        return f"Show {mine} and {progs}"
+    return f"Show {mine}" if rest else (f"Show {progs}" if others else "")
+
+
+def _phone_all(program: str) -> None:
+    st.session_state[PHONE_ALL] = True
+    st.session_state.setdefault(UNFOLD, []).append(program)  # the first program stays open where its need was
+
+
 def _rows_by_program(ctx: ui.Context, found: pd.DataFrame, ski, pins: dict | None = None) -> None:
     """Leadership: the programs worst first, each under its line; a program with more than LEAD_FOLD needs folds to
-    its line and a quiet Show, as Whole center's next 14 days does."""
+    its line and a quiet Show, as Whole center's next 14 days does. On a phone the worst program's first need comes
+    first, then one line, "Show 23 more needs in Ski & Snowboard and 4 more programs" (fold lines would push the first
+    need off the first screen)."""
+    order = lead_order(found)
+    if order and ui.is_phone() and not st.session_state.get(PHONE_ALL):
+        program, grp = order[0]
+        st.markdown(f"<p class='rb-lead-head'>{html.escape(lead_words(program, grp))}</p>", unsafe_allow_html=True)
+        need = grp.sort_values("start", kind="stable").to_dict("records")[0]
+        _need_row(ctx, need, 0, when=_lead_when(need), pin=(pins or {}).get(str(need["event_id"])), ski=ski)
+        words = phone_more_words(order)
+        if words:
+            st.button(words, key="needs-lead-phone-more", type="tertiary", icon=":material/expand_more:",
+                      on_click=_phone_all, args=(program,))
+        return
     shown = set(st.session_state.get(UNFOLD) or ())
-    for program, grp in lead_order(found):
+    for program, grp in order:
         words = lead_words(program, grp)
         if len(grp) > LEAD_FOLD and program not in shown:
             k = f"needs-lead-show-{ui.wkey(program)}"
@@ -975,10 +1017,7 @@ def _rows_by_program(ctx: ui.Context, found: pd.DataFrame, ski, pins: dict | Non
             continue
         st.markdown(f"<p class='rb-lead-head'>{html.escape(words)}</p>", unsafe_allow_html=True)
         for i, need in enumerate(grp.sort_values("start", kind="stable").to_dict("records")):
-            s = pd.Timestamp(need["start"])
-            when = f"{s:%a %b} {s.day}, " + ("all day" if (pd.Timestamp(need["end"]) - s) >= pd.Timedelta(hours=14)
-                                             else rules.fmt_range(s, need["end"]))
-            _need_row(ctx, need, i, when=when, pin=(pins or {}).get(str(need["event_id"])), ski=ski)
+            _need_row(ctx, need, i, when=_lead_when(need), pin=(pins or {}).get(str(need["event_id"])), ski=ski)
 
 
 def day_pins(ctx: ui.Context, found: pd.DataFrame, by_program: bool = False) -> dict:
@@ -1034,10 +1073,11 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
     st.html(f"<style>{CSS}{_hours_css()}</style>")
     today = ui.today(ctx)
     first, last = needs_mod.range_days(span, day)
+    now = now_for(ctx.snap.mode, today)  # a booking that has ended needs nobody any more (as Fix first says)
     if picked:  # To do's "Find an instructor for 3 lessons": those 3, whatever the range and program, until Show all
         events = ctx.fold_ski(ctx.snap.events[ctx.snap.events["event_id"].isin(picked)])
-        found = needs_mod.open_needs(events, needs_for=ctx.needs_of)
-        found = draft_only_needs(ctx, events, found)
+        found = needs_mod.open_needs(events, needs_for=ctx.needs_of, now=now)
+        found = draft_only_needs(ctx, events, found, now=now)
         n = int(found["event_id"].nunique()) if not found.empty else 0
         with st.container(horizontal=True, gap="small", vertical_alignment="center", key="needs_from_todo"):
             words = f"The {n} from To do" if n else "Nothing from To do needs anyone now"
@@ -1051,11 +1091,11 @@ def _needs_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> None:
         events = ctx.fold_ski(ui.in_range(ctx.snap.events, first, last))
         if shown is not None:
             events = events[events["department"].isin(shown)]
-        found = needs_mod.open_needs(events, first, last, needs_for=ctx.needs_of)  # with a hidden twin's needs
-        found = draft_only_needs(ctx, events, found)
+        found = needs_mod.open_needs(events, first, last, needs_for=ctx.needs_of, now=now)  # a hidden twin's too
+        found = draft_only_needs(ctx, events, found, now=now)
     found = _chips(found)
     filtered = bool(st.session_state.get(f"{CHIPS}_pick"))
-    _how_soon(found, now_for(ctx.snap.mode, today))
+    _how_soon(found, now)
     if not picked:
         _stops_line(ctx, needs_mod.sources_for(needs_mod.NEEDS_SOURCES, shown), last)
         if (not filtered or "volunteers" in set(found["kind"])) and (shown is None or C.PROGRAM_DEPARTMENTS["SKI"] in shown):

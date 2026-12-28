@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from roundup import catalog, data, readiness, rules, ui
+from roundup import catalog, clash, data, readiness, rules, ui
 from roundup import config as C
 
 from .conftest import ev, events
@@ -131,14 +131,25 @@ def test_details_never_show_a_staff_member_a_colleagues_staff_rule(page, snap):
     team = snap.staff[(snap.staff["role"] != "volunteer") & (snap.staff["name"] != about["subject"])]
     other = team.sort_values("name").iloc[0]["staff_id"]
     eid = about["event_ids"][0]
-    said = str(about["message"])
-    for i in about["event_ids"]:  # Details names each booking in words, as its heading does (details.named_words)
-        e = snap.events[snap.events["event_id"] == i].iloc[0]
-        said = said.replace(str(e["title"]), ui.title_words(e, SimpleNamespace(snap=snap)))
-    message = html.escape(ui.keep_together(said))  # as Details writes it (no line breaks in a time)
-    assert message in _said(page("Program manager", _details(eid)))
-    said = _said(page("Staff member", {**_details(eid), "view_person": other}))
-    assert message not in said and "Suggested fix" not in said
+
+    def in_words(text: str) -> str:  # Details names each booking in words, as its heading does (details.named_words)
+        for i in about["event_ids"]:
+            e = snap.events[snap.events["event_id"] == i].iloc[0]
+            text = text.replace(str(e["title"]), ui.title_words(e, SimpleNamespace(snap=snap)))
+        return text
+
+    def plain(value: str) -> str:
+        text = html.unescape(re.sub(r"<[^>]+>", " ", value))
+        return re.sub(r"\s+", " ", text.replace(ui.NBSP, " ").replace("\u2060", "").replace("\u200b", ""))
+
+    head = in_words(clash.headline(about.to_dict(), snap.events))
+    message = in_words(str(about["message"]))
+    # A program manager: the status line names the conflict and What to do starts with its fix, so the rule's own
+    # message isn't said a second time (cp3a #37).
+    said = plain(_said(page("Program manager", _details(eid))))
+    assert head in said and "How to fix" in said and message not in said
+    said = plain(_said(page("Staff member", {**_details(eid), "view_person": other})))
+    assert head not in said and message not in said and "Suggested fix" not in said and "How to fix" not in said
 
 
 def test_what_a_booking_needs_is_a_line_each_in_plain_words():
@@ -216,6 +227,20 @@ def test_the_lodge_strip_counts_double_bookings_and_turnovers_never_who_teaches(
 def test_other_planners_still_see_open_needs_in_the_strip(page):
     at = page("Leadership", query={"day": "2026-12-16"}, url="resources")
     assert any(k.startswith(("rb_strip_r_", "rb_strip_o_")) for k in _strip_keys(at))
+    # Every program's counts name the programs they are about (cp3a #13), as a program manager's say "in Recreation".
+    named = [b.label for b in at.button if str(b.key or "").startswith(("rb_strip_r_", "rb_strip_o_", "rb_strip_conf"))]
+    assert named and all(" in " in label for label in named), named
+
+
+def test_the_strip_all_clear_names_what_it_checked(page, monkeypatch):
+    """With nothing open and no conflict, the strip says whose bookings it checked (cp3a #47): "Every program" for
+    Leadership, never "Every program is staffed" beside a program manager's own programs only."""
+    from roundup import needs as needs_mod
+    monkeypatch.setattr(needs_mod, "open_needs", lambda *a, **k: pd.DataFrame(columns=needs_mod.COLUMNS))
+    monkeypatch.setattr(ui, "strip_conflicts", lambda ctx, day: (pd.DataFrame(columns=["key", "event_ids"]), ""))
+    at = page("Leadership", query={"day": "2026-12-16"}, url="resources")
+    assert "Every program: every booking is staffed, with no conflicts.</div>" in _words(at.main)
+    assert "Every program is staffed" not in _words(at.main)
 
 
 # ---------------------------------------------------------------------------
@@ -281,8 +306,8 @@ def test_the_change_log_says_only_what_is_true_about_names():
     """Your changes (the old Change log) names staff in its lines ("Pat E. can't make it: …"), so its note promises
     only what holds: volunteers never named, no reason for time off, the words saved with each change; and the tab
     says whose changes they are ("Changes made as Program manager")."""
-    from roundup.views import assign
-    said = assign.CHANGES_NOTE
+    from roundup.views import changes_view
+    said = changes_view.NOTE
     assert said == ("Volunteers are never named here, and no reason for time off is kept. The words are the ones "
                     "saved with each change.")
     assert "never the person's name" not in said and "can't say who" not in said

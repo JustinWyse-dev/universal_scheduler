@@ -449,3 +449,39 @@ def test_the_calendar_file_holds_that_one_shift_and_nobody_elses_name(sample_sna
     for name in vols["name"]:
         assert name not in text and name.split()[0] not in text.replace("\r\n ", "")
     assert "Interns/Volunteer" not in text
+
+
+def test_a_volunteers_shifts_count_the_other_volunteers_never_name_them(monkeypatch, sample_snapshot):
+    """The next-shift card counts the other volunteers ("You're one of 5 volunteers"); Your shifts under it named
+    them ("5 volunteers: Lark S., Tavi S., …"), uneven on one page (cp3a #23). Both count them now."""
+    snap, _ = _merged(Store.open("sample"), sample_snapshot)
+    found = _volunteer_days(snap)
+    assert found
+    sid, on, _off = found
+    _at(monkeypatch, datetime.combine(on, time(6)))
+    at = open_as(monkeypatch, "home", VOL, {"day": on.isoformat()}, view_volunteer=sid)
+    assert errors(at) == []
+    box = next(b for b in _blocks(at.main) if b.key == volunteer_day.SHIFTS_BOX)
+    shown = _plain(_texts(box))
+    others = snap.staff[(snap.staff["role"] == "volunteer") & (snap.staff["staff_id"] != sid)]
+    for name in others["name"]:
+        short = f"{name.split()[0]} {name.split()[-1][0]}."
+        assert short not in shown, (short, shown[:300])
+
+
+def test_a_volunteers_to_do_never_points_at_a_shift_confirm_all_answers():
+    """cp3a #2: To do said "First: confirm Team Flyers, Sat, Jan 9" while four sooner shifts waited and Your shifts
+    had "Confirm all 5 shifts". A single Confirm that Confirm all covers is shown on Home already, as is the card's
+    own; with one shift waiting there is no Confirm all, so its Confirm stays in To do."""
+    from roundup import todo
+    far = todo.Todo(key="c-far", title="Confirm Team Flyers", action="confirm", event_ids=("far",))
+    card = {"event_id": "soon"}
+    waiting = ["soon", "next", "far"]
+    assert volunteer_day.shown_here(far, card, waiting)  # Confirm all covers it
+    assert volunteer_day.shown_here(todo.Todo(key="c-soon", title="Confirm", action="confirm", event_ids=("soon",)),
+                                    card, ["soon"])  # the card's own Confirm
+    assert not volunteer_day.shown_here(far, None, ["far"])  # alone: no Confirm all, so To do keeps it
+    every = todo.Todo(key="all", title="Confirm all", action="confirm_all", event_ids=("soon", "next", "far"))
+    assert volunteer_day.shown_here(every, card, waiting)
+    other = todo.Todo(key="offer", title="Pick it up", action="offer", event_ids=("far",))
+    assert not volunteer_day.shown_here(other, card, waiting)

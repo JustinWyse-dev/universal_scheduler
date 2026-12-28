@@ -138,6 +138,22 @@ def test_the_audits_days_can_be_today_tomorrow_or_a_range(monkeypatch):
     assert cards and all(("Wed Dec 9" in _plain(c)) != ("Thu Dec 10" in _plain(c)) for c in cards)
 
 
+def test_the_audits_counts_say_the_days_they_cover(monkeypatch):
+    """Its numbers say their scope, as the Program picker's ("this week") and the Short strip's ("Short today") do
+    (cp3a #45: "AUD-10 · 24" for 14 days sat beside a strip's "✕ 2" for today)."""
+    at = _ski(monkeypatch)
+    assert "91 of 165 lessons match in the next 14 days" in _text(_tab(at, "Audit"))
+    for choice, scope in (("Today", "today"), ("Tomorrow", "tomorrow")):
+        at.segmented_control(key=ski_audit.WINDOW_KEY).set_value(choice).run()
+        text = _text(_tab(at, "Audit"))
+        assert re.search(r"\d+ of \d+ lessons? match(es)? " + scope + r"(\W|$)", text), text[:400]
+    at.segmented_control(key=ski_audit.WINDOW_KEY).set_value("Custom range").run()
+    at.date_input(key=ski_audit.RANGE_KEY).set_value((date(2026, 12, 9), date(2026, 12, 10))).run()
+    assert errors(at) == []
+    assert re.search(r"lessons? match(es)? from Wed Dec 9 to Thu Dec 10", _text(_tab(at, "Audit")))
+    assert ski_audit.scope_words("Custom range", date(2026, 12, 9), date(2026, 12, 9)) == "on Wed Dec 9"
+
+
 def test_leadership_gets_the_audit_and_lesson_coverage_too(monkeypatch):
     at = _ski(monkeypatch, "Leadership")
     assert [t.label for t in at.tabs] == ALL_TABS
@@ -545,9 +561,10 @@ def test_the_weeks_need_row_counts_a_lesson_only_a_draft_covers(monkeypatch):
     assert "✕\u00a01" in friday and "1\u00a0with a draft" in friday
 
 
-def test_a_week_cell_wraps_after_its_bar_never_before_it():
-    assert programs._pair(4, 6) == "4\u00a0| 6"
-    assert programs._pair("L", "Off") == "L\u00a0| Off"
+def test_a_week_cell_says_each_half_and_wraps_only_after_its_dot():
+    # "AM 4 · PM 6" (cp3a #37: a bare "4 | 6" said nothing): never a line that starts with "·", and each half kept
+    # with its number.
+    assert programs._pair(4, 6) == "AM\u00a04\u00a0· PM\u00a06"
 
 
 def test_a_week_cell_shows_its_mark_and_says_its_words_to_screen_readers(sample_snapshot):

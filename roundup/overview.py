@@ -31,6 +31,12 @@ PART_WORDS = (("no_instructor", "needs an instructor", "need an instructor"),
               ("staffing_unknown", "staffing unknown", "staffing unknown"),
               ("on_time_off", "instructor on time off", "instructors on time off"),
               ("conflicts", "conflict", "conflicts"))
+# A lesson over before it got what it needed (no instructor, or people short) is no longer one to fix: counted here,
+# quietly, never under its problem (cp3a: at 6 PM the switcher said "✕ 2 need an instructor" for lessons that ended
+# at noon while Fix first said "Nothing to fix today"). `now` in program_lines and week; none given, nothing is over.
+ENDED = "ended"
+ENDED_FROM = ("no_instructor", "need_people")
+ENDED_WORDS = ("ended short-staffed", "ended short-staffed")
 # What a count adds in brackets, after its words: (row key it says, the key it follows, one, many). A lesson whose only
 # instructor is in a draft still needs one ("2 need an instructor (1 with a draft)", as the ski lines say), and Ski &
 # Snowboard's "need people" holds the ski team's short shifts ("3 need people (1 volunteer shift)").
@@ -77,7 +83,7 @@ def _away_test(away, day: date):
 
 def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame | None, day: date,
                   programs: list[str] | None = None, away=None, volunteer_ids=frozenset(),
-                  staff: pd.DataFrame | None = None, spots: pd.DataFrame | None = None) -> list[dict]:
+                  staff: pd.DataFrame | None = None, spots: pd.DataFrame | None = None, now=None) -> list[dict]:
     """One row (a dict) per program for `day`: program, lessons, no_instructor, need_people, ready,
     staffing_unknown, on_time_off, conflicts; ids (the event ids behind each count, to open them); off (the
     instructors on time off, as staff ids); and conflict_keys (the conflicts counted, by rules key).
@@ -108,6 +114,9 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
     `programs` are department names, shown in that order. Empty: every program with lessons that day, then every
     other department a conflict that day is about (Lodge, Equipment: "no lessons" and its conflicts), so Whole
     center's lines count each conflict that day that is about a program.
+
+    `now` (Utah's clock, todo.now_for): a lesson that has ended by then with no instructor or short of people counts
+    under "ended" (ENDED, ids["ended"]) instead, never as one to fix, as Fix first leaves it out.
     """
     day = pd.Timestamp(day).date()
     have = events is not None and not events.empty
@@ -149,6 +158,13 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
             if not st.applies or st.key not in STATUS_KEYS:
                 continue
             key = STATUS_KEYS[st.key]
+            over = now is not None and pd.Timestamp(ev["end"]) <= pd.Timestamp(now)
+            if over and (key in ENDED_FROM or counts.draft_only(raw.get(eid, ev), volunteer_ids)):
+                row["lessons"] += 1
+                row["ids"]["lessons"].append(eid)
+                row[ENDED] += 1
+                row["ids"][ENDED].append(eid)
+                continue
             if counts.draft_only(raw.get(eid, ev), volunteer_ids):
                 # Its only instructor is a draft: it still needs one until it is published (readiness says so too).
                 key = "no_instructor"
@@ -167,7 +183,7 @@ def program_lines(events: pd.DataFrame, statuses: dict | None, violations: pd.Da
                 row["ids"]["on_time_off"].append(eid)
         row["on_time_off"], row["off"] = len(people_off), sorted(people_off)
         if name == SKI and spots is not None:
-            row["shifts_short"] = counts.shifts_short(spots, day, [name])
+            row["shifts_short"] = counts.shifts_short(spots, day, [name], now=now)
             row["need_people"] += row["shifts_short"]
         for v, depts in zip(hits, about):
             if name in depts:
@@ -182,8 +198,8 @@ SKI = C.PROGRAM_DEPARTMENTS["SKI"]
 
 
 def _row(program: str) -> dict:
-    return {"program": program, **{k: 0 for k in KEYS}, "with_draft": 0, "shifts_short": 0,
-            "ids": {**{k: [] for k in KEYS}, "with_draft": []}, "off": [], "conflict_keys": []}
+    return {"program": program, **{k: 0 for k in KEYS}, "with_draft": 0, "shifts_short": 0, ENDED: 0,
+            "ids": {**{k: [] for k in KEYS}, "with_draft": [], ENDED: []}, "off": [], "conflict_keys": []}
 
 
 def _time_off(day_events: pd.DataFrame) -> dict[str, list[tuple]]:
@@ -221,7 +237,17 @@ def parts(row: dict) -> list[tuple[str, str]]:
     if n and row["ready"] == n and not row["on_time_off"] and not row["conflicts"] and not row.get("need_people"):
         return [("lessons", {1: "1 lesson ready", 2: "Both lessons ready"}.get(n, f"All {n} lessons ready"))]
     out = [("lessons", _count(n, "lesson", "lessons") if n else "No lessons")]
-    return out + [(key, _count(row[key], one, many) + extra(row, key)) for key, one, many in PART_WORDS if row[key]]
+    out += [(key, _count(row[key], one, many) + extra(row, key)) for key, one, many in PART_WORDS if row[key]]
+    if row.get(ENDED):
+        out.append((ENDED, ended_words(row)))
+    return out
+
+
+def ended_words(row: dict) -> str:
+    """'2 ended short-staffed': the day's lessons that ended with no instructor or short of people (now over, so no
+    longer one to fix); '' for none."""
+    n = int(row.get(ENDED) or 0)
+    return _count(n, *ENDED_WORDS) if n else ""
 
 
 def extra(row: dict, key: str) -> str:
@@ -258,7 +284,7 @@ WEEK_KEYS = ("lessons", "no_instructor", "need_people", "ready", "conflicts", "w
 
 def week(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame | None, first: date, *,
          days: int = 7, programs: list[str] | None = None, volunteer_ids=frozenset(),
-         staff: pd.DataFrame | None = None, spots: pd.DataFrame | None = None) -> list[dict]:
+         staff: pd.DataFrame | None = None, spots: pd.DataFrame | None = None, now=None) -> list[dict]:
     """One dict per day for `days` days from `first`: {"day", "lessons", "no_instructor", "need_people", "ready",
     "conflicts"}. Each day is program_lines for that day, summed over `programs` (None: every program with lessons
     that day), so its counts are the program lines' own, except that a conflict two programs share counts once
@@ -272,7 +298,7 @@ def week(events: pd.DataFrame, statuses: dict | None, violations: pd.DataFrame |
     for i in range(days):
         day = first + pd.Timedelta(days=i)
         rows = program_lines(events, statuses, violations, day, programs, volunteer_ids=volunteer_ids, staff=staff,
-                             spots=spots)
+                             spots=spots, now=now)
         sums = {k: sum(int(r[k]) for r in rows) for k in WEEK_KEYS}
         keys = {key for r in rows for key in r["conflict_keys"]}
         if not programs:

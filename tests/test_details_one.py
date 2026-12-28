@@ -455,3 +455,40 @@ def test_a_fix_just_picked_says_so_above_the_next_conflicts_fix(page, ctx):
     if "What it would break" not in text:
         pytest.skip("its conflict has no ready-made fix")
     assert text.index("Settled: the room moved") < text.index("What it would break")
+
+
+def test_what_to_do_starts_with_the_fix_since_the_status_line_names_the_conflict(page, ctx):
+    """cp3a #37: a booking with one conflict says it once, in the status line; What to do starts with its fix (its
+    buttons in words), never with the conflict's words again."""
+    for e in sorted(ctx.by_id.values(), key=lambda e: (e["start"], e["title"])):
+        row = pd.Series(e)
+        if e["event_id"] not in ctx.conflict_ids or e["start"] < pd.Timestamp("2026-12-16 08:00"):
+            continue
+        v, _ = details.conflict_hits(ctx, row, True)
+        conf = details._open_conflicts(v)
+        if len(conf) == 1 and len(v) == 1:
+            break
+    else:
+        pytest.skip("the sample has no booking to come with exactly one conflict")
+    text = said(page("Program manager", opened(e["event_id"])))
+    todo = text.split(details.TODO_WORDS, 1)[1]
+    rule = str(conf[0].get("rule") or "")
+    assert f"Conflict: {rule}." not in todo.split(details.SOURCE_WORDS)[0], todo[:400]
+
+
+def test_a_title_led_by_a_teams_words_has_no_participating_row_repeating_it(ctx):
+    """"PC ALL - Winter Club gear check" read "Camps · Winter Club gear check" in its heading, then Participating
+    "Winter Club gear check" (cp3a #38): what follows a team's or a kind's own words is what it is, never a group
+    taking part. A program's group keeps its row."""
+    from roundup import words
+    df = events(ev("PC ALL - Sample Club gear check", event_type="camp", start="2026-12-17 09:00",
+                   end="2026-12-17 10:00", event_id="pc-all", code=""),
+                ev("Comp team - Sample Gate Training", event_type="training", start="2026-12-17 11:00",
+                   end="2026-12-17 12:00", event_id="comp", code=""),
+                ev("AR - Sample Scout Troop", start="2026-12-17 13:00", end="2026-12-17 14:00", event_id="ar"))
+    rows = {r["event_id"]: r for _, r in df.iterrows()}
+    for eid in ("pc-all", "comp"):
+        assert words.leads_with_words(rows[eid])
+        assert "Participating" not in dict(details.fact_rows(ctx, rows[eid])), eid
+    assert not words.leads_with_words(rows["ar"])
+    assert dict(details.fact_rows(ctx, rows["ar"])).get("Participating") == "Sample Scout Troop"

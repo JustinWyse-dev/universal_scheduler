@@ -297,6 +297,8 @@ def _total_row(at) -> dict[str, int]:
 
 
 def test_h_k_leadership_opens_on_problems_and_the_total_row_is_the_chips(monkeypatch):
+    seen, real = [], center.shared
+    monkeypatch.setattr(center, "shared", lambda rows: seen.append(real(rows)) or seen[-1])
     at = open_as(monkeypatch, "home", LEAD, {"day": TODAY.isoformat()})
     assert errors(at) == []
     picked = at.session_state["home_chips_pick"]
@@ -310,7 +312,8 @@ def test_h_k_leadership_opens_on_problems_and_the_total_row_is_the_chips(monkeyp
     assert total, "the scoreboard ends with its Whole center row"
     for kind in ("no_instructor", "need_people", "staffing_unknown", "ready"):
         assert total.get(kind, 0) == counts.get(kind, 0), kind
-    assert center.SHARED_NOTE in _text(_md(at))
+    # The quiet line about a shared conflict shows only when two rows do count one (cp3a #22; center.shared).
+    assert seen and (center.SHARED_NOTE in _text(_md(at))) == seen[-1]
     at.button(key="home_chips_all").click().run()
     assert errors(at) == [] and at.session_state["home_chips_pick"] == []
     # A program manager opens with nothing picked.
@@ -425,22 +428,29 @@ def test_n_an_unknown_cal_is_said_once_and_the_default_shows(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# The next 14 days: a program past five problems folds to one line
+# The next 14 days: every program a row, two weeks, each day's worst count (cp3a #9)
 # ---------------------------------------------------------------------------
-def test_a_program_past_five_problems_folds_to_one_line():
-    from datetime import date
+def test_the_next_14_days_keep_every_program_a_row_in_two_weeks_each_day_its_worst_count():
+    from datetime import date, timedelta
 
     from roundup.views import center_home
-    cell = lambda n: {"day": date(2026, 12, 16), "marks": [("\u2715", n)] if n else [], "ids": [],
-                      "counts": {"no_instructor": n, "need_people": 0, "conflicts": 0, "staffing_unknown": 0}}
-    f = {"days": [date(2026, 12, 16)], "rows": [{"program": "Ski & Snowboard", "cells": [cell(24)]},
-                                               {"program": "Recreation", "cells": [cell(2)]}], "by_day": {}}
-    assert center.folds(f) == ["Ski & Snowboard"]
-    assert center.fold_words(f["rows"][0]) == "Ski & Snowboard · 24 need an instructor"
-    both = {"program": "Recreation", "cells": [{**cell(2), "counts": {**cell(2)["counts"], "conflicts": 6}}]}
-    assert center.fold_words(both) == "Recreation · 2 need an instructor · 6 conflicts"
-    table, folded = center_home.shown_rows(f)
-    assert [r["program"] for r in table["rows"]] == ["Recreation"] and [r["program"] for r in folded] == [
-        "Ski & Snowboard"]
-    table, folded = center_home.shown_rows(f, ["Ski & Snowboard"])
-    assert len(table["rows"]) == 2 and not folded
+    days = [date(2026, 12, 16) + timedelta(days=i) for i in range(14)]
+
+    def cell(d, n, conflicts=0):
+        marks = [m for m in (("\u2715", n), ("\u26a0\ufe0e", conflicts)) if m[1]]
+        return {"day": d, "marks": marks, "ids": ["x"] if marks else [],
+                "counts": {"no_instructor": n, "need_people": 0, "conflicts": conflicts, "staffing_unknown": 0}}
+    f = {"days": days, "by_day": {},
+         "rows": [{"program": "Ski & Snowboard", "cells": [cell(d, 24 if i == 0 else 0, 3 if i == 0 else 0)
+                                                           for i, d in enumerate(days)]},
+                  {"program": "Recreation", "cells": [cell(d, 2 if i == 8 else 0) for i, d in enumerate(days)]}]}
+    first, second = center_home.table_html(f, days[0], 0), center_home.table_html(f, days[0], 1)
+    for t in (first, second):  # both programs are rows of both weeks: nothing folds out of the table
+        assert len(re.findall(r"<th scope='col'", t)) == 8
+        assert ">Ski &amp; Snowboard</th>" in t and ">Recreation</th>" in t
+    # A day's cell is its worst count alone; every count is in its spoken name.
+    assert "\u2715</span>\u00a024" in first and "\u26a0\ufe0e</span>\u00a03" not in first
+    assert "24 need an instructor, 3 conflicts" in first
+    assert "\u2715</span>\u00a02<" in second and "Dec 16" not in second.split("<tbody>")[0]
+    # The blank mark is never the key line's own separator.
+    assert center.NOTHING != "\u00b7" and f"{center.NOTHING} nothing needs anyone." in center_home.KEY_LINE

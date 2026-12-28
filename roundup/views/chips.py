@@ -46,6 +46,13 @@ KEY_LINE = " · ".join(part.replace(" ", ui.NBSP) for part in (
     "✕ needs an instructor", "! needs people", "\u26a0\ufe0e conflict", "? staffing unknown", "✓ ready"))
 BOX = "rb_hold_home_chips"
 EMPTY = "Nothing on this day matches the chips picked."
+# The timeline's place when the chips' pick leaves only all-day entries on it (drawn above it): cp3a #42, Leadership's
+# Whole center opened on its problems at night, a conflict on an all-day hold picked, and the picture said "Nothing
+# with a start and end time on the calendars that are switched on" under a scoreboard of 11 lessons.
+TIMED_EMPTY = "Nothing with a start and end time matches the chips picked."
+# About how wide a chip row is, in rem (rem follows the text size setting, as the chips do): each character, a chip's
+# padding and border, the gap after it, and a quiet button (Only problems, Show all) with its icon.
+ROW_REM = {"char": .55, "chip": 2.0, "gap": .5, "button": 9.0}
 
 
 def words(kind: str, n: int) -> str:
@@ -95,12 +102,29 @@ def quiet_of(row: dict, on_picture=None) -> list[str]:
     return [k for k in PROBLEMS if not count_of(row, k, on_picture)]
 
 
+def row_rem(parts: list[str], buttons: int = 0) -> float:
+    """About how wide a row of chips is, in rem: each part's characters, a chip's padding and the gap after it, and
+    `buttons` quiet buttons. css() leaves the quiet zeros out of a box narrower than this (a container query), so a
+    zero never sits alone on a line of its own under the row."""
+    return round(sum(len(p) * ROW_REM["char"] + ROW_REM["chip"] + ROW_REM["gap"] for p in parts)
+                 + ROW_REM["button"] * buttons, 1)
+
+
+def chip_html(kind: str, n: int, row: dict | None = None) -> str:
+    """A count drawn in its chip's look that opens nothing (its bookings aren't bookings: a ski volunteer shift):
+    never a greyed-out button, never a control."""
+    name, edge, style = LOOK[kind]
+    return (f"<p class='rb-chips-zero'><span class='rb-chip-look' style='background:var(--st-{name}-fill);"
+            f"color:var(--st-{name}-text);border:2px {style} var(--st-{name}-{edge})'>"
+            f"{label(kind, n, row=row)}</span></p>")
+
+
 def summed(rows: list[dict], program: str = "Whole center", conflicts=()) -> dict:
     """The day's program lines as one (Whole center's chips): each count summed, the ids joined, conflicts the number
     of distinct conflicts (one two programs share counts once). `conflicts`: every conflict that day
     (overview.day_conflicts), so a conflict no line counts (its bookings have no program) counts too, its bookings
     opening with the rest: the chip then says what the conflicts tile always said, every conflict open that day."""
-    keys = ("lessons", *KINDS, "on_time_off")
+    keys = ("lessons", *KINDS, "on_time_off", overview.ENDED)
     out = {"program": program, **{k: 0 for k in keys}, "ids": {k: [] for k in (*keys, "lessons")},
            "conflict_keys": []}
     for r in rows:
@@ -142,10 +166,12 @@ def _show_all(key: str) -> None:
     st.session_state[_pick_key(key)] = []
 
 
-def css(key: str, kinds: list[str], phone: bool = False) -> str:
+def css(key: str, kinds: list[str], phone: bool = False, *, opens=(), zeros_past: float = 0.0) -> str:
     """The chips' looks: each pill in its cards' look by its place in the row (a pill has no key of its own), picked
     ones with a navy ring as well as Streamlit's own pressed state; the quiet zeros muted; on a phone the pills wrap
-    between chips, each keeping its words (nothing scrolls sideways)."""
+    between chips, each keeping its words (nothing scrolls sideways). `opens`: the kinds drawn as buttons that open
+    their bookings (a board that can't be filtered), each in its chip's look. `zeros_past`: the row's width in rem
+    (row_rem): in a box narrower than that, the zeros are left out rather than wrap to a line of their own."""
     box = f".st-key-{_pick_key(key)}"
     out = [f"{box} button {{ font-weight:600 !important; }}",
            f"{box} button p {{ color:inherit !important; font-weight:inherit !important; }}",
@@ -156,7 +182,19 @@ def css(key: str, kinds: list[str], phone: bool = False) -> str:
            f".st-key-{BOX} p.rb-chips-key, .st-key-{BOX} p.rb-chips-off {{ margin:0; font-size:.9rem; }}",
            f".st-key-{BOX} p.rb-chips-zero {{ margin:0; font-size:.9rem; line-height:1.6; }}",
            f".st-key-{BOX} span.rb-chip-zero {{ display:inline-block; white-space:nowrap; color:var(--rb-muted); "
-           "border:1px solid var(--rb-border); border-radius:1rem; padding:.05rem .6rem; margin:.1rem .35rem .1rem 0; }"]
+           "border:1px solid var(--rb-border); border-radius:1rem; padding:.05rem .6rem; margin:.1rem .35rem .1rem 0; }",
+           f".st-key-{BOX} span.rb-chip-look {{ display:inline-block; font-weight:600; border-radius:1rem; "
+           "padding:.1rem .7rem; }"]
+    for kind in opens:
+        name, edge, style = LOOK[kind]
+        out.append(f".st-key-{key}_open_{kind} button {{ background:var(--st-{name}-fill) !important; "
+                   f"color:var(--st-{name}-text) !important; border:2px {style} var(--st-{name}-{edge}) !important; "
+                   "border-radius:1rem !important; padding:.1rem .7rem !important; min-height:0 !important; }")
+        out.append(f".st-key-{key}_open_{kind} button p {{ color:inherit !important; font-weight:600 !important; }}")
+    if zeros_past:
+        out += [f".st-key-{BOX} {{ container-type:inline-size; }}",
+                f"@container (max-width: {zeros_past:g}rem) {{ .st-key-{key}_row "
+                "[data-testid='stElementContainer']:has(span.rb-chip-zero) { display:none !important; } }"]
     if phone:
         # The pills wrap between chips, each keeping its words whole; nothing scrolls sideways (a row swiped sideways
         # hides chips a person doesn't know are there).
@@ -213,7 +251,8 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
     phone = ui.is_phone()
     pictured = None if on_picture is None else frozenset(str(i) for i in on_picture)
     kinds = kinds_of(row, pictured)
-    zeros = quiet_of(row, pictured)
+    # A day with no lessons is its count line alone: no row of quiet zeros under it.
+    zeros = quiet_of(row, pictured) if int(row.get("lessons") or 0) else []
     pick = _pick_key(key)
     # A new program or day starts with nothing picked (or its preset, once).
     stamp = (str(row.get("program") or ""), day.isoformat())
@@ -222,6 +261,10 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
         st.session_state[pick] = _preset(key, stamp, kinds, preset)
     # Only chips on screen may stay picked (a count that went to 0 since).
     st.session_state[pick] = [k for k in (st.session_state.get(pick) or []) if k in kinds]
+    words_on = [head(row, day, today), *(label(k, count_of(row, k, pictured), row=row) for k in kinds),
+                *(label(k, 0) for k in zeros)]
+    buttons = 0
+    opens: list[str] = []
     with st.container(key=BOX):
         with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"{key}_row"):
             st.markdown(f"<p class='rb-chips-head'>{home._words(head(row, day, today))}</p>", unsafe_allow_html=True,
@@ -229,47 +272,63 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
             if filter:  # drawn even with nothing to pick, so the line keeps its parts from day to day
                 st.pills("Show only", kinds, selection_mode="multi", key=pick, label_visibility="collapsed",
                          format_func=lambda k: label(k, count_of(row, k, pictured), row=row))
+                if zeros:  # quiet, after the counts and before Only problems and Show all
+                    st.markdown(zeros_html(zeros), unsafe_allow_html=True, width="content")
                 problems = tuple(k for k in kinds if k in PROBLEMS)
                 if problems and set(st.session_state.get(pick) or []) != set(problems):
+                    buttons += 1
                     st.button("Only problems", key=f"{key}_only", type="tertiary", on_click=_only_problems,
                               args=(key, problems), icon=":material/filter_alt:",
                               help="Show only the bookings with a problem.")
                 if st.session_state.get(pick):
+                    buttons += 1
                     st.button("Show all", key=f"{key}_all", type="tertiary", on_click=_show_all, args=(key,),
                               icon=":material/close:", help="Show every booking again.")
-            elif kinds:
+            else:
+                # A board that can't be filtered: each count a button in its chip's look that opens what it counts;
+                # a count with nothing to open (a ski volunteer shift is no booking) a chip that is no control.
                 for kind in kinds:
                     n = count_of(row, kind, pictured)
                     k = f"{key}_open_{kind}"
-                    if kind == "conflicts":
-                        st.button(label(kind, n, row=row), key=k, type="tertiary",
-                                  on_click=home._open_conflicts,
-                                  args=(day.isoformat(), list(dict.fromkeys(row.get("conflict_keys") or [])),
-                                        str(row.get("program") or "")))
+                    ids = [str(i) for i in dict.fromkeys(row.get("ids", {}).get(kind) or [])]
+                    keys_ = list(dict.fromkeys(row.get("conflict_keys") or []))
+                    if kind == "conflicts" and keys_:
+                        st.button(label(kind, n, row=row), key=k, type="secondary", on_click=home._open_conflicts,
+                                  args=(day.isoformat(), keys_, str(row.get("program") or "")))
+                    elif kind != "conflicts" and ids:
+                        st.button(label(kind, n, row=row), key=k, type="secondary", on_click=ui.open_details,
+                                  args=(ids, home.PAGE, _opened_heading(row, kind, day, n)))
                     else:
-                        ids = [str(i) for i in dict.fromkeys(row.get("ids", {}).get(kind) or [])]
-                        st.button(label(kind, n, row=row), key=k, type="tertiary", on_click=ui.open_details,
-                                  args=(ids, home.PAGE, _opened_heading(row, kind, day, n)), disabled=not ids)
+                        st.markdown(chip_html(kind, n, row), unsafe_allow_html=True, width="content")
+                        continue
+                    opens.append(kind)
                     ui.name_button(k, label(kind, n, row=row))
-            if zeros:
-                st.markdown(zeros_html(zeros), unsafe_allow_html=True, width="content")
+                if zeros:
+                    st.markdown(zeros_html(zeros), unsafe_allow_html=True, width="content")
         off = int(row.get("on_time_off") or 0)
         lines = []  # every chip says its words, so no key line (KEY_LINE stays for pages that use marks alone)
+        quiet = []
         if off:
             one, many = _WORDS["on_time_off"]
-            lines.append(f"<p class='rb-chips-off rb-muted'>{home._words(f'{off} {one if off == 1 else many}')}</p>")
+            quiet.append(f"{off} {one if off == 1 else many}")
+        if row.get(overview.ENDED):  # over before it was staffed: said, never a chip to pick or a problem to fix
+            quiet.append(overview.ended_words(row))
+        if quiet:
+            lines.append(f"<p class='rb-chips-off rb-muted'>{home._words(' · '.join(quiet))}</p>")
         if lines:
             st.markdown("".join(lines), unsafe_allow_html=True)
         else:
             st.empty()
-    # The head's and the key line's look always; the chips' own looks only where they are pills.
-    st.html(css(key, kinds if filter else [], phone=phone))
+    # The head's and the key line's look always; the chips' own looks where they are pills or buttons.
+    st.html(css(key, kinds if filter else [], phone=phone, opens=opens,
+                zeros_past=row_rem(words_on, buttons) if zeros else 0.0))
     return ids_for(row, st.session_state.get(pick), pictured) if filter else None
 
 
-def nothing_matches(key: str = "home_chips") -> None:
-    """The picture's place when the chips picked leave nothing on the day: says so, and how to widen it (Show all)."""
+def nothing_matches(key: str = "home_chips", words: str = EMPTY) -> None:
+    """The picture's place when the chips picked leave nothing on the day (`words`: TIMED_EMPTY when only all-day
+    entries are left): says so, and how to widen it (Show all)."""
     from .. import icons
-    st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>{EMPTY}</span></div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='rb-empty-state'>{icons.icon('ok')}<span>{words}</span></div>", unsafe_allow_html=True)
     st.button("Show all", key=f"{key}_all_empty", type="tertiary", on_click=_show_all, args=(key,),
               icon=":material/close:")

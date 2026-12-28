@@ -100,10 +100,17 @@ def clock(ts) -> str:
     return ui.keep_together(rules.fmt_time(pd.Timestamp(ts)))
 
 
-def late_words(start, now) -> str:
-    """"12 min past start", "1 hr 5 min past start"; "" before the start or within its first minute."""
+OVER = "Lesson over"          # a lesson's chips once it has ended (cp3a #53): no more minutes counted
+OVER_ALL = "Lessons over"     # an instructor's, once their last lesson that day has ended
+
+
+def late_words(start, now, end=None, over: str = OVER) -> str:
+    """"12 min past start", "1 hr 5 min past start"; "" before the start or within its first minute; `over` ("Lesson
+    over") once `end` has passed, so a lesson long over never reads "10 hr 18 min past start"."""
     if start is None or now is None or pd.isna(start):
         return ""
+    if end is not None and not pd.isna(end) and pd.Timestamp(now) >= pd.Timestamp(end):
+        return over
     minutes = int((pd.Timestamp(now) - pd.Timestamp(start)).total_seconds() // 60)
     if minutes < 1:
         return ""
@@ -136,6 +143,7 @@ class Desk:
     # Worked out from the board (rows_from) and while drawing:
     row_ids: dict = field(default_factory=dict)   # staff id -> their lessons' event ids
     first: dict = field(default_factory=dict)     # staff id -> their first start that day
+    last: dict = field(default_factory=dict)      # staff id -> their last end that day
     expected: set = field(default_factory=set)    # instructors the desk expects (counted in "of N")
     whole_off: set = field(default_factory=set)
     drawn: dict = field(default_factory=dict)     # (kind, lesson key, slot) -> who, for the taps this run allows
@@ -203,6 +211,9 @@ class Desk:
                 start = self.lessons.get(str(ev["event_id"]), {}).get("start", ev["start"])
                 if sid not in self.first or start < self.first[sid]:
                     self.first[sid] = start
+                end = self.lessons.get(str(ev["event_id"]), {}).get("end", ev.get("end"))
+                if end is not None and (sid not in self.last or end > self.last[sid]):
+                    self.last[sid] = end
         on_shift: set[str] = set()
         for ev in shifts.to_dict("records"):
             for sid in ev["staff"]:
@@ -211,6 +222,9 @@ class Desk:
                 on_shift.add(sid)
                 if sid not in busy and (sid not in self.first or ev["start"] < self.first[sid]):
                     self.first[sid] = ev["start"]
+                if sid not in busy and ev.get("end") is not None and (sid not in self.last
+                                                                      or ev["end"] > self.last[sid]):
+                    self.last[sid] = ev["end"]
         self.whole_off = {s for s, h in off_halves.items() if {"AM", "PM"} <= set(h) and s not in busy}
         self.expected = (busy | on_shift) - self.whole_off
 
@@ -236,7 +250,7 @@ class Desk:
 
     # -- chips ------------------------------------------------------------------------------------------------
     def _chip(self, *, kind: str, lesson_key: str, slot: str, who: str, el_id: str, top: str = "",
-              start=None, what: str = "") -> str:
+              start=None, what: str = "", end=None) -> str:
         at = self.mark_of(kind, lesson_key, slot)
         here = f"<span class='rb-ci-ok'>✓</span>\u00a0Here {clock(at)}" if at is not None else ""
         top_html = f"<span class='rb-ci-who'>{_e(ui.keep_together(top))}</span>" if top else ""
@@ -245,7 +259,7 @@ class Desk:
                 return ""
             return (f"<span class='rb-ci rb-ci-kept' data-rb-here='1'><span class='rb-ci-face'>{top_html}"
                     f"<span class='rb-ci-state'>{here}</span></span></span>")
-        late = late_words(start, self.now)
+        late = late_words(start, self.now, end, OVER if kind == checkin.PARTICIPANT else OVER_ALL)
         check = ("Check\u00a0in" + (f"\u00a0· <span class='rb-ci-late'>{icons.icon('time')}{_e(late)}</span>"
                                      if late else ""))
         if at is None:
@@ -275,7 +289,8 @@ class Desk:
         kind_words = f"{lesson.get('lesson_type') or 'Ski'} lesson"
         what = f"{rules.fmt_time(pd.Timestamp(start))} {kind_words}" if start is not None and pd.notna(start) else ""
         chips = "".join(self._chip(kind=checkin.PARTICIPANT, lesson_key=lk, slot=s, who=who, top=who, start=start,
-                                   what=what, el_id=f"{self.prefix}-p-{lk[3:]}-{s}") for s, who in found)
+                                   what=what, el_id=f"{self.prefix}-p-{lk[3:]}-{s}", end=lesson.get("end"))
+                        for s, who in found)
         if not chips:
             return ""
         return f"<div class='rb-ci-row' role='group' aria-label='{_e('Check-in: ' + kind_words)}'>{chips}</div>"
@@ -295,7 +310,7 @@ class Desk:
         if sid in self.vols or sid in self.whole_off:
             return ""
         chip = self._chip(kind=checkin.INSTRUCTOR, lesson_key="", slot=sid, who=self.names.get(sid, sid),
-                          start=self.first.get(sid), el_id=f"{self.prefix}-i-{sid}")
+                          start=self.first.get(sid), el_id=f"{self.prefix}-i-{sid}", end=self.last.get(sid))
         return f"<span class='rb-ci-under'>{chip}</span>" if chip else ""
 
     # -- one set of chips per lesson ----------------------------------------------------------------------------
@@ -348,7 +363,8 @@ def make_desk(ctx, day: date, *, page: str, key: str, lessons: pd.DataFrame, liv
     """The check-in for one board run: the day's sheet lessons (programs.ski_lessons), whom the desk expects
     (board_frames) and the store's marks."""
     on_day = lessons[lessons["day"] == day] if lessons is not None and not lessons.empty else pd.DataFrame()
-    found = {str(r["event_id"]): {"start": r["start"], "initials": r["initials"], "lesson_type": r["lesson_type"]}
+    found = {str(r["event_id"]): {"start": r["start"], "end": r.get("end"), "initials": r["initials"],
+                                  "lesson_type": r["lesson_type"]}
              for r in on_day.to_dict("records") if str(r.get("initials") or "").strip()}
     staff = ctx.snap.staff
     names = dict(zip(staff["staff_id"].astype(str), staff["name"].astype(str))) if not staff.empty else {}
