@@ -170,10 +170,10 @@ def test_a_staff_member_sees_the_states_and_no_mark_out(page):
 
 
 # ---------------------------------------------------------------------------
-# A horse that is out is never offered (Fill this booking and the ready-made fixes)
+# A horse that is out is never offered (Fill this booking, the Assign form's Horse picker and the ready-made fixes)
 # ---------------------------------------------------------------------------
 def test_a_horse_that_is_out_is_never_offered(page):
-    from roundup.views import fill
+    from roundup.views import assign, fill
 
     at = page(day="2026-12-15")
     assert errors(at) == []
@@ -183,20 +183,29 @@ def test_a_horse_that_is_out_is_never_offered(page):
                           & (snap.events["start"].dt.date == date(2026, 12, 16))]
     lesson = next(e for e in lessons.to_dict("records") if e.get("equipment"))
 
-    def offered() -> list[str]:
-        ctx = SimpleNamespace(plans=planning.Plans.from_store(db), snap=snap,
-                              view=SimpleNamespace(role=PM, programs=[]),
-                              by_id={e["event_id"]: e for e in snap.events.to_dict("records")}, events=snap.events,
-                              resource_name=lambda r: r, staff_name=lambda s: s)
-        return [c["value"] for c in fill._everyone(ctx, lesson, {"kind": "horse", "replaces": ""})]
+    def ctx():
+        return SimpleNamespace(plans=planning.Plans.from_store(db), snap=snap,
+                               view=SimpleNamespace(role=PM, programs=[]),
+                               by_id={e["event_id"]: e for e in snap.events.to_dict("records")}, events=snap.events,
+                               resource_name=lambda r: r, staff_name=lambda s: s)
 
-    before = offered()
+    def offered() -> list[str]:
+        return [c["value"] for c in fill._everyone(ctx(), lesson, {"kind": "horse", "replaces": ""})]
+
+    def listed() -> list[str]:
+        """Every horse the Assign form's Horse picker lists, the ones booked then too (Someone or something else,
+        and Change this booking's Horses)."""
+        return assign._resource_options(ctx(), lesson, "horse")[0]
+
+    before, every = offered(), listed()
     assert before  # some horse is free then
     out = before[0]
     db.add("horse_unavailable", PM, f"{out} out", horse=out, first_day=date(2026, 12, 16),
            last_day=date(2026, 12, 16), reason="Vet", created_by_role=PM)
     after = offered()
     assert out not in after and set(after) == set(before) - {out}
+    # The picker never lists it either, not even last; every other horse stays in it
+    assert out in every and out not in listed() and set(listed()) == set(every) - {out}
     assert planning.horse_out(planning.Plans.from_store(db), out, date(2026, 12, 16)) == "Vet"
 
 

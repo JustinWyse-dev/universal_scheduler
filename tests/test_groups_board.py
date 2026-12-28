@@ -15,7 +15,7 @@ import pytest
 
 from roundup import config as C
 from roundup import data, holds, rules, ui
-from roundup.views import groups_board, programs
+from roundup.views import groups_board
 
 from .conftest import ev, events, resources_df
 from .test_pages import errors, open_as
@@ -116,6 +116,21 @@ def test_a_row_names_the_place_with_vehicles_in_words_and_the_title_named():
                    event_type="vehicle", code="", vehicles=["V12"], rooms=["MPR2"]))
     assert r["place"] == "MPR2 · Van 12" and r["next_step"].endswith("on its Outlook calendar")
     assert r["days_to"] == 2 and r["status"] == "request"
+    assert r["title"] == "Van 12 · School field trip"  # the van by name, never "V12- School field trip"
+
+
+def test_a_lodge_stay_on_hold_reads_as_a_stay_never_its_room_and_type():
+    """The row's place names the room; the booking is the stay in words (resday.stay_title), never "Lodge Room 202 –
+    Non-Program". Group reservations' Home says the same, with the room."""
+    from roundup.views import groups_home
+    stay = ev("Lodge Room 202 \u2013 Non-Program", start=f"{_day(3)} 00:00", end=f"{_day(5)} 00:00", all_day=True,
+              event_type="lodge stay", source="lodge", status="hold", rooms=["Lodge Room 202"], booked=2, code="")
+    [r] = _rows(stay)
+    assert r["title"] == "Lodge stay · 2 guests" and r["place"] == "Lodge Room 202"
+    [p] = _rows({**stay, "title": "Lodge Room 104 \u2013 Program", "rooms": ["Lodge Room 104"], "booked": 5})
+    assert p["title"] == "Program stay · 5 guests"
+    day = TODAY + timedelta(days=3)
+    assert groups_home.hold_what(stay) == f"Lodge stay · 2 guests · Lodge Room 202 · {day:%a %b} {day.day}"
 
 
 # ---------------------------------------------------------------------------
@@ -176,7 +191,6 @@ def sample_week(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "SF_MODE", "")
     monkeypatch.setattr(data, "mountain_now", lambda: datetime.combine(C.SAMPLE_ANCHOR_DATE, time(8)))
     monkeypatch.setattr(data, "mountain_today", lambda: C.SAMPLE_ANCHOR_DATE)
-    monkeypatch.setitem(programs.VIEWS, "groups", groups_board.view)  # the lead's L1
 
 
 def _page(at) -> str:
@@ -184,6 +198,8 @@ def _page(at) -> str:
 
 
 def test_groups_and_holds_opens_on_holds_most_urgent_first(monkeypatch, sample_week):
+    """Group reservations' Program schedules opens its own board on Holds (programs.VIEWS["groups"] draws
+    groups_board.view: the lead's L1, no stand-in)."""
     at = open_as(monkeypatch, "programs", GROUPS, {"cal": "groups"})
     assert errors(at) == []
     assert [t.label for t in at.tabs] == groups_board.TABS

@@ -271,6 +271,24 @@ def test_the_lodge_tab_names_stays_and_says_each_days_turnovers(monkeypatch):
     assert lines and any("more than housekeeping can turn" in lb for lb in lines)
 
 
+def test_this_weeks_lodge_board_folds_the_nights_before_today_where_it_is_narrow(monkeypatch):
+    """Too narrow for the whole week (a tablet, larger text), the Lodge board shows today's night first, as the other
+    boards do: the earlier nights fold under "Earlier this week · Show" (CSS picks which board shows), and the folded
+    board is drawn from today on, its columns as many as its nights. Another week shows every night."""
+    monkeypatch.setattr(data, "mountain_now", lambda: datetime(2026, 12, 16, 8, 0))  # a Wednesday
+    monkeypatch.setattr(data, "mountain_today", lambda: date(2026, 12, 16))
+    at = run_page(monkeypatch, "programs", "Lodge & operations", {"day": "2026-12-16"})
+    assert errors(at) == []
+    page = html.unescape(_all_html(at)).replace(ui.NBSP, " ")
+    assert "rb-lb-all" in page and "rb-lb-later" in page
+    assert "Lodge rooms, nights of Wed Dec 16 to Sun Dec 20" in page
+    assert "repeat(5, minmax(6.5rem, 1fr))" in page  # Wed to Sun
+    [early] = [b for b in at.button if str(b.key or "") == "prog_early_b_lodge_grid"]
+    assert str(early.label) == "Earlier this week (Mon\u2013Tue) · Show"
+    at = run_page(monkeypatch, "programs", "Lodge & operations", {"day": "2026-12-09"})
+    assert "rb-lb-later" not in _all_html(at)
+
+
 # ---------------------------------------------------------------------------
 # (g) A phone: the double-bookings first, then one day at a time
 # ---------------------------------------------------------------------------

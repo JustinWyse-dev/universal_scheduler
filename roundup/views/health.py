@@ -265,6 +265,7 @@ def _for_admin(ctx: ui.Context) -> None:
             "CALENDAR_DEPARTMENTS", "CATEGORY_DEPARTMENTS", "SUBJECT_DEPARTMENT_KEYWORDS", "PORTAL_PROGRAM_DEPARTMENTS",
             "BUCKET_DEPARTMENTS"),
         f"**Rooms and places**, in {config}: {names('LOCATIONS', 'ROOM_MAILBOXES')}",
+        f"**Vehicle seats by kind** (marked TO CONFIRM), in {config}: {names('VEHICLE_SEATS')}",
         f"**Staff roles and departments** set by hand, in the data folder: {c('staff_overrides.csv')}",
         "**The ski sheet:** the README has the command that imports it.",
         "**Ski check-offs, lesson coverage and Salesforce's ski bookings**, files in the data folder: "

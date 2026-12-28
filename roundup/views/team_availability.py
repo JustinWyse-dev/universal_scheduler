@@ -456,9 +456,10 @@ def _say(where: str, message: str, ok: bool = True, **more) -> None:
     st.session_state.setdefault(SAID, {})[where] = {"ok": ok, "message": message, **more}
 
 
-def _show_said(ctx: ui.Context, where: str) -> None:
+def _show_said(ctx: ui.Context, where: str, page: str = PAGE) -> None:
     """What the last click there did, once: the line (assign.done_html), then "Find cover: <title>" for each booking
-    the approval leaves short (Fill this booking over this page), the person's week and Undo."""
+    the approval leaves short (Fill this booking over `page`: this one, or Home's To approve), the person's week and
+    Undo."""
     found = st.session_state.get(SAID, {}).pop(where, None)
     if not found:
         return
@@ -485,7 +486,7 @@ def _show_said(ctx: ui.Context, where: str) -> None:
             k = ui.wkey("team_cover", where, ev["event_id"])
             st.button(f"Find cover: {title}", key=k, icon=":material/person_search:", on_click=fill.open_fill,
                       args=(str(ev["event_id"]), fixes.FORM_KIND[need["kind"]], need["replaces"], need["why"]),
-                      kwargs={"page": PAGE})
+                      kwargs={"page": page})
             ui.name_button(k, f"Find cover: {ui.title_words(ev, ctx)}")
         if week:
             day = planning._d(found["day"])

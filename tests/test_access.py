@@ -398,7 +398,9 @@ def test_department_chips_say_the_full_name_to_screen_readers():
 
 # Parts of a page in a module of their own, and the page that draws them (Home, round 2: the chip line; Wave 17:
 # Assignments' planning parts, whose page is views/assignments.py).
-DRAWN_BY = {"chips.py": "manager_home.py", "assign.py": "assignments.py"}
+# Fill this booking's pop-up (fill.py) is drawn by ui.show_details on the page it opened over, which the router gives
+# it as its page: its See it opens Details there. Home is one such page.
+DRAWN_BY = {"chips.py": "manager_home.py", "assign.py": "assignments.py", "fill.py": "home.py"}
 
 
 def test_every_page_that_opens_details_shows_them():

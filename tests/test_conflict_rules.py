@@ -212,7 +212,7 @@ def test_no_does_it_match_tab_and_a_line_points_to_program_schedules(monkeypatch
     at = run_page(monkeypatch, "conflicts", role)
     assert errors(at) == []
     labels = [re.sub(r" \(.*\)$", "", t.label) for t in at.tabs]
-    assert labels == ["Conflicts", "Rules", "Holds & requests"]
+    assert labels == ["Conflicts", "Rules"]  # holds and requests are on Groups & holds (Wave 20)
     assert any(conflicts.MATCH_MOVED in m for m in _said(at))
     links = [p.proto for p in at.main.get("page_link") if p.proto.label == "Program schedules"]
     assert len(links) == 1 and links[0].page.endswith("programs")

@@ -12,8 +12,11 @@ Leadership, "Only Leadership decides".
   here settles the item in place: its done line where it was (SETTLED, in an rb_hold_ box) until the next save there,
   and the next open item takes number 1. Then a line for tomorrow, or a clear all-clear, and "All conflicts on
   Conflicts".
-- to_approve: the one count the menu shows ("Team availability (N)"), what it counts by kind, and Review; each part of
-  what else waits is a link to where it's done (Assignments' Drafts, Open needs).
+- to_approve: the one count the menu shows ("Team availability (N)"), what it counts by kind, then each waiting
+  approval this role may decide as Team availability's To approve says it (roundup/approvals.py: what a yes leaves
+  uncovered and a suggested answer) with Approve and Decline, "Approve the N that are clear" when two or more are, and
+  after a yes that leaves a booking short "Find cover: <title>" (Fill this booking over Home); then Review; each part
+  of what else waits is a link to where it's done (Assignments' Drafts, Open needs).
 - only_leadership: the hits only Leadership decides (found as To do's "lead-approve" row finds them), one row each
   with its headline and Decide, which opens Home's Conflicts pop-up on it (I'm on it and Fine as booked are there).
 
@@ -28,10 +31,11 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from .. import avail, catalog, fixes, fixfirst, icons, rules, signoffs, skicover, todo, ui
+from .. import approvals, avail, catalog, fixes, fixfirst, icons, rules, signoffs, skicover, todo, ui
 from .. import store as rstore
 
 SHOWN = 5                     # Fix first's items before "N more"
+APPROVE_SHOWN = 3             # waiting approvals To approve lists with what a yes does; Review opens the rest
 FIT = "_rb_ff_fit"            # best fits worked out: {(plans key, event id): (fix, new hits, person) or None}
 SAID = "_rb_ff_said"          # (Wave 13's name) kept for callers; Fix first now keeps its saves in SETTLED
 SETTLED = "_rb_ff_settled"    # {rail key: {"how": "said" or "filled", "eid", "at", "day", "key" or "done"}}: the save
@@ -547,18 +551,67 @@ def to_approve(ctx: ui.Context, *, key: str = "home") -> None:
     n = approve_count(ctx)
     with st.container(key=f"home_appr_{key}"):
         _head("approve", f"To approve ({n})" if n else "To approve")
+        if ctx.can("approve"):
+            # What the last Approve or Decline here did (Find cover, their week, Undo), drawn every run in one keyed
+            # box, so it shows when that yes was the last thing waiting too.
+            from . import team_availability as ta
+            with st.container(key=f"home_ap_said_{key}"):
+                ta._show_said(ctx, f"home-ap-{key}", page="home")
         words = waiting_words(found)
         if not words:
             _ok("Nothing waiting for your yes.")
             return
-        approvals = waiting_words({k: v for k, v in found.items() if k in avail.APPROVALS})
-        if approvals:
-            st.markdown(f"<p class='rb-ff-next'>{_words(approvals)}</p>", unsafe_allow_html=True)
+        asks = waiting_words({k: v for k, v in found.items() if k in avail.APPROVALS})
+        if asks:
+            st.markdown(f"<p class='rb-ff-next'>{_words(asks)}</p>", unsafe_allow_html=True)
+            if ctx.can("approve"):
+                _approval_rows(ctx, found, key)
             k = "home_appr_review" if key == "home" else f"home_appr_review_{key}"
             st.button("Review", key=k, type="secondary", icon=":material/arrow_forward:", on_click=home._go_team,
                       args=(bool(n),))
-            ui.name_button(k, f"Review: {approvals}")
-        _also(found, key, lead=bool(approvals))
+            ui.name_button(k, f"Review: {asks}")
+        _also(found, key, lead=bool(asks))
+
+
+def _approval_rows(ctx: ui.Context, found: dict, key: str) -> None:
+    """Each waiting approval this role may decide, at most APPROVE_SHOWN, in Team availability's words (its
+    item_html: who and what, what a yes leaves uncovered, the suggested answer), with Approve and Decline under it;
+    "Approve the N that are clear" first when two or more are clear. What a click did is one line at the top (Team
+    availability's done line: after a yes that leaves a booking short, "Find cover: <title>" opens Fill this booking
+    over Home; their week; Undo on time off). The same store calls as Team availability's, so My programs holds."""
+    from . import team_availability as ta
+    spot = f"home-ap-{key}"
+    mine = avail.team(ctx.snap.staff, ctx.view.programs)  # whom this role approves (None: anyone)
+    listed = [it for _, _, its in approvals.grouped(found) for it in its if avail.may_approve(it.staff_id, mine)]
+    today = ui.today(ctx)
+    res = getattr(ctx.snap, "resources", None)
+    effects = {it.id: approvals.effect_of(it, ctx.snap.events, ctx.plans, ctx.snap.staff, today=today, resources=res)
+               for it in listed}
+    clear = approvals.clear_ones(listed, ctx.snap.events, ctx.plans, ctx.snap.staff, effects=effects)
+    st.html(f"<style>{ta.CSS}</style>")
+    # One keyed box drawn every run: the rows under it never move when the bulk button comes or goes.
+    with st.container(key=f"home_ap_box_{key}"):
+        if len(clear) >= 2:
+            picks = [it for it in listed if it.id in clear]
+            label = f"Approve the {len(picks)} that are clear"
+            ui.action_button("approve", label, f"home_ap_clear_{key}",
+                             f"{label}: " + "; ".join(ta._spoken(ctx, it) for it in picks),
+                             on_click=ta._approve_clear, args=(ctx, [ta._pick(ctx, it) for it in picks], spot))
+        for it in listed[:APPROVE_SHOWN]:
+            row_id = int(it.row["id"])
+            st.markdown(ta.item_html(ctx, it, effects[it.id]), unsafe_allow_html=True)
+            spoken = ta._spoken(ctx, it)
+            pick = ta._pick(ctx, it, effects[it.id])
+            with st.container(horizontal=True, gap="small", vertical_alignment="center",
+                              key=ui.wkey("home_ap_acts", key, it.table, row_id)):
+                ui.action_button("approve", "Approve", ui.wkey("home_ap_ok", key, it.table, row_id),
+                                 f"Approve: {spoken}", on_click=ta._decide, args=(ctx, pick, True, spot))
+                ui.action_button("decline", "Decline", ui.wkey("home_ap_no", key, it.table, row_id),
+                                 f"Decline: {spoken}", on_click=ta._decide, args=(ctx, pick, False, spot))
+        if len(listed) > APPROVE_SHOWN:
+            more = len(listed) - APPROVE_SHOWN
+            st.markdown(f"<p class='rb-ff-more rb-muted'>{_words(f'{more} more waiting on Team availability.')}</p>",
+                        unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------

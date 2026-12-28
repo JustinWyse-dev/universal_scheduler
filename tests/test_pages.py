@@ -303,8 +303,10 @@ def test_a_staff_member_asks_for_time_off_and_a_manager_approves_it(monkeypatch)
 
 def test_a_program_manager_makes_a_file(monkeypatch):
     """Making a file from the sample. A file refused for old data is covered in tests/test_exports.py
-    (test_old_or_unknown_sources_stop_a_file): Prepare files has no pretend clock to show it."""
-    at = run_page(monkeypatch, "prepare", "Program manager")
+    (test_old_or_unknown_sources_stop_a_file): Prepare files has no pretend clock to show it. A program manager of
+    every program (My programs empty), since one sees and sends only My programs' change requests
+    (tests/test_prepare_review.py)."""
+    at = open_as(monkeypatch, "prepare", "Program manager", view_depts=[])
     assert errors(at) == []
     make = at.button(key="cr-make")
     assert not make.disabled
@@ -414,7 +416,7 @@ def test_tailored_program_views_open(monkeypatch, cal):
     at = run_page(monkeypatch, "programs", "Leadership", {"cal": cal})
     assert errors(at) == []
     tabs = [t.label for t in at.tabs]
-    want = {"groups": "Plan vs reserved", "lodge": "Turnovers", "interns": "Board", "equestrian": "Does it match?"}
+    want = {"groups": "Holds", "lodge": "Turnovers", "interns": "Board", "equestrian": "Does it match?"}
     assert want[cal] in tabs, tabs
 
 
@@ -774,17 +776,6 @@ def test_starting_the_demo_over_takes_the_reset_code(monkeypatch, pinned, kept_i
     fresh = at.session_state["_rb_store_sample"]
     assert fresh is not db and "invented" not in set(fresh.rows("assignments")["event_id"])
     assert any("back to its starting schedule" in t.value for t in at.toast)
-
-
-def test_the_display_role_says_which_address_opens_which_board(monkeypatch, pinned):
-    at = run_page(monkeypatch, "home", C.DISPLAY_ROLE)
-    assert errors(at) == []
-    said = " ".join(c.value for c in at.sidebar.caption)
-    assert "`?board=tv`" in said and "every program" in said
-    assert "`&programs=rec`" in said and "`?board=ski-tv`" in said
-    # Short pieces of address, each kept on one line: a long one broke inside a word at extra-large text.
-    import re
-    assert max(len(piece) for piece in re.findall(r"`([^`]+)`", said)) <= 16
 
 
 def test_each_booking_shows_once_on_home_calendar_open_needs_and_program_schedules(monkeypatch):

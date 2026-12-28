@@ -169,3 +169,33 @@ def test_no_closed_or_double_booked_bar_gets_the_no_instructor_fill():
         assert "no_instructor" not in rule and "st-" not in rule.replace("!important", "")
     assert "!important" in bar  # wins over the status fill a lane's bar carries (rb-st-no_instructor and the rest)
     assert "no_instructor" not in css
+
+
+def test_lodges_details_on_a_double_booked_vehicle_offer_another_vehicle_and_nothing_else(monkeypatch, pinned):
+    """Details as Lodge & operations on a double-booked vehicle's booking: "Find another vehicle", opening "Another
+    room or vehicle" with "Move it to …" on each pick; never "Assign someone or something", "Change this booking",
+    an offer or "Mark … out", which are the roles that assign. Its menu puts Vehicles & rooms first under Fix."""
+    from roundup.views import fill
+    assert ui.MENUS[LODGE][1] == ("Fix", ["resources", "conflicts"])
+    db = Store.open("sample")
+    _, hits, _, _ = ui.load_planned("sample", LODGE, db)
+    hits = hits[(hits["rule_id"] == "vehicle_double_booked") & (hits["severity"] == "conflict")
+                & (pd.to_datetime(hits["date"]).dt.date == TODAY)]
+    assert len(hits), "the sample's Saturday has a double-booked vehicle"
+    eid = str(list(hits.iloc[0]["event_ids"])[-1])
+    at = open_as(monkeypatch, "resources", LODGE, _rb_dialog={"ids": [eid], "page": "resources", "heading": ""})
+    assert not errors(at), errors(at)
+    [box] = at.get("dialog")
+    labels = [b.label for b in box.button]
+    assert "Find another vehicle" in labels, labels
+    assert not {"Assign someone or something", "Change this booking", "Find an instructor"} & set(labels), labels
+    links = [p.proto.label for p in box.get("page_link")]
+    assert not [w for w in links if w.startswith("Mark ") or w.startswith("Offer this shift")], links
+    [go] = [b for b in box.button if b.label == "Find another vehicle"]
+    at = go.click().run()
+    assert not errors(at), errors(at)
+    [box] = at.get("dialog")
+    assert box.proto.dialog.title == fill.MOVE_TITLE
+    moves = [b.label for b in box.button if b.label.startswith("Move it to ")]
+    assert moves, [b.label for b in box.button]
+    assert not [b.label for b in box.button if b.label in ("Assign and publish", "Save as a draft")]

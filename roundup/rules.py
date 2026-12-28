@@ -941,8 +941,10 @@ def _resource_hits(evs: list[dict], label: str, rule_id: str) -> list[Violation]
     # A program carried by a vehicle booking is judged through that booking only.
     trips = [e for e in evs if e["event_type"] == "vehicle"]
     evs = [e for e in evs if not any(same_trip(t, e) for t in trips)]
+    # Dated the day the two meet (the later start, as room_closed does): a lodge stay from Sunday that another
+    # joins on Tuesday is double-booked on Tuesday.
     return [_two_holds(a, b, label, rule_id) if _both_held(a, b, rule_id) else
-            Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]),
+            Violation(rule_id, RULE_NAMES[rule_id], max(a["start"], b["start"]).date(), (a["event_id"], b["event_id"]),
                       label, f"{label} is booked for {describe(a)} and {describe(b)}.", recommend_resolution(a, b))
             for a, b in _pairs(evs, lambda x, y: raw_overlap(x, y) and not same_trip(x, y)
                                and not same_booking(x, y) and not same_activity(x, y))]
@@ -961,8 +963,9 @@ def _both_held(a, b, rule_id: str) -> bool:
 def _two_holds(a, b, label: str, rule_id: str) -> Violation:
     kinds = {a.get("status"), b.get("status")}
     head = "A hold and a request" if len(kinds) > 1 else "Two requests" if kinds == {"request"} else "Two holds"
-    return Violation(rule_id, RULE_NAMES[rule_id], a["start"].date(), (a["event_id"], b["event_id"]), label,
-                     f"{head} on {label}, {_day(a['start'])}: {describe(a)} and {describe(b)}.",
+    meet = max(a["start"], b["start"])
+    return Violation(rule_id, RULE_NAMES[rule_id], meet.date(), (a["event_id"], b["event_id"]), label,
+                     f"{head} on {label}, {_day(meet)}: {describe(a)} and {describe(b)}.",
                      "Decide which to confirm, then release the other where it was booked.", severity="check")
 
 

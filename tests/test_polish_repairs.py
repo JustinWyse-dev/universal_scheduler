@@ -363,11 +363,13 @@ def test_a_board_row_with_nothing_in_it_says_none_as_a_card(monkeypatch):
 
 
 def test_turnovers_say_what_housekeeping_can_turn_once_not_on_every_day(monkeypatch):
+    """Wave 20: Turnovers is one button a day (lb_turn_ahead_*) that opens its stays; what housekeeping can turn is
+    said once, under them, never on each day."""
     at = run_page(monkeypatch, "programs", "Lodge & operations", {"tab": "turnovers", "day": "2026-12-15"})
     assert errors(at) == []
-    board = next(str(m.value) for m in at.markdown if 'aria-label="Lodge turnovers schedule' in str(m.value))
-    assert "Housekeeping can turn" not in board
-    assert any(str(c.value).startswith("Housekeeping can turn ") for c in at.caption)
+    days = [str(b.label) for b in at.button if str(b.key or "").startswith("lb_turn_ahead_")]
+    assert days and not any("Housekeeping can turn" in d for d in days)
+    assert sum(str(c.value).startswith("Housekeeping can turn ") for c in at.caption) == 1
 
 
 # ---------------------------------------------------------------------------

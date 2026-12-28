@@ -33,7 +33,7 @@ import streamlit as st
 
 from .. import config as C
 from .. import changes as changes_mod
-from .. import fixes, people, planning, readiness, rules, ui, words
+from .. import fixes, people, planning, readiness, rules, skidays, ui, words
 from . import changes_view
 
 DIALOG = "_rb_dialog"      # the Details pop-up's ask (as ui opens it): {"ids", "page", "heading"} (+ "back" here)
@@ -514,6 +514,9 @@ def fact_rows(ctx: ui.Context, ev) -> list[tuple[str, str]]:
     """Details' facts as (label, words), in order; a row with no words is left out where it's drawn."""
     named = ui.who(ev, ctx, short=False)
     rows = [("When", ui.when_text(ev)), ("Where", ", ".join([x for x in [ev["location"], *ev["rooms"]] if x]))]
+    sf = skidays.salesforce_line(ev, ctx.snap)  # a ski sheet lesson Salesforce has at another time: one quiet row
+    if sf:
+        rows.insert(1, ("In Salesforce", sf))
     staffing, total = ui._staff_rows(ev, ctx, named["teach"])
     rows += staffing
     teaching = any(v for _, v in staffing)  # the Teaching row says who is on it (away ones counted)

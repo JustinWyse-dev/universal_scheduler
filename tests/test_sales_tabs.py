@@ -191,6 +191,38 @@ def test_a_ski_offering_on_the_page_agrees_with_the_ski_sheet(monkeypatch):
     assert seen  # the sample sells ski lessons in the next 14 days
 
 
+def test_a_salesforce_ski_offering_has_the_ski_sheets_status_on_every_page():
+    """ui.Context gives a Salesforce ski lesson offering the ski sheet's status that half day (Salesforce never lists
+    a ski instructor), so Details, the Calendar's ski sign-ups and Sales agree: never "? Staffing unknown" above "2
+    lessons on the ski sheet this morning, each with an instructor". A day the sheet doesn't reach stays unknown, and
+    nothing offers to put an instructor on the offering itself (no rule id)."""
+    from types import SimpleNamespace
+
+    from roundup import ui
+    from tests.conftest import person, staff_df
+    morning = _ski_offering("09:00")
+    afternoon = {**_ski_offering("13:00"), "end": f"{WED} 15:00"}
+    thursday = {**_ski_offering("09:00"), "event_id": "sf-ski-thu", "start": "2026-12-10 09:00",
+                "end": "2026-12-10 11:00"}
+    rows = events(morning, afternoon, thursday, _lesson("A.B.", "09:00", ["pat"]), _lesson("C.D.", "10:00", ["sam"]),
+                  {**_lesson("E.F.", "13:00", [], "NOT STAFFED"), "end": f"{WED} 14:00"})
+    snap = SimpleNamespace(events=rows, staff=staff_df(person("pat"), person("sam")),
+                           resources=pd.DataFrame(columns=["resource_id", "name", "resource_type"]))
+    ctx = ui.Context(snap, pd.DataFrame(), pd.DataFrame(), ui.View(role="Leadership"), datetime(2026, 12, 9).date())
+    by_id = {r["event_id"]: r for r in rows.to_dict("records")}
+    st_am, st_pm, st_thu = (ctx.status(by_id[i]) for i in ("sf-ski-09:00", "sf-ski-13:00", "sf-ski-thu"))
+    assert (st_am.key, st_am.detail) == (readiness.READY, "2 lessons on the ski sheet this morning, each with an "
+                                                          "instructor.")
+    assert (st_pm.key, st_pm.rule_id) == (readiness.NO_INSTRUCTOR, "")
+    assert st_pm.detail == "No instructor yet on the lesson on the ski sheet this afternoon."
+    assert st_thu.key == readiness.UNKNOWN  # the sheet doesn't reach Thursday
+    sheet = rows[rows["source"] == "ski_schedule"]
+    kinds = {readiness.READY: sales.READY, readiness.NO_INSTRUCTOR: sales.NO_INSTRUCTOR,
+             readiness.UNKNOWN: sales.UNKNOWN}
+    for eid, status in (("sf-ski-09:00", st_am), ("sf-ski-13:00", st_pm), ("sf-ski-thu", st_thu)):
+        assert sales_view.staffing(ctx, by_id[eid], sheet, ctx.ski_half_days)[0] == kinds[status.key], eid
+
+
 def test_half_day_table_counts_each_half_day_once():
     offering = _ski_offering()
     rows = events(offering, _lesson("A.B.", "09:00", ["pat"]), _lesson("C.D.", "10:00", [], "NOT STAFFED"),
@@ -280,12 +312,14 @@ def test_open_times_for_groups_list_the_blocks_in_the_order_of_the_day(monkeypat
 
 def test_open_times_for_groups_draw_bookings_grid_once_it_has_one(monkeypatch):
     """Booking's grid_html (rows, *, key, size, booking_type, code) is the one picture: Sales asks it with the
-    program, group size and kind picked, and draws no grid of its own beside it."""
+    program, group size and kind picked, and Booking's own words for blocks the rules keep closed (blocked: "Block
+    full"), and draws no grid of its own beside it."""
     from roundup.views import availability
     asked = []
 
-    def grid_html(rows, *, key, size=None, booking_type="day group", code=None, closed=None):
+    def grid_html(rows, *, key, size=None, booking_type="day group", code=None, closed=None, blocked=None):
         asked.append((key, size, booking_type, code, len(rows)))
+        assert isinstance(blocked, dict)
         return '<table aria-label="Booking grid stand-in"><tr><td>x</td></tr></table>'
 
     monkeypatch.setattr(availability, "grid_html", grid_html, raising=False)

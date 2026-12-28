@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from roundup import config as C
-from roundup import data, fixes, needs, people, planning, rules, skicover, store, ui
+from roundup import data, fixes, needs, people, places, planning, rules, skicover, store, ui
 from roundup.views import assign, ski_cover
 from roundup.views import needs as needs_view
 
@@ -355,11 +355,14 @@ def test_the_vehicle_picker_puts_the_same_kind_first_with_seats_and_never_a_trai
                  ev("AR - New Trip", vehicles=[], event_id="new"))
     ctx = _picker_context(evs, res)
     trip = evs[evs["event_id"] == "trip"].iloc[0].to_dict()
-    # In place of a van: the free vans first, then the rest, the booked ones last; never the trailer.
+    # In place of a van: the free vans first, then the rest, the booked ones last; never the trailer. Each says
+    # places' why (seats by kind, C.VEHICLE_SEATS), in the order Fill this booking and Vehicles & rooms use.
     ids, labels = assign._resource_options(ctx, trip, "vehicle", "V03")
     assert ids == ["V14", "B05", "V12"]
-    assert labels == {"V14": "Van 14 · free", "B05": "Bus 05 · 24 seats · free",
-                      "V12": "Van 12 · 12 seats · booked then"}
+    assert labels == {"V14": "Van 14 · 12 seats · same kind · free", "B05": "Bus 05 · 24 seats · free",
+                      "V12": "Van 12 · booked then"}
+    assert [c["value"] for c in places.rank_vehicles(trip, res, free_ids=["V14", "B05", "TR03"], instead="V03")] \
+        == ids[:2]
     # Beside the van that carries the people, a trailer may go too.
     ids, _ = assign._resource_options(ctx, trip, "vehicle")
     assert ids == ["V14", "B05", "TR03", "V12"]

@@ -40,7 +40,7 @@ import streamlit as st
 from .. import assistant
 from .. import config as C
 from .. import help as page_help
-from .. import icons, myday, people, planning, rules, ui
+from .. import away, icons, myday, people, planning, rules, ui
 from ..ics import to_ics
 from .. import store as rstore
 from . import answer, assign
@@ -268,9 +268,12 @@ def time_off_spans(ctx: ui.Context, staff_id: str, first: date, last: date) -> d
     return out
 
 
-def away_from(ev, spans: dict[date, list[tuple]]) -> str:
+def away_from(ev, spans: dict[date, list[tuple]], staff_id: str = "") -> str:
     """'proposed' or 'approved' when the person's time off covers this booking (all day, or hours that overlap
-    it; approved wins), '' when it doesn't."""
+    it; approved wins), '' when it doesn't. With `staff_id`, its away mark counts as approved too (time off on the
+    schedule: the ski sheet's OFF, Outlook's, an approved coverage request; as todo.on_time_off reads it)."""
+    if staff_id and str(staff_id) in away.who(ev):
+        return "approved"
     begin, finish = pd.Timestamp(ev["start"]), pd.Timestamp(ev["end"])
     d = begin.date()
     found = ""
@@ -316,7 +319,7 @@ def unanswered(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date
     spans = time_off_spans(ctx, staff_id, first, last)
     return [str(e["event_id"]) for e in events.to_dict("records")
             if answer.answerable(e, now) and not planning.answer_for(ctx.plans, e["event_id"], staff_id)
-            and not away_from(e, spans)]
+            and not away_from(e, spans, staff_id)]
 
 
 def _confirm_all(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, last: date) -> None:
@@ -370,7 +373,7 @@ def _agenda(ctx: ui.Context, events: pd.DataFrame, staff_id: str, first: date, l
             st.button(label, key=f"evb-{cal}-{flag}-{key}",
                       on_click=ui.open_details, args=([ev["event_id"]], PAGE, ev["title"]), width="stretch")
             state = "declined" if dropped else planning.answer_for(ctx.plans, ev["event_id"], staff_id)
-            _answer_row(ctx, ev, staff_id, f"my-a-{key}", now, state, away=away_from(ev, spans))
+            _answer_row(ctx, ev, staff_id, f"my-a-{key}", now, state, away=away_from(ev, spans, staff_id))
     if days[-1] < last:
         st.caption(f"Nothing else on the shared calendars through {last:%a %b} {last.day}.")
 
@@ -766,7 +769,7 @@ def _week_drawn(ctx: ui.Context, events: pd.DataFrame, gone: pd.DataFrame, staff
                                what=f"{ui.plural(len(waiting), 'booking')} for {short}")
         for n, ev in enumerate(recs):
             _booking_row(ctx, ev, staff_id, short, d, n, now, dropped=ev["event_id"] in gone_ids,
-                         away=away_from(ev, spans))
+                         away=away_from(ev, spans, staff_id))
 
 
 def _booking_row(ctx: ui.Context, ev: dict, staff_id: str, short: str, d: date, n: int, now, *, dropped: bool,

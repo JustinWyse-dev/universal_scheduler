@@ -392,7 +392,7 @@ class Day:
                                                                               self.later.empty) else self.listed
         self.off_ids = {str(e["event_id"]) for e in both.to_dict("records")
                         if e.get("event_type") in planning.CONFIRM_TYPES and e.get("status") != "cancelled"
-                        and pd.Timestamp(e["end"]) > pd.Timestamp(self.now) and my_schedule.away_from(e, spans)}
+                        and pd.Timestamp(e["end"]) > pd.Timestamp(self.now) and my_schedule.away_from(e, spans, sid)}
         self.card = card_shows(ctx, day)
 
     @property

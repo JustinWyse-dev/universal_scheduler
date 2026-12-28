@@ -315,6 +315,20 @@ def test_the_old_needs_someone_address_opens_open_needs_with_its_ids(monkeypatch
     assert went == []
 
 
+def test_the_old_horses_address_opens_equestrians_horses_on_program_schedules(monkeypatch):
+    """Wave 18: Horses left Assignments for Equestrian's own tab (views/horses_view.py); a bookmark still works."""
+    went = []
+    monkeypatch.setattr(assignments.st, "switch_page",
+                        lambda page, query_params=None: went.append((page, query_params)))
+    at = run(monkeypatch, PM, [], {"tab": "horses"})
+    assert errors(at) == []
+    assert went == [(ui.PAGES["programs"], {"cal": "equestrian", "tab": "horses"})]
+    went.clear()
+    at = run(monkeypatch, LEAD, [])
+    assert errors(at) == [] and went == []
+    assert "Horses" not in [t.label for t in at.tabs]
+
+
 # ---------------------------------------------------------------------------
 # f. Duties
 # ---------------------------------------------------------------------------

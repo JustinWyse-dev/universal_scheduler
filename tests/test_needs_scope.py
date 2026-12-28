@@ -238,7 +238,8 @@ def _duty_rows(tab) -> set[int]:
 def test_assignments_follows_my_programs_duties_kind_and_horses(run):
     at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [REC]}, query={"tab": "duties"})
     labels = [t.label for t in at.tabs]
-    assert "Horses" not in labels and "Needs someone" not in labels  # Needs someone is Open needs' now
+    # Needs someone is Open needs' now, and Horses Equestrian's own tab on Program schedules (Wave 18)
+    assert "Horses" not in labels and "Needs someone" not in labels
     assert {"Your changes", "Duties"} <= set(labels) and any(x.startswith("Drafts") for x in labels)
     duties, week = _tab(at, "Duties"), _duties_this_week(at)
     ours = set(week.loc[week["department"] == REC, "id"].astype(int))
@@ -248,19 +249,19 @@ def test_assignments_follows_my_programs_duties_kind_and_horses(run):
     verb = "isn't" if other == 1 else "aren't"
     assert f"{ui.plural(other, 'duty', 'duties')} in other programs {verb} shown" in _text(duties)
     assert at.selectbox(key="duty_kind").value == "opening"  # Recreation opens the building
-    # Equestrian in My programs: the Horses tab, and barn chores first.
+    # Equestrian in My programs: barn chores first (its horses are on Program schedules > Equestrian > Horses).
     at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: [EQU]}, query={"tab": "duties"})
-    assert "Horses" in [t.label for t in at.tabs]
+    assert "Horses" not in [t.label for t in at.tabs]
     assert at.selectbox(key="duty_kind").value == "barn"
     week = _duties_this_week(at)
     assert _duty_rows(_tab(at, "Duties")) == set(week.loc[week["department"] == EQU, "id"].astype(int))
-    # Every program (none picked, or Leadership): every duty, and the Horses tab.
+    # Every program (none picked, or Leadership): every duty.
     at = run(PM, "assign", state={ui.MY_PROGRAMS_KEY: []}, query={"tab": "duties"})
-    assert "Horses" in [t.label for t in at.tabs]
+    assert "Horses" not in [t.label for t in at.tabs]
     assert "in other programs" not in _text(_tab(at, "Duties"))
     assert _duty_rows(_tab(at, "Duties")) == set(_duties_this_week(at)["id"].astype(int))
     at = run(LEAD, "assign")
-    assert "Horses" in [t.label for t in at.tabs]
+    assert "Horses" not in [t.label for t in at.tabs]
 
 
 def test_the_duty_kind_follows_the_program_the_form_opens_on():

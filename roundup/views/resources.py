@@ -129,7 +129,8 @@ def split_hits(hits: pd.DataFrame, resources: pd.DataFrame, types: list[str]) ->
         return hits, hits
     named = {**dict(zip(resources["resource_id"], resources["resource_type"])),
              **dict(zip(resources["name"], resources["resource_type"]))}
-    double = hits["rule_id"].isin(DOUBLE_BOOKED)
+    # Two holds on one place are a check (rules._two_holds), so they stay with what to check, never double-booked.
+    double = hits["rule_id"].isin(DOUBLE_BOOKED) & ((hits["severity"] != "check") if "severity" in hits else True)
     about = [(named.get(subject) if rule in NAMES_ITS_PLACE else None) or RULE_TYPES.get(rule)
              for rule, subject in zip(hits["rule_id"], hits["subject"])]
     # A rule Roundup doesn't know the kind of yet is never hidden.
@@ -313,14 +314,20 @@ def _is_it_free(ctx: ui.Context, day: date) -> None:
         st.session_state["res_free_from"] = start0
     if st.session_state.get("res_free_to") not in QUARTERS:
         st.session_state["res_free_to"] = time(min(start0.hour + 2, LAST_HOUR), 0)
-    cols = st.columns([3, 2, 1.6, 1.6], gap="small")
-    what = cols[0].selectbox("Vehicle or room", choices, key="res_free_what",
-                             help="A vehicle or room by name, or any of a kind: each kind of vehicle with its seats, "
-                                  "or every room at a place.")
-    asked_day = cols[1].date_input("Day", min_value=lo, max_value=hi, key="res_free_day", format="MM/DD/YYYY",
-                                   help=ui.covered_help(ctx))
-    a = cols[2].selectbox("From", QUARTERS, format_func=_clock_words, key="res_free_from")
-    b = cols[3].selectbox("To", QUARTERS, format_func=_clock_words, key="res_free_to")
+    # Each field as wide as its words need at the text size (a picked choice can't wrap: "Park City Mountain
+    # Village", "10:00 PM"), the row wrapping where it is too narrow, From and To together; on a phone one field a
+    # line, each the whole width.
+    wide, box = ui.field_width, ui.field_row
+    with box("res_free_row", outer=True):
+        with box("res_free_where"):
+            what = st.selectbox("Vehicle or room", choices, key="res_free_what", width=wide(300),
+                                help="A vehicle or room by name, or any of a kind: each kind of vehicle with its "
+                                     "seats, or every room at a place.")
+            asked_day = st.date_input("Day", min_value=lo, max_value=hi, key="res_free_day", format="MM/DD/YYYY",
+                                      help=ui.covered_help(ctx), width=wide(160))
+        with box("res_free_times"):
+            a = st.selectbox("From", QUARTERS, format_func=_clock_words, key="res_free_from", width=wide(135))
+            b = st.selectbox("To", QUARTERS, format_func=_clock_words, key="res_free_to", width=wide(135))
     if b <= a:
         st.markdown(f"<p class='rb-res-answer'>{icons.icon('info')}Pick a To time after From.</p>",
                     unsafe_allow_html=True)

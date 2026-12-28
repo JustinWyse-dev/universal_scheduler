@@ -14,7 +14,8 @@ Every calendar in config.CALENDARS names a "view". Tailored views:
               against the NAC Equestrian Outlook calendar and GoMeddo, views/match_view.py)
   rec, adventure  the week, and for the roles that plan Does it match? (Salesforce against the Adventure Schedule)
   school      the school district term: visits, the monthly rotation, room notes
-  groups      the week, and the Big Picture plan against what's reserved (by group and by night)
+  groups      Groups & holds (views/groups_board.py): Holds, Groups this week and Rooms by night (the Big Picture
+              plan against what's reserved in its bottom rows)
   lodge       Lodge (this week's stays as bars, named with head counts, and each day's turnover line), Rooms by
               night (one table, Group reservations' too, with the plan against what's reserved), Turnovers (the
               next 14 days, a line a day) and Vehicles
@@ -1317,15 +1318,17 @@ def _fill_cell(filled: int, needed: int) -> str:
     gap = max(needed - filled, 0)
     said = f"{have} of {needed} spots filled" + (f", {gap} short" if gap else "")
     dots = seats(filled, needed)
-    pic = f"<span class='rb-seats' aria-hidden='true'>{dots}</span> " if dots else ""
+    pic = f"<span class='rb-seats-dots' aria-hidden='true'>{dots}</span> " if dots else ""
     small = f"! {gap} short" if gap else "full"
     return (f"<span class=\"rb-cell rb-cal-volunteers {'rb-unstaffed rb-st-needs' if gap else ''}\" "
             f"title=\"{html.escape(said)}\">{pic}{html.escape(f'{have}\u00a0of\u00a0{needed}')}"
             f"<small>{html.escape(small)}</small><span class='rb-sr'> · {html.escape(said)}</span></span>")
 
 
-SEATS_CSS = """<style>
-.rb-board .rb-seats { letter-spacing:.08em; white-space:nowrap; font-size:.95rem; }
+# The ski team's Volunteer shifts draw seats as dots ("●●○"), with a class of their own: the volunteer team's squares
+# (SEATS_CSS, below) style .rb-seats.
+SKI_SEATS_CSS = """<style>
+.rb-board .rb-seats-dots { letter-spacing:.08em; white-space:nowrap; font-size:.95rem; }
 </style>"""
 
 
@@ -1365,7 +1368,7 @@ def _ski_volunteers(ctx: ui.Context, days: list[date], today: date, area: str = 
     if not grid:
         st.caption(f"No {area} shifts on the sheet this week.")
     else:
-        st.html(SEATS_CSS)
+        st.html(SKI_SEATS_CSS)
         _board("Role and shift", [_day_head(d, today) for d in days],
                [(label, [_fill_cell(*cells.get(d, (0, 0))) for d in days]) for label, cells in grid])
     back = skiseason.by_month(vols, "back of house") if area == "back of house" else pd.DataFrame()
@@ -2528,37 +2531,6 @@ def _plan_missing() -> None:
                   kept="group names, days, head counts and room counts are kept; people are never read")
 
 
-def _plan_by_night(ctx: ui.Context, days: list[date], today: date) -> None:
-    """Lodge rooms the Big Picture plan needs each night, against Program rooms reserved in GoMeddo."""
-    plan = ctx.snap.big_picture
-    if plan is None or plan.empty:
-        _plan_missing()
-        return
-    p = groupsplan.plan_frame(plan)
-    last = max([days[-1], *[d for d in p["last_day"] if pd.notna(d)]])
-    nights = groupsplan.by_night(plan, ctx.snap.events, days[0], last)
-    if nights.empty:
-        st.info("The plan needs no lodge rooms from this week on, and none are reserved for programs.")
-        return
-    counts = nights["status"].value_counts().to_dict()
-    st.markdown("<div class='rb-stats'>"
-                + _pill(counts.get(groupsplan.MORE_PLANNED, 0), "nights the plan needs more rooms", check=True,
-                        one="night the plan needs more rooms")
-                + _pill(counts.get(groupsplan.MORE_RESERVED, 0), "nights with more reserved than planned",
-                        one="night with more reserved than planned")
-                + _pill(counts.get(groupsplan.MATCHES, 0), "nights that match", one="night that matches")
-                + "</div>", unsafe_allow_html=True)
-    icon = {groupsplan.MATCHES: "✔︎", groupsplan.MORE_PLANNED: "⚠︎", groupsplan.MORE_RESERVED: "ⓘ"}
-    table = pd.DataFrame({
-        "Night": [f"{d:%a %b} {d.day}" + (" · tonight" if d == today else "") for d in nights["night"]],
-        "Groups on the plan": [", ".join(g) or "—" for g in nights["planned_groups"]],
-        "Rooms planned": nights["planned_rooms"], "Program rooms reserved": nights["reserved_rooms"],
-        "Status": [f"{icon[s]} {s}" for s in nights["status"]]})
-    st.dataframe(table, hide_index=True, width="stretch")
-    st.caption("GoMeddo's lodge stays don't name the group, so nights are compared as totals: Program rooms "
-               "reserved against rooms the plan needs. " + _imported(ctx, "big_picture"))
-
-
 # ---------------------------------------------------------------------------
 # Lodge & operations' boards: Lodge (stays as bars), Rooms by night, Turnovers, Vehicles
 # ---------------------------------------------------------------------------
@@ -2575,7 +2547,10 @@ LODGE_CSS = """<style>
 .rb-lb-full .rb-board tbody th { padding-left:.4rem; padding-right:.25rem; }
 .rb-lb-full .rb-board .rb-name { white-space:normal; overflow-wrap:normal; word-break:normal; }
 .rb-lb-full .rb-board td { overflow-wrap:normal; word-break:normal; }
-.rb-lb-wrap { overflow-x:auto; border:1px solid var(--rb-border); border-radius:8px; padding:.25rem .35rem; }
+/* position:relative: the screen-reader words in a bar (.rb-sr, position:absolute) scroll inside the frame with it,
+   never widening the page past a narrow window (the grid is wider than 768 px). */
+.rb-lb-wrap { overflow-x:auto; border:1px solid var(--rb-border); border-radius:8px; padding:.25rem .35rem;
+  position:relative; }
 .rb-lb-grid { display:grid; grid-template-columns:minmax(5.5rem, 7.5rem) repeat(7, minmax(6.5rem, 1fr));
   gap:.15rem .3rem; align-items:start; min-width:min-content; }
 .rb-lb-head { font-size:.8rem; font-weight:700; color:var(--rb-muted); text-transform:uppercase; letter-spacing:.05em;
@@ -2868,8 +2843,10 @@ def lodge_week_html(ctx: ui.Context, days: list[date], today: date) -> tuple[str
             body.append(f"<div class='rb-lb-slot' style='grid-row:{row + sub};grid-column:{a + 2} / {z + 3}'>{cell}</div>")
         row += k
     name = f"Lodge rooms, nights of {days[0]:%a %b} {days[0].day} to {days[-1]:%a %b} {days[-1].day}"
+    cols = "" if len(days) == 7 else (f" style='grid-template-columns:minmax(5.5rem, 7.5rem) "
+                                      f"repeat({len(days)}, minmax(6.5rem, 1fr))'")
     grid = (f"<div class='rb-lb-wrap' role='region' aria-label=\"{html.escape(name)}\" tabindex='0'>"
-            f"<div class='rb-lb-grid'>{''.join(head)}{''.join(body)}</div></div>") if shown else ""
+            f"<div class='rb-lb-grid'{cols}>{''.join(head)}{''.join(body)}</div></div>") if shown else ""
     return grid, len(rooms) - shown
 
 
@@ -2886,7 +2863,7 @@ def _lodge_week(ctx: ui.Context, days: list[date], today: date) -> None:
     else:
         grid, open_n = lodge_week_html(ctx, days, today)
         if grid:
-            st.markdown(grid, unsafe_allow_html=True)
+            _lodge_fold(ctx, days, today, grid)
         else:
             st.info("No lodge stays this week.")
         if open_n:
@@ -2897,6 +2874,39 @@ def _lodge_week(ctx: ui.Context, days: list[date], today: date) -> None:
         _turnover_lines(ctx, rows, "week")
     st.caption("Each stay runs across its nights. A group's name comes from the Big Picture plan when exactly one "
                "group is planned that night; guests are never named. ◐ striped: on hold. ⚠︎ dashed: double-booked.")
+
+
+LODGE_FOLD = "rb_foldbox_lodge_grid"
+
+
+def _lodge_fold(ctx: ui.Context, days: list[date], today: date, grid: str) -> None:
+    """The Lodge board where its box is too narrow for the whole week (BOARD_FITS_REM['lodge']: a tablet, larger
+    text): the nights before today fold under "Earlier this week · Show", as the other boards' days do (board_fold),
+    so today is on the first screen. A stay's bar spans its nights, so the folded board is drawn again from today on,
+    never cut. Only this week; a week other than this one, or one whose first night is today, shows every night."""
+    t = days.index(today) if today in days else 0
+    with st.container(key=LODGE_FOLD):
+        if not t:
+            st.markdown(grid, unsafe_allow_html=True)
+            return
+        shown = bool(st.session_state.get(EARLY_KEY))
+        k = "prog_early_b_lodge_grid"
+        st.button(early_label(days, t, shown), key=k, type="tertiary", on_click=_toggle_early,
+                  icon=":material/expand_less:" if shown else ":material/expand_more:")
+        later = lodge_week_html(ctx, days[t:], today)[0] or (
+            f"<p class='rb-lb-note'>No lodge stays from {today:%a %b} {today.day} to {days[-1]:%a %b} "
+            f"{days[-1].day}.</p>")
+        st.markdown(f"<div class='rb-lb-all'>{grid}</div><div class='rb-lb-later'>{later}</div>",
+                    unsafe_allow_html=True)
+        scope = f".st-key-{LODGE_FOLD}"
+        narrow = "" if shown else (f" {scope} .rb-lb-all {{ display: none; }} {scope} .rb-lb-later "
+                                   "{ display: block; }")
+        st.html("<style>" + "\n".join([
+            f"{scope} {{ container-type: inline-size; }}",
+            f".st-key-{k} {{ display: none !important; }}",
+            f"{scope} .rb-lb-later {{ display: none; }}",
+            f"@container (max-width: {BOARD_FITS_REM['lodge']}rem) {{ .st-key-{k} {{ display: block !important; }}"
+            f"{narrow} }}"]) + "</style>")
 
 
 def _lodge_week_phone(ctx: ui.Context, days: list[date], today: date) -> None:
@@ -3209,7 +3219,6 @@ def view_lodge(ctx: ui.Context, cal: str, days: list[date], today: date) -> None
 # ---------------------------------------------------------------------------
 # Groups & Military: the week, and the Big Picture plan against what's reserved
 # ---------------------------------------------------------------------------
-_GROUP_ICON = {groupsplan.BOOKED: "✔︎", groupsplan.ESTIMATE: "ⓘ", groupsplan.NOT_YET: "⚠︎"}
 
 
 def _span(first: date, last: date) -> str:
@@ -3220,49 +3229,11 @@ def _span(first: date, last: date) -> str:
     return f"{first:%b} {first.day} – {last:%b} {last.day}"
 
 
-def _plan_by_group(ctx: ui.Context, today: date) -> None:
-    plan = ctx.snap.big_picture
-    if plan is None or plan.empty:
-        _plan_missing()
-        return
-    groups = groupsplan.by_group(plan, ctx.snap.events)
-    groups = groups[groups["last_day"] >= today - timedelta(days=7)].sort_values(["first_day", "group"])
-    if groups.empty:
-        st.info("Nothing on the Big Picture plan from last week on.")
-        return
-    counts = groups["status"].value_counts().to_dict()
-    st.markdown("<div class='rb-stats'>"
-                + _pill(counts.get(groupsplan.NOT_YET, 0), "groups not booked yet", check=True, one="group not booked yet")
-                + _pill(counts.get(groupsplan.ESTIMATE, 0), "only a Salesforce estimate",
-                        one="only a Salesforce estimate")
-                + _pill(counts.get(groupsplan.BOOKED, 0), "booked") + "</div>", unsafe_allow_html=True)
-    table = pd.DataFrame({
-        "Dates": [_span(a, b) for a, b in zip(groups["first_day"], groups["last_day"])],
-        "Group": groups["group"],
-        "Kind": groups["kind"].map(lambda k: {"overnight": "Overnight", "day": "Day group"}.get(k, str(k).title())),
-        "People (plan)": [str(int(n)) if pd.notna(n) else "—" for n in groups["planned_people"]],
-        "Status": [f"{_GROUP_ICON.get(s, '')} {s}" for s in groups["status"]],
-        "Check": ["⚠︎ " + n if n else "" for n in groups["people_note"]]})
-    ui.event_table(table, list(groups["event_ids"]), "grp-plan", PAGE, width="stretch",
-                   hint="Tick a booked row to open its bookings. Groups are matched to the calendar and to "
-                        "Salesforce's estimates by name and dates; head counts are compared, people never named. "
-                        + _imported(ctx, "big_picture"),
-                   column_config={"Dates": st.column_config.TextColumn(width=_px(120)),
-                                  "Group": st.column_config.TextColumn(width=_px(220)),
-                                  "Kind": st.column_config.TextColumn(width=_px(95)),
-                                  "People (plan)": st.column_config.TextColumn(width=_px(95)),
-                                  "Status": st.column_config.TextColumn(width=_px(190)),
-                                  "Check": st.column_config.TextColumn(width=_px(260))})
-
-
 def view_groups(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:
-    tab_week, tab_plan, tab_nights = _tabs("groups", ["Week", "Plan vs reserved", "Lodge rooms by night"])
-    with tab_week:
-        view_week(ctx, cal, days, today)
-    with tab_plan:
-        _plan_by_group(ctx, today)
-    with tab_nights:
-        _plan_by_night(ctx, days, today)
+    """Group reservations' Groups & Military board is Groups & holds (views/groups_board.py: Holds, Groups this
+    week, Rooms by night; its tabs go through _tabs). Imported here: it imports this module."""
+    from . import groups_board
+    groups_board.view(ctx, cal, days, today)
 
 
 # ---------------------------------------------------------------------------

@@ -24,7 +24,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import config as C
-from .. import groupsplan, holds as holds_mod, icons, readiness, rules, todo, ui
+from .. import groupsplan, holds as holds_mod, icons, rules, todo, ui
 from . import home
 
 PAGE = home.PAGE
@@ -74,8 +74,9 @@ p.rb-gh-hold .rb-gh-step { display:block; color:var(--rb-muted); font-size:.88re
 
 
 def named(ev) -> str:
-    """The booking's title, its program named in full (readiness.named_title: "Archery · Morning Group")."""
-    return str(readiness.named_title(ev))
+    """The booking in words, as Groups & holds' Holds names it (holds.title: "Archery · Morning Group", "Van 12 ·
+    School field trip", "Lodge stay · 2 guests")."""
+    return holds_mod.title(ev)
 
 
 def program_of(ev) -> str:
@@ -124,16 +125,10 @@ def columns(day: date, today: date) -> tuple[str, ...]:
 def _stay_parts(stay, plan) -> tuple[str, str]:
     """(the group a lodge stay is for, its head count) from programs.stay_words (Lodge's one wording: the group named
     from the Big Picture plan where it plans exactly one group that night, "Sample Ski Club · 5 guests"), or ("", "")
-    when it names no group ("Program stay · 5 guests", "Guest") or isn't there."""
+    when it names no group ("Program stay · 5 guests", "Guest")."""
+    from . import programs
     try:
-        from . import programs
-    except ImportError:
-        return "", ""
-    stay_words = getattr(programs, "stay_words", None)
-    if stay_words is None:
-        return "", ""
-    try:
-        got = stay_words(stay, plan)
+        got = programs.stay_words(stay, plan)
     except Exception:  # noqa: BLE001 - a stay the wording can't read keeps today's words
         return "", ""
     plain = html.unescape(re.sub(r"<[^>]+>", " ", str(got or ""))).replace(ui.NBSP, " ")
@@ -294,10 +289,14 @@ def hold_words(ev, today: date) -> str:
 
 
 def hold_what(ev) -> str:
-    """'Sample Scout Troop · Mon Dec 21, 12:45 PM': whose booking and when."""
+    """'Sample Scout Troop · Mon Dec 21, 12:45 PM': whose booking and when. One with no group says what it is and
+    where, the place its words don't already name ("Lodge stay · 2 guests · Lodge Room 202 · Sun Dec 27")."""
     first = pd.Timestamp(ev["start"])
     when = f"{first:%a %b} {first.day}" + ("" if bool(ev.get("all_day")) else f", {rules.fmt_time(first)}")
-    return f"{group_of(ev)} · {when}"
+    what = group_of(ev)
+    if not str(ev.get("group_name") or "").strip():
+        what = " · ".join([what, *[p for p in holds_mod.place(ev).split(" · ") if p and p not in what]])
+    return f"{what} · {when}"
 
 
 def count_parts(ctx: ui.Context, day: date, rows: list[dict], held: pd.DataFrame) -> list[dict]:

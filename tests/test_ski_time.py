@@ -264,8 +264,6 @@ def _details(eid: str) -> dict:
     return {"_rb_dialog": {"ids": [eid], "page": "home", "heading": ""}}
 
 
-@pytest.mark.xfail(strict=True, reason="Details draws skidays.salesforce_line under When once the lead adds it to "
-                                       "Wave 17's views/details.py (ski-time's notes for the lead): then drop this mark")
 def test_details_says_salesforces_time_only_on_a_ski_lesson_where_it_differs(monkeypatch, sample):
     lessons = sample.events[(sample.events["source"] == "ski_schedule")
                             & (sample.events["event_type"] == "individual lesson")
@@ -409,9 +407,6 @@ def test_find_and_a_staff_members_home_show_the_sheets_time(monkeypatch, sample)
         assert fmt_time(pd.Timestamp.combine(MON, PM_START)) not in shown
 
 
-@pytest.mark.xfail(strict=True, reason="My day and My schedule read only time off kept in Roundup (my_schedule.time_off_spans), "
-                                       "not the away marks (the ski sheet's OFF, Outlook's): the lead's one-line fix in "
-                                       "views/my_day.py and views/my_schedule.py (ski-time's notes), then drop this mark")
 def test_no_confirm_on_home_for_a_lesson_on_their_own_time_off(monkeypatch, time_off):
     """The instructor on time off over their 1:00 PM lesson (the sheet's or Outlook's time off): their Home asks
     nothing about it (no Confirm, no Can't make it) and says a program manager will find cover, as Ski lessons and

@@ -13,8 +13,8 @@ everywhere:
 - free_sentence: "Van 03 is free Thu 9:00–11:00 AM; the other 12-seat van is busy then." A closure counts as busy,
   with its reason ("closed for floor refinishing", rules.closure_reason).
 
-SEATS are placeholders by the words of C.VEHICLE_KINDS, TO CONFIRM with Lodge & operations: no source lists a
-vehicle's seats. Nothing here reads a file, draws or writes.
+Seats come from C.VEHICLE_SEATS, by the words of C.VEHICLE_KINDS: placeholders, TO CONFIRM with Lodge & operations
+(no source lists a vehicle's seats). Nothing here reads a file, draws or writes.
 """
 from __future__ import annotations
 
@@ -23,11 +23,9 @@ from datetime import date
 
 import pandas as pd
 
+from . import config as C
 from . import rules
 
-# Seats by the first word of a vehicle's name (C.VEHICLE_KINDS' words). TO CONFIRM with Lodge & operations: no source
-# lists a vehicle's seats, so these are placeholders. A trailer carries no one.
-SEATS = {"Van": 12, "Bus": 24, "Suburban": 7, "Car": 4, "Trailer": 0}
 TRAILER = "Trailer"
 ROOM_TYPES = ("room", "area")          # the places a program or a meeting may move to
 LODGE = "lodge room"
@@ -51,8 +49,9 @@ def kind_word(name) -> str:
 
 
 def seats(name) -> int | None:
-    """A vehicle's seats from its name's first word (SEATS), None when Roundup doesn't know them."""
-    return SEATS.get(kind_word(name))
+    """A vehicle's seats from its name's first word (C.VEHICLE_SEATS, TO CONFIRM), None when Roundup doesn't know
+    them."""
+    return C.VEHICLE_SEATS.get(kind_word(name))
 
 
 def _name_key(name) -> tuple:
@@ -320,7 +319,7 @@ def vehicle_kinds(resources: pd.DataFrame) -> list[tuple[str, int]]:
     found = {}
     for r in _rows(resources, ("vehicle",)):
         word = kind_word(r["name"])
-        n = SEATS.get(word)
+        n = C.VEHICLE_SEATS.get(word)
         if word and n:
             found[word] = n
     return sorted(found.items(), key=lambda kv: (kv[1], kv[0]))

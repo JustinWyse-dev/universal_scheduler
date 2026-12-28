@@ -119,8 +119,11 @@ def test_every_program_view_keeps_its_tab():
         for n in ast.walk(f):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "tabs":
                 assert f.name == "_tabs", f"{f.name} (line {n.lineno}) calls st.tabs without a key: use _tabs"
-    for view in ("view_ski", "view_equestrian", "view_lodge", "view_groups", "view_interns", "view_school"):
+    for view in ("view_ski", "view_equestrian", "view_lodge", "view_interns", "view_school"):
         assert _calls("_tabs", funcs[view]), view
+    # Group reservations' board is Groups & holds (views/groups_board.py), through programs._tabs too.
+    board = (Path(programs.__file__).parent / "groups_board.py").read_text(encoding="utf-8")
+    assert "programs._tabs(\"groups\", TABS)" in board
 
 
 def test_lodge_opens_on_lodge_and_keeps_its_tab_until_the_data_ends(monkeypatch):

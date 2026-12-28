@@ -168,6 +168,15 @@ def stay_words(ev, plan=None, night: date | None = None) -> str:
     return stay_bits(ev, plan, night)[0]
 
 
+def stay_title(ev) -> str:
+    """A lodge stay named in a list of other bookings (Groups & holds' Holds, whose row says the room and the hold
+    beside it): "Lodge stay · 2 guests", "Program stay · 5 guests", "Lodge stay"; never the room nor "Non-Program",
+    and never a guest's name."""
+    n = _guests(ev)
+    head = "Program stay" if stay_kind(ev) == "program" else "Lodge stay"
+    return f"{head} · {_plural(n, 'guest')}" if n else head
+
+
 def turnover_line(row: dict, hours: int | None = None) -> str:
     """One day's turnovers against what housekeeping can turn (a row of groupsplan.turnovers; `hours` its window,
     rules.turnover_limit's): 'Sat Dec 26: 26 rooms turn over · at most 25 in 6 hours'; over the limit, a check:
@@ -296,8 +305,10 @@ def lanes(day_events: pd.DataFrame, resources: pd.DataFrame, day: date, *, turno
         parts: list[str] = []
         problem = False
         overlaps = []
-        # Double-booked: the rule's own hits about this resource, both bookings on it today.
-        mine = hits[(hits["rule_id"].isin(DOUBLE)) & (hits["subject"] == name)] if not hits.empty else hits
+        # Double-booked: the rule's own hits about this resource, both bookings on it today. Two holds on one place
+        # are a check (rules._two_holds), never "Double-booked".
+        mine = hits[(hits["rule_id"].isin(DOUBLE)) & (hits["subject"] == name)
+                    & (hits["severity"] == "conflict" if "severity" in hits else True)] if not hits.empty else hits
         for h in mine.to_dict("records"):
             pair = [b for b in bars if b["event_id"] in set(h["event_ids"])]
             if len(pair) < 2:

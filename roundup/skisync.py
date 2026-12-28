@@ -282,3 +282,18 @@ def staffing_of(found: tuple[int, int] | None) -> str:
     if not found or not found[0]:
         return "unknown"
     return "none" if found[1] else "ready"
+
+
+def half_day_why(found: tuple[int, int] | None, half: str) -> str:
+    """Why a Salesforce ski lesson offering has the status half_day_staffing gives, for Details: "3 lessons on the
+    ski sheet this morning, each with an instructor.", "No instructor yet on 1 of 3 lessons on the ski sheet this
+    morning."; "" when the sheet has no lessons then or doesn't reach that day (it stays Staffing unknown)."""
+    if not found or not found[0]:
+        return ""
+    lessons, short = found
+    word = HALF_WORDS.get(half, "half day")
+    if short:
+        return (f"No instructor yet on the lesson on the ski sheet this {word}." if lessons == 1 else
+                f"No instructor yet on {short} of {lessons} lessons on the ski sheet this {word}.")
+    return (f"The lesson on the ski sheet this {word} has an instructor." if lessons == 1 else
+            f"{lessons} lessons on the ski sheet this {word}, each with an instructor.")

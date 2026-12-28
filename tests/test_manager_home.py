@@ -437,9 +437,10 @@ def test_leadership_opens_on_the_whole_center_as_before(monkeypatch):
 
 
 def test_a_department_on_the_board_only_for_a_conflict_opens_on_home(monkeypatch):
-    # The sample's Sunday of week A: a lodge room double-booked, and Lodge has no lessons (overview.program_lines
-    # gives it a row of its own, so Whole center counts every conflict that day). Its name opens it as any other.
-    day = date(2026, 12, 13)
+    # The sample's Tuesday of week B: a lodge room double-booked from the day the second stay arrives (a double-booking
+    # is dated the day the two meet), and Lodge has no lessons (overview.program_lines gives it a row of its own, so
+    # Whole center counts every conflict that day). Its name opens it as any other.
+    day = date(2026, 12, 15)
     at = open_as(monkeypatch, "home", LEAD, {"day": day.isoformat()})
     assert errors(at) == []
     found = {p: row for p, row in _board(at).items() if not row.get("lessons") and row.get("conflicts")}
@@ -451,7 +452,7 @@ def test_a_department_on_the_board_only_for_a_conflict_opens_on_home(monkeypatch
     [switch] = [w for w in (*at.segmented_control, *at.selectbox) if w.key == manager_home.KEY]
     assert str(switch.options[-2]).startswith("Lodge") and switch.options[-1] == WHOLE
     title = html.unescape(h1s(at)[0]).replace(ui.ZWSP, "").replace(ui.NBSP, " ")
-    assert "Lodge \u00b7 Sunday, December 13" in title, title
+    assert "Lodge \u00b7 " in title and "Tuesday, December 15" in title, title  # "Yesterday" between, in the tests
     assert at.session_state["prog_cal"] == C.DEPARTMENT_CALENDARS["Lodge"]
 
 

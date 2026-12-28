@@ -250,3 +250,36 @@ def test_nothing_has_changed_waits_while_a_tick_differs_and_the_grid_starts_over
     assert "Sent: a program manager will approve it." in shown(at)
     assert "You're sending" not in shown(at)  # the grid started over from what is now on file
     assert not at.button(key=f"ma_same_{sid}").disabled  # as on file again
+
+
+# ---------------------------------------------------------------------------
+# Wave 18, L2: Someone's schedule in a planner's People menu; Someone's availability is its tab
+# ---------------------------------------------------------------------------
+def test_a_planners_people_menu_has_someones_schedule_and_no_someones_availability():
+    from roundup import ui
+    for role in (PM, LEAD, "Volunteer team"):
+        sections, more = ui.menu_for(role)
+        people_pages = dict(sections)["People"]
+        assert "my" in people_pages and ui.menu_label("my", role) == "Someone's schedule", role
+        assert "my-availability" not in people_pages and "my-availability" not in more, role
+    for role in ("Lodge & operations", "Group reservations"):  # no People group: it stays under More pages
+        assert "my-availability" not in ui.menu_for(role)[1], role
+    for role in ("Staff member", "Volunteer"):  # their own My availability stays theirs
+        assert "my-availability" in [k for _, keys in ui.menu_for(role)[0] for k in keys], role
+
+
+def test_someones_availability_by_address_opens_their_schedule_on_availability(monkeypatch):
+    from roundup.views import my_availability
+    went = []
+    monkeypatch.setattr(my_availability.st, "switch_page",
+                        lambda page, query_params=None: went.append(query_params))
+    sid = staff_ids()[0]
+    from .test_pages import run_page
+    at = run_page(monkeypatch, "my-availability", PM, {"person": sid})
+    assert errors(at) == []
+    assert went == [{"person": sid, "tab": "availability"}]
+    went.clear()
+    at = run_page(monkeypatch, "my-availability", PM)  # no person: the page opens as it did, picker first
+    assert errors(at) == [] and went == []
+    at = run_page(monkeypatch, "my-availability", STAFF, {"person": sid})  # their own page: never sent away
+    assert errors(at) == [] and went == []

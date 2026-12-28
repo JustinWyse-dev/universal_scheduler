@@ -1,7 +1,8 @@
 """Assignments: what waits to be published, what you changed, and the duties.
 
 Three tabs, found by label, never by place: "Drafts (3)" first whenever a role that publishes has drafts to publish,
-then "Your changes", then "Duties" (and "Horses" until Equestrian's own Horses tab takes it, Wave 18). Drafts opens
+then "Your changes", then "Duties". Horses are Equestrian's own tab on Program schedules (views/horses_view.py, Wave
+18): the old ?tab=horses opens it there. Drafts opens
 on a check ("3 drafts in Recreation · 2 clear · 1 breaks a rule · touches Arden B. and Sky L.") with "Publish the 2
 that are clear"; another program's drafts are listed apart, read-only for a program manager (their own program
 manager publishes them) and publishable for Leadership, whose yes is final. Needs someone moved to Open needs: the
@@ -9,7 +10,7 @@ old addresses (?tab=needs, ?ids=) open it there.
 
 Roundup writes only to its own store (store.RIGHTS checks every write, and each lands in the audit log); nothing
 here changes Outlook, Salesforce, GoMeddo or HandsOn Connect. The page reuses views/assign.py's pieces (draft_items,
-publish_drafts, the duty form and table, the Horses tab, Your changes) and never changes them.
+publish_drafts, the duty form and table, Your changes) and never changes them.
 """
 from __future__ import annotations
 
@@ -21,7 +22,6 @@ import pandas as pd
 import streamlit as st
 
 from .. import avail, counts, icons, planning, todo, ui, words
-from .. import config as C
 from .. import help as page_help
 from .. import store as rstore
 from ..people import short_name, teach_word
@@ -33,8 +33,8 @@ TABS = "asg_tabs"
 DRAFTS = "Drafts"
 CHANGES = assign.CHANGES  # "Your changes"
 DUTIES = "Duties"
-HORSES = "Horses"
-SLUGS = {"drafts": DRAFTS, "changes": CHANGES, "duties": DUTIES, "horses": HORSES}
+SLUGS = {"drafts": DRAFTS, "changes": CHANGES, "duties": DUTIES}
+HORSES_ADDRESS = {"cal": "equestrian", "tab": "horses"}  # ?tab=horses: Equestrian's Horses on Program schedules
 PUBLISHED_LINE = "_asg_published"  # what the last Publish did, with what its Undo takes back
 REVIEW = "_asg_review"  # "Review the 1 with a conflict": only the drafts that break a rule are listed
 REMOVING = "_asg_removing"  # the duty whose Remove asks "Remove this duty?"
@@ -76,7 +76,11 @@ def needs_address() -> dict | None:
 
 
 def _to_open_needs() -> bool:
-    """Send an old Needs someone address on to Open needs (st.switch_page). True when it went."""
+    """Send an old Needs someone address on to Open needs, and an old Horses one (?tab=horses) on to Equestrian's
+    Horses on Program schedules (st.switch_page). True when it went."""
+    if str(st.query_params.get("tab") or "").lower() == "horses" and ui.PAGES.get("programs") is not None:
+        st.switch_page(ui.PAGES["programs"], query_params=HORSES_ADDRESS)
+        return True
     query = needs_address()
     page = ui.PAGES.get("needs")
     if query is None or page is None:
@@ -609,17 +613,15 @@ def duties_tab(ctx: ui.Context) -> None:
 # ---------------------------------------------------------------------------
 def tab_labels(ctx: ui.Context, n_drafts: int) -> list[str]:
     """'Drafts (N)' first for a role that publishes when it has drafts to publish (else 'Drafts' last), then 'Your
-    changes', 'Duties', and 'Horses' with Equestrian in My programs (or none picked)."""
+    changes' and 'Duties'."""
     labels = [CHANGES, DUTIES]
-    if not ctx.view.programs or C.PROGRAM_DEPARTMENTS["EAL"] in ctx.view.programs:
-        labels.append(HORSES)
     if ctx.can("publish"):
         labels = [f"{DRAFTS} ({n_drafts})", *labels] if n_drafts else [*labels, DRAFTS]
     return labels
 
 
 def _pick_tab(labels: list[str]) -> str:
-    """The tab to open: a ?tab= (drafts, changes, duties, horses), followed once and then taken out of the address
+    """The tab to open: a ?tab= (drafts, changes, duties), followed once and then taken out of the address
     (so "1 draft to publish", a link to ?tab=drafts, works every time); the drafts tab under its new count after a
     publish; else the one picked; else the first. Set in the widget's state before it is drawn."""
     drafts = next((x for x in labels if x.startswith(DRAFTS)), None)
@@ -648,7 +650,7 @@ def render(ctx: ui.Context) -> None:
     assign.show_done()  # the duty form's line (assign.done)
     page_help.title(PAGE, "Assignments")
     st.html(CSS)
-    can_any = any(ctx.can(r) for r in ("assignments", "duties", "availability", "horses"))
+    can_any = any(ctx.can(r) for r in ("assignments", "duties", "availability"))
     if not can_any:
         st.markdown(f"<div class='rb-attn rb-attn-check'>You're viewing as <strong>{html.escape(ctx.view.role)}"
                     "</strong>: you can see published plans here but not change them.</div>", unsafe_allow_html=True)
@@ -685,10 +687,6 @@ def render(ctx: ui.Context) -> None:
     with shown[DUTIES]:
         if shown[DUTIES].open:
             duties_tab(ctx)
-    if HORSES in shown:
-        with shown[HORSES]:
-            if shown[HORSES].open:
-                assign._horses_tab(ctx, ui.today(ctx))
     if can_any:
         st.caption(assign.mode_note(ctx))
     ui.board_clicks(PAGE)  # once: a line of Your changes opens its booking in Details through it

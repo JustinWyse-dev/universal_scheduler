@@ -545,9 +545,12 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
 
 ### 54. Lodge & operations moves rooms and vehicles (reconcile question 7)
 
-- **Default:** Lodge & operations may move a booking's room or vehicle itself, in Roundup's own store. It is built in
-  Wave 20, with the Lodge and Vehicles & rooms pages.
-- **Why:** the rooms and vehicles are theirs to run.
+- **Default:** Lodge & operations may move a booking's room or vehicle itself, in Roundup's own store: never a
+  person, a time or a volunteer count. Built in Wave 20 (right `places`, `Store.move_place`): Details' "Find another
+  vehicle" or "Find another room" opens "Another room or vehicle", whose "Move it to Van 03" is published at once, in
+  the audit log, with Undo. Vehicles & rooms leads Lodge & operations' Fix menu. A program manager's move stays a
+  draft; Leadership's is published at once.
+- **Why:** the rooms and vehicles are theirs to run; before, they could only send every fix to a program manager.
 
 ### 55. Whose changes "Your changes" lists, and who may undo them
 
@@ -559,7 +562,8 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
 
 ### 56. Assignments without Needs someone
 
-- **Default:** Assignments is Drafts, Your changes and Duties (and Horses for Equestrian). Finding people for a
+- **Default:** Assignments is Drafts, Your changes and Duties; marking a horse out moved to Equestrian's Horses tab in
+  Wave 18 (59), and `/assign?tab=horses` opens it there. Finding people for a
   booking is Open needs' job: an old Needs someone link, and To do's "Find an instructor for N lessons", open Open
   needs on those bookings.
 - **Why:** one place to fill a booking, which leads with the best fit, instead of two lists that said it twice.
@@ -577,6 +581,72 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
   one tab per Monday-to-Sunday week, so it covers to the Sunday of its last tab. Both are TO CONFIRM, with the
   Adventure team and with Equestrian.
 - **Why:** an empty week should say why, and where a sheet stops decides when Roundup says its copy has run out.
+
+### 59. A horse's state in words
+
+- **Default:** Working, Resting, Farrier, Vet, Out of work (and Other), each with its dates ("Resting until Thu Dec
+  24"), and Retired; never a medical detail. A horse is marked out on Equestrian's Horses tab, and a horse that is out
+  is never offered for a lesson. Older blocks read in the new words ("Vet or farrier" reads "Vet").
+- **Why:** plain words a barn manager uses, and the horse's week and its days out in one place.
+
+### 60. The order of holds
+
+- **Default:** Program schedules > Groups & Military > Holds lists the next 60 days: a hold whose booking starts
+  within 14 days first, soonest first; then holds standing 14 days or more, longest first; then the rest, soonest
+  first. Each reads "◐ On hold 12 days · starts in 10 days" with its next step, the same on Group reservations' Home.
+  The numbers are TO CONFIRM with Group reservations.
+- **Why:** how long a hold has stood and how soon the group comes are what Group reservations follows up on.
+
+### 61. A hold's age
+
+- **Default:** from its "Date Scheduled" line; else "last changed N days ago"; else not shown.
+- **Why:** the sources don't record when a hold was made, and Roundup never pretends.
+
+### 62. Two holds on one room or vehicle
+
+- **Default:** a check (ⓘ, "Decide which to confirm, then release the other"), not a conflict; a hold against a
+  confirmed booking stays a conflict. A draft duty is never a hold.
+- **Why:** early holds may share a date until one is confirmed.
+
+### 63. A lodge stay's group name
+
+- **Default:** named from the Big Picture plan only when the plan has exactly one group that night; else "Program
+  stay" or "Guest".
+- **Why:** a lodge reservation carries no group name, and one planned group is the only safe match.
+
+### 64. Vehicle seats and rooms for meetings only
+
+- **Default:** seats by kind are placeholders (`config.VEHICLE_SEATS`: Van 12, Bus 24, Suburban 7, Car 4, Trailer 0),
+  TO CONFIRM with Lodge & operations; a room only meetings use (the Board Room in the data) is never offered for a
+  program. Another vehicle is offered the same kind first, then seats, never a trailer alone.
+- **Why:** no source lists a vehicle's seats or a room's use.
+
+### 65. Turnovers over the limit
+
+- **Default:** marked ⓘ, a check, never ⚠︎, on Lodge's boards, its Home and Vehicles & rooms.
+- **Why:** the lodge turnover rule is a check, and each mark means one thing (⚠︎ only a conflict).
+
+### 66. A double-booking's day
+
+- **Default:** a double-booked room, vehicle or horse is dated the day the two bookings meet (the later start), so a
+  lodge stay from Sunday that another joins on Tuesday is double-booked on Tuesday.
+- **Why:** the day the clash happens is the day someone has to fix it.
+
+### 67. The TV boards: three pages
+
+- **Default:** at most three pages (`config.TV_MAX_PAGES`), the last one's last line summing up the rest ("This
+  afternoon: 13 more lessons"); every row two lines tall; the ski board grouped by start and meeting place, about 12
+  lessons a page at 1920 x 1080; the waitlist line labelled "Lessons requested (waitlist):". TO CONFIRM on the screens.
+- **Why:** a wall is read in two seconds from across the room, and paging past three hides the soonest.
+
+### 68. A conflict that holds up the volunteer file
+
+- **Default:** a conflict on an Equestrian session-sheet lesson in the next 14 days is its own row in the deciding
+  program manager's (or Leadership's) To do, "Settle Tue Dec 29: Bramble is on two lessons at once", worked out from
+  the hits; nothing is stored or sent. Prepare files' check is a review ("Ready 22 · Needs a look 3") with "Leave Dec
+  29 out", which builds the file again without that day.
+- **Why:** it puts the conflict in the right To do without a new table or a message, and one bad day never holds up
+  the whole file.
 
 ## Decided
 
@@ -604,10 +674,13 @@ owner answers. **Who:** the owner, and the program managers for the Team day.
   6. **Shift swaps.** Not for now.
 - **What Roundup does:** Wave 16 builds 1 to 3: the best fit (`needs.fit_key` in `fixes.rank_people`, "Intern ·
   assists"), Confirm the day (`answer.confirm_day`, and To do's one row a day) and Fine as booked
-  (`store.FINE_REASONS`, `rulesettings.fine_as_booked`). 4 comes in Wave 18 and 5 in Wave 20 (Booking keeps Copy
-  for Salesforce and Print); 6 builds nothing.
-- **Where:** CLAUDE.md, the Open needs page, A staff member's Home, To do and Conflicts page bullets. Tests:
-  `tests/test_best_fit.py`, `tests/test_home_align_roles.py`, `tests/test_conflicts_list.py`.
+  (`store.FINE_REASONS`, `rulesettings.fine_as_booked`). Wave 18 builds 4: a ski lesson starts at its row's own
+  time on the sheet on every page and both TV boards (`sources/ski.lesson_window`), and Details says "Salesforce says
+  12:30 PM." under When only where Salesforce differs (`skidays.salesforce_line`). Wave 20 keeps 5: Booking's found
+  time has Copy for Salesforce, Print for the group and Plan a group day, and nothing is saved. 6 builds nothing.
+- **Where:** CLAUDE.md, the Open needs page, A staff member's Home, To do, Conflicts page, Ski & Snowboard handoff
+  and Booking bullets. Tests: `tests/test_best_fit.py`, `tests/test_home_align_roles.py`,
+  `tests/test_conflicts_list.py`, `tests/test_ski_time.py`, `tests/test_booking_grid.py`.
 
 ### Names everywhere, never codes
 

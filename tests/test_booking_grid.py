@@ -74,6 +74,11 @@ def test_grid_html_draws_the_same_words_with_no_clicks():
     text = _plain(out)
     assert "Mon Dec 14" in text and "✓ Open · 3 staff free" in text and "Closed: Christmas Day" in text
     assert A.grid_html(pd.DataFrame(), key="x") == ""
+    # Sales draws Booking's words for a block the rules keep closed (rule_words: "Block full"), never "Not open".
+    shut = pd.DataFrame([_row(MON, status="Blocked")])
+    assert "Not open" in _plain(A.grid_html(shut, key="Open times for groups", size=8))
+    full = _plain(A.grid_html(shut, key="Open times for groups", size=8, blocked={(MON, "9:00–10:15 AM"): "Block full"}))
+    assert "Block full" in full and "Not open" not in full
     # A narrow column breaks a block's heading after its dash, never inside "AM" (the layout check at 768 px).
     assert "<th scope='col'>9:00–<wbr>10:15\u00a0AM</th>" in out
     assert A._head("10:30–11:45 AM") == "10:30–<wbr>11:45\u00a0AM"

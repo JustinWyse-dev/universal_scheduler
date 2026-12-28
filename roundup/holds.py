@@ -5,6 +5,7 @@ Pure: no Streamlit. Roundup changes nothing in Salesforce or Outlook: each hold'
 confirms or releases it.
 
     rows(events, today)  -> one dict per booking on hold, requested or a Salesforce draft over the next WINDOW_DAYS
+    title(ev), place(ev) -> "Van 12 · School field trip", "Lodge stay · 2 guests"; "MPR2 · Van 12"
     order(rows)          -> most urgent first (ORDER_HELP says how, in one sentence)
     words(row)           -> "◐ On hold 12 days · starts in 10 days"
     next_step(ev)        -> "Confirm or release it in Salesforce"
@@ -22,7 +23,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from . import config as C
-from . import people, planning, readiness, rules, todo, words as said
+from . import people, planning, resday, rules, todo, words as said
 
 HALF = "\u25d0"   # ◐: on hold, requested or a draft (with a striped edge where it is drawn), never a color alone
 INFO = "\u24d8"   # ⓘ: a check
@@ -105,15 +106,20 @@ def next_step(ev) -> str:
     return "Confirm or release it where it was booked"
 
 
-def _title(ev) -> str:
-    named = getattr(readiness, "named_title", None)
+def title(ev) -> str:
+    """The booking in words: a lodge stay as resday.stay_title says it ("Lodge stay · 2 guests"; the row's place
+    names the room), anything else its title with its codes said in words (words.title: "Archery · Morning Group",
+    "Van 12 · School field trip"), never "Lodge Room 202 – Non-Program" or "V12- School field trip"."""
     try:
-        return str(named(ev)) if named is not None else str(ev.get("title") or "")
+        if str(ev.get("event_type") or "") == "lodge stay":
+            return resday.stay_title(ev)
+        return str(said.title(ev))
     except Exception:  # noqa: BLE001 - a row the namer can't read keeps its own title
         return str(ev.get("title") or "")
 
 
-def _place(ev) -> str:
+def place(ev) -> str:
+    """Its rooms and vehicles, vehicles by name: "MPR2 · Van 12"."""
     rooms = [str(r) for r in (ev.get("rooms") or []) if str(r).strip()]
     vehicles = [said.vehicle(v) or str(v) for v in (ev.get("vehicles") or []) if str(v).strip()]
     return " · ".join(dict.fromkeys(rooms + vehicles))
@@ -135,12 +141,12 @@ def rows(events: pd.DataFrame, today: date, *, estimates: bool = False, window: 
         start = pd.Timestamp(ev["start"])
         since, since_from = held_since(ev)
         out.append({
-            "event_id": ev["event_id"], "title": _title(ev),
+            "event_id": ev["event_id"], "title": title(ev),
             "group": str(ev.get("group_name") or "").strip(), "day": start.date(), "start": start,
             "end": pd.Timestamp(ev["end"]), "all_day": bool(ev.get("all_day")),
             "status": str(ev["status"]), "since": since, "since_from": since_from,
             "days_held": (today - since).days if since is not None and since <= today else None,
-            "days_to": (start.date() - today).days, "place": _place(ev),
+            "days_to": (start.date() - today).days, "place": place(ev),
             "department": str(ev.get("department") or ""), "source": str(ev.get("source") or ""),
             "next_step": next_step(ev),
         })

@@ -24,7 +24,7 @@ import streamlit as st
 
 from . import barncat
 from . import config as C
-from . import icons, readiness, ui
+from . import holds, icons, readiness, ui
 
 _LOG = logging.getLogger(__name__)
 
@@ -53,7 +53,9 @@ HELP: dict[str, Help] = {
          "clears it. On the Team day, the Open row lists lessons nobody teaches, then shifts short of people, and a "
          "name opens that person's day.",
          "In Fix first, Assign and publish puts the best fit on a booking right there (Other options picks someone "
-         "else), and the fix settles in place. Review in To approve opens what waits for your yes.",
+         "else), and the fix settles in place. To approve says what each yes would leave uncovered: Approve or "
+         "Decline it there, or Approve the ones that are clear at once; after a yes, Find cover opens a booking it "
+         "leaves short.",
          "Staff: Confirm the day confirms everything you're on that day, and Can't make it sits on each booking; a "
          "booking on your time off asks nothing, as your program manager finds cover. Volunteers: your next shift "
          "comes first, with Confirm, then the spots the volunteer team offers you."),
@@ -84,14 +86,18 @@ HELP: dict[str, Help] = {
         ("Pick a program in the Program box. On a week, the chips count what needs attention and pick only those "
          "bookings, and Find someone beside a lesson with no instructor fills it right there.",
          "Click a booking for its details. On the ski Day tab, ski staff, the program manager and Leadership check "
-         "people in: tap a name when they arrive, and tap again to take it back.",
-         "Use the tabs to compare the program's sheet with Outlook or Salesforce."),
+         "people in: tap a name when they arrive, and tap again to take it back. Equestrian's Horses shows each "
+         "horse's week against its limit, with Mark out and Back to work.",
+         "Does it match? marks each difference between the program's sheet and Outlook, GoMeddo or Salesforce, "
+         f"with its next step. Groups & holds: {holds.ORDER_HELP} Lodge has Lodge, Rooms by night, Turnovers and "
+         "Vehicles."),
         "The program sheets (ski, Equestrian), the shared Outlook calendars and Salesforce. Ski & Snowboard's Audit "
         "tab lists where Salesforce and the ski sheet disagree, as of each one's last import (program managers and "
         "Leadership have it); the sheet stays the source."),
     "ski-instructor": Help(
         "Which ski lessons still need an instructor, which shifts are open to pick up, and who teaches each lesson.",
-        ("Check the days that need an instructor at the top.",
+        ("Check the days that need an instructor at the top. Your own time off shows above the day, and a lesson "
+         "during it is greyed out: your program manager finds cover.",
          "To pick up a shift, add your name on the lesson coverage sheet.",
          "Pick a day to see its lessons, or turn on My days to see only yours."),
         "The ski sheet and the lesson coverage sheet, as of their last import. Roundup only reads them: changes are "
@@ -101,9 +107,9 @@ HELP: dict[str, Help] = {
         ("Pick a chip to list only that kind of need; How soon says when they fall. No instructor comes first: "
          "those lessons can't run.",
          "Assign puts the best fit on it in one pop-up; Other choices lists everyone free, each with why.",
-         "Who's free opens on the next time something needs someone: Assign beside a name. Offer an open shift: "
-         "the first person to confirm gets it. A volunteer spot goes through the volunteer team, who decide what "
-         "goes out."),
+         "Who's free opens on the next time something needs someone: Assign beside a name. On Volunteers, urgent "
+         "spots come first (Approve offers one to every volunteer free then); each short spot shows its seats, "
+         "filled and open, and its next step: Offer it, or Ask the volunteer team, who decide what goes out."),
         "Worked out from the schedule: what each lesson needs against who is on it."),
     "callout": Help(
         "Which shifts someone who called out leaves, and who could cover each.",
@@ -114,11 +120,12 @@ HELP: dict[str, Help] = {
         "The shared calendars and program sheets, Roundup's own plans, and the same staff rules as Open needs: "
         "no other booking then, weekly hours, days off and time off."),
     "my": Help(
-        "Your shifts and lessons, today and ahead.",
-        ("Answer each shift with Confirm or Can't make it.",
-         "Check where and when, and who you're working with.",
+        "Your shifts and lessons, today and ahead; for program managers and Leadership, anyone's week.",
+        ("Answer each shift with Confirm or Can't make it, or the whole day with Confirm the day.",
          "Pick Day, Week or Two weeks beside the dates: the arrows move by that much. A link to someone's day or "
-         "week opens on it."),
+         "week opens on it.",
+         "Program managers and Leadership pick a person: Confirm for them when they phone in, Mark them out and "
+         "Find cover beside each booking, and see their usual week on Availability."),
         "The shared calendars and program sheets, plus shifts you were given in Roundup."),
     "my-availability": Help(
         "When you can work, so the people who plan ask you first.",
@@ -127,11 +134,12 @@ HELP: dict[str, Help] = {
          "Set your regular week once and change it any time."),
         "Only what you enter here, kept in Roundup."),
     "team": Help(
-        "Who can work when, and who hasn't answered yet.",
-        ("Ask your team for their availability on some dates.",
-         "See who has answered and remind the rest.",
-         "Approve answers and check that every shift is covered: after you approve time off, Find cover opens "
-         "each booking it leaves without an instructor or staff."),
+        "What waits for your yes and what a yes would leave uncovered, who can work when, and who hasn't answered.",
+        ("Approve what waits: each item says what a yes leaves uncovered and suggests an answer; Approve the ones "
+         "that are clear does the easy ones at once, and after Approve, Find cover opens each booking it leaves "
+         "short.",
+         "See Coverage by day (where only 1 or nobody is free) or by person (weekly hours, time off, levels).",
+         "Ask your team for their availability under Requests and see how many have answered."),
         "Answers people give on My availability, kept in Roundup."),
     "assign": Help(
         "What is waiting to be published, what you changed, and the duties.",
@@ -144,48 +152,56 @@ HELP: dict[str, Help] = {
     "prepare": Help(
         "Files to upload to HandsOn Connect, GoMeddo or Salesforce, made from Roundup's plans.",
         ("Choose a file and its dates: your team's files come first.",
-         "Look over the preview and the checks.",
+         "Look over the preview and the check: leave out a day whose conflict isn't settled yet, or settle it on "
+         "Conflicts.",
          "Make the file, upload it yourself and delete it. Mark each change request once Salesforce's admin "
          "answers."),
-        "Roundup's own plans. A file is refused while a source is out of date or a row has a conflict."),
+        "Roundup's own plans. A file is refused while a source is out of date or a row has a conflict; leave that "
+        "day out or settle it."),
     "availability": Help(
         "When a new group or lesson could go without breaking a rule, and which days are closed.",
         ("Pick a program, all of a department's or any program, the group size and the dates.",
-         "Look for open time blocks; a closed day or room says why.",
-         "Read why a block is closed before asking for an exception."),
+         "Click a time block for why it is open or not, and how many staff are free then; one marked ? By request "
+         "needs a manager's OK first.",
+         "Use this time: copy it for Salesforce, print it for the group, or plan a group day."),
         "The schedule with what is published in Roundup (drafts too, for a role that publishes them), the "
         "scheduling rules and the days the center is closed (holidays such as Christmas Day, and closures on the "
-        "calendars). Booking only suggests times; nothing is booked."),
+        "calendars). Booking only suggests times; nothing is booked or saved."),
     "sales": Help(
-        "Where there is room to sell, what to push and which groups to call.",
-        ("Push the classes with open spots, last-minute ones first.",
-         "Follow up the group bookings that are waiting on a step.",
-         "Invite back past groups that have nothing booked."),
+        "Which groups to call, where there is room to sell and whether it is staffed, and open times for groups.",
+        ("Group reservations starts on Follow-ups: call the groups waiting on a step.",
+         "Open spots says whether each is staffed: push the Ready ones; No instructor yet means staff it first. "
+         "Last-minute picks out the next 3 days.",
+         "Invite back lists past groups with nothing booked; Open times for groups finds where a new group could "
+         "go."),
         "Salesforce offerings and group bookings in the latest data. Nothing here changes Salesforce."),
     "conflicts": Help(
         "Which conflicts are yours to decide, what each one is, and the best way to fix it.",
         ("Pick a kind above the list to narrow it. The line over it says how many are yours to decide and whom the "
          "rest wait on.",
          "Open a conflict to see the clash drawn and the ways to fix it: Assign and publish puts a fix in place now, "
-         "Save as a draft keeps it for Assignments.",
-         "Say I'm on it, or Fine as booked with its reason: Planned this way, They share it or The data is wrong. "
-         "Print for the meeting puts the list on paper."),
-        "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them).",
+         "Save as a draft keeps it for Assignments. Or say I'm on it, or Fine as booked with its reason: Planned "
+         "this way, They share it or The data is wrong.",
+         "Rules: each rule reads as a sentence. Where you may change its number, it sits in a box, and Roundup says "
+         "what it would flag this week before you save; Reset to NAC's number puts it back."),
+        "Roundup's checks of the schedule against NAC's scheduling rules (the Rules tab lists them). Holds are on "
+        "Program schedules, Groups & Military, Holds, and Does it match? is on each program's page.",
         question="What must be fixed, and how?"),
     "staff": Help(
         "Who is over their weekly hours or short of days off, and who has hours to spare.",
-        ("Pick the week.",
-         "Look at the people marked Flagged and why.",
-         "Tick a person to see their week."),
+        ("Read the answer line first: who is over their hours, works 6 days in a row or has no usual week on file.",
+         "Each row has an hours bar against the person's limit (over it, a clock and Over hours) and Their week, "
+         "which opens Someone's schedule.",
+         "Program managers and Leadership choose what staff see on their Home: two switches per program, each "
+         "saved at once."),
         "Time on the shared calendars, plus setup and takedown. Not timesheets or payroll.",
         question="Who is over their hours?"),
     "resources": Help(
-        "Whether a vehicle, room or lodge room is free, and what is double-booked.",
-        ("Pick the dates and what to show.",
-         "A gap in a row (or a time not listed) is free time.",
-         "Fix anything double-booked: its details show both bookings."),
-        "Bookings on the shared Outlook calendars and in Salesforce.",
-        question="Is it free?"),
+        "What to fix first among vehicles, rooms and lodge rooms, whether one is free, and the day by hour.",
+        ("Fix what is double-booked or in a closed room: Find another vehicle or room.",
+         "Ask Is it free? for a time: one sentence answers it.",
+         "See the day by hour: grey is in use, dashed is double-booked, hatched is closed."),
+        "Bookings on the shared Outlook calendars and in Salesforce, plus changes made in Roundup."),
     "health": Help(
         "How fresh each source is, and what Roundup can and can't see.",
         ("Check each source's time.",

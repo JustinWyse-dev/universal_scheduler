@@ -450,11 +450,12 @@ def grid_cells(result: pd.DataFrame, columns: list[tuple[str, str]], *, many: bo
 
 
 def grid_html(rows: pd.DataFrame, *, key: str, size: int | None = None, booking_type: str = "day group",
-              code: str | None = None, closed: dict | None = None) -> str:
+              code: str | None = None, closed: dict | None = None, blocked: dict | None = None) -> str:
     """Find a time's grid as an HTML table, with no clicks: a row per day, a column per time block, each cell its
     mark and word (cell_words). For Sales' Open times for groups, so both pages draw one picture. `rows` are
     find_availability's (with `code` for several programs, or give `code`; a `started` column marks today's blocks
-    that have begun); `key` names the table for a screen reader and its CSS class."""
+    that have begun); `key` names the table for a screen reader and its CSS class; `blocked` is rule_words' (what
+    else keeps a block from being booked: "Block full", "Room in use"), as Booking passes it."""
     if rows is None or rows.empty:
         return ""
     rows = rows.copy()
@@ -469,7 +470,7 @@ def grid_html(rows: pd.DataFrame, *, key: str, size: int | None = None, booking_
         columns = _columns(codes, booking_type, many)
     else:  # programs Roundup doesn't know: the blocks the rows have, in time order
         columns = [(b, b) for b in dict.fromkeys(rows.sort_values("start")["block"])]
-    cells = grid_cells(rows, columns, many=many, size=size, closed=closed)
+    cells = grid_cells(rows, columns, many=many, size=size, closed=closed, blocked=blocked)
     slug = re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
     heads = "<th scope='col'>Day</th>" + "".join(f"<th scope='col'>{_head(h)}</th>" for _, h in columns)
     body = []
@@ -691,8 +692,10 @@ def _count_line(result: pd.DataFrame, cells: dict, asked: dict) -> None:
     n_ask = sum(r["mark"] == ASK_MARK for r in rows)
     what = "programs' time blocks" if asked["many"] else "time blocks"
     needed = int(result["staff_needed"].iloc[0])
+    counts = [f"{n_open} open", *([f"{n_ask} by request"] if n_ask else []),
+              f"{len(rows) - n_open - n_ask} not open"]
     st.caption(ui.keep_together(
-        f"{n_open} open, {n_ask} by request and {len(rows) - n_open - n_ask} not open of {len(rows)} {what}. "
+        f"{', '.join(counts[:-1])} and {counts[-1]} of {len(rows)} {what}. "
         f"{ui.plural(asked['size'], 'person', 'people')} at {words.support(asked['support'])} need "
         f"{ui.plural(needed, 'staff member', 'staff')} (one for every {C.SUPPORT_RATIO[asked['support']]}, still "
         "to be confirmed)."))

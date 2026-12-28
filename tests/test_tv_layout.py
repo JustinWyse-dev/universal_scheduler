@@ -260,6 +260,20 @@ def test_the_chooser_opens_each_board_and_shows_its_full_address(monkeypatch):
             "https://roundup.example.org/?board=tv&programs=equestrian,rec") in some.drawn
 
 
+def test_view_as_display_shows_the_chooser_under_view_as(monkeypatch):
+    """View as: Display (TV board) shows the board, and under View as the chooser: a button for each board and both
+    addresses to copy (no more address pieces to type)."""
+    from .test_pages import errors, run_page
+    at = run_page(monkeypatch, "home", C.DISPLAY_ROLE)
+    assert errors(at) == []
+    buttons = [b.proto.label for b in at.sidebar.get("link_button")]
+    assert buttons == [tv_view.LOBBY_BUTTON, tv_view.SKI_BUTTON]
+    codes = [c.value for c in at.sidebar.code]
+    assert len(codes) == 2 and codes[0].endswith("?board=tv") and codes[1].endswith("?board=ski-tv")
+    assert tv_view.CHOOSER_TIP in [c.value for c in at.sidebar.caption]
+    assert "`?board=tv`" not in " ".join(c.value for c in at.sidebar.caption)
+
+
 def test_with_no_address_from_streamlit_the_chooser_uses_the_host_it_was_opened_at(monkeypatch):
     fake = _FakeSt("", [])
     fake.context = SimpleNamespace(url="", headers={"host": "localhost:9971"})

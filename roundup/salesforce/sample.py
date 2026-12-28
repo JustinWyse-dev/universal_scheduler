@@ -208,7 +208,7 @@ def write_fixtures(csv_folder: Path, out_folder: Path, mapping: Mapping, as_of: 
                             mapping.source("volunteer_signups").count_by: oid,
                             "n": int(float(row.get("volunteers_filled") or 0))})
 
-    # What GoMeddo knows that the sheet doesn't, so "Sheet and GoMeddo" has something to show: a lesson that
+    # What GoMeddo knows that the sheet doesn't, so "Does it match?" has something to show: a lesson that
     # runs 15 minutes longer in GoMeddo, an open slot with no rider and an hour the arena is blocked.
     if len(eq) > 4:
         moved = eq[4]

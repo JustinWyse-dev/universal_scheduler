@@ -485,10 +485,44 @@ class Context:
         return worst, any(i in self.conflict_ids for i in ids)
 
     @cached_property
+    def ski_half_days(self) -> tuple[dict, frozenset]:
+        """The ski sheet's lessons by day and half day (skisync.half_day_table), worked out once a page: a
+        Salesforce ski lesson offering's status (statuses) and Sales' staffing both read it."""
+        evs = self.snap.events
+        return skisync.half_day_table(evs[evs["source"] == "ski_schedule"] if not evs.empty else evs)
+
+    def _ski_offerings(self, own: dict[str, readiness.Status]) -> dict[str, readiness.Status]:
+        """A Salesforce ski lesson offering's status from the ski sheet's lessons that half day (Salesforce never
+        lists a ski instructor; skisync.half_day_lessons), in place of Staffing unknown, so Details, the Calendar's
+        ski sign-ups and Sales say the same: Ready when every lesson then has an instructor, No instructor when one
+        has none (no rule id: the sheet says who teaches, so nothing offers to put someone on the offering).
+        Staffing unknown stays when the sheet has no lessons then or doesn't reach that day."""
+        evs = self.snap.events
+        if evs.empty:
+            return {}
+        out = {}
+        for ev in evs[(evs["source"] == "portal") & (evs["department"] == skisync.SKI_DEPARTMENT)].to_dict("records"):
+            was = own.get(ev["event_id"])
+            if was is None or was.key != readiness.UNKNOWN or not was.applies or not skisync.is_lesson_offering(ev):
+                continue
+            found = skisync.half_day_lessons(ev, evs, table=self.ski_half_days)
+            word = skisync.staffing_of(found)
+            if word == "unknown":
+                continue
+            why = skisync.half_day_why(found, skisync.key_for(ev)[1])
+            out[ev["event_id"]] = (
+                readiness.Status(readiness.READY, readiness.WORDS[readiness.READY], why) if word == "ready" else
+                readiness.Status(readiness.NO_INSTRUCTOR, readiness.WORDS[readiness.NO_INSTRUCTOR], why,
+                                 count=found[1]))
+        return out
+
+    @cached_property
     def statuses(self) -> dict[str, readiness.Status]:
         """event_id -> readiness status (roundup/readiness.py), the same on every page. A row that folds a
-        Salesforce twin in shows the more cautious status of the two (twins.cautious)."""
+        Salesforce twin in shows the more cautious status of the two (twins.cautious); a Salesforce ski lesson
+        offering, the ski sheet's lessons that half day (_ski_offerings)."""
         own = readiness.statuses(self.snap.events, self.volunteer_ids)
+        own.update(self._ski_offerings(own))
         out = dict(own)
         for kept, hidden in self.twin_pairs.items():
             if kept in own:
@@ -949,12 +983,10 @@ def _sidebar_view(staff: pd.DataFrame, mode: str, soon=frozenset()) -> View:
             view.staff_id, view.staff_name = sid, dict(zip(vols["staff_id"], vols["name"]))[sid]
             view.hide_name = not named
     elif role == C.DISPLAY_ROLE:
-        # Short pieces of address, each kept on one line (stCaptionContainer code in the sidebar's CSS), so none
-        # is wider than the sidebar at extra-large text: a long one broke inside a word.
-        st.caption("Shows the TV board for every program. On a TV itself, add `?board=tv` to the address for the "
-                   "lobby board (every program; no menus, nothing to click), and `&programs=rec` after it for only "
-                   "some programs (names joined by commas, such as `equestrian,rec`). `?board=ski-tv` is the ski "
-                   "sheet board upstairs.")
+        # The two boards as buttons that open each in a tab of its own, with their addresses to copy for the TV
+        # (views/tv.chooser; it writes nothing).
+        from .views import tv as tv_view
+        tv_view.chooser(None)
     return view
 
 
@@ -2696,11 +2728,11 @@ MENUS: dict[str, list[tuple[str, list[str]]]] = {
     "Leadership": [("Today", ["home", "find", "calendar", "programs"]),
                    ("Fix", ["conflicts", "needs", "callout"]),
                    ("Plan", ["assign", "sales"]),
-                   ("People", ["team", "staff"])],
+                   ("People", ["team", "staff", "my"])],
     "Program manager": [("Today", ["home", "find", "programs", "calendar"]),
                         ("Fix", ["conflicts", "needs", "callout"]),
                         ("Plan", ["assign", "availability"]),
-                        ("People", ["team", "staff"])],
+                        ("People", ["team", "staff", "my"])],
     "Staff member": [("Today", ["home", "find", "my", "calendar", "programs", "ski-instructor"]),
                      ("Plan", ["my-availability"])],
     "Volunteer": [("Today", ["home", "find", "my", "programs"]),
@@ -2708,9 +2740,10 @@ MENUS: dict[str, list[tuple[str, list[str]]]] = {
     "Volunteer team": [("Today", ["home", "find", "programs", "calendar"]),
                        ("Fix", ["needs"]),
                        ("Plan", ["prepare"]),
-                       ("People", ["team"])],
-    "Lodge & operations": [("Today", ["home", "find", "resources", "programs", "calendar"]),
-                           ("Fix", ["conflicts"])],
+                       ("People", ["team", "my"])],
+    # Vehicles & rooms leads Fix: its To fix this week is Lodge & operations' own work (Wave 20).
+    "Lodge & operations": [("Today", ["home", "find", "programs", "calendar"]),
+                           ("Fix", ["resources", "conflicts"])],
     "Group reservations": [("Today", ["home", "find", "programs", "calendar"]),
                            ("Plan", ["availability", "sales"])],
 }
@@ -2725,13 +2758,16 @@ MENU_HIDE = {
 }
 MORE_ORDER = ["home", "find", "calendar", "programs", "ski-instructor", "my", "my-availability", "needs", "callout",
               "assign", "team", "availability", "sales", "conflicts", "staff", "resources", "prepare", "health"]
+# Left out of a planner's menu, though its address still opens: Someone's availability is a tab of Someone's schedule
+# (Wave 18; /my-availability?person= opens it there, views/my_availability.render).
+PLANNER_LEAVE_OUT = {"my-availability"}
 
 
 def menu_for(role: str) -> tuple[list[tuple[str, list[str]]], list[str]]:
     """(sections, more): the role's own menu and the other pages, in a steady order."""
     sections = MENUS.get(role, MENUS["Leadership"])
     shown = {k for _, keys in sections for k in keys}
-    hide = MENU_HIDE.get(role, set())
+    hide = MENU_HIDE.get(role, set()) | (PLANNER_LEAVE_OUT if role_plans(role) else set())
     return sections, [k for k in MORE_ORDER if k not in shown and k not in hide]
 
 
@@ -4106,6 +4142,22 @@ def decision_row(words_html: str, key: str):
     words.markdown(words_html, unsafe_allow_html=True)
     return acts.container(horizontal=True, gap="small", vertical_alignment="center", horizontal_alignment="right",
                           key=f"rb_decide_{key}")
+
+
+def field_width(px: int):
+    """A field's width in a row of fields (field_row): `px` at the default text size, grown with the text
+    (text_scale), so a picked choice, which can't wrap, shows whole; the whole width on a phone."""
+    return "stretch" if is_phone() else round(px * text_scale())
+
+
+def field_row(key: str, *, outer: bool = False):
+    """A row of fields that wraps onto another line where it is too narrow, never cutting a field (each as wide as
+    field_width makes it). The outer row (`outer=True`) takes the page's width; a row inside it is as wide as its
+    fields and wraps as one piece (From and To stay together). On a phone, one field a line."""
+    if is_phone():
+        return st.container(key=key)
+    return st.container(key=key, horizontal=True, gap="small", vertical_alignment="bottom",
+                        width="stretch" if outer else "content")
 
 
 def _heading(level: int, text: str, style: str) -> None:

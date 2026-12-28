@@ -256,7 +256,7 @@ def spot_rows(ctx: ui.Context, spots: pd.DataFrame) -> pd.DataFrame:
         return spots.assign(kind=pd.Series(dtype=str), staffing=pd.Series(dtype=str))
     sheet = ctx.snap.events[ctx.snap.events["source"] == "ski_schedule"]
     ski = (spots["department"] == skisync.SKI_DEPARTMENT).any()  # the sheet worked out once, if needed
-    table = skisync.half_day_table(sheet) if ski else None
+    table = ctx.ski_half_days if ski else None  # the sheet worked out once a page (the Context's statuses read it)
     found = [staffing(ctx, ev, sheet, table) for ev in spots.to_dict("records")]
     return spots.assign(kind=[k for k, _w in found], staffing=[w for _k, w in found])
 
@@ -432,13 +432,18 @@ def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
     st.caption(f"Time blocks where a new group could go ({words_mod.kind(GROUP_KIND).lower()}): staff, rooms and "
                "equipment checked the same way as on Booking. It only suggests times; nothing is booked.")
     codes = list(C.PROGRAMS)
-    # The support level gets the room for its words ("Level II · some support") with extra-large text too.
-    c = st.columns([2, 1, 2]) if not ui.is_phone() else (st.container(), st.container(), st.container())
-    code = c[0].selectbox("Program", codes, index=codes.index("IC") if "IC" in codes else 0, key="sales_gt_prog",
-                          format_func=lambda k: f"{C.PROGRAMS[k]['name']} ({k})")
-    size = c[1].number_input("Group size", min_value=1, max_value=200, value=10, step=1, key="sales_gt_size")
-    support = c[2].selectbox("Support level", C.SUPPORT_LEVELS, index=min(1, len(C.SUPPORT_LEVELS) - 1),
-                             key="sales_gt_support", format_func=words_mod.support)
+    # Each field as wide as its words need at the text size (a picked choice can't wrap: "Level III · one-to-one
+    # support" whole), the row wrapping onto a second line where it is too narrow; on a phone each takes the whole
+    # width. A program by its name, as Booking says it (availability._choice_label), never its code.
+    wide, box = ui.field_width, ui.field_row
+    with box("sales_gt_row", outer=True):
+        with box("sales_gt_group"):
+            code = st.selectbox("Program", codes, index=codes.index("IC") if "IC" in codes else 0,
+                                key="sales_gt_prog", format_func=availability._choice_label, width=wide(270))
+            size = st.number_input("Group size", min_value=1, max_value=200, value=10, step=1,
+                                   key="sales_gt_size", width=wide(125))
+        support = st.selectbox("Support level", C.SUPPORT_LEVELS, index=min(1, len(C.SUPPORT_LEVELS) - 1),
+                               key="sales_gt_support", format_func=words_mod.support, width=wide(320))
     lo, hi = ui.covered_dates(ctx)
     first, last = max(today, lo), min(today + timedelta(days=days - 1), hi)
     if first > last:
@@ -457,14 +462,18 @@ def _group_times(ctx: ui.Context, today, days: int, now: pd.Timestamp) -> None:
         return
     days = sorted(set(found["date"]))
     closed = rules.closed_days(days[0], days[-1], booking_type=GROUP_KIND)
+    # Why a block can't take the group, in Booking's own words ("Block full", "Room in use"), so both grids agree.
+    blocked = availability._rule_words(ctx.snap.mode, data.snapshot_stamp(ctx.snap.mode), key, first, last, code,
+                                       int(size), GROUP_KIND, catalog.overrides_key(), _snap=snap)
     # The count is the grid's own ✓ cells (a block open in the rules but full for this group says Full there).
-    marks = [availability.cell_words(r, size=int(size), closed=closed)[0]
+    marks = [availability.cell_words(r, size=int(size), closed=closed,
+                                     blocked=blocked.get((r["date"], r["block"]), ""))[0]
              for r in found.assign(code=code).to_dict("records")]
     n_open = marks.count(availability.OPEN_MARK)
     st.caption(f"{ui.plural(n_open, 'open block')} for {C.PROGRAMS[code]['name']} in these days. ✓ open, "
                "? by request; any other block says why it can't take the group, and Booking → Find a time says more.")
     st.html(availability.GRID_CSS)  # the grid's own look: open, by request, not open, grey
     st.markdown(availability.grid_html(found, key="Open times for groups", size=int(size), booking_type=GROUP_KIND,
-                                       code=code, closed=closed), unsafe_allow_html=True)
+                                       code=code, closed=closed, blocked=blocked), unsafe_allow_html=True)
     if "availability" in ui.PAGES:
         st.page_link(ui.PAGES["availability"], label="Plan a group on Booking", icon=":material/event_available:")

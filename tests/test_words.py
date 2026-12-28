@@ -263,8 +263,8 @@ def test_vehicles_and_rooms_shows_a_closure_as_closed_never_as_a_booking(monkeyp
     assert sorted(shut["Event"]) == ["CLOSED - MPR2: floor refinishing", "Unavailable: MPR2, MPR3",
                                      "Unavailable: MPR2, MPR3"]  # one bar for each room the school's row closes
     assert list(table.loc[table["Event"] == "AR - R.R.", "Booking"]) == [resources.IN_CLOSED]
-    [booked] = [m for m in at.main.metric if m.label == "Bookings"]
-    assert int(booked.value) == len(table) - len(shut)
+    [said] = [c.value for c in at.main.caption if " from " in c.value and "booking" in c.value]
+    assert said.startswith(f"{len(table) - len(shut)} booking")
 
 
 # ---------------------------------------------------------------------------

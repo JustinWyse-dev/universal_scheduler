@@ -197,11 +197,11 @@ first command once for each volunteer sheet (front of house, then back of house)
 **To:** Groups & Military and Adventure.
 
 > Please send the owner a copy of the Big Picture planning workbook, as Excel, and say where the team keeps
-> the live one. The **Plan vs reserved** tab on Roundup's Groups & Military page compares that plan with
-> what's reserved in GoMeddo and Salesforce; with real data it is empty, because Roundup has never seen the
-> workbook and its layout isn't confirmed. Roundup keeps only group names, dates, head counts and room
-> counts, never a person's name, a contact or a note. To check: once the owner has read it in, Plan vs
-> reserved lists the team's groups.
+> the live one. The bottom rows of **Rooms by night** on Roundup's Groups & Military page compare that plan
+> with what's reserved in GoMeddo and Salesforce; with real data they are empty, because Roundup has never
+> seen the workbook and its layout isn't confirmed. Roundup keeps only group names, dates, head counts and
+> room counts, never a person's name, a contact or a note. To check: once the owner has read it in, Rooms by
+> night lists the team's groups against the plan.
 
 **Then (owner):** check the layout against `roundup/sources/bigpicture.py` with the team, then:
 

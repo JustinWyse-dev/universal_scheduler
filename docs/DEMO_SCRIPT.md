@@ -246,7 +246,15 @@ https://nac-roundup-demo.streamlit.app/?as=leadership
 - If there's time, open **Conflicts** from the menu: the list by kind on the left (People on two bookings, Too
   many in one time block, Rooms and vehicles, …), the one picked on the right with its clash drawn, **Ways to fix
   it**, **I'm on it** and **Fine as booked** (Planned this way, They share it or The data is wrong). **Print for the
-  meeting** gives a page with each conflict on one line.
+  meeting** gives a page with each conflict on one line. Holds and requests are on Groups & Military's **Holds**,
+  and Does it match? is on each program's own page.
+- If there's time, as Lodge & operations (https://nac-roundup-demo.streamlit.app/resources?as=lodge): **Vehicles &
+  rooms** opens on **To fix this week**, each double-booked van or room with its clash drawn and **Find another
+  vehicle** (or room). The pop-up, **Another room or vehicle**, lists the free ones best first (the same kind, then
+  seats), and **Move it to …** saves at once, with **Undo**: Lodge & operations moves rooms and vehicles itself, never
+  a person or a time. As Group reservations (https://nac-roundup-demo.streamlit.app/programs?as=groups), **Groups &
+  Military** opens on **Holds**: the next 60 days' holds and requests, most urgent first, each "◐ On hold … · starts
+  in …" with its next step; two holds on one room are a check (ⓘ), not a conflict.
 - Colors say one thing each: red is a lesson with no instructor, orange only ever means something needs
   people, a conflict has its own dashed outline, and today and what's due are navy.
 - If there's time, open the lobby board, https://nac-roundup-demo.streamlit.app/?board=tv, in another tab.
@@ -265,32 +273,35 @@ manager would: what Leadership assigns or approves takes effect at once, with no
 (the shift is this Thursday's, so it is "Tomorrow" on the board) and keep two tabs or windows side by side:
 the TV board and the person using Roundup.
 
-**The lobby board.** Open https://nac-roundup-demo.streamlit.app/?board=tv and leave it open: it refreshes
-itself every 15 seconds and compares each refresh with the last, as a TV on the wall does. Today it shows
-every program's lessons (30 lessons and 1 training, on 5 pages that turn by themselves), each program, resort and
-title in words, and **Shifts to pick up**: "28 shifts in the next 7 days · 4 soonest shown", "Can you help? Ask the
-volunteer team or a program manager." A lesson today with no instructor would get a red band above the lessons;
-this Wednesday every lesson has one. The band leaves out what today's lessons already show: a booking on today's
-board that someone fills says "↻ Just updated" on its own row instead.
+**The lobby board.** Open https://nac-roundup-demo.streamlit.app/?board=tv and leave it open (or, under **View
+as**, pick **Display (TV board)**: **Open the lobby board** and **Open the ski board** open each in a tab of its own,
+with their addresses to copy for the TV). It refreshes itself every 15 seconds and compares each refresh with the
+last, as a TV on the wall does. Today it shows every program's lessons, at most 3 pages that turn by themselves, the
+last page ending with a line that counts what didn't fit ("Later today: … more lessons"); every row is two lines,
+each program, resort and title in words, and **Shifts to pick up**: "28 shifts in the next 7 days · 4 soonest
+shown", "Can you help? Ask the volunteer team or a program manager." A lesson today with no instructor would get
+a red band above the lessons; this Wednesday every lesson has one. The band leaves out what today's lessons already
+show: a booking on today's board that someone fills says "↻ Just updated" on its own row instead.
 
 1. **Ask, then approve.** As an Equestrian program manager, ask the volunteer team to offer a spot; then as the
    volunteer team, approve it on Home. A program manager's (or Leadership's) offer of volunteer spots always
    waits for the volunteer team, who decide what goes out to volunteers.
-   - https://nac-roundup-demo.streamlit.app/needs?as=manager&programs=equestrian. Open the **Volunteers** tab
-     (18 spots to fill, 11 bookings need volunteers, 10 spots within 3 days). Under the table, in **Ask the
-     volunteer team to offer a spot**, pick the day, **Thu Dec 24**, then "4:00 PM–4:50 PM · Private lesson · L.N.",
-     and click **Ask the volunteer team**. In the pop-up, click **Ask the volunteer team to offer it**: "Asked the
-     volunteer team to offer it. It's on their Home now; they decide whether it goes out." Close it. Nothing
-     reaches volunteers yet, and the program manager's Home lists it under **Shifts you offered**, under To do:
-     "Asked · waiting for the volunteer team".
+   - https://nac-roundup-demo.streamlit.app/needs?as=manager&programs=equestrian. Open the **Volunteers** tab:
+     **How soon** opens on Today and Tomorrow, then a row for each spot still short, by day, with its seats, where it
+     stands and your next step. Under **Thu Dec 24**, the row "4:00 PM–4:50 PM · Private lesson · L.N." has **Ask the
+     volunteer team**. In the pop-up, click **Ask the volunteer team to offer it**: "Asked the volunteer team to
+     offer it. It's on their Home now; they decide whether it goes out." Close it: the row says who asked, with
+     **Withdraw the ask**. Nothing reaches volunteers yet, and the program manager's Home lists it under **Shifts
+     you offered**, under To do: "Asked · waiting for the volunteer team".
    - As the volunteer team: https://nac-roundup-demo.streamlit.app/?as=volunteers. Home opens on **Urgent spots
      to offer (5)**, "10 spots on 5 bookings", by day: the lesson, under **Tomorrow**, says "Asked by a program
      manager" (the soonest five are on Home, the rest on Open needs). Under it, **Volunteer coverage** counts every
      spot still short in the next 14 days ("47 spots on 11 bookings and 28 ski shifts") and opens on **Today** and
      **Tomorrow**: a row per booking or ski shift with its seats and the next step (**Offer it**; "Asked: see Urgent
      spots to offer" on this one, whose **Approve** is up there; "Change it on the ski sheet" for a ski shift).
-     Click **Approve**: "Offered to 14 volunteers: Private lesson · L.N., …. It's at the top of their Home now; the
-     first to confirm gets it.", and its row on the board says "Offered". The same yes is **Offer it to 14
+     Click **Approve: offer to 14 volunteers** (Approve says how many it goes to): "Offered to 14 volunteers:
+     Private lesson · L.N., …. It's at the top of their Home now; the first to confirm gets it.", and its row on the
+     board says "Offered". The same yes is **Offer it to 14
      volunteers** in the spot's pop-up on Open needs.
 2. **The board.** Within 15 seconds the lesson in **Shifts to pick up** carries "! Needs 1 volunteer", "Offered
    on Home" and "↻ Just updated", then "Tomorrow 4:00 PM Private lesson", on three lines, whole. It never says to
@@ -306,9 +317,10 @@ board that someone fills says "↻ Just updated" on its own row instead.
 4. **The board again.** Within 15 seconds: "✓ Just filled: Private lesson, Tomorrow 4:00 PM", never by whom,
    and the band counts one fewer (27 shifts).
 5. **The ski board.** Open https://nac-roundup-demo.streamlit.app/?board=ski-tv in a second TV tab: Ski &
-   Snowboard's lessons today on 2 pages, under a red band of the days that need an instructor, each resort by name
-   (**Thu Dec 24 · 3 lessons need an instructor · AM 1, PM 2 · Canyons 1**, then **Fri Dec 25 · 2 lessons need an
-   instructor · AM 1, PM 1**), and a quieter line of the days with lessons requested. As Leadership, open **Open
+   Snowboard's lessons today as a lineup, grouped by start time and meeting place, the ones with no instructor
+   first, under a red band of the days that need an instructor, each resort by name (**Thu Dec 24 · 3 lessons need
+   an instructor · AM 1, PM 2 · Canyons 1**, then **Fri Dec 25 · 2 lessons need an instructor · AM 1, PM 1**), and a
+   quieter line, **Lessons requested (waitlist):**, of the days with lessons requested. As Leadership, open **Open
    needs** (https://nac-roundup-demo.streamlit.app/needs?as=leadership): **What needs people** groups the needs
    by program, and a program with many folds to one line, "Ski & Snowboard · 24 need an instructor · Show". Click
    **Show**, then **Assign** on the card "Ski lesson · B.H., Fri Dec 25, 9:00 AM–11:30 AM": the pop-up, **Fill this
@@ -331,6 +343,11 @@ board that someone fills says "↻ Just updated" on its own row instead.
    who's with them), **This week** (a button a day with its hours, and **Confirm all**), **Could you take one?**
    (open shifts in their program they're free for, each with **I can take this**) and To do, with only what the
    page doesn't already show: one row a day to confirm ("Confirm Wed Dec 30: your shift and 1 lesson").
+7. If there's time, as the volunteer team, **Prepare files** (https://nac-roundup-demo.streamlit.app/prepare?as=volunteers)
+   opens on the volunteer occurrences file for HandsOn Connect. Its check is a review, "Ready … · Needs a look …",
+   one line per problem with its day and who decides; **Leave … out** builds the file again without that day (**Put
+   it back** undoes it), so one day's conflict never holds up the rest. Roundup only makes the file: a person checks
+   it and uploads it.
 
 Say: Everyone signs in and sees their own To do. A shift offered in Roundup reaches the right people, the
 first to confirm gets it, and the board on the wall says so without naming anyone.

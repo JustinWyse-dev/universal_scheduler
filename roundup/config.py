@@ -265,6 +265,10 @@ OFFSITE_LOCATIONS = ("Offsite", "Moab")
 # Vehicle attendee mailboxes look like B05, V12, TR03, C02, S02 (bus, van, trailer, car, Suburban).
 VEHICLE_PATTERN = r"^(B|V|TR|C|S)\d{1,3}$"
 VEHICLE_KINDS = {"B": "Bus", "V": "Van", "TR": "Trailer", "C": "Car", "S": "Suburban"}
+# Seats by a vehicle's kind (the words of VEHICLE_KINDS), for the order Vehicles & rooms, Fill this booking and the
+# Assign form offer vehicles in (roundup/places.py). TO CONFIRM with Lodge & operations: no source lists a vehicle's
+# seats, so these are placeholders. A trailer carries no one.
+VEHICLE_SEATS = {"Van": 12, "Bus": 24, "Suburban": 7, "Car": 4, "Trailer": 0}
 
 # Placeholders until real data exists for them.
 PLACEHOLDER_RESOURCES = [

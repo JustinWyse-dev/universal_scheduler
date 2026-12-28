@@ -432,7 +432,19 @@ def person_view(ctx: ui.Context, person: dict) -> None:
         _history(ctx, person)
 
 
+def to_their_schedule(ctx: ui.Context) -> bool:
+    """A planner's /my-availability?person=<staff id> opens Someone's schedule on its Availability tab (Wave 18:
+    Someone's availability is a tab there now). True when it went."""
+    sid = str(st.query_params.get("person") or "")
+    if not sid or ctx.view.role in OWN_ROLES or not ui.role_plans(ctx.view.role) or ui.PAGES.get("my") is None:
+        return False
+    st.switch_page(ui.PAGES["my"], query_params={"person": sid, "tab": "availability"})
+    return True
+
+
 def render(ctx: ui.Context) -> None:
+    if to_their_schedule(ctx):
+        return
     assign.show_done()
     head = st.container()
     person = _person(ctx)

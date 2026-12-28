@@ -334,3 +334,83 @@ def test_coverage_starts_on_this_weeks_monday_and_by_person_holds_the_weekly_hou
     assert html.escape(ui.keep_together(name)) in grids[0] and "On file" in grids[0]
     assert any(f"of {len(inside)}" in plain(c.value) and "weekly hours on file" in plain(c.value)
                for c in at.caption)
+
+
+# ---------------------------------------------------------------------------
+# Wave 18, L9: Home's To approve says what a yes does, approves the clear ones at once and finds cover in place
+# ---------------------------------------------------------------------------
+def _alone_on_a_lesson(staff: pd.DataFrame) -> tuple[str, str, str]:
+    """(program, staff id, event id): a lesson still to come that only one staff member teaches, in a program none of
+    the seed's waiting rows belong to (so its time off is among the first To approve lists), from the sample."""
+    seed = planning.Plans.from_store(Store.open("sample"))
+    waiting = {r["staff_id"] for k in avail.APPROVALS for _, r in avail.pending(seed)[k]}
+    busy = set(staff.loc[staff["staff_id"].isin(waiting), "department"])
+    workers = staff[staff["role"] != "volunteer"].set_index("staff_id")
+    snap = data.load_snapshot("sample")
+    evs = snap.events[(snap.events["start"] > pd.Timestamp(NOW))
+                      & (snap.events["start"] < pd.Timestamp(NOW) + pd.Timedelta(days=7))
+                      & ~snap.events["all_day"].astype(bool)
+                      & snap.events["event_type"].isin(C.PROGRAM_EVENT_TYPES)
+                      & (snap.events["status"] != "cancelled")
+                      & snap.events["staff"].apply(lambda s: len(s) == 1)].sort_values("start")
+    for e in evs.to_dict("records"):
+        sid = str(e["staff"][0])
+        if sid not in workers.index:
+            continue
+        dept = str(workers.loc[sid, "department"])
+        if dept in C.DEPARTMENTS and dept not in (C.UNASSIGNED, "Volunteers") and dept not in busy:
+            return dept, sid, str(e["event_id"])
+    raise AssertionError("no lesson only one person teaches in a quiet program in the sample")
+
+
+def run_home(monkeypatch, role: str, programs: list[str]) -> AppTest:
+    monkeypatch.setenv("ROUNDUP_TEST_PAGE", "home")
+    at = AppTest.from_file(RUNNER, default_timeout=180)
+    at.session_state["view_role"] = role
+    at.session_state[ui.MY_PROGRAMS_KEY] = programs
+    at.query_params["day"] = TODAY.isoformat()
+    at.session_state[ui.RUNS_KEY] = 1
+    at.run()
+    return at
+
+
+def test_homes_to_approve_says_what_a_yes_does_and_finds_cover_in_place(monkeypatch):
+    staff = data.load_snapshot("sample").staff
+    dept, sid, eid = _alone_on_a_lesson(staff)
+    others = [s for s in staff.loc[(staff["department"] == dept) & (staff["role"] != "volunteer"), "staff_id"]
+              if s != sid]
+    at = run_home(monkeypatch, PM, [dept])
+    assert errors(at) == []
+    db = page_store(at)
+    lesson_day = data.load_snapshot("sample").events.set_index("event_id").loc[eid, "start"].date()
+    short = ask_off(db, sid, lesson_day)  # over a lesson only they teach: not clear
+    clear = [ask_off(db, s, FAR + timedelta(days=i)) for i, s in enumerate(others[:2])]  # far ahead: clear
+    at.run()
+    assert errors(at) == []
+    rows = [plain(m.value) for m in at.markdown if "rb-appr-head" in m.value]
+    assert rows and all(("Fine to approve: nothing else needs them" in r) != ("Approve, then find cover" in r)
+                        for r in rows)
+    assert any("Approve, then find cover" in r and "without an instructor" in r for r in rows)
+    assert not [r for r in rows if "reason" in r.lower()]
+    n = avail.to_approve(avail.waiting(planning.Plans.from_store(db), staff, [dept]))
+    assert any(f"To approve ({n})" in plain(m.value) for m in at.markdown)  # the menu's one count, unchanged
+    if len(clear) == 2:
+        bulk = at.button(key="home_ap_clear_home")
+        assert bulk.label == "Approve the 2 that are clear"
+        bulk.click().run()
+        assert errors(at) == []
+        assert [db.get("availability_exceptions", i)["status"] for i in clear] == ["approved", "approved"]
+        assert db.get("availability_exceptions", short)["status"] == "proposed"
+    ok = at.button(key=ui.wkey("home_ap_ok", "home", "availability_exceptions", short))
+    ok.click().run()
+    assert errors(at) == []
+    assert db.get("availability_exceptions", short)["status"] == "approved"
+    said = [plain(m.value) for m in at.markdown if "rb-done" in m.value]
+    assert any(s.startswith("Approved: ") for s in said)
+    cover = [b for b in at.button if str(b.label).replace("\u00a0", " ").startswith("Find cover: ")]
+    assert cover, "a yes that leaves the lesson short offers Find cover in place"
+    cover[0].click().run()
+    assert errors(at) == []
+    opened = at.session_state["_rb_assign"]["event_id"]  # Fill this booking, over Home
+    evs = data.load_snapshot("sample").events.set_index("event_id")
+    assert opened == eid or (sid in list(evs.loc[opened, "staff"]) and evs.loc[opened, "start"].date() == lesson_day)

@@ -21,8 +21,8 @@ import streamlit as st
 from .. import config as C
 from .. import data
 from .. import needs as needs_mod
-from .. import avail, icons, offers, planning, rules, todo, ui
-from ..store import (ASSIGN_KINDS, DRAFT, DUTY_KINDS, HORSE_REASONS, PUBLISHED, QUIET_TABLES, SELF_APPROVED,
+from .. import avail, icons, offers, places, planning, rules, todo, ui
+from ..store import (ASSIGN_KINDS, DRAFT, DUTY_KINDS, PUBLISHED, QUIET_TABLES, SELF_APPROVED,
                      NotAllowed)
 from .. import store as rstore
 from . import offer as offer_view
@@ -334,10 +334,12 @@ def _horse_lessons(ctx: ui.Context, day: date, names: set[str]) -> dict[str, int
 
 def _resource_options(ctx: ui.Context, ev, kind: str, instead: str = "") -> tuple[list[str], dict[str, str]]:
     """The picker for a horse, a room or a vehicle, free ones first. A horse says that day's lessons against its
-    daily limit ("Bramble · 2 lessons that day, at most 4"), the ones under it first, then the fewest lessons. A
-    vehicle of the kind it replaces (`instead`), or of the kind already on the trip, comes first, with its seats
-    where the resource list has them; a trailer only in place of a trailer or beside a vehicle that carries the
-    people: never a trip's only vehicle."""
+    daily limit ("Bramble · 2 lessons that day, at most 4"), the ones under it first, then the fewest lessons; a horse
+    out of work that day (planning.horse_out: retired, resting, the farrier or the vet) is never offered. A room
+    or a vehicle comes in places' one order, with its why (places.rank_rooms, rank_vehicles: the rooms this program
+    uses most first, never a lodge room for anything but a lodge stay nor a room only meetings use for a program; the
+    kind it replaces, `instead`, or the kind already on the trip first, then seats), the ones booked then after it.
+    A trailer only in place of a trailer or beside a vehicle that carries the people: never a trip's only vehicle."""
     day = pd.Timestamp(ev["start"]).date()
     res = ctx.snap.resources
     if kind == "horse":
@@ -349,35 +351,32 @@ def _resource_options(ctx: ui.Context, ev, kind: str, instead: str = "") -> tupl
             h = r["name"]
             if h in ev["equipment"]:
                 continue
-            out = planning.horse_out(ctx.plans, h, day)
+            if planning.horse_out(ctx.plans, h, day):
+                continue  # out of work that day: never offered for a lesson (marked on Equestrian's Horses tab)
             n, most = lessons.get(h, 0), r.get("daily_limit")
             most = int(most) if most is not None and pd.notna(most) and int(most) > 0 else None
             load = ui.plural(n, "lesson") + " that day" + (f", at most {most}" if most else "")
-            labels[h] = " · ".join(x for x in (h, f"out: {out.lower()}" if out else load,
-                                              "booked then" if h in busy and not out else "") if x)
-            keys[h] = (bool(out), h in busy, bool(most) and n + 1 > most, n, h)
+            labels[h] = " · ".join(x for x in (h, load, "booked then" if h in busy else "") if x)
+            keys[h] = (h in busy, bool(most) and n + 1 > most, n, h)
         return sorted(labels, key=keys.get), labels
     column, types = {"room": ("rooms", ("room", "lodge room", "area")), "vehicle": ("vehicles", ("vehicle",))}[kind]
     busy = _busy(ctx, ev, column)
     pool = res[res["resource_type"].isin(types) & ~res["resource_id"].isin(ev[column])]
+    free = [str(rid) for rid in pool["resource_id"] if rid not in busy]
     if kind == "vehicle":
+        kept = places.rank_vehicles(ev, res, free_ids=free, instead=instead)
+        left = places.left_out_vehicles(ev, res, free_ids=free, instead=instead)
         movers = [w for w in (_kind_word(ctx.resource_name(v)) for v in ev[column]) if w and w != TRAILER]
-        want = _kind_word(ctx.resource_name(instead)) if instead else (movers[0] if movers else "")
-        trailers = want == TRAILER or (not instead and bool(movers))
-        labels, keys = {}, {}
-        for r in pool.to_dict("records"):
-            rid, word = r["resource_id"], _kind_word(r["name"])
-            if word == TRAILER and not trailers:
-                continue
-            seats = r.get("seats")
-            seats = f"{int(seats)} seats" if seats is not None and pd.notna(seats) and int(seats) > 0 else ""
-            labels[rid] = " · ".join(x for x in (str(r["name"]), seats, "booked then" if rid in busy else "free") if x)
-            keys[rid] = (rid in busy, bool(want) and word != want, str(r["name"]))
-        return sorted(labels, key=keys.get), labels
-    labels = {r["resource_id"]: f"{r['name']} · {'booked then' if r['resource_id'] in busy else 'free'}"
-              for r in pool.to_dict("records")}
-    order = sorted(labels, key=lambda n: (n in busy, labels[n]))
-    return order, labels
+        if not instead and movers:  # towed beside the vehicle that carries the people
+            kept += [{**c, "why": ""} for c in left if c["why"] == places.LEFT_TRAILER and c["value"] in free]
+    else:
+        today = ui.today(ctx)
+        kept = places.rank_rooms(ev, res, ctx.snap.events, free_ids=free, instead=instead, today=today)
+        left = places.left_out_rooms(ev, res, ctx.snap.events, free_ids=free, instead=instead, today=today)
+    labels = {c["value"]: " · ".join(x for x in (c["name"], "" if c["why"] == "Free then" else c["why"], "free") if x)
+              for c in kept}
+    labels.update({c["value"]: f"{c['name']} · booked then" for c in left if c["why"] == places.LEFT_BUSY})
+    return list(labels), labels
 
 
 def on_event(ctx: ui.Context, ev, kind: str) -> list[tuple[str, str]]:
@@ -1284,143 +1283,6 @@ def _levels_section(ctx: ui.Context, people: pd.DataFrame) -> None:
         st.button("Save level", key="lvl-save", type="primary", icon=":material/save:", disabled=level == now,
                   on_click=_set_level, args=(ctx, sid, level))
         show_done("lvl")
-
-
-# ---------------------------------------------------------------------------
-# Tab: Horses
-# ---------------------------------------------------------------------------
-def _horses_tab(ctx: ui.Context, day: date) -> None:
-    roster = planning.roster(ctx.plans, ctx.snap.resources)
-    if roster.empty:
-        st.info("No horses yet: they come from the Equestrian session sheet, or add one below.")
-    else:
-        week = rules.week_start(day)
-        act = rules.active(ctx.snap.events)
-        wk = act[(act["start"].dt.date >= week) & (act["start"].dt.date <= week + timedelta(days=6))]
-        rows = []
-        for r in roster.to_dict("records"):
-            lessons = int(wk["equipment"].apply(lambda e: r["name"] in e).sum())
-            today = int(wk[wk["start"].dt.date == day]["equipment"].apply(lambda e: r["name"] in e).sum())
-            out = planning.horse_out(ctx.plans, r["name"], day)
-            nxt = ""
-            for d in range(1, 15):
-                why = planning.horse_out(ctx.plans, r["name"], day + timedelta(days=d))
-                if why and why != "Retired":
-                    nd = day + timedelta(days=d)
-                    nxt = f"{nd:%a %b} {nd.day} ({why.lower()})"
-                    break
-            rows.append({"Horse": r["name"],
-                         f"{day:%a %b} {day.day}": ("✖ Retired" if r["status"] == "retired" else
-                                                    f"⚠︎ Out ({out.lower()})" if out else f"✔︎ {ui.plural(today, 'lesson')}"),
-                         "This week": f"{lessons} of {r['weekly_limit']}" if r["weekly_limit"] else str(lessons),
-                         "Daily limit": r["daily_limit"], "Next time out": nxt})
-        st.dataframe(pd.DataFrame(rows), hide_index=True, key="horse_tbl")
-        st.caption("Limits are lessons a day and a week (still to be confirmed with the Equestrian team). Over a "
-                   "limit shows as “to check” on Conflicts; a horse booked while out, as a conflict.")
-    blocks = ctx.plans.horse_unavailable
-    if not blocks.empty:
-        blocks = blocks[blocks["last_day"].astype(str).str[:10] >= day.isoformat()].sort_values("first_day")
-    ui.section("Out of work")
-    if blocks.empty:
-        show_rest("horses-out", 0)  # the last one just put back to work
-        st.caption("No horse is marked out from today on.")
-    for n, b in enumerate(blocks.to_dict("records")):
-        show_done(f"horses-out-{n}")  # one just put back to work: said where its row was
-        first, last = date.fromisoformat(b["first_day"][:10]), date.fromisoformat(b["last_day"][:10])
-        span = f"{first:%a %b} {first.day}" + (f" – {last:%a %b} {last.day}" if last != first else "")
-        c1, c2 = st.columns([6, 1.4], vertical_alignment="center")
-        c1.markdown(f"**{ui._md(b['horse'])}** · {span} · {ui._md(b['reason'])}")
-        if ctx.can("horses"):
-            k = ui.wkey("horse-rm", b["id"], n)
-            c2.button("Back to work", key=k, type="tertiary", icon=":material/undo:", on_click=_horse_back,
-                      args=(ctx, int(b["id"]), b["horse"], span, f"horses-out-{n}"))
-            ui.name_button(k, f"Back to work: {b['horse']}, {span}")
-    if not blocks.empty:
-        show_rest("horses-out", len(blocks))
-    if not ctx.can("horses"):
-        return
-    names = list(roster["name"]) if not roster.empty else []
-    with st.expander("Mark a horse out", icon=":material/block:"):
-        if not names:
-            st.caption("Add a horse first.")
-        else:
-            c1, c2, c3, c4 = st.columns([1.3, 1, 1, 1.3])
-            horse = c1.selectbox("Horse", names, key="hout_h")
-            first = c2.date_input("From", value=day, key="hout_1", format="MM/DD/YYYY")
-            last = c3.date_input("To", value=day, min_value=first, key="hout_2", format="MM/DD/YYYY")
-            why = c4.selectbox("Why", HORSE_REASONS, key="hout_r")
-            st.button("Mark out", key="hout_go", type="primary", icon=":material/block:", on_click=_horse_out,
-                      args=(ctx, (horse, first, last, why)))
-            show_done("hout")
-    with st.expander("Add a horse, or change limits", icon=":material/edit:"):
-        c1, c2, c3, c4 = st.columns([1.5, 1, 1, 1])
-        pick = c1.selectbox("Horse", ["A new horse", *names], key="hedit_pick")
-        name = pick
-        if pick == "A new horse":
-            name = c1.text_input("Name", key="hedit_name", max_chars=40).strip()
-        d_rule, w_rule = planning.default_horse_limits()  # the rule's (Conflicts > Rules can change them)
-        daily0, weekly0 = planning.horse_limits(ctx.plans, pick) if pick != "A new horse" else (d_rule, w_rule)
-        daily = c2.number_input("Lessons a day", 1, 8, int(daily0 or d_rule), key=f"hedit_d-{pick}")
-        weekly = c3.number_input("Lessons a week", 1, 40, int(weekly0 or w_rule), key=f"hedit_w-{pick}")
-        rec = ctx.plans.horses[ctx.plans.horses["name"] == pick] if not ctx.plans.horses.empty else pd.DataFrame()
-        retired = c4.toggle("Retired", value=bool(not rec.empty and rec.iloc[0]["status"] == "retired"),
-                            key=f"hedit_r-{pick}", disabled=pick == "A new horse")
-        st.button("Save", key="hedit_go", type="primary", disabled=not name, on_click=_horse_save,
-                  args=(ctx, pick, (name, daily, weekly, retired)))
-        show_done("hedit")
-
-
-def _horse_back(ctx: ui.Context, block_id: int, horse: str, span: str, where: str) -> None:
-    """Back to work (a callback): said where its row was."""
-    try:
-        ctx.store.remove("horse_unavailable", block_id, ctx.view.role, f"{horse} back to work ({span})")
-    except NotAllowed as e:
-        note(str(e), where, ok=False)
-        return
-    note(f"{horse} is back to work.", where)
-
-
-def _horse_out(ctx: ui.Context, drawn: tuple) -> None:
-    """Mark a horse out (a callback): the choices as they are at the click; said under the button."""
-    ss = st.session_state
-    horse, first, last, why = (ss.get(k, v) for k, v in zip(("hout_h", "hout_1", "hout_2", "hout_r"), drawn))
-    try:
-        ctx.store.add("horse_unavailable", ctx.view.role, f"{horse} out {first} – {last} ({why})",
-                      horse=horse, first_day=first, last_day=last, reason=why, created_by_role=ctx.view.role)
-    except NotAllowed as e:
-        note(str(e), "hout", ok=False)
-        return
-    note(f"{horse} marked out. Any lesson booked on {horse} then shows as a conflict.", "hout")
-
-
-def _horse_save(ctx: ui.Context, pick: str, drawn: tuple) -> None:
-    """Add a horse or change its limits (a callback): the form as it is at the click; said under the button."""
-    ss = st.session_state
-    pick = ss.get("hedit_pick", pick)
-    name, daily, weekly, retired = drawn
-    if pick == "A new horse":
-        name = str(ss.get("hedit_name") or name or "").strip()
-    else:
-        name = pick
-    if not name:
-        note("Give the horse a name first.", "hedit", ok=False)
-        return
-    daily, weekly = ss.get(f"hedit_d-{pick}", daily), ss.get(f"hedit_w-{pick}", weekly)
-    retired = ss.get(f"hedit_r-{pick}", retired)
-    rec = ctx.plans.horses[ctx.plans.horses["name"] == pick] if not ctx.plans.horses.empty else pd.DataFrame()
-    status = "retired" if retired else "active"
-    try:
-        if rec.empty:
-            ctx.store.add("horses", ctx.view.role, f"Horse {name}: {daily} a day, {weekly} a week, {status}",
-                          name=name, status=status, daily_limit=int(daily), weekly_limit=int(weekly))
-        else:
-            ctx.store.update("horses", int(rec.iloc[0]["id"]), ctx.view.role,
-                             f"Horse {name}: {daily} a day, {weekly} a week, {status}",
-                             status=status, daily_limit=int(daily), weekly_limit=int(weekly))
-    except NotAllowed as e:
-        note(str(e), "hedit", ok=False)
-        return
-    note(f"Saved {name}.", "hedit")
 
 
 # ---------------------------------------------------------------------------

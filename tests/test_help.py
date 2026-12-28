@@ -54,7 +54,7 @@ def test_each_page_says_what_it_answers_what_to_do_and_where_the_data_comes_from
 
 def test_titles_that_are_questions():
     assert help.HELP["conflicts"].question == "What must be fixed, and how?"
-    assert help.HELP["resources"].question == "Is it free?"
+    assert help.HELP["resources"].question == ""  # its h1 is Vehicles & rooms: Is it free? is one part of it
     assert help.HELP["staff"].question == "Who is over their hours?"
 
 
@@ -108,7 +108,11 @@ def test_every_page_stays_in_reach(role):
     mine = [k for _, keys in sections for k in keys]
     assert len(mine) == len(set(mine))  # no page twice
     assert set(mine) <= set(ui.MORE_ORDER)
-    assert REACHED.get(role, EVERY_PAGE) <= set(mine) | set(more)  # nothing a role reached before is hidden now
+    # Nothing a role reached before is hidden now; a planner reaches Someone's availability as a tab of Someone's
+    # schedule (Wave 18: ui.PLANNER_LEAVE_OUT).
+    tabs = ui.PLANNER_LEAVE_OUT if ui.role_plans(role) else set()
+    assert REACHED.get(role, EVERY_PAGE) - tabs <= set(mine) | set(more)
+    assert not tabs or "my" in set(mine) | set(more)
 
 
 def test_short_labels_name_real_pages():
@@ -277,7 +281,6 @@ def test_my_pages_have_help_beside_the_title(monkeypatch, sample_only, page):
 # ---------------------------------------------------------------------------
 def test_is_it_free_counts_only_double_bookings_of_what_is_shown():
     import pandas as pd
-    from datetime import date
 
     from roundup.views import resources as page
     things = pd.DataFrame({"resource_id": ["V1", "L1"], "name": ["Van One", "Lodge Room A"],
@@ -290,21 +293,17 @@ def test_is_it_free_counts_only_double_bookings_of_what_is_shown():
     assert list(other["rule_id"]) == ["lodge_turnover"]  # a check, never a double-booking; no bike fleets shown
     double, other = page.split_hits(hits, things, ["lodge room", "bike fleet"])
     assert list(other["rule_id"]) == ["lodge_turnover", "equipment_pool"]
-    day = date(2026, 12, 17)
-    text = page._answer(5, 2, len(double), len(other), day, day)
-    assert "1 double-booking to fix and 2 other things to check, below." in text
-    assert "a gap in its row below is free time" in text
-    assert "times not listed below are free" in page._answer(5, 2, 0, 0, day, day, lists=True)
-    # Nothing booked, so nothing listed below: the page sends you to Conflicts instead.
-    text = page._answer(5, 0, 0, 1, day, day, below=False)
-    assert "Nothing is double-booked; 1 other thing to check on Conflicts." in text and "below" not in text
+    # Two holds on one room are a check (rules._two_holds): something to check, never double-booked.
+    held = hits.assign(severity=["conflict", "check", "check", "check"])
+    double, other = page.split_hits(held, things, ["vehicle", "lodge room"])
+    assert list(double["rule_id"]) == ["vehicle_double_booked"]
+    assert list(other["rule_id"]) == ["room_double_booked", "lodge_turnover"]
 
 
 def test_is_it_free_leaves_out_checks_about_what_show_leaves_out():
     import pandas as pd
-    from datetime import date
 
-    from roundup import icons, rules
+    from roundup import rules
     from roundup.views import resources as page
     # Every resource rule says what kind of thing it is about.
     assert set(rules.RESOURCE_RULES) <= set(page.RULE_TYPES)
@@ -320,40 +319,9 @@ def test_is_it_free_leaves_out_checks_about_what_show_leaves_out():
     area = pd.concat([things, pd.DataFrame({"resource_id": ["Indoor Arena"], "name": ["Indoor Arena"],
                                             "resource_type": ["area"]})], ignore_index=True)
     assert page.split_hits(hits, area, ["area"])[1].empty
-    day = date(2026, 12, 22)
-    text = page._answer(4, 0, len(double), len(other), day, day, below=False)
-    assert "4 of 4 are free the whole time on Dec 22. Nothing is double-booked." in text
-    assert icons.icon("ok") in text and icons.icon("warning") not in text
     # Horses shown: the arena's limit is one to check, and so are the pools once bike fleets are.
     assert list(page.split_hits(hits, things, ["horse"])[1]["rule_id"]) == ["arena_horse_limit"]
     assert list(page.split_hits(hits, things, ["bike fleet"])[1]["rule_id"]) == ["equipment_pool"]
-    # With nothing booked, "on Conflicts" counts only what the role's own Conflicts page lists.
-    assert page.listed_on_conflicts(hits, hits[hits["key"] == "b"]) == 1
-    assert page.listed_on_conflicts(hits, hits.iloc[0:0]) == 0
-
-
-def test_is_it_free_on_the_sample_counts_only_what_show_picks(monkeypatch, sample_only):
-    from datetime import date
-
-    def answer(day: date) -> str:
-        monkeypatch.setenv("ROUNDUP_TEST_PAGE", "resources")
-        at = AppTest.from_file(RUNNER, default_timeout=120)
-        at.session_state["view_role"] = "Program manager"
-        at.session_state[ui.MY_PROGRAMS_KEY] = ["Recreation"]  # its Conflicts page doesn't list the arena
-        at.session_state["res_dates"] = (day, day)
-        at.session_state["res_types"] = ["vehicle"]
-        at.run()
-        assert [str(e.value)[:300] for e in at.exception] == []
-        return _texts(at)
-
-    # The sample's Dec 15: one vehicle out (the early Round Valley shuttle), and the one resource hit is the Indoor
-    # Arena's horse limit, which isn't counted here.
-    text = answer(date(2026, 12, 15))
-    assert ("5 of 6 are free the whole time on Dec 15; for the rest, a gap in its row below is free time. "
-            "Nothing is double-booked.") in text and "on Conflicts" not in text and "to check" not in text
-    # Dec 12: a bus double-booked, beside a lodge turnover and a bike pool short (neither about vehicles).
-    text = answer(date(2026, 12, 12))
-    assert "1 double-booking to fix, below." in text and "other thing" not in text
 
 
 def test_staff_hours_says_the_week_picked():

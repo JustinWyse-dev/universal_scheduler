@@ -13,8 +13,7 @@ Three tabs (programs._tabs, only the open one drawn):
 - Groups this week: each day of the shown week from today on (earlier days folded), Group reservations' Home's own
   table (groups_home.group_rows and table_html: Group, People, the day's plan, Rooms and stay, Status), then the Big
   Picture plan's groups not booked yet, folded.
-- Rooms by night: programs.rooms_by_night (Lodge's one table for both roles) when it is there, else the plan against
-  the lodge rooms reserved each night (programs._plan_by_night).
+- Rooms by night: programs.rooms_by_night (Lodge's one table for both roles).
 
 programs.render calls ui.board_clicks and ui.show_details, so the rows' Details buttons open the pop-up from there.
 Groups by name and head count only: never a contact, a price or a participant.
@@ -213,11 +212,7 @@ def _groups_tab(ctx: ui.Context, days: list[date], today: date) -> None:
 
 
 def _rooms_tab(ctx: ui.Context, days: list[date], today: date) -> None:
-    shared = getattr(programs, "rooms_by_night", None)
-    if shared is not None:
-        shared(ctx, days, today, key="grp")
-    else:
-        programs._plan_by_night(ctx, days, today)
+    programs.rooms_by_night(ctx, days, today, key="groups")  # Lodge's one table for both roles
 
 
 def view(ctx: ui.Context, cal: str, days: list[date], today: date) -> None:

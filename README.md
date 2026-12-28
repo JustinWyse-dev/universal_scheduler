@@ -368,12 +368,13 @@ rules.
 The sheet and the **NAC Equestrian** Outlook calendar both hold the groups. `roundup/eqsync.py` pairs an
 Outlook group with the sheet's line for it (same day, a shared name or overlapping times): the pair
 shows once, as the sheet's line with the Outlook link and, when Outlook has other times, a note. The
-Equestrian page's **Sheet and Outlook** tab lists every pair and what is only on one side, for the days
-the Outlook pull covers. Meetings, barn chores and closures on the Outlook calendar aren't compared.
+Equestrian page's **Does it match?** tab (for the roles that plan) lists where the two differ, for the
+days the Outlook pull covers, each with its next step in words; the pairs that agree fold under "Show the N
+that match". Meetings, barn chores and closures on the Outlook calendar aren't compared.
 
-The **Sheet and GoMeddo** tab lines the sheet's lessons up with GoMeddo's (same day and title): the
-same, times differ, or on one side only, with GoMeddo's readiness and a check when GoMeddo names another
-instructor. GoMeddo colors lessons by readiness; Roundup says each in words with its own icon (✓ Ready,
+The same tab lines the sheet's lessons up with GoMeddo's (same day and title): times differ, or on one
+side only, with GoMeddo's readiness and a check when GoMeddo names another instructor. GoMeddo colors
+lessons by readiness; Roundup says each in words with its own icon (✓ Ready,
 ◐ Partly ready, ⚠ Needs work, ○ Open, ■ Unavailable), so nothing depends on color.
 
 **Big Picture plan** (Groups & Military and Adventure's planning workbook). Download it as Excel and

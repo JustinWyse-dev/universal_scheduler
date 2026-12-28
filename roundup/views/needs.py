@@ -1289,7 +1289,7 @@ def _free_tab(ctx: ui.Context, day: date) -> None:
 # ---------------------------------------------------------------------------
 VOL_SOON = "needs_vol_soon"    # How soon: the list's one filter (seats.SOON), opening on Today and Tomorrow
 VOL_SPOT = "needs-vol"         # where a row's done line shows (answer.say's list)
-VOL_WIDTHS = [1.2, 2.4, 1.1, 1.8, 1.8]
+VOL_WIDTHS = [1.35, 2.25, 1.1, 1.8, 1.8]  # the time's column holds "Afternoon" whole at large text
 VOL_HEADS = ("Time", "Booking or shift", "Seats", "Where it stands", "Next step")
 ALL_FILLED = "Every volunteer spot in the next 14 days is filled."
 ASK_THE_TEAM = "Ask the volunteer team"  # a program manager's or Leadership's next step on its own program's spot
@@ -1297,6 +1297,7 @@ VOL_CSS = """
 p.rb-vol-day { margin:1rem 0 .3rem 0; font-weight:700; color:var(--rb-heading); }
 p.rb-vol-day .rb-muted { font-weight:400; }
 p.rb-vol-state { margin:0 0 1rem 0; color:var(--rb-ink); }
+p.rb-vol-state.rb-muted { color:var(--rb-muted); }
 .st-key-rb_vol_list [class*="st-key-vt-see-"] button p { font-size:1rem; }
 /* A booking's name that wraps lines up on the left, as the words beside it do (the label's own box centers). */
 .st-key-rb_vol_list [class*="st-key-vt-see-"] button div,
@@ -1407,10 +1408,15 @@ def _waiting_ask(ctx: ui.Context, eid: str) -> dict | None:
     return hit[-1] if hit else None
 
 
+NOT_OFFERED = "Not offered yet"  # a booking's spot nobody has offered, asked about or put a hand up for
+
+
 def _stands_html(row: dict, words: str) -> str:
     if row["state"] == seats.FILLED:
         return (f"<p class='rb-vol-state'><span class='rb-st rb-st-ready'><span aria-hidden='true'>\u2713</span>"
                 f"{html.escape(words)}</span></p>")
+    if not words and row["state"] == seats.OPEN and row["event_id"]:
+        return f"<p class='rb-vol-state rb-muted'>{NOT_OFFERED}</p>"  # never a blank column (a ski shift stays so)
     return f"<p class='rb-vol-state'>{html.escape(ui.keep_together(words))}</p>" if words else ""
 
 
@@ -1480,7 +1486,7 @@ def _vol_step(ctx: ui.Context, row: dict, need: dict | None, urgent: set, k: str
 def _vol_row(ctx: ui.Context, row: dict, need: dict | None, i: int, urgent: set, batches: dict, hands: dict,
              soon: int, said, phone: bool) -> None:
     """One short spot: its time, the booking or shift in words (a booking opens Details), its seats, where it stands
-    and the next step; what a click just did shows under it. On a phone, a card."""
+    and the next step; what a click just did shows under it. On a phone or at extra-large text, a card."""
     from . import answer, team_home
     eid = row["event_id"]
     k = ui.wkey("vol", eid or f"{row['date']}|{row['shift']}|{row['area']}|{row['role']}")
@@ -1586,7 +1592,7 @@ def _volunteers_tab(ctx: ui.Context, day: date, focus: dict | None = None) -> No
     batches, hands = _newest_batches(ctx.plans), _hands_by_event(ctx)
     said = answer.take_done(VOL_SPOT)
     soon = needs_mod.soon_days()
-    phone = ui.is_phone()
+    phone = ui.is_phone() or ui.text_scale() >= 1.5  # cards: at extra-large text a row's time and words need the room
     with st.container(key="rb_vol_list"):
         if rows_ and not phone:
             with st.container(key="rb_vt_head"):

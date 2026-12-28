@@ -343,8 +343,8 @@ def _everyone(ctx: ui.Context, ev: dict, need: dict) -> list[dict]:
     everyone = []
     for rid in ids:
         label = labels[rid]
-        if "booked then" in label or " · out: " in label:
-            continue  # busy or out then: "Someone or something else" lists them
+        if "booked then" in label:
+            continue  # busy then: "Someone or something else" lists them (a horse out of work is never listed)
         rest = label.split(" · ", 1)[1] if " · " in label else ""
         everyone.append({"value": rid, "name": _name(ctx, kind, rid, short=False),
                          "why": "Free then" if rest in ("", "free") else rest.replace(" · free", "").capitalize()})
@@ -352,8 +352,8 @@ def _everyone(ctx: ui.Context, ev: dict, need: dict) -> list[dict]:
 
 
 def _free_ids(ids: list[str], labels: dict[str, str]) -> list[str]:
-    """The rooms or vehicles the Assign form's picker says are free then (never "booked then" or out)."""
-    return [rid for rid in ids if "booked then" not in labels[rid] and " · out: " not in labels[rid]]
+    """The rooms or vehicles the Assign form's picker says are free then (never "booked then")."""
+    return [rid for rid in ids if "booked then" not in labels[rid]]
 
 
 def _place_order(ctx: ui.Context, ev: dict, need: dict, ids: list[str] | None = None,
