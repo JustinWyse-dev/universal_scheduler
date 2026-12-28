@@ -1048,9 +1048,13 @@ source readers (`roundup/sources/common.py`). Metabase readers keep only whiteli
   five with most problems then Everything else, each day its worst mark and count opening that day's bookings, "–"
   where nothing needs anyone; nothing folds); on a phone the programs
   as cards (lessons that ended short-staffed in quiet words, as the chips say them), the rail, then the days ahead that
-  need help. No week strip there. Tests: `tests/test_manager_home.py`,
+  need help. No week strip there. A count with no booking behind it (the ski team's short volunteer shifts) opens
+  nothing: on the chip line its chip comes after the pills, never picked, and on the scoreboard and in Next 14 days it
+  is words (`center_home.idle_html`); Whole center's chips add the lines' brackets ("! 3 need people (3 volunteer
+  shifts)", `chips.summed`). Tests: `tests/test_manager_home.py`,
   `tests/test_manager_boards.py`, `tests/test_chips.py`, `tests/test_fix_first.py`, `tests/test_home_rail.py`,
-  `tests/test_center.py`, `tests/test_center_home.py`, `tests/test_home_align.py`.
+  `tests/test_center.py`, `tests/test_center_home.py`, `tests/test_home_align.py`,
+  `tests/test_counts_nothing_to_open.py`.
 - **A staff member's Home** (`views/my_day.py`, its day's rows in `roundup/myday.py`, pure), their working day: on a
   computer Today, who else is working and Coming up on the left, Now and next, Changed for you, This week, Could you
   take one? and To do on the right; on a phone one column, Now and next first. Now and next (`my_day.now_and_next`,

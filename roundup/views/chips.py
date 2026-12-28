@@ -123,8 +123,10 @@ def summed(rows: list[dict], program: str = "Whole center", conflicts=()) -> dic
     """The day's program lines as one (Whole center's chips): each count summed, the ids joined, conflicts the number
     of distinct conflicts (one two programs share counts once). `conflicts`: every conflict that day
     (overview.day_conflicts), so a conflict no line counts (its bookings have no program) counts too, its bookings
-    opening with the rest: the chip then says what the conflicts tile always said, every conflict open that day."""
-    keys = ("lessons", *KINDS, "on_time_off", overview.ENDED)
+    opening with the rest: the chip then says what the conflicts tile always said, every conflict open that day. What
+    the lines add in brackets is summed too (overview.EXTRA_WORDS), so Whole center says it as each line does: "! 3
+    need people (3 volunteer shifts)" (with the counts alone, 3 need people, 17 ready and 1 unknown of 18 lessons)."""
+    keys = ("lessons", *KINDS, "on_time_off", overview.ENDED, *(found for found, *_ in overview.EXTRA_WORDS))
     out = {"program": program, **{k: 0 for k in keys}, "ids": {k: [] for k in (*keys, "lessons")},
            "conflict_keys": []}
     for r in rows:
@@ -184,7 +186,11 @@ def css(key: str, kinds: list[str], phone: bool = False, *, opens=(), zeros_past
            f".st-key-{BOX} span.rb-chip-zero {{ display:inline-block; white-space:nowrap; color:var(--rb-muted); "
            "border:1px solid var(--rb-border); border-radius:1rem; padding:.05rem .6rem; margin:.1rem .35rem .1rem 0; }",
            f".st-key-{BOX} span.rb-chip-look {{ display:inline-block; font-weight:600; border-radius:1rem; "
-           "padding:.1rem .7rem; }"]
+           "padding:.1rem .7rem; }",
+           # Streamlit pulls a markdown block's last line up by 1rem, so the head and a chip drawn as words sat 8 px
+           # below the pills beside them (as the Calendar's chips, calendar_view.legend_css).
+           f".st-key-{BOX} [data-testid='stMarkdownContainer']:has(> p.rb-chips-zero, > p.rb-chips-head) "
+           "{ margin-bottom:0 !important; }"]
     for kind in opens:
         name, edge, style = LOOK[kind]
         out.append(f".st-key-{key}_open_{kind} button {{ background:var(--st-{name}-fill) !important; "
@@ -251,6 +257,11 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
     phone = ui.is_phone()
     pictured = None if on_picture is None else frozenset(str(i) for i in on_picture)
     kinds = kinds_of(row, pictured)
+    # A count with no booking behind it (the ski team's short volunteer shifts aren't bookings) can't filter the
+    # picture: its chip with no control, after the pills, as on a board that can't be filtered. Picked, it left the
+    # whole day shown (Leadership's Whole center, Mon Dec 28, 2026).
+    idle = [k for k in kinds if k != "conflicts" and not (row.get("ids") or {}).get(k)] if filter else []
+    kinds = [k for k in kinds if k not in idle]
     # A day with no lessons is its count line alone: no row of quiet zeros under it.
     zeros = quiet_of(row, pictured) if int(row.get("lessons") or 0) else []
     pick = _pick_key(key)
@@ -261,7 +272,7 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
         st.session_state[pick] = _preset(key, stamp, kinds, preset)
     # Only chips on screen may stay picked (a count that went to 0 since).
     st.session_state[pick] = [k for k in (st.session_state.get(pick) or []) if k in kinds]
-    words_on = [head(row, day, today), *(label(k, count_of(row, k, pictured), row=row) for k in kinds),
+    words_on = [head(row, day, today), *(label(k, count_of(row, k, pictured), row=row) for k in (*kinds, *idle)),
                 *(label(k, 0) for k in zeros)]
     buttons = 0
     opens: list[str] = []
@@ -272,6 +283,9 @@ def line(ctx: ui.Context, row: dict, *, day: date, today: date, key: str = "home
             if filter:  # drawn even with nothing to pick, so the line keeps its parts from day to day
                 st.pills("Show only", kinds, selection_mode="multi", key=pick, label_visibility="collapsed",
                          format_func=lambda k: label(k, count_of(row, k, pictured), row=row))
+                for kind in idle:
+                    st.markdown(chip_html(kind, count_of(row, kind, pictured), row), unsafe_allow_html=True,
+                                width="content")
                 if zeros:  # quiet, after the counts and before Only problems and Show all
                     st.markdown(zeros_html(zeros), unsafe_allow_html=True, width="content")
                 problems = tuple(k for k in kinds if k in PROBLEMS)

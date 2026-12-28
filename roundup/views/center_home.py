@@ -9,17 +9,18 @@ On a computer
   program (todo.program_lines over every program, center.scoreboard's order). Its columns are Lessons, ✕ No
   instructor, ! Need people, ⚠︎ Conflicts, ? Staffing unknown and ✓ Ready; each count is a button that opens its
   bookings in Details, the conflicts count opens Home's Conflicts pop-up (home._open_conflicts), and a zero is "–",
-  words. The program's name opens that program on Home (`open_program`), or is words without it. Then "Other" when a
-  conflict that day belongs to no program or department (center.other_row), and "Whole center", the chips' counts
-  (chips.summed: a conflict two programs share counts once), with one quiet line saying so.
+  words, as is a count with no booking behind it (idle_html: the ski team's short volunteer shifts). The program's
+  name opens that program on Home (`open_program`), or is words without it. Then "Other" when a conflict that day
+  belongs to no program or department (center.other_row), and "Whole center", the chips' counts (chips.summed: a
+  conflict two programs share counts once), with one quiet line saying so.
 - The day by program, beside the rail: "Show the day as" By program (ui.day_timeline, one row per program's
   calendar, overlapping bookings as one block), Time blocks or List (home._day_view), in Home's one day box; the
   rail (`rail()`, manager_home's parts) beside it.
 - "Next 14 days", under the day in the same column (beside the rail): two HTML tables of a week each, a column a day
   from the day shown and a row a program (the five with the most problems, then "Everything else"), each cell its
-  worst count (center.fourteen), a button that opens every booking that needs help that day in Details, its spoken
-  name and hover every count; "–" where nothing needs anyone. Each scrolls sideways inside its own box when the
-  column is too narrow. No program folds out of them.
+  worst count (center.fourteen), a button that opens every booking that needs help that day in Details (words when
+  no booking is behind it), its spoken name and hover every count; "–" where nothing needs anyone. Each scrolls
+  sideways inside its own box when the column is too narrow. No program folds out of them.
 
 On a phone: the scoreboard as cards (worst first), each with its counts and "Open" ("Open the board" for Ski &
 Snowboard and Equestrian), then the rail, then "Days ahead that need help" (center.ahead_lines), each day a button
@@ -107,6 +108,11 @@ button.rb-c14-b { background:none; border:0; margin:0; padding:0; font:inherit; 
   display:flex; flex-wrap:wrap; gap:.2rem; }
 button.rb-c14-b .rb-st { font-size:.75rem; padding:0 .35rem; white-space:nowrap; }
 button.rb-c14-b:hover .rb-st { text-decoration:underline; }
+/* A count with no booking behind it (idle_html; a day ahead's cell too): the same chip as words, no control. */
+p.rb-sb-idle { margin:0 0 1rem 0; }
+p.rb-sb-idle .rb-st { font-size:.875rem; font-weight:400; padding:.05rem .55rem; line-height:1.6; }
+.rb-c14-idle { display:flex; flex-wrap:wrap; gap:.2rem; }
+.rb-c14-idle .rb-st { font-size:.75rem; padding:0 .35rem; white-space:nowrap; }
 p.rb-c14-key { margin:0 0 1rem 0; font-size:.85rem; }
 [class*="st-key-rb_center_card_"] { border:1px solid var(--rb-border); border-radius:8px; padding:.5rem .7rem;
   margin-bottom:.5rem; }
@@ -151,6 +157,9 @@ def cell_html(program: str, cell: dict) -> str:
     chip = (f"<span class='rb-st rb-st-{LOOK[kind]}'><span aria-hidden='true'>{html.escape(mark)}</span>"
             f"{ui.NBSP}{cell['counts'][kind]}</span>")
     label = f"{program}, {d:%a %b} {d.day}: {words}"
+    if not cell["ids"]:  # no booking behind it (the ski team's short volunteer shifts; a week's hit naming none): words
+        return (f"<td><span class='rb-c14-idle' title=\"{html.escape(label, quote=True)}\"><span aria-hidden='true'>"
+                f"{chip}</span><span class='rb-sr'>{html.escape(label)}</span></span></td>")
     return (f"<td><button type='button' class='rb-c14-b' aria-label=\"{html.escape(label, quote=True)}\" "
             f"title=\"{html.escape(label, quote=True)}\""
             f"{ui.open_attr(cell['ids'], f'{program} · {center.day_words(d)}')}>{chip}</button></td>")
@@ -207,7 +216,7 @@ def days_ahead(ctx: ui.Context, day: date, every_conf: pd.DataFrame) -> dict:
 # ---------------------------------------------------------------------------
 def _count(row: dict, kind: str, day: date, where: str = "sb", text: str = "") -> None:
     """One count: a button that opens what it counts (its bookings in Details; the conflicts, Home's Conflicts
-    pop-up), in its status's look; a zero is "–", words."""
+    pop-up), in its status's look; a zero is "–", words, and a count with no booking behind it its look as words."""
     from . import home
     n = int(row.get(kind) or 0)
     program = str(row["program"])
@@ -225,10 +234,26 @@ def _count(row: dict, kind: str, day: date, where: str = "sb", text: str = "") -
     else:
         one, many = WORDS[kind]
         words = f"{n} {one if n == 1 else many}"
+        ids = list((row.get("ids") or {}).get(kind, ()))
+        if not ids:  # no booking behind it (the ski team's short volunteer shifts): words, never an empty Details
+            st.markdown(idle_html(row, kind, label), unsafe_allow_html=True, width="content")
+            return
         st.button(label, key=key, type="tertiary", width="content", on_click=ui.open_details,
-                  args=(list((row.get("ids") or {}).get(kind, ())), home.PAGE,
+                  args=(ids, home.PAGE,
                         f"{program} \u00b7 {words[:1].upper()}{words[1:]} \u00b7 {center.day_words(day)}"))
     ui.name_button(key, spoken(program, kind, n))
+
+
+def idle_html(row: dict, kind: str, label: str) -> str:
+    """A count with no booking behind it (the ski team's short volunteer shifts count under Ski & Snowboard's need
+    people but aren't bookings): its words in its status's look, never a button, since Details would find nothing
+    ("This event isn't in the current snapshot any more.", Leadership's Whole center, Mon Dec 28, 2026). Its hover and
+    spoken words say what it counts: "Ski & Snowboard: 3 need people (3 volunteer shifts)"."""
+    n = int(row.get(kind) or 0)
+    said = spoken(str(row["program"]), kind, n) + overview.extra(row, kind)
+    return (f"<p class='rb-sb-idle'><span class='rb-st rb-st-{LOOK[kind]}' title=\"{html.escape(said, quote=True)}\">"
+            f"<span aria-hidden='true'>{html.escape(label)}</span><span class='rb-sr'>{html.escape(said)}</span>"
+            f"</span></p>")
 
 
 def _name(program: str, open_program: Callable[[str], None] | None, key: str, words: str = "") -> None:
