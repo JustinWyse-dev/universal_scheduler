@@ -357,14 +357,15 @@ def test_is_it_free_on_the_sample_counts_only_what_show_picks(monkeypatch, sampl
 
 
 def test_staff_hours_says_the_week_picked():
-    import pandas as pd
     from datetime import date
 
     from roundup.views import staff as page
-    people = pd.DataFrame({"name": ["Ash Ridge"], "flags": [["Over 41 h"]]})
-    assert "Ash Ridge is flagged in the week of Dec 14" in page._answer(people, True, date(2026, 12, 14))
-    clear = pd.DataFrame({"name": ["Ash Ridge"], "flags": [[]]})
-    assert "Nobody in the week of Dec 7" in page._answer(clear, True, date(2026, 12, 7))
+    week = page.when_words(date(2026, 12, 14), date(2026, 12, 23))
+    flagged = [{"short": "Ash R.", "flags": [("Over 41 hours", "is over 41 hours")]}]
+    assert page.answer_words(flagged, week)[0] == "1 person needs a look in the week of Dec 14: Ash R. is over 41 hours."
+    assert page.answer_words([{"short": "Ash R.", "flags": []}], page.when_words(date(2026, 12, 7),
+                                                                                 date(2026, 12, 9)))[0] == \
+        "Nobody needs a look this week."
 
 
 def test_staff_hours_with_nobody_in_my_programs_points_to_my_programs(monkeypatch, sample_only):

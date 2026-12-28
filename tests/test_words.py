@@ -383,11 +383,11 @@ EXAMPLE = re.compile(r'code such as "[A-Z]{2,4}"')
 # Codes Roundup still writes on a page, each to be fixed with ui.program_words or roundup/words.py: (page, words beside
 # the code). The scan fails on an entry no page needs any more, so each comes off this list with its fix.
 # - (page, PLACEHOLDER): a picker on that page still shows Streamlit's own "Choose options" or "Choose an option"
-#   (Dec 26, 2026: Staff & hours' Department and Role, Prepare files' Blackout days, My availability's dates you can't
-#   make it), for each page's own package to give words of its own. Conflicts' Rules picker says its own words since
-#   Wave 16, and the Calendar's pickers and cards (its event list too) since Wave 17.
+#   (Dec 26, 2026: Prepare files' Blackout days), for each page's own package to give words of its own. Conflicts'
+#   Rules picker says its own words since Wave 16, the Calendar's pickers and cards (its event list too) since Wave 17,
+#   and Staff & hours' Program and Role and My availability's dates since Wave 18.
 PLACEHOLDER = "Choose options"
-NOT_YET: set[tuple[str, str]] = {*((page, PLACEHOLDER) for page in ("staff", "prepare", "my-availability"))}
+NOT_YET: set[tuple[str, str]] = {("prepare", PLACEHOLDER)}
 # Streamlit's own words in an empty picker ("Choose options", "Choose an option"): a picker says what it picks.
 STREAMLIT_PLACEHOLDERS = ("Choose options", "Choose an option", "Choose or add options", "Choose or add an option")
 # The roles that plan read where the data's folder is, beside its mode on About the data (health._admin_words); a

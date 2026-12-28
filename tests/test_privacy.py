@@ -14,6 +14,7 @@ from streamlit.testing.v1 import AppTest
 from roundup import config as C
 from roundup import data, planning, privacy, store, ui
 from roundup.store import NotAllowed, Store
+from roundup.views import staff as staff_page
 
 from .test_pages import RUNNER, errors
 
@@ -129,6 +130,7 @@ def run(monkeypatch, tmp_path):
         at.session_state["view_role"] = role
         if programs is not None:
             at.session_state[ui.MY_PROGRAMS_KEY] = programs
+        at.session_state[staff_page.TAB_KEY] = staff_page.TABS[1]  # What your staff see is its own tab
         at.run()
         assert errors(at) == []
         return at
@@ -163,7 +165,7 @@ def test_a_program_manager_turns_a_setting_off_on_staff_and_hours(run):
     assert (row["department"], row["setting"], int(row["value"]), row["changed_by_role"]) == (
         REC, "coworkers", 0, PM)
     shown = _headings(at)
-    assert "Staff see who else is working in the program today: off for Recreation." in shown
+    assert "Saved: Recreation staff no longer see who else is working today." in shown
     assert not at.toast  # a quiet line in place, never a toast
     again = at.toggle(key="privacy_Recreation_coworkers")
     assert again.value is False  # read back from the store
